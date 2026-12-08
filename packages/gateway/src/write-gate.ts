@@ -7,7 +7,12 @@ import {
   pruneMembershipInventories,
   type InventoryScope,
 } from "./data/repositories/MembershipInventoryRepository.js";
-import type { MembershipInventoryContext } from "@omnesis/source-sdk";
+import type {
+  MembershipInventoryContext,
+  AccountDescriptor,
+  SourceSyncMeta,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
@@ -562,7 +567,8 @@ import {
 } from "./data/repositories/PersonRepository.js";
 import { upsertSqliteTableStats, type SqliteTableStatsRow } from "./sqlite-catalog.js";
 import { refreshPlannerStatistics } from "./data/planner-statistics.js";
-import { reconcileSelfFromConfig } from "./domain/SelfIdentity.js";
+import { electSelf, reconcileSelfFromConfig } from "./domain/SelfIdentity.js";
+import type { ElectedSelf, SelfChoice } from "./domain/SelfIdentity.js";
 import type { SelfIdentitySource } from "./self-identity-sources.js";
 import {
   type AgentIntegrationPairingResult,
@@ -1171,6 +1177,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     configSelf:
       { name?: string; emails?: readonly string[]; phones?: readonly string[] } | undefined,
   ): Promise<string | null>;
+  /**
+   * Make the owner's choice the canonical self at once: an existing person, or
+   * the person known by an address or number (a new self when nobody is).
+   * Resolves to the self's own identity, for `config.self`.
+   */
+  electSelf(choice: SelfChoice): Promise<ElectedSelf>;
   mergePeople(winnerId: string, loserId: string): Promise<void>;
   runMergePass(): Promise<{ merged: number }>;
   /**
@@ -1789,6 +1801,8 @@ export interface WriteGate extends KnowledgeWriteGate {
     id: SourceId,
     patch: {
       config?: Record<string, unknown>;
+      memberConfigOverride?: Record<string, unknown>;
+      expectedRevision?: string;
       enabled?: boolean;
       deviceId?: DeviceId;
       expectDeviceId?: DeviceId;
@@ -1825,6 +1839,7 @@ export interface WriteGate extends KnowledgeWriteGate {
     configOverride: Record<string, unknown>,
     memberScopedParams: readonly string[],
     pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
   ): Promise<boolean>;
   /** Detach a device from a source; ownership passes to the oldest remaining member. */
   removeSourceMember(
@@ -1854,7 +1869,11 @@ export interface WriteGate extends KnowledgeWriteGate {
   recordSourceStreamCleanupFailure(job: SourceStreamCleanupJob, message: string): Promise<boolean>;
   completeSourceStreamCleanup(job: SourceStreamCleanupJob): Promise<boolean>;
   /** Capture former members, delete the live row and establish its tombstone atomically. */
-  removeSource(id: SourceId, pairingFence?: PairingGenerationFence): Promise<RemovedSource | null>;
+  removeSource(
+    id: SourceId,
+    pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
+  ): Promise<RemovedSource | null>;
   /** Record a durable removal tombstone for `id` (see SourceRepository). */
   markSourceRemoved(id: SourceId, opts?: { cleanupPending?: boolean }): Promise<void>;
   /** Record that the post-removal sweep for `id` has finished. */
@@ -2706,7 +2725,6 @@ import type {
 } from "./brain/storage/types.js";
 import type { StoredHistoryCleanupJob } from "./storage/history-cleanup-types.js";
 import type { KnowledgeCanonicalFence } from "./brain/knowledge/canonical-fence.js";
-import type { AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 /**
  * Dispatch function signature — takes an op name + positional args and
@@ -2914,6 +2932,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     upsertSeedFromContacts: (plan) => call("people.upsertSeedFromContacts", [plan]),
     detectSelfFromSourceIds: (hooks) => call("people.detectSelfFromSourceIds", [hooks]),
     bootstrapSelfFromConfig: (configSelf) => call("people.bootstrapSelfFromConfig", [configSelf]),
+    electSelf: (choice) => call("people.electSelf", [choice]),
     mergePeople: (winnerId, loserId) => call("people.mergePeople", [winnerId, loserId]),
     runMergePass: () => call("people.runMergePass", []),
     collapseTransitiveChains: () => call("people.collapseTransitiveChains", []),
@@ -3118,6 +3137,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       configOverride,
       memberScopedParams,
       pairingFence,
+      expectedRevision,
     ) =>
       call("sources.updateMemberConfig", [
         id,
@@ -3125,6 +3145,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
         configOverride,
         memberScopedParams,
         pairingFence,
+        expectedRevision,
       ]),
     removeSourceMember: (id, deviceId, pairingFence) =>
       call("sources.removeMember", [id, deviceId, pairingFence]),
@@ -3157,7 +3178,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     recordSourceStreamCleanupFailure: (job, message) =>
       call("sources.failStreamCleanup", [job, message]),
     completeSourceStreamCleanup: (job) => call("sources.completeStreamCleanup", [job]),
-    removeSource: (id, pairingFence) => call("sources.removeSource", [id, pairingFence]),
+    removeSource: (id, pairingFence, expectedRevision) =>
+      call("sources.removeSource", [id, pairingFence, expectedRevision]),
     markSourceRemoved: (id, opts) => call("sources.markSourceRemoved", [id, opts]),
     markSourceCleanupDone: (id) => call("sources.markSourceCleanupDone", [id]),
     clearSourceRemoved: (id) => call("sources.clearSourceRemoved", [id]),
@@ -3610,6 +3632,7 @@ export function directWriteGate(db: Db): WriteGate {
     upsertSeedFromContacts: async (plan) => upsertSeedFromContacts(db, plan),
     detectSelfFromSourceIds: async (hooks) => detectSelfFromSourceIds(db, hooks),
     bootstrapSelfFromConfig: async (configSelf) => reconcileSelfFromConfig(db, configSelf),
+    electSelf: async (choice) => electSelf(db, choice),
     mergePeople: async (winnerId, loserId) => {
       mergePeople(db, winnerId, loserId);
     },
@@ -3876,6 +3899,7 @@ export function directWriteGate(db: Db): WriteGate {
       configOverride,
       memberScopedParams,
       pairingFence,
+      expectedRevision,
     ) =>
       withPairingGenerationFence(db, pairingFence, () =>
         updateExistingSourceMemberConfigOverride(
@@ -3884,6 +3908,7 @@ export function directWriteGate(db: Db): WriteGate {
           deviceId,
           configOverride,
           memberScopedParams,
+          expectedRevision,
         ),
       ),
     removeSourceMember: async (id, deviceId, pairingFence) =>
@@ -3923,9 +3948,9 @@ export function directWriteGate(db: Db): WriteGate {
       recordSourceStreamCleanupFailure(db, job, message),
     completeSourceStreamCleanup: async (job) => completeSourceStreamCleanup(db, job),
     deleteSource: async (id) => deleteSourceWithPermissionInvalidation(db, id),
-    removeSource: async (id, pairingFence) =>
+    removeSource: async (id, pairingFence, expectedRevision) =>
       withPairingGenerationFence(db, pairingFence, () =>
-        removeSourceWithPermissionInvalidation(db, id),
+        removeSourceWithPermissionInvalidation(db, id, Date.now(), expectedRevision),
       ),
     markSourceRemoved: async (id, opts) => markSourceRemoved(db, id, opts),
     markSourceCleanupDone: async (id) => markSourceCleanupDone(db, id),

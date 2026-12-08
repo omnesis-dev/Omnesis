@@ -63,7 +63,7 @@ import {
   InsufficientStorageError,
   BadRequestError,
   ConflictError,
-  ValidationError,
+  configChangeRefused,
 } from "../http/errors.js";
 import { CodexRuntimeUpdateConflictError } from "./codex-runtime-updater.js";
 import { CodexRuntimeLifecycleConflictError } from "./codex-runtime-lifecycle.js";
@@ -318,7 +318,7 @@ export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void 
         },
       };
     });
-    if (!result.ok) throw new ValidationError("config patch failed", result.errors);
+    if (!result.ok) throw configChangeRefused(result, "config patch failed");
     return c.json({ ok: true, role, assignment, values });
   });
 
@@ -433,7 +433,7 @@ export function registerModelRoutes(app: RouteApp, opts: RegisterOptions): void 
 
     const res = await configStore.patch(patch);
     if (!res.ok) {
-      throw new ValidationError("config patch failed", res.errors);
+      throw configChangeRefused(res, "config patch failed");
     }
 
     return c.json({
@@ -695,7 +695,7 @@ async function clearAssignmentsFor(configStore: ConfigStore, backend: "codex"): 
   }
   if (clearedAssignments.length > 0) {
     const res = await configStore.patch({ inference: { assignments: patch } });
-    if (!res.ok) throw new ValidationError("config patch failed", res.errors);
+    if (!res.ok) throw configChangeRefused(res, "config patch failed");
   }
   return clearedAssignments;
 }

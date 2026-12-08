@@ -51,7 +51,13 @@ import {
 } from "../../data/repositories/SourceRepository.js";
 import { getDevice } from "../../data/repositories/DeviceRepository.js";
 import { gatewayHostedDescriptors } from "../../internal-source-descriptors.js";
-import { BadGatewayError, HttpError, NotFoundError, ValidationError } from "../errors.js";
+import {
+  BadGatewayError,
+  HttpError,
+  NotFoundError,
+  ValidationError,
+  configChangeRefused,
+} from "../errors.js";
 import type { DeviceWsServer } from "../../ws.js";
 import type { ConfigStore } from "../../config-store.js";
 import type { Db } from "../../data/types.js";
@@ -692,10 +698,7 @@ export class SourceSettingsService {
       return { ...current, sources };
     });
     if (!result.ok) {
-      throw new ValidationError(
-        "The configuration refused this change",
-        "errors" in result ? result.errors : undefined,
-      );
+      throw configChangeRefused(result, "The configuration refused this change");
     }
   }
 

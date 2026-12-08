@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   killWindowsJob,
   runWindowsJob,
+  nodeCommandInvocation,
   ProcessOutput,
   type ProcessOutputConsumer,
 } from "@omnesis/core";
@@ -81,6 +82,7 @@ export function runChild(
   onSpawn?: (pid: number) => void,
 ): Promise<ProcessResult> {
   if (process.platform === "win32") return runWindowsJob(command, args, opts, onSpawn);
+  const invocation = nodeCommandInvocation(command, args);
   return new Promise((resolve) => {
     const empty = (failure: ProcessResult["failure"], failureMessage?: string): ProcessResult => ({
       exitCode: null,
@@ -96,7 +98,7 @@ export function runChild(
     }
     let proc: ChildProcess;
     try {
-      proc = spawn(command, [...args], {
+      proc = spawn(invocation.command, invocation.args, {
         detached: process.platform !== "win32",
         windowsHide: true,
         stdio: [

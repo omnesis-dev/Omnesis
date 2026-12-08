@@ -38,7 +38,7 @@ import { readTestInstance } from "../services/test-instance.js";
 import { telemetryStatus } from "../services/telemetry.js";
 import { GATEWAY_VERSION } from "../../version.js";
 import { GATEWAY_COMPAT } from "../../compat.js";
-import { BadRequestError, ValidationError } from "../errors.js";
+import { BadRequestError, ValidationError, configChangeRefused } from "../errors.js";
 import { inactiveDictationStatus, type DictationFeatureStatus } from "../../dictation/index.js";
 import type { ReleaseCheckSnapshot } from "@omnesis/core/release-check";
 import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
@@ -50,12 +50,16 @@ import type { StatusCache } from "../services/StatusCache.js";
 import type { RouteApp } from "./types.js";
 import type Database from "better-sqlite3";
 import type { LabFlags } from "../../lab/store.js";
+import type { ManagedInstallationService } from "../services/ManagedInstallationService.js";
 
 type Db = Database.Database;
 
 const log = createLogger("gateway:http").child("routes:status");
 
 export interface StatusRoutesDeps {
+  /** What a managing program owns; `/status` names it so clients can mark its controls. */
+  managedInstallation?: Pick<ManagedInstallationService, "status">;
+  storageProtection?: import("../../storage-protection.js").GatewayStorageProtection;
   /** Whether this installation has the gateway's own Tailscale device (its helper program). */
   tailscaleEmbed?: boolean;
   getLabStatus?: () => LabFlags;
@@ -250,7 +254,9 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
   // plugin reads it to decide whether to register them. It is public for the
   // same reason `experimental` is — a harness asks before it holds a token.
   app.get("/health", scope.public(), (c) => {
+    c.header("Cache-Control", "no-store");
     return c.json({
+      ...(deps.storageProtection ? { storageProtection: deps.storageProtection } : {}),
       status: "ok",
       version: GATEWAY_VERSION,
       experimental: experimentalVisible(),
@@ -442,7 +448,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
         () => materialized,
         configDir,
       );
-      if (!res.ok) throw new ValidationError("Validation failed", res.errors);
+      if (!res.ok) throw configChangeRefused(res);
       return c.json({
         ok: true,
         version: res.version,
@@ -469,7 +475,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
         () => materialized,
         configDir,
       );
-      if (!res.ok) throw new ValidationError("Validation failed", res.errors);
+      if (!res.ok) throw configChangeRefused(res);
       return c.json({
         ok: true,
         version: res.version,
@@ -633,6 +639,9 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       // experimental sources, Watches, Briefs, and other gated tools. Off by default.
       experimental: experimentalVisible(),
       ...(deps.tailscaleEmbed ? { tailscaleEmbed: true } : {}),
+      // Present only when a program manages this installation: who, and what it owns, so a
+      // client marks exactly the controls whose changes the gateway would refuse.
+      ...managedStatus(deps.managedInstallation),
       // Gateway-wide developer mode (OMNESIS_DEV_MODE). Separate from
       // experimental. Clients read this to reveal the "developer annotations"
       // capture affordance (portal ⚑ button, mobile shake-to-annotate). Off by
@@ -690,6 +699,11 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       locale: (configStore?.get() ?? config)?.locale ?? "auto",
     });
   });
+}
+
+function managedStatus(service: StatusRoutesDeps["managedInstallation"]) {
+  const managed = service?.status();
+  return managed ? { managed } : {};
 }
 
 async function putConfigWithSecretCleanup<T extends { ok: boolean; config?: OmnesisConfig }>(

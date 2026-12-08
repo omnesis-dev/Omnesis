@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { scope } from "../../scope.js";
-import { computeSelfCandidate } from "../../../domain/SelfIdentity.js";
+import { validateJson } from "../../validate.js";
+import { selfChoiceBody } from "../../schemas/index.js";
 import type { AdminRoutesDeps } from "./internals.js";
 import type { RouteApp } from "../types.js";
 
@@ -14,11 +15,24 @@ import type { RouteApp } from "../types.js";
  * Proposes who the operator is from their already-authenticated accounts when
  * no canonical self exists yet (the account email IS the source id), so a
  * Gmail-only install isn't left without one. It's a suggestion the operator
- * confirms — via the portal banner or `omnesis self set` — never an automatic
- * election. See `computeSelfCandidate` for the conservative rules.
+ * confirms, never an automatic election. See `computeSelfCandidate` for the
+ * conservative rules.
+ *
+ *   PUT /admin/self   { personId } | { email } | { phone }
+ *
+ * The owner's answer, applied at once: the chosen person, or the person known
+ * by the chosen address or number, becomes self (a new self when nobody is
+ * known by it yet), and `config.self` is replaced with that self's identity so
+ * the next start agrees. No restart is needed. A config change that would be
+ * refused (409 `MANAGED_SETTING`, or 400) leaves the database unchanged.
  */
 export function mountSelfRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
   app.get("/admin/self/candidate", scope.admin(), (c) => {
-    return c.json({ candidate: computeSelfCandidate(deps.db, deps.getConfig?.().self) });
+    return c.json({ candidate: deps.selfIdentity.candidate() });
+  });
+
+  app.put("/admin/self", scope.admin(), validateJson(selfChoiceBody), async (c) => {
+    const { id, ...identity } = await deps.selfIdentity.elect(c.req.valid("json"));
+    return c.json({ ok: true, personId: id, self: identity });
   });
 }

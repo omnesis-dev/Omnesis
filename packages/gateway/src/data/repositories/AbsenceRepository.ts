@@ -34,11 +34,6 @@
  * than leaving the gateway to infer one.
  */
 
-import {
-  inventoryIsSealed,
-  inventoryWasReconciled,
-  pruneMembershipInventories,
-} from "./MembershipInventoryRepository.js";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import {
@@ -51,9 +46,14 @@ import {
   type AbsenceImportPolicy,
   type AbsenceImportWindow,
 } from "../../absence/import-window.js";
-import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
-import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
 import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
+import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
+import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
+import {
+  inventoryIsSealed,
+  inventoryWasReconciled,
+  pruneMembershipInventories,
+} from "./MembershipInventoryRepository.js";
 import type { Db } from "../types.js";
 
 const log = createLogger("gateway").child("absence");

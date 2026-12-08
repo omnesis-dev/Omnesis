@@ -8,7 +8,7 @@ import {
   ConflictError,
   NotFoundError,
   ServiceUnavailableError,
-  ValidationError,
+  configChangeRefused,
 } from "../http/errors.js";
 import {
   captureStorageRetentionBindingInputs,
@@ -172,7 +172,7 @@ export class StorageService {
           if (maxAgeDays !== null) retention.push({ sourceId, maxAgeDays });
           return applyMergePatch(current, { gateway: { storage: { retention } } });
         });
-        if (!result.ok) throw new ValidationError("Invalid storage settings", result.errors);
+        if (!result.ok) throw configChangeRefused(result, "Invalid storage settings");
         if (maxAgeDays !== null) {
           if (
             !this.policies().some(
@@ -211,7 +211,7 @@ export class StorageService {
     if (!this.deps.configStore)
       throw new ServiceUnavailableError("Storage settings are unavailable");
     const result = await this.deps.configStore.patch(patch);
-    if (!result.ok) throw new ValidationError("Invalid storage settings", result.errors);
+    if (!result.ok) throw configChangeRefused(result, "Invalid storage settings");
   }
 
   private serializePolicy<T>(operation: () => Promise<T>): Promise<T> {

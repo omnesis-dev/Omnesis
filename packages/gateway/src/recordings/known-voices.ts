@@ -84,6 +84,11 @@ export interface KnownVoicesDeps {
   voices: () => VoiceSeparator | null;
   /** `inference.recordings.knownVoices`, read on every use. */
   setting: () => VoiceSetting;
+  /**
+   * False while voices must not be written, such as while a restored library
+   * waits for its review. Deleting a voice on request still goes ahead.
+   */
+  writable?: () => boolean;
   now: () => Date;
 }
 
@@ -126,13 +131,15 @@ export class KnownVoices {
       return { kind: "missing" };
     }
     const separator = this.deps.voices();
-    if (!separator) return { kind: "unavailable" };
+    if (!separator || !this.writable()) return { kind: "unavailable" };
     const admitted = { revocations: this.revocations, enrolment: ++this.enrolments };
-    const clip = await readEnrolmentClip(separator, audio, mimeType);
+    const clip = await readEnrolmentClip(separator, audio, mimeType, () => this.writable());
+    if (!this.writable()) return { kind: "unavailable" };
     if (clip.kind !== "voice") return clip;
     const id = voiceId ?? randomUUID();
     return this.inQueue(async (): Promise<EnrollKnownVoiceOutcome> => {
       if (this.setting() !== "match") return { kind: "off" };
+      if (!this.writable()) return { kind: "unavailable" };
       if (
         this.revocations !== admitted.revocations ||
         (voiceId !== undefined && !getRecordingKnownVoice(this.deps.readDb, voiceId)) ||
@@ -180,6 +187,7 @@ export class KnownVoices {
 
   /** Delete every voice while the setting is off: a pass's catch-up for a change it missed. */
   async sweep(): Promise<void> {
+    if (!this.writable()) return;
     if (this.setting() === "off" && listRecordingKnownVoices(this.deps.readDb).length > 0) {
       await this.deleteAll();
     }
@@ -223,6 +231,10 @@ export class KnownVoices {
 
   private setting(): VoiceSetting {
     return this.deps.setting() === "match" ? "match" : "off";
+  }
+
+  private writable(): boolean {
+    return this.deps.writable?.() ?? true;
   }
 
   private personExists(personId: string): boolean {
