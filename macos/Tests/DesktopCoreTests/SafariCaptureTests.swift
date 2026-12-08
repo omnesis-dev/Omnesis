@@ -229,14 +229,15 @@ final class SafariCaptureTests: XCTestCase {
     private final class Served {
         let listener = NSXPCListener.anonymous()
         let delegate: SafariCaptureListener
-        let handled = Counter()
+        let handled: Counter
 
         init(
             _ capture: SafariCaptureService,
             identify: @escaping SafariCaptureListener.Identify,
             bind: @escaping SafariCaptureListener.Bind = { _ in nil }
         ) {
-            let handled = handled
+            let handled = Counter()
+            self.handled = handled
             delegate = SafariCaptureListener(identify: identify, bind: bind) { request, peer in
                 handled.increment()
                 return await capture.handle(request, from: peer)

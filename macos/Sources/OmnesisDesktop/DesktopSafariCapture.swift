@@ -18,7 +18,7 @@ enum DesktopSafariExtensionState: Equatable {
 }
 
 /// Whether this Mac's Safari capture agent holds a credential it can send captures with.
-enum DesktopSafariCredentialState: Equatable {
+enum DesktopSafariCredentialState: Equatable, Sendable {
     case unknown
     /// This Mac is still getting its own place in the library, or the credential is being made.
     case preparing

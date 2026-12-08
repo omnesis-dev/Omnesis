@@ -25,7 +25,7 @@ struct DesktopSafariCaptureAgent: Sendable {
 
     static let live = DesktopSafariCaptureAgent(
         read: {
-            switch SMAppService.agent(plistName: plistName).status {
+            switch SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName).status {
             case .enabled: .enabled
             case .requiresApproval: .approvalRequired
             case .notRegistered: .notRegistered
@@ -33,9 +33,9 @@ struct DesktopSafariCaptureAgent: Sendable {
             @unknown default: .unavailable
             }
         },
-        register: { try SMAppService.agent(plistName: plistName).register() },
+        register: { try SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName).register() },
         unregister: {
-            let service = SMAppService.agent(plistName: plistName)
+            let service = SMAppService.agent(plistName: DesktopSafariCaptureAgent.plistName)
             if service.status == .enabled || service.status == .requiresApproval { try service.unregister() }
         }
     )
