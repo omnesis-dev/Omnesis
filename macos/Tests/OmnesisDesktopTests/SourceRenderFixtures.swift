@@ -135,6 +135,9 @@ enum SourceRenderFixtures {
         let mailSource = source("mail:maya", "mail", account: "maya.reeves@example.com", config: #"{"params":{"folders":"Inbox, Sent"}}"#)
         let revision = String(repeating: "a", count: 64)
         let mail = #"{"source":\#(mailSource),"revision":"\#(revision)"}"#
+        let mailSettings = #"{"sourceId":"mail:maya","type":"mail","accountId":"maya.reeves@example.com","revision":"r1","fields":["#
+            + #"{"name":"syncInterval","kind":"string","label":"Sync every","owner":"omnesis","change":"next-sync","default":"12h"}],"#
+            + #""shared":{"syncInterval":{"value":"12h","origin":"default"}}}"#
         SourceRenderLibrary.register(host) { request in
             let path = request.url?.path ?? ""
             switch path {
@@ -144,6 +147,7 @@ enum SourceRenderFixtures {
             case "/admin/sources/descriptors": return #"{"deviceId":"local","items":\#(descriptors)}"#
             case "/admin/sources/permissions": return access
             case "/admin/sources/mail:maya", "/admin/sources/mail:maya/members/local": return mail
+            case "/admin/sources/mail:maya/settings": return mailSettings
             case "/sources/mail:maya/recent": return recent
             default: return path.hasPrefix("/sources/") ? #"{"kind":"empty"}"# : "{}"
             }

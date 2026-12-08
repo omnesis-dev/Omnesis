@@ -173,6 +173,10 @@ struct DesktopSourceSettingsView: View {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
             } else {
                 settings(source)
+                if source.hasSettings != false {
+                    DesktopSourceSettingsEditorView(editor: flow.omnesisSettings, disabled: flow.busy) { await flow.reloadKeepingEdits() }
+                        .task(id: flow.sourceId) { await flow.omnesisSettings.load() }
+                }
                 computers(source)
             }
             manage(source)
@@ -279,7 +283,9 @@ struct DesktopSourceSettingsView: View {
                     }
                     HStack {
                         Spacer()
-                        Button("Save") { Task { await flow.saveShared() } }.buttonStyle(DesktopButtonStyle(primary: true))
+                        Button("Save") { Task { await flow.saveShared()
+                            await reloadOmnesisSettings()
+                        } }.buttonStyle(DesktopButtonStyle(primary: true))
                             .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-shared")
                     }
                 }
@@ -322,7 +328,9 @@ struct DesktopSourceSettingsView: View {
                         }
                         Spacer()
                         if !flow.localParams.isEmpty {
-                            Button("Save") { Task { await flow.saveLocal() } }.buttonStyle(DesktopButtonStyle(primary: true))
+                            Button("Save") { Task { await flow.saveLocal()
+                                await reloadOmnesisSettings()
+                            } }.buttonStyle(DesktopButtonStyle(primary: true))
                                 .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                         }
                     }
@@ -404,6 +412,12 @@ struct DesktopSourceSettingsView: View {
             descriptorId: source.type, deviceId: target, sourceId: source.id, accountId: source.accountId, params: [:]
         )
         store.presentAccess = true
+    }
+
+    /// The Omnesis settings share the source's stored values, so a save of its own settings moves their
+    /// revision too.
+    private func reloadOmnesisSettings() async {
+        if flow.error == nil, source?.hasSettings != false { await flow.omnesisSettings.load() }
     }
 
     private var isLocalSelectedDevice: Bool {

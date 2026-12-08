@@ -1761,6 +1761,10 @@ final class DesktopSourceSetupTests: XCTestCase {
                 if let scopedDescriptors { return try scopedDescriptors(selected) }
                 return try metadata.response(deviceId: selected)
             }
+            // A source's page also reads the gateway's settings view; these sources have no Omnesis settings.
+            if request.httpMethod == "GET", let path = request.url?.path, path.hasPrefix("/admin/sources/"), path.hasSuffix("/settings") {
+                return #"{"sourceId":"fixture-source","revision":"fixture","fields":[]}"#
+            }
             return try reply(request)
         }
         SourceSetupRegistry.shared.add(host, script)
