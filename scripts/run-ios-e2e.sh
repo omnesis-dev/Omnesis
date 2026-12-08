@@ -110,6 +110,13 @@ for feature in tasks watches sourceFilters; do
     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
     -X PUT --data '{"enabled":true}' "${URL}/admin/lab/$feature" >/dev/null
 done
+# Filter lists reach the gateway on each source's next sync once the opt-in
+# is on, so sync every source now instead of waiting for its interval.
+for source_id in $(curl -skf -H "Authorization: Bearer $TOKEN" "${URL}/admin/sources" |
+  python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(s['id'] for s in d.get('items', d.get('sources', []))))"); do
+  curl -sk -o /dev/null -H "Authorization: Bearer $TOKEN" -X POST \
+    "${URL}/admin/sources/$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$source_id")/sync" || true
+done
 
 # Poll until Jane Doe resolves in the people graph. `synth-gateway.sh
 # seed_sources` returns when /admin/sources/add POSTs land, but

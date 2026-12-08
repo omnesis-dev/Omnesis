@@ -72,6 +72,13 @@ TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
 # The access-level case authors source filters, which need their own Lab choice.
 curl -skf -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -X PUT --data '{"enabled":true}' "${URL}/admin/lab/sourceFilters" >/dev/null
+# Filter lists reach the gateway on each source's next sync once the opt-in
+# is on, so sync every source now instead of waiting for its interval.
+for source_id in $(curl -skf -H "Authorization: Bearer $TOKEN" "${URL}/admin/sources" |
+  python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(s['id'] for s in d.get('items', d.get('sources', []))))"); do
+  curl -sk -o /dev/null -H "Authorization: Bearer $TOKEN" -X POST \
+    "${URL}/admin/sources/$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$source_id")/sync" || true
+done
 FINGERPRINT="$(openssl x509 -fingerprint -sha256 -noout -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" | cut -d= -f2 | tr -d ':')"
 
 # Wait for at least one document to be ingested so search has something to return.
