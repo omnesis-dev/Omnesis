@@ -346,7 +346,8 @@ final class SafariCaptureTests: XCTestCase {
         let elsewhere = URL(fileURLWithPath: "/usr/bin/true")
         let wrongPlace = await send(SafariCaptureServerTrust.Identity(requirement: own.requirement, executable: elsewhere))
         XCTAssertEqual(wrongPlace["reason"] as? String, "network")
-        let wrongCode = await send(SafariCaptureServerTrust.Identity(requirement: #"identifier "dev.omnesis.desktop.background""#, executable: own.executable))
+        let helperRequirement = #"identifier "dev.omnesis.desktop.background""#
+        let wrongCode = await send(SafariCaptureServerTrust.Identity(requirement: helperRequirement, executable: own.executable))
         XCTAssertEqual(wrongCode["reason"] as? String, "network")
         XCTAssertEqual(handled.value, 0)
 
@@ -425,7 +426,8 @@ final class SafariCaptureTests: XCTestCase {
         strict["fingerprint"] = nil
         strict["spkiFingerprint"] = String(repeating: "d", count: 64)
         strict["directCandidates"] = [] as [Any]
-        let stored = await keyPinned.handle(try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": strict])), from: .application)
+        let storeStrict = try SafariCaptureLink.decode(SafariCaptureLink.request(.store, fields: ["credential": strict]))
+        let stored = await keyPinned.handle(storeStrict, from: .application)
         XCTAssertNotNil(stored["credential"] as? [String: Any])
         let refused = await keyPinned.handle(try repin(renewal), from: .application)
         XCTAssertEqual(refused["reason"] as? String, "refused")
@@ -452,6 +454,16 @@ private final class PeerSwitch: @unchecked Sendable {
 private final class Counter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
-    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
-    func increment() { lock.lock(); count += 1; lock.unlock() }
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    func increment() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
 }

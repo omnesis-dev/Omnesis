@@ -99,9 +99,10 @@ final class DesktopSafariCaptureTests: XCTestCase {
         let after = DesktopSafariCredentialPlan(connection: try home("ZmljdGlvbmFsLXJlbmV3ZWQ="), deviceId: deviceId)
         XCTAssertEqual(before.generation, after.generation, "renewal keeps the app's connection")
         XCTAssertNotEqual(before.fingerprint, after.fingerprint)
+        let first = try XCTUnwrap(before.fingerprint)
         let held: [String: Any] = [
             "deviceId": deviceId, "generation": before.generation, "url": before.url,
-            "tlsMode": before.tlsMode.rawValue, "fingerprint": try XCTUnwrap(before.fingerprint), "rejected": false,
+            "tlsMode": before.tlsMode.rawValue, "fingerprint": first, "rejected": false,
         ]
         XCTAssertEqual(before.step(from: held), .current)
         XCTAssertEqual(after.step(from: held), .repin)
@@ -115,7 +116,9 @@ final class DesktopSafariCaptureTests: XCTestCase {
 
         // Anything but the pin differing calls for a new credential, as does none at all.
         XCTAssertEqual(after.step(from: nil), .mint)
-        let others: [(String, Any)] = [("rejected", true), ("deviceId", "another-device"), ("generation", "another"), ("url", "https://localhost:1")]
+        let others: [(String, Any)] = [
+            ("rejected", true), ("deviceId", "another-device"), ("generation", "another"), ("url", "https://localhost:1"),
+        ]
         for (key, value) in others {
             var other = held
             other[key] = value

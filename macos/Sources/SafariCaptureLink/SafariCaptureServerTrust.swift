@@ -46,7 +46,8 @@ public enum SafariCaptureServerTrust {
     public static func backgroundService(
         extensionBundle: URL = Bundle.main.bundleURL,
         team: String? = SafariCaptureLink.signingTeam()
-    ) throws -> Identity {
+    ) throws
+        -> Identity {
         guard let team, SafariCaptureLink.isTeam(team),
               let application = containingApplication(of: extensionBundle) else { throw Failure.unknownService }
         return Identity(
