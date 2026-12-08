@@ -142,6 +142,28 @@ final class DesktopAPI: @unchecked Sendable {
     struct LooseReply: Decodable {}
 }
 
+/// One path segment or query value of a library API path, carrying an identifier the library or
+/// the person supplied. Only RFC 3986 unreserved ASCII characters stay as they are; everything
+/// else, including `/`, `?`, `#`, `%` and every non-ASCII character, is percent-encoded byte by
+/// byte. "." and ".." would name the current or parent path when resolved, so they are refused,
+/// as is an empty value.
+func pathPart(_ value: String) throws -> String {
+    guard !value.isEmpty, value != ".", value != ".." else {
+        throw DesktopAPIError.message("That item can’t be reached by its name.")
+    }
+    var encoded = ""
+    for byte in value.utf8 {
+        switch byte {
+        case UInt8(ascii: "A") ... UInt8(ascii: "Z"), UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "0") ... UInt8(ascii: "9"),
+             UInt8(ascii: "-"), UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "~"):
+            encoded.unicodeScalars.append(Unicode.Scalar(byte))
+        default:
+            encoded += String(format: "%%%02X", byte)
+        }
+    }
+    return encoded
+}
+
 enum DesktopAPIError: LocalizedError {
     case message(String)
     case refusal(status: Int, code: String?, message: String)

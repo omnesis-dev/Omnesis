@@ -196,6 +196,43 @@ final class DesktopIntentDraftBindingTests: XCTestCase {
         }
     }
 
+    func testAHeldQuestionIsSentOnlyWhileItsAnswerIsStillExpected() async throws {
+        try await withFixture { fixture in
+            fixture.router.enqueue(question: "Fill in this invented draft.")
+            let filled = try XCTUnwrap(fixture.router.pending)
+            XCTAssertFalse(fixture.router.sendsOnArrival(filled))
+            XCTAssertFalse(fixture.router.holdsQuestion)
+            fixture.router.ask("When is the invented review due?")
+            let asked = try XCTUnwrap(fixture.router.pending)
+            fixture.clock.advance(by: DesktopActionRouter.heldQuestionLifetime - .seconds(1))
+            XCTAssertTrue(fixture.router.sendsOnArrival(asked))
+            XCTAssertTrue(fixture.router.holdsQuestion)
+            fixture.clock.advance(by: .seconds(1))
+            XCTAssertFalse(fixture.router.sendsOnArrival(asked))
+            XCTAssertFalse(fixture.router.holdsQuestion, "The notice must not promise to ask a question that is no longer sent")
+        }
+    }
+
+    func testAnExpiredHeldQuestionIsFilledInWithoutBeingSent() async throws {
+        try await withFixture { fixture in
+            let context = try fixture.bind()
+            fixture.router.ask("Which invented plan is due first?")
+            fixture.clock.advance(by: DesktopActionRouter.heldQuestionLifetime + .seconds(60))
+            var prepared = 0
+            XCTAssertTrue(fixture.observation(context).apply(
+                to: fixture.chat,
+                context: context,
+                currentContext: fixture.store.apiContext,
+                router: fixture.router
+            ) { prepared += 1 })
+            XCTAssertEqual(prepared, 1)
+            XCTAssertNil(fixture.router.pending)
+            XCTAssertEqual(fixture.chat.input, "Which invented plan is due first?")
+            XCTAssertNil(fixture.chat.heldQuestion, "An expired question waits in the composer for the person to send")
+            XCTAssertFalse(fixture.chat.busy)
+        }
+    }
+
     private func withFixture(_ operation: @MainActor (DraftBindingFixture) throws -> Void) async rethrows {
         let fixture = DraftBindingFixture()
         defer { fixture.session.invalidateAndCancel() }
@@ -224,9 +261,18 @@ private final class DraftBindingRefusalProtocol: URLProtocol, @unchecked Sendabl
 }
 
 @MainActor
+private final class FixtureClock {
+    private(set) var now = ContinuousClock.now
+    func advance(by duration: Duration) {
+        now = now.advanced(by: duration)
+    }
+}
+
+@MainActor
 private final class DraftBindingFixture {
     let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
-    let router = DesktopActionRouter()
+    let clock: FixtureClock
+    let router: DesktopActionRouter
     let chat = DesktopChat()
     let session: URLSession
     private var contexts: [DesktopAPIContext] = []
@@ -235,6 +281,9 @@ private final class DraftBindingFixture {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [DraftBindingRefusalProtocol.self]
         session = URLSession(configuration: configuration)
+        let clock = FixtureClock()
+        self.clock = clock
+        router = DesktopActionRouter { clock.now }
     }
 
     func bind(api: DesktopAPI? = nil) throws -> DesktopAPIContext {

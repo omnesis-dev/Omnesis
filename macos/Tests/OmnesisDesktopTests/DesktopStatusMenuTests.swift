@@ -49,6 +49,14 @@ final class DesktopStatusMenuTests: XCTestCase {
         }
     }
 
+    /// A pause that remembers nothing outside this test, never the person's own paused sources.
+    private func isolatedPause() throws -> DesktopCollectionPause {
+        let suite = "omnesis-pause-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        return DesktopCollectionPause(defaults: defaults)
+    }
+
     private func readyStore(_ probe: Probe) async throws -> (DesktopStore, URLSession) {
         let startup = DesktopAutomaticStartup(read: { probe.startup }, register: {})
         let store = DesktopStore(startRuntime: false, automaticStartup: startup, nativeOwnerVerified: true, monitorPrerequisites: false)
@@ -75,7 +83,7 @@ final class DesktopStatusMenuTests: XCTestCase {
     }
 
     func testRealStatusButtonHasApplicationSemanticsAndOwnRemovalIsIdempotent() throws {
-        let controller = DesktopStatusMenu(store: .preview(), actions: Probe().actions)
+        let controller = try DesktopStatusMenu(store: .preview(), actions: Probe().actions, pause: isolatedPause())
         defer { controller.invalidate() }
         controller.install()
         let item = try XCTUnwrap(controller.statusItem)
@@ -98,7 +106,7 @@ final class DesktopStatusMenuTests: XCTestCase {
     }
 
     func testNativeCommandTitlesAndAccessibilityLabelsMatch() throws {
-        let controller = DesktopStatusMenu(store: .preview(), actions: Probe().actions)
+        let controller = try DesktopStatusMenu(store: .preview(), actions: Probe().actions, pause: isolatedPause())
         controller.install()
         defer { controller.invalidate() }
         for title in ["Tell Omnesis…", "Ask Omnesis…", "Sync Now", "Open Omnesis", "Settings…", "Quit Omnesis"] {
@@ -116,7 +124,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let probe = Probe()
         let (store, session) = try await readyStore(probe)
         defer { session.invalidateAndCancel() }
-        let controller = DesktopStatusMenu(store: store, actions: probe.actions)
+        let controller = try DesktopStatusMenu(store: store, actions: probe.actions, pause: isolatedPause())
         controller.install()
         defer { controller.invalidate() }
         XCTAssertNil(controller.menu.item(withTitle: "Sources"))
@@ -151,7 +159,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let probe = Probe()
         let (store, session) = try await readyStore(probe)
         defer { session.invalidateAndCancel() }
-        let controller = DesktopStatusMenu(store: store, actions: probe.actions)
+        let controller = try DesktopStatusMenu(store: store, actions: probe.actions, pause: isolatedPause())
         controller.install()
         defer { controller.invalidate() }
         for (title, destination) in [("Ask Omnesis…", DesktopStore.Destination.ask), ("Tell Omnesis…", .notes)] {
@@ -181,22 +189,28 @@ final class DesktopStatusMenuTests: XCTestCase {
     func testDelegateInstallsOnceForEitherConfigurationLaunchOrderWithoutRootAppearance() throws {
         for configuredFirst in [false, true] {
             let delegate = DesktopApplicationDelegate()
+            delegate.collectionPause = try isolatedPause()
             let store = DesktopStore.preview()
             let probe = Probe()
+            let router = DesktopActionRouter(), laterRouter = DesktopActionRouter()
             let notification = Notification(name: NSApplication.didFinishLaunchingNotification)
-            if configuredFirst { delegate.configure(store: store, actions: probe.actions) }
+            if configuredFirst { delegate.configure(store: store, actions: probe.actions, router: router) }
             delegate.applicationDidFinishLaunching(notification)
-            if !configuredFirst { delegate.configure(store: store, actions: probe.actions) }
+            if !configuredFirst { delegate.configure(store: store, actions: probe.actions, router: router) }
             let controller = try XCTUnwrap(delegate.statusMenu)
             defer { controller.invalidate() }
             let item = try XCTUnwrap(controller.statusItem)
-            delegate.configure(store: store, actions: Probe().actions)
+            XCTAssertTrue(controller.pause === delegate.collectionPause)
+            delegate.configure(store: store, actions: Probe().actions, router: laterRouter)
             delegate.applicationDidFinishLaunching(notification)
+            XCTAssertNil(laterRouter.presentMain, "Only the first configuration installs the router's window action")
+            router.presentMain?()
+            XCTAssertEqual(probe.main, 1, "A question from Spotlight or Siri opens the window through the first scene actions")
             XCTAssertTrue(delegate.statusMenu === controller)
             XCTAssertTrue(controller.statusItem === item)
             XCTAssertTrue(delegate.store === store)
             try press("Open Omnesis", in: controller)
-            XCTAssertEqual(probe.main, 1, "Repeated App.body evaluation must retain the first immutable scene actions")
+            XCTAssertEqual(probe.main, 2, "Repeated App.body evaluation must retain the first immutable scene actions")
             XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApp))
         }
     }

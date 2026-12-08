@@ -27,7 +27,7 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
                 // The daemon remains independently supervised if opening presentation fails.
                 try? await BackgroundMainApplication.openIfNeeded(mainBundle)
             } catch {
-                DesktopDiagnostics.background.error("Background service preparation failed: \(String(describing: error), privacy: .public)")
+                DesktopDiagnostics.background.error("Background service preparation failed (\(DesktopDiagnostics.code(error), privacy: .public)): \(String(describing: error), privacy: .private)")
                 DesktopApplicationTermination.request()
             }
         }
@@ -53,7 +53,7 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
         switch retirementIntent.observe(inTrash: inTrash) {
         case .unchanged: return
         case .retire:
-            service?.freezeStarts()
+            service?.freezeStarts(permanently: true)
             service?.retireSafariCapture()
             retireOwnedLibrary()
         case .shutdown:
@@ -112,7 +112,11 @@ final class BackgroundDelegate: NSObject, NSApplicationDelegate {
             let deadline = ContinuousClock.now.advanced(by: .seconds(80))
             let result = await service?.shutdown(until: deadline)
             let confirmed = result == .confirmed
-            if !confirmed { terminating = false }
+            if !confirmed {
+                terminating = false
+                // The helper keeps running, so it must keep serving once the stopped owners exit.
+                service?.resumeAfterRefusedShutdown()
+            }
             sender.reply(toApplicationShouldTerminate: confirmed)
         }
         return .terminateLater

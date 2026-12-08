@@ -73,13 +73,7 @@ final class DesktopAuditModel {
             let page = try await context.perform { try await DesktopApprovalCenter.privacy($0).listExchangeFeed(limit: 50) }
             let sessions = (try? await context.perform { try await DesktopApprovalCenter.privacy($0).listDirectSessions(limit: 20) }) ?? directSessions
             guard !Task.isCancelled else { return }
-            // Keep older pages the person already loaded.
-            let fresh = Set(page.exchanges.map(\.id))
-            let oldest = page.exchanges.last?.createdAt ?? .max
-            let older = exchanges.filter { !fresh.contains($0.id) && $0.createdAt < oldest }
-            let keepsOlder = exchanges.count > page.exchanges.count && !older.isEmpty
-            exchanges = page.exchanges + (keepsOlder ? older : [])
-            if !keepsOlder { nextCursor = page.nextCursor }
+            (exchanges, nextCursor) = Self.refreshed(shown: exchanges, nextCursor: nextCursor, newest: page)
             directSessions = sessions
             failure = nil
         } catch {
@@ -87,6 +81,23 @@ final class DesktopAuditModel {
             if exchanges.isEmpty { failure = DesktopPlainFailure.message(error, fallback: "The audit could not be loaded.") }
         }
         loaded = true
+    }
+
+    /// Puts the newest page in front of what is shown. Older pages the person already loaded stay,
+    /// with their cursor, only while the newest page reaches them: when it shares no exchange with
+    /// what is shown, more arrived than one page holds and the exchanges between the two were never
+    /// loaded, so the older ones are dropped and paging continues from the newest page's cursor.
+    static func refreshed(
+        shown: [PrivacyExchangePresentation],
+        nextCursor: String?,
+        newest page: PrivacyExchangeFeedPage
+    ) -> (exchanges: [PrivacyExchangePresentation], nextCursor: String?) {
+        let fresh = Set(page.exchanges.map(\.id))
+        let oldest = page.exchanges.last?.createdAt ?? .max
+        let older = shown.filter { !fresh.contains($0.id) && $0.createdAt < oldest }
+        let contiguous = shown.contains { fresh.contains($0.id) }
+        guard contiguous, shown.count > page.exchanges.count, !older.isEmpty else { return (page.exchanges, page.nextCursor) }
+        return (page.exchanges + older, nextCursor)
     }
 
     func loadMore(context: DesktopAPIContext) async {

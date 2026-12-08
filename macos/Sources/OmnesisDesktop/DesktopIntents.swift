@@ -9,19 +9,31 @@ import SwiftUI
 /// Hands a request to start a conversation from wherever it was made (the menu, the toolbar, Spotlight or Siri) to
 /// the Ask page. A request waits here until an Ask page bound to a usable library takes it, so a question asked
 /// while Omnesis is still starting, or before setup is finished, is kept rather than dropped.
+///
+/// A question asked from Spotlight or Siri is sent on arrival only while the person can still expect its answer:
+/// held longer than `heldQuestionLifetime`, for example while setup is finished much later, it is filled in for
+/// the person to send rather than sent on its own.
 @MainActor @Observable
 final class DesktopActionRouter {
     static let shared = DesktopActionRouter()
+    static let heldQuestionLifetime: Duration = .seconds(120)
+
     struct Request: Equatable {
         let id: UUID
         let question: String?
         /// The question was already asked elsewhere, so Ask sends it as soon as it can instead of only filling it in.
         var sends = false
+        var askedAt = ContinuousClock.now
     }
 
     var pending: Request?
     /// Brings the main window forward. The app scene provides it; it stays unset in tests.
     @ObservationIgnored var presentMain: (@MainActor () -> Void)?
+    private let now: @MainActor () -> ContinuousClock.Instant
+
+    init(now: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }) {
+        self.now = now
+    }
 
     /// Starts a new conversation, with `question` filled in but not sent.
     func enqueue(question: String?) {
@@ -30,13 +42,18 @@ final class DesktopActionRouter {
 
     /// A question asked from Spotlight, Siri or Shortcuts: a new conversation that sends it.
     func ask(_ question: String) {
-        pending = Request(id: UUID(), question: question, sends: true)
+        pending = Request(id: UUID(), question: question, sends: true, askedAt: now())
         presentMain?()
     }
 
-    /// True while a question asked elsewhere waits for Omnesis to be ready.
+    /// Whether Ask sends `request` as it takes it, rather than only filling the question in.
+    func sendsOnArrival(_ request: Request) -> Bool {
+        request.sends && request.askedAt.duration(to: now()) < Self.heldQuestionLifetime
+    }
+
+    /// True while a question asked elsewhere waits for Omnesis to be ready and will still be sent.
     var holdsQuestion: Bool {
-        pending?.sends == true
+        pending.map { sendsOnArrival($0) } ?? false
     }
 
     @discardableResult func consume(_ request: Request) -> Bool {

@@ -41,7 +41,11 @@ final class BackgroundService {
     private var drainingRetirement: DesktopBackgroundDaemonProcess?
     private var retry: Task<Void, Never>?
     private var failures = 0
-    private var closing = false
+    private let admission = DesktopBackgroundAdmission()
+    private var closing: Bool {
+        !admission.isOpen
+    }
+
     private var relinquishing = false
     private var desired = false
 
@@ -136,7 +140,7 @@ final class BackgroundService {
             }
             relinquishing = true
             shutdownRequested = true
-            freezeStarts()
+            freezeStarts(permanently: true)
             guard await drainOwnership(until: deadline.advanced(by: .milliseconds(-100))) == .confirmed else {
                 return .init(request: request, epoch: actualEpoch, state: .lifecycleBlocked)
             }
@@ -366,7 +370,7 @@ final class BackgroundService {
                 return nil
             }
         } catch {
-            log.error("Daemon start refused: \(String(describing: error), privacy: .public)")
+            log.error("Daemon start refused (\(DesktopDiagnostics.code(error), privacy: .public)): \(String(describing: error), privacy: .private)")
             return nil
         }
         if let starting { return activation == requested ? await starting.value : nil }
@@ -380,7 +384,7 @@ final class BackgroundService {
             epoch: runtime.lastPathComponent,
             activation: requested
         ) } catch {
-            log.error("Daemon descriptor refused: \(String(describing: error), privacy: .public)")
+            log.error("Daemon descriptor refused (\(DesktopDiagnostics.code(error), privacy: .public)): \(String(describing: error), privacy: .private)")
             return nil
         }
         let task = Task { [weak self] in await self?.launch(runtime: runtime, descriptor: encoded) }
@@ -394,7 +398,7 @@ final class BackgroundService {
         let process: DesktopBackgroundDaemonProcess
         do { process = try .launch(runtime: runtime, descriptor: descriptor) }
         catch {
-            DesktopDiagnostics.background.error("Daemon launch failed: \(String(describing: error), privacy: .public)")
+            DesktopDiagnostics.background.error("Daemon launch failed (\(DesktopDiagnostics.code(error), privacy: .public)): \(String(describing: error), privacy: .private)")
             scheduleRetry()
             return nil
         }
@@ -412,7 +416,7 @@ final class BackgroundService {
             ready = acknowledged
             return acknowledged
         } catch {
-            DesktopDiagnostics.background.error("Daemon did not become ready: \(String(describing: error), privacy: .public)")
+            DesktopDiagnostics.background.error("Daemon did not become ready (\(DesktopDiagnostics.code(error), privacy: .public)): \(String(describing: error), privacy: .private)")
             let result = await process.stopAndJoin()
             DesktopDiagnostics.background.error("Daemon exited with code \(result.code) (clean: \(result.clean))")
             if child === process { lastDaemonExit = result
@@ -454,7 +458,7 @@ final class BackgroundService {
         do {
             safariCapture = try SafariCaptureServer.live(service: safariCaptureService)
         } catch {
-            DesktopDiagnostics.background.notice("Safari capture is not available: \(String(describing: error), privacy: .public)")
+            DesktopDiagnostics.background.notice("Safari capture is not available (\(DesktopDiagnostics.code(error), privacy: .public)): \(String(describing: error), privacy: .private)")
         }
     }
 
@@ -465,9 +469,11 @@ final class BackgroundService {
         safariCaptureService.forget()
     }
 
-    /// Refuse new launch requests before portable retirement starts draining its own runtime.
-    func freezeStarts() {
-        closing = true
+    /// Refuse new launch requests before a shutdown or retirement starts draining. Retirement and
+    /// handing ownership to another helper freeze for good; a shutdown's freeze reopens only through
+    /// `resumeAfterRefusedShutdown()`.
+    func freezeStarts(permanently: Bool = false) {
+        admission.freeze(permanently ? .permanent : .shutdown)
         invalidateNearby()
         preparationGate.close()
         retry?.cancel()
@@ -493,7 +499,7 @@ final class BackgroundService {
     /// Trash preparation can close the daemon, but an explicit shutdown wins any later launch.
     func prepareRetirement(until deadline: ContinuousClock.Instant) async -> DesktopBackgroundDrain.Result {
         let generation = originGeneration
-        freezeStarts()
+        freezeStarts(permanently: true)
         guard canLaunchRetirement(generation: generation) else { return .blocked }
         guard await drainOwnership(until: deadline) == .confirmed else { return .blocked }
         guard canLaunchRetirement(generation: generation), ContinuousClock.now < deadline else { return .blocked }
@@ -551,6 +557,34 @@ final class BackgroundService {
     private func joinNearby(until deadline: ContinuousClock.Instant) async -> DesktopBackgroundDrain.Result {
         guard let nearbyClose else { return .confirmed }
         return await nearbyClose.join(until: deadline) == .confirmed ? .confirmed : .blocked
+    }
+
+    /// Termination was refused after a shutdown froze admission. Once every owner that shutdown
+    /// stopped has physically exited, admission reopens and the daemon starts again as it does when
+    /// the helper launches. A retirement, an ownership release or a later shutdown keeps it frozen.
+    func resumeAfterRefusedShutdown() {
+        let generation = admission.generation
+        Task { [weak self] in
+            guard let self else { return }
+            let reopened = await admission.reopen(after: generation) { [self] in await settleDrainedOwners() }
+            guard reopened else { return }
+            shutdownRequested = false
+            daemonDrain = nil
+            drainingChild = nil
+            retirementDrain = nil
+            drainingRetirement = nil
+            nearby = nil
+            nearbyClose = nil
+            failures = 0
+            DesktopDiagnostics.background.notice("Termination was refused; the background service accepts requests again")
+            if origin != nil, (try? profile?.configured()) == true { _ = await ensure(activation: nil, automatic: true) }
+        }
+    }
+
+    private func settleDrainedOwners() async {
+        _ = await daemonDrain?.settled()
+        _ = await retirementDrain?.settled()
+        if let nearbyClose { _ = await nearbyClose.join(until: ContinuousClock.now.advanced(by: .seconds(3600))) }
     }
 
     func shutdown(until deadline: ContinuousClock.Instant) async -> DesktopBackgroundDrain.Result {

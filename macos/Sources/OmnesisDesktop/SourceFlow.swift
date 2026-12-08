@@ -821,7 +821,3 @@ extension DesktopSourceFlow {
     static let reconnecting = "Omnesis can’t check on the sign-in right now. It keeps trying."
     static let fallback = "Omnesis couldn’t finish connecting this source. Check that the computer collecting it is on, then try again."
 }
-
-func pathPart(_ value: String) -> String {
-    value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-}
