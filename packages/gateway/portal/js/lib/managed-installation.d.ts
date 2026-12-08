@@ -8,6 +8,7 @@ export type ManagedItem =
   | { kind: "runtime" };
 
 export interface ManagedInstallation {
+  managerId?: string;
   by: string;
   owns: ManagedItem[];
 }

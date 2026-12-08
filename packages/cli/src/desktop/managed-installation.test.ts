@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "vitest";
 import { MANAGED_INSTALLATION_FILE, managedRefusal, readManagedInstallation } from "@omnesis/core";
 import {
   DESKTOP_MANAGER,
+  DESKTOP_MANAGER_ID,
   declareDesktopManagedDevices,
   ensureDesktopManagedInstallation,
 } from "./managed-installation.js";
@@ -36,6 +37,7 @@ test("before the gateway starts, the app owns the account link and the runtime",
     state: "declared",
     declaration: {
       version: 1,
+      managerId: "omnesis-desktop",
       by: DESKTOP_MANAGER,
       owns: [{ kind: "account-link" }, { kind: "runtime" }],
     },
@@ -68,5 +70,24 @@ test("an unchanged declaration is not rewritten, and a damaged one is replaced",
 
   writeFileSync(path, "{");
   await ensureDesktopManagedInstallation(p);
-  expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ by: DESKTOP_MANAGER });
+  expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+    managerId: DESKTOP_MANAGER_ID,
+    by: DESKTOP_MANAGER,
+  });
+});
+
+test("another program's declaration is replaced by the app's own", async () => {
+  const p = profile();
+  const path = join(p.configDir, MANAGED_INSTALLATION_FILE);
+  writeFileSync(
+    path,
+    JSON.stringify({ version: 1, by: DESKTOP_MANAGER, owns: [{ kind: "config", key: "locale" }] }),
+  );
+  await ensureDesktopManagedInstallation(p);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+    version: 1,
+    managerId: DESKTOP_MANAGER_ID,
+    by: DESKTOP_MANAGER,
+    owns: [{ kind: "account-link" }, { kind: "runtime" }],
+  });
 });

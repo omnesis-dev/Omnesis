@@ -15,6 +15,7 @@ const log = createLogger("gateway:managed-installation");
 
 /** What `/status` and `/health` say about a managed installation. */
 export interface ManagedInstallationStatus {
+  managerId?: string;
   by: string;
   owns: ManagedInstallation["owns"];
 }
@@ -40,7 +41,9 @@ export class ManagedInstallationService {
 
   status(): ManagedInstallationStatus | undefined {
     const declaration = this.source.declaration();
-    return declaration ? { by: declaration.by, owns: declaration.owns } : undefined;
+    if (!declaration) return undefined;
+    const { managerId, by, owns } = declaration;
+    return { ...(managerId ? { managerId } : {}), by, owns };
   }
 
   /** The refusal `change` would meet, for flows that report it instead of throwing. */
@@ -53,7 +56,7 @@ export class ManagedInstallationService {
     const refusal = this.refusal(change);
     if (!refusal) return;
     log.info(`Refused ${change.action}: managed by ${refusal.by}`);
-    throw new ManagedSettingError(refusal.message, refusal.by);
+    throw new ManagedSettingError(refusal.message, refusal.by, refusal.managerId);
   }
 
   /** The config-store guard: a write that changes a fixed value is refused. */

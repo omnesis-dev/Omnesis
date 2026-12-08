@@ -48,7 +48,17 @@ export type ManagedItem = z.infer<typeof managedItemSchema>;
 export const managedInstallationSchema = z
   .object({
     version: z.literal(1),
-    /** Who manages the installation, as a person reads it: "the Omnesis app on this Mac". */
+    /**
+     * A stable identifier for the managing program, such as `omnesis-desktop`. Clients that know
+     * it show the program's name in their own language; any other client, and any id a client
+     * does not know, shows `by` instead.
+     */
+    managerId: z
+      .string()
+      .max(64)
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+      .optional(),
+    /** Who manages the installation, as a person reads it in English: "the Omnesis app on this Mac". */
     by: z.string().trim().min(1).max(120),
     owns: z.array(managedItemSchema).max(128),
   })
@@ -68,6 +78,8 @@ export type ManagedChange =
 
 export interface ManagedRefusal {
   code: typeof MANAGED_SETTING_CODE;
+  /** The declaration's `managerId`, when it has one, for a client to name the manager itself. */
+  managerId?: string;
   by: string;
   message: string;
 }
@@ -126,6 +138,7 @@ export function managedRefusal(
   return refused
     ? {
         code: MANAGED_SETTING_CODE,
+        ...(declaration.managerId ? { managerId: declaration.managerId } : {}),
         by: declaration.by,
         message: managedRefusalMessage(declaration.by),
       }

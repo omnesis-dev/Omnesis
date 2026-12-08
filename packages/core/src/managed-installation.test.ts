@@ -81,6 +81,20 @@ describe("managedRefusal", () => {
     expect(managedRefusal(undefined, change)).toBeUndefined();
   });
 
+  it("names the manager's id beside its text when the declaration has one", () => {
+    expect(
+      managedRefusal(
+        { ...declaration, managerId: "example-manager" },
+        { action: "runtime.update" },
+      ),
+    ).toEqual({
+      code: "MANAGED_SETTING",
+      managerId: "example-manager",
+      by: "the example app",
+      message: "Managed by the example app — change it there.",
+    });
+  });
+
   it("refuses only what the declaration owns", () => {
     const devicesOnly: ManagedInstallation = {
       version: 1,
@@ -130,6 +144,27 @@ describe("reading the declaration", () => {
     writeFileSync(join(d, MANAGED_INSTALLATION_FILE), JSON.stringify(declaration));
     expect(readManagedInstallation(d)).toEqual({ state: "declared", declaration });
   });
+
+  it("parses a declaration with a manager id, and one without", () => {
+    const d = dir();
+    const withId = { ...declaration, managerId: "example-manager" };
+    writeFileSync(join(d, MANAGED_INSTALLATION_FILE), JSON.stringify(withId));
+    expect(readManagedInstallation(d)).toEqual({ state: "declared", declaration: withId });
+    writeFileSync(join(d, MANAGED_INSTALLATION_FILE), JSON.stringify(declaration));
+    expect(readManagedInstallation(d)).toEqual({ state: "declared", declaration });
+  });
+
+  it.each(["", "Example_App", "example_manager", "-example", "x".repeat(65)])(
+    "treats a malformed manager id as a malformed file: %j",
+    (managerId) => {
+      const d = dir();
+      writeFileSync(
+        join(d, MANAGED_INSTALLATION_FILE),
+        JSON.stringify({ ...declaration, managerId }),
+      );
+      expect(readManagedInstallation(d).state).toBe("invalid");
+    },
+  );
 
   it("treats a malformed file as owning the account link and the runtime", () => {
     const d = dir();

@@ -37,10 +37,15 @@ afterEach(() => {
 const BY = "the example app on this computer";
 const REFUSAL = `Managed by ${BY} — change it there.`;
 
-function declare(owns: ManagedInstallation["owns"]) {
+function declare(owns: ManagedInstallation["owns"], managerId?: string) {
   writeFileSync(
     join(dir, MANAGED_INSTALLATION_FILE),
-    JSON.stringify({ version: 1, by: BY, owns } satisfies ManagedInstallation),
+    JSON.stringify({
+      version: 1,
+      ...(managerId ? { managerId } : {}),
+      by: BY,
+      owns,
+    } satisfies ManagedInstallation),
   );
 }
 
@@ -107,6 +112,24 @@ describe("a managed installation", () => {
     expect(status.managed).toEqual({
       by: BY,
       owns: [{ kind: "device", id: app.id }, { kind: "account-link" }],
+    });
+  });
+
+  test("names its manager's id on /status and on each refusal when it declares one", async () => {
+    const { call, app } = await setup();
+    declare([{ kind: "device", id: app.id }], "example-manager");
+    const status = (await (await call("/status")).json()) as { managed?: unknown };
+    expect(status.managed).toEqual({
+      managerId: "example-manager",
+      by: BY,
+      owns: [{ kind: "device", id: app.id }],
+    });
+    const refused = await call(`/admin/devices/${app.id}`, { method: "DELETE" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "MANAGED_SETTING",
+      error: REFUSAL,
+      detail: { managerId: "example-manager", by: BY },
     });
   });
 
