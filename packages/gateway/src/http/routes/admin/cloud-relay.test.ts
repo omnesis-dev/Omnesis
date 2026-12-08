@@ -880,3 +880,44 @@ test("without a service an account refresh is not a route", async () => {
   ).toBe(404);
   expect(service.refreshAccount).not.toHaveBeenCalled();
 });
+test("a managed installation is asked only about the relay settings a configure would change", async () => {
+  const assert = vi.fn();
+  const router = strictRoute(new Hono<AppEnv>());
+  router.use("*", async (c, next) => {
+    c.set("auth", bearer);
+    await next();
+  });
+  mountCloudRelayManagementRoutes(router, service, devices, { assert });
+  vi.mocked(service.status).mockResolvedValue({
+    ...status,
+    config: {
+      ...status.config,
+      relayUrl: "https://relay.example.test",
+      publicOrigin: "not a url",
+    },
+  });
+  // Same relay origin under another spelling, a publicOrigin the stored text cannot parse as, and
+  // an ACME directory that was never set: only the last two differ.
+  const body = {
+    relayUrl: "https://RELAY.example.test/",
+    publicOrigin: "https://gateway.example.test",
+    acmeDirectoryUrl: "https://ca.example.test/directory",
+  };
+  expect((await router.request("/admin/cloud-relay/configure", post(body))).status).toBe(200);
+  expect(assert).toHaveBeenCalledExactlyOnceWith({
+    action: "relay.configure",
+    fields: ["publicOrigin", "acmeDirectoryUrl"],
+  });
+  assert.mockClear();
+  // Saving only the value the relay already has changes nothing and names no field.
+  const same = { relayUrl: "https://relay.example.test", termsAccepted: true };
+  expect((await router.request("/admin/cloud-relay/configure", post(same))).status).toBe(200);
+  expect(assert).toHaveBeenCalledExactlyOnceWith({ action: "relay.configure", fields: [] });
+  assert.mockClear();
+  const moved = { relayUrl: "https://other-relay.example.test" };
+  expect((await router.request("/admin/cloud-relay/configure", post(moved))).status).toBe(200);
+  expect(assert).toHaveBeenCalledExactlyOnceWith({
+    action: "relay.configure",
+    fields: ["relayUrl"],
+  });
+});
