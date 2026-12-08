@@ -20,35 +20,48 @@ final class DesktopAccountSheet: NSObject, ASWebAuthenticationPresentationContex
     static let callbackScheme = "omnesis-account"
 
     private var session: ASWebAuthenticationSession?
+    /// Names the shown session; a page can be opened again at the same URL, so the URL cannot.
+    private(set) var sessionID: UUID?
     private(set) var shown: URL?
 
     /// Shows `url` in the sheet, replacing any page shown before. False when the system refused it.
     @discardableResult
     func open(_ url: URL) -> Bool {
+        open(url) { $0.start() }
+    }
+
+    func open(_ url: URL, start: (ASWebAuthenticationSession) -> Bool) -> Bool {
         close()
+        let id = UUID()
         let opened = ASWebAuthenticationSession(url: url, callbackURLScheme: Self.callbackScheme) { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.shown == url else { return }
-                self.session = nil
-                self.shown = nil
-            }
+            Task { @MainActor [weak self] in self?.ended(id) }
         }
         // Shares the person's Safari sign-ins, so an existing account or Google session carries over.
         opened.prefersEphemeralWebBrowserSession = false
         opened.presentationContextProvider = self
         session = opened
+        sessionID = id
         shown = url
-        guard opened.start() else {
-            session = nil
-            shown = nil
+        guard start(opened) else {
+            ended(id)
             return false
         }
         return true
     }
 
+    /// A session finished. Only the session still shown clears the sheet: an earlier one's late
+    /// completion leaves its replacement alone.
+    func ended(_ id: UUID) {
+        guard sessionID == id else { return }
+        session = nil
+        sessionID = nil
+        shown = nil
+    }
+
     func close() {
         let ended = session
         session = nil
+        sessionID = nil
         shown = nil
         ended?.cancel()
     }

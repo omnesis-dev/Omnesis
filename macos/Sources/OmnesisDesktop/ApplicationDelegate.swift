@@ -8,6 +8,8 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
     private(set) var store: DesktopStore?
     private(set) var statusMenu: DesktopStatusMenu?
     private var actions: DesktopStatusMenu.Actions?
+    /// Where the menu keeps the sources it paused; the person's own defaults when unset.
+    var collectionPause: DesktopCollectionPause?
     private var launched = false
     private var waitingForCleanup = false
     /// Quitting waits for these steps: the update installer's cleanup, then the runtime's shutdown.
@@ -21,7 +23,10 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
         application.reply(toApplicationShouldTerminate: terminate)
     }
 
-    func configure(store: DesktopStore, actions: DesktopStatusMenu.Actions) {
+    /// Takes the app's Store and scene actions once; later calls change nothing. `router`, when
+    /// given, opens the main window through the same action, so a question asked from Spotlight or
+    /// Siri shows the window even when only the menu bar item was showing.
+    func configure(store: DesktopStore, actions: DesktopStatusMenu.Actions, router: DesktopActionRouter? = nil) {
         if let current = self.store {
             // The App owns one Store and one immutable set of scene actions for its lifetime.
             assert(current === store, "The application Store must remain app-lifetime scoped")
@@ -29,6 +34,7 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
         }
         self.store = store
         self.actions = actions
+        router?.presentMain = actions.openMain
         installMenuIfReady()
     }
 
@@ -39,7 +45,7 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
 
     private func installMenuIfReady() {
         guard launched, statusMenu == nil, let store, let actions else { return }
-        let controller = DesktopStatusMenu(store: store, actions: actions)
+        let controller = DesktopStatusMenu(store: store, actions: actions, pause: collectionPause)
         statusMenu = controller
         controller.install()
     }

@@ -28,9 +28,10 @@ struct DesktopDraftObservation: Equatable {
         guard let pending = router.pending else { return false }
         chat.prepareLocalDraft(question: pending.question)
         didPrepare()
+        let sends = router.sendsOnArrival(pending)
         guard router.consume(pending) else { return false }
-        // A question asked from Spotlight or Siri was already asked: send it instead of leaving it in the composer.
-        if pending.sends { chat.sendPreparedDraft(in: context) }
+        // A question just asked from Spotlight or Siri was already asked: send it instead of leaving it in the composer.
+        if sends { chat.sendPreparedDraft(in: context) }
         return true
     }
 }

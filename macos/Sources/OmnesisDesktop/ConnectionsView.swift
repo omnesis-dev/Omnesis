@@ -184,7 +184,7 @@ struct DesktopAssistantsView: View {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         context?.run { scope in
             do {
-                try await scope.mutate("PATCH", "admin/access/principals/\(DesktopDevicesModel.pathPart(entry.principalId))", body: ["name": name])
+                try await scope.mutate("PATCH", "admin/access/principals/\(pathPart(entry.principalId))", body: ["name": name])
                 actionFailure = nil
                 await connections.load(context: scope)
             } catch {

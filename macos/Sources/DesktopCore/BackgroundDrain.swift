@@ -49,6 +49,13 @@ public final class DesktopBackgroundDrain {
         }
     }
 
+    /// Waits, with no deadline, until the operation has physically finished and returns whether it
+    /// proved its owners closed.
+    public func settled() async -> Bool {
+        await operation?.value
+        return finished?.proven ?? false
+    }
+
     private func expire(_ id: UUID) {
         timers.removeValue(forKey: id)?.cancel()
         waiters.removeValue(forKey: id)?.0.resume(returning: .blocked)

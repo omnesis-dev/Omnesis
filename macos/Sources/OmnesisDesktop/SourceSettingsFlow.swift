@@ -38,7 +38,7 @@ extension DesktopAPI {
     }
 
     func sourceSettings(_ id: String, member: String? = nil) async throws -> DesktopSourceSettingsSnapshot {
-        let path = "admin/sources/\(pathPart(id))" + (member.map { "/members/\(pathPart($0))" } ?? "")
+        let path = try "admin/sources/\(pathPart(id))" + (member.map { try "/members/\(pathPart($0))" } ?? "")
         return try await request("GET", path)
     }
 }
