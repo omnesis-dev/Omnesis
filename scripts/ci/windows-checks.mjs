@@ -215,6 +215,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/platform/src/windows-job-stream.test.ts",
   "packages/platform/src/windows-job-control.test.ts",
   "packages/platform/src/windows-job-control.windows.test.ts",
+  "packages/platform/src/windows-job-member-handles.windows.test.ts",
   "packages/platform/src/windows-owned-process.test.ts",
   "packages/platform/src/native/windows-job-source.test.ts",
   "packages/platform/src/windows-worker-cache.test.ts",
