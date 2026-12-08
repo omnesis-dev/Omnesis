@@ -69,6 +69,17 @@ export default defineStructuredSource<SyncCursor>({
     ],
     note: "The extension uses its own scoped device credential. It does not receive this app’s administrative access.",
     pairing: { deviceKind: "browser", label: "Already installed? Pair it" },
+    translations: {
+      it: {
+        title: "Installa l’estensione del browser",
+        paragraphs: [
+          "Installa Omnesis Browser Capture in Chrome o in un browser compatibile, poi abbinala a questa libreria dalle impostazioni dell’estensione. Le pagine compaiono nella tua libreria dopo che l’estensione si è collegata.",
+        ],
+        linkLabels: ["Installa l’estensione del browser"],
+        note: "L’estensione usa una propria credenziale di dispositivo con accesso limitato. Non riceve l’accesso amministrativo di questa app.",
+        pairingLabel: "Già installata? Abbinala",
+      },
+    },
   },
   singleInstance: true,
   execution: "external",

@@ -76,6 +76,79 @@ describe("bounded source setup guide", () => {
     }
   });
 
+  test("shows the provider's translation for the portal language and keeps base URLs and pairing kind", () => {
+    const item = descriptor();
+    const italian = {
+      title: "Installa un compagno inventato",
+      paragraphs: ["Usa la configurazione del compagno."],
+      linkLabels: ["Installa il compagno"],
+      note: "Le credenziali restano limitate.",
+      pairingLabel: "Collega il compagno",
+    };
+    Object.assign(item.setupGuideContent, { translations: { it: italian } });
+    const guide = sourceSetupGuide(item, "it");
+    expect(guide.title).toBe(italian.title);
+    expect(guide.paragraphs).toEqual(italian.paragraphs);
+    expect(guide.links).toEqual([
+      { label: "Installa il compagno", url: "https://companion.example.com/install" },
+    ]);
+    expect(guide.note).toBe(italian.note);
+    expect(guide.pairing).toEqual({ deviceKind: "browser", label: "Collega il compagno" });
+    expect(sourceSetupGuide(item, "en").title).toBe("Install an invented companion");
+  });
+
+  test("a translation that does not match the base shape falls back to the English text", () => {
+    const valid = {
+      title: "Installa un compagno inventato",
+      paragraphs: ["Usa la configurazione del compagno."],
+      linkLabels: ["Installa il compagno"],
+      note: "Le credenziali restano limitate.",
+      pairingLabel: "Collega il compagno",
+    };
+    for (const entry of [
+      null,
+      "malformed",
+      { ...valid, linkLabels: [] },
+      { ...valid, linkLabels: ["Uno", "Due"] },
+      { ...valid, note: undefined },
+      { ...valid, pairingLabel: undefined },
+      { ...valid, paragraphs: [] },
+      { ...valid, title: "x".repeat(161) },
+    ]) {
+      const item = descriptor();
+      Object.assign(item.setupGuideContent, { translations: { it: entry } });
+      const guide = sourceSetupGuide(item, "it");
+      expect(guide).toEqual(item.setupGuideContent);
+      expect(guide.title).toBe("Install an invented companion");
+    }
+    const withoutNote = descriptor();
+    delete (withoutNote.setupGuideContent as { note?: string }).note;
+    Object.assign(withoutNote.setupGuideContent, { translations: { it: valid } });
+    expect(sourceSetupGuide(withoutNote, "it").title).toBe("Install an invented companion");
+  });
+
+  test("the Web Pages guide the provider ships is complete in every portal language", async () => {
+    const { default: web } = await import("@omnesis/provider-web");
+    const item = { setupGuide: web.setupGuide, setupGuideContent: web.setupGuideContent };
+    const english = sourceSetupGuide(item, "en");
+    expect(english).not.toBeNull();
+    // @ts-expect-error — portal is plain JS without sibling declarations.
+    const { SUPPORTED_LOCALES } = await import("../lib/i18n.js");
+    for (const locale of SUPPORTED_LOCALES.filter((code: string) => code !== "en")) {
+      expect(Object.keys(web.setupGuideContent?.translations ?? {})).toContain(locale);
+      expect(sourceSetupGuide(item, locale)).not.toBe(english);
+    }
+    const italian = sourceSetupGuide(item, "it");
+    expect(italian.title).not.toBe(english.title);
+    expect(italian.paragraphs).not.toEqual(english.paragraphs);
+    expect(italian.links.map((link: { url: string }) => link.url)).toEqual(
+      english.links.map((link: { url: string }) => link.url),
+    );
+    expect(italian.links[0].label).not.toBe(english.links[0].label);
+    expect(italian.note).not.toBe(english.note);
+    expect(italian.pairing.label).not.toBe(english.pairing.label);
+  });
+
   test("UTF-8 byte limits agree for emoji and combining marks", () => {
     for (const [title, accepted] of [
       ["😀".repeat(40), true],

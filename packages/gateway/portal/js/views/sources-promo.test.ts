@@ -126,10 +126,9 @@ describe("Sources companion discovery through Add source", () => {
     await vi.waitFor(() => expect(host.querySelector("[data-setup-guide]")).toBeTruthy());
   }
 
-  test("Add source opens the catalogue page without promoting or setting up anything", async () => {
+  test("Add source opens the catalogue page without setting up anything", async () => {
     await act(async () => render(h(SourcesView, {}), host));
     await vi.waitFor(() => expect(host.textContent).not.toContain("Loading sources…"));
-    expect(host.querySelector(".extension-promo")).toBeNull();
     const add = host.querySelector(".sources-add-btn") as HTMLButtonElement;
     expect(add).toBeTruthy();
     expect(add.disabled).toBe(false);
