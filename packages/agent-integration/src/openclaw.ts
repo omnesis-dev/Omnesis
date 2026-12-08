@@ -2137,7 +2137,7 @@ class OpenClawIntegrationService {
     return {
       content: [
         ...(outcome.text ? [{ type: "text" as const, text: outcome.text }] : []),
-        ...(outcome.structuredContent !== undefined
+        ...(outcome.structuredContent !== undefined && !outcome.textCarriesStructured
           ? [{ type: "text" as const, text: JSON.stringify(outcome.structuredContent) }]
           : []),
       ],
