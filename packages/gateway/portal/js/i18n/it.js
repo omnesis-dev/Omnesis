@@ -5,6 +5,8 @@ import { agent } from "./it/agent.js";
 import { access } from "./it/access.js";
 import { content } from "./it/content.js";
 import { debug } from "./it/debug.js";
+import { filters } from "./it/filters.js";
+import { accessFlow } from "./it/access-flow.js";
 
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
@@ -88,6 +90,8 @@ export const it = {
   ...access,
   ...content,
   ...debug,
+  ...filters,
+  ...accessFlow,
   "time.justNow": "adesso",
   "time.never": "mai",
 

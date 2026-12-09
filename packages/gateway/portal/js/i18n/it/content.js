@@ -1236,8 +1236,6 @@ export const content = {
   "content.importHistory.cancelImport": "Annulla importazione",
   "content.importHistory.close": "Chiudi",
   "content.metadata.title": "Metadati",
-  "content.metadata.id": "ID",
-  "content.metadata.copyIdTitle": "Clicca per copiare l'ID completo",
   "content.metadata.source": "Sorgente",
   "content.metadata.device": "Dispositivo",
   "content.metadata.type": "Tipo",
@@ -1246,7 +1244,6 @@ export const content = {
   "content.metadata.url": "URL",
   "content.metadata.relevance": "Rilevanza",
   "content.metadata.tags": "Tag",
-  "content.metadata.people": "Persone",
   "content.metadata.enrichedBy": "Arricchito da Omnesis",
   "content.metadata.loadMoreObservations": "Carica altre osservazioni",
   "content.metadata.modBefore": "prima di",
@@ -1320,4 +1317,16 @@ export const content = {
   "content.lazy.reload": "Ricarica",
   "content.lazy.loading": "Caricamento…",
   "content.app.handoffExpired": "Quel link è scaduto o è già stato usato. Torna alla pagina da cui provenivi e aprilo di nuovo, oppure accedi qui sotto.",
+
+  // components/metadata-panel.js, views/document.js
+  "content.metadata.sectionDocument": "Documento",
+  "content.metadata.sectionTimestamps": "Date e ore",
+  "content.metadata.sectionIdentifiers": "Identificatori",
+  "content.metadata.sectionExtras": "Altri campi",
+  "content.metadata.documentId": "ID documento",
+  "content.metadata.copyTitle": "Fai clic per copiare",
+  "content.metadata.externalId": "ID esterno",
+  "content.metadata.timestamp": "{day}, {time}",
+  "content.document.whoCanReadTitle": "Quali livelli di accesso possono leggere questo documento, e perché",
+  "content.document.whoCanRead": "Chi può leggerlo?",
 };

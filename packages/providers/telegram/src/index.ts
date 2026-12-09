@@ -16,13 +16,19 @@ import { normalizePhone, resolveAttachmentConfig } from "@omnesis/core";
 import {
   config,
   defineProvider,
+  withFilterLists,
   type AccountDescriptor,
   type ProviderDefinition,
+  type SourceInstance,
 } from "@omnesis/source-sdk";
 import { safePathSegment } from "@omnesis/types";
 import { loginFlow, removeConnectedAccount } from "./auth.js";
 import { telegramCredentialsSpec } from "./credentials-spec.js";
-import { telegramDocumentEventProfile } from "./document-event-profile.js";
+import { TELEGRAM_CHAT_FIELD } from "./chat-list.js";
+import {
+  TELEGRAM_OUTPUT_REVISION,
+  telegramDocumentEventProfile,
+} from "./document-event-profile.js";
 import { HISTORY_MIN_INTERVAL_MS, WALK_REQUESTS_PER_PAGE } from "./limits.js";
 import { TelegramMessagesSource } from "./messages.js";
 import { telegramIcon } from "./icons.js";
@@ -39,7 +45,11 @@ export { telegramCredentialsSpec, loadAppCredentials } from "./credentials-spec.
 export { TelegramArchive, inspectTelegramStores } from "./message-store.js";
 export { telegramStateSpec } from "./state.js";
 export { TelegramMessagesSource, type TelegramMessagesSourceOptions } from "./messages.js";
-export { telegramDocumentEventProfile } from "./document-event-profile.js";
+export {
+  TELEGRAM_OUTPUT_REVISION,
+  telegramDocumentEventProfile,
+} from "./document-event-profile.js";
+export { TELEGRAM_CHAT_FIELD, listTelegramChats } from "./chat-list.js";
 export { telegramIcon, telegramIconDataUri } from "./icons.js";
 export { mapRpcError } from "./client/errors.js";
 export { TelegramError, REVOCATION_REASONS } from "./client/types.js";
@@ -163,7 +173,7 @@ export function buildTelegramProvider(
         icon: telegramIcon,
         selfIdentity: { aliasPrefix: "telegram-user", accountPattern: "^\\d+$" },
         documentEventProfile: telegramDocumentEventProfile,
-        contract: { state: telegramStateSpec, outputRevision: 1 },
+        contract: { state: telegramStateSpec, outputRevision: TELEGRAM_OUTPUT_REVISION },
         config: config.object({
           includeChannels: config.boolean({
             change: "resync",
@@ -236,7 +246,7 @@ export function buildTelegramProvider(
           // The context closes when its last source is disposed: a rebuild
           // gives the new source a new context, so this is what closes the old one.
           const release = provider.attach();
-          return Promise.resolve({
+          const instance: SourceInstance = {
             icon: telegramIcon,
             sync: (cursor, opts) => source.sync(cursor as TelegramSyncCursor | null, opts),
             onPushEvent: (callback) => source.onPushEvent(callback),
@@ -252,7 +262,10 @@ export function buildTelegramProvider(
               source.dispose();
               await release();
             },
-          });
+          };
+          return Promise.resolve(
+            withFilterLists(instance, { [TELEGRAM_CHAT_FIELD]: () => source.listChats() }),
+          );
         },
       },
     ],

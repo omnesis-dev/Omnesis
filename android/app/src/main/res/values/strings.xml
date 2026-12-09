@@ -50,6 +50,7 @@
     <string name="settings_nav_devices">Configure Devices</string>
     <string name="settings_nav_policies">Policies</string>
     <string name="settings_nav_account">Omnesis account</string>
+    <string name="settings_nav_access">Access</string>
     <string name="settings_nav_mcp">Authorize an MCP connection</string>
     <string name="settings_action_repair">Re-pair with gateway</string>
     <string name="settings_action_unpair">Unpair</string>
@@ -76,6 +77,302 @@
     <string name="settings_unpair_message">You\'ll need to re-scan the pairing code from the gateway to reconnect. Indexed data on the gateway is untouched.</string>
     <string name="settings_repair_confirm">Re-pair</string>
     <string name="settings_models_attention_cd">Model capabilities need attention</string>
+    <!-- Access: actions and states shared by every access screen -->
+    <string name="access_action_back">Back</string>
+    <string name="access_action_cancel">Cancel</string>
+    <string name="access_action_change">Change</string>
+    <string name="access_action_close">Close</string>
+    <string name="access_action_continue">Continue</string>
+    <string name="access_action_delete">Delete</string>
+    <string name="access_action_done">Done</string>
+    <string name="access_action_ok">OK</string>
+    <string name="access_action_try_again">Try again</string>
+    <string name="access_state_loading">Loading…</string>
+    <string name="access_state_saving">Saving…</string>
+    <string name="access_level_new">New access level</string>
+    <string name="access_state_deleting">Deleting…</string>
+
+    <!-- Access home: the list of access levels -->
+    <string name="access_home_title">Access</string>
+    <string name="access_home_empty">No access levels yet.</string>
+    <string name="access_home_delete_hint">Touch and hold an access level to delete it.</string>
+    <string name="access_home_more_actions">More actions</string>
+    <string name="access_home_connect_agent">Connect an agent</string>
+    <string name="access_home_delete_title">Delete “%1$s”?</string>
+    <string name="access_home_delete_body">This cannot be undone.</string>
+    <string name="access_home_delete_in_use_title">This access level is still in use</string>
+    <string name="access_home_delete_failed_title">The access level could not be deleted</string>
+
+    <!-- Access UI: building blocks shared by every access screen -->
+    <string name="access_ui_before">Before</string>
+    <string name="access_ui_after">After</string>
+    <string name="access_ui_mark_added">Added</string>
+    <string name="access_ui_mark_removed">Removed</string>
+    <string name="access_ui_unchanged">Unchanged</string>
+    <!-- How many records a filter item matches; %1$s is the formatted count. -->
+    <plurals name="access_ui_match_count">
+        <item quantity="one">%1$s matching</item>
+        <item quantity="other">%1$s matching</item>
+    </plurals>
+    <!-- The label under the number of records a filter shares. -->
+    <plurals name="access_ui_stat_shared">
+        <item quantity="one">shared</item>
+        <item quantity="other">shared</item>
+    </plurals>
+    <!-- The label under the number of records a filter hides. -->
+    <plurals name="access_ui_stat_hidden">
+        <item quantity="one">hidden</item>
+        <item quantity="other">hidden</item>
+    </plurals>
+
+    <!-- Access level review: what an edit changes and whom it reaches -->
+    <!-- What a screen reader says for "Change" on a decision; %1$s is the decision, e.g. "name" or "Answer data". -->
+    <string name="access_review_change_description">Change %1$s</string>
+    <string name="access_review_changes">Changes</string>
+    <string name="access_review_no_changes">No changes yet.</string>
+    <string name="access_review_affected">Affected</string>
+    <string name="access_review_no_connections">No connections use this access level yet.</string>
+    <string name="access_review_affected_note">Connected agents receive the new permissions when they refresh. They do not need to reconnect.</string>
+    <string name="access_review_integration_tag">Integration</string>
+
+    <!-- Access level decisions: permissions, data, new sources and release -->
+    <string name="access_decision_answer_required">Answer is required by this integration.</string>
+    <string name="access_decision_no_accounts">No connected accounts are available. Connect a source before granting data access.</string>
+    <string name="access_decision_search_sources">Search sources</string>
+    <!-- %1$d accounts allowed out of %2$d. -->
+    <string name="access_decision_allowed_count">%1$d of %2$d allowed</string>
+    <string name="access_decision_allow_all">Allow all</string>
+    <string name="access_decision_block_all">Block all</string>
+    <string name="access_decision_no_match">No sources match this search.</string>
+    <!-- What a screen reader says for "Change" on an account; %1$s is the source, %2$s the capability (Answer, Direct). -->
+    <string name="access_decision_change_account">Change %1$s for %2$s</string>
+    <string name="access_decision_filters_locked">Saved filters cannot be changed right now. They stay in force. You can still turn off a permission.</string>
+    <string name="access_decision_no_accounts_selected">No accounts selected.</string>
+    <string name="access_decision_answer_and_direct">Answer and Direct</string>
+    <string name="access_decision_future_blocked">Keep new sources blocked</string>
+    <string name="access_decision_future_blocked_detail">I will allow each new source when I am ready.</string>
+    <string name="access_decision_future_allowed">Allow new sources automatically</string>
+    <string name="access_decision_future_allowed_detail">New sources will be included without another approval.</string>
+    <string name="access_decision_release_reviewed">Review answers with a privacy policy</string>
+    <string name="access_decision_release_reviewed_detail">The selected privacy policy reviews each answer before it is released.</string>
+    <string name="access_decision_no_policy">No published privacy policy is available. Publish one in Privacy, then return here. Releasing without privacy review is a separate choice below.</string>
+    <string name="access_decision_policy_unpublished">The saved privacy policy is no longer published. It stays in force until you choose a different release setting.</string>
+    <string name="access_decision_read_policy">Read this policy</string>
+    <string name="access_decision_release_unreviewed">Release without privacy review</string>
+    <string name="access_decision_release_unreviewed_detail">The agent can only see data from allowed records, but no privacy reviewer checks the answer.</string>
+    <string name="access_decision_watches">Watches</string>
+    <string name="access_decision_watches_toggle">Let agents keep watches</string>
+    <string name="access_decision_policy_choose_label">Choose a privacy policy</string>
+    <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
+    <string name="access_decision_policy_field">Privacy policy: %1$s</string>
+    <string name="access_decision_policy_none">none chosen</string>
+    <string name="access_decision_policy_placeholder">Choose a policy</string>
+
+    <!-- Access level flow: the question each step of the level editor asks -->
+    <string name="access_flow_question_overview">What would you like to change?</string>
+    <string name="access_flow_question_name">What should this access level be called?</string>
+    <string name="access_flow_question_permissions">What should this connection be allowed to do?</string>
+    <string name="access_flow_question_answer_data">Which sources can Answer use?</string>
+    <string name="access_flow_question_direct_data">Which sources can Direct read?</string>
+    <string name="access_flow_question_future">What about new sources?</string>
+    <string name="access_flow_question_release">How should answers be released?</string>
+    <string name="access_flow_question_review_create">Ready to create this access level?</string>
+    <string name="access_flow_question_review_edit">Review your changes</string>
+    <string name="access_flow_direct_subtitle">Direct allows the agent to read allowed original records directly without Answer’s privacy review.</string>
+    <!-- Access level flow: what each capability allows -->
+    <string name="access_flow_answer_explanation">Ask questions to the Omnesis agent using allowed sources. A privacy policy can review every answer before it is released.</string>
+    <string name="access_flow_direct_explanation">Search and read original matching records from allowed sources.</string>
+    <string name="access_flow_notes_explanation">Save notes with Tell Omnesis. The agent’s name is recorded with each note. This does not grant access to read existing notes.</string>
+    <string name="access_flow_direct_warning">Direct is not protected by a privacy policy.</string>
+    <!-- Access level flow: whether Direct reuses Answer's sources -->
+    <string name="access_flow_direct_same_as_answer">Use same sources and filters as Answer</string>
+    <string name="access_flow_direct_own_list">Choose different sources</string>
+    <!-- Access level flow: watches on the release step -->
+    <string name="access_flow_watches_detail">An agent can ask Omnesis to tell it when something happens.</string>
+    <string name="access_flow_watches_blocked_detail">Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer. Allow every source for Answer, without filters, and allow new sources automatically.</string>
+    <string name="access_flow_watch_approval_policy">Follow the privacy policy</string>
+    <string name="access_flow_watch_approval_policy_detail">Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</string>
+    <string name="access_flow_watch_approval_ask">Ask me for every watch</string>
+    <string name="access_flow_watch_approval_ask_detail">Nothing an agent creates starts watching until you approve it.</string>
+    <!-- Access level flow: the name field -->
+    <string name="access_flow_level_name_label">Access level name</string>
+    <!-- Access level editor -->
+    <string name="access_editor_edit_title">Edit access level</string>
+    <string name="access_editor_caption_fallback">Access level</string>
+    <string name="access_editor_review_changes">Review changes</string>
+    <string name="access_editor_retry_save">Retry save</string>
+    <string name="access_editor_create">Create access level</string>
+    <string name="access_editor_save_changes">Save changes</string>
+    <string name="access_editor_conflict">This access level changed elsewhere. Your changes are kept. Load the latest version before saving.</string>
+    <string name="access_editor_conflict_reload">Load the latest version and discard my changes</string>
+    <string name="access_editor_restore_answer">Restore Answer</string>
+    <string name="access_editor_retry_after_moving">Retry save after moving integrations</string>
+    <string name="access_editor_discard_title">Discard these changes?</string>
+    <string name="access_editor_discard_body">Your saved access level will stay unchanged.</string>
+    <string name="access_editor_discard_confirm">Discard changes</string>
+    <string name="access_editor_discard_keep">Keep editing</string>
+
+    <!-- Access filter editor: title, steps and choices -->
+    <string name="access_filter_title">%1$s filter</string>
+    <string name="access_filter_question_mode">What should be shared?</string>
+    <string name="access_filter_question_review">Review this filter</string>
+    <string name="access_filter_question_choose">Choose matching content</string>
+    <string name="access_filter_apply">Apply filter</string>
+    <string name="access_filter_review">Review filter</string>
+    <string name="access_filter_mode_all_detail">Allow all content from this account.</string>
+    <string name="access_filter_mode_only">Only matching content</string>
+    <string name="access_filter_mode_only_detail">Continue to select filters that define which content gets shared.</string>
+    <string name="access_filter_mode_except">Everything except matching content</string>
+    <string name="access_filter_mode_except_detail">Continue to select filters that define which content never gets shared.</string>
+    <string name="access_filter_uneditable">This filter uses settings this editor cannot change. It stays in force as saved.</string>
+    <string name="access_filter_editing_off">Source filter editing is turned off in Omnesis Lab. This saved filter stays in force and is shown here.</string>
+
+    <!-- Access filter editor: selected items, counts and the result -->
+    <string name="access_filter_selected_title">Selected filters</string>
+    <plurals name="access_filter_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="access_filter_view_selected">View selected</string>
+    <string name="access_filter_nothing_selected">Nothing is selected.</string>
+    <string name="access_filter_none_left">No filters left. Applying shares all content from this account.</string>
+    <plurals name="access_filter_limit">
+        <item quantity="one">A filter can include at most %1$d item.</item>
+        <item quantity="other">A filter can include at most %1$d items.</item>
+    </plurals>
+    <string name="access_filter_remove">Remove</string>
+    <string name="access_filter_remove_item">Remove %1$s</string>
+    <string name="access_filter_result">Result</string>
+    <string name="access_filter_counting">Counting…</string>
+    <string name="access_filter_counts_unavailable">Counts could not be loaded.</string>
+    <!-- %1$s is the number of records shared, %2$s the number hidden, both already formatted. -->
+    <string name="access_filter_counts_line">%1$s shared · %2$s hidden</string>
+
+    <!-- Access filter editor: a saved filter it cannot author, rule by rule -->
+    <string name="access_filter_saved_rules">Saved rules</string>
+    <string name="access_filter_saved_rule_share">Share matching records</string>
+    <string name="access_filter_saved_rule_hide">Hide matching records</string>
+    <!-- %1$s is the rule's stored action, as the gateway names it. -->
+    <string name="access_filter_saved_rule_other">%1$s matching records</string>
+    <!-- %1$s is what the filter does with records no rule matches, as the gateway names it. -->
+    <string name="access_filter_saved_rule_otherwise">Otherwise: %1$s</string>
+
+    <!-- Access filter picker: choices, folders and fields -->
+    <!-- %1$s is the provider's name for one entry of the field, such as "folder". -->
+    <string name="access_filter_select_this">Select this %1$s</string>
+    <string name="access_filter_select_this_device">Select this device</string>
+    <!-- %1$s is the provider's plural name for the field's entries, such as "folders". -->
+    <string name="access_filter_choices_empty">No %1$s here.</string>
+    <string name="access_filter_choices_no_match">No %1$s match this search.</string>
+    <string name="access_filter_load_more">Load more</string>
+    <string name="access_filter_open">Open %1$s</string>
+    <string name="access_filter_location">Location</string>
+    <string name="access_filter_location_current">Current location: %1$s</string>
+    <string name="access_filter_location_go_up">Go up to %1$s</string>
+    <!-- %1$s lists the first three addresses, %2$d is how many more there are. -->
+    <plurals name="access_filter_addresses_and_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="access_filter_field_unavailable">This version of Omnesis can’t use this filter yet.</string>
+    <!-- %1$s is the source's name, such as Gmail. -->
+    <string name="access_filter_resync">Resync %1$s</string>
+    <string name="access_filter_resyncing">Resyncing %1$s…</string>
+    <string name="access_filter_resync_failed">The resync could not be started. Try again.</string>
+
+    <!-- Access filter picker: adding a typed address -->
+    <string name="access_filter_add_address">Add an address</string>
+    <string name="access_filter_add_email">Add an email</string>
+    <string name="access_filter_add_domain">Add a domain</string>
+    <string name="access_filter_add_phone">Add a phone number</string>
+    <string name="access_filter_add_email_domain">Add an email or domain</string>
+    <string name="access_filter_add_email_phone">Add an email or phone number</string>
+    <string name="access_filter_add_domain_phone">Add a domain or phone number</string>
+    <string name="access_filter_add_email_domain_phone">Add an email, domain or phone number</string>
+    <string name="access_filter_address_phone">Phone number</string>
+    <string name="access_filter_address_email">Email address</string>
+    <string name="access_filter_address_domain">Email domain</string>
+    <string name="access_filter_address_other">Address</string>
+    <string name="access_filter_address_add">Add</string>
+    <string name="access_filter_address_phone_hint">Include the international country code.</string>
+    <string name="access_filter_address_exact_hint">Only this exact entry will be added.</string>
+    <string name="access_filter_address_invalid">Enter a valid address.</string>
+    <string name="access_filter_address_already_selected">This one is already selected.</string>
+
+    <!-- Access authorization: approving an agent's connection request -->
+    <string name="access_auth_title_completion">Authorization</string>
+    <string name="access_auth_title_connect">Connect an agent</string>
+    <string name="access_auth_code_heading">Enter the code shown by the app that wants to connect.</string>
+    <string name="access_auth_code_explainer">The notification contains no request details. Omnesis shows who is connecting only after this phone verifies the code.</string>
+    <string name="access_auth_code_label">Authorization code</string>
+    <string name="access_auth_client_name_label">Client name, self-reported</string>
+    <!-- A wizard step chip read aloud: the step's name, then its state. -->
+    <string name="access_auth_step_description">%1$s, %2$s</string>
+    <string name="access_auth_step_state_completed">Completed</string>
+    <string name="access_auth_step_state_current">Current step</string>
+    <string name="access_auth_step_state_not_started">Not started</string>
+    <string name="access_auth_filters_unavailable">New access with filters is unavailable. Choose an existing level or change the allowed capabilities.</string>
+    <string name="access_auth_back_note">Going back leaves this request pending until it expires. You can enter the code again.</string>
+    <string name="access_auth_action_deny">Deny</string>
+    <string name="access_auth_action_allow">Allow access</string>
+    <!-- Access authorization: the Review step -->
+    <string name="access_auth_review_title">Review access</string>
+    <string name="access_auth_review_row_connection">Connection</string>
+    <string name="access_auth_review_row_level">Access level</string>
+    <string name="access_auth_review_row_replaces">Replaces</string>
+    <!-- An access level this approval creates. %1$s is the level's name. -->
+    <string name="access_auth_review_new_level">%1$s (new)</string>
+    <!-- %1$s is the name of the connection being replaced. -->
+    <string name="access_auth_review_replaces_value">The current sign-in of %1$s</string>
+    <string name="access_auth_review_footnote">Access can be edited or revoked later from Settings → Access in the Omnesis Portal.</string>
+    <!-- Access authorization: the privacy policy sheet -->
+    <string name="access_auth_policy_sheet_untitled">Privacy policy</string>
+    <string name="access_auth_policy_sheet_note">Answers to this agent are reviewed against this policy before release.</string>
+    <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
+    <string name="access_auth_completion_approved_title">Access granted</string>
+    <string name="access_auth_completion_denied_title">Request denied</string>
+    <string name="access_auth_completion_approved_named">%1$s can now finish connecting.</string>
+    <string name="access_auth_completion_approved_unnamed">The requesting app can now finish connecting.</string>
+    <string name="access_auth_completion_denied_named">No access was granted to %1$s.</string>
+    <string name="access_auth_completion_denied_unnamed">No access was granted to the requesting app.</string>
+
+    <!-- Access authorization: the Connection step -->
+    <string name="access_connect_name_heading">Connection name</string>
+    <string name="access_connect_level_heading">Access level</string>
+    <string name="access_connect_level_explanation">Connections that use the same access level share its permissions.</string>
+    <string name="access_connect_suggested">Suggested</string>
+    <!-- %1$s is the name of a connection already using the suggested level. -->
+    <string name="access_connect_level_used_by">%1$s uses this access level.</string>
+    <string name="access_connect_switch_to_replace">Signing in again? Replace a connection</string>
+    <string name="access_connect_replace_heading">Replace a connection</string>
+    <string name="access_connect_replace_explanation">The new sign-in takes over the chosen connection’s name and access level. Its old sign-in stops working.</string>
+    <!-- %1$s is an access level's name. -->
+    <string name="access_connect_level_line">Access level: %1$s</string>
+    <string name="access_connect_already_on_device">Already connected on this device.</string>
+    <string name="access_connect_switch_to_new">Connect as a new connection instead</string>
+    <string name="access_connect_count_none">No connections</string>
+    <plurals name="access_connect_count">
+        <item quantity="one">%1$d connection</item>
+        <item quantity="other">%1$d connections</item>
+    </plurals>
+    <plurals name="access_connect_shared_level_footnote">
+        <item quantity="one">Also used by %1$d other connection. Changing this access level later changes all of them.</item>
+        <item quantity="other">Also used by %1$d other connections. Changing this access level later changes all of them.</item>
+    </plurals>
+    <!-- Document: who can read it, and the owner's filter details -->
+    <string name="document_access_title">Who can read this?</string>
+    <string name="document_access_checking">Checking each access level…</string>
+    <string name="document_access_unreadable">This page could not be loaded. Try again.</string>
+    <string name="document_access_no_levels">There are no access levels, so no agent can read this document.</string>
+    <string name="document_access_no_connections">No connections</string>
+    <string name="document_access_can_read">Can read</string>
+    <string name="document_access_cannot_read">Can’t read</string>
+    <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
+    <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="document_filter_details_title">Filter details</string>
+    <string name="document_filter_none">None</string>
+    <string name="document_filter_not_recorded">Not recorded</string>
+    <string name="document_filter_source_version">Source version</string>
     <string name="watch_instruction_change_title">%1$s wants to change what happens when this watch fires</string>
     <string name="watch_instruction_change_agent">The agent</string>
     <string name="watch_instruction_change_lede">Until you approve, firings keep using the current instructions.</string>

@@ -158,6 +158,7 @@ export default defineProvider<ImapContext>({
       readsAttachments: true,
       icon: genericImapIcon,
       contract: {
+        outputRevision: 1,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.

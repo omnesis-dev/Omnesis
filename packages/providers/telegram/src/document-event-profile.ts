@@ -16,6 +16,9 @@
 
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
+/** The source's version. Revision 2 declares the chat filter. */
+export const TELEGRAM_OUTPUT_REVISION = 2;
+
 export const CHAT_KINDS = ["private", "saved", "group", "supergroup", "forum", "channel"] as const;
 
 export const telegramDocumentEventProfile: DocumentEventProfile = {
@@ -51,6 +54,14 @@ export const telegramDocumentEventProfile: DocumentEventProfile = {
       identifiesPeople: true,
       description:
         "Telegram's identifier for the chat. Every day of the same conversation repeats it.",
+      // Every stored day already carries it.
+      filter: {
+        capability: "membership",
+        minVersion: 0,
+        scope: "global",
+        noun: { one: "chat", many: "chats" },
+        picker: "search",
+      },
     },
     {
       path: "extra.chatKind",

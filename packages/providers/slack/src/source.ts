@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Caleb Sima
 
 import { createLogger, computeContentHash } from "@omnesis/core";
-import { syncPage } from "@omnesis/source-sdk";
+import { FilterListNotReadyError, syncPage } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { SlackClient, AUTH_REMEDIATION } from "./client.js";
+import { slackConversationItems } from "./conversation-list.js";
 import { normalizeDay, referencedUsers } from "./normalizer.js";
 import { readPositions } from "./read-positions.js";
 import { schemasFor } from "./schemas.js";
@@ -24,9 +25,9 @@ import type {
   StructuredSyncResult,
   TableWrite,
 } from "@omnesis/source-sdk";
-import type { SourceId, ProviderId, SyncErrorKind } from "@omnesis/types";
+import type { FilterListItem, SourceId, ProviderId, SyncErrorKind } from "@omnesis/types";
 import type { SlackCursor } from "./state.js";
-import type { Credential, Identity, Message, SlackUser } from "./types.js";
+import type { Conversation, Credential, Identity, Message, SlackUser } from "./types.js";
 
 const log = createLogger("source:slack");
 const sql = (s: string): string => `'${s.replaceAll("'", "''")}'`;
@@ -70,6 +71,12 @@ export class SlackSource {
    * people), so they do not trigger another refresh before the listing expires.
    */
   private people?: { at: number; users: SlackUser[]; ids: Set<string>; absent: Set<string> };
+  /**
+   * Every conversation the account is a member of, archived ones included,
+   * as the latest cycle start listed them. Kept for the conversation list a
+   * filter offers.
+   */
+  private conversations?: Conversation[];
   private strike?: { key: string; count: number };
   private workspace?: string;
   constructor(private readonly options: SlackSourceOptions) {}
@@ -80,6 +87,19 @@ export class SlackSource {
   get workspaceName(): string | undefined {
     return this.workspace;
   }
+  /**
+   * The conversations of the account, for the list published for
+   * `extra.channelId`. Built from the listing a cycle makes when it starts and
+   * the people listing it keeps, so it costs no request of its own. Before a
+   * cycle has started in this process there is nothing whole to publish.
+   */
+  listConversations(): FilterListItem[] {
+    if (!this.conversations || !this.people) {
+      throw new FilterListNotReadyError("Slack conversations are listed when a sync cycle starts");
+    }
+    return slackConversationItems(this.conversations, this.people.users);
+  }
+
   async sync(cursor: SlackCursor | null, opts?: SyncOptions) {
     const r = await this.syncStructured(cursor, opts);
     return syncPage(r.documents ?? [], r.cursor, {
@@ -253,16 +273,18 @@ export class SlackSource {
     const owner = o.accountId;
     const ownerWhere = `source_account_id=${sql(owner)}`;
     if (!cur.pending) {
-      const conversations = (
+      // Archived conversations are listed too: nothing new is read from them,
+      // but their days stay in the index, so a filter must be able to name them.
+      const listed = (
         await client.list(
           "users.conversations",
           "channels",
-          { types: "public_channel,private_channel,im,mpim", exclude_archived: "true" },
+          { types: "public_channel,private_channel,im,mpim", exclude_archived: "false" },
           signal,
         )
-      )
-        .map((v) => conversationSchema.parse(v))
-        .filter((c) => !c.is_archived);
+      ).map((v) => conversationSchema.parse(v));
+      this.conversations = listed;
+      const conversations = listed.filter((c) => !c.is_archived);
       const active = new Set(
         Object.entries(cur.channels)
           .filter(([, s]) => s.newest && tsMs(s.newest) >= now - 30 * DAY)

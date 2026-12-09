@@ -84,6 +84,7 @@ describe("Gmail drafts", () => {
       isDraft: true,
       draftId: "r-1",
       threadId: "thread-m-1",
+      labelIds: ["DRAFT"],
       direction: "sent",
       unread: false,
       archived: false,

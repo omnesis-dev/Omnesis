@@ -2,11 +2,27 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLabFlag } from "../lab/store.js";
 
 import { runSchemaSetup } from "../data/schema.js";
 import { commitPrivacyPolicy } from "../privacy/policy-history.js";
-import { HostCallAuthorizer, intersectCapabilities } from "./host-call-authority.js";
+import { createCorpusAuthorization } from "./corpus-authorization.js";
+import { documentAccessGrant } from "./document-inclusion.js";
+import { filterReadableDocumentIds } from "./filter-decision.js";
+import { registerFilterSqlFunctions } from "./filter-people.js";
+import {
+  LEDGER_PROFILE,
+  hide,
+  insertDocument,
+  person,
+  publishProfile,
+} from "./filter-test-utils.js";
+import {
+  exceedsCeiling,
+  HostCallAuthorizer,
+  intersectCapabilities,
+} from "./host-call-authority.js";
 import { HostIdentityVerifier } from "./host-identity.js";
 import { FictionalAgentHost } from "./host-identity-test-host.js";
 import {
@@ -129,6 +145,78 @@ describe("intersectCapabilities", () => {
       ]),
     ).toEqual([rule("answer", "denylist", ["mail:alpha"])]);
   });
+
+  it("keeps no watches once another set's filter narrows Answer", () => {
+    const filter = {
+      ...hide("mail:alpha", [person("Maya", ["email", "maya@example.org"])]),
+      audience: { accessLevel: "level-two", capability: "answer" as const },
+    };
+    const [answer] = intersectCapabilities([
+      [rule("answer", "all", [], { watches: "ask" as const })],
+      [
+        rule("answer", "all", [], {
+          watches: "ask" as const,
+          filterRevision: 2,
+          scopePolicies: [filter],
+        }),
+      ],
+    ]);
+    expect(answer?.scopePolicies).toHaveLength(1);
+    expect(answer?.watches).toBe("off");
+  });
+});
+
+describe("intersectCapabilities with source filters", () => {
+  const hideMaya = (accessLevel: string, sourceId = "mail:alpha") => ({
+    ...hide(sourceId, [person("Maya", ["email", "maya@example.org"])]),
+    audience: { accessLevel, capability: "direct" as const },
+  });
+  const filtered = (
+    sourceMode: AccessGrantCapability["sourceMode"],
+    sourceIds: string[],
+    filters: ReturnType<typeof hideMaya>[],
+    filterRevision = 2,
+  ) => rule("direct", sourceMode, sourceIds, { filterRevision, scopePolicies: filters });
+
+  it("keeps every set's filter on a source that remains, and drops one on a source that does not", () => {
+    const ceiling = hideMaya("connection-level");
+    const agent = hideMaya("agent-level");
+    const elsewhere = hideMaya("agent-level", "files:gamma");
+    expect(
+      intersectCapabilities([
+        [filtered("all", [], [ceiling], 3)],
+        [filtered("allowlist", ["mail:alpha", "notes:beta"], [agent, elsewhere], 5)],
+      ]),
+    ).toEqual([filtered("allowlist", ["mail:alpha", "notes:beta"], [ceiling, agent], 5)]);
+  });
+
+  it("keeps a single set's filter when the other set has none", () => {
+    const ceiling = hideMaya("connection-level");
+    expect(
+      intersectCapabilities([
+        [filtered("all", [], [ceiling], 4)],
+        [rule("direct", "allowlist", ["mail:alpha"])],
+      ]),
+    ).toEqual([filtered("allowlist", ["mail:alpha"], [ceiling], 4)]);
+    expect(
+      intersectCapabilities([
+        [filtered("all", [], [ceiling], 4)],
+        [rule("direct", "allowlist", ["notes:beta"])],
+      ]),
+    ).toEqual([rule("direct", "allowlist", ["notes:beta"])]);
+  });
+
+  it("says a level exceeds a ceiling whose filter it lacks, and not the other way round", () => {
+    const ceiling = [filtered("all", [], [hideMaya("connection-level")], 7)];
+    expect(exceedsCeiling([rule("direct", "allowlist", ["mail:alpha"])], ceiling)).toBe(true);
+    expect(exceedsCeiling([rule("direct", "allowlist", ["notes:beta"])], ceiling)).toBe(false);
+    expect(
+      exceedsCeiling(
+        [filtered("allowlist", ["mail:alpha"], [hideMaya("agent-level")], 2)],
+        [rule("direct", "all")],
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("HostCallAuthorizer", () => {
@@ -148,6 +236,7 @@ describe("HostCallAuthorizer", () => {
     db = new Database(":memory:") as unknown as Db;
     db.pragma("foreign_keys = ON");
     runSchemaSetup(db);
+    setLabFlag(db, "sourceFilters", true);
     commitPrivacyPolicy(db, {
       policy: "# Test policy\n\nAllow fictional summaries.\n",
       digest: "a".repeat(64),
@@ -295,6 +384,76 @@ describe("HostCallAuthorizer", () => {
         rule("notes", "all"),
       ],
     });
+  });
+
+  it.each([
+    ["the calling agent's", false],
+    ["a delegator's", true],
+  ])("keeps %s level filter on what the agent reads", async (_who, delegated) => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    const ledger = "ledger:northstar";
+    db.prepare(
+      `INSERT INTO sources (id, type, account_id, device_id, created_at, updated_at)
+       VALUES (?, 'ledger', 'northstar', '00000000-0000-4000-8000-000000000001', 1, 1)`,
+    ).run(ledger);
+    publishProfile(db, "ledger", 5, LEDGER_PROFILE);
+    for (const [id, sender] of [
+      ["from-maya", "maya@example.org"],
+      ["from-jamie", "jamie@example.io"],
+    ] as const) {
+      insertDocument(db, {
+        id,
+        sourceId: ledger,
+        version: 3,
+        metadata: {
+          documentType: "entry",
+          people: [{ role: "sender", emails: [sender] }],
+          extra: {},
+        },
+      });
+    }
+    const withoutMaya = level("Ledger without Maya", [
+      {
+        capability: "direct",
+        sources: { mode: "allowlist", sourceIds: [ledger] },
+        scopePolicies: [
+          {
+            ...hide(ledger, [person("Maya", ["email", "maya@example.org"])]),
+            audience: { accessLevel: "new", capability: "direct" },
+          },
+        ],
+      },
+    ]);
+    bind();
+    if (delegated) {
+      grant(
+        RESEARCHER,
+        level("Whole ledger", [
+          { capability: "direct", sources: { mode: "allowlist", sourceIds: [ledger] } },
+        ]),
+      );
+      grant(PLANNER, withoutMaya);
+    } else {
+      grant(RESEARCHER, withoutMaya);
+    }
+
+    const researcher = await call(delegated ? [RESEARCHER, PLANNER] : [RESEARCHER]);
+    if (researcher.kind !== "authorized") throw new Error("expected an authorized caller");
+    const authorization = createCorpusAuthorization(
+      { principalId: connectionId, grantId, grantRevision: 1, credentialId, accessTokenId },
+      researcher.capabilities,
+      "direct",
+    );
+    if (!authorization) throw new Error("expected a Direct authorization");
+    expect(authorization.scopePolicies).toHaveLength(1);
+    registerFilterSqlFunctions(db);
+    expect([
+      ...filterReadableDocumentIds(db, documentAccessGrant(db, authorization), [
+        "from-maya",
+        "from-jamie",
+      ]),
+    ]).toEqual(["from-jamie"]);
+    vi.unstubAllEnvs();
   });
 
   it("never lets a delegate reach its delegator's wider grant", async () => {

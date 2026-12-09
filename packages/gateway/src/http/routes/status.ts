@@ -133,6 +133,8 @@ export interface StatusRoutesDeps {
  * `appStepUp`: an app refused with 428 `STEP_UP_REQUIRED` can confirm the request with the
  * owner's passkey on the gateway's own page (`POST /admin/step-up/page`, see step-up-page.ts).
  * An app offers that confirmation only when this is advertised.
+ * `accessLevelEditing`: a paired phone may create and change access levels
+ * (`POST /admin/access/levels`, `PATCH` and `DELETE /admin/access/levels/:id`).
  * `sourceSettings`: `GET`/`PATCH /admin/sources/:id/settings`, one source's
  * settings with what changing each does, and `settings` on
  * `POST /admin/sources/add`. A client offers a source's settings only when this
@@ -144,6 +146,7 @@ const GENERAL_CAPABILITIES = {
   phoneWebCapture: { min: 1, max: 1 },
   deviceKeyBinding: { min: 1, max: 1 },
   appStepUp: { min: 1, max: 1 },
+  accessLevelEditing: { min: 1, max: 1 },
   sourceSettings: { min: 1, max: 1 },
 } as const;
 
@@ -211,6 +214,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      sourceFilters: false,
     };
 
   /**

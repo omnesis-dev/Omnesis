@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { defineProvider, readConnectionState } from "@omnesis/source-sdk";
+import { defineProvider, readConnectionState, withFilterLists } from "@omnesis/source-sdk";
 import { DiscordClient } from "./client.js";
 import { discordCredentialsSpec } from "./credentials-spec.js";
 import { discordIcon } from "./icons.js";
@@ -20,10 +20,19 @@ import type { DiscordContext } from "./types.js";
 
 export { DiscordClient } from "./client.js";
 export { discordCredentialsSpec } from "./credentials-spec.js";
-export { DiscordSource } from "./source.js";
+export { DiscordSource, guildItemId } from "./source.js";
 export { discordStateSpec } from "./state.js";
 export { normalizeChannelDay, renderMessage, discordLid } from "./normalizer.js";
 export type { DiscordContext, DiscordCursor, ChannelRef, DiscordMessage } from "./types.js";
+
+/**
+ * The source's version. Revision 2 files a thread or forum post's days under
+ * the channel it was opened in.
+ */
+export const DISCORD_OUTPUT_REVISION = 2;
+
+/** The channel a day is filed under, and what a filter matches on. */
+export const DISCORD_CHANNEL_FIELD = "extra.channelId";
 
 const SNOWFLAKE_LIST = /^\s*\d{15,22}(\s*,\s*\d{15,22})*\s*$/;
 const SNOWFLAKE = /^\d{15,22}$/;
@@ -72,13 +81,36 @@ const DISCORD_PARAMS: SourceParam[] = [
 /**
  * One conversation document per channel per UTC day.
  *
- * Deliberately undeclared: `extra.guildId` / `extra.channelId` (opaque ids
- * nobody spells), `extra.date` (the document's own day), `sourceUrl`.
+ * `extra.channelId` is declared only for filtering: the tree a filter picks
+ * from has the servers at the top and their channels beneath, which is the
+ * list the source publishes, not something a document says.
+ *
+ * Deliberately undeclared: `extra.guildId` (an opaque id nobody spells; a
+ * filter reaches a server through the tree), `extra.date` (the document's own
+ * day), `sourceUrl`.
  */
 export const discordDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant", "mentioned"],
   metadataFields: [
+    {
+      path: DISCORD_CHANNEL_FIELD,
+      type: "string",
+      description:
+        "Discord's id of the channel the day is filed under: the channel itself, or for a thread or forum post the channel it was opened in. Opaque: never shown to a person.",
+      filter: {
+        capability: "tree",
+        minVersion: DISCORD_OUTPUT_REVISION,
+        scope: "global",
+        noun: { one: "channel", many: "channels" },
+        levels: [
+          { one: "server", many: "servers" },
+          { one: "channel", many: "channels" },
+        ],
+        picker: "tree",
+        inside: { one: "channel", many: "channels" },
+      },
+    },
     {
       path: "extra.guildName",
       type: "string",
@@ -176,12 +208,15 @@ export default defineProvider<DiscordContext>({
       unitName: "conversations",
       icon: discordIcon,
       contract: {
+        outputRevision: DISCORD_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.
         state: discordStateSpec,
       },
       documentEventProfile: discordDocumentProfile,
+      resyncCost:
+        "This reads every channel's history again from Discord, a hundred messages at a time.",
       defaultSyncInterval: "10m",
       params: DISCORD_PARAMS,
       create({ sourceId, providerId, dataCutoff, sourceConfig }, ctx) {
@@ -196,11 +231,16 @@ export default defineProvider<DiscordContext>({
           guildIds: parseIdList(params.guilds ?? cfg?.guilds),
           selfUserId,
         });
-        return Promise.resolve({
-          // Only the instance icon reaches the gateway's sync_state row.
-          icon: discordIcon,
-          sync: (cursor, opts) => source.sync(validateDiscordCursor(cursor), opts),
-        });
+        return Promise.resolve(
+          withFilterLists(
+            {
+              // Only the instance icon reaches the gateway's sync_state row.
+              icon: discordIcon,
+              sync: (cursor, opts) => source.sync(validateDiscordCursor(cursor), opts),
+            },
+            { [DISCORD_CHANNEL_FIELD]: () => source.listChannels() },
+          ),
+        );
       },
     },
   ],

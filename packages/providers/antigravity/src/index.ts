@@ -295,6 +295,9 @@ async function parseAntigravitySession(
   return {
     id: sessionId,
     cwd: summary?.cwd,
+    // Antigravity files a conversation under the workspace it was opened in,
+    // which it records once, beside the transcript.
+    startCwd: summary?.cwd,
     name: summary?.title,
     model,
     parentSessionId: summary?.parentSessionId,
@@ -334,6 +337,7 @@ export default defineSource({
   multiDevice: { mode: "partitioned" },
   conversational: true,
   contract: {
+    outputRevision: 2,
     state: antigravityStateSpec,
     apiVersion: 2,
     requires: ["state-envelope", "snapshot-sessions"],
@@ -341,7 +345,10 @@ export default defineSource({
   documentEventProfile: createLocalAgentSessionDocumentEventProfile({
     harnessId: "antigravity",
     agentName: "Antigravity",
+    projectFolderSince: 2,
   }),
+  resyncCost:
+    "Your Antigravity session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",
   icon: antigravityIcon,
   config: configSchema.object({
     antigravityHome: configSchema.path({

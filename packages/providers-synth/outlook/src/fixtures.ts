@@ -7,7 +7,13 @@ import {
   loadActiveUniverse,
   loadSourceFixtureJson,
 } from "@omnesis/providers-synth-common";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  FilterListItem,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 
 interface EmailEntry {
   externalId: string;
@@ -58,9 +64,20 @@ export function mapEmail(
       extra: {
         threadId: e.threadId,
         folder: e.folder,
+        // The fixture names a folder rather than giving it an id, so the name
+        // stands in for the id the real source writes.
+        folderId: e.folder,
       },
     },
     sourceCreatedAt: e.sentAt,
     sourceUpdatedAt: e.sentAt,
   };
+}
+
+/** The folders the fixture's messages sit in, as the real source lists folders. */
+export function emailFolderItems(entries: readonly EmailEntry[]): FilterListItem[] {
+  return [...new Set(entries.map((e) => e.folder))].map((folder) => ({
+    id: folder,
+    label: folder,
+  }));
 }
