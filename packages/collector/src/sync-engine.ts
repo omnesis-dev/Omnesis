@@ -1086,7 +1086,9 @@ export class SyncEngine {
       }
     }
     const promise = this.syncBudget.run(async () => {
-      if (signal.aborted || this.stopping || !this.registry.isCurrentSource(source)) return;
+      // Stopping the scheduled loop still permits manual syncs. Shutdown's
+      // drain waits for admitted and queued promises rather than dropping them.
+      if (signal.aborted || !this.registry.isCurrentSource(source)) return;
       const status = this.registry.getStatus(source.id);
       if (queued && status?.progress?.phase === "queued") status.progress = previousProgress;
       return this.runner.runOne(source, reason);

@@ -688,10 +688,11 @@ omnesis storage cancel JOB_ID --yes</pre>
           by <code>collector.extractionCacheMaxBytes</code> (default 268435456, or 256 MiB; 0
           disables it). Restart the collector after changing the cache budget. If OCR is
           unavailable, incomplete PDF text does not replace an existing extraction; the file can be
-          read again when OCR is available. Cached complete text remains valid when a model
-          assignment changes. To force extraction with a different model, stop the collector, remove
-          its <code>cache/extractions</code> directory, then start it and resync the source in
-          place.
+          read again when OCR is available. Previously indexed mail attachments remain searchable
+          while their message is present, even when OCR is temporarily unavailable. Cached complete
+          text remains valid when a model assignment changes. To force extraction with a different
+          model, stop the collector, remove its <code>cache/extractions</code> directory, then start
+          it and resync the source in place.
         </p>
         <p>
           While the gateway on this machine is stopped, including one that fails on start,

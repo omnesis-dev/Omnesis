@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { SyncError } from "@omnesis/types";
+import { omnesisConfigSchema } from "@omnesis/config";
 import { SyncEngine } from "./sync-engine.js";
 import { applyCollectorSyncSettings } from "./collector-sync-settings.js";
-import { omnesisConfigSchema } from "@omnesis/config";
 import type { RegisteredSource, RegisteredProvider } from "./sync-engine.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
 import type {
@@ -2620,6 +2620,23 @@ describe("SyncEngine restart", () => {
     expect(runs).toHaveLength(1);
     expect(engine.getStatuses()[0]!.state).toBe("disabled");
   });
+});
+
+test("manual sync remains available after stopping scheduled timers and watchers", async () => {
+  const gateway = new MockGateway();
+  const engine = new SyncEngine(gateway);
+  const sync = vi.fn(async () => ({
+    documents: [],
+    deletedExternalIds: [],
+    cursor: {},
+    hasMore: false,
+  }));
+  const source = makeSource("manual-after-stop", "test", sync);
+  engine.registerProvider(makeProvider("test", true, [source]));
+  engine.stopSyncLoop();
+  await engine.syncSource(source);
+  expect(sync).toHaveBeenCalledTimes(1);
+  expect(engine.getStatuses()[0]!.state).toBe("idle");
 });
 
 describe("collector-wide resource budget", () => {

@@ -1038,6 +1038,30 @@ describe("attachments", () => {
     ).toHaveLength(2);
   });
 
+  test("repeated resyncs with unavailable OCR retain the previously extracted child", async () => {
+    deliverMessage(folder("INBOX"), "1.a.host", withAttachment());
+    let available = true;
+    const source = makeSource({
+      extractAttachment: async () =>
+        available
+          ? { text: "Complete fictional agenda with scanned details", truncated: false }
+          : null,
+    });
+    const gateway = new FakeGateway();
+    await gateway.cycle(source);
+    const child = [...gateway.docs.values()].find((d) => d.metadata.documentType === "attachment")!;
+    expect(child).toBeDefined();
+    available = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      source.onResync();
+      gateway.cursor = null;
+      const result = await gateway.cycle(source);
+      expect(result.emitted).toHaveLength(1);
+      expect(result.present).toContain(child.externalId);
+      expect(gateway.docs.get(child.externalId)).toEqual(child);
+    }
+  });
+
   test("an extraction failure is recorded on the message, not retried as a page failure", async () => {
     deliverMessage(folder("INBOX"), "1.a.host", withAttachment());
     const gateway = new FakeGateway();

@@ -34,13 +34,9 @@
  * than leaving the gateway to infer one.
  */
 
-import {
-  inventoryIsSealed,
-  inventoryWasReconciled,
-  pruneMembershipInventories,
-} from "./MembershipInventoryRepository.js";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@omnesis/core";
+import { ATTACHMENT_PARENT_INDEX } from "../migration-attachment-membership.js";
 import {
   AbsenceImportWindowChangedError,
   assertImportWindowAuthority,
@@ -51,9 +47,14 @@ import {
   type AbsenceImportPolicy,
   type AbsenceImportWindow,
 } from "../../absence/import-window.js";
-import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
-import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
 import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
+import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
+import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
+import {
+  inventoryIsSealed,
+  inventoryWasReconciled,
+  pruneMembershipInventories,
+} from "./MembershipInventoryRepository.js";
 import type { Db } from "../types.js";
 
 const log = createLogger("gateway").child("absence");
@@ -292,10 +293,13 @@ export function computeSnapshotAbsencePlan(
     !inventoryIsSealed(db, sourceId, opts.inventory.id, opts.inventory.generation)
   )
     throw new Error("Membership inventory is missing or superseded");
+  // Some inventories enumerate parent messages only. They cannot prove an
+  // individual attachment disappeared: retain a stored child while its actual
+  // same-scope parent is named, without reading attachment content or metadata.
   const rows = opts.inventory
     ? db
         .prepare<
-          [string, number, string, string, string],
+          [string, string, number, string, string, string],
           {
             id: string;
             external_id: string;
@@ -308,13 +312,19 @@ export function computeSnapshotAbsencePlan(
             prior_coverage: "all-history" | null;
           }
         >(
-          `SELECT d.id,d.external_id,d.partition_key,d.source_created_at,(SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id=d.id) AS document_type,m.external_id AS inventory_member,a.document_id AS prior_id,a.last_absent_at AS prior_at,a.membership_coverage AS prior_coverage
+          `SELECT d.id,d.external_id,d.partition_key,d.source_created_at,(SELECT json_extract(t.metadata, '$.documentType') FROM documents t INDEXED BY idx_documents_id_document_type WHERE t.id=d.id) AS document_type,coalesce(m.external_id,mp.external_id) AS inventory_member,a.document_id AS prior_id,a.last_absent_at AS prior_at,a.membership_coverage AS prior_coverage
        FROM documents d INDEXED BY idx_documents_provider_source_stream
        LEFT JOIN membership_inventory_items m ON m.stage_id=? AND m.external_id=d.external_id
+       LEFT JOIN membership_inventory_items mp ON mp.stage_id=?
+         AND mp.external_id=(SELECT json_extract(t.metadata, '$.extra.parentExternalId')
+           FROM documents t INDEXED BY ${ATTACHMENT_PARENT_INDEX}
+           WHERE t.id=d.id AND json_extract(t.metadata, '$.documentType') = 'attachment')
+         AND EXISTS (SELECT 1 FROM documents p WHERE p.provider_id=d.provider_id
+           AND p.source_id=d.source_id AND p.stream_id=d.stream_id AND p.external_id=mp.external_id)
        LEFT JOIN document_absences a ON a.document_id=d.id AND a.generation=?
        WHERE d.provider_id=? AND d.source_id=? AND d.stream_id=? ORDER BY d.id`,
         )
-        .iterate(opts.inventory.id, generation, providerId, sourceId, streamId)
+        .iterate(opts.inventory.id, opts.inventory.id, generation, providerId, sourceId, streamId)
     : claimed === undefined
       ? db
           .prepare<

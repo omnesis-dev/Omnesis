@@ -75,12 +75,14 @@ function attachmentsEnabled(ctx: NormalizeContext): boolean {
   return ctx.attachmentConfig.enabled && ctx.extractAttachment !== undefined;
 }
 
-/** The child documents a message's emitted attachments made: one per extracted attachment. */
+/** Name eligible children even after a failed read, preserving any prior complete extraction. */
 export function attachmentChildIds(
   key: string,
   attachments: readonly EmittedAttachment[],
 ): string[] {
-  return attachments.filter((a) => a.info.extracted).map((a) => `${key}/att/${a.stableId}`);
+  return attachments
+    .filter((a) => a.info.extracted || isRetryableFailure(a))
+    .map((a) => `${key}/att/${a.stableId}`);
 }
 
 const NAMED_ENTITIES: Record<string, string> = {

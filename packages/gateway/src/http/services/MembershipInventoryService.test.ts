@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
-import { TaskExecutionError } from "../../scheduler/types.js";
-import { InventoryParamsChangedError } from "../../data/repositories/MembershipInventoryRepository.js";
-import { ProviderId, SourceId } from "@omnesis/types";
 import { randomUUID } from "node:crypto";
+import { ProviderId, SourceId } from "@omnesis/types";
 import { sourceParamsFingerprint } from "@omnesis/core";
 import { afterEach, expect, test, vi } from "vitest";
+import {
+  InventoryParamsChangedError,
+  inventoryWasReconciled,
+  pruneMembershipInventories,
+} from "../../data/repositories/MembershipInventoryRepository.js";
+import { TaskExecutionError } from "../../scheduler/types.js";
 import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../../db.js";
 import { directWriteGate } from "../../write-gate.js";
-import { MembershipInventoryService } from "./MembershipInventoryService.js";
-import type { DocumentServiceDeps } from "./DocumentService.js";
 import {
   preparePendingSourcePage,
   acknowledgePendingSourcePage,
@@ -26,10 +28,8 @@ import {
   listDueAbsences,
   sweepDueAbsences,
 } from "../../data/repositories/AbsenceRepository.js";
-import {
-  inventoryWasReconciled,
-  pruneMembershipInventories,
-} from "../../data/repositories/MembershipInventoryRepository.js";
+import { MembershipInventoryService } from "./MembershipInventoryService.js";
+import type { DocumentServiceDeps } from "./DocumentService.js";
 import type { MembershipInventoryPage } from "@omnesis/source-sdk";
 
 const databases: ReturnType<typeof createDatabase>[] = [];
@@ -190,6 +190,102 @@ test("final additions/removals commit before indexed reader reconciliation; seal
     sealed: true,
   });
 });
+test("a parent-only inventory retains an existing attachment while an absent parent and child converge", async () => {
+  const f = fixture();
+  const documents = ["present", "missing"]
+    .flatMap((parent) => [
+      { externalId: parent, metadata: { documentType: "email" } },
+      {
+        externalId: `${parent}/att/scan`,
+        metadata: { documentType: "attachment", extra: { parentExternalId: parent } },
+      },
+    ])
+    .map((doc) => ({
+      providerId: f.providerId,
+      sourceId: f.sourceId,
+      ...doc,
+      title: "Fictional scan",
+      content: "Complete OCR retained from an earlier run",
+      contentHash: doc.externalId,
+      sourceCreatedAt: "2020-01-01T00:00:00Z",
+      sourceUpdatedAt: "2020-01-01T00:00:00Z",
+    }));
+  documents.push({
+    providerId: f.providerId,
+    sourceId: f.sourceId,
+    externalId: "cross-scope/att/scan",
+    title: "Fictional scan",
+    content: "Earlier OCR",
+    contentHash: "cross-scope",
+    metadata: { documentType: "attachment", extra: { parentExternalId: "outside" } },
+    sourceCreatedAt: "2020-01-01T00:00:00Z",
+    sourceUpdatedAt: "2020-01-01T00:00:00Z",
+  });
+  upsertDocuments(f.db, documents as any);
+  upsertDocuments(f.db, [{ ...documents[0], providerId: "other", externalId: "outside" }] as any);
+  let clock = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+  for (let observation = 0; observation < 3; observation += 1) {
+    clock += 200;
+    const context = await f.service.context(f.sourceId, f.deviceId, f.epoch);
+    const page = {
+      id: randomUUID(),
+      generation: context.generation,
+      sequence: 0,
+      additions: ["present", "outside"],
+      removals: [],
+      seal: true as const,
+    };
+    const committed = await f.commit(page);
+    await f.service.reconcile(
+      f.sourceId,
+      f.deviceId,
+      { id: page.id, pendingPageId: committed.pendingPageId, writeEpoch: f.epoch },
+      () => {},
+    );
+    expect(
+      acknowledgePendingSourcePage(f.db, {
+        sourceId: f.sourceId,
+        cursorRow: "",
+        deviceId: f.deviceId,
+        writeEpoch: f.epoch,
+        id: committed.pendingPageId,
+      }),
+    ).toBe(true);
+  }
+  const absences = f.db
+    .prepare("SELECT external_id FROM document_absences ORDER BY external_id")
+    .pluck()
+    .all();
+  expect(absences).toEqual(["cross-scope/att/scan", "missing", "missing/att/scan"]);
+  const due = listDueAbsences(f.db, { dueBefore: clock - 300, minObservations: 3, limit: 100 });
+  expect(due).toHaveLength(3);
+  sweepDueAbsences(
+    f.db,
+    due.map((row) => row.documentId),
+    {
+      minObservations: 3,
+      dueBefore: clock - 300,
+      now: clock,
+      deleteDocumentsByIds,
+    },
+  );
+  expect(
+    f.db
+      .prepare("SELECT external_id FROM documents WHERE provider_id=? ORDER BY external_id")
+      .pluck()
+      .all(f.providerId),
+  ).toEqual(["present", "present/att/scan"]);
+  expect(
+    f.db
+      .prepare(
+        "SELECT content FROM documents WHERE provider_id=? AND source_id=? AND stream_id='' AND external_id=?",
+      )
+      .pluck()
+      .get(f.providerId, f.sourceId, "present/att/scan"),
+  ).toBe("Complete OCR retained from an earlier run");
+});
+
 test("a wiped stage fences an old plan and never becomes empty proof", async () => {
   const f = fixture();
   const context = await f.service.context(f.sourceId, f.deviceId, f.epoch);
