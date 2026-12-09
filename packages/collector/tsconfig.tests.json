@@ -28,6 +28,7 @@
   // fails on another package's untyped dependency rather than on a suite.
   "include": [
     "src/**/*.test.ts",
+    "src/e2e/fixtures/**/*.ts",
     "../../scripts/demo-host/**/*.ts",
     "src/**/*.d.ts",
     "../gateway/src/**/*.d.ts",
