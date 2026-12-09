@@ -114,8 +114,8 @@ describe.skipIf(process.platform !== "linux")(
       // This literal production connect must perform real health/identity/schema/data checks.
       expect(await target.command("connect")).toMatchObject({ encrypted: true });
       expect(await target.command("restoreStatus")).toMatchObject({ status: "complete" });
-      expect(await target.request("/health")).toMatchObject({
-        status: "ok",
+      expect(await target.request("/health")).toMatchObject({ status: "ok" });
+      expect(await target.request("/whoami")).toMatchObject({
         storageProtection: { version: 1, atRest: "encrypted" },
       });
       expect(await target.request("/whoami")).toEqual(originalIdentity);

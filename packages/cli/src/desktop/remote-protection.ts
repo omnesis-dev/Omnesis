@@ -28,8 +28,9 @@ export async function readDesktopRemoteProtection(
   signal.throwIfAborted();
   const base = pairedBase(transport);
   try {
+    // Whether the library is encrypted at rest is told only to a caller with a token.
     const result = protectionSchema.safeParse(
-      await requestPairedHealth(base, pairing, signal, fetcher),
+      await requestPaired(base, pairing, "/whoami", signal, fetcher),
     );
     return result.success ? result.data.storageProtection.atRest : "unavailable";
   } catch (error) {
@@ -44,14 +45,15 @@ function pairedBase(transport: DesktopSessionTransport): URL {
     throw new Error("Invalid protected paired transport");
   return base;
 }
-async function requestPairedHealth(
+async function requestPaired(
   base: URL,
   pairing: DesktopPairing,
+  path: "/health" | "/whoami",
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
 ): Promise<unknown> {
   signal.throwIfAborted();
-  const response = await fetcher(new URL("/health", base), {
+  const response = await fetcher(new URL(path, base), {
     redirect: "error",
     headers: { authorization: `Bearer ${pairing.token}` },
     signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -80,7 +82,10 @@ async function requestPairedHealth(
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-/** Update compatibility is observed over the same authenticated pinned collector transport. */
+/**
+ * Update compatibility is observed over the same authenticated pinned collector transport: `/health`
+ * with the protection that `/whoami` tells this collector.
+ */
 export async function probeDesktopRemoteHealth(
   profile: DesktopProfile,
   signal: AbortSignal,
@@ -89,7 +94,13 @@ export async function probeDesktopRemoteHealth(
   if (!connection)
     throw new Error("Connect this Mac to its protected home library before updating");
   try {
-    return await requestPairedHealth(pairedBase(connection.transport), connection.pairing, signal);
+    const base = pairedBase(connection.transport);
+    const live = await requestPaired(base, connection.pairing, "/health", signal);
+    const identity = await requestPaired(base, connection.pairing, "/whoami", signal);
+    return {
+      ...(live as object),
+      storageProtection: (identity as { storageProtection?: unknown }).storageProtection,
+    };
   } finally {
     await connection.transport.close();
   }

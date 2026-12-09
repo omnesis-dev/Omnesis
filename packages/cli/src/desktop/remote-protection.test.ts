@@ -19,13 +19,16 @@ test("only current encrypted evidence from the authenticated pinned local proxy 
   const fetcher = vi.fn<typeof fetch>(
     async () =>
       new Response(
-        JSON.stringify({ status: "ok", storageProtection: { version: 1, atRest: "encrypted" } }),
+        JSON.stringify({
+          tokenId: "fixture",
+          storageProtection: { version: 1, atRest: "encrypted" },
+        }),
       ),
   );
   expect(await readDesktopRemoteProtection(transport, pairing, signal(), fetcher)).toBe(
     "encrypted",
   );
-  expect(String(fetcher.mock.calls[0]![0])).toBe("http://127.0.0.1:18607/health");
+  expect(String(fetcher.mock.calls[0]![0])).toBe("http://127.0.0.1:18607/whoami");
   expect(fetcher.mock.calls[0]![1]).toMatchObject({
     redirect: "error",
     headers: { authorization: "Bearer fixture-token" },

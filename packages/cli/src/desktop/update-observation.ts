@@ -17,6 +17,18 @@ const health = z.object({
   compat: z.object({ schema: generation, ws: generation }),
 });
 
+/** `/health` with the protection `/whoami` tells only a caller holding a token. */
+async function readHomeHealth(profile: DesktopProfile, signal: AbortSignal): Promise<unknown> {
+  const [live, identity] = await Promise.all([
+    requestDesktopGateway(profile, "/health", { signal }),
+    requestDesktopGateway(profile, "/whoami", { signal }),
+  ]);
+  return {
+    ...(live as object),
+    storageProtection: (identity as { storageProtection?: unknown }).storageProtection,
+  };
+}
+
 /** Existing stores must already have completed their current runtime's migrations and protection. */
 export async function observeDesktopUpdate(
   profile: DesktopProfile,
@@ -28,7 +40,7 @@ export async function observeDesktopUpdate(
     throw new Error("Finish setting up this library before updating");
   const live = health.parse(
     install.mode === "home"
-      ? await requestDesktopGateway(profile, "/health", { signal })
+      ? await readHomeHealth(profile, signal)
       : await probeDesktopRemoteHealth(profile, signal),
   );
   let backupBytes = 0;

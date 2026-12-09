@@ -58,8 +58,8 @@ describe.skipIf(process.platform !== "linux")(
       });
       expect(state).toMatchObject({ phase: "accountRequired", mode: "home", encrypted: true });
       expect(state.connection).toBeUndefined();
-      expect(await desktop.request("/health")).toMatchObject({
-        status: "ok",
+      expect(await desktop.request("/health")).toMatchObject({ status: "ok" });
+      expect(await desktop.request("/whoami")).toMatchObject({
         storageProtection: { version: 1, atRest: "encrypted" },
       });
       const runtime = JSON.parse(

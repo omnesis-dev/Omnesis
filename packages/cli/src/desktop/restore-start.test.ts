@@ -111,13 +111,13 @@ beforeEach(async () => {
     }),
     request: vi.fn(async (_p, path) =>
       path === "/health"
-        ? {
-            status: "ok",
-            storageProtection: { version: 1, atRest: "encrypted" },
-            compat: { schema: 321 },
-          }
+        ? { status: "ok", compat: { schema: 321 } }
         : path === "/whoami"
-          ? { tokenId: randomUUID(), scopes: ["read", "admin"] }
+          ? {
+              tokenId: randomUUID(),
+              scopes: ["read", "admin"],
+              storageProtection: { version: 1, atRest: "encrypted" },
+            }
           : path === "/admin/config"
             ? {
                 config: {
@@ -205,16 +205,16 @@ test("unprotected health, a changed machine identity or missing restored documen
     });
     vi.mocked(operations.request).mockImplementation(async (_p, path) =>
       path === "/health"
-        ? {
-            status: "ok",
-            storageProtection: {
-              version: 1,
-              atRest: kind === "protection" ? "unprotected" : "encrypted",
-            },
-            compat: { schema: 321 },
-          }
+        ? { status: "ok", compat: { schema: 321 } }
         : path === "/whoami"
-          ? { tokenId: randomUUID(), scopes: ["read", "admin"] }
+          ? {
+              tokenId: randomUUID(),
+              scopes: ["read", "admin"],
+              storageProtection: {
+                version: 1,
+                atRest: kind === "protection" ? "unprotected" : "encrypted",
+              },
+            }
           : path === "/admin/config"
             ? {
                 config: {

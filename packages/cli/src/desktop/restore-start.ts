@@ -28,7 +28,6 @@ type Operations = Pick<
 >;
 const healthSchema = z.object({
   status: z.literal("ok"),
-  storageProtection: z.object({ version: z.literal(1), atRest: z.literal("encrypted") }),
   compat: z.object({ schema: z.number().int().positive() }),
 });
 /** Explicit native Start only. Ordinary status/daemon boot can never create this authorization. */
@@ -109,8 +108,13 @@ export async function startCommittedDesktopRestore(
           await operations.sleep(activeSignal);
         }
       }
+      // Whether the library is encrypted at rest is told only to a caller with a token.
       const identity = z
-        .object({ tokenId: z.string().uuid(), scopes: z.array(z.string()) })
+        .object({
+          tokenId: z.string().uuid(),
+          scopes: z.array(z.string()),
+          storageProtection: z.object({ version: z.literal(1), atRest: z.literal("encrypted") }),
+        })
         .parse(await operations.request(profile, "/whoami", { signal: activeSignal }));
       if (!identity.scopes.includes(SCOPE_ADMIN))
         throw new Error("The restored gateway did not retain this Mac's administrative identity");

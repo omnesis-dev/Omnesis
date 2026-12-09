@@ -235,8 +235,8 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       );
     }
     expect(linked).toMatchObject({ phase: "ready", mode: "home", encrypted: true });
-    expect(await home.request("/health")).toMatchObject({
-      status: "ok",
+    expect(await home.request("/health")).toMatchObject({ status: "ok" });
+    expect(await home.request("/whoami")).toMatchObject({
       storageProtection: { version: 1, atRest: "encrypted" },
     });
     expect(await home.request("/admin/cloud-relay")).toMatchObject({ account: { linked: true } });
@@ -350,7 +350,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       "source-linux",
       protectedSourceGateway(home),
     );
-    expect(await sourceGateway.json("/health")).toMatchObject({
+    expect(await sourceGateway.json("/whoami")).toMatchObject({
       storageProtection: { version: 1, atRest: "encrypted" },
     });
     expect(await connectGatewayBySignIn(sourceGateway, owner, "existing")).toMatchObject({
@@ -460,8 +460,8 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       JSON.parse(await readFile(join(joined.profile.configDir, "desktop-install.json"), "utf8")),
     ).toMatchObject({ mode: "joined" });
     expect(await joined.command("stop")).toMatchObject({ phase: "waiting", mode: "joined" });
-    expect(await gateway.json("/health")).toMatchObject({
-      status: "ok",
+    expect(await gateway.json("/health")).toMatchObject({ status: "ok" });
+    expect(await gateway.json("/whoami")).toMatchObject({
       storageProtection: { atRest: "encrypted" },
     });
     const originalHome = await home.command("status");
@@ -481,8 +481,8 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     await connectExactAccountHome(fixture, owner, world.relayOrigin, [managed, source], managed);
     await assertHomeRosterUnchanged(source, untouched);
     expect(await fixture.command("stop")).toMatchObject({ phase: "waiting", mode: "joined" });
-    expect(await sourceGateway.json("/health")).toMatchObject({
-      status: "ok",
+    expect(await sourceGateway.json("/health")).toMatchObject({ status: "ok" });
+    expect(await sourceGateway.json("/whoami")).toMatchObject({
       storageProtection: { atRest: "encrypted" },
     });
     const current = await home.command("status");
@@ -524,8 +524,8 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
         mode: "home",
       });
     });
-    expect(await gateway.json("/health")).toMatchObject({
-      status: "ok",
+    expect(await gateway.json("/health")).toMatchObject({ status: "ok" });
+    expect(await gateway.json("/whoami")).toMatchObject({
       storageProtection: { atRest: "encrypted" },
     });
     await assertHomeRosterUnchanged(source, sourceBefore);
@@ -553,8 +553,8 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       phase: "waiting",
       mode: "joined",
     });
-    expect(await gateway.json("/health")).toMatchObject({
-      status: "ok",
+    expect(await gateway.json("/health")).toMatchObject({ status: "ok" });
+    expect(await gateway.json("/whoami")).toMatchObject({
       storageProtection: { atRest: "encrypted" },
     });
     const current = await home.command("status");
