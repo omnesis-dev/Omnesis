@@ -22,8 +22,24 @@ import { Worker } from "node:worker_threads";
 import { LogLevel, setLogFile, setLogLevel } from "@omnesis/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { compileSourceFilter } from "../access/filter-sql.js";
 import { SearchWorkerPool } from "./search-pool.js";
+import type { ScopeSearchAuthorization } from "../search/scope-authorization.js";
 import type { CandidateGenRequest, CandidateGenResult } from "../search/candidate-gen.js";
+
+const FILTERED_AUTHORIZATION: ScopeSearchAuthorization = {
+  filters: [
+    compileSourceFilter(
+      {
+        sourceId: "ledger:fictional",
+        audience: { accessLevel: "direct", capability: "direct" },
+        rules: [{ action: "share", match: [] }],
+        otherwise: "hide",
+      },
+      { state: "no-profile" },
+    ),
+  ],
+};
 
 const WORKER = new URL(
   `data:text/javascript,${encodeURIComponent(`
@@ -113,8 +129,8 @@ describe("SearchWorkerPool — callers that give up", () => {
     await waitFor("the first call to start", logged("took unfiltered:150"));
     const queued = p.candidateGen({
       ...call("filtered"),
-      scopeAuthorization: { filters: [{}] },
-    } as CandidateGenRequest);
+      scopeAuthorization: FILTERED_AUTHORIZATION,
+    });
     await expect(queued).rejects.toMatchObject({ name: "TimeoutError" });
     expect(textOf(await first)).toBe("unfiltered:150");
     expect(
@@ -126,8 +142,8 @@ describe("SearchWorkerPool — callers that give up", () => {
 
     const running = p.candidateGen({
       ...call("running", 150),
-      scopeAuthorization: { filters: [{}] },
-    } as CandidateGenRequest);
+      scopeAuthorization: FILTERED_AUTHORIZATION,
+    });
     await expect(running).rejects.toMatchObject({ name: "TimeoutError" });
     await waitFor("the timed out worker to finish", logged("finished running:150 cancelled=true"));
     expect(textOf(await p.candidateGen(call("after")))).toBe("after:0");
@@ -146,8 +162,8 @@ describe("SearchWorkerPool — callers that give up", () => {
     const started = pool.start();
     const request = {
       ...call("never-started"),
-      scopeAuthorization: { filters: [{}] },
-    } as CandidateGenRequest;
+      scopeAuthorization: FILTERED_AUTHORIZATION,
+    } satisfies CandidateGenRequest;
     await expect(pool.candidateGen(request)).rejects.toMatchObject({ name: "TimeoutError" });
     expect(pool.isStarting).toBe(true);
     await started;

@@ -1234,7 +1234,7 @@ test("picking an equivalent group expands explicitly; an old single-id selection
   const checkbox = host.querySelector("input[type=checkbox]") as HTMLInputElement;
   expect(checkbox.getAttribute("aria-checked")).toBe("mixed");
   expect(toggle).not.toHaveBeenCalled();
-  await act(async () => checkbox.dispatchEvent(new window.Event("change", { bubbles: true })));
+  await act(async () => { checkbox.dispatchEvent(new window.Event("change", { bubbles: true })); });
   expect(toggle.mock.calls.map(([ref]) => ref)).toEqual([alias]);
 });
 

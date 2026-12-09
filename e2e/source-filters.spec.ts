@@ -304,8 +304,8 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
   await dialog.getByRole("button", { name: "Open Fictional root", exact: true }).click();
   // Inside a folder rows show their own name; an empty folder is listed with 0.
   await expect(dialog.locator(".source-filter-options li label")).toHaveText([
-    "Fictional leaf4 matching",
-    "Empty0 matching",
+    "Fictional leaf4 matching documents",
+    "Empty0 matching documents",
   ]);
   await dialog.getByRole("checkbox", { name: /Fictional leaf/ }).check();
   await dialog.locator(".modal-title").click();
@@ -316,6 +316,7 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
   );
   await expect(dialog.locator(".source-filter-counts")).toContainText("6 shared");
   await expect(dialog.locator(".source-filter-unchecked p")).toHaveText([
+    "3 items cannot be checked and will be hidden.",
     "2 older items could not be resynced and stay hidden from agents using this filter.",
     "1 record can’t be matched to a room and stays hidden.",
   ]);
