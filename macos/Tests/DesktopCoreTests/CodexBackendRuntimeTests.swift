@@ -185,7 +185,13 @@ final class CodexBackendRuntimeTests: XCTestCase {
                 "phase": "requested",
                 "root": ["device": String(root.st_dev), "inode": String(root.st_ino)],
             ], URL(fileURLWithPath: config.path + ".bootstrap/retirement.json"))
-            let drained = try DesktopDataUsageLease.acquire(scope: scope, epoch: epoch, purpose: .erase, operationId: operation)
+            let drained: DesktopDataUsageLease
+            do { drained = try DesktopDataUsageLease.acquire(scope: scope, epoch: epoch, purpose: .erase, operationId: operation) }
+            catch {
+                // A data consumer outlived the backend; its own output usually says which step left it.
+                XCTFail("The backend (exit \(process.terminationStatus)) left a data consumer running:\n" + stderr.text)
+                throw error
+            }
             try owned.retireReaders()
             try withExtendedLifetime(drained) { try files.removeItem(at: home) }
         } catch {
