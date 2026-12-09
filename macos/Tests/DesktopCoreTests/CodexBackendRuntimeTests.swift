@@ -137,6 +137,13 @@ final class CodexBackendRuntimeTests: XCTestCase {
             "phase": "configured",
             "processAuthorityVersion": 3,
         ], config.appendingPathComponent("desktop-install.json"))
+        // The library's declaration that the app owns its runtime, as the app writes it.
+        try record([
+            "version": 1,
+            "managerId": "omnesis-desktop",
+            "by": "the Omnesis app on this Mac",
+            "owns": [["kind": "runtime"]],
+        ], config.appendingPathComponent("managed-installation.json"))
         let process = Process(), output = Pipe(), errors = Pipe()
         let stdout = Capture(), stderr = Capture()
         process.executableURL = runtime.appendingPathComponent("runtime-exec")
