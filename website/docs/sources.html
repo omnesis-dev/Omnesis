@@ -805,14 +805,16 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           </div>
         </div>
         <p>
-          Adding the source opens Beeper's approval page in your browser, on the machine Beeper runs
-          on; approve the request. The redirect returns to the collector on a loopback port (or to
-          the Gateway when it has a public address). Omnesis keeps the token with the collector's
-          other credentials. Beeper's approval page also asks how long the approval lasts; choose
-          one that does not expire, or the source will ask you to approve it again when it lapses.
-          Beeper issues no renewable grant: if you remove Omnesis from Beeper's approved connections
-          under Settings, Integrations, or sign out of Beeper, the source asks you to approve it
-          again.
+          Add the source from the machine where Beeper Desktop runs, with the CLI there or the
+          portal in a browser there: Beeper serves its approval page to that machine only, so a
+          browser on another device cannot open it. Adding the source opens that page; approve the
+          request. The redirect returns to the collector on a loopback port (or to the Gateway when
+          it has a public address). Omnesis keeps the token with the collector's other credentials.
+          Beeper's approval page also asks how long the approval lasts; choose one that does not
+          expire, or the source will ask you to approve it again when it lapses. Beeper issues no
+          renewable grant: if you remove Omnesis from Beeper's approved connections under Settings,
+          Integrations, or sign out of Beeper, each network's source asks you to approve it again as
+          it next syncs; approving from any one of them renews them all.
         </p>
         <ul>
           <li>
@@ -847,9 +849,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             or by a resync.
           </li>
           <li>
-            <strong>People.</strong> Each person in a chat is identified by their Beeper user id and
-            by the phone number or email Beeper shows for them, and your own messages resolve to
-            you. Beeper labels become tags after the network's.
+            <strong>People.</strong> Each person in a chat is identified by their Beeper user id, by
+            their handle on that network, and by the phone number or email Beeper shows for them,
+            and your own messages resolve to you. A one-to-one chat's day links the other person; a
+            group's day links only the people who wrote that day. Bots are not linked as people, and
+            neither a handle shown in place of a name nor a placeholder such as
+            <em>LinkedIn Member</em> is taken as a name. Beeper labels become tags after the
+            network's.
           </li>
           <li>
             <strong>Networks you also connect directly.</strong> A network indexed both through

@@ -49,7 +49,7 @@ const log = createLogger("provider:beeper");
 
 const CALLBACK_PATH = "/callback";
 
-/** The account id used when Beeper names no identity of its own to key the inbox by. */
+/** The account id used when Beeper's own account id has nothing safe for a path. */
 export const FALLBACK_ACCOUNT_ID = "beeper";
 
 export interface AuthenticateDeps {
@@ -59,7 +59,8 @@ export interface AuthenticateDeps {
 
 const TITLE = "Approve Omnesis in Beeper";
 const INSTRUCTIONS =
-  "Beeper Desktop must be running on this machine. Approve the request it shows and leave " +
+  "Open this page on the computer where Beeper Desktop runs, with Beeper open: Beeper shows its " +
+  "approval page on that computer only. Approve the request and leave " +
   "its option to allow sensitive actions off: Omnesis asks to read chats and messages only, and never to send. " +
   "If Beeper asks how long the approval lasts, choose one that does not expire, or you will be asked again when it lapses.";
 
@@ -147,7 +148,6 @@ export async function authenticateWith(
     fetchImpl: deps.fetchImpl,
   });
   const { accounts } = await withAuthFailure(() => client.listAccounts());
-  const inbox = identify(accounts).accountId;
   const sources = sourcesFor(accounts);
   if (sources.length === 0) {
     throw new AuthFailure("unknown", "Beeper lists no connected account to read.", {
@@ -165,9 +165,16 @@ export async function authenticateWith(
     );
   }
 
-  // One approval covers every network, so every source of this Beeper gets the
-  // new token: re-approving for one renews its siblings too.
-  for (const source of sources) {
+  // One approval covers every network. Adding Beeper adds a source for each;
+  // re-approving for one source renews the token of every source of this
+  // Beeper already added, and adds none the owner did not.
+  const stored = new Set(discoverAccounts(session.host.configDir));
+  const renewed = session.accountId
+    ? sources.filter(
+        (source) => source.accountId === session.accountId || stored.has(source.accountId),
+      )
+    : sources;
+  for (const source of renewed) {
     try {
       await writeGrant(
         source.accountId,
@@ -176,7 +183,6 @@ export async function authenticateWith(
           client_id: clientId,
           label: source.label,
           beeper_account: source.beeperAccount,
-          inbox,
         }),
         session.host.configDir,
       );
@@ -184,14 +190,14 @@ export async function authenticateWith(
       throw new CredentialPersistError(BEEPER_FILE_KEY, source.accountId, err);
     }
   }
-  log.info(`Connected Beeper: ${sources.map((source) => source.label).join(", ")}`);
+  log.info(`Connected Beeper: ${renewed.map((source) => source.label).join(", ")}`);
   const granted = (tokens.scope ?? "").split(/\s+/).filter(Boolean);
   const beyondRead = granted.filter((scope) => scope !== BEEPER_SCOPE);
   if (beyondRead.length > 0) {
     log.warn(`Beeper granted more than was asked for (${granted.join(" ")}); Omnesis only reads`);
   }
   return {
-    accounts: sources.map((source) => ({
+    accounts: renewed.map((source) => ({
       accountId: source.accountId,
       state: { status: "connected" as const },
     })),
@@ -249,29 +255,6 @@ export function sourcesFor(accounts: readonly BeeperAccount[]): BeeperSourceAcco
     sources.push({ accountId, beeperAccount: account.accountID, label });
   }
   return sources;
-}
-
-/**
- * Which Beeper user the inbox belongs to. Every Beeper install has one Matrix
- * account, the user's own Beeper identity, that the bridged networks hang off;
- * its user id keys the inbox. An install that reports none (the spec makes no
- * promise) is keyed by a fixed id, which is safe because one machine runs one
- * Beeper.
- */
-export function identify(accounts: readonly BeeperAccount[]): {
-  accountId: string;
-  label?: string;
-} {
-  const own =
-    accounts.find((a) => a.bridge?.type === "matrix" && a.user?.id) ??
-    accounts.find((a) => a.accountID === "matrix" && a.user?.id);
-  if (!own?.user) return { accountId: FALLBACK_ACCOUNT_ID };
-  const accountId = own.user.id
-    .replace(/^@/, "")
-    .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/^[.-]+|[.-]+$/g, "");
-  const label = own.user.username?.trim() || own.user.id;
-  return { accountId: accountId || FALLBACK_ACCOUNT_ID, label };
 }
 
 async function exchange(

@@ -5,8 +5,8 @@
  * What the Beeper source persists between runs, kept per Beeper account: the
  * newest chat activity a finished walk covered and the activity of each chat
  * inside the late-arrival window (so an unchanged chat there is not read
- * again); and, while a cycle is running, which accounts are still to walk,
- * where the current walk's listing stands and which chats it has still to read.
+ * again); and, while a cycle is running, where its walk's listing stands and
+ * which chats it has still to read.
  *
  * `rebootstrap` is the answer to a value this build cannot read. Beeper keeps
  * the chats, and a re-walk re-renders the same chat-days under the same ids,
@@ -40,10 +40,15 @@ const walkSchema = z.object({
 });
 
 const passSchema = z.object({
-  /** Accounts still to walk this cycle, in order. */
-  queue: z.array(z.string()),
-  /** The walk in progress; absent between two accounts. */
+  /**
+   * Accounts still to walk this cycle, as cursors written by an earlier build
+   * carry it. Read only to resume such a cycle; never written.
+   */
+  queue: z.array(z.string()).optional(),
+  /** The walk in progress; absent before it starts and once it is done. */
   walk: walkSchema.optional(),
+  /** Whether this cycle's walk has finished. */
+  walked: z.boolean().optional(),
   /** Rows and messages this cycle could not read, for the cycle's report. */
   skipped: z.number().int().nonnegative(),
   /** Chats whose history ran past the page cap, for the cycle's report. */

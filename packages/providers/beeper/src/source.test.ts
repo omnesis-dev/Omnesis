@@ -7,6 +7,7 @@ import { ProviderId, SourceId, SyncError } from "@omnesis/types";
 import { BeeperClient, OPEN_BEEPER_REMEDIATION, REAUTH_REMEDIATION } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
 import { BeeperSource } from "./source.js";
+import { decodeBeeperCursor } from "./state.js";
 import {
   DAVID,
   FakeBeeper,
@@ -18,6 +19,7 @@ import {
   OWNER,
   msg,
 } from "./testing/fake-beeper.js";
+import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, SyncIssue } from "@omnesis/types";
 import type { BeeperCursor } from "./state.js";
 import type { BeeperTuning } from "./types.js";
@@ -25,24 +27,77 @@ import type { BeeperTuning } from "./types.js";
 const NOW = Date.parse("2026-03-10T12:00:00.000Z");
 const SOURCE_ID = SourceId("beeper:nova-beeper.example");
 
-function source(
-  fake: FakeBeeper,
-  opts: {
-    tuning?: Partial<BeeperTuning>;
-    historyDays?: number;
-    dataCutoff?: string;
-    account?: string;
-  } = {},
-): { src: BeeperSource; token: string } {
+interface SourceOpts {
+  tuning?: Partial<BeeperTuning>;
+  historyDays?: number;
+  dataCutoff?: string;
+  account?: string;
+  fetchImpl?: typeof fetch;
+}
+
+/** What a test drives: one network's source, or every network in turn. */
+interface Syncer {
+  sync(cursor: BeeperCursor | null, opts?: SyncOptions): Promise<SyncResult<BeeperCursor>>;
+}
+
+/**
+ * A cursor walked by {@link Inbox}: the one cursor every network's source
+ * shares (each keeps only its own entry under `accounts`), plus the networks
+ * still to walk this cycle and what the walked ones reported.
+ */
+type InboxCursor = BeeperCursor & { inbox?: { queue: string[]; issues: SyncIssue[] } };
+
+/**
+ * Every network connected in the fake Beeper synced the way the collector
+ * syncs them, one source each, walked one after another in a cycle, so a test
+ * can assert across networks with a single cursor.
+ */
+class Inbox implements Syncer {
+  private readonly sources = new Map<string, BeeperSource>();
+
+  constructor(
+    private readonly fake: FakeBeeper,
+    private readonly make: (account: string) => BeeperSource,
+  ) {}
+
+  async sync(prior: BeeperCursor | null, opts?: SyncOptions): Promise<SyncResult<BeeperCursor>> {
+    const cur: InboxCursor = structuredClone((prior as InboxCursor | null) ?? { v: 1 });
+    const inbox = (cur.inbox ??= {
+      queue: this.fake.accounts.filter((a) => a.status !== "disabled").map((a) => a.accountID),
+      issues: [],
+    });
+    const account = inbox.queue[0];
+    const { inbox: _, ...shared } = cur;
+    const page = await this.source(account).sync(shared, opts);
+    const next: InboxCursor = { ...page.cursor, inbox };
+    if (page.hasMore) return { ...page, cursor: next };
+    inbox.queue.shift();
+    inbox.issues.push(...(page.issues ?? []));
+    if (inbox.queue.length > 0) return { ...page, cursor: next, hasMore: true, issues: undefined };
+    delete next.inbox;
+    return { ...page, cursor: next, issues: inbox.issues };
+  }
+
+  private source(account: string): BeeperSource {
+    let src = this.sources.get(account);
+    if (!src) this.sources.set(account, (src = this.make(account)));
+    return src;
+  }
+}
+
+function source(fake: FakeBeeper, opts: SourceOpts = {}): { src: Syncer; token: string } {
   const token = fake.issueToken();
-  const src = new BeeperSource({
-    client: new BeeperClient(new MemoryTokens({ accessToken: token }), { fetchImpl: fake.fetch }),
-    providerId: ProviderId("beeper:nova-beeper.example"),
-    sourceId: SOURCE_ID,
-    now: () => NOW,
-    ...opts,
-  });
-  return { src, token };
+  const { fetchImpl = fake.fetch, account, ...rest } = opts;
+  const make = (forAccount: string): BeeperSource =>
+    new BeeperSource({
+      client: new BeeperClient(new MemoryTokens({ accessToken: token }), { fetchImpl }),
+      providerId: ProviderId("beeper:nova-beeper.example"),
+      sourceId: SOURCE_ID,
+      now: () => NOW,
+      account: forAccount,
+      ...rest,
+    });
+  return { src: account !== undefined ? make(account) : new Inbox(fake, make), token };
 }
 
 interface Cycle {
@@ -53,7 +108,7 @@ interface Cycle {
 }
 
 /** Run `sync()` until the source says the cycle is done. */
-async function cycle(src: BeeperSource, start: BeeperCursor | null): Promise<Cycle> {
+async function cycle(src: Syncer, start: BeeperCursor | null): Promise<Cycle> {
   const docs: DocumentInput[] = [];
   let cursor = start;
   for (let calls = 1; calls <= 500; calls++) {
@@ -88,7 +143,7 @@ function populated(): FakeBeeper {
 
 /** Step the source until the cursor it hands back satisfies `ready`. */
 async function advance(
-  src: BeeperSource,
+  src: Syncer,
   start: BeeperCursor | null,
   ready: (cursor: BeeperCursor) => boolean,
 ): Promise<{ cursor: BeeperCursor; docs: DocumentInput[] }> {
@@ -306,12 +361,9 @@ describe("Beeper sync: shapes a real Beeper sends", () => {
     const before = fake.requests.length;
     const second = await cycle(src, first.cursor);
     expect(second.docs).toEqual([]);
-    expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
-      "/v1/accounts",
-      "/v1/chats",
-      "/v1/chats",
-      "/v1/chats",
-    ]);
+    expect(fake.requests.slice(before).map((r) => r.path)).toEqual(
+      Array.from({ length: 3 }, () => ["/v1/accounts", "/v1/chats"]).flat(),
+    );
   });
 
   test("every request refuses redirects", async () => {
@@ -332,11 +384,14 @@ describe("Beeper sync: incremental", () => {
     const second = await cycle(src, first.cursor);
     expect(second.docs).toEqual([]);
     expect(second.cursor.accounts).toEqual(first.cursor.accounts);
-    // The accounts, and one page of each account's chat list: no chat is read again.
+    // Each network's source reads the accounts and one page of its chat list:
+    // no chat is read again.
     expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
       "/v1/accounts",
       "/v1/chats",
+      "/v1/accounts",
       "/v1/chats",
+      "/v1/accounts",
       "/v1/chats",
     ]);
   });
@@ -482,8 +537,44 @@ describe("Beeper sync: one network is one source", () => {
     const first = await cycle(src, null);
     fake.accounts = [MATRIX_ACCOUNT, LINKEDIN_ACCOUNT];
     const err = await failure(src.sync(first.cursor));
-    expect(err.kind).toBe("transient");
+    // Nothing clears it but the owner: no retry loop, and no sign-in prompt.
+    expect(err.kind).toBe("permission");
     expect(err.remediation?.summary).toMatch(/connect the network in beeper again/i);
+  });
+});
+
+describe("Beeper sync: a cursor from an earlier build", () => {
+  const legacy = (pass: Record<string, unknown>, accounts?: Record<string, unknown>) =>
+    decodeBeeperCursor({ v: 1, ...(accounts ? { accounts } : {}), pass });
+
+  test("a cycle that had its network still to walk walks it", async () => {
+    const fake = populated();
+    const { src } = source(fake, { account: INSTAGRAM_ACCOUNT.accountID });
+    const cursor = legacy({ queue: [INSTAGRAM_ACCOUNT.accountID], skipped: 0, truncated: 0 });
+    expect(cursor).not.toBeNull();
+    const result = await cycle(src, cursor);
+    expect(ids(result.docs)).toEqual(["!ig-jamie:beeper.example:2026-03-09"]);
+    expect(result.cursor.pass).toBeUndefined();
+    expect(result.cursor.accounts?.[INSTAGRAM_ACCOUNT.accountID]?.watermark).toBe(
+      Date.parse("2026-03-09T18:00:00.000Z"),
+    );
+  });
+
+  test("a cycle whose walk was done ends, keeping the watermark it stored", async () => {
+    const fake = populated();
+    const { src } = source(fake, { account: INSTAGRAM_ACCOUNT.accountID });
+    const watermark = Date.parse("2026-03-09T18:00:00.000Z");
+    const cursor = legacy(
+      { queue: [], skipped: 0, truncated: 0 },
+      { [INSTAGRAM_ACCOUNT.accountID]: { watermark, recent: {} } },
+    );
+    const page = await src.sync(cursor);
+    expect(page.hasMore).toBe(false);
+    expect(page.documents).toEqual([]);
+    expect(page.cursor).toEqual({
+      v: 1,
+      accounts: { [INSTAGRAM_ACCOUNT.accountID]: { watermark, recent: {} } },
+    });
   });
 });
 
@@ -578,14 +669,7 @@ describe("Beeper sync: networks connected at different times", () => {
       url.searchParams.delete("accountIDs");
       return original(url.toString(), init);
     };
-    const unfiltered = new BeeperSource({
-      client: new BeeperClient(new MemoryTokens({ accessToken: loose.issueToken() }), {
-        fetchImpl: ignoring,
-      }),
-      providerId: ProviderId("beeper:nova-beeper.example"),
-      sourceId: SOURCE_ID,
-      now: () => NOW,
-    });
+    const unfiltered = source(loose, { fetchImpl: ignoring }).src;
     const result = await cycle(unfiltered, null);
     expect(ids(result.docs)).toEqual([
       "!ig-jamie:beeper.example:2026-03-09",
@@ -763,6 +847,7 @@ describe("Beeper sync: errors", () => {
       providerId: ProviderId("beeper:nova-beeper.example"),
       sourceId: SOURCE_ID,
       now: () => NOW,
+      account: LINKEDIN_ACCOUNT.accountID,
     });
     void src;
     const err = await aborted.sync(null, { signal: controller.signal }).then(

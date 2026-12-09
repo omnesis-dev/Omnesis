@@ -68,6 +68,7 @@ describe("Beeper descriptor contract", () => {
       providerId: ProviderId("beeper:nova-beeper.example"),
       sourceId: SourceId("beeper:nova-beeper.example"),
       now: () => Date.parse("2026-03-10T00:00:00.000Z"),
+      account: LINKEDIN_ACCOUNT.accountID,
     });
     const docs: DocumentInput[] = [];
     let cursor = null;
