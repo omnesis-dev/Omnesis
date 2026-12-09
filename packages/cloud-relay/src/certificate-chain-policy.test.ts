@@ -5,7 +5,20 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { X509Certificate } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
+import { AsnConvert, OctetString } from "@peculiar/asn1-schema";
+import {
+  Certificate,
+  Extension,
+  Extensions,
+  GeneralName,
+  GeneralSubtree,
+  GeneralSubtrees,
+  NameConstraints,
+  id_ce_basicConstraints,
+  id_ce_nameConstraints,
+  id_ce_subjectAltName,
+} from "@peculiar/asn1-x509";
 import { afterAll, expect, test } from "vitest";
 import { validateAcmeCertificate } from "./acme-gateway.js";
 import { assertCertificatePathPolicy } from "./certificate-chain-policy.js";
@@ -187,4 +200,132 @@ test("a server leaf's key usage must allow TLS", () => {
       root,
     );
   expect(() => accepts(leaf, [], root)).toThrow("key usage");
+});
+
+/**
+ * A certificate re-encoded with `change` applied to its extensions. The policy reads only the
+ * encoding, names and fingerprint, so the signature, which no longer matches, is irrelevant here.
+ */
+function reshaped(
+  certificate: Issued,
+  change: (extensions: Extension[]) => Extension[] | undefined,
+): X509Certificate {
+  const original = new X509Certificate(certificate.pem);
+  const decoded = AsnConvert.parse(original.raw, Certificate);
+  const extensions = change([...(decoded.tbsCertificate.extensions ?? [])]);
+  decoded.tbsCertificate.extensions = extensions ? new Extensions(extensions) : undefined;
+  return encoded(Buffer.from(AsnConvert.serialize(decoded)), original);
+}
+
+function encoded(raw: Buffer, names: X509Certificate): X509Certificate {
+  return {
+    raw,
+    subject: names.subject,
+    issuer: names.issuer,
+    fingerprint256: createHash("sha256").update(raw).digest("hex"),
+  } as unknown as X509Certificate;
+}
+
+function nameConstraint(...subtrees: GeneralSubtree[]): Extension {
+  return new Extension({
+    extnID: id_ce_nameConstraints,
+    critical: true,
+    extnValue: new OctetString(
+      AsnConvert.serialize(
+        new NameConstraints({ permittedSubtrees: new GeneralSubtrees(subtrees) }),
+      ),
+    ),
+  });
+}
+
+const withConstraint = (root: Issued, ...subtrees: GeneralSubtree[]) =>
+  reshaped(root, (extensions) => [
+    ...extensions.filter((extension) => extension.extnID !== id_ce_nameConstraints),
+    nameConstraint(...subtrees),
+  ]);
+
+test("an unreadable certificate, a repeated extension or an unreadable extension refuses the chain", () => {
+  const root = issue("shape-root", CA),
+    leaf = issue("shape-leaf", LEAF, root),
+    anchor = new X509Certificate(root.pem);
+  expect(() =>
+    assertCertificatePathPolicy([encoded(Buffer.from([0x30, 0x00]), anchor)], anchor),
+  ).toThrow("Unreadable certificate");
+  const repeated = reshaped(leaf, (extensions) => [
+    ...extensions,
+    extensions.find((extension) => extension.extnID === id_ce_subjectAltName)!,
+  ]);
+  expect(() => assertCertificatePathPolicy([repeated], anchor)).toThrow("repeats an extension");
+  const garbled = reshaped(leaf, (extensions) =>
+    extensions.map((extension) =>
+      extension.extnID === id_ce_basicConstraints
+        ? new Extension({
+            extnID: extension.extnID,
+            critical: extension.critical,
+            extnValue: new OctetString(new Uint8Array([0x04, 0x01, 0x00])),
+          })
+        : extension,
+    ),
+  );
+  expect(() => assertCertificatePathPolicy([garbled], anchor)).toThrow("unreadable extension");
+});
+
+test("a trust anchor without extensions is trusted as a root, a non-root without them is not", () => {
+  const root = issue("bare-root", CA),
+    intermediate = issue("bare-intermediate", CA, root),
+    leaf = issue("bare-leaf", LEAF, intermediate),
+    bare = (certificate: Issued) => reshaped(certificate, () => undefined);
+  expect(() =>
+    assertCertificatePathPolicy([bare(leaf), new X509Certificate(intermediate.pem)], bare(root)),
+  ).not.toThrow();
+  expect(() =>
+    assertCertificatePathPolicy([new X509Certificate(leaf.pem)], bare(intermediate)),
+  ).toThrow("not a certificate authority");
+});
+
+test("DNS name constraints follow RFC 5280 matching and refuse what they cannot check", () => {
+  const dotted = issue(
+      "nc-dot-root",
+      `${CA}\nnameConstraints=critical,permitted;DNS:.example.test`,
+    ),
+    dottedLeaf = issue("nc-dot-leaf", LEAF, dotted);
+  expect(() => accepts(dottedLeaf, [], dotted)).not.toThrow();
+  const apex = issue("nc-apex-root", `${CA}\nnameConstraints=critical,permitted;DNS:.example.test`),
+    apexLeaf = issue("nc-apex-leaf", LEAF.replace(`DNS:${hostname}`, "DNS:example.test"), apex);
+  expect(() =>
+    assertCertificatePathPolicy([new X509Certificate(apexLeaf.pem)], new X509Certificate(apex.pem)),
+  ).toThrow("permitted");
+  const address = issue(
+      "nc-ip-root",
+      `${CA}\nnameConstraints=critical,permitted;IP:192.0.2.0/255.255.255.0`,
+    ),
+    addressLeaf = issue("nc-ip-leaf", LEAF, address);
+  expect(() => accepts(addressLeaf, [], address)).not.toThrow();
+  const mixed = issue(
+      "nc-mixed-root",
+      `${CA}\nnameConstraints=critical,permitted;DNS:example.test`,
+    ),
+    mixedLeaf = issue("nc-mixed-leaf", `${LEAF},IP:192.0.2.7`, mixed);
+  expect(() =>
+    assertCertificatePathPolicy(
+      [new X509Certificate(mixedLeaf.pem)],
+      new X509Certificate(mixed.pem),
+    ),
+  ).toThrow("cannot be checked");
+
+  const root = issue("nc-built-root", CA),
+    leaf = new X509Certificate(issue("nc-built-leaf", LEAF, root).pem),
+    dns = (name: string) => new GeneralName({ dNSName: name });
+  expect(() =>
+    assertCertificatePathPolicy(
+      [leaf],
+      withConstraint(root, new GeneralSubtree({ base: dns("") })),
+    ),
+  ).not.toThrow();
+  expect(() =>
+    assertCertificatePathPolicy(
+      [leaf],
+      withConstraint(root, new GeneralSubtree({ base: dns("example.test"), minimum: 1 })),
+    ),
+  ).toThrow("unsupported distance");
 });

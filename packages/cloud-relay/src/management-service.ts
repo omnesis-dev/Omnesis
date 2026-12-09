@@ -1069,7 +1069,6 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     const owner = this.abort;
     this.publicRouteTimer = setTimeout(() => {
       void this.run(async () => {
-        if (owner !== this.abort || owner.signal.aborted) return;
         if (this.enrollment.state !== "enrolled" || this.tunnel?.status().state !== "online")
           return;
         if (!this.routeProbeDue((await this.publicRouteBinding()).identity)) return;
