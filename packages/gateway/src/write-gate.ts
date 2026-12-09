@@ -1054,8 +1054,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   abandonPendingSourcePage(args: Omit<PreparePendingSourcePage, "payload">): Promise<boolean>;
   /** Revoke `expectedEpoch` only when no newer attempt has claimed that row. */
   revokeSyncAttempt(sourceId: string, expectedEpoch: number, cursorRow?: string): Promise<boolean>;
-  /** Send one member's cursor row back to a bootstrap: no cursor, its epoch advanced, the row kept. */
-  resetMemberCursor(sourceId: string, deviceId: string): Promise<void>;
+  /** Reset one member's checkpoint; false also discards the identity seed for a from-scratch wipe. */
+  resetMemberCursor(sourceId: string, deviceId: string, retainCursor?: boolean): Promise<void>;
   /**
    * Send every cursor row of a source back to a bootstrap, deleting nothing.
    * `memberRows` says its members each sync on a row of their own.
@@ -2910,7 +2910,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     abandonPendingSourcePage: (args) => call("db.abandonPendingSourcePage", [args]),
     revokeSyncAttempt: (sourceId, expectedEpoch, cursorRow) =>
       call("db.revokeSyncAttempt", [sourceId, expectedEpoch, cursorRow]),
-    resetMemberCursor: (sourceId, deviceId) => call("db.resetMemberCursor", [sourceId, deviceId]),
+    resetMemberCursor: (sourceId, deviceId, retainCursor) =>
+      call("db.resetMemberCursor", [sourceId, deviceId, retainCursor]),
     resetSourceCursors: (sourceId, memberRows) =>
       call("db.resetSourceCursors", [sourceId, memberRows]),
 
@@ -3597,8 +3598,8 @@ export function directWriteGate(db: Db): WriteGate {
     abandonPendingSourcePage: async (args) => abandonPendingSourcePage(db, args),
     revokeSyncAttempt: async (sourceId, expectedEpoch, cursorRow) =>
       revokeSyncAttempt(db, sourceId, expectedEpoch, cursorRow ?? ""),
-    resetMemberCursor: async (sourceId, deviceId) => {
-      resetMemberCursor(db, sourceId, deviceId);
+    resetMemberCursor: async (sourceId, deviceId, retainCursor) => {
+      resetMemberCursor(db, sourceId, deviceId, retainCursor);
     },
     resetSourceCursors: async (sourceId, memberRows) => {
       resetSourceCursors(db, sourceId, memberRows);

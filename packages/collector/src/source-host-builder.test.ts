@@ -50,6 +50,32 @@ describe("the account state directory", () => {
 });
 
 describe("what a source is lent", () => {
+  it("reads retained bootstrap state when a paused source's active cursor was reset", async () => {
+    const configDir = tempConfigDir();
+    const cursor = { position: "fictional-retained-identities" };
+    const getSyncState = vi.fn().mockResolvedValue(null);
+    const getSourceBootstrapState = vi.fn().mockResolvedValue(cursor);
+    try {
+      const host = buildSourceHost({
+        ...inputs(configDir),
+        sourceId: "acme-mail:person@example.com",
+        sourceType: "acme-mail",
+        declaresAnalytics: false,
+        gateway: { getSyncState, getSourceBootstrapState } as unknown as GatewayClient,
+      });
+      const read = await host.readSyncState!();
+      expect(read).toEqual(cursor);
+      expect(getSourceBootstrapState).toHaveBeenCalledExactlyOnceWith(
+        "acme-mail:person@example.com",
+      );
+      expect(getSyncState).not.toHaveBeenCalled();
+      read!.position = "mutated";
+      expect(cursor.position).toBe("fictional-retained-identities");
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
   it("reads only the bound source's state without allowing mutation of a shared snapshot", async () => {
     const configDir = tempConfigDir();
     const cursor = { position: "fictional-committed-page" };

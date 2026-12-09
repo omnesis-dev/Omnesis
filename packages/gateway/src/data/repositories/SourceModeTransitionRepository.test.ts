@@ -32,6 +32,7 @@ import {
   listPendingSourceModeTransitions,
   prepareSourceModeTransition,
 } from "./SourceModeTransitionRepository.js";
+import { getRetainedSyncCursor, resetSourceCursors } from "./SyncStateRepository.js";
 import type { DeviceId, SourceId } from "@omnesis/types";
 
 function drainSqliteAdoption(db: ReturnType<typeof createDatabase>, sourceId: SourceId) {
@@ -474,6 +475,50 @@ describe("source mode transition journal", () => {
       minimum_gateway_version: 0,
     });
     expect(listPendingSourceModeTransitions(db)).toEqual([]);
+  });
+
+  test.each(["partitioned", "replicated"] as const)(
+    "a retained shared seed follows its adopted cursor to the owner (%s)",
+    (mode) => {
+      const { db, owner, source } = fixture();
+      updateDeviceCapabilities(db, owner.id, {
+        hostableSourceTypes: [SourceType("notes-synth")],
+        multiDeviceModes: { "notes-synth": mode },
+        memberScopedParams: { "notes-synth": ["dataPath"] },
+        syncLease: true,
+      });
+      setSyncState(db, source.id, { identities: { fictional: "stable-record" } });
+      resetSourceCursors(db, source.id, false);
+      expect(getRetainedSyncCursor(db, source.id)).toEqual({
+        identities: { fictional: "stable-record" },
+      });
+      prepareSourceModeTransition(db, source.id, mode, owner.id, 123);
+      drainSqliteAdoption(db, source.id);
+      finalizeSourceModeTransition(db, source.id, 456);
+      expect(getRetainedSyncCursor(db, source.id, owner.id)).toEqual({
+        identities: { fictional: "stable-record" },
+      });
+      expect(getRetainedSyncCursor(db, source.id)).toBeNull();
+      expect(getRetainedSyncCursor(db, source.id, "unrelated-device")).toBeNull();
+      expect(
+        db
+          .prepare("SELECT cursor FROM sync_state WHERE source_id=? AND device_id=?")
+          .pluck()
+          .get(source.id, owner.id),
+      ).toBe("{}");
+    },
+  );
+
+  test("a refused ambiguous cursor adoption leaves retained seeds in their original scopes", () => {
+    const { db, owner, source } = fixture();
+    setSyncState(db, source.id, { shared: true });
+    setSyncState(db, source.id, { member: true }, undefined, undefined, false, 0, owner.id);
+    resetSourceCursors(db, source.id, false);
+    expect(() => prepareSourceModeTransition(db, source.id, "partitioned", owner.id, 123)).toThrow(
+      "already has a per-device cursor",
+    );
+    expect(getRetainedSyncCursor(db, source.id)).toEqual({ shared: true });
+    expect(getRetainedSyncCursor(db, source.id, owner.id)).toEqual({ member: true });
   });
 
   test("exclusive to replicated preserves shared history while adopting the owner cursor", () => {

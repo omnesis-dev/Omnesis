@@ -570,12 +570,19 @@ export default defineSource({
     if (host?.readSyncState) {
       const { fileMap, generation } = await identities.begin();
       if (Object.keys(fileMap).length === 0) {
-        const previous = resolveSourceState(localFilesStateSpec, await host.readSyncState(), {
+        const saved = await host.readSyncState();
+        const previous = resolveSourceState(localFilesStateSpec, saved, {
           sourceId,
         });
         if (previous.kind === "resume" || previous.kind === "migrated") {
           await identities.write(previous.state.fileMap, generation);
-        } else if (previous.kind === "refused" || previous.kind === "rebootstrap") {
+        } else if (
+          previous.kind === "refused" ||
+          previous.kind === "rebootstrap" ||
+          (previous.kind === "fresh" && saved !== null)
+        ) {
+          // Even an empty folder saves a versioned identity map. A non-null
+          // empty checkpoint has lost that map and cannot safely mint new IDs.
           throw new Error(
             "Saved file identities could not be restored; restore source state before resyncing",
           );

@@ -287,7 +287,7 @@ describe("local-files sync", () => {
     expect(reread.presentExternalIds).toEqual([first.documents[0]!.externalId]);
   });
 
-  test("an installed paused source retains its legacy cursor before the first resync clears it", async () => {
+  test("initialization retains a legacy cursor independently of a later reset", async () => {
     write(root, "retained.txt", "Fictional retained content");
     const installed = await (await createInstance(root)).sync(null);
     const cursor = installed.cursor as LocalFilesSyncCursor;
@@ -308,6 +308,22 @@ describe("local-files sync", () => {
     const reread = await instance.sync(null);
     expect(reread.documents).toHaveLength(1);
     expect(reread.documents[0]!.externalId).toBe(entry.stableId);
+  });
+
+  test("a non-null empty legacy checkpoint cannot be mistaken for a fresh installation", async () => {
+    write(root, "retained.txt", "Fictional retained content");
+    await expect(
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: {
+          ...fakeSourceHost({ stateDir: join(tmpDir, "state") }),
+          readSyncState: async () => ({}),
+        },
+      }),
+    ).rejects.toThrow("Saved file identities could not be restored");
   });
 
   test("indexes text files and skips the deny-list", async () => {

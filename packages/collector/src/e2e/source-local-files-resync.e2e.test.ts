@@ -20,7 +20,7 @@ vi.mock("node:fs", async (original) => ({ ...(await original<typeof import("node
 
 describe("local-files in-place resync", () => {
   test(
-    "a cursor reset after device renumbering retains gateway record IDs",
+    "a paused source initialized after repeated cursor resets and device renumbering retains gateway record IDs",
     async () => {
       const scratch = realpathSync(
         mkdtempSync(
@@ -87,6 +87,10 @@ describe("local-files in-place resync", () => {
         );
         const gateway = new HttpGatewayClient(harness.gatewayUrl, collector.token);
         await gateway.setSyncState(sourceId, first.cursor!);
+        await harness.json(`/admin/sources/${sourceId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ enabled: false }),
+        });
         // An installed collector has a committed cursor but no identity journal yet.
         fs.unlinkSync(join(stateDir, "file-identities.json"));
         host = buildSourceHost({
@@ -98,8 +102,7 @@ describe("local-files in-place resync", () => {
           declaresAnalytics: false,
           gateway,
         });
-        // Initialization must capture that state while the source is still paused.
-        await create();
+        // A source paused across a collector restart has no instance to retain its cursor.
         const records = () => {
           const db = new Database(harness.getDbPath(), { readonly: true });
           try {
@@ -119,7 +122,19 @@ describe("local-files in-place resync", () => {
           body: JSON.stringify({ mode: "in-place" }),
         });
         expect(resync.ok).toBe(true);
+        expect(
+          await harness.json<{ ok: boolean }>(`/admin/sources/${sourceId}/resync`, {
+            method: "POST",
+            body: JSON.stringify({ mode: "in-place" }),
+          }),
+        ).toMatchObject({ ok: true });
+        expect(await gateway.getSyncState(sourceId)).toBeNull();
+        expect(await gateway.getSourceBootstrapState(sourceId)).toEqual(first.cursor);
         expect(records()).toEqual(before);
+        await harness.json(`/admin/sources/${sourceId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ enabled: true }),
+        });
         device = 88;
         const reread = await (await create()).sync(null);
         expect(reread.documents).toHaveLength(2);

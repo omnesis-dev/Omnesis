@@ -944,6 +944,34 @@ export class HttpGatewayClient implements GatewayClient {
     };
   }
 
+  async getSourceBootstrapState(sourceId: SourceId): Promise<SyncCursor | null> {
+    let data: unknown;
+    try {
+      data = await this.request(`/sync-state/${encodeURIComponent(sourceId)}/bootstrap-state`);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Gateway error 404:")) {
+        const state = await this.getSyncState(sourceId);
+        if (!state || Object.keys(state.cursor).length === 0) {
+          throw new Error(
+            "Gateway cannot retain source identities across a reset. Update the gateway before initializing this source.",
+            { cause: error },
+          );
+        }
+        return state.cursor;
+      }
+      throw error;
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data) || !("cursor" in data)) {
+      throw new Error("Gateway returned invalid source bootstrap state");
+    }
+    const cursor = data.cursor;
+    if (cursor === null) return null;
+    if (typeof cursor !== "object" || Array.isArray(cursor)) {
+      throw new Error("Gateway returned invalid source bootstrap state");
+    }
+    return { ...cursor };
+  }
+
   async getInitialSourceInventory(sourceId: SourceId): Promise<InitialSourceInventory | undefined> {
     const data = await this.request(`/sync-state/${encodeURIComponent(sourceId)}`);
     return data.initialInventory;
