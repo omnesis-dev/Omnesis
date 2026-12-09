@@ -14,7 +14,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getActivePriority, runWithPriority } from "../priority.js";
 import { Scheduler } from "./scheduler.js";
-import { SchedulerQueueFullError, TaskExecutionError } from "./types.js";
+import { SchedulerDisposedError, SchedulerQueueFullError, TaskExecutionError } from "./types.js";
 import type { TaskRunner } from "./runner.js";
 import type {
   PeriodicTask,
@@ -900,7 +900,7 @@ describe("Scheduler — disposal", () => {
     const p = scheduler.enqueue(t, undefined);
 
     await scheduler.dispose();
-    await expect(p).rejects.toThrow("scheduler disposed");
+    await expect(p).rejects.toBeInstanceOf(SchedulerDisposedError);
   });
 
   test("aborts in-flight ctx.signal so tasks wired to AbortSignal can short-circuit", async () => {
