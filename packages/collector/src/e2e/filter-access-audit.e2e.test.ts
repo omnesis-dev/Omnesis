@@ -278,7 +278,16 @@ describe("who can read a document, against what agents really read", () => {
       expect(level, plan.name).toBeDefined();
       const agent = agents.get(plan.name);
       expect(level!.agents, plan.name).toEqual(
-        agent ? [{ id: agent.grantId, name: expect.any(String), kind: "connection" }] : [],
+        agent
+          ? [
+              {
+                id: agent.grantId,
+                name: expect.any(String),
+                kind: "connection",
+                app: "Omnesis MCP E2E client",
+              },
+            ]
+          : [],
       );
       if (!agent) expect(level!.id).toBe(levelIds.get(plan.name));
     }
