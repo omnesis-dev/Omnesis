@@ -1373,7 +1373,7 @@ function SourceRow({
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
-        ${sourceFilters && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
+        ${sourceFilters && !s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
       </td>
       <td class="source-num">
         ${fmtNumber(s.displayCount ?? s.documentCount)}
