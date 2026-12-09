@@ -24,7 +24,8 @@ s.on('data',bytes=>{
    if(c.mode==='crash')process.exit(19);
   });
  }else if(c.mode==='cancel'&&bytes.length===1&&bytes[0]===1){
-  process.exitCode=7;s.write(Buffer.from([2]),()=>{
+  process.exitCode=7;s.write(Buffer.from([2]),error=>{
+   if(error)process.exit(21);
    process.stdout.write('joined:'+Date.now()+'\n');s.end();
   });
  }
@@ -158,11 +159,12 @@ it("observes a helper's completed join before fallback after a blocked check pha
     }),
   );
   const failure = await value.closed.catch((error: unknown) => error);
-  expect(await helper.exit).toEqual({ code: 7, signal: null });
+  const exit = await helper.exit;
   const joinedAt = Number(/^joined:(\d+)$/mu.exec(helper.output())?.[1]);
-  expect(joinedAt).toBeGreaterThanOrEqual(cancelledAt);
-  expect(joinedAt).toBeLessThan(cancelledAt + 1_000);
+  expect(joinedAt, helper.output()).toBeGreaterThanOrEqual(cancelledAt);
+  expect(joinedAt, helper.output()).toBeLessThan(cancelledAt + 1_000);
   expect(failure).toBeUndefined();
+  expect(exit).toEqual({ code: 7, signal: null });
 });
 it("an abort before authentication never permits payload start", async () => {
   const value = control(),
