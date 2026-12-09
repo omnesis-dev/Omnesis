@@ -392,10 +392,10 @@ describe("local daemon and credential files", () => {
     await writeFile(file, "x".repeat(65_537));
     if (process.platform === "win32")
       expect(core.inspectWindowsPrivatePathSync(file, "file").private).toBe(true);
-    const oversized = runRelayCommand("client", { OMNESIS_CLOUD_RELAY_DEVICE_FILE: file });
-    if (process.platform === "win32")
-      await expect(oversized).rejects.toMatchObject({ code: "EPRIVATE", stage: "validate" });
-    else await expect(oversized).rejects.toThrow("too large");
+    // The read allows room for an encrypted envelope; the credential itself is still bounded.
+    await expect(
+      runRelayCommand("client", { OMNESIS_CLOUD_RELAY_DEVICE_FILE: file }),
+    ).rejects.toThrow("Credential file is too large");
   });
 
   test("dispatches interactive device pairing without starting a relay or adapter", async () => {
