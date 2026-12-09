@@ -1,0 +1,13 @@
+{
+  "speed": 3,
+  "triggers": ["list documents in the Reports folder", "browse the Reports folder"],
+  "placeholders": {
+    "docExternalIds": [
+      "synth-gdrive-001",
+      "synth-gdrive-004",
+      "synth-gdrive-007",
+      "synth-gdrive-010"
+    ],
+    "personNames": []
+  }
+}

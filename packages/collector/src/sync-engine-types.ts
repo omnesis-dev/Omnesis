@@ -120,6 +120,8 @@ export interface RegisteredSource {
    * documents as revision 0.
    */
   sourceVersion?: number;
+  /** Source-declared navigation trees, published independently of access filtering. */
+  containerFields?: readonly string[];
   icon?: SourceIcon;
   attribution?: SourceAttribution;
   /**

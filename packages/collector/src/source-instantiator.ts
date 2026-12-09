@@ -721,6 +721,9 @@ async function setupSourceDefinition(
             conversational: def.conversational,
             selfIdentity: def.selfIdentity,
             unitName: def.unitName,
+            containerFields: (def.documentEventProfile?.metadataFields ?? [])
+              .filter((field) => field.filter?.capability === "tree")
+              .map((field) => field.path),
             instance,
             factoryParamsFingerprint,
             pushBased: def.pushBased,
@@ -1034,6 +1037,9 @@ async function setupProviderDefinition(
           conversational: sourceDef.conversational,
           selfIdentity: sourceDef.selfIdentity,
           unitName: sourceDef.unitName,
+          containerFields: (sourceDef.documentEventProfile?.metadataFields ?? [])
+            .filter((field) => field.filter?.capability === "tree")
+            .map((field) => field.path),
           instance,
           factoryParamsFingerprint,
           pushBased: sourceDef.pushBased,

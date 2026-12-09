@@ -63,6 +63,7 @@ import { SourceLifecycle } from "./source-lifecycle.js";
 import { ProgressTracker } from "./progress-tracker.js";
 import { FeedProcessSupervisor } from "./feed-process-supervisor.js";
 import { runWithSyncTimeout } from "./source-sync-attempt.js";
+import { SourceContainerPublisher, newSourceContainerCycle } from "./source-container-publisher.js";
 import { FilterListPublisher, newFilterListCycle } from "./filter-list-publisher.js";
 import type {
   DocumentIngestionContext,
@@ -214,6 +215,7 @@ export class SourceSyncRunner {
   private readonly leaseHeartbeats = new Map<SourceId, ReturnType<typeof setInterval>>();
   /** Publishes the lists a source produces for its filterable fields. */
   private readonly filterLists: FilterListPublisher;
+  private readonly sourceContainers: SourceContainerPublisher;
 
   constructor(
     private readonly gateway: GatewayClient,
@@ -228,6 +230,7 @@ export class SourceSyncRunner {
     private readonly previews?: PreviewPageGate,
   ) {
     this.filterLists = new FilterListPublisher(gateway);
+    this.sourceContainers = new SourceContainerPublisher(gateway);
   }
 
   /**
@@ -789,6 +792,7 @@ export class SourceSyncRunner {
       // after the last page, for the lists the first offer left open, such as
       // one that is only whole once every page has been read.
       const listCycle = newFilterListCycle();
+      const containerCycle = newSourceContainerCycle();
       let listsOffered = false;
       const offerFilterLists = async (committed: { cursor: typeof cursor; hasMore: boolean }) => {
         if (committed.cursor === null || (listsOffered && committed.hasMore)) return;
@@ -804,6 +808,18 @@ export class SourceSyncRunner {
             holder: mode !== "replicated" || this.heldLeases.has(source.id),
           },
           listCycle,
+        );
+        await this.sourceContainers.publish(
+          source,
+          {
+            cursor: committed.cursor,
+            hasMore: committed.hasMore,
+            wipeEpoch,
+            sourceVersion: source.sourceVersion,
+            signal,
+            holder: mode !== "replicated" || this.heldLeases.has(source.id),
+          },
+          containerCycle,
         );
       };
       let hasMore = true;

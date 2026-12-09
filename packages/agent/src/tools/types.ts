@@ -968,7 +968,24 @@ export interface EntityContextPort {
 
 // ─── Bundled ports ────────────────────────────────────────────────────────
 
+export interface SourceBrowseInput {
+  sourceId?: string;
+  field?: string;
+  deviceId?: string;
+  containerId?: string;
+  query?: string;
+  after?: string;
+  includeDescendants: boolean;
+  limit: number;
+}
+
+export interface SourceBrowsePort {
+  browse(input: SourceBrowseInput, signal?: AbortSignal): Promise<unknown>;
+}
+
 export interface ToolPorts {
+  /** Source-owned folder/container discovery and membership, independent of document search. */
+  sourceBrowse?: SourceBrowsePort;
   search: SearchPort;
   document: DocumentPort;
   /**

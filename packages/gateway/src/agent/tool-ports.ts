@@ -15,6 +15,7 @@ import {
   createGatewaySqlPort,
   createGatewayTrailPort,
 } from "./ports.js";
+import { createGatewaySourceBrowsePort } from "./source-browse-port.js";
 import { createGatewayWatchPort } from "./watch-port.js";
 import { createGatewayMessageCountPort } from "./message-count-port.js";
 import type { ToolPorts } from "@omnesis/agent";
@@ -45,6 +46,7 @@ export function createGatewayAgentPorts(deps: GatewayAgentPortsDeps): ToolPorts 
   const knowledgeReads = mode !== "off";
   const allowVerifiedAnswers = mode === "check_stale_claims";
   return {
+    sourceBrowse: createGatewaySourceBrowsePort(db),
     // `db` is passed so the agent search port can attach the 1-hop
     // breadcrumb to top hits when graph context is off.
     search: createGatewaySearchPort(searchPipeline, syncStatus, db, undefined, knowledgeReads),
