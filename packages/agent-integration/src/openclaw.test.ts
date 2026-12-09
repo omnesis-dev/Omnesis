@@ -13,6 +13,7 @@ import {
   firingAnswerConversationHandle,
   firingAnswerRequestId,
   integrationAnswerRequestId,
+  AnswerTaskPendingError,
 } from "./answer-wait.js";
 import {
   GatewayRequestTimeoutError,
@@ -1877,9 +1878,7 @@ describe("OpenClaw plugin registration", () => {
     vi.spyOn(DurableTranscriptIngestor.prototype, "stop").mockResolvedValue();
     const postJson = vi
       .spyOn(NativeAnswerMcpClient.prototype, "postJson")
-      .mockRejectedValue(
-        new IntegrationHttpError(409, "still running", undefined, "ANSWER_IN_PROGRESS"),
-      );
+      .mockRejectedValue(new AnswerTaskPendingError(20, "task_fictional"));
     const fake = api("full");
     registerOpenClawIntegration(fake as never);
     const service = fake.services[0] as {
@@ -1895,7 +1894,7 @@ describe("OpenClaw plugin registration", () => {
 
     await expect(
       tool.execute("first-tool-call", { question: "A fictional question?", timeoutMs: 20 }),
-    ).resolves.toMatchObject({ details: { pending: true } });
+    ).resolves.toMatchObject({ details: { pending: true, taskId: "task_fictional" } });
     const firstRequestIds = postJson.mock.calls.map(
       (call) => (call[1] as { clientRequestId: string }).clientRequestId,
     );

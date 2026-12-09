@@ -21,6 +21,8 @@ export type DeviceAnswerAuthority = NonNullable<RecordAnswerEgressInput["deviceA
 export interface AnswerEgressOptions {
   /** MCP status calls may wait on a hold before recording their single egress. */
   waitSeconds?: number;
+  /** Older bound native clients keep the synchronous response contract. */
+  allowPending?: boolean;
   mcpInvocationAudit?: McpToolInvocationAuditInput;
   deviceAnswerAuthority?: DeviceAnswerAuthority;
   /** The caller declared it accepts citations; see `AnswerResponseShape`. */
@@ -92,7 +94,10 @@ export async function submitAnswerBoundaryWithProfile(
   egress: RecordedAnswerEgress | { response: PendingAnswerMcpResponse };
   profile: AnswerProfileReport | null;
 }> {
-  const { response, profile } = await waitForAnswerSubmission(service, { ownerId, ...input });
+  const { response, profile } =
+    egressOptions.allowPending === false
+      ? await service.answerWithProfile({ ownerId, ...input })
+      : await waitForAnswerSubmission(service, { ownerId, ...input });
   if (response.status === "pending") {
     signal?.throwIfAborted();
     return { egress: { response }, profile: null };
@@ -116,6 +121,8 @@ export async function getMcpAnswerBoundary(
   signal?: AbortSignal,
   options: AnswerEgressOptions = {},
 ): Promise<RecordedAnswerEgress | { response: PendingAnswerMcpResponse }> {
+  if (options.allowPending === false)
+    return getAnswerBoundary(service, taskId, ownerId, "/mcp", signal, options);
   const response = options.waitSeconds
     ? await service.getResponse(taskId, ownerId, { waitSeconds: options.waitSeconds, signal })
     : await service.getResponse(taskId, ownerId);
@@ -154,9 +161,10 @@ async function releaseAnswerBoundary(
   if (signal?.aborted) {
     throw new ConflictError("Answer task completed after the client disconnected.");
   }
+  const { allowPending: _allowPending, ...recordOptions } = options;
   const egress = options.release
     ? await options.release(taskId)
-    : await service.recordEgress(taskId, ownerId, endpoint, options);
+    : await service.recordEgress(taskId, ownerId, endpoint, recordOptions);
   if (!egress) throw new ConflictError("Answer task has not reached a release decision.");
   return egress;
 }

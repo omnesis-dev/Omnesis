@@ -1629,6 +1629,10 @@
           the answer from being returned. This does not renew permission to ask another question.
         </p>
         <p>
+          The plugins follow pending task receipts until their wait ends. If an answer is still
+          running then, they retain its task ID so the same work can be continued later.
+        </p>
+        <p>
           A pending OpenClaw answer saved without its originating session cannot resume
           automatically. Ask the question again in that conversation to create a new request.
         </p>

@@ -3,6 +3,7 @@
 
 import http from "node:http";
 import https from "node:https";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   Client,
@@ -27,9 +28,10 @@ import {
 import { GatewayTlsError, mcpEndpointUrl, validateGatewayUrl } from "./tls.js";
 import { GatewayTrust } from "./trust.js";
 import { ANSWER_CITATIONS_META_KEY, answerCitationsSchema } from "./answer-citations.js";
-import type { AnswerPoster } from "./answer-wait.js";
+import { AnswerTaskPendingError, type AnswerPoster } from "./answer-wait.js";
 
 export const NATIVE_CONVERSATION_META_KEY = "dev.omnesis/nativeConversationId";
+export const ANSWER_PENDING_META_KEY = "dev.omnesis/answerPending";
 export const ANSWER_ERROR_META_KEY = "dev.omnesis/error";
 /**
  * The largest `/mcp` response accepted. A Direct result may carry up to 1 MiB
@@ -45,6 +47,13 @@ const answerBase = {
   conversationId: z.string(),
   taskId: z.string(),
 };
+
+const pendingReceiptSchema = z
+  .object({
+    status: z.literal("pending"),
+    taskId: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/),
+  })
+  .strict();
 
 const answerResponseSchema = z.discriminatedUnion("status", [
   z
@@ -150,6 +159,14 @@ export class NativeAnswerMcpClient {
   /** A per-conversation view over the shared OAuth session and MCP transport. */
   forNativeConversation(nativeConversationId: string): AnswerPoster {
     return {
+      getTask: (taskId, signal, options) =>
+        this.call(
+          "get_answer_status",
+          { taskId },
+          signal,
+          options?.timeoutMs,
+          nativeConversationId,
+        ),
       postJson: <T = unknown>(
         path: string,
         value: unknown,
@@ -251,25 +268,60 @@ export class NativeAnswerMcpClient {
     timeoutMs = 60_000,
     nativeConversationId?: string,
   ): Promise<NativeAnswerResponse> {
-    const result = await this.request(timeoutMs, signal, (client, remaining) =>
-      client.callTool(
-        {
-          name,
-          arguments: args,
-          // Declares that this client parses released citations; the gateway
-          // withholds them from a bound integration that does not.
-          _meta: {
-            [ANSWER_CITATIONS_META_KEY]: true,
-            ...(nativeConversationId
-              ? { [NATIVE_CONVERSATION_META_KEY]: nativeConversationId }
-              : {}),
-          },
-        },
-        { signal, timeout: remaining, maxTotalTimeout: remaining },
-      ),
-    );
-    if (result.isError) throw toolError(result._meta);
-    return parseNativeAnswerResponse(result.structuredContent);
+    const deadline = Date.now() + timeoutMs;
+    let nextName = name;
+    let nextArgs = args;
+    let pendingTaskId =
+      name === "get_answer_status" && typeof args.taskId === "string" ? args.taskId : null;
+    let receivedPending = pendingTaskId !== null;
+    try {
+      for (;;) {
+        const attemptStarted = Date.now();
+        const remaining = remainingBudget(deadline);
+        const result = await this.request(remaining, signal, (client, budget) =>
+          client.callTool(
+            {
+              name: nextName,
+              arguments: nextArgs,
+              _meta: {
+                [ANSWER_CITATIONS_META_KEY]: true,
+                [ANSWER_PENDING_META_KEY]: true,
+                ...(nativeConversationId
+                  ? { [NATIVE_CONVERSATION_META_KEY]: nativeConversationId }
+                  : {}),
+              },
+            },
+            { signal, timeout: budget, maxTotalTimeout: budget },
+          ),
+        );
+        if (result.isError) throw toolError(result._meta);
+        const receipt = pendingReceiptSchema.safeParse(result.structuredContent);
+        if (!receipt.success) {
+          const response = parseNativeAnswerResponse(result.structuredContent);
+          if (pendingTaskId !== null && response.taskId !== pendingTaskId)
+            throw new Error("Omnesis returned a different Answer task.");
+          return response;
+        }
+        if (pendingTaskId !== null && pendingTaskId !== receipt.data.taskId)
+          throw new Error("Omnesis returned a different pending task.");
+        pendingTaskId = receipt.data.taskId;
+        receivedPending = true;
+        const quietMs = 1_000 - (Date.now() - attemptStarted);
+        if (quietMs > 0)
+          await delay(Math.min(quietMs, remainingBudget(deadline)), undefined, { signal });
+        const pollingBudget = remainingBudget(deadline);
+        if (pollingBudget < 1_000) throw new GatewayRequestTimeoutError(timeoutMs);
+        nextName = "get_answer_status";
+        nextArgs = {
+          taskId: pendingTaskId,
+          waitSeconds: Math.min(30, Math.max(0, Math.floor(pollingBudget / 1_000) - 1)),
+        };
+      }
+    } catch (error) {
+      if (receivedPending && pendingTaskId && error instanceof GatewayRequestTimeoutError)
+        throw new AnswerTaskPendingError(timeoutMs, pendingTaskId);
+      throw error;
+    }
   }
 
   /** Run one request on the connected client inside a single time budget. */

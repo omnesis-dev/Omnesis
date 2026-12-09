@@ -572,6 +572,29 @@ describe("decisions on held answers", () => {
       ),
     ).toBe("task-1");
     expect(collectedAnswerTask(tool, { taskId: "task-1" }, waiting, false)).toBeNull();
+    for (const status of ["pending", "approval_required", "unknown"]) {
+      expect(
+        collectedAnswerTask(
+          tool,
+          { taskId: "task-1" },
+          { structuredContent: { status, taskId: "task-1" } },
+          false,
+        ),
+      ).toBeNull();
+    }
+    expect(
+      collectedAnswerTask(
+        tool,
+        { taskId: "task-1" },
+        [
+          {
+            type: "text",
+            text: "Omnesis is still preparing this answer. No private answer content was returned.",
+          },
+        ],
+        false,
+      ),
+    ).toBeNull();
     expect(collectedAnswerTask(tool, { taskId: "task-1" }, released, true)).toBeNull();
     expect(
       collectedAnswerTask("mcp__other__get_answer_status", { taskId: "task-1" }, released, false),

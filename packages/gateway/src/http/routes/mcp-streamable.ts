@@ -587,6 +587,8 @@ function createUnifiedHandler(
       // once it declares it understands them (see ANSWER_CITATIONS_META_KEY).
       const includeCitations = (citationsDeclared: boolean | undefined) =>
         !activeExecutionDeviceId || citationsDeclared === true;
+      const includePending = (pendingDeclared: boolean | undefined) =>
+        !activeExecutionDeviceId || pendingDeclared === true;
 
       // On a connection bound to an agent host, the verified agent keeps its
       // own watches: every watch call, event subscription and question about
@@ -723,6 +725,7 @@ function createUnifiedHandler(
           "/mcp",
           options?.signal,
           {
+            allowPending: includePending(options?.pendingDeclared),
             release: firingRelease(service, firingId, egressAudit, citations),
             ...(citations ? { includeCitations: true } : {}),
           },
@@ -782,6 +785,7 @@ function createUnifiedHandler(
                       "/mcp",
                       options?.signal,
                       {
+                        allowPending: includePending(options?.pendingDeclared),
                         ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
                         ...(includeCitations(options?.citationsDeclared)
                           ? { includeCitations: true }
@@ -824,6 +828,7 @@ function createUnifiedHandler(
                       firingTask?.ownerId ?? ownerId,
                       options?.signal,
                       {
+                        allowPending: includePending(options?.pendingDeclared),
                         ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
                         ...(citations ? { includeCitations: true } : {}),
                         ...(firingTask && firingService

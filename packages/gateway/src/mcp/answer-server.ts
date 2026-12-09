@@ -10,6 +10,7 @@ import type { AnswerResponse } from "@omnesis/types/privacy";
 
 export const ANSWER_MCP_SUPPORTED_VERSIONS = ["2026-07-28", "2025-11-25"] as const;
 export const NATIVE_ANSWER_CONVERSATION_META_KEY = "dev.omnesis/nativeConversationId";
+export const ANSWER_PENDING_META_KEY = "dev.omnesis/answerPending";
 export const ANSWER_ERROR_META_KEY = "dev.omnesis/error";
 /**
  * Request metadata by which a bound native integration declares it accepts
@@ -87,6 +88,8 @@ export interface AnswerMcpCallOptions {
   waitSeconds?: number;
   /** The caller sent {@link ANSWER_CITATIONS_META_KEY}. */
   citationsDeclared?: boolean;
+  /** A bound native client accepts durable pending receipts. */
+  pendingDeclared?: boolean;
 }
 
 const id = z.string().regex(/^[A-Za-z0-9_:-]{1,128}$/);
@@ -303,7 +306,11 @@ export function registerAnswerMcpTools(
             ...(args.firingId ? { firingId: args.firingId } : {}),
             approval: args.approval,
           },
-          { signal: context.mcpReq.signal, citationsDeclared },
+          {
+            signal: context.mcpReq.signal,
+            citationsDeclared,
+            pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
+          },
         );
         return answerToolResult(
           submission.response,
@@ -338,6 +345,7 @@ export function registerAnswerMcpTools(
             waitSeconds,
             signal: context.mcpReq.signal,
             citationsDeclared,
+            pendingDeclared: context.mcpReq._meta?.[ANSWER_PENDING_META_KEY] === true,
           }),
         );
       } catch (error) {

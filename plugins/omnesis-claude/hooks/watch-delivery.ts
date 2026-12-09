@@ -766,7 +766,7 @@ function splitSummary(summary: string): [string, string] {
 /**
  * The Answer task a session's `get_answer_status` call collected: the task it
  * named, when the call came back with the outcome rather than an error or
- * word that it still waits for the owner. Null for any other call.
+ * word that generation or owner approval is still pending. Null for any other call.
  */
 export function collectedAnswerTask(
   tool: string,
@@ -779,10 +779,16 @@ export function collectedAnswerTask(
   if (!nonEmptyString(taskId)) return null;
   const structured = isRecord(result) ? result["structuredContent"] : undefined;
   if (isRecord(structured) && typeof structured["status"] === "string") {
-    return structured["status"] === "approval_required" ? null : taskId;
+    return ["released", "released_with_reductions", "denied"].includes(structured["status"])
+      ? taskId
+      : null;
   }
   if (isRecord(result) && result["isError"] === true) return null;
-  const waiting = texts(result).some((text) => text.startsWith("Omnesis requires user approval"));
+  const waiting = texts(result).some(
+    (text) =>
+      text.startsWith("Omnesis requires user approval") ||
+      text.startsWith("Omnesis is still preparing this answer"),
+  );
   return waiting ? null : taskId;
 }
 
