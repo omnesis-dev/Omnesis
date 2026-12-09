@@ -83,6 +83,7 @@ import { detectDockerContext } from "../docker-install.js";
 import { resolveRecoveryCode } from "./keyring.js";
 import { DOCKER_HOST_RESTART_ENV } from "./secure-docker.js";
 import { swapIntoPlace, SwapRollbackError, type RenameFn } from "./restore-swap.js";
+import { stagePreservedConversationHistory } from "./restore-history.js";
 
 const MANIFEST_NAME = "backup-manifest.json";
 const RECOVERY_ENVELOPE_RELPATH = "keyring/recovery-envelope.json";
@@ -398,6 +399,15 @@ export async function restore(backupDir: string, opts: RestoreOptions): Promise<
         units.add(".env");
       }
 
+      if (!includesConversationHistory && rootKey?.reseeded) {
+        for (const name of await stagePreservedConversationHistory({
+          target,
+          stage,
+          backend: opts.backend,
+          replacementRootKey: rootKey.value,
+        }))
+          units.add(name);
+      }
       const place = [...units].map((rel) => ({ rel, from: join(stage, rel) }));
       let commit: (() => Promise<void>) | undefined;
       if (rootKey?.reseeded) {

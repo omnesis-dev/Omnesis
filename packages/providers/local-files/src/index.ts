@@ -459,7 +459,6 @@ function resolveStableId(
 export default defineSource({
   id: "local-files",
   name: "Local Files",
-  catalogRank: 14,
   description: "Files on this machine — your documents, joined to what arrived by mail and cloud",
   provider: { id: "local-files", name: "Local Files" },
   permissionRequirements: [

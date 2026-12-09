@@ -166,6 +166,8 @@ test("missing keys refuse personal content publication rather than leave a plain
   const brain = new FsCognitionTranscriptStore(join(configDir, "briefs/transcripts"));
   stores.push(brain);
   expect(() => brain.save(transcript())).toThrow();
+  await expect(brain.saveAsync(transcript())).rejects.toThrow();
+  expect(await brain.listForRun("fixture-run")).toEqual([]);
   expect(
     readdirSync(join(configDir, "briefs/transcripts")).some((name) => name.endsWith(".json")),
   ).toBe(false);
@@ -315,4 +317,27 @@ test("an installation without the encryption requirement is left alone", async (
   expect(await protectManagedHistory(configDir)).toMatchObject({ state: "not-required" });
   expect(readFileSync(path, "utf8")).toBe(JSON.stringify(conversation()));
   expect(existsSync(join(configDir, CONTENT_PROTECTION_STATE_FILE))).toBe(false);
+});
+
+test("a reported file is retried on later passes and large encrypted histories are left intact", async () => {
+  const configDir = await protectedDirectory();
+  const dir = join(configDir, "briefs", "transcripts");
+  const store = new FsCognitionTranscriptStore(dir);
+  stores.push(store);
+  const large = { ...transcript(), finalText: "x".repeat(9 * 1024 * 1024) };
+  store.save(large);
+  const path = join(dir, "2-fixture-run-a1.json");
+  const encrypted = readFileSync(path, "utf8");
+  expect(await protectManagedHistory(configDir)).toMatchObject({ encrypted: 0, problems: [] });
+  expect(readFileSync(path, "utf8")).toBe(encrypted);
+  expect(store.load("2-fixture-run-a1.json")).toEqual(large);
+
+  // A plaintext history too large for conversion remains visible on every
+  // restart, rather than being forgotten behind the completed-pass watermark.
+  const plain = join(dir, "3-too-large-a1.json");
+  writeFileSync(plain, JSON.stringify(large));
+  const first = await protectManagedHistory(configDir);
+  expect(first.problems).toEqual([expect.objectContaining({ code: "too-large" })]);
+  const second = await protectManagedHistory(configDir);
+  expect(second.problems).toEqual(first.problems);
 });

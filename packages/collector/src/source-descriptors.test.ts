@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXPERIMENTAL_ENV_VAR } from "@omnesis/core";
 import {
@@ -1216,71 +1215,5 @@ describe("provider-owned setup guide extraction", () => {
     expect(serializeDescriptor(second).setupGuide).toBe("other-companion");
     expect(serializeDescriptor(first).hasAuthFlow).toBe(false);
     expect(serializeDescriptor(second).hasAuthFlow).toBe(false);
-  });
-});
-
-describe("extractDescriptors — catalogRank suggestion order", () => {
-  it("a source's rank travels to its descriptor and serializes; an unranked source carries none", () => {
-    const ranked = defineSource({
-      id: "ranked-source",
-      name: "ranked fixture",
-      description: "suggested early when adding a source",
-      authType: "local",
-      catalogRank: 3,
-      authFlow: async () => "acct-1",
-      create: async () => ({ sync: async () => ({ documents: [], cursor: {}, hasMore: false }) }),
-    });
-    const [descriptor] = extractDescriptors(ranked);
-    expect(descriptor.catalogRank).toBe(3);
-    expect(serializeDescriptor(descriptor).catalogRank).toBe(3);
-
-    const provider = defineProvider({
-      provider: { id: "ranked-provider", name: "ranked provider fixture" },
-      authType: "local",
-      authFlow: async () => "acct-1",
-      sources: [
-        {
-          id: "ranked-entry",
-          name: "ranked entry fixture",
-          description: "child",
-          catalogRank: 7,
-          create: async () => ({
-            sync: async () => ({ documents: [], cursor: {}, hasMore: false }),
-          }),
-        },
-        {
-          id: "unranked-entry",
-          name: "unranked entry fixture",
-          description: "child",
-          create: async () => ({
-            sync: async () => ({ documents: [], cursor: {}, hasMore: false }),
-          }),
-        },
-      ],
-    });
-    const [first, second] = extractDescriptors(provider).map(serializeDescriptor);
-    expect(first.catalogRank).toBe(7);
-    expect("catalogRank" in second).toBe(false);
-  });
-
-  it("in-tree ranks are distinct positive integers", async () => {
-    const modules = await Promise.all(
-      providerPackageNames(
-        JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Record<
-          string,
-          Record<string, string>
-        >,
-        false,
-      ).map(
-        (name) => import(name) as Promise<{ default?: Parameters<typeof extractDescriptors>[0] }>,
-      ),
-    );
-    const ranks = modules
-      .flatMap((module) => (module.default ? extractDescriptors(module.default) : []))
-      .map((descriptor) => descriptor.catalogRank)
-      .filter((rank): rank is number => rank !== undefined);
-    expect(ranks.length).toBeGreaterThan(0);
-    for (const rank of ranks) expect(Number.isInteger(rank) && rank > 0).toBe(true);
-    expect(new Set(ranks).size).toBe(ranks.length);
   });
 });

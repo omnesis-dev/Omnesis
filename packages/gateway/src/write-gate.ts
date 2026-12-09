@@ -230,7 +230,7 @@ import type {
   McpToolInvocationAuditInput,
 } from "./access/types.js";
 
-import { completeFilterIndexQueue } from "./indexer/filter-copy.js";
+import { completeFilterIndexQueue, type FilterCopyQueueEntry } from "./indexer/filter-copy.js";
 import {
   upsertDocuments,
   upsertWithCursor,
@@ -1906,9 +1906,10 @@ export interface WriteGate extends KnowledgeWriteGate {
   ): Promise<SourceId[]>;
   /**
    * Forget queued version-only changes the indexer has copied into the
-   * search index. One batch of at most a few hundred ids.
+   * search index, each only while its document keeps the version copied.
+   * One batch of at most a few hundred entries.
    */
-  completeFilterIndexQueue(documentIds: readonly string[]): Promise<void>;
+  completeFilterIndexQueue(entries: readonly FilterCopyQueueEntry[]): Promise<void>;
 
   /**
    * Replace the stored per-source-type document-event profiles with the
@@ -3227,8 +3228,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
-    completeFilterIndexQueue: (documentIds) =>
-      call("documents.completeFilterIndexQueue", [[...documentIds]]),
+    completeFilterIndexQueue: (entries) =>
+      call("documents.completeFilterIndexQueue", [[...entries]]),
     stageFilterListPart: (args) => call("filterLists.stagePart", [args]),
     deleteFilterLists: (sourceId, deviceId) => call("filterLists.delete", [sourceId, deviceId]),
     sweepFilterListRows: (cursor, limit) => call("filterLists.sweep", [cursor, limit]),
@@ -4009,7 +4010,7 @@ export function directWriteGate(db: Db): WriteGate {
       clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
-    completeFilterIndexQueue: async (documentIds) => completeFilterIndexQueue(db, documentIds),
+    completeFilterIndexQueue: async (entries) => completeFilterIndexQueue(db, entries),
     stageFilterListPart: async (args) => {
       let resume: StageFilterListPartArgs["resume"];
       for (;;) {

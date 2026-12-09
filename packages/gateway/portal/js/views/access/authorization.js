@@ -344,6 +344,7 @@ export function RequestReview({
     onStep: setStep,
     rules: choice.rules,
     linkDirect,
+    offerWatches,
   });
   const options = connectionOptions(request, connection, overview);
   const approval = approvalFor(choice, options);
@@ -506,7 +507,6 @@ export function RequestReview({
       onLinkDirect=${setLinkDirect}
       disabled=${busy}
       requiresAnswer=${request.requiresAnswer}
-      offerWatches=${offerWatches}
       error=${error || creationError}
       review=${
         approval
@@ -521,6 +521,7 @@ export function RequestReview({
                 linked=${directFollowsAnswer(effectiveRules, newLevel ? linkDirect : directMirrorsAnswer(effectiveRules))}
                 disabled=${busy}
                 onChange=${newLevel ? walk.change : null}
+                offerWatches=${offerWatches}
               />`}
             />`
           : null

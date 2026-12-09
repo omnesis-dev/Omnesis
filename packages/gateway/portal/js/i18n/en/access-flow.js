@@ -39,6 +39,7 @@ export const accessFlow = {
     "Direct allows the agent to read allowed original records directly without Answer’s privacy review.",
   "access.flow.question.future": "What about new sources?",
   "access.flow.question.release": "How should answers be released?",
+  "access.flow.question.watches": "Can agents keep watches?",
   "access.flow.direct.sameAsAnswer": "Use same sources and filters as Answer",
   "access.flow.direct.ownSources": "Choose different sources",
   "access.flow.info.about": "About {topic}",
@@ -51,8 +52,15 @@ export const accessFlow = {
   "access.flow.release.unreviewedTopic": "automatic release",
   "access.flow.release.unreviewedInfo":
     "The agent can only see data from allowed records, but no privacy reviewer checks the answer.",
-  "access.flow.watches.blockedHelp":
-    "{reason} Allow every source for Answer, without filters, and allow new sources automatically.",
+  "access.flow.watches.off": "No watches",
+  "access.flow.watches.policy": "Yes, the privacy policy decides each watch",
+  "access.flow.watches.ask": "Yes, and I approve every watch",
+  "access.flow.watches.needsEverySource":
+    "Agents learn what a watch saw only by asking Answer, so watches need Answer to use every source, including new ones.",
+  "access.flow.watches.needsUnfiltered":
+    "Agents learn what a watch saw only by asking Answer, so watches need Answer to use every source, including new ones, with no filters.",
+  "access.flow.watches.changeAnswer": "Change Answer’s sources",
+  "access.flow.watches.none": "No watches",
   "access.flow.future.answerAndDirect": "Answer and Direct",
   "access.flow.future.keepBlocked": "Keep new sources blocked",
   "access.flow.future.keepBlockedDetail": "I will allow each new source when I am ready.",
@@ -79,6 +87,7 @@ export const accessFlow = {
   "access.flow.decision.directData": "Direct data",
   "access.flow.decision.future": "New sources",
   "access.flow.decision.release": "Answer release",
+  "access.flow.decision.watches": "Watches",
   "access.flow.boundary.otherShared": "Other content: shared",
   "access.flow.boundary.otherHidden": "Other content: hidden",
   "access.flow.boundary.retained": "Advanced saved filter · retained",

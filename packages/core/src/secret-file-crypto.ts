@@ -40,7 +40,7 @@ export function encryptEnvelope(plaintext: string, rootKey: Buffer, scope: strin
     tag: tag.toString("base64url"),
     ciphertext: ciphertext.toString("base64url"),
   };
-  return `${JSON.stringify(envelope, null, 2)}\n`;
+  return serializeEnvelope(envelope);
 }
 
 export function decryptEnvelope(
@@ -131,7 +131,7 @@ export async function encryptEnvelopeAsync(
           tagLength: TAG_BYTES * 8,
         },
         key,
-        Uint8Array.from(bytes),
+        new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
       ),
     );
     const envelope: SecretFileEnvelopeV1 = {
@@ -145,7 +145,7 @@ export async function encryptEnvelopeAsync(
       tag: sealed.subarray(-TAG_BYTES).toString("base64url"),
       ciphertext: sealed.subarray(0, -TAG_BYTES).toString("base64url"),
     };
-    return JSON.stringify(envelope, null, 2) + "\n";
+    return serializeEnvelope(envelope);
   } finally {
     derived.fill(0);
     bytes.fill(0);
@@ -193,4 +193,11 @@ export async function decryptEnvelopeAsync(
   } finally {
     derived.fill(0);
   }
+}
+
+/** Ciphertext is base64url: it cannot need JSON escaping, irrespective of size. */
+function serializeEnvelope(envelope: SecretFileEnvelopeV1): string {
+  const { ciphertext, ...metadata } = envelope;
+  const head = JSON.stringify(metadata, null, 2).slice(0, -2);
+  return `${head},\n  "ciphertext": "${ciphertext}"\n}\n`;
 }

@@ -15,12 +15,13 @@ vi.mock("../../api.js", () => api);
 // @ts-expect-error — Portal modules are JavaScript.
 import { LevelFlow } from "./level-flow.js";
 // @ts-expect-error — Portal modules are JavaScript.
-import { releaseSummary } from "./level-review.js";
+import { releaseSummary, watchesSummary } from "./level-review.js";
 // @ts-expect-error — Portal modules are JavaScript.
 import { newGrantRule } from "../../components/grant-builder-state.js";
 
-const MESSAGE =
-  "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+const EVERY_SOURCE =
+  "Agents learn what a watch saw only by asking Answer, so watches need Answer to use every source, including new ones.";
+const UNFILTERED = `${EVERY_SOURCE.slice(0, -1)}, with no filters.`;
 const source = { id: "invented:maya@example.com", displayName: "Invented provider" };
 const policies = [{ id: "invented-policy", name: "Invented policy" }];
 const everySource = {
@@ -44,7 +45,7 @@ afterEach(async () => {
 
 function flow(answer: object, extra: Record<string, unknown> = {}) {
   return h(LevelFlow, {
-    step: "release",
+    step: "watches",
     onStep: vi.fn(),
     rules: { answer },
     initial: { answer },
@@ -61,55 +62,46 @@ function flow(answer: object, extra: Record<string, unknown> = {}) {
   });
 }
 
-const watchesBox = () => host.querySelector<HTMLInputElement>(".grant-builder-watches input");
+const choices = () => [...host.querySelectorAll<HTMLInputElement>(".guided-watches input[type=radio]")];
+const question = () => host.querySelector(".guided-question h3")?.textContent ?? "";
+async function choose(input: HTMLInputElement) {
+  input.checked = true;
+  await act(async () => {
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+}
 
-test("offers watches with Answer's release only when the gateway has the feature on, and keeps them removable", async () => {
+test("watches are their own step only while the gateway offers them or the level keeps them", async () => {
+  // Without the feature, a new level's walk has no Watches step: it opens on the first decision.
   await act(async () => render(flow(everySource), host));
-  expect(watchesBox()).toBeNull();
+  expect(choices()).toEqual([]);
 
   const onRules = vi.fn();
   await act(async () => render(flow(everySource, { onRules, offerWatches: true }), host));
-  expect(host.querySelector(".grant-builder-watches")?.textContent).toContain(
-    "An agent can ask Omnesis to tell it when something happens.",
-  );
-  const box = watchesBox()!;
-  expect(isChecked(box)).toBe(false);
-  expect(box.disabled).toBe(false);
-  box.checked = true;
-  await act(async () => {
-    box.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-  // On means the privacy policy decides each watch, unless the owner asks for every one.
+  expect(question()).toBe("Can agents keep watches?");
+  expect(host.textContent).not.toContain("How should answers be released?");
+  expect(choices().map((input) => isChecked(input))).toEqual([true, false, false]);
+  expect(choices().some((input) => input.disabled)).toBe(false);
+  await choose(choices()[1]!);
   expect(onRules).toHaveBeenLastCalledWith(
     expect.objectContaining({ answer: { ...everySource, watches: "policy" } }),
   );
-
-  const watching = { ...everySource, watches: "policy" };
-  await act(async () => render(flow(watching, { onRules, offerWatches: true }), host));
-  const radios = [...host.querySelectorAll<HTMLInputElement>(".grant-builder-watch-approval input")];
-  expect(radios.map((radio) => isChecked(radio))).toEqual([true, false]);
-  radios[1]!.checked = true;
-  await act(async () => {
-    radios[1]!.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  await choose(choices()[2]!);
   expect(onRules).toHaveBeenLastCalledWith(
     expect.objectContaining({ answer: { ...everySource, watches: "ask" } }),
   );
 
-  // On without the feature: still offered, so it can be turned off.
+  // Kept without the feature: still offered, so it can be turned off.
   const off = vi.fn();
   await act(async () => render(null, host));
   await act(async () => render(flow({ ...everySource, watches: "ask" }, { onRules: off }), host));
-  expect(isChecked(watchesBox()!)).toBe(true);
-  watchesBox()!.checked = false;
-  await act(async () => {
-    watchesBox()!.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
+  expect(choices().map((input) => isChecked(input))).toEqual([false, false, true]);
+  await choose(choices()[0]!);
   expect(off).toHaveBeenLastCalledWith(expect.objectContaining({ answer: everySource }));
 });
 
 test.each([
-  ["a narrower source list", { sources: { mode: "allowlist", sourceIds: [source.id] } }],
+  ["a narrower source list", { sources: { mode: "allowlist", sourceIds: [source.id] } }, EVERY_SOURCE],
   [
     "a source filter",
     {
@@ -122,17 +114,29 @@ test.each([
         },
       ],
     },
+    UNFILTERED,
   ],
-])("disables watches while Answer has %s, and says why", async (_label, narrowing) => {
+])("while Answer has %s, only No watches is available, with why and a way to Answer's sources", async (_label, narrowing, reason) => {
   const narrowed = { ...everySource, ...narrowing };
-  await act(async () => render(flow(narrowed, { offerWatches: true }), host));
-  expect(watchesBox()!.disabled).toBe(true);
-  expect(host.querySelector(".grant-builder-watches")?.textContent).toContain(MESSAGE);
+  const onStep = vi.fn();
+  await act(async () => render(flow(narrowed, { offerWatches: true, onStep }), host));
+  expect(choices().map((input) => input.disabled)).toEqual([false, true, true]);
+  const blocked = host.querySelector(".guided-watches-blocked")!;
+  expect(blocked.textContent).toContain(reason);
+  // Filters are named only when Answer has some.
+  if (reason === EVERY_SOURCE) expect(blocked.textContent).not.toContain("filter");
+  const change = blocked.querySelector("button")!;
+  expect(change.textContent?.trim()).toMatch(/’s sources$/);
+  await act(async () => {
+    change.dispatchEvent(new window.Event("click", { bubbles: true }));
+  });
+  expect(onStep).toHaveBeenLastCalledWith("answer-data");
 });
 
-test("the release summary says how watches are approved", () => {
+test("the release summary leaves watches to their own summary", () => {
   expect(releaseSummary({ ...everySource, watches: "ask" }, policies)).toBe(
-    "Privacy review · Invented policy · Keeps watches you approve",
+    "Privacy review · Invented policy",
   );
-  expect(releaseSummary(everySource, policies)).toBe("Privacy review · Invented policy");
+  expect(watchesSummary({ ...everySource, watches: "ask" })).toBe("Keeps watches you approve");
+  expect(watchesSummary(everySource)).toBe("No watches");
 });

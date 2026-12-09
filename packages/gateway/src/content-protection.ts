@@ -28,11 +28,12 @@
  *   linked, hard-linked or non-regular file, or prose larger than its reader
  *   accepts is left exactly as it is and reported as a problem the owner can
  *   see in `omnesis doctor` and `GET /status`; the rest of the library is still
- *   protected. A locked keyring pauses the job with the same kind of report.
+ *   protected. History exceeding 8 MiB is also reported and left readable,
+ *   bounding main-thread encoding work. A locked keyring pauses the job.
  */
 
 import { constants as fsConstants, lstatSync, renameSync, unlinkSync, type Stats } from "node:fs";
-import { lstat, open, readdir, realpath, rm, unlink } from "node:fs/promises";
+import { lstat, open, readdir, realpath, rm, statfs, unlink } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import {
   atomicWriteFile,
@@ -61,6 +62,8 @@ const PROGRESS_INTERVAL_MS = 30_000;
 const MTIME_SLACK_MS = 2_000;
 /** Problems kept for display; past this the pass still skips every unsafe file. */
 const MAX_PROBLEMS = 100;
+/** Bounds plaintext decoding, base64 and JSON serialization on the main thread. */
+const MAX_BACKGROUND_HISTORY_BYTES = 8 * 1024 * 1024;
 
 export type ContentProtectionState =
   "not-required" | "pending" | "running" | "complete" | "blocked";
@@ -72,7 +75,8 @@ export type ContentProtectionProblemCode =
   | "not-regular-file"
   | "too-large"
   | "unreadable"
-  | "key-unavailable";
+  | "key-unavailable"
+  | "insufficient-storage";
 
 export interface ContentProtectionProblem {
   code: ContentProtectionProblemCode;
@@ -117,6 +121,8 @@ export interface ContentProtectionOptions {
   /** Serializes chat-file conversions with the conversation store's writes. */
   conversationsExclusive?: Exclusive;
   batchSize?: number;
+  /** Leave the gateway's write-admission disk floor intact, including staging. */
+  minFreeDiskBytes?: () => number;
 }
 
 export class ContentProtection {
@@ -129,7 +135,7 @@ export class ContentProtection {
 
   constructor(
     private readonly configDir: string,
-    options: ContentProtectionOptions = {},
+    private readonly options: ContentProtectionOptions = {},
   ) {
     this.secretOptions = { ...options.secretOptions, configDir };
     this.batchSize = options.batchSize ?? BATCH_SIZE;
@@ -228,7 +234,15 @@ export class ContentProtection {
       } catch (error) {
         // A store that closed under a stopping gateway refuses further work.
         if (this.stopped) return;
-        throw error;
+        this.problem(
+          "unreadable",
+          this.relative(candidate.path),
+          "This file could not be encrypted. Check that the gateway can read and write it, then restart the gateway to retry.",
+        );
+        log.warn(
+          `Encrypting history at rest skipped ${this.relative(candidate.path)}: ${errorMessage(error)}`,
+        );
+        outcome = "skipped";
       }
       this.status_.examined = i + 1;
       if (outcome === "encrypted") this.status_.encrypted += 1;
@@ -258,14 +272,21 @@ export class ContentProtection {
     // every write since went through a writer that encrypts, so the end of the
     // pass is the point from which a later start needs to look again.
     const finished = Date.now();
-    await this.writeState(finished);
+    // A failed file must be retried even when its timestamps never change.
+    // Keep the previous watermark until every file can be protected.
+    if (this.status_.problems.length === 0) await this.writeState(finished);
     this.status_.state = "complete";
     this.status_.completedAt = new Date(finished).toISOString();
     const elapsed = finished - started;
-    if (since === null || this.status_.encrypted > 0)
+    if (since === null || this.status_.encrypted > 0) {
+      const summary =
+        this.status_.problems.length > 0
+          ? "History protection pass finished"
+          : "History at rest is encrypted";
       log.info(
-        `History at rest is encrypted: ${candidates.length} files examined, ${this.status_.encrypted} encrypted in ${elapsed}ms`,
+        `${summary}: ${candidates.length} files examined, ${this.status_.encrypted} encrypted in ${elapsed}ms`,
       );
+    }
     for (const problem of this.status_.problems)
       log.warn(`Not encrypted at rest: ${problem.path}: ${problem.message}`);
   }
@@ -390,6 +411,14 @@ export class ContentProtection {
       const { bytesRead } = await handle.read(head, 0, head.length, 0);
       if (head.subarray(0, bytesRead).toString("utf8") === SECRET_FILE_ENVELOPE_PREFIX)
         return "skipped";
+      if (read.size > MAX_BACKGROUND_HISTORY_BYTES) {
+        this.problem(
+          "too-large",
+          this.relative(path),
+          "This history file exceeds the 8 MiB background encryption limit. It remains readable by Omnesis but is still stored unencrypted. Remove it when no longer needed; new history is encrypted when written.",
+        );
+        return "skipped";
+      }
       const whole = Buffer.alloc(read.size);
       let offset = 0;
       while (offset < whole.length) {
@@ -404,6 +433,20 @@ export class ContentProtection {
     if (isEncryptedSecretFile(text)) return "skipped";
     if (!(await keyReady())) return "key-unavailable";
 
+    const disk = await statfs(this.configDir);
+    const configuredFloor = this.options.minFreeDiskBytes?.() ?? 0;
+    const floor = Number.isFinite(configuredFloor) ? Math.max(0, configuredFloor) : 0;
+    // The original stays present until rename. Reserve the whole envelope,
+    // including base64 expansion and its scope/metadata, above the live floor.
+    const stagedBytes = 4 * Math.ceil(read.size / 3) + 8192;
+    if (disk.bavail * disk.bsize < floor + stagedBytes) {
+      this.problem(
+        "insufficient-storage",
+        this.relative(path),
+        "This file is still unencrypted because converting it would leave too little free disk space for the gateway. Free space and restart the gateway to retry.",
+      );
+      return "skipped";
+    }
     const serialized = await serializeSecretFileValue(path, text, this.secretOptions);
     if (!serialized.encrypted) return "key-unavailable";
     const staging = `${path}${STAGING_SUFFIX}`;

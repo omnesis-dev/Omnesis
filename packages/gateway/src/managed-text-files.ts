@@ -29,11 +29,11 @@ export class ManagedTextFiles {
     return decodeSecretTextFileValueSync(path, serialized, this.options);
   }
   /** False means the caller should use its existing plaintext publication path. */
-  async publishProtected(path: string, value: string): Promise<boolean> {
+  async publishProtected(path: string, value: string, logicalPath = path): Promise<boolean> {
     let required = secretFileEncryptionRequired(this.configDir);
     if (!required) {
       try {
-        const handle = await open(path, "r");
+        const handle = await open(logicalPath, "r");
         try {
           const head = Buffer.alloc(ENVELOPE_HEAD_BYTES);
           const { bytesRead } = await handle.read(head, 0, head.length, 0);
@@ -46,7 +46,10 @@ export class ManagedTextFiles {
       }
     }
     if (!required) return false;
-    const result = await writeSecretTextFile(path, value, this.options);
+    const result = await writeSecretTextFile(path, value, {
+      ...this.options,
+      scope: secretFileScope(logicalPath, this.configDir),
+    });
     if (!result.encrypted) throw new Error("The library's encryption key is unavailable.");
     return true;
   }

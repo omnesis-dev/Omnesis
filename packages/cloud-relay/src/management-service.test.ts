@@ -3956,6 +3956,46 @@ test("a periodic probe's owned cleanup failure is joined during disable and perm
   }
 });
 
+test("an ordinary route identity failure withholds readiness until reconnect", async () => {
+  const f = fixture();
+  let release!: () => void;
+  const controllerReady = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fingerprint = vi
+    .fn(() => "b".repeat(64))
+    .mockImplementationOnce(() => {
+      throw new Error("Invented unavailable route identity");
+    });
+  const controller = f.options.controller;
+  f.options.controller = vi.fn<NonNullable<CloudRelayManagerOptions["controller"]>>(
+    async (...args) => {
+      await controllerReady;
+      const active = await controller(...args);
+      if (!active) throw new Error("The fixture certificate controller is unavailable");
+      return { ...active, fingerprintSha256: fingerprint };
+    },
+  );
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.configure(input);
+  await issuedRouteCertificate();
+  try {
+    await manager.enable();
+    release();
+    await vi.waitFor(() => expect(fingerprint).toHaveBeenCalled());
+    await idle();
+    expect(f.options.probe).not.toHaveBeenCalled();
+    expect((await manager.status()).publicMcp.ready).toBe(false);
+    expect(manager.cleanupFailure()).toBeUndefined();
+    await manager.reconnect();
+    await idle();
+    expect((await manager.status()).publicMcp.ready).toBe(true);
+    expect(f.options.probe).toHaveBeenCalledOnce();
+  } finally {
+    release();
+  }
+});
+
 test("an ordinary periodic probe rejection joins cleanly and allows a fresh generation after disable", async () => {
   const probe = vi.fn(async (_origin: string, _signal: AbortSignal) => true),
     f = fixture({
@@ -4082,6 +4122,32 @@ test("the public route is probed fast until it answers, hourly once it does, nev
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(4));
     await vi.advanceTimersByTimeAsync(4 * PUBLIC_ROUTE_REFRESH_MS);
     expect(probe).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("network rejections count towards the public route's backoff", async () => {
+  const probe = vi.fn(async () => {
+      throw new TypeError("Invented connection reset");
+    }),
+    f = fixture({ probe, probeRetryMs: 3600_000 });
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.configure(input);
+  vi.useFakeTimers();
+  try {
+    await manager.enable();
+    await idle();
+    for (let count = 2; count <= 11; count++) {
+      await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(count));
+    }
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    // A status read also lets the refresh timer's asynchronous filesystem look settle.
+    await manager.status();
+    expect(probe).toHaveBeenCalledTimes(11);
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(12));
   } finally {
     vi.useRealTimers();
   }

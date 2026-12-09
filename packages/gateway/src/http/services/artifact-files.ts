@@ -48,7 +48,10 @@ export interface ArtifactPlan {
 }
 
 // These bounds limit untrusted filesystem metadata work, not corpus/store size.
-const MAX_MANIFEST_BYTES = 1024 * 1024;
+// A manifest carries one entry per chat. This bounds parsing while admitting
+// the declared file budget even with full-length conversation identifiers.
+const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
+const MAX_RECOVERY_ENVELOPE_BYTES = 1024 * 1024;
 const MAX_ENTRIES = 4096;
 const MAX_DEPTH = 16;
 const MAX_PATH_BYTES = 1024;
@@ -210,7 +213,10 @@ async function manifestPlan(
         const prefix = Buffer.alloc(64);
         const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0);
         sealed = isEncryptedArtifactBuffer(prefix.subarray(0, bytesRead));
-        if (fileName === BACKUP_RECOVERY_ENVELOPE_NAME && stat.size <= BigInt(MAX_MANIFEST_BYTES)) {
+        if (
+          fileName === BACKUP_RECOVERY_ENVELOPE_NAME &&
+          stat.size <= BigInt(MAX_RECOVERY_ENVELOPE_BYTES)
+        ) {
           const envelope = Buffer.alloc(Number(stat.size) + 1);
           const read = await handle.read(envelope, 0, envelope.length, 0);
           try {

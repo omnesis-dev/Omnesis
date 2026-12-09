@@ -1403,13 +1403,8 @@ export const access = {
   "access.grant.blockAll": "Block all",
   "access.grant.privacyForAnswer": "Privacy for Answer",
   "access.grant.choosePolicy": "Choose a policy",
-  "access.grant.watchesLegend": "Watches",
-  "access.grant.letAgentsKeepWatches": "Let agents keep watches",
   "access.grant.watchesHelp": "An agent can ask Omnesis to tell it when something happens.",
-  "access.grant.whoApprovesWatch": "Who approves each watch",
-  "access.grant.followPrivacyPolicy": "Follow the privacy policy",
   "access.grant.followPrivacyPolicyHelp": "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.",
-  "access.grant.askEveryWatch": "Ask me for every watch",
   "access.grant.askEveryWatchHelp": "Nothing an agent creates starts watching until you approve it.",
   "access.grant.capAnswerDetail": "Ask questions to the Omnesis agent using allowed sources. A privacy policy can review every answer before it is released.",
   "access.grant.capDirectDetail": "Search and read matching original records from allowed sources.",
@@ -1743,7 +1738,7 @@ export const access = {
 
   // views/access/level-editor.js
   "access.levelEditor.changedElsewhere": "This access level changed elsewhere. Your changes are kept. Load the latest version before saving.",
-  "access.levelEditor.invalidSelection": "These permissions cannot be saved as chosen. A saved source filter must stay with a source this access level allows.",
+  "access.levelEditor.invalidSelection": "These permissions cannot be saved as chosen. Review each decision and try again.",
   "access.levelEditor.reloadErrorKept": "The latest access level could not be loaded. Your changes are kept.",
   "access.levelEditor.affected": "Affected",
   "access.levelEditor.integrationPill": "Integration",

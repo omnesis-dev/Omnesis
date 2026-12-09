@@ -72,6 +72,42 @@ final class AccessLevelUsageTests: XCTestCase {
         XCTAssertFalse(try usage("level-unused").inUse)
     }
 
+    func testConnectionRowsNameTheirAppLastUseAndWhetherTheyAreLive() throws {
+        let json = """
+        {"principals":[
+        {"id":"p-desk","name":"Northstar desk","kind":"interactive","revokedAt":null,
+        "grants":[{"id":"g-desk","name":"a","revision":1,"rules":[],"expiresAt":null,"revokedAt":null,"levelId":"level-a",
+        "credentials":[{"id":"c-old","label":"old","status":"active","revokedAt":null,"lastUsedAt":1000,"clientName":"Claude"},
+        {"id":"c-new","label":"new","status":"active","revokedAt":null,"lastUsedAt":5000,"clientName":"  ChatGPT  "},
+        {"id":"c-gone","label":"gone","status":"active","revokedAt":4000,"lastUsedAt":9000,"clientName":"Codex"}]}]},
+        {"id":"p-atlas","name":"atlas notebook","kind":"interactive","revokedAt":null,
+        "grants":[{"id":"g-atlas","name":"b","revision":1,"rules":[],"expiresAt":null,"revokedAt":null,"levelId":"level-a",
+        "credentials":[]}]},
+        {"id":"p-old","name":"Expired helper","kind":"interactive","revokedAt":null,
+        "grants":[{"id":"g-old","name":"c","revision":1,"rules":[],"expiresAt":2000,"revokedAt":null,"levelId":"level-a",
+        "credentials":[{"id":"c-x","label":"x","status":"active","revokedAt":null,"lastUsedAt":1500,"clientName":"Muse"}]}]},
+        {"id":"p-out","name":"Signed out","kind":"interactive","revokedAt":null,
+        "grants":[{"id":"g-out","name":"d","revision":1,"rules":[],"expiresAt":null,"revokedAt":null,"levelId":"level-a",
+        "credentials":[{"id":"c-y","label":"y","status":"active","revokedAt":1500,"lastUsedAt":1400,"clientName":"Muse"}]}]},
+        {"id":"p-wait","name":"Waiting","kind":"interactive","revokedAt":null,
+        "grants":[{"id":"g-wait","name":"e","revision":1,"rules":[],"expiresAt":null,"revokedAt":null,"levelId":"level-a",
+        "credentials":[{"id":"c-z","label":"z","status":"pending","revokedAt":null}]}]},
+        {"id":"p-elsewhere","name":"Elsewhere","kind":"interactive","revokedAt":null,
+        "grants":[{"id":"g-elsewhere","name":"f","revision":1,"rules":[],"credentials":[],"expiresAt":null,"revokedAt":null,
+        "levelId":"level-b"}]}],
+        "sources":[],"policyFamilies":[],
+        "levels":[{"id":"level-a","name":"A","revision":1,"connectionCount":4,"createdAt":1,"updatedAt":1,"rules":[]}]}
+        """
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(json.utf8))
+        let rows = accessLevelConnections(level: overview.levels[0], overview: overview, nowMillis: 3000)
+        XCTAssertEqual(rows.map(\.name), ["atlas notebook", "Expired helper", "Northstar desk", "Signed out", "Waiting"])
+        XCTAssertEqual(rows.map(\.isActive), [true, false, true, false, false])
+        XCTAssertEqual(rows.map(\.clientName), [nil, "Muse", "ChatGPT", nil, nil])
+        XCTAssertEqual(rows.map(\.lastUsedAt), [nil, 1500, 5000, nil, nil])
+        XCTAssertEqual(rows[0].detail, "Never used")
+        XCTAssertTrue(rows[2].detail.hasPrefix("Signed in from ChatGPT · Last used "))
+    }
+
     func testDeletionIsHeldBackWithWhatToMoveWhileTheLevelIsInUse() throws {
         XCTAssertEqual(try usage("level-research").deletionBlock, "Move its connections and integrations off it first.")
         XCTAssertEqual(try usage("level-notes").deletionBlock, "Move or remove its connections first.")

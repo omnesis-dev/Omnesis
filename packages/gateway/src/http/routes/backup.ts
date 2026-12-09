@@ -7,9 +7,10 @@
  *
  * Surface (admin scope):
  *   POST /admin/backup          → 202 { backupId, estimatedTotalBytes? }
- *                                 (the preflight's upper bound); 409 when one
- *                                 is already running; 507 when disk preflight
- *                                 fails
+ *                                 (database estimate); 409 when one is already
+ *                                 running; 507 when database preflight fails.
+ *                                 History is sized asynchronously before copying;
+ *                                 a refusal there is reported by the status route.
  *   GET  /admin/backup/status   → { running, current?, lastResult? } with
  *                                 per-file progress and, while a snapshot is
  *                                 being written, `current.currentFileBytes`

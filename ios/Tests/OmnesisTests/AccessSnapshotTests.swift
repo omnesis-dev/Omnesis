@@ -27,6 +27,20 @@ extension PreviewSnapshotTests {
         )
     }
 
+    /// The Access page with connections that have signed in: each row draws the app's logo, the connection's name
+    /// and a line naming the app and its last use, with a green dot while it is live. Field notes signed in from an
+    /// app Omnesis does not recognise and was never used; Riverside capture's access has expired.
+    func testAccessHomeWithConnectedAgents() {
+        snapshot(
+            AccessHomeView(previewOverview: PreviewMocks.accessConnectedAgentsOverview, previewLogos: PreviewMocks.accessAgentLogos)
+                .environment(AppStore.preview(sourceIconByType: PreviewMocks.accessGalleryIcons)),
+            name: "access-home-connected-agents",
+            size: CGSize(width: 393, height: 852),
+            ignoresSafeArea: true,
+            standardRange: true
+        )
+    }
+
     /// A typed number the gateway refuses, with its sentence under the field.
     func testAccessFilterPickerRefusesATypedAddress() {
         snapshot(

@@ -61,7 +61,6 @@ export function ApprovalWizard({
   leadAction = null,
   finalAction = null,
   error = "",
-  offerWatches = false,
 }) {
   // The first render is not a move, and stealing focus there would fight the
   // page's own heading.
@@ -138,7 +137,7 @@ export function ApprovalWizard({
                   attempted=${attempted}
                   headingRef=${stepHeadingRef}
                   alertRef=${alertRef}
-                  offerWatches=${offerWatches}
+                  onOpenDecision=${walk.open}
                 />
               </section>`
       }

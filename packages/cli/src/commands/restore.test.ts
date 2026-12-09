@@ -33,13 +33,59 @@ import {
   ensureInstallRootKey,
   ensureStorageKey,
   generateRecoveryCode,
-  isEncryptedArtifactFile,
   inspectWindowsPrivatePathSync,
   readInstallRootKey,
+  openSecretFileValueAsync,
+  sealSecretFileValueAsync,
   writeInstallRootKey,
 } from "@omnesis/core";
 import { takeOfflineGatewayBackup } from "../update/host-state.js";
 import { restore } from "./restore.js";
+
+test.each([false, true])(
+  "preserved encrypted history follows root replacement atomically (rollback=%s)",
+  async (failSwap) => {
+    const fixture = await buildEncryptedBackup();
+    const target = tmp("omnesis-preserved-encrypted-history-");
+    await ensureInstallRootKey({ backend: "file", configDir: target });
+    const oldRoot = await readInstallRootKey({ backend: "file", configDir: target });
+    if (!oldRoot) throw new Error("Missing fixture root key");
+    const scope = "config:conversations/s_existing.json";
+    mkdirSync(join(target, "conversations"));
+    const historyPath = join(target, "conversations/s_existing.json");
+    const original = await sealSecretFileValueAsync("Invented retained chat", {
+      rootKey: oldRoot,
+      scope,
+    });
+    writeFileSync(historyPath, original, { mode: 0o600 });
+    const operation = restore(fixture.backupDir, {
+      target,
+      backend: "file",
+      codeArg: fixture.recoveryCode,
+      envelopeFileArg: undefined,
+      force: true,
+      ...(failSwap
+        ? {
+            rename: (from: string, to: string) => {
+              if (from.includes(join("stage", "conversations")) && to === historyPath)
+                throw new Error("Invented history publication failure");
+              renameSync(from, to);
+            },
+          }
+        : {}),
+    });
+    if (failSwap) await expect(operation).rejects.toThrow("Invented history publication failure");
+    else await operation;
+    const rootKey = await readInstallRootKey({ backend: "file", configDir: target });
+    expect(rootKey).toBe(failSwap ? oldRoot : fixture.rootKey);
+    const raw = readFileSync(historyPath, "utf8");
+    expect(raw).not.toContain("Invented retained chat");
+    expect(await openSecretFileValueAsync(raw, { rootKey: rootKey!, scope })).toBe(
+      "Invented retained chat",
+    );
+    if (failSwap) expect(raw).toBe(original);
+  },
+);
 
 function expectPrivatePath(path: string, kind: "file" | "directory"): void {
   if (process.platform === "win32") {

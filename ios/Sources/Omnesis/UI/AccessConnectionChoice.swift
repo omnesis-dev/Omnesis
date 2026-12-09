@@ -45,6 +45,11 @@ enum AccessConnectionCopy {
         String(localized: "\(connection) uses this access level.")
     }
 
+    /// The app a connection signed in from, as it names itself.
+    static func signedInFrom(_ app: String) -> String {
+        String(localized: "Signed in from \(app)")
+    }
+
     static func connectionCount(_ count: Int) -> String {
         switch count {
         case 0: String(localized: "No connections")

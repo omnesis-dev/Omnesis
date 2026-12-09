@@ -70,6 +70,8 @@ async function getFreePort(): Promise<number> {
 export interface HarnessOptions {
   /** Owned protected-store fixtures decrypt their bootstrap credential through their declared OS adapter. */
   readGatewayToken?: (configDir: string) => Promise<string | null>;
+  /** Alternate bootstrap for fixtures that observe the real gateway process. */
+  gatewayEntry?: string;
   /** Explicit environment for an isolated gateway under test. Fixed state paths win. */
   extraGatewayEnv?: NodeJS.ProcessEnv;
   /** Route collector and assertion traffic through a test transport after gateway boot. */
@@ -135,6 +137,11 @@ export class E2EHarness {
   /** Read-only location for verifying that another installation does not adopt this instance. */
   getGatewayConfigDirectory(): string {
     return this.configDir;
+  }
+
+  /** Main-store path for isolated stopped-gateway fixtures and read-only inspection. */
+  getDbPath(): string {
+    return this.dbPath;
   }
 
   /**
@@ -567,7 +574,9 @@ export class E2EHarness {
     // bootstrap token against the wrong DB (→ 401 storm).
     const startTime = Date.now();
     const timeout = gatewayBootBudgetMs();
-    const gatewayCommand = e2eTsxCommand("packages/gateway/src/index.ts");
+    const gatewayCommand = e2eTsxCommand(
+      this.options.gatewayEntry ?? "packages/gateway/src/index.ts",
+    );
     try {
       this.gatewayProcess = spawnE2ESubprocess(gatewayCommand.command, gatewayCommand.args, {
         env,

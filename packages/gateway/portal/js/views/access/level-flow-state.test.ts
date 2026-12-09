@@ -7,7 +7,7 @@ import { levelDecisionPath, changedLevelDecisions, sourceBoundarySummary } from 
 // @ts-expect-error — Portal modules are JavaScript.
 import { levelDecisions, levelSourceInventory } from "./level-flow-state.js";
 // @ts-expect-error — Portal modules are JavaScript.
-import { newGrantRule } from "../../components/grant-builder-state.js";
+import { newGrantRule, setFutureSourcesAllowed } from "../../components/grant-builder-state.js";
 const answer = {
   ...newGrantRule("answer", "invented-policy"),
   sources: { mode: "allowlist", sourceIds: ["fictional:one"] },
@@ -141,7 +141,7 @@ test("an account that is gone is named for its source type, whether or not the o
   const listed = { id: "fictional-chat:room@example.org", name: "fictional-chat:room@example.org", icon: null, available: false };
   const rule = {
     capability: "answer",
-    sources: { mode: "allowlist", sourceIds: [connected.id, "fictional-files:reader@example.org"] },
+    sources: { mode: "allowlist", sourceIds: [connected.id, listed.id, "fictional-files:reader@example.org"] },
   };
   expect(levelSourceInventory([connected, listed], rule)).toEqual([
     connected,
@@ -150,15 +150,51 @@ test("an account that is gone is named for its source type, whether or not the o
   ]);
 });
 
+test("a gone account only another connection names is not offered, so allowing new sources keeps it out of the level", () => {
+  const mail = { id: "fictional-mail:reader@example.org", name: "Fictional mail", available: true };
+  const notes = { id: "fictional-notes:reader@example.org", name: "Fictional notes", available: true };
+  // Listed by the overview only because some other connection still names it.
+  const gone = { id: "fictional-chat:room@example.org", name: "fictional-chat:room@example.org", icon: null, available: false };
+  const rule = { capability: "answer", sources: { mode: "allowlist", sourceIds: [notes.id] } };
+
+  expect(levelSourceInventory([mail, notes, gone], rule)).toEqual([mail, notes]);
+  // "Allow new sources automatically": every account offered and not chosen is kept out,
+  // and the gone account is not among them — a level naming it is refused on save.
+  const ids = levelSourceInventory([mail, notes, gone], rule).map((source: { id: string }) => source.id);
+  expect(setFutureSourcesAllowed(rule, true, ids).sources).toEqual({ mode: "denylist", sourceIds: [mail.id] });
+});
+
 test("a level's decisions are listed in one order, with the ones either side of a change calls for", () => {
-  expect(levelDecisions({ notes: newGrantRule("notes") })).toEqual(["permissions"]);
-  expect(levelDecisions({ direct })).toEqual(["permissions", "direct-data", "future"]);
+  expect(levelDecisions([{ notes: newGrantRule("notes") }])).toEqual(["permissions"]);
+  expect(levelDecisions([{ direct }])).toEqual(["permissions", "direct-data", "future"]);
   // A review of Answer being switched off still lists what Answer had.
-  expect(levelDecisions({ direct }, { answer, direct })).toEqual([
+  expect(levelDecisions([{ direct }, { answer, direct }])).toEqual([
     "permissions",
     "answer-data",
     "direct-data",
     "future",
     "release",
   ]);
+});
+
+test("watches are a decision of their own after the release, while offered or kept", () => {
+  const watching = { ...answer, watches: "ask" };
+  expect(levelDecisions([{ answer }])).not.toContain("watches");
+  expect(levelDecisions([{ answer }], { offerWatches: true })).toEqual([
+    "permissions",
+    "answer-data",
+    "future",
+    "release",
+    "watches",
+  ]);
+  // Kept watches stay a decision with the feature off, so they can be turned off.
+  expect(levelDecisions([{ answer: watching }])).toContain("watches");
+  // Watches belong to Answer: a level without it has no such decision.
+  expect(levelDecisions([{ direct }], { offerWatches: true })).not.toContain("watches");
+  expect(levelDecisionPath({ answer }, false, { offerWatches: true }).slice(-3)).toEqual([
+    "release",
+    "watches",
+    "review",
+  ]);
+  expect(changedLevelDecisions({ answer }, { answer: watching }, sources)).toEqual(["watches"]);
 });

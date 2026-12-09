@@ -227,14 +227,20 @@
         <p>
           New backups include filesystem-backed chat history. Chat summaries are rebuilt after
           restoring; queued submissions and provider session state are not restored. Older backups
-          without chat-history metadata preserve the target installation's existing chats.
+          without chat-history metadata preserve the target installation's existing chats. Before
+          copying, the gateway checks that the databases, configuration and chat history fit while
+          preserving its minimum free disk space. Encrypted backups also reserve room for file
+          envelopes, manifests and the temporary copy used while sealing a database. A backup that
+          cannot fit fails without leaving a partial copy.
         </p>
         <p>A backup leaves out four things:</p>
         <ul>
           <li><strong>Models</strong>, which can be downloaded again.</li>
           <li>
-            <strong>Brain run transcripts</strong>, which are debug artifacts. They remain encrypted
-            at rest in an encrypted installation.
+            <strong>Brain run transcripts</strong>, which are debug artifacts. An encrypted
+            installation encrypts new transcripts when written. Legacy transcripts larger than 8 MiB
+            are left readable and reported by <code>omnesis doctor</code>; the background conversion
+            also skips files that would consume the gateway's minimum free disk space.
           </li>
           <li>
             <strong>OAuth sign-ins</strong> (Google, Microsoft and similar): sources that use them

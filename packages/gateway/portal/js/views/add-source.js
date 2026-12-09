@@ -249,24 +249,6 @@ function rowIsOfType(row, descriptorId) {
  * Paused rows count everywhere: a state that ignored them would offer an add
  * whose only possible outcomes are a refusal or a duplicate.
  */
-function catalogRankOf(d) {
-  return Number.isSafeInteger(d?.catalogRank) && d.catalogRank > 0 ? d.catalogRank : null;
-}
-
-/**
- * Catalogue order (`SourceDescriptor.catalogRank`): ranked sources first, by
- * rank, then every unranked source by name. A rank that is not a positive
- * integer counts as unranked.
- */
-export function compareCatalogDescriptors(a, b) {
-  const rankA = catalogRankOf(a);
-  const rankB = catalogRankOf(b);
-  if (rankA !== null && rankB !== null && rankA !== rankB) return rankA - rankB;
-  if (rankA !== null && rankB === null) return -1;
-  if (rankA === null && rankB !== null) return 1;
-  return String(a?.name ?? "").localeCompare(String(b?.name ?? ""));
-}
-
 export function describeTileState(d, registeredSources, devices) {
   const rows = (registeredSources ?? []).filter((s) => rowIsOfType(s, d.id));
   if (rows.length === 0) return { kind: "add" };
@@ -759,7 +741,7 @@ export function AddSourceFlow({
       // Externally fed sources with an install guide stay discoverable;
       // their guide replaces the collector setup flow.
       .filter(({ d }) => hasSourceSetupGuide(d) || !(d.pushBased || d.execution === "external"))
-      .sort((a, b) => compareCatalogDescriptors(a.d, b.d));
+      .sort((a, b) => a.d.name.localeCompare(b.d.name));
   }, [descriptors, registeredSources, devices]);
 
   const visibleTiles = useMemo(() => {

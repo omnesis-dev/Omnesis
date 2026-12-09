@@ -49,6 +49,7 @@ const DECISION_TITLE_KEYS = {
   "direct-data": "access.flow.decision.directData",
   future: "access.flow.decision.future",
   release: "access.flow.decision.release",
+  watches: "access.flow.decision.watches",
 };
 
 /** A decision's title, as the overview and the review head its section. */
@@ -309,14 +310,16 @@ export function newSourcesSummary(rules) {
 
 /** "Privacy review · Everyday privacy" or "No privacy review". */
 export function releaseSummary(answer, policies) {
-  const release =
-    answer.release.mode === "unreviewed"
-      ? t("access.terms.noPrivacyReview")
-      : t("access.flow.release.reviewedSummary", {
-          policy: policyFamilyName(findPolicyFamily(policies, answer.release.policyFamilyId)),
-        });
-  const watches = watchesApprovalPhrase(answer);
-  return watches ? `${release} · ${watches}` : release;
+  return answer.release.mode === "unreviewed"
+    ? t("access.terms.noPrivacyReview")
+    : t("access.flow.release.reviewedSummary", {
+        policy: policyFamilyName(findPolicyFamily(policies, answer.release.policyFamilyId)),
+      });
+}
+
+/** "Keeps watches you approve", or "No watches". */
+export function watchesSummary(answer) {
+  return watchesApprovalPhrase(answer) ?? t("access.flow.watches.none");
 }
 
 export function LevelDecisionSummary({ decision, rules, sources, policies }) {
@@ -330,6 +333,10 @@ export function LevelDecisionSummary({ decision, rules, sources, policies }) {
     return html`<p class="compact-setting-value compact-release-summary">
       ${releaseSummary(rules.answer, policies)}
     </p>`;
+  }
+  if (decision === "watches") {
+    if (!rules.answer) return html`<${NotGranted} />`;
+    return html`<p class="compact-setting-value">${watchesSummary(rules.answer)}</p>`;
   }
   const rule = rules[dataDecisionCapability(decision)];
   if (!rule) return html`<${NotGranted} />`;
@@ -372,10 +379,14 @@ export function LevelReview({
   disabled = false,
   linked = false,
   name = null,
+  offerWatches = false,
 }) {
   // An edit reviews the level's name with its decisions; a new level names itself above them.
   const named = !isNew && name;
-  const all = [...(named ? ["name"] : []), ...levelDecisions(rules, initial)];
+  const all = [
+    ...(named ? ["name"] : []),
+    ...levelDecisions([rules, initial], { offerWatches }),
+  ];
   const changes = isNew
     ? all
     : [

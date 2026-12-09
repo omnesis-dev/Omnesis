@@ -96,7 +96,9 @@
         "src/register-tsx.mjs",
         "src/**/*.test.ts",
         "src/**/fixtures/*.mjs",
-        "src/e2e/brain-bench/codex-fixture.mjs"
+        "src/e2e/brain-bench/codex-fixture.mjs",
+        "src/e2e/fixtures/transcript-publication-entry.ts",
+        "src/e2e/fixtures/disk-space-entry.ts"
       ],
       "ignoreDependencies": [
         "@omnesis/provider-activity-segments-synth",
@@ -137,6 +139,8 @@
         "@omnesis/provider-granola-synth",
         "@omnesis/provider-health-connect-synth",
         "@omnesis/provider-hermes",
+        "@omnesis/provider-beeper",
+        "@omnesis/provider-beeper-synth",
         "@omnesis/provider-kondo",
         "@omnesis/provider-kondo-synth",
         "@omnesis/provider-immich",
