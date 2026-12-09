@@ -4053,9 +4053,24 @@ test("the public route is probed fast until it answers, hourly once it does, nev
     await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(3));
     expect((await manager.status()).publicMcp.ready).toBe(true);
-    // Ready and unchanged: the refresh timer leaves it alone for the hour. (The launch's own
-    // hourly recheck, unchanged here, is outside this window.)
-    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_READY_REFRESH_MS / 2);
+    // Ready and unchanged: the refresh timer looks at the route and leaves it alone for the ready
+    // cadence. (The launch's own hourly recheck, unchanged here, is outside this window.) The look
+    // reads the route from disk, so wait for one to finish instead of trusting the clock alone.
+    const target = manager as unknown as {
+        publicRouteBinding(...args: unknown[]): Promise<unknown>;
+      },
+      readRoute = target.publicRouteBinding.bind(manager),
+      looks: Promise<unknown>[] = [];
+    const look = vi.spyOn(target, "publicRouteBinding").mockImplementation((...args) => {
+      const read = readRoute(...args);
+      looks.push(read);
+      return read;
+    });
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    await vi.waitFor(() => expect(looks.length).toBeGreaterThan(0));
+    await looks[0];
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_READY_REFRESH_MS / 2 - PUBLIC_ROUTE_REFRESH_MS);
+    look.mockRestore();
     expect(probe).toHaveBeenCalledTimes(3);
     // Tunnel down: nothing is sent.
     setTunnel(f, "offline");
