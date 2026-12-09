@@ -578,6 +578,31 @@ describe("splitEmailList", () => {
 });
 
 describe("extractEmailsFromText", () => {
+  test("decodes and trims mailto recipients without treating the query as a person", () => {
+    const text =
+      "[Write](mailto:%20maya.reeves%40example.com?subject=jamie.lopez@example.org) and mailto:%0a%0ajamie.lopez@example.org";
+    expect(extractEmailsFromText(text)).toEqual([
+      "maya.reeves@example.com",
+      "jamie.lopez@example.org",
+    ]);
+    expect(extractEmailsAndPhonesFromText(text).emails).toEqual(extractEmailsFromText(text));
+  });
+
+  test("encoded Message-IDs and message links are not people", () => {
+    const id = "fictional-message-42@example.org";
+    const text = `Message-ID: <${id}>\n[Original](https://mail.example.org/view?message=%253c${id}%253e) %253c${id}%253e mid:${id} cid:${id} Contact maya.reeves@example.com`;
+    expect(extractEmailsFromText(text)).toEqual(["maya.reeves@example.com"]);
+  });
+
+  test("a malformed mailto escape or an encoded Message-ID creates no person", () => {
+    expect(
+      extractEmailsFromText(
+        "mailto:%ZZmaya.reeves@example.com mailto:%253cfictional-message@example.org%253e",
+      ),
+    ).toEqual([]);
+    expect(extractEmailsFromText("percent%box@example.com")).toEqual(["percent%box@example.com"]);
+  });
+
   test("finds emails in text", () => {
     const text = "Contact john@example.com or jane@test.org for info.";
     expect(extractEmailsFromText(text)).toEqual(["john@example.com", "jane@test.org"]);

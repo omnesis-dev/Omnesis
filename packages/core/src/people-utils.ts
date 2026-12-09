@@ -744,7 +744,25 @@ function isFileNameMatch(text: string, index: number, match: string): boolean {
   return FILE_NAME_ENDINGS.has(ending);
 }
 
+/** URI targets and transport headers name resources, not people. */
+function emailMentionText(text: string): string {
+  return text
+    .replace(/^(?:message-id|in-reply-to|references):[^\r\n]*(?:\r?\n[ \t][^\r\n]*)*/gim, " ")
+    .replace(/\b(?:https?:\/\/|cid:|mid:)[^\s<>"\]]+/gi, " ")
+    .replace(/\bmailto:([^\s<>"\]()]+)/gi, (_target, recipient: string) => {
+      try {
+        // Decode the address only: a subject or body may contain unrelated addresses.
+        const decoded = decodeURIComponent(recipient.split("?")[0]!).trim();
+        if (/[<>]/.test(decoded) || /%(?:25)*3c/i.test(decoded)) return " ";
+        return ` ${decoded} `;
+      } catch {
+        return " ";
+      }
+    });
+}
+
 function extractEmailsFromUnescaped(unescaped: string): string[] {
+  unescaped = emailMentionText(unescaped);
   // Domains that look like emails but aren't (WhatsApp JIDs, etc.)
   const excludedDomains = ["s.whatsapp.net", "g.us", "broadcast", "lid"];
 
@@ -752,6 +770,8 @@ function extractEmailsFromUnescaped(unescaped: string): string[] {
   const result: string[] = [];
   for (const found of addressMatches(unescaped)) {
     const raw = found.match;
+    // Encoded angle brackets identify a serialized Message-ID, not a mailbox.
+    if (/^%(?:25)*3c/i.test(raw)) continue;
     if (isFileNameMatch(unescaped, found.index, raw)) continue;
     const m = trimGluedDomainSuffix(raw);
     const domain = m.split("@")[1]?.toLowerCase();
