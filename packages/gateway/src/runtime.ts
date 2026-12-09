@@ -1984,7 +1984,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     };
 
   const indexerLifecycle: IndexerLifecycle = new IndexerLifecycle({
-    completeFilterIndexQueue: (documentIds) => writeGate.completeFilterIndexQueue(documentIds),
+    completeFilterIndexQueue: (entries) => writeGate.completeFilterIndexQueue(entries),
     inferenceRegistry,
     configStore,
     indexerStatus,

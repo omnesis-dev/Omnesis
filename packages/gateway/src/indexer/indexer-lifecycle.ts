@@ -38,6 +38,7 @@ import type { SearchPipeline } from "../search/pipeline.js";
 import type { BackgroundJobsRegistry } from "../background-jobs/index.js";
 import type { ResolvedRuntimeSettings } from "../runtime-settings.js";
 import type { MemoryBudget } from "../memory-budget.js";
+import type { FilterCopyQueueEntry } from "./filter-copy.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 
 /**
@@ -138,7 +139,7 @@ export interface IndexerModelInfo {
  */
 export interface IndexerLifecycleDeps {
   /** Forget queued version-only changes once the indexer has copied them; see `filter-copy.ts`. */
-  completeFilterIndexQueue?: (documentIds: readonly string[]) => Promise<void>;
+  completeFilterIndexQueue?: (entries: readonly FilterCopyQueueEntry[]) => Promise<void>;
   getStoragePressure?: () => import("../storage/pressure.js").StoragePressureSnapshot;
   /** Capability→backend resolver. loadConfig/resolve('embedder')/getBackendApiKey. */
   inferenceRegistry: InferenceRegistry;

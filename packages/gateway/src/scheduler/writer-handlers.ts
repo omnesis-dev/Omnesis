@@ -575,7 +575,7 @@ import {
   recordSourceModeTransitionFailure,
   recordSourceModeTransitionPublicationFailure,
 } from "../data/repositories/SourceModeTransitionRepository.js";
-import { completeFilterIndexQueue } from "../indexer/filter-copy.js";
+import { completeFilterIndexQueue, type FilterCopyQueueEntry } from "../indexer/filter-copy.js";
 import {
   upsertSourceDocumentProfiles,
   type SourceDocumentProfileEntry,
@@ -1695,8 +1695,8 @@ export const writerHandlers = {
   "sources.clearSourceRemoved": (db: Db, id: string) => clearSourceRemoved(db, SourceId(id)),
   "sources.clearRemovedSourcesHostedBy": (db: Db, deviceId: string, sourceTypes: string[]) =>
     clearRemovedSourcesHostedBy(db, DeviceId(deviceId), sourceTypes),
-  "documents.completeFilterIndexQueue": (db: Db, documentIds: string[]) =>
-    completeFilterIndexQueue(db, documentIds),
+  "documents.completeFilterIndexQueue": (db: Db, entries: FilterCopyQueueEntry[]) =>
+    completeFilterIndexQueue(db, entries),
   "sources.upsertDocumentProfiles": (
     db: Db,
     entries: readonly SourceDocumentProfileEntry[],
