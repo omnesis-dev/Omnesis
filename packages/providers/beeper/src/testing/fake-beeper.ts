@@ -270,6 +270,11 @@ export class FakeBeeper {
     }
     if (path === "/oauth/register" && request.method === "POST") {
       const body = (await request.json()) as { redirect_uris?: string[]; scope?: string };
+      // Beeper registers loopback redirects only; any other is refused with a 400.
+      const uris = body.redirect_uris ?? [];
+      if (uris.some((uri) => !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri))) {
+        return json(400, { error: "invalid_redirect_uri" });
+      }
       const clientId = `client-${randomUUID()}`;
       this.clients.set(clientId, body.redirect_uris ?? []);
       return json(201, { client_id: clientId, scope: body.scope ?? "read write" });

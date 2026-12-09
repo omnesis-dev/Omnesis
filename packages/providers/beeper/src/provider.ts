@@ -6,12 +6,13 @@
  *
  * Sign-in is OAuth with PKCE against the authorization server Beeper serves
  * beside its API, through a client registered dynamically for exactly the
- * redirect this attempt uses: the gateway's callback when the host has a
- * public origin, otherwise a listener on an ephemeral loopback port of the
- * collector. A fresh port per attempt is why the client is registered per
- * attempt (the redirect must match the registration), and it means two
- * sign-ins at once never collide. The loopback listener and its state check
- * follow the Kondo source's.
+ * redirect this attempt uses: a listener on an ephemeral loopback port of the
+ * collector. Beeper registers only loopback redirects, so the gateway's public
+ * callback is never used, even when the host has one; the approval happens on
+ * the machine Beeper runs on anyway. A fresh port per attempt is why the client
+ * is registered per attempt (the redirect must match the registration), and it
+ * means two sign-ins at once never collide. The loopback listener and its state
+ * check follow the Kondo source's.
  *
  * Beeper's approval page is served by the Beeper app itself, so the browser
  * that opens it must be on the machine Beeper runs on, and Beeper must be
@@ -84,57 +85,33 @@ export async function authenticateWith(
   let code: string;
   let redirectUri: string;
   let clientId: string;
-  if (session.publicBaseUrl) {
-    if (!session.flowId) {
-      throw new AuthFailure("unknown", "This sign-in attempt has no id to match the redirect to.", {
-        remedy: "Start the sign-in again.",
-      });
-    }
-    redirectUri = `${session.publicBaseUrl.replace(/\/+$/, "")}/oauth/callback`;
+  const state = randomUUID();
+  const listener = await bindCallbackListener(state);
+  try {
+    redirectUri = `http://127.0.0.1:${listener.port}${CALLBACK_PATH}`;
     clientId = await withAuthFailure(() => registerClient(endpoints, redirectUri, oauthDeps));
-    const answer = await session.ask({
+    const delivered = session.ask({
       kind: "redirect",
-      via: "gateway",
+      via: "loopback",
       title: TITLE,
       instructions: INSTRUCTIONS,
       url: buildAuthorizeUrl(endpoints, {
         clientId,
         redirectUri,
-        state: session.flowId,
+        state,
         challenge: pkce.challenge,
       }),
     });
-    assertMatchingState(answer.state, session.flowId);
+    void delivered.catch(() => {});
+    void listener.result.catch(() => {});
+    const answer: { code: string; state?: string } = await Promise.race([
+      listener.result,
+      delivered,
+    ]);
+    assertMatchingState(answer.state, state);
     code = answer.code;
-  } else {
-    const state = randomUUID();
-    const listener = await bindCallbackListener(state);
-    try {
-      redirectUri = `http://127.0.0.1:${listener.port}${CALLBACK_PATH}`;
-      clientId = await withAuthFailure(() => registerClient(endpoints, redirectUri, oauthDeps));
-      const delivered = session.ask({
-        kind: "redirect",
-        via: "loopback",
-        title: TITLE,
-        instructions: INSTRUCTIONS,
-        url: buildAuthorizeUrl(endpoints, {
-          clientId,
-          redirectUri,
-          state,
-          challenge: pkce.challenge,
-        }),
-      });
-      void delivered.catch(() => {});
-      void listener.result.catch(() => {});
-      const answer: { code: string; state?: string } = await Promise.race([
-        listener.result,
-        delivered,
-      ]);
-      assertMatchingState(answer.state, state);
-      code = answer.code;
-    } finally {
-      listener.close();
-    }
+  } finally {
+    listener.close();
   }
 
   session.show({ kind: "wait", title: "Finishing the Beeper sign-in" });
