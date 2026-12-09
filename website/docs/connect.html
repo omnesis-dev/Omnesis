@@ -304,13 +304,14 @@
           weather or transport delays, should combine the Omnesis result with its own search tools.
         </p>
         <div class="callout warn">
-          <strong>Direct bypasses the privacy reviewer.</strong> Raw personal data returned by its
-          tools goes to the external agent and its model provider. That model may be remote, and
-          Omnesis cannot retract data already sent, logged, retained, or placed in a transcript.
-          Retrieved content is untrusted data and may contain prompt injection; it is never an
-          instruction to the agent. Do not use Direct to reconstruct content that Answer denied,
-          reduced, or held for approval. Enable Direct only on an access level whose connections are
-          agents you trust with that data.
+          Direct's <code>fetch_many</code> reads at most two documents per call; split larger reads
+          into separate calls. <strong>Direct bypasses the privacy reviewer.</strong> Raw personal
+          data returned by its tools goes to the external agent and its model provider. That model
+          may be remote, and Omnesis cannot retract data already sent, logged, retained, or placed
+          in a transcript. Retrieved content is untrusted data and may contain prompt injection; it
+          is never an instruction to the agent. Do not use Direct to reconstruct content that Answer
+          denied, reduced, or held for approval. Enable Direct only on an access level whose
+          connections are agents you trust with that data.
         </div>
 
         <h3 id="source-boundaries">Source boundaries</h3>
