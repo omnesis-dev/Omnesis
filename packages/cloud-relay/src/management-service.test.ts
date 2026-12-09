@@ -3002,6 +3002,40 @@ test("CAA drift raises the incident hold, which the owner acknowledges on the ga
   expect(held).toHaveBeenCalledTimes(2);
 });
 
+test("a published CAA record with no recorded publication time gets no grace before its absence holds", async () => {
+  const account = "https://acme-v02.api.letsencrypt.org/acme/acct/42";
+  const held = vi.fn();
+  const f = fixture({
+    env: {
+      OMNESIS_CLOUD_RELAY_URL: "https://relay.example.test",
+      OMNESIS_CLOUD_RELAY_CERTIFICATE_MONITOR_ENABLED: "1",
+    },
+    caaLookup: async () => [],
+    onIncidentHold: held,
+  });
+  f.options.controller = vi.fn(async () => ({
+    cleanupFailure: () => undefined,
+    close: f.close,
+    renew: f.renew,
+    fingerprintSha256: () => "b".repeat(64),
+    spkiFingerprintSha256: () => "c".repeat(64),
+    expectedCaa: async () => account,
+    caaPublishedAt: async () => undefined,
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => Response.json([])),
+  );
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  const monitor = (manager as unknown as { monitor: { checkCaa(): Promise<void> } }).monitor;
+  await manager.configure(input);
+  await manager.enable();
+  await idle();
+  await monitor.checkCaa();
+  expect((await manager.status()).incidentHold).toBeDefined();
+  expect(held).toHaveBeenCalledOnce();
+});
+
 test("the portal's account refresh reads the account at once, one read at a time, and at most once per interval", async () => {
   await connectedGateway({ accountRefreshMs: 60_000 });
   let finish!: () => void;
