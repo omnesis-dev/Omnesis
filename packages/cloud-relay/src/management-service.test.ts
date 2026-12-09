@@ -3958,22 +3958,40 @@ test("a periodic probe's owned cleanup failure is joined during disable and perm
 
 test("an ordinary route identity failure withholds readiness until reconnect", async () => {
   const f = fixture();
+  let release!: () => void;
+  const controllerReady = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fingerprint = vi
+    .fn(() => "b".repeat(64))
+    .mockImplementationOnce(() => {
+      throw new Error("Invented unavailable route identity");
+    });
+  const controller = f.options.controller;
+  f.options.controller = vi.fn<NonNullable<CloudRelayManagerOptions["controller"]>>(
+    async (options) => {
+      await controllerReady;
+      return { ...(await controller(options)), fingerprintSha256: fingerprint };
+    },
+  );
   manager = await GatewayCloudRelayManagement.open(f.options);
   await manager.configure(input);
   await issuedRouteCertificate();
-  const fingerprint = vi.spyOn(manager, "fingerprintSha256").mockImplementationOnce(() => {
-    throw new Error("Invented unavailable route identity");
-  });
-  await manager.enable();
-  await idle();
-  expect(f.options.probe).not.toHaveBeenCalled();
-  expect((await manager.status()).publicMcp.ready).toBe(false);
-  expect(manager.cleanupFailure()).toBeUndefined();
-  fingerprint.mockRestore();
-  await manager.reconnect();
-  await idle();
-  expect((await manager.status()).publicMcp.ready).toBe(true);
-  expect(f.options.probe).toHaveBeenCalledOnce();
+  try {
+    await manager.enable();
+    release();
+    await vi.waitFor(() => expect(fingerprint).toHaveBeenCalled());
+    await idle();
+    expect(f.options.probe).not.toHaveBeenCalled();
+    expect((await manager.status()).publicMcp.ready).toBe(false);
+    expect(manager.cleanupFailure()).toBeUndefined();
+    await manager.reconnect();
+    await idle();
+    expect((await manager.status()).publicMcp.ready).toBe(true);
+    expect(f.options.probe).toHaveBeenCalledOnce();
+  } finally {
+    release();
+  }
 });
 
 test("an ordinary periodic probe rejection joins cleanly and allows a fresh generation after disable", async () => {
