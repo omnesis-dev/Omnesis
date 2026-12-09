@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   AppleAccountResolver,
-  appleAccountsRecordedOnHost,
   parseMobileMeAccountsJson,
   resolveHostAppleAccount,
   resolveHostAppleAccountWithStep,
@@ -32,7 +31,7 @@ const POPULATED_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-/** What macOS 27 leaves at ~/Library/Preferences/MobileMeAccounts.plist. */
+/** An empty account preferences file. */
 const EMPTY_DICT_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -99,7 +98,7 @@ describe("parseMobileMeAccountsJson", () => {
     expect(parseMobileMeAccountsJson(json)).toEqual(new Map([["ABC-123", "owner@example.com"]]));
   });
 
-  test("an empty dictionary, as macOS 27 writes it, names no account", () => {
+  test("an empty dictionary names no account", () => {
     expect(parseMobileMeAccountsJson("{}").size).toBe(0);
   });
 
@@ -181,18 +180,6 @@ describe("AppleAccountResolver on a plist file", () => {
   });
 });
 
-describe("appleAccountsRecordedOnHost", () => {
-  test("no Apple state directory means no recorded account", () => {
-    expect(appleAccountsRecordedOnHost(dir)).toEqual([]);
-  });
-
-  test("lists account directories, leaving out local, hidden entries and files", () => {
-    recordAccounts(dir, "owner@example.com", "local", ".staging");
-    writeFileSync(join(dir, "apple", "stray.txt"), "");
-    expect(appleAccountsRecordedOnHost(dir)).toEqual(["owner@example.com"]);
-  });
-});
-
 describe("resolveHostAppleAccount", () => {
   test("the plist's account wins over the database and a recorded one", () => {
     recordAccounts(dir, "former@example.com");
@@ -201,7 +188,7 @@ describe("resolveHostAppleAccount", () => {
         new FixedResolver("owner@example.com", databaseWith("other@example.com")),
         dir,
       ),
-    ).toEqual({ account: "owner@example.com", step: "mobileme" });
+    ).toEqual({ kind: "found", account: "owner@example.com", step: "mobileme" });
   });
 
   test("an empty plist uses the accounts database's Apple account over a recorded one", () => {
@@ -211,32 +198,45 @@ describe("resolveHostAppleAccount", () => {
         new FixedResolver(undefined, databaseWith("owner@example.com")),
         dir,
       ),
-    ).toEqual({ account: "owner@example.com", step: "accounts-database" });
+    ).toEqual({ kind: "found", account: "owner@example.com", step: "accounts-database" });
   });
 
-  test("an empty plist and an unreadable database keep the one account this host already syncs", () => {
+  test.each<AppleAccountsRead>([
+    DENIED,
+    NO_DATABASE,
+    { kind: "unreadable", message: "Unknown accounts schema" },
+  ])("an unavailable accounts database never adopts recorded named history (%s)", (database) => {
     recordAccounts(dir, "owner@example.com");
-    expect(resolveHostAppleAccountWithStep(new FixedResolver(undefined, DENIED), dir)).toEqual({
-      account: "owner@example.com",
-      step: "recorded",
+    expect(
+      resolveHostAppleAccountWithStep(new FixedResolver(undefined, database), dir),
+    ).toMatchObject({
+      kind: "unknown",
+      reason: expect.any(String),
     });
-    expect(resolveHostAppleAccount(new FixedResolver(undefined, NO_DATABASE), dir)).toBe(
-      "owner@example.com",
-    );
+    expect(resolveHostAppleAccount(new FixedResolver(undefined, database), dir)).toBe("local");
   });
 
-  test("a database with no signed-in Apple account also falls back to the recorded one", () => {
+  test("a readable database with no signed-in account reports none despite named history", () => {
     recordAccounts(dir, "owner@example.com");
     expect(
       resolveHostAppleAccountWithStep(new FixedResolver(undefined, databaseWith()), dir),
-    ).toEqual({ account: "owner@example.com", step: "recorded" });
+    ).toEqual({ kind: "none" });
+    expect(resolveHostAppleAccount(new FixedResolver(undefined, databaseWith()), dir)).toBe(
+      "local",
+    );
   });
 
-  test("with nothing else to go on, a host that never synced an account falls back to local", () => {
-    expect(resolveHostAppleAccountWithStep(new FixedResolver(undefined, DENIED), dir)).toEqual({
-      account: "local",
-      step: "local",
+  test("several eligible accounts are ambiguous regardless of authentication", () => {
+    const database = databaseWith("owner@example.com", "other@example.org");
+    if (database.kind !== "ok") throw new Error("Expected an accounts fixture");
+    database.accounts[1]!.authenticated = false;
+    expect(
+      resolveHostAppleAccountWithStep(new FixedResolver(undefined, database), dir),
+    ).toMatchObject({
+      kind: "unknown",
+      reason: expect.any(String),
     });
+    expect(resolveHostAppleAccount(new FixedResolver(undefined, database), dir)).toBe("local");
   });
 
   test("an empty plist with only the local account recorded stays local", () => {
@@ -263,6 +263,7 @@ describe("resolveHostAppleAccount", () => {
       accountsDatabase: { dir: accountsDir },
     });
     expect(resolveHostAppleAccountWithStep(resolver, dir)).toEqual({
+      kind: "found",
       account: "owner@example.com",
       step: "accounts-database",
     });

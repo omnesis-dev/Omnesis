@@ -6,9 +6,8 @@
  * Accounts<N>.sqlite`, for the one thing the Apple provider needs from it: the
  * Apple Account the logged-in user is signed in with.
  *
- * macOS 27 stopped writing that account to MobileMeAccounts.plist (it leaves
- * the file an empty dictionary while iCloud is signed in); the accounts
- * database is where the system itself keeps it. The directory sits behind Full
+ * When MobileMeAccounts.plist names no account, the accounts database can
+ * identify the signed-in account. The directory sits behind Full
  * Disk Access, like the other Apple stores this provider reads, so a collector
  * without that grant is refused and the caller falls back.
  *
@@ -65,18 +64,24 @@ export type AppleAccountsRead =
 
 /**
  * The accounts database in `dir`: the `Accounts<N>.sqlite` with the highest
- * N, which is the one the running macOS migrated to. `null` when there is
- * none; a listing macOS refuses is reported as `denied`.
+ * N, which is the one the running macOS migrated to. A missing directory or
+ * database is `absent`; a refused listing is `denied`, and any other listing
+ * failure is `unreadable`.
  */
 export function locateAccountsDatabase(
   dir: string = ACCOUNTS_DIR,
-): { kind: "found"; path: string } | { kind: "absent" } | { kind: "denied"; message: string } {
+):
+  | { kind: "found"; path: string }
+  | { kind: "absent" }
+  | { kind: "denied"; message: string }
+  | { kind: "unreadable"; message: string } {
   let names: string[];
   try {
     names = readdirSync(dir);
   } catch (err) {
     if (isPermissionError(err)) return { kind: "denied", message: toErrorMessage(err) };
-    return { kind: "absent" };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { kind: "absent" };
+    return { kind: "unreadable", message: toErrorMessage(err) };
   }
   let best: { n: number; name: string } | null = null;
   for (const name of names) {
@@ -164,28 +169,24 @@ function isMissingFile(path: string): boolean {
     readdirSync(dirname(path));
     return true;
   } catch (err) {
-    return !isPermissionError(err);
+    return (err as NodeJS.ErrnoException).code === "ENOENT";
   }
 }
 
 /**
  * The Apple Account the user is signed in with: a top-level, active row with a
- * username. When several qualify, an authenticated one is preferred, then the
- * lowest username and identifier, so the answer never depends on row order.
+ * username. Several rows naming the same account are harmless, but distinct
+ * eligible accounts are ambiguous: authentication status and row ordering do
+ * not establish which account owns the local stores.
  */
 export function choosePrimaryAppleAccount(
   accounts: readonly AppleAccountRecord[],
 ): AppleAccountRecord | undefined {
-  return accounts
-    .filter((account) => account.topLevel && account.active && account.accountId !== "")
-    .sort(
-      (a, b) =>
-        Number(b.authenticated) - Number(a.authenticated) ||
-        compare(a.accountId, b.accountId) ||
-        compare(a.uuid, b.uuid),
-    )[0];
-}
-
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  let selected: AppleAccountRecord | undefined;
+  for (const account of accounts) {
+    if (!account.topLevel || !account.active || !account.accountId) continue;
+    if (selected && selected.accountId !== account.accountId) return undefined;
+    selected ??= account;
+  }
+  return selected;
 }

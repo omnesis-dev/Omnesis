@@ -59,6 +59,13 @@ describe("locateAccountsDatabase", () => {
     setAppleFixtureReadable(dir, false);
     expect(locateAccountsDatabase(dir).kind).toBe("denied");
   });
+
+  test("a listing failure other than absence or denial is unreadable", () => {
+    const path = join(dir, "not-a-directory");
+    writeFileSync(path, "");
+    expect(locateAccountsDatabase(path).kind).toBe("unreadable");
+    expect(readAppleAccounts({ dir: path }).kind).toBe("unreadable");
+  });
 });
 
 describe("readAppleAccounts", () => {
@@ -144,16 +151,25 @@ describe("choosePrimaryAppleAccount", () => {
     ).toBeUndefined();
   });
 
-  test("prefers an authenticated account, then the lowest username", () => {
+  test("does not guess between distinct active accounts, even if only one is authenticated", () => {
     const unauthenticated = record({ accountId: "able@example.com", authenticated: false });
     const later = record({ accountId: "zed@example.com", uuid: OTHER_UUID });
     const earlier = record({ accountId: "owner@example.com" });
-    expect(choosePrimaryAppleAccount([unauthenticated, later, earlier])).toBe(earlier);
-    expect(choosePrimaryAppleAccount([earlier, later, unauthenticated])).toBe(earlier);
+    expect(choosePrimaryAppleAccount([unauthenticated, later, earlier])).toBeUndefined();
+    expect(choosePrimaryAppleAccount([earlier, later, unauthenticated])).toBeUndefined();
+    expect(choosePrimaryAppleAccount([unauthenticated, earlier])).toBeUndefined();
+    expect(choosePrimaryAppleAccount([earlier, unauthenticated])).toBeUndefined();
   });
 
-  test("falls back to an active unauthenticated account", () => {
+  test("accepts one active unauthenticated account", () => {
     const only = record({ authenticated: false });
     expect(choosePrimaryAppleAccount([record({ active: false }), only])).toBe(only);
+  });
+
+  test("duplicate rows naming the same account do not introduce an ambiguous identity", () => {
+    const first = record({});
+    const duplicate = record({ uuid: OTHER_UUID, authenticated: false });
+    expect(choosePrimaryAppleAccount([first, duplicate])).toBe(first);
+    expect(choosePrimaryAppleAccount([duplicate, first])).toBe(duplicate);
   });
 });

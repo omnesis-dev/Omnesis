@@ -2236,14 +2236,17 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           account you want, for its account chooser to offer it. Sources that read one local store —
           the Apple sources, Things, Screen Time, Local Files, and the coding-agent sources — take
           one account per machine, and show as already configured once set up on that collector. The
-          Apple sources take the Apple Account macOS reports. On macOS 27, which no longer lists it
-          where earlier releases did, they read it from the system's accounts database, which needs
-          the collector to have Full Disk Access; without that access they keep the account that
-          collector already syncs, and a first add there uses <code>local</code>. The portal's
-          Sources page lists the accounts of one type under a single row that names the type, counts
-          its accounts, sums their documents, and tallies their states; click it to show or hide
-          each account. It opens on its own when one of its accounts needs attention, such as an
-          error or a sign-in to renew.
+          Apple sources take the Apple Account macOS reports. When
+          <code>MobileMeAccounts</code> names no account, discovery reads
+          <code>~/Library/Accounts</code>, which needs the collector to have Full Disk Access. A
+          named source pauses if its account cannot be verified, is signed out, or is ambiguous; its
+          indexed documents and sync position are retained until the account is available again. A
+          first add without a known account uses <code>local</code>. Existing <code>local</code>
+          sources keep their identity and continue syncing when an email is later discovered. The
+          portal's Sources page lists the accounts of one type under a single row that names the
+          type, counts its accounts, sums their documents, and tallies their states; click it to
+          show or hide each account. It opens on its own when one of its accounts needs attention,
+          such as an error or a sign-in to renew.
         </p>
 
         <h3 id="source-settings">Changing a source's settings</h3>

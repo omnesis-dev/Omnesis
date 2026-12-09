@@ -17,7 +17,7 @@ import { IMESSAGE_DB_PATH, NOTES_DB_PATH } from "./paths.js";
 
 type PlistState = "populated" | "empty-dict" | "missing";
 
-type DatabaseState = "owner" | "denied" | "absent";
+type DatabaseState = "owner" | "denied" | "absent" | "signed-out" | "ambiguous";
 
 const host = vi.hoisted(() => ({
   plist: "missing" as PlistState,
@@ -32,6 +32,9 @@ vi.mock("./db-helpers/accounts-db.js", async (original) => {
     readAppleAccounts: (): import("./db-helpers/accounts-db.js").AppleAccountsRead => {
       if (host.database === "denied") return { kind: "denied", message: "Operation not permitted" };
       if (host.database === "absent") return { kind: "absent" };
+      if (host.database === "signed-out") {
+        return { kind: "ok", path: "/fixture/Accounts4.sqlite", accounts: [] };
+      }
       return {
         kind: "ok",
         path: "/fixture/Accounts4.sqlite",
@@ -43,6 +46,17 @@ vi.mock("./db-helpers/accounts-db.js", async (original) => {
             authenticated: true,
             topLevel: true,
           },
+          ...(host.database === "ambiguous"
+            ? [
+                {
+                  accountId: "other@example.org",
+                  uuid: "0A1B2C3D-0000-4000-8000-00000000BBBB",
+                  active: true,
+                  authenticated: false,
+                  topLevel: true,
+                },
+              ]
+            : []),
         ],
       };
     },
@@ -122,16 +136,51 @@ describe("Apple discovery", () => {
   });
 
   test.each<PlistState>(["empty-dict", "missing"])(
-    "a %s plist and a refused accounts database keep the account this host already syncs",
+    "a %s plist and a refused accounts database never adopt recorded named history",
     async (plist) => {
       host.plist = plist;
       host.database = "denied";
       recordAccount("owner@example.com");
-      expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com"]);
+      expect(await appleProvider.discover?.({ configDir })).toEqual(["local"]);
       // The notes child narrows discovery to its own store; it must agree.
-      expect(await notesDiscover()).toEqual(["owner@example.com"]);
+      expect(await notesDiscover()).toEqual(["local"]);
     },
   );
+
+  test.each<DatabaseState>(["signed-out", "absent", "ambiguous"])(
+    "a %s accounts database never adopts recorded named history",
+    async (database) => {
+      host.database = database;
+      recordAccount("former@example.com");
+      expect(await appleProvider.discover?.({ configDir })).toEqual(["local"]);
+      expect(await notesDiscover()).toEqual(["local"]);
+    },
+  );
+
+  test.each<PlistState>(["populated", "empty-dict"])(
+    "an existing local source stays discoverable when a %s plist resolves to an email",
+    async (plist) => {
+      host.plist = plist;
+      host.database = "owner";
+      recordAccount("local");
+      expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com", "local"]);
+      expect(await notesDiscover()).toEqual(["owner@example.com", "local"]);
+    },
+  );
+
+  test("a local state directory in another collector does not enable local on this host", async () => {
+    host.database = "owner";
+    mkdirSync(join(configDir, "other-collector", "apple", "local"), { recursive: true });
+    expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com"]);
+  });
+
+  test("a named source recovers its original identity when the account becomes readable", async () => {
+    recordAccount("owner@example.com");
+    host.database = "denied";
+    expect(await appleProvider.discover?.({ configDir })).toEqual(["local"]);
+    host.database = "owner";
+    expect(await appleProvider.discover?.({ configDir })).toEqual(["owner@example.com"]);
+  });
 
   test("a new Mac with an empty plist and no Apple history discovers local", async () => {
     host.plist = "empty-dict";
