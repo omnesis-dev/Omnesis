@@ -137,24 +137,31 @@ describe("validateJson", () => {
     expect(observed).toEqual(['{"x":42']);
   });
 
-  test("missing Content-Type with malformed body short-circuits as missing fields", async () => {
-    // Hono's validator skips JSON parse when content-type is absent or
-    // non-JSON. In that case `value` defaults to {} and the schema fails on
-    // missing fields — rendered through our 400 envelope. This documents
-    // the boundary so route authors know to set Content-Type.
-    const app = makeApp(z.object({ x: z.number() }));
-    const res = await app.request("/echo", {
+  test("a plain-text body reports its unsupported Content-Type", async () => {
+    const response = await makeApp(z.object({ x: z.number() })).request("/echo", {
       method: "POST",
       body: "garbage",
     });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as {
-      error: string;
-      detail: Array<{ path: string }>;
-    };
-    expect(body.error).toBe("Validation failed");
-    expect(body.detail[0].path).toBe("/x");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "Expected a single JSON Content-Type (application/json).",
+    });
   });
+
+  test.each(["application/json, application/json", "text/plain", "application/json, text/plain"])(
+    "rejects an ambiguous or unsupported Content-Type before payload validation: %s",
+    async (contentType) => {
+      const response = await makeApp(z.object({ x: z.number() })).request("/echo", {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body: JSON.stringify({ x: 42 }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: "Expected a single JSON Content-Type (application/json).",
+      });
+    },
+  );
 
   test("schemas with .transform() produce the transformed value at the handler", async () => {
     const app = makeApp(z.object({ raw: z.string().transform((s) => s.toUpperCase()) }));
