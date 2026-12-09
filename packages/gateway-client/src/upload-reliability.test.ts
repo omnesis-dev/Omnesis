@@ -11,13 +11,16 @@ afterEach(async () => {
   server?.closeAllConnections();
   if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
 });
-async function clientFor(handle: RequestListener) {
+async function clientFor(
+  handle: RequestListener,
+  timeouts?: { transcribeRequestTimeoutMs?: number },
+) {
   server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const client = new HttpGatewayClient(
     `http://127.0.0.1:${(server.address() as { port: number }).port}`,
     "fixture-key",
-    { ocrResponseGraceMs: 0 },
+    { ocrResponseGraceMs: 0, ...timeouts },
   );
   client.setUploadDeviceName("Example collector");
   return client;
@@ -145,5 +148,24 @@ test("configured collectors leave model deadlines to the gateway and bound its w
   client.setUploadTimeouts(1000, 500);
   expect(await client.ocr(new Uint8Array([1]), "image/png")).toMatchObject({
     text: "Fictional exhibit",
+  });
+});
+
+test("a shorter response budget preserves the long-recording transcription guard", async () => {
+  const client = await clientFor(
+    (request, response) => {
+      request.resume();
+      request.on("end", () =>
+        setTimeout(() => {
+          response.setHeader("Content-Type", "application/json");
+          response.end('{"available":true,"text":"Fictional lecture"}');
+        }, 100),
+      );
+    },
+    { transcribeRequestTimeoutMs: 200 },
+  );
+  client.setUploadTimeouts(1000, 40);
+  expect(await client.transcribe(new Uint8Array([1]), "audio/wav")).toMatchObject({
+    text: "Fictional lecture",
   });
 });

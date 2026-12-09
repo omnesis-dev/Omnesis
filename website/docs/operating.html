@@ -674,8 +674,9 @@ omnesis storage cancel JOB_ID --yes</pre>
           body arrives; an upload that keeps sending bytes can take longer than this. An upload
           timeout names the collector connection, and retry resumes from the last committed page.
           <code>collector.requestTimeoutSeconds</code> (default 3600) bounds the collector's wait
-          for the gateway response after its upload drains. The gateway separately enforces OCR and
-          transcription model deadlines once it has received the body.
+          for the gateway response after its upload drains; long transcription keeps its longer
+          recording deadline. The gateway separately enforces OCR and transcription model deadlines
+          once it has received the body.
         </p>
         <p>
           A collector reuses complete attachment extraction for identical bytes, including after

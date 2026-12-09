@@ -529,7 +529,7 @@ export class HttpGatewayClient implements GatewayClient {
     const controller = new AbortController();
     let timedOut = false;
     const deadlineMs = this.configuredResponseBudget
-      ? this.uploadResponseTimeoutMs
+      ? Math.max(this.uploadResponseTimeoutMs, this.transcribeRequestTimeoutMs)
       : this.transcribeRequestTimeoutMs;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const uploaded = (): void => {
