@@ -41,6 +41,7 @@ const EXPECTED: Record<string, string[]> = {
   "apple-notes": SCHEDULED,
   "apple-reminders": SCHEDULED,
   "apple-voicemail": SCHEDULED,
+  beeper: SCHEDULED,
   "browser-history": SCHEDULED,
   "chrome-bookmarks": SCHEDULED,
   "claude-code": SCHEDULED,
