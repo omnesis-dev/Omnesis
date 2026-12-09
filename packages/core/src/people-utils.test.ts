@@ -594,6 +594,24 @@ describe("extractEmailsFromText", () => {
     expect(extractEmailsFromText(text)).toEqual(["maya.reeves@example.com"]);
   });
 
+  test("literal percent sequences in mailbox names are not treated as message delimiters", () => {
+    expect(extractEmailsFromText("%3ctag@example.com mailto:%253cdesk@example.org")).toEqual([
+      "%3ctag@example.com",
+      "%3cdesk@example.org",
+    ]);
+  });
+
+  test("a references heading with a contact is distinct from transport message references", () => {
+    expect(extractEmailsFromText("References: maya.reeves@example.com")).toEqual([
+      "maya.reeves@example.com",
+    ]);
+    expect(
+      extractEmailsFromText(
+        "References: <fictional-message@example.org>\n <second-message@example.org>",
+      ),
+    ).toEqual([]);
+  });
+
   test("a malformed mailto escape or an encoded Message-ID creates no person", () => {
     expect(
       extractEmailsFromText(
