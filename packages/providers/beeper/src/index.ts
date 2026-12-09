@@ -15,7 +15,7 @@ export { BeeperClient, DEFAULT_BASE_URL, READ_PATHS } from "./client.js";
 export type { TokenSource } from "./client.js";
 export { BeeperSource } from "./source.js";
 export { normalizeChat, networkTag } from "./normalizer.js";
-export { accountKey, identify, sourcesFor } from "./provider.js";
+export { accountKey, sourcesFor } from "./provider.js";
 export { beeperStateSpec } from "./state.js";
 export type { BeeperCursor } from "./state.js";
 

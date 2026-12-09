@@ -14,8 +14,6 @@ import {
   cleanupCredentials,
   discoverAccounts,
   accountKey,
-  FALLBACK_ACCOUNT_ID,
-  identify,
   sourcesFor,
 } from "./provider.js";
 import { resolveEndpoints } from "./oauth.js";
@@ -33,8 +31,7 @@ async function configDir(): Promise<string> {
   return dir;
 }
 
-/** Who the fake inbox belongs to, and the three accounts connected in it. */
-const INBOX = "nova-beeper.example";
+/** The three accounts connected in the fake Beeper. */
 const ACCOUNTS = ["matrix", "linkedin", "instagramgo"];
 const ACCOUNT = "linkedin";
 const connected = (ids: string[]) =>
@@ -137,7 +134,6 @@ describe("Beeper sign-in", () => {
       scope: "read",
       label: "LinkedIn via Beeper",
       beeper_account: "linkedin",
-      inbox: INBOX,
     });
     expect((await readGrant("matrix", dir))?.label).toBe("Beeper chats");
     expect((await readGrant("instagramgo", dir))?.label).toBe("Instagram via Beeper");
@@ -274,6 +270,27 @@ describe("Beeper sign-in", () => {
     expect(after).toBe((await readGrant(ACCOUNT, dir))?.access_token);
   });
 
+  test("re-approving adds no source the owner did not add or has removed", async () => {
+    const dir = await configDir();
+    const fake = new FakeBeeper();
+    const first = scriptedSession({
+      configDir: dir,
+      answer: viaHost(fake),
+      publicBaseUrl: "https://gateway.example",
+    });
+    await authenticateWith(first.session, { fetchImpl: fake.fetch });
+    await cleanupCredentials("instagramgo", dir);
+    const again = scriptedSession({
+      configDir: dir,
+      answer: viaHost(fake),
+      publicBaseUrl: "https://gateway.example",
+      accountId: ACCOUNT,
+    });
+    const result = await authenticateWith(again.session, { fetchImpl: fake.fetch });
+    expect(result.accounts.map((a) => a.accountId).sort()).toEqual(["linkedin", "matrix"]);
+    expect(discoverAccounts(dir).sort()).toEqual(["linkedin", "matrix"]);
+  });
+
   test("cleanup removes only the named network's source", async () => {
     const dir = await configDir();
     const fake = new FakeBeeper();
@@ -357,20 +374,6 @@ describe("resolveEndpoints", () => {
     expect(resolveEndpoints(BASE_URL, elsewhere)).toEqual({ endpoints: reported, trusted: false });
     const otherPort = { ...reported, registration_endpoint: "http://localhost:9/oauth/register" };
     expect(resolveEndpoints(BASE_URL, otherPort).trusted).toBe(false);
-  });
-});
-
-describe("identify", () => {
-  test("keys the inbox by the Beeper user's own id, made safe for a path", () => {
-    expect(identify([LINKEDIN_ACCOUNT, MATRIX_ACCOUNT].map(toAccount))).toEqual({
-      accountId: INBOX,
-      label: "@nova",
-    });
-  });
-
-  test("falls back to a fixed id when Beeper names no identity of its own", () => {
-    expect(identify([toAccount(LINKEDIN_ACCOUNT)])).toEqual({ accountId: FALLBACK_ACCOUNT_ID });
-    expect(identify([])).toEqual({ accountId: FALLBACK_ACCOUNT_ID });
   });
 });
 

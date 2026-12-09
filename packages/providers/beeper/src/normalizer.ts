@@ -60,12 +60,62 @@ export function networkTag(network: string | undefined): string | undefined {
   return tag || undefined;
 }
 
+/**
+ * Names a network shows for someone it will not name: a LinkedIn member
+ * outside the owner's network, a deleted account. They would merge strangers
+ * into one person, so they are treated as no name at all.
+ */
+const PLACEHOLDER_NAMES = new Set(["linkedin member", "linkedin user", "unknown", "unknown user"]);
+
 function personName(raw: string | null | undefined): string | undefined {
-  return cleanPersonName(raw ?? undefined);
+  const name = cleanPersonName(raw ?? undefined);
+  return name && !PLACEHOLDER_NAMES.has(name.toLowerCase()) ? name : undefined;
 }
 
-function mentionFor(user: BeeperUser, phoneRegion: string | undefined): PersonMention {
+function bareHandle(raw: string | null | undefined): string | undefined {
+  const handle = raw?.trim().replace(/^@/, "").toLowerCase();
+  return handle || undefined;
+}
+
+/**
+ * A user's display name, unless it is only their handle: a network that has no
+ * real name for someone (Instagram often has none) shows the handle in its place,
+ * and a handle is not a name.
+ */
+function displayName(user: BeeperUser): string | undefined {
   const name = personName(user.fullName);
+  if (!name) return undefined;
+  const handle = bareHandle(user.username);
+  return handle && bareHandle(name) === handle ? undefined : name;
+}
+
+/**
+ * The lid platform a network's handles are filed under: `beeper-instagram` for
+ * Beeper's `instagramgo` bridge. A handle is unique only within its network, so
+ * it is never filed bare; the `go` suffix Beeper gives its newer bridges is
+ * dropped so the handle keeps its key when a network moves to one.
+ */
+export function handlePlatform(bridgeType: string | undefined): string | undefined {
+  const key = (bridgeType ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!key || key === "matrix") return undefined;
+  const stem = key.endsWith("go") && key.length > 2 ? key.slice(0, -2) : key;
+  return `${BEEPER_LID_PLATFORM}-${stem}`;
+}
+
+/** Slack's built-in bot, which Beeper does not mark as a bot. */
+const SLACKBOT_ID = /uslackbot(?::|$)/i;
+
+function isBot(user: { id: string; isNetworkBot?: boolean | null }, bridgeType?: string): boolean {
+  if (user.isNetworkBot === true) return true;
+  return (bridgeType ?? "").toLowerCase().startsWith("slack") && SLACKBOT_ID.test(user.id);
+}
+
+function mentionFor(
+  user: BeeperUser,
+  phoneRegion: string | undefined,
+  handles: string | undefined,
+): PersonMention {
+  const name = displayName(user);
   const email = user.email?.trim().toLowerCase();
   const phone = user.phoneNumber
     ? normalizePhone(user.phoneNumber, phoneRegion as Parameters<typeof normalizePhone>[1])
@@ -75,6 +125,8 @@ function mentionFor(user: BeeperUser, phoneRegion: string | undefined): PersonMe
     role: "participant",
     lids: [formatLid(BEEPER_LID_PLATFORM, user.id)],
   };
+  const handle = bareHandle(user.username);
+  if (handles && handle) mention.lids?.push(formatLid(handles, handle));
   if (name) mention.name = name;
   if (email && email.includes("@") && !isNonIdentifyingEmail(email)) mention.emails = [email];
   if (phone) mention.phones = [phone];
@@ -82,31 +134,39 @@ function mentionFor(user: BeeperUser, phoneRegion: string | undefined): PersonMe
 }
 
 interface Roster {
-  people: PersonMention[];
+  /** A mention for every other person in the chat, by Beeper user id. */
+  mentions: Map<string, PersonMention>;
   /** Display names of the other people in the chat. */
   others: string[];
   /** Beeper user ids of the other people in the chat. */
   otherIds: string[];
+  /** Whether the owner is a listed participant. */
+  selfPresent: boolean;
   selfName?: string;
   /** Display name by Beeper user id, for a message that names no sender. */
   names: Map<string, string>;
+  /** Senders whose messages are rendered but who are not people: bots. */
+  bots: Set<string>;
 }
 
 /**
  * Who is in the chat. The owner is marked `isSelf`: one Beeper inbox spans
  * several networks, each with its own identity for the owner, so no single
  * account id could name them. Everyone else is a participant keyed by their
- * Beeper user id, with the phone number or email Beeper exposes for them.
+ * Beeper user id, with the handle, phone number or email Beeper exposes for them.
  */
 function roster(chat: BeeperChat, messages: BeeperMessage[], ctx: NormalizeContext): Roster {
   const selfId = ctx.account?.user?.id;
+  const bridgeType = ctx.account?.bridge?.type?.trim();
+  const handles = handlePlatform(bridgeType);
   const isSelf = (user: BeeperUser): boolean =>
     user.isSelf === true || (selfId !== undefined && user.id === selfId);
 
-  const people: PersonMention[] = [];
+  const mentions = new Map<string, PersonMention>();
   const others: string[] = [];
   const otherIds: string[] = [];
   const names = new Map<string, string>();
+  const bots = new Set<string>();
   const seen = new Set<string>();
   let selfName = personName(ctx.account?.user?.fullName);
   let selfPresent = false;
@@ -114,17 +174,20 @@ function roster(chat: BeeperChat, messages: BeeperMessage[], ctx: NormalizeConte
   for (const user of chat.participants) {
     if (seen.has(user.id)) continue;
     seen.add(user.id);
-    const name = personName(user.fullName);
+    const name = displayName(user);
     if (name) names.set(user.id, name);
     if (isSelf(user)) {
       selfPresent = true;
       selfName ??= name;
       continue;
     }
-    if (user.isNetworkBot === true) continue;
+    if (isBot(user, bridgeType)) {
+      bots.add(user.id);
+      continue;
+    }
     if (name) others.push(name);
     otherIds.push(user.id);
-    people.push(mentionFor(user, ctx.phoneRegion));
+    mentions.set(user.id, mentionFor(user, ctx.phoneRegion, handles));
   }
 
   // A sender Beeper did not list as a participant (a large group returns a
@@ -132,6 +195,10 @@ function roster(chat: BeeperChat, messages: BeeperMessage[], ctx: NormalizeConte
   for (const message of messages) {
     if (message.isSender || !message.senderID || seen.has(message.senderID)) continue;
     seen.add(message.senderID);
+    if (isBot({ id: message.senderID }, bridgeType)) {
+      bots.add(message.senderID);
+      continue;
+    }
     const name = personName(message.senderName);
     if (name) {
       names.set(message.senderID, name);
@@ -143,15 +210,39 @@ function roster(chat: BeeperChat, messages: BeeperMessage[], ctx: NormalizeConte
       lids: [formatLid(BEEPER_LID_PLATFORM, message.senderID)],
     };
     if (name) mention.name = name;
-    people.push(mention);
+    mentions.set(message.senderID, mention);
   }
 
-  if (selfPresent || messages.some((m) => m.isSender)) {
+  return { mentions, others, otherIds, selfPresent, selfName, names, bots };
+}
+
+/**
+ * The people one day of a chat links to. A one-to-one chat links its
+ * counterpart every day. A group links only who wrote that day: a group's
+ * roster can run to hundreds, and linking every member to every day would make
+ * each of them a correspondent of everyone else in it. The owner is linked
+ * when they wrote that day, or, in a one-to-one chat, when they are in it.
+ */
+function peopleOfDay(chat: BeeperChat, messages: BeeperMessage[], roster: Roster): PersonMention[] {
+  const wroteToday = messages.some((m) => m.isSender);
+  const people: PersonMention[] = [];
+  if (chat.isGroup) {
+    const added = new Set<string>();
+    for (const message of messages) {
+      if (message.isSender || !message.senderID || added.has(message.senderID)) continue;
+      added.add(message.senderID);
+      const mention = roster.mentions.get(message.senderID);
+      if (mention) people.push(mention);
+    }
+  } else {
+    people.push(...roster.mentions.values());
+  }
+  if (wroteToday || (!chat.isGroup && roster.selfPresent)) {
     const self: PersonMention = { role: "participant", isSelf: true };
-    if (selfName) self.name = selfName;
+    if (roster.selfName) self.name = roster.selfName;
     people.unshift(self);
   }
-  return { people, others, otherIds, selfName, names };
+  return people;
 }
 
 function formatTime(ms: number): string {
@@ -328,7 +419,11 @@ function renderDay(
       // Beeper documents no link that opens one chat, so none is invented.
       documentType: "conversation",
       tags: shared.tags,
-      people: shared.people.people,
+      people: peopleOfDay(
+        chat,
+        rendered.map((r) => r.message),
+        shared.people,
+      ),
       extra: {
         chatId: chat.id,
         conversationId: chat.id,
