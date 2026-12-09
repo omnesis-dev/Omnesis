@@ -14,7 +14,7 @@ const moduleUrl = (name: string) =>
 /** Ordinary headless collection seeds a real backup; desktop account gating remains intact. */
 export async function addRestoreMaildirSource(
   source: DesktopRuntimeFixture,
-  options: { pairing?: "admin" | "code" } = {},
+  options: { pairing?: "admin" | "code"; messageText?: string } = {},
 ): Promise<string> {
   const path = join(source.root, "restore-mail");
   deliverMessage(createMailbox(join(path, "INBOX")), "restore-fixture-message", {
@@ -22,7 +22,7 @@ export async function addRestoreMaildirSource(
     to: [{ address: "owner@example.com" }],
     subject: "Fictional restore mail marker",
     date: "2026-01-01T09:00:00Z",
-    text: "Invented mail content for encrypted restore verification.",
+    text: options.messageText ?? "Invented mail content for encrypted restore verification.",
     messageId: "restore-fixture@example.org",
   });
   const home = join(source.root, "headless-home"),
@@ -118,6 +118,8 @@ export async function addRestoreMaildirSource(
         USERPROFILE: home,
         PATH: source.environment.PATH,
         LANG: "C.UTF-8",
+        OMNESIS_RUNTIME_MODE: "test",
+        OMNESIS_TELEMETRY: "off",
         OMNESIS_CONFIG_DIR: configDir,
         OMNESIS_SECRET_STORE: "macos-keychain",
         OMNESIS_SECRET_SERVICE: setup.service,

@@ -80,21 +80,20 @@ describe.skipIf(process.platform !== "linux")(
       expect(await source.request("/agent/conversations/restore_history")).toMatchObject({
         title: "Fictional archived chat",
       });
-      await target.request("/admin/config", {
-        method: "PATCH",
-        body: { inference: { assignments: { agent: null } } },
+      const targetSourceId = await addRestoreMaildirSource(target, {
+        messageText: "Invented destination-only violet marker.",
       });
-      await target.request("/notes", {
-        method: "POST",
-        body: { text: "Invented destination-only violet marker.", surface: "cli" },
-      });
+      const targetSearch = async () =>
+        JSON.stringify(
+          await target!.request("/search", {
+            method: "POST",
+            body: { text: "violet marker", limit: 20 },
+          }),
+        );
       await waitForCondition(
-        async () =>
-          JSON.stringify(await target!.request("/notes")).includes(
-            "Invented destination-only violet marker.",
-          ),
+        async () => (await targetSearch()).includes("Invented destination-only violet marker."),
         30_000,
-        "target has existing data",
+        "the populated destination has its own searchable source document",
       );
       const proof = await prepareRestoreProof(source);
       // The exact saved credential must authorize its own source before target rejection means anything.
@@ -134,17 +133,16 @@ describe.skipIf(process.platform !== "linux")(
       expect(await applyRestoreArchive(target, truncated, proof, { tampered: true })).toEqual({
         tamperRefused: true,
       });
-      expect(JSON.stringify(await target.request("/notes"))).toContain(
-        "Invented destination-only violet marker.",
-      );
+      expect(await targetSearch()).toContain("Invented destination-only violet marker.");
       expect(await applyRestoreArchive(target, tampered, proof, { tampered: true })).toEqual({
         tamperRefused: true,
       });
       expect(await target.request("/whoami")).toEqual(originalIdentity);
       expect(await proofAuthority(target, proof)).toEqual({ status: 401 });
-      expect(JSON.stringify(await target.request("/notes"))).toContain(
-        "Invented destination-only violet marker.",
-      );
+      expect(await targetSearch()).toContain("Invented destination-only violet marker.");
+      expect(await target.request("/admin/config")).toMatchObject({
+        config: { inference: { assignments: { agent: "scripted/restore-fixture" } } },
+      });
       expect(modelCalls).toBe(0);
       expect(await applyRestoreArchive(target, archive, proof)).toMatchObject({
         status: "committed",
@@ -184,12 +182,13 @@ describe.skipIf(process.platform !== "linux")(
         enabled: false,
       });
       expect(sources.items.every((source) => source.enabled === false)).toBe(true);
+      expect(sources.items.some((source) => source.id === targetSourceId)).toBe(false);
       expect(await target.request("/status")).toMatchObject({
         lab: { brain: false, tasks: false, watches: false },
       });
       const notes = await target.request("/notes");
       expect(JSON.stringify(notes)).toContain("Fictional archive recovery comet marker.");
-      expect(JSON.stringify(notes)).not.toContain("Invented destination-only violet marker.");
+      expect(await targetSearch()).not.toContain("Invented destination-only violet marker.");
       await waitForCondition(
         async () => {
           const found = await target!.request("/search", {
@@ -207,6 +206,9 @@ describe.skipIf(process.platform !== "linux")(
           { role: "user", parts: [{ kind: "text", text: "Invented restored chat marker." }] },
         ],
       });
+      expect(JSON.stringify(await target.request("/agent/conversations"))).toContain(
+        "restore_history",
+      );
       expect(JSON.stringify(await target.request("/admin/instructions"))).toContain(
         "Invented restored memory marker.",
       );
