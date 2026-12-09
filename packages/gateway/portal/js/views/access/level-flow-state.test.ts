@@ -160,7 +160,7 @@ test("a gone account only another connection names is not offered, so allowing n
   expect(levelSourceInventory([mail, notes, gone], rule)).toEqual([mail, notes]);
   // "Allow new sources automatically": every account offered and not chosen is kept out,
   // and the gone account is not among them — a level naming it is refused on save.
-  const ids = levelSourceInventory([mail, notes, gone], rule).map((source) => source.id);
+  const ids = levelSourceInventory([mail, notes, gone], rule).map((source: { id: string }) => source.id);
   expect(setFutureSourcesAllowed(rule, true, ids).sources).toEqual({ mode: "denylist", sourceIds: [mail.id] });
 });
 
