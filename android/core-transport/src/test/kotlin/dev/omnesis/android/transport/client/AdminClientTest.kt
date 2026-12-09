@@ -308,7 +308,7 @@ class AdminClientTest {
 
         server.takeRequest().also {
             assertEquals(
-                """{"checkedAt":123,"validForMs":21600000,"capabilities":[]}""",
+                """{"checkedAt":123,"validForMs":129600000,"capabilities":[]}""",
                 it.body.readUtf8(),
             )
         }
