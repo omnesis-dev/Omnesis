@@ -2236,6 +2236,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           account you want, for its account chooser to offer it. Sources that read one local store —
           the Apple sources, Things, Screen Time, Local Files, and the coding-agent sources — take
           one account per machine, and show as already configured once set up on that collector. The
+          Apple sources take the Apple Account macOS reports. When
+          <code>MobileMeAccounts</code> names no account, discovery reads
+          <code>~/Library/Accounts</code>, which needs the collector to have Full Disk Access. A
+          named source pauses if its account cannot be verified, is signed out, or is ambiguous; its
+          indexed documents and sync position are retained until the account is available again. A
+          first add without a known account uses <code>local</code>. Existing <code>local</code>
+          sources keep their identity and continue syncing when an email is later discovered. The
           portal's Sources page lists the accounts of one type under a single row that names the
           type, counts its accounts, sums their documents, and tallies their states; click it to
           show or hide each account. It opens on its own when one of its accounts needs attention,

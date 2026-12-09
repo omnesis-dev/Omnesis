@@ -12,8 +12,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
-import { describe, expect, test, beforeEach, afterEach } from "vitest";
+import { describe, expect, test, beforeEach, afterEach, vi } from "vitest";
 import { SyncError } from "@omnesis/types";
+import { AppleAccountResolver } from "./account-resolver.js";
 import appleProvider from "./index.js";
 import type { AppleDbOpenFailure } from "./db-helpers/internal.js";
 import type { RemindersStoreInfo } from "./types.js";
@@ -78,12 +79,19 @@ describe("apple-reminders registration", () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "omnesis-reminders-registration-test-"));
+    vi.spyOn(AppleAccountResolver.prototype, "resolveMobileMeAccounts").mockReturnValue(
+      new Map([["0A1B2C3D-0000-4000-8000-00000000AAAA", "tester@example.com"]]),
+    );
+    vi.spyOn(AppleAccountResolver.prototype, "readAccountsDatabase").mockReturnValue({
+      kind: "absent",
+    });
   });
 
   afterEach(() => {
     db?.close();
     db = null;
     rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
   });
 
   test("a Mac with no Reminders store preserves data and reports an unavailable store", async () => {

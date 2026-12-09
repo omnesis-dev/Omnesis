@@ -283,12 +283,15 @@ collector    omnesis-collector.service                running        41283</pre>
         <h3 id="full-disk-access">Full Disk Access (macOS)</h3>
         <p>
           On macOS the collector reads Apple data (Contacts, Messages, Notes, Calendar, Safari) that
-          the system gates behind Full Disk Access. There is no prompt for it and no installer can
-          grant it. <code>omnesis service install collector</code> prints the procedure with the
-          exact <code>node</code> binary that runs the daemon. From a terminal it also opens System
-          Settings at the Full Disk Access pane and reveals that binary in Finder, so you can drag
-          it into the list (<code>--no-open</code> skips this). Grant it, then restart the
-          collector.
+          the system gates behind Full Disk Access. When <code>MobileMeAccounts</code> names no
+          account, the same grant lets it read the signed-in Apple Account from
+          <code>~/Library/Accounts</code>. Named Apple sources pause while their account cannot be
+          verified, retaining their indexed data and sync position. There is no prompt for it and no
+          installer can grant it. <code>omnesis service install collector</code> prints the
+          procedure with the exact <code>node</code> binary that runs the daemon. From a terminal it
+          also opens System Settings at the Full Disk Access pane and reveals that binary in Finder,
+          so you can drag it into the list (<code>--no-open</code> skips this). Grant it, then
+          restart the collector.
         </p>
         <p>
           Until access is granted, each affected source reports the same procedure as its error
