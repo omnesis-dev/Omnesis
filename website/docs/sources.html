@@ -480,6 +480,20 @@
                   <code>OMNESIS_EXPERIMENTAL=1</code> — see <a href="#kondo">Kondo</a>.
                 </td>
               </tr>
+              <tr>
+                <td>
+                  Chats via Beeper<br /><span class="pill">any collector</span>
+                  <span class="pill">OAuth</span> <span class="pill">Experimental</span>
+                </td>
+                <td>
+                  The chat networks connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp
+                  and more), read from the Beeper app's local API. Each network is a source of its
+                  own, such as <em>LinkedIn via Beeper</em>; each chat's day is one conversation
+                  document, and the people you message feed the people graph. Offered only when the
+                  collector runs with <code>OMNESIS_EXPERIMENTAL=1</code> — see
+                  <a href="#beeper">Beeper</a>.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -759,6 +773,96 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What is not indexed.</strong> Attachments, and messages deleted on LinkedIn:
             Kondo reports neither, so a deleted message stays in its document. Each source reads one
             LinkedIn inbox.
+          </li>
+        </ul>
+
+        <h3 id="beeper">Chats via Beeper</h3>
+        <p>
+          Beeper is <strong>experimental</strong>: it appears in the source picker only when the
+          collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change
+          between releases.
+        </p>
+        <p>
+          <a href="https://www.beeper.com">Beeper</a> is a chat app that connects your accounts on
+          many networks (LinkedIn, Instagram, Messenger, WhatsApp, iMessage, Telegram, Signal,
+          Discord, Slack, X and more) into one inbox. Beeper Desktop serves a documented API on the
+          machine it runs on, and Omnesis reads your chats from it, including networks that have no
+          source of their own. It only reads: the source can issue nothing but read requests, so it
+          never sends, edits, reacts, archives or changes a connection. It asks Beeper for the
+          <code>read</code> permission alone. Beeper's approval page has an option to allow
+          sensitive actions; leave it off, and the approval covers reading only. If you turn it on,
+          the approval also covers sending and editing, which Omnesis never uses, and adding the
+          source tells you so. Run the collector on the machine where Beeper Desktop runs; Beeper is
+          a third-party app, and the source works only while it offers this API.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis sources add beeper</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          Adding the source opens Beeper's approval page in your browser, on the machine Beeper runs
+          on; approve the request. The redirect returns to the collector on a loopback port (or to
+          the Gateway when it has a public address). Omnesis keeps the token with the collector's
+          other credentials. Beeper's approval page also asks how long the approval lasts; choose
+          one that does not expire, or the source will ask you to approve it again when it lapses.
+          Beeper issues no renewable grant: if you remove Omnesis from Beeper's approved connections
+          under Settings, Integrations, or sign out of Beeper, the source asks you to approve it
+          again.
+        </p>
+        <ul>
+          <li>
+            <strong>Keep Beeper running.</strong> The API answers only while Beeper Desktop is open
+            and its API is on (Settings, Integrations). A sync that finds it closed stops with
+            <em>Open Beeper Desktop</em> and continues where it stopped once Beeper is running
+            again. Nothing is lost while it is closed.
+          </li>
+          <li>
+            <strong>One source per network.</strong> Beeper is the conduit, not the source: one
+            approval adds a source for each network connected in Beeper, named for the network (<em
+              >LinkedIn via Beeper</em
+            >, <em>iMessage via Beeper</em>). Each has its own row, count and schedule, and can be
+            paused, resynced or removed without touching the others, and a search can be kept to one
+            of them. Each document also carries the network's name, Beeper's key for its bridge, and
+            the network as a tag (<code>linkedin</code>, <code>instagram</code>,
+            <code>whatsapp</code>). A network that needs reconnecting inside Beeper is reported on
+            its own source with what to reconnect; reconnect it in Beeper, not in Omnesis. A network
+            you connect in Beeper later is not added on its own: run
+            <code>omnesis sources add beeper</code> again and approve, which adds the new network
+            and leaves the others as they are.
+          </li>
+          <li>
+            <strong>History and freshness.</strong> Beeper holds a window of each network's history,
+            not a full archive, and how much depends on the network and on how the account is
+            connected. The first sync reads the chats active in the last year (the
+            <code>historyDays</code> setting) from what Beeper holds. Later syncs read only the
+            chats with new activity and re-render their days from the last sync on. Each network
+            keeps its own place, so one added later is read from the start of its own history. A
+            chat that disappears from Beeper never removes what is already indexed. An edit, a
+            reaction or a deletion on an older message is picked up when the chat next has activity,
+            or by a resync.
+          </li>
+          <li>
+            <strong>People.</strong> Each person in a chat is identified by their Beeper user id and
+            by the phone number or email Beeper shows for them, and your own messages resolve to
+            you. Beeper labels become tags after the network's.
+          </li>
+          <li>
+            <strong>Networks you also connect directly.</strong> A network indexed both through
+            Beeper and through its own source (WhatsApp, iMessage, Telegram, Slack, Discord) is
+            indexed twice, once by each source. That is deliberate, so one source failing does not
+            leave a gap; pause the Beeper source for that network, or filter a search by source,
+            when you want one copy.
+          </li>
+          <li>
+            <strong>What is not indexed.</strong> Attachment files: a message shows each
+            attachment's kind and name, and a voice note's transcription where Beeper made one.
+            Unread, pinned, snooze and reminder state. Messages deleted on the network are left out
+            the next time their day is rendered.
           </li>
         </ul>
 

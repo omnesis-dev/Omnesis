@@ -100,6 +100,7 @@ export const bundles = {
       "slack-*.e2e.test.ts",
       "quo-*.e2e.test.ts",
       "kondo-*.e2e.test.ts",
+      "beeper-*.e2e.test.ts",
       "whatsapp-*.e2e.test.ts",
       "attachments.e2e.test.ts",
       "ocr.e2e.test.ts",

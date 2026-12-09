@@ -36,6 +36,10 @@
     "revision": 1,
     "filters": {}
   },
+  "beeper": {
+    "revision": 1,
+    "filters": {}
+  },
   "browser-history": {
     "revision": 1,
     "filters": {}
