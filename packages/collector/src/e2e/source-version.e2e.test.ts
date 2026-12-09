@@ -120,6 +120,8 @@ describe("source version — one account across builds (default universe)", () =
       gatewayMode: "experimental",
       universe: "default",
       labFeatures: SOURCE_FILTERS_LAB,
+      // Version-only changes reach the index copy on the indexer's cycle.
+      extraGatewayEnv: { OMNESIS_INDEX_INTERVAL: "1s" },
     });
     await harness.start();
     host = harness.deviceForSource(NOTES);
@@ -196,43 +198,31 @@ describe("source version — one account across builds (default universe)", () =
     // Through all of it no document was replaced or touched.
     const final = documentsOf(harness, NOTES);
     expect(identity(final)).toEqual(identity(original));
-    // Each document whose version rose is queued for the index copy, which
-    // takes it off the queue once its row there carries the new version; that
-    // is every document of the account. The indexer may run at any moment, so
-    // a document is either still queued or already copied at its version.
-    const queued = new Set(
-      withStore(harness, (db) =>
-        db
-          .prepare<[string], { id: string }>(
-            `SELECT q.document_id AS id FROM document_filter_index_queue q
-               JOIN documents d ON d.id = q.document_id WHERE d.source_id = ?`,
-          )
-          .all(NOTES)
-          .map((row) => row.id),
-      ),
-    );
-    const versions = withStore(harness, (db) =>
-      db
-        .prepare<[string], { id: string; version: number }>(
-          "SELECT id, source_version AS version FROM documents WHERE source_id = ?",
-        )
-        .all(NOTES),
-    );
+    // Each document whose version rose is queued for the index copy, and the
+    // indexer takes the entry off the queue once it has handled the document.
+    // The notes source declares nothing a filter reads, so the copy keeps no row
+    // for its documents: a filtered search has nothing of theirs to match.
+    // The indexer runs on its own cycle, so wait for it to empty the queue.
+    const queuedCount = () =>
+      withStore(
+        harness,
+        (db) =>
+          db
+            .prepare<[string], { n: number }>(
+              `SELECT COUNT(*) AS n FROM document_filter_index_queue q
+                 JOIN documents d ON d.id = q.document_id WHERE d.source_id = ?`,
+            )
+            .get(NOTES)!.n,
+      );
+    await expect.poll(queuedCount, { timeout: 60_000, interval: 250 }).toBe(0);
     const index = new SqliteDatabase(harness.indexDbPath, { readonly: true });
-    const copied = new Map(
-      index
-        .prepare<[string], { id: string; version: number }>(
-          `SELECT document_id AS id, source_version AS version
-             FROM index_filter_documents WHERE source_id = ?`,
-        )
-        .all(NOTES)
-        .map((row) => [row.id, row.version]),
-    );
+    const copied = index
+      .prepare<[string], { n: number }>(
+        "SELECT COUNT(*) AS n FROM index_filter_documents WHERE source_id = ?",
+      )
+      .get(NOTES)!.n;
     index.close();
-    expect(versions).toHaveLength(NOTE_COUNT);
-    expect(
-      versions.filter(({ id, version }) => !queued.has(id) && copied.get(id) !== version),
-    ).toEqual([]);
+    expect(copied).toBe(0);
   }, 300_000);
 
   test("a source's declared version reaches its documents, cursor row and first enumeration", async () => {

@@ -42,6 +42,7 @@ import {
   refreshFilterCopyDeclarations,
   refreshFilterListCopy,
   writeFilterCopyBatch,
+  type FilterCopyQueueEntry,
 } from "./filter-copy.js";
 import type { SourceFilter } from "@omnesis/types";
 
@@ -180,7 +181,11 @@ describe("a copy row", () => {
   it("is not kept for a source that declares nothing a filter reads, or a document that is gone", () => {
     insertDocument(fixture.db, { id: "note", sourceId: "almanac:home", metadata: { extra: {} } });
     const batch = buildFilterCopyBatch(fixture.db, ["note", "never-existed"]);
-    expect(batch).toEqual({ rows: [], absent: ["note", "never-existed"] });
+    expect(batch).toEqual({
+      rows: [],
+      absent: ["note", "never-existed"],
+      versions: new Map([["note", 0]]),
+    });
     // A row left from an earlier declaration is removed by the same batch.
     fixture.indexDb
       .prepare(
@@ -228,20 +233,42 @@ describe("a version that rises with nothing else changed", () => {
   it("forgets a queue entry only after its row is stored", () => {
     entry("m0", { labelIds: [] }, 3);
     fixture.db.prepare("INSERT INTO document_filter_index_queue VALUES ('m0')").run();
-    const forgotten: string[][] = [];
+    const forgotten: FilterCopyQueueEntry[][] = [];
     drainFilterIndexQueue({
       corpusDb: fixture.db,
       indexDb: fixture.indexDb,
-      corpusWrite: (ids) => {
+      corpusWrite: (entries) => {
         // The row is already there when the corpus is asked to forget the entry.
         expect(copyRow("m0")).toBeDefined();
-        forgotten.push([...ids]);
+        forgotten.push([...entries]);
       },
     });
-    expect(forgotten).toEqual([["m0"]]);
+    expect(forgotten).toEqual([[{ documentId: "m0", sourceVersion: 3 }]]);
     // Nothing was forgotten, so the entry is offered again.
     expect(readFilterIndexQueue(fixture.db, 10)).toEqual(["m0"]);
-    completeFilterIndexQueue(fixture.db, ["m0"]);
+    completeFilterIndexQueue(fixture.db, forgotten[0]!);
+    expect(readFilterIndexQueue(fixture.db, 10)).toEqual([]);
+  });
+
+  it("keeps the entry of a document whose version rose again while its copy was written", () => {
+    entry("m0", { labelIds: ["L-finance"] }, 3);
+    fixture.db.prepare("INSERT INTO document_filter_index_queue VALUES ('m0')").run();
+    const deps = { corpusDb: fixture.db, indexDb: fixture.indexDb };
+    drainFilterIndexQueue({
+      ...deps,
+      corpusWrite: (entries) => {
+        // A sync page reaches the writer before the forgetting does: it raises
+        // the version and queues the document, which is already queued.
+        fixture.db.prepare("UPDATE documents SET source_version = 4 WHERE id = 'm0'").run();
+        fixture.db.prepare("INSERT OR IGNORE INTO document_filter_index_queue VALUES ('m0')").run();
+        completeFilterIndexQueue(fixture.db, entries);
+      },
+    });
+    expect(copyRow("m0")).toMatchObject({ source_version: 3 });
+    // The copy is behind the corpus, so the entry stays for the next pass.
+    expect(readFilterIndexQueue(fixture.db, 10)).toEqual(["m0"]);
+    expect(drainFilterIndexQueue(deps)).toBe(1);
+    expect(copyRow("m0")).toMatchObject({ source_version: 4 });
     expect(readFilterIndexQueue(fixture.db, 10)).toEqual([]);
   });
 
@@ -253,6 +280,7 @@ describe("a version that rises with nothing else changed", () => {
     fixture.db.prepare("DELETE FROM documents WHERE id = 'm0'").run();
     drainFilterIndexQueue({ corpusDb: fixture.db, indexDb: fixture.indexDb });
     expect(copyRow("m0")).toBeUndefined();
+    expect(readFilterIndexQueue(fixture.db, 10)).toEqual([]);
   });
 });
 

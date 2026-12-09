@@ -29,6 +29,7 @@ import type { EmbedderEncoding } from "../indexer/embedder-prefixes.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { Embedder } from "../indexer/types.js";
 import type { MemoryBudget } from "../memory-budget.js";
+import type { FilterCopyQueueEntry } from "../indexer/filter-copy.js";
 import type {
   IndexerCatchUpSettings,
   IndexerCutoffMap,
@@ -70,7 +71,7 @@ export function buildIndexerCutoffMap(config: {
 
 export interface IndexerWorkerOptions {
   /** Forget queued version-only changes whose copy rows the worker has written. */
-  completeFilterIndexQueue?: (documentIds: readonly string[]) => Promise<void>;
+  completeFilterIndexQueue?: (entries: readonly FilterCopyQueueEntry[]) => Promise<void>;
   lexicalOnly?: boolean;
   /** Bound to this worker's model configuration, never the current replacement. */
   beginModelCall?: () => { success(): void; failure(error: unknown): void };
@@ -693,7 +694,7 @@ export class IndexerWorkerProxy implements Embedder {
   private handleMessage(msg: IndexerToMain): void {
     switch (msg.type) {
       case "filterCopyQueued": {
-        void this.opts.completeFilterIndexQueue?.(msg.documentIds).catch((error: unknown) => {
+        void this.opts.completeFilterIndexQueue?.(msg.entries).catch((error: unknown) => {
           log.warn(
             `forgetting copied filter queue entries failed: ${error instanceof Error ? error.message : String(error)}`,
           );

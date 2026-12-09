@@ -23,7 +23,7 @@ import { assertNever } from "@omnesis/core";
 import Database from "better-sqlite3";
 import {
   buildFilterCopyBatch,
-  readFilterIndexQueue,
+  drainFilterIndexQueue,
   refreshFilterCopyDeclarations,
   refreshFilterListCopy,
   startFilterCopyGeneration,
@@ -189,12 +189,13 @@ function maintainFilterCopy(gatewayDb: Db, indexDb: Db): boolean {
       indexDb,
       limit: FILTER_COPY_BATCH,
     });
-    const queued = readFilterIndexQueue(gatewayDb, FILTER_COPY_BATCH);
-    if (queued.length > 0) {
-      writeFilterCopyBatch(indexDb, buildFilterCopyBatch(gatewayDb, queued));
-      post({ type: "filterCopyQueued", documentIds: queued });
-    }
-    return lists > 0 || declared > 0 || queued.length > 0;
+    const queued = drainFilterIndexQueue({
+      corpusDb: gatewayDb,
+      indexDb,
+      limit: FILTER_COPY_BATCH,
+      corpusWrite: (entries) => post({ type: "filterCopyQueued", entries: [...entries] }),
+    });
+    return lists > 0 || declared > 0 || queued > 0;
   } catch (error) {
     log(
       "warn",
