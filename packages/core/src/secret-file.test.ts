@@ -63,6 +63,17 @@ describe("secret-file encryption", () => {
     expect(await readSecretTextFile(path, opts)).toBe("Synchronous compatibility fixture");
   });
 
+  test("large envelopes preserve escaped metadata and sync/async interoperability", async () => {
+    const opts = { backend: "file" as const, configDir: dir, scope: 'fixture:"quoted"\n\\scope' };
+    await ensureInstallRootKey(opts);
+    const content = "Invented observatory \u2728\n".repeat(100_000);
+    await writeSecretTextFile(path, content, opts);
+    expect(JSON.parse(readFileSync(path, "utf8")).scope).toBe(opts.scope);
+    expect(readSecretTextFileSync(path, opts)).toBe(content);
+    writeSecretTextFileSync(path, content, opts);
+    expect(await readSecretTextFile(path, opts)).toBe(content);
+  });
+
   test("production cache invalidation releases purged authority without reminting a root", async () => {
     const opts = { backend: "file" as const, configDir: dir };
     await ensureInstallRootKey(opts);

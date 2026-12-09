@@ -1565,6 +1565,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // plaintext are encrypted in the background on an installation that requires
   // it; serving never waits for it, and what it cannot protect it reports.
   const contentProtection = new ContentProtection(configDir, {
+    minFreeDiskBytes: () => resolveRuntimeSettings(configStore.get()).minFreeDiskMb * 1024 * 1024,
     conversationsExclusive: (fn) => conversationStore.runExclusive(fn),
   });
   void contentProtection.start();

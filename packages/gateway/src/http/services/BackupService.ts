@@ -42,6 +42,7 @@
 
 import { Worker } from "node:worker_threads";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, statfsSync } from "node:fs";
+import { lstat, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -230,9 +231,9 @@ export class BackupService {
    * `getStatus()`. Throws 409 when a backup is already running and 507
    * when the backups volume lacks the required free space.
    *
-   * `estimatedTotalBytes` is the disk preflight's requirement — an upper bound,
-   * not a prediction: the snapshots compact free pages, so a finished backup is
-   * usually well below it.
+   * `estimatedTotalBytes` estimates the database snapshots. The complete check
+   * also sizes configuration and chat history asynchronously before any file
+   * is copied; a refusal there is reported by `getStatus().lastResult`.
    */
   start(opts?: { includeIndex?: boolean; note?: string; purpose?: BackupPurpose }): {
     backupId: string;
@@ -314,10 +315,10 @@ export class BackupService {
   }
 
   /**
-   * Fail fast when the backups volume can't hold the snapshot: free space must
-   * exceed the summed source DB sizes plus 10% headroom (`VACUUM INTO` output
-   * is at most the source size; the headroom covers config copies and
-   * concurrent growth).
+   * Require room for database snapshots and measured configuration/history,
+   * plus 10% headroom for concurrent growth. The immediate preflight counts
+   * databases; the asynchronous full preflight supplies `configBytes` before
+   * copying anything.
    *
    * The snapshot must also *leave* the gateway's low-disk floor intact. Fitting
    * is not the same as being safe to run: a backup that ends one byte above
@@ -326,7 +327,7 @@ export class BackupService {
    * the write path already refuses below, so a backup can never be the thing
    * that trips it.
    */
-  private preflightDiskSpace(includeIndex: boolean): number {
+  private preflightDiskSpace(includeIndex: boolean, configBytes = 0): number {
     const sources = [
       this.opts.gatewayDbPath,
       this.opts.analyticsDbPath,
@@ -334,7 +335,7 @@ export class BackupService {
       ...(this.opts.previewDbPath ? [this.opts.previewDbPath] : []),
       ...(includeIndex ? [this.opts.indexDbPath] : []),
     ];
-    let requiredBytes = 0;
+    let requiredBytes = configBytes;
     for (const source of sources) {
       try {
         requiredBytes += statSync(source).size;
@@ -353,7 +354,7 @@ export class BackupService {
         : "";
       throw new InsufficientStorageError(
         `Not enough free disk space for a backup: need ~${formatBytes(neededBytes)} ` +
-          `(${formatBytes(requiredBytes)} of databases + 10% headroom)${floorNote}, ` +
+          `(${formatBytes(requiredBytes)} of databases and history + 10% headroom)${floorNote}, ` +
           `but only ${formatBytes(freeBytes)} is free in ${this.backupsDir}`,
       );
     }
@@ -363,6 +364,10 @@ export class BackupService {
   private async run(cur: CurrentBackup): Promise<void> {
     const startMs = Date.now();
     try {
+      const copies = this.collectConfigCopies(cur.path);
+      let configBytes = 0;
+      for (const copy of copies) configBytes += await sourceBytes(copy.from);
+      this.preflightDiskSpace(cur.includeIndex, configBytes);
       const rootKey = await readInstallRootKey({
         configDir: this.opts.configDir,
         backend: this.opts.secretStoreBackend,
@@ -410,7 +415,7 @@ export class BackupService {
       await this.runWorker(
         {
           vacuums,
-          copies: this.collectConfigCopies(cur.path),
+          copies,
           ...(rootKey ? { artifactEncryption: { rootKey, scope: `backup:${cur.backupId}` } } : {}),
         },
         cur,
@@ -721,4 +726,16 @@ function sizeOfPath(path: string): number {
     total += sizeOfPath(join(path, entry.name));
   }
   return total;
+}
+
+/** Count the exact copy allowlist without parking HTTP on a large chat archive. */
+async function sourceBytes(path: string): Promise<number> {
+  const stat = await lstat(path);
+  if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory()))
+    throw new Error("Backup configuration is not a regular owned file or directory");
+  if (stat.isFile()) return stat.size;
+  let bytes = 0;
+  const directory = await opendir(path);
+  for await (const entry of directory) bytes += await sourceBytes(join(path, entry.name));
+  return bytes;
 }

@@ -34,7 +34,8 @@ import {
   writeFileSync,
   type Dir,
 } from "node:fs";
-import { opendir, readFile, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { opendir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import Sqlite from "better-sqlite3";
 import { ManagedTextFiles } from "../managed-text-files.js";
@@ -121,6 +122,10 @@ interface IndexScanState {
 // another façade just unlinked. The scan's open directory handle survives
 // between bounded calls; inserted refs are durable, so a restart safely
 // restarts the unfinished enumeration with idempotent upserts.
+// Only pending asynchronous publications are retained. A newer save or a
+// deletion invalidates the older publication across every facade of an archive.
+const PENDING_PUBLICATIONS = new Map<string, symbol>();
+const ASYNC_PENDING_PATTERN = /\.json\.[a-f0-9-]{36}\.pending$/u;
 const INDEX_OPERATION_TAILS = new Map<string, Promise<void>>();
 const INDEX_SCAN_STATES = new Map<string, IndexScanState>();
 const INDEX_OWNERS = new Map<string, Set<FsCognitionTranscriptStore>>();
@@ -177,6 +182,7 @@ export class FsCognitionTranscriptStore {
     this.assertOpen();
     mkdirSync(this.dir, { recursive: true });
     const name = `${transcript.finishedAt}-${sanitizeRunId(transcript.runId)}-a${transcript.attempt}.json`;
+    PENDING_PUBLICATIONS.delete(resolve(this.dir, name));
     const ref = parseRef(name);
     if (ref) this.upsertIndexedRef(ref, "pending_save");
     const pendingPath = join(this.dir, `${name}.pending`);
@@ -190,6 +196,51 @@ export class FsCognitionTranscriptStore {
     } catch (err) {
       if (existsSync(pendingPath)) unlinkSync(pendingPath);
       throw err;
+    }
+  }
+
+  /**
+   * Production publication yields during encryption and disk I/O. The archive's
+   * operation queue also serializes retention and close; a later synchronous
+   * save or deletion invalidates this publication before its atomic rename.
+   */
+  async saveAsync(transcript: CognitionRunTranscript): Promise<void> {
+    this.assertOpen();
+    const name = `${transcript.finishedAt}-${sanitizeRunId(transcript.runId)}-a${transcript.attempt}.json`;
+    const path = join(this.dir, name);
+    const key = resolve(path);
+    const generation = Symbol();
+    PENDING_PUBLICATIONS.set(key, generation);
+    try {
+      await this.withIndexOperation(async () => {
+        if (PENDING_PUBLICATIONS.get(key) !== generation) return;
+        mkdirSync(this.dir, { recursive: true });
+        const pendingPath = `${path}.${randomUUID()}.pending`;
+        try {
+          const body = JSON.stringify(transcript, null, 2);
+          if (!(await this.protectedFiles.publishProtected(pendingPath, body, path)))
+            await writeFile(pendingPath, body, { encoding: "utf8", mode: 0o600 });
+          if (PENDING_PUBLICATIONS.get(key) !== generation) return;
+          // Keep the previous committed version visible while bytes are staged.
+          // No await separates the durable ref transition and the final rename.
+          const ref = parseRef(name);
+          if (ref) this.upsertIndexedRef(ref, "pending_save");
+          renameSync(pendingPath, path);
+          if (ref) this.markIndexedRefState(name, "committed");
+        } catch (error) {
+          if (PENDING_PUBLICATIONS.get(key) === generation) {
+            if (existsSync(path)) this.markIndexedRefState(name, "committed");
+            else this.removeIndexedRefs([name]);
+          }
+          throw error;
+        } finally {
+          await unlink(pendingPath).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") throw error;
+          });
+        }
+      }, true);
+    } finally {
+      if (PENDING_PUBLICATIONS.get(key) === generation) PENDING_PUBLICATIONS.delete(key);
     }
   }
 
@@ -736,6 +787,7 @@ export class FsCognitionTranscriptStore {
   private removeIndexedRefs(fileNames: readonly string[]): void {
     if (fileNames.length === 0) return;
     const db = this.index();
+    for (const name of fileNames) PENDING_PUBLICATIONS.delete(resolve(this.dir, name));
     const remove = db.prepare("DELETE FROM transcript_refs WHERE file_name = ?");
     db.transaction((names: readonly string[]) => {
       for (const fileName of names) remove.run(fileName);
@@ -822,6 +874,10 @@ export class FsCognitionTranscriptStore {
         }
         scanned += 1;
         if (!entry.isFile()) continue;
+        if (ASYNC_PENDING_PATTERN.test(entry.name)) {
+          await unlink(join(this.dir, entry.name));
+          continue;
+        }
         const ref = parseRef(entry.name);
         if (ref) refs.push(ref);
       }
