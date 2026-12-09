@@ -84,6 +84,12 @@ const RECOVERY_ENVELOPE_NAME = BACKUP_RECOVERY_ENVELOPE_NAME;
 
 /** Required free-space headroom over the summed source DB sizes. */
 const DISK_HEADROOM_FACTOR = 1.1;
+/** Fixed artifact fields, magic and authentication tag, excluding the encoded scope. */
+const ARTIFACT_HEADER_ALLOWANCE = 512;
+/** Pretty-printed row fields and numeric sizes, excluding its encoded path. */
+const MANIFEST_ROW_ALLOWANCE = 256;
+const MANIFEST_BASE_ALLOWANCE = 4096;
+const DATABASE_ENVELOPE_AND_MANIFEST_ALLOWANCE = 2048;
 
 export {
   backupManifestSchema,
@@ -324,10 +330,15 @@ export class BackupService {
    * is not the same as being safe to run: a backup that ends one byte above
    * empty takes ingestion down with it, and the operator asked for a copy of
    * their data, not an outage. The floor is the same `gateway.minFreeDiskMb`
-   * the write path already refuses below, so a backup can never be the thing
-   * that trips it.
+   * the write path already refuses below; the estimate reserves it throughout
+   * both the snapshot and the encrypted-envelope stages.
    */
-  private preflightDiskSpace(includeIndex: boolean, configBytes = 0): number {
+  private preflightDiskSpace(
+    includeIndex: boolean,
+    configBytes = 0,
+    encrypted = false,
+    encryptedCopyOverhead = 0,
+  ): number {
     const sources = [
       this.opts.gatewayDbPath,
       this.opts.analyticsDbPath,
@@ -336,16 +347,29 @@ export class BackupService {
       ...(includeIndex ? [this.opts.indexDbPath] : []),
     ];
     let requiredBytes = configBytes;
+    let largestSnapshotBytes = 0;
+    let encryptedOverheadBytes = encryptedCopyOverhead;
     for (const source of sources) {
       try {
-        requiredBytes += statSync(source).size;
+        const bytes = statSync(source).size;
+        requiredBytes += bytes;
+        largestSnapshotBytes = Math.max(largestSnapshotBytes, bytes);
+        // Store names and their backup scopes are fixed and short. This
+        // includes their artifact header and a row in both manifests.
+        if (encrypted) encryptedOverheadBytes += DATABASE_ENVELOPE_AND_MANIFEST_ALLOWANCE;
       } catch {
         // Source not created yet (e.g. fresh install) — nothing to copy.
       }
     }
     const sf = this.statfs(this.backupsDir);
     const freeBytes = Number(sf.bavail) * Number(sf.bsize);
-    const neededBytes = Math.ceil(requiredBytes * DISK_HEADROOM_FACTOR);
+    // Database snapshots are enveloped sequentially after all copies finish.
+    // The original snapshot coexists with its envelope until that file commits.
+    const stagingBytes = encrypted ? largestSnapshotBytes : 0;
+    const neededBytes =
+      Math.ceil(requiredBytes * DISK_HEADROOM_FACTOR) +
+      stagingBytes +
+      (encrypted ? encryptedOverheadBytes : 0);
     const configuredFloor = this.opts.minFreeDiskBytes?.() ?? 0;
     const floorBytes = Number.isFinite(configuredFloor) ? Math.max(0, configuredFloor) : 0;
     if (freeBytes < neededBytes + floorBytes) {
@@ -354,7 +378,7 @@ export class BackupService {
         : "";
       throw new InsufficientStorageError(
         `Not enough free disk space for a backup: need ~${formatBytes(neededBytes)} ` +
-          `(${formatBytes(requiredBytes)} of databases and history + 10% headroom)${floorNote}, ` +
+          `(${formatBytes(requiredBytes)} of databases and history + 10% headroom${encrypted ? " + encrypted file/manifest overhead and temporary database envelope" : ""})${floorNote}, ` +
           `but only ${formatBytes(freeBytes)} is free in ${this.backupsDir}`,
       );
     }
@@ -366,8 +390,15 @@ export class BackupService {
     try {
       const copies = this.collectConfigCopies(cur.path);
       let configBytes = 0;
-      for (const copy of copies) configBytes += await sourceBytes(copy.from);
-      this.preflightDiskSpace(cur.includeIndex, configBytes);
+      let artifactOverheadBytes = 0;
+      let manifestBytes =
+        MANIFEST_BASE_ALLOWANCE + Buffer.byteLength(JSON.stringify(cur.note ?? ""));
+      for (const copy of copies) {
+        const size = await sourceSize(copy.from, `backup:${cur.backupId}:${copy.name}`);
+        configBytes += size.bytes;
+        if (copy.name !== RECOVERY_ENVELOPE_NAME) artifactOverheadBytes += size.envelopeBytes;
+        manifestBytes += MANIFEST_ROW_ALLOWANCE + Buffer.byteLength(JSON.stringify(copy.name));
+      }
       const rootKey = await readInstallRootKey({
         configDir: this.opts.configDir,
         backend: this.opts.secretStoreBackend,
@@ -376,6 +407,12 @@ export class BackupService {
         throw new Error(
           "The install root key is unavailable. Unlock it before backing up protected library data",
         );
+      this.preflightDiskSpace(
+        cur.includeIndex,
+        configBytes,
+        rootKey !== null,
+        artifactOverheadBytes + 2 * manifestBytes,
+      );
       const vacuums: BackupWorkerInput["vacuums"] = [
         {
           sourcePath: this.opts.gatewayDbPath,
@@ -729,13 +766,25 @@ function sizeOfPath(path: string): number {
 }
 
 /** Count the exact copy allowlist without parking HTTP on a large chat archive. */
-async function sourceBytes(path: string): Promise<number> {
+async function sourceSize(
+  path: string,
+  scope: string,
+): Promise<{ bytes: number; envelopeBytes: number }> {
   const stat = await lstat(path);
   if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory()))
     throw new Error("Backup configuration is not a regular owned file or directory");
-  if (stat.isFile()) return stat.size;
+  if (stat.isFile())
+    return {
+      bytes: stat.size,
+      envelopeBytes: ARTIFACT_HEADER_ALLOWANCE + Buffer.byteLength(JSON.stringify(scope)),
+    };
   let bytes = 0;
+  let envelopeBytes = 0;
   const directory = await opendir(path);
-  for await (const entry of directory) bytes += await sourceBytes(join(path, entry.name));
-  return bytes;
+  for await (const entry of directory) {
+    const child = await sourceSize(join(path, entry.name), `${scope}/${entry.name}`);
+    bytes += child.bytes;
+    envelopeBytes += child.envelopeBytes;
+  }
+  return { bytes, envelopeBytes };
 }

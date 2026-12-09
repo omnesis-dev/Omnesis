@@ -33,7 +33,6 @@ import {
   ensureInstallRootKey,
   ensureStorageKey,
   generateRecoveryCode,
-  isEncryptedArtifactFile,
   inspectWindowsPrivatePathSync,
   readInstallRootKey,
   openSecretFileValueAsync,

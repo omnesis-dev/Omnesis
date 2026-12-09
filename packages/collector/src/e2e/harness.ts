@@ -139,6 +139,11 @@ export class E2EHarness {
     return this.configDir;
   }
 
+  /** Main-store path for isolated stopped-gateway fixtures and read-only inspection. */
+  getDbPath(): string {
+    return this.dbPath;
+  }
+
   /**
    * Register a mock source. Must be called before start().
    * Returns the created MockSource for configuration.

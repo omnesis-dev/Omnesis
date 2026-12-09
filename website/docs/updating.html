@@ -196,8 +196,9 @@
           restoring; queued submissions and provider session state are not restored. Older backups
           without chat-history metadata preserve the target installation's existing chats. Before
           copying, the gateway checks that the databases, configuration and chat history fit while
-          preserving its minimum free disk space. A backup that cannot fit fails without leaving a
-          partial copy.
+          preserving its minimum free disk space. Encrypted backups also reserve room for file
+          envelopes, manifests and the temporary copy used while sealing a database. A backup that
+          cannot fit fails without leaving a partial copy.
         </p>
         <p>A backup leaves out four things:</p>
         <ul>

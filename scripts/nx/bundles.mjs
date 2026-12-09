@@ -173,6 +173,7 @@ export const bundles = {
       "cut-off-upload.e2e.test.ts",
       "installation-telemetry.e2e.test.ts",
       "backup-history-disk-floor.e2e.test.ts",
+      "backup-chat-catalog.e2e.test.ts",
       "restore-preserved-history.e2e.test.ts",
       "packages/gateway/**/*.e2e.test.ts",
       "packages/cli/**/*.e2e.test.ts",
