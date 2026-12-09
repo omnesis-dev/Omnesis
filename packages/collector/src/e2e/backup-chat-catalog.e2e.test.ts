@@ -8,9 +8,16 @@ import { expect, test, vi } from "vitest";
 import { E2EHarness } from "./harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
-vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 180_000 });
-
 const CHAT_COUNT = 12_000;
+// These exercise twelve thousand distinct filesystem entries on cold CI disks.
+// Allow 25ms per chat for the backup and 10ms per chat for the streamed TAR.
+const BACKUP_BUDGET_MS = CHAT_COUNT * 25;
+const DOWNLOAD_BUDGET_MS = CHAT_COUNT * 10;
+const FIXTURE_AND_CLEANUP_BUDGET_MS = 90_000;
+vi.setConfig({
+  testTimeout:
+    gatewayBootBudgetMs() + FIXTURE_AND_CLEANUP_BUDGET_MS + BACKUP_BUDGET_MS + DOWNLOAD_BUDGET_MS,
+});
 
 test("a completed backup with twelve thousand chats remains discoverable and downloadable", async () => {
   const harness = new E2EHarness();
@@ -46,19 +53,33 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
       body: JSON.stringify({ includeIndex: false }),
     });
     let result: { ok: boolean; error?: string; path: string } | undefined;
-    await expect
-      .poll(
-        async () => {
-          const status = await harness.gatewayJson<{
-            running: boolean;
-            lastResult?: typeof result;
-          }>("/admin/backup/status");
-          result = status.lastResult;
-          return status.running;
-        },
-        { timeout: 120_000 },
-      )
-      .toBe(false);
+    let completedFiles = 0;
+    let currentFileBytes = 0;
+    try {
+      await expect
+        .poll(
+          async () => {
+            const status = await harness.gatewayJson<{
+              running: boolean;
+              current?: { files: unknown[]; currentFileBytes?: number };
+              lastResult?: typeof result;
+            }>("/admin/backup/status");
+            completedFiles = status.current?.files.length ?? 0;
+            currentFileBytes = status.current?.currentFileBytes ?? 0;
+            result = status.lastResult;
+            return status.running;
+          },
+          // Status includes the completed-file list; avoid repeatedly serializing
+          // twelve thousand rows at Vitest's default 50ms polling interval.
+          { timeout: BACKUP_BUDGET_MS, interval: 1000 },
+        )
+        .toBe(false);
+    } catch (cause) {
+      throw new Error(
+        `Backup did not finish: completedFiles=${completedFiles} currentFileBytes=${currentFileBytes}`,
+        { cause },
+      );
+    }
     expect(result?.ok, result?.error).toBe(true);
     const manifest = await readFile(join(result!.path, "backup-manifest.json"), "utf8");
     expect(Buffer.byteLength(manifest)).toBeGreaterThan(1024 * 1024);
@@ -69,6 +90,10 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
     expect(catalog.items[0]!.kind).toBe("backup");
     const response = await harness.gatewayFetch(
       `/admin/artifacts/${catalog.items[0]!.id}/download`,
+      {
+        // The signal remains active while arrayBuffer drains the response body.
+        signal: AbortSignal.timeout(DOWNLOAD_BUDGET_MS),
+      },
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/x-tar");

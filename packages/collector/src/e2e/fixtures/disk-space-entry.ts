@@ -5,7 +5,7 @@
 import fs, { type BigIntStatsFs, type PathLike, type StatsFs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 
 const configDir = process.env.OMNESIS_CONFIG_DIR!;
 const root = resolve(dirname(configDir));
