@@ -10,13 +10,14 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   backupConfigCopyNames,
   ensureInstallRootKey,
@@ -24,6 +25,9 @@ import {
   readSecretTextFile,
 } from "@omnesis/core";
 import { E2EHarness } from "./harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 240_000 });
 
 const MIB = 1024 ** 2;
 const FLOOR_MB = 64;
@@ -125,38 +129,34 @@ test("a backup refuses chat history that would consume the gateway's free-disk f
   expect(result.error).toContain("Not enough free disk space");
   expect(existsSync(result.path)).toBe(false);
   expect((await h.gatewayJson<{ backups: unknown[] }>("/admin/backups")).backups).toEqual([]);
-}, 90_000);
+});
 
 test.each([
   { label: "already below its floor", bytes: -MIB },
   { label: "initially writable", bytes: 6 * MIB },
-])(
-  "automatic upgrade encryption preserves the budget on a library $label",
-  async ({ bytes }) => {
-    const h = isolatedHarness();
-    await h.start();
-    const configDir = h.getGatewayConfigDirectory();
-    const path = join(configDir, "briefs", "transcripts", "2-fixture-a1.json");
-    const original = JSON.stringify({ finalText: "x".repeat(8 * MIB - 1024) });
-    await headroom(bytes);
-    if (bytes > 0) expect(bytes).toBeLessThan(4 * Math.ceil(Buffer.byteLength(original) / 3));
-    await h.restartGateway(async () => {
-      await ensureInstallRootKey({ configDir, backend: "file" });
-      await markSecretFileEncryptionRequired(configDir);
-      mkdirSync(join(configDir, "briefs", "transcripts"), { recursive: true });
-      writeFileSync(path, original);
-    });
-    expect((await protectionComplete()).problems).toContainEqual(
-      expect.objectContaining({
-        code: "insufficient-storage",
-        path: "briefs/transcripts/2-fixture-a1.json",
-      }),
-    );
-    expect(readFileSync(path, "utf8")).toBe(original);
-    expect((await h.gatewayFetch("/health")).status).toBe(200);
-  },
-  90_000,
-);
+])("automatic upgrade encryption preserves the budget on a library $label", async ({ bytes }) => {
+  const h = isolatedHarness();
+  await h.start();
+  const configDir = h.getGatewayConfigDirectory();
+  const path = join(configDir, "briefs", "transcripts", "2-fixture-a1.json");
+  const original = JSON.stringify({ finalText: "x".repeat(8 * MIB - 1024) });
+  await headroom(bytes);
+  if (bytes > 0) expect(bytes).toBeLessThan(4 * Math.ceil(Buffer.byteLength(original) / 3));
+  await h.restartGateway(async () => {
+    await ensureInstallRootKey({ configDir, backend: "file" });
+    await markSecretFileEncryptionRequired(configDir);
+    mkdirSync(join(configDir, "briefs", "transcripts"), { recursive: true });
+    writeFileSync(path, original);
+  });
+  expect((await protectionComplete()).problems).toContainEqual(
+    expect.objectContaining({
+      code: "insufficient-storage",
+      path: "briefs/transcripts/2-fixture-a1.json",
+    }),
+  );
+  expect(readFileSync(path, "utf8")).toBe(original);
+  expect((await h.gatewayFetch("/health")).status).toBe(200);
+});
 
 test("encrypted backups reserve the largest database envelope while plaintext backups still fit", async () => {
   const h = isolatedHarness();
@@ -187,7 +187,7 @@ test("encrypted backups reserve the largest database envelope while plaintext ba
   expect(encrypted.ok).toBe(false);
   expect(encrypted.error).toContain("Not enough free disk space");
   expect(existsSync(encrypted.path)).toBe(false);
-}, 120_000);
+});
 
 test("encrypted tiny-chat backups reserve per-file envelopes and both manifests above database staging", async () => {
   const h = isolatedHarness();
@@ -231,11 +231,20 @@ test("encrypted tiny-chat backups reserve per-file envelopes and both manifests 
   );
   const oldEstimate = Math.ceil((sizes.reduce((sum, size) => sum + size, 0) + copyBytes) * 1.1);
   const largest = Math.max(...sizes);
-  const available = oldEstimate + largest + MIB;
-  expect(available).toBeGreaterThan(oldEstimate + largest);
+  const chatCount = 12_000;
+  const blockBytes = statfsSync(configDir).bsize;
+  // Two KiB per UUID-named chat exceeds the current logical envelope and
+  // two-manifest allowance. This budget therefore admits that calculation,
+  // but cannot hold even the chats' destination filesystem blocks.
+  const logicalUpperBound = oldEstimate + largest + chatCount * 2048 + 64 * 1024;
+  const allocatedChatBytes = chatCount * blockBytes;
+  expect(logicalUpperBound).toBeLessThan(allocatedChatBytes);
+  const available = Math.floor((logicalUpperBound + allocatedChatBytes) / 2);
+  expect(available).toBeGreaterThan(logicalUpperBound);
+  expect(available).toBeLessThan(allocatedChatBytes);
   await headroom(available);
   const result = await runBackup();
   expect(result.ok).toBe(false);
   expect(result.error).toContain("Not enough free disk space");
   expect(existsSync(result.path)).toBe(false);
-}, 240_000);
+});

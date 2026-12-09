@@ -389,12 +389,19 @@ export class BackupService {
     const startMs = Date.now();
     try {
       const copies = this.collectConfigCopies(cur.path);
+      const allocationUnitBytes = Number(this.statfs(this.backupsDir).bsize);
+      if (!Number.isSafeInteger(allocationUnitBytes) || allocationUnitBytes <= 0)
+        throw new Error("The backup filesystem allocation size is unavailable");
       let configBytes = 0;
       let artifactOverheadBytes = 0;
       let manifestBytes =
         MANIFEST_BASE_ALLOWANCE + Buffer.byteLength(JSON.stringify(cur.note ?? ""));
       for (const copy of copies) {
-        const size = await sourceSize(copy.from, `backup:${cur.backupId}:${copy.name}`);
+        const size = await sourceSize(
+          copy.from,
+          `backup:${cur.backupId}:${copy.name}`,
+          allocationUnitBytes,
+        );
         configBytes += size.bytes;
         if (copy.name !== RECOVERY_ENVELOPE_NAME) artifactOverheadBytes += size.envelopeBytes;
         manifestBytes += MANIFEST_ROW_ALLOWANCE + Buffer.byteLength(JSON.stringify(copy.name));
@@ -769,6 +776,7 @@ function sizeOfPath(path: string): number {
 async function sourceSize(
   path: string,
   scope: string,
+  allocationUnitBytes: number,
 ): Promise<{ bytes: number; envelopeBytes: number }> {
   const stat = await lstat(path);
   if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory()))
@@ -776,13 +784,25 @@ async function sourceSize(
   if (stat.isFile())
     return {
       bytes: stat.size,
-      envelopeBytes: ARTIFACT_HEADER_ALLOWANCE + Buffer.byteLength(JSON.stringify(scope)),
+      // Each destination file consumes whole filesystem allocation units.
+      // Account for that rounding as well as its logical envelope bytes.
+      envelopeBytes:
+        Math.ceil(
+          (stat.size + ARTIFACT_HEADER_ALLOWANCE + Buffer.byteLength(JSON.stringify(scope))) /
+            allocationUnitBytes,
+        ) *
+          allocationUnitBytes -
+        stat.size,
     };
   let bytes = 0;
   let envelopeBytes = 0;
   const directory = await opendir(path);
   for await (const entry of directory) {
-    const child = await sourceSize(join(path, entry.name), `${scope}/${entry.name}`);
+    const child = await sourceSize(
+      join(path, entry.name),
+      `${scope}/${entry.name}`,
+      allocationUnitBytes,
+    );
     bytes += child.bytes;
     envelopeBytes += child.envelopeBytes;
   }

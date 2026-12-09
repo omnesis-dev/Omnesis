@@ -3,7 +3,7 @@
 
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   createRecoveryEnvelope,
   ensureInstallRootKey,
@@ -14,7 +14,9 @@ import {
 } from "@omnesis/core";
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
 import { execE2EBufferedCommand } from "./e2e-buffered-command.js";
-import { e2eGatewayEnv, e2eTsxCommand } from "./gateway-env.js";
+import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env.js";
+
+vi.setConfig({ testTimeout: 3 * gatewayBootBudgetMs() + 90_000 });
 
 let source: MultiCollectorHarness | undefined;
 let target: MultiCollectorHarness | undefined;
@@ -156,4 +158,4 @@ test("the CLI restores an older backup from another installation without losing 
     ],
   });
   expect(await readFile(historyPath, "utf8")).not.toContain("Invented preserved amber marker.");
-}, 180_000);
+});

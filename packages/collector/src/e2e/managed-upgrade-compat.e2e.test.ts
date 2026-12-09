@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { SourceId } from "@omnesis/types";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 /** Legacy wire shapes against a real upgraded gateway; historical binaries run in upgrade-compat. */
 describe("managed-installation changes on an ordinary fleet", () => {
@@ -27,7 +30,7 @@ describe("managed-installation changes on an ordinary fleet", () => {
         deviceId: legacy.deviceId,
       }),
     });
-  }, 60_000);
+  }, gatewayBootBudgetMs() + 30_000);
 
   afterAll(async () => {
     await harness.destroy();
@@ -87,7 +90,7 @@ describe("managed-installation changes on an ordinary fleet", () => {
     );
     expect((await rows("next")).results.map((row) => row.id)).toContain(original!.id);
     expect((await rows("first")).results.map((row) => row.id)).not.toContain(original!.id);
-  }, 60_000);
+  });
 
   test("a legacy phone can redeem without deviceKind; a mismatched new client leaves the right code usable", async () => {
     const { pairingCode } = await harness.json<{ pairingCode: string }>("/admin/devices/pair", {

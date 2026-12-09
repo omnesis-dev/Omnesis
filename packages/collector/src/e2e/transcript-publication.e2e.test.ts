@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   ensureInstallRootKey,
   isEncryptedSecretFile,
@@ -12,6 +12,9 @@ import {
 } from "@omnesis/core";
 import { FsCognitionTranscriptStore } from "@omnesis/gateway/src/brain/transcripts.js";
 import { E2EHarness } from "./harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 60_000 });
 
 test("the real gateway serves while a large encrypted Brain transcript is published atomically", async () => {
   const harness = new E2EHarness({
@@ -60,4 +63,4 @@ test("the real gateway serves while a large encrypted Brain transcript is publis
   } finally {
     await harness.destroy();
   }
-}, 90_000);
+});

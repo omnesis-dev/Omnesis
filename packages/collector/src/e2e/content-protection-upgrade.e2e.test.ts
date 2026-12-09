@@ -3,7 +3,7 @@
 
 import { chmodSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   clearSecretFileKeyCacheForTests,
   ensureInstallRootKey,
@@ -17,7 +17,10 @@ import {
   type CognitionRunTranscript,
 } from "@omnesis/gateway/src/brain/transcripts.js";
 import { E2EHarness } from "./harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { ContentProtectionStatus } from "@omnesis/gateway/src/content-protection.js";
+
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 30_000 });
 
 let harness: E2EHarness | undefined;
 afterEach(async () => {
@@ -86,7 +89,7 @@ test("an upgrade reports oversized legacy history and protects ordinary files wh
   expect(readFileSync(largePath, "utf8")).toBe(large);
   expect(isEncryptedSecretFile(readFileSync(ordinaryPath, "utf8"))).toBe(true);
   expect(await h.gatewayJson("/whoami")).toBeTruthy();
-}, 90_000);
+});
 
 test("a Brain transcript published during legacy conversion survives the upgrade pass", async () => {
   const { harness: h, configDir } = await protectedHarness();
@@ -117,7 +120,7 @@ test("a Brain transcript published during legacy conversion survives the upgrade
     observer.close();
     await store.close();
   }
-}, 90_000);
+});
 
 test.skipIf(process.platform === "win32")(
   "one unreadable legacy file does not leave the rest of the history unprotected",
@@ -148,5 +151,4 @@ test.skipIf(process.platform === "win32")(
       chmodSync(unreadable, 0o600);
     }
   },
-  90_000,
 );

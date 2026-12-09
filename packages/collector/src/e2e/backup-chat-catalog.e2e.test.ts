@@ -4,8 +4,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { E2EHarness } from "./harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 180_000 });
 
 const CHAT_COUNT = 12_000;
 
@@ -75,4 +78,4 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
   } finally {
     await harness.destroy();
   }
-}, 180_000);
+});
