@@ -384,6 +384,7 @@ export class DesktopRuntimeFixture {
     });
     return new Promise((done, reject) => {
       let output = "";
+      let reply: { id?: unknown; ok?: unknown; result?: unknown } | undefined;
       let diagnostic = "";
       let failure: Error | undefined;
       let killTimer: NodeJS.Timeout | undefined;
@@ -392,9 +393,25 @@ export class DesktopRuntimeFixture {
         child.kill("SIGTERM");
         killTimer = setTimeout(() => child.kill("SIGKILL"), 5000);
       }, 180_000);
+      // The bridge may send interaction events, such as setup progress, before the reply.
       child.stdout.on("data", (chunk: Buffer) => {
         output += chunk.toString();
-        if (output.includes("\n")) child.stdin.end();
+        let end: number;
+        while (reply === undefined && (end = output.indexOf("\n")) !== -1) {
+          let frame: { id?: unknown; event?: unknown };
+          try {
+            frame = JSON.parse(output.slice(0, end)) as { id?: unknown; event?: unknown };
+          } catch {
+            failure = new Error("Desktop bridge wrote a frame that is not JSON");
+            child.kill("SIGTERM");
+            return;
+          }
+          output = output.slice(end + 1);
+          if (frame.event === undefined && frame.id === "fixture-command") {
+            reply = frame;
+            child.stdin.end();
+          }
+        }
       });
       child.stderr.on("data", (chunk: Buffer) => {
         diagnostic = (diagnostic + chunk.toString()).slice(-4096);
@@ -405,13 +422,9 @@ export class DesktopRuntimeFixture {
         clearTimeout(killTimer);
         if (failure) return reject(failure);
         if (code !== 0) return reject(new Error(`Desktop bridge failed: ${diagnostic}`));
-        try {
-          const reply = JSON.parse(output.trim());
-          if (reply.ok !== true) throw new Error("Desktop bridge refused command");
-          done(reply.result);
-        } catch (error) {
-          reject(error);
-        }
+        if (reply === undefined) return reject(new Error("Desktop bridge closed without a reply"));
+        if (reply.ok !== true) return reject(new Error("Desktop bridge refused command"));
+        done(reply.result as Record<string, unknown>);
       });
       child.stdin.on("error", () => {});
       child.stdin.write(
