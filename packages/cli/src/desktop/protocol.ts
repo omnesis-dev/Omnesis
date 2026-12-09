@@ -7,6 +7,7 @@ import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 import { DesktopSnapshotRetentionFailure } from "./snapshot-retention-errors.js";
+import { DesktopUpdateFailure } from "./update-errors.js";
 import type { Readable, Writable } from "node:stream";
 
 const MAX_FRAME_BYTES = 1024 * 1024;
@@ -51,9 +52,8 @@ const requestSchema = z
       "recoveryCopyCancel",
       "updateStatus",
       "updateCheck",
-      "updateDownload",
-      "updatePrepareCurrent",
-      "updateInstall",
+      "updateApply",
+      "updateApplyCurrent",
       "updateResume",
       "updateRestore",
       "updateFinish",
@@ -79,7 +79,8 @@ type ProtocolMessage =
   | { id: string | null; ok: false; error: { code: string; message: string } }
   | { event: "interaction"; interaction: DesktopInteraction };
 
-class ProtocolFailure extends Error {
+/** A failure the protocol itself reports, such as a cancelled or refused interaction. */
+export class ProtocolFailure extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -341,7 +342,8 @@ export async function runDesktopProtocol(options: {
               error instanceof DesktopRestoreFailure ||
               error instanceof DesktopProcessAuthorityFailure ||
               error instanceof DesktopFreshInstallFailure ||
-              error instanceof DesktopSnapshotRetentionFailure
+              error instanceof DesktopSnapshotRetentionFailure ||
+              error instanceof DesktopUpdateFailure
             ? error
             : new ProtocolFailure("OPERATION_FAILED", "The desktop operation could not finish.");
         await failure(request.id, known.code, known.message);

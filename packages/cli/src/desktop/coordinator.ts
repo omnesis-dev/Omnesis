@@ -250,9 +250,8 @@ export class DesktopCoordinator {
       switch (request.command) {
         case "updateStatus":
         case "updateCheck":
-        case "updateDownload":
-        case "updatePrepareCurrent":
-        case "updateInstall":
+        case "updateApply":
+        case "updateApplyCurrent":
         case "updateResume":
         case "updateRestore":
         case "updateFinish":

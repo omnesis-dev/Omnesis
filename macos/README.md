@@ -214,8 +214,14 @@ builds only. Before launch, the native shell verifies and copies the full payloa
 into a separate, non-purgeable Application Support cache, keyed by the runtime manifest's hash. Both the app and
 login helper run from that stable path even if Finder moves or replaces the app.
 Release builds require the source app's valid signature to match the executing
-shell's signing team and the desktop bundle identity. Updates offers an explicit
-preview and confirmation to remove older application code. Cleanup keeps the
+shell's signing team and the desktop bundle identity. An update is one action:
+a release is downloaded, verified, staged, backed up and put in place of the
+running app, which reopens as the new version and finishes once its library is
+ready and encrypted (Finder opens the release instead when the app's folder is not
+writable). An app replaced by hand holds the library until its first launch, which
+offers one Finish Update step that observes the library offline from the runtime
+that last ran it and its encryption markers, then backs it up and switches.
+Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases
 prevent removing code still in use. Personal data and recovery snapshots are

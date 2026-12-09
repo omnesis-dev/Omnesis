@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import SwiftUI
+
+/// The one button that carries an update forward, and the step it is on while it runs.
+struct DesktopUpdateButton: View {
+    let action: DesktopUpdateAction
+    var large = false
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        Button(action.title) {
+            Task {
+                await store.performUpdateCommand(
+                    action.command,
+                    params: action.confirmation.map { ["confirmationId": .string($0)] } ?? [:]
+                )
+            }
+        }
+        .buttonStyle(DesktopButtonStyle(primary: true))
+        .controlSize(large ? .large : .regular)
+        .disabled(store.busy)
+        .accessibilityIdentifier("update-primary")
+    }
+}
+
+/// What a running update is doing, in its own words, with a way to stop before code changes.
+struct DesktopUpdateProgressRow: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        HStack(spacing: DesktopDesignTokens.Space.medium) {
+            ProgressView().controlSize(.small)
+            Text(store.updateProgress?.description ?? "Working…")
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .accessibilityIdentifier("update-progress")
+            Spacer()
+            if store.updateProgress.map({ [.download, .verify, .prepare].contains($0.stage) }) ?? true {
+                Button("Cancel") { store.command("cancel") }
+            }
+        }
+    }
+}
+
+/// The step on the screens that find the library held by an update: finish it here when the app can,
+/// otherwise review it in Settings.
+struct DesktopUpdateRecoveryStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            if let action = DesktopUpdateAction(store.update) {
+                DesktopUpdateButton(action: action, large: true)
+                if store.busy { DesktopUpdateProgressRow() }
+                if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
+            } else if store.update?.phase != .applicationOlder {
+                Button("Review Update") { store.openSettings("updates") }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .controlSize(.large).accessibilityIdentifier("background-review-recovery")
+            }
+        }
+    }
+}

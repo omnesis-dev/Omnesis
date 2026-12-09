@@ -91,10 +91,10 @@ test("observed newer database or configuration refuses downgrade even when produ
   const options = fixture();
   expect(() =>
     planDesktopUpdate({ ...options, observed: { mainDbVersion: 6, configVersion: 2 } }),
-  ).toThrow("newer data");
+  ).toThrow(expect.objectContaining({ code: "UPDATE_DATA_NEWER" }));
   expect(() =>
     planDesktopUpdate({ ...options, observed: { mainDbVersion: 4, configVersion: 3 } }),
-  ).toThrow("newer data");
+  ).toThrow(expect.objectContaining({ code: "UPDATE_DATA_NEWER" }));
 });
 test("replayed versions, architecture swaps and metadata disagreement are refused", () => {
   const options = fixture();
@@ -119,14 +119,16 @@ test("replayed versions, architecture swaps and metadata disagreement are refuse
 });
 test("joined collectors must remain wire-compatible with the independently running home", () => {
   const options = fixture();
-  expect(() => planDesktopUpdate({ ...options, mode: "joined" })).toThrow("home library");
+  expect(() => planDesktopUpdate({ ...options, mode: "joined" })).toThrow(
+    expect.objectContaining({ code: "UPDATE_CONNECTED_MAC" }),
+  );
   expect(() =>
     planDesktopUpdate({
       ...options,
       mode: "joined",
       observed: { ...options.observed, remoteWsVersion: 2 },
     }),
-  ).toThrow("home library");
+  ).toThrow(expect.objectContaining({ code: "UPDATE_CONNECTED_MAC" }));
   expect(
     planDesktopUpdate({
       ...options,
@@ -160,14 +162,16 @@ test("current-application replacement permits only explicit distinct epochs with
     targetVersion: "1.2.2",
     backupRequired: true,
   });
-  expect(() => planDesktopUpdate(options)).toThrow("strictly newer");
+  expect(() => planDesktopUpdate(options)).toThrow(
+    expect.objectContaining({ code: "UPDATE_NOT_NEWER" }),
+  );
   expect(() =>
     planDesktopCurrentApplicationReplacement({ ...options, candidateEpoch: options.oldEpoch }),
-  ).toThrow("already active");
+  ).toThrow(expect.objectContaining({ code: "UPDATE_ALREADY_ACTIVE" }));
   expect(() =>
     planDesktopCurrentApplicationReplacement({ ...options, candidate: metadata("1.2.1") }),
   ).toThrow();
   expect(() =>
     planDesktopCurrentApplicationReplacement({ ...options, candidate: metadata("1.2.2", 3) }),
-  ).toThrow("newer data");
+  ).toThrow(expect.objectContaining({ code: "UPDATE_DATA_NEWER" }));
 });
