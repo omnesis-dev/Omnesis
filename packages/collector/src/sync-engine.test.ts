@@ -2621,31 +2621,37 @@ describe("SyncEngine restart", () => {
 });
 
 describe("collector-wide resource budget", () => {
-  test("manual resyncs queue behind the same budget as ordinary syncs", async () => {
-    const gateway = new MockGateway();
-    const engine = new SyncEngine(gateway, { maxConcurrentSyncs: 1 });
-    const releases: Array<() => void> = [];
-    const started: string[] = [];
-    const sources = ["first", "second", "third"].map((id) =>
-      makeSource(id, "test", async () => {
-        started.push(id);
-        await new Promise<void>((resolve) => releases.push(resolve));
-        return { documents: [], deletedExternalIds: [], cursor: {}, hasMore: false };
-      }),
-    );
-    engine.registerProvider(makeProvider("test", true, sources));
-    engine.triggerSync("*", { restart: true });
-    await vi.waitFor(() => expect(started.length).toBeGreaterThan(0));
-    expect(started).toEqual(["first"]);
-    expect(engine.getStatuses().find((s) => s.sourceId === "second")).toMatchObject({
-      state: "syncing",
-      progress: { phase: "queued" },
-    });
-    releases.shift()!();
-    await vi.waitFor(() => expect(started).toEqual(["first", "second"]));
-    await engine.disableSource("third");
-    releases.shift()!();
-    await engine.stopSyncLoopAndDrain();
-    expect(started).toEqual(["first", "second"]);
-  });
+  test.each([false, true])(
+    "manual resyncs queue behind the same budget as ordinary syncs (restart=%s)",
+    async (restart) => {
+      const gateway = new MockGateway();
+      const engine = new SyncEngine(gateway, { maxConcurrentSyncs: 1 });
+      const releases: Array<() => void> = [];
+      const started: string[] = [];
+      const sources = ["first", "second", "third"].map((id) =>
+        makeSource(id, "test", async () => {
+          started.push(id);
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return { documents: [], deletedExternalIds: [], cursor: {}, hasMore: false };
+        }),
+      );
+      engine.registerProvider(makeProvider("test", true, sources));
+      engine.triggerSync("*", { restart });
+      await vi.waitFor(() => expect(started.length).toBeGreaterThan(0));
+      expect(started).toEqual(["first"]);
+      expect(engine.getStatuses().find((s) => s.sourceId === "second")).toMatchObject({
+        state: "syncing",
+        progress: { phase: "queued" },
+      });
+      releases.shift()!();
+      await vi.waitFor(() => expect(started).toEqual(["first", "second"]));
+      expect(engine.getStatuses().find((s) => s.sourceId === "second")?.progress?.phase).not.toBe(
+        "queued",
+      );
+      await engine.disableSource("third");
+      releases.shift()!();
+      await engine.stopSyncLoopAndDrain();
+      expect(started).toEqual(["first", "second"]);
+    },
+  );
 });

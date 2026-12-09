@@ -1059,9 +1059,12 @@ export class SyncEngine {
    */
   async syncSource(source: RegisteredSource, reason: SyncReason = "manual"): Promise<SyncOutcome> {
     const signal = this.registry.syncSignal(source.id);
+    const previousProgress = this.registry.getStatus(source.id)?.progress;
+    let queued = false;
     if (this.syncBudget.full && this.registry.isCurrentSource(source)) {
       const status = this.registry.getStatus(source.id);
       if (status && status.state !== "disabled") {
+        queued = true;
         status.state = "syncing";
         status.lastError = undefined;
         status.remediation = undefined;
@@ -1080,6 +1083,8 @@ export class SyncEngine {
     }
     const promise = this.syncBudget.run(async () => {
       if (signal.aborted || this.stopping || !this.registry.isCurrentSource(source)) return;
+      const status = this.registry.getStatus(source.id);
+      if (queued && status?.progress?.phase === "queued") status.progress = previousProgress;
       return this.runner.runOne(source, reason);
     }, signal);
     this.inflightSyncs.add(promise);

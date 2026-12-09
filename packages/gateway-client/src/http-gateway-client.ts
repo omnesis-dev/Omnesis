@@ -211,10 +211,14 @@ export class HttpGatewayClient implements GatewayClient {
   private uploadDeviceName = "this collector";
   private uploadIdleTimeoutMs = 300_000;
   private uploadResponseTimeoutMs = 3_600_000;
+  private configuredResponseBudget = false;
 
   setUploadTimeouts(idleMs: number, responseMs: number): void {
-    this.uploadIdleTimeoutMs = validateTimerMs("uploadIdleTimeoutMs", idleMs);
-    this.uploadResponseTimeoutMs = validateTimerMs("uploadResponseTimeoutMs", responseMs);
+    const idle = validateTimerMs("uploadIdleTimeoutMs", idleMs);
+    const response = validateTimerMs("uploadResponseTimeoutMs", responseMs);
+    this.uploadIdleTimeoutMs = idle;
+    this.uploadResponseTimeoutMs = response;
+    this.configuredResponseBudget = true;
   }
 
   setUploadDeviceName(name: string): void {
@@ -524,7 +528,9 @@ export class HttpGatewayClient implements GatewayClient {
     }
     const controller = new AbortController();
     let timedOut = false;
-    const deadlineMs = this.transcribeRequestTimeoutMs;
+    const deadlineMs = this.configuredResponseBudget
+      ? this.uploadResponseTimeoutMs
+      : this.transcribeRequestTimeoutMs;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const uploaded = (): void => {
       timeout = setTimeout(() => {
@@ -642,11 +648,17 @@ export class HttpGatewayClient implements GatewayClient {
     const controller = new AbortController();
     let timedOut = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    // A transport drain does not acknowledge the kernel's remaining bytes.
+    // Configured collectors leave the model deadline to the gateway and use
+    // their response budget as the fallback when the gateway never answers.
+    const responseDeadlineMs = this.configuredResponseBudget
+      ? this.uploadResponseTimeoutMs
+      : this.ocrRequestTimeoutMs + this.ocrResponseGraceMs;
     const uploaded = (): void => {
       timeout = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, this.ocrRequestTimeoutMs + this.ocrResponseGraceMs);
+      }, responseDeadlineMs);
       timeout.unref();
     };
     try {
@@ -691,7 +703,9 @@ export class HttpGatewayClient implements GatewayClient {
         }
         throw new SyncError(
           "transient",
-          `OCR request timed out after ${this.ocrRequestTimeoutMs}ms`,
+          timedOut && this.configuredResponseBudget
+            ? `Gateway OCR response timed out after ${responseDeadlineMs}ms after the upload drained`
+            : `OCR request timed out after ${this.ocrRequestTimeoutMs}ms`,
           { cause: err },
         );
       }

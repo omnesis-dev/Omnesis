@@ -130,3 +130,20 @@ test("waiting for the upload budget does not consume an OCR model deadline", asy
   await pendingPage;
   expect(await result).toMatchObject({ value: { text: "Fictional exhibit" } });
 });
+
+test("configured collectors leave model deadlines to the gateway and bound its whole response", async () => {
+  const client = await clientFor((request, response) => {
+    request.resume();
+    request.on("end", () =>
+      setTimeout(() => {
+        response.setHeader("Content-Type", "application/json");
+        response.end('{"available":true,"text":"Fictional exhibit"}');
+      }, 100),
+    );
+  });
+  client.setOcrRequestTimeoutMs(40);
+  client.setUploadTimeouts(1000, 500);
+  expect(await client.ocr(new Uint8Array([1]), "image/png")).toMatchObject({
+    text: "Fictional exhibit",
+  });
+});

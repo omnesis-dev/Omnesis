@@ -4419,7 +4419,7 @@ export const omnesisConfigSchema = z
           .max(86400)
           .optional()
           .describe(
-            "Maximum gateway JSON response time after an upload finishes. Default 3600 seconds; OCR and transcription use their model deadlines after uploading.",
+            "Maximum gateway response time after an upload drains. Default 3600 seconds; the gateway separately enforces OCR and transcription model deadlines after receiving the body.",
           ),
         extractionCacheMaxBytes: z
           .number()
