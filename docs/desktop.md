@@ -480,8 +480,8 @@ Apple references:
 [preparing an app for distribution](https://developer.apple.com/documentation/xcode/preparing-your-app-for-distribution),
 [distribution outside the Mac App Store](https://help.apple.com/xcode/mac/current/en.lproj/dev033e997ca.html),
 and [notarization issues](https://developer.apple.com/documentation/security/resolving-common-notarization-issues).
-Node archive pins come from the
-[official release checksums](https://nodejs.org/download/release/v24.21.0/SHASUMS256.txt).
+The [pinned runtime specification](../scripts/desktop/node-runtime.json) records the
+Node version and its official release-checksum source.
 
 ## Verification matrix
 
