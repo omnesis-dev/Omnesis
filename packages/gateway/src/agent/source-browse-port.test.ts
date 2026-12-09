@@ -75,6 +75,7 @@ function authorization() {
         sourceMode: "allowlist",
         sourceIds: [sourceId],
         releaseMode: "reviewed",
+        watches: "off",
         policyFamilyId: "family",
         policyRevision: "revision",
         privacyPolicy: null,
