@@ -6,6 +6,7 @@ import { useState } from "preact/hooks";
 import { t } from "../../lib/i18n.js";
 import { formatNumber } from "../../lib/locale-format.js";
 import { SourceAccountHeader } from "../../components/source-account-header.js";
+import { SourceFilterReadinessSummary } from "../../components/source-filter-fields.js";
 import { SourceFilterEditor } from "../../components/source-filter-editor.js";
 import { sourcePolicy, setSourcePolicy } from "../../components/source-filter-state.js";
 import { sourceAccountOf } from "../../lib/source-id.js";
@@ -123,6 +124,7 @@ export function LevelDataDecision({
               source=${source}
             />${(allowed && enabled && source.filterable) || policy ? html`<button type="button" class="btn-secondary" disabled=${disabled} aria-label=${t(enabled ? "access.flow.data.changeContentAria" : "access.flow.data.viewContentAria", { source: sourceLabel(source) })} onClick=${() => setEditing(source)}>${enabled ? t("access.flow.action.change") : t("access.flow.data.view")}</button>` : null}
           </div>
+          ${allowed && enabled && source.filterable ? html`<${SourceFilterReadinessSummary} sourceId=${id} />` : null}
           ${locked ? html`<p class="source-filter-notice">${savedFilterSourceMessage()}</p>` : null}
         </article>`;
       })}

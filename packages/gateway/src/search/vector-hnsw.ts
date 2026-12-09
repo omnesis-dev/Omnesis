@@ -17,8 +17,10 @@
  * the over-fetched set by cosine before it is cut to `limit`.
  */
 
-import { scopeSearchActive } from "./scope-authorization.js";
+import { getActiveIndexVersion, getIndexVersion } from "../indexer/db.js";
 import { scopedVectorCandidates } from "./scoped-vector.js";
+import { DEFAULT_VECTOR_CONFIG } from "./search-config.js";
+import { scopeSearchActive, scopeSearchSql, scopeSearchCheckpoint } from "./scope-authorization.js";
 import { hasPostJoinFilter, normalizeDateTo } from "./metadata.js";
 import { hiddenSourceIdsToExclude } from "./hidden-sources.js";
 import { visibleChunkClause } from "./visible-chunks.js";
@@ -30,6 +32,9 @@ type Db = Database.Database;
 
 export interface HnswSearchOptions {
   documentIds?: readonly string[];
+  filteredAnnMaxCandidates?: number;
+  /** Model of the query vector; scoped SQL reads revalidate it inside their short snapshot. */
+  expectedModelId?: string | null;
   hnswOverFetch?: number;
   /**
    * When true, apply the over-fetch multiplier to EVERY query, not just
@@ -52,8 +57,47 @@ export function hnswSearchCandidates(
   limit: number,
   options?: HnswSearchOptions,
 ): SearchCandidate[] {
-  if (scopeSearchActive(indexDb))
-    return scopedVectorCandidates(indexDb, queryEmbedding, filters, limit, options?.documentIds);
+  if (scopeSearchActive(indexDb)) {
+    // SQL checks each bounded ANN head before it can enter ranking. Widen until
+    // enough permitted neighbours survive, or the graph is exhausted.
+    const size = usearch.size();
+    const ceiling = Math.min(
+      size,
+      Math.max(
+        1,
+        Math.floor(
+          options?.filteredAnnMaxCandidates ?? DEFAULT_VECTOR_CONFIG.filteredAnnMaxCandidates,
+        ),
+      ),
+    );
+    let k = Math.min(ceiling, Math.max(limit, limit * (options?.hnswOverFetch ?? 10)));
+    while (k > 0) {
+      scopeSearchCheckpoint(indexDb);
+      const candidates = fetchAndFilter(
+        usearch,
+        indexDb,
+        queryEmbedding,
+        k,
+        limit,
+        filters,
+        options?.documentIds,
+        options?.expectedModelId,
+      );
+      if (candidates.length >= limit || k >= size) return candidates;
+      if (k >= ceiling)
+        return scopedVectorCandidates(
+          indexDb,
+          queryEmbedding,
+          filters,
+          limit,
+          options?.documentIds,
+          undefined,
+          options?.expectedModelId,
+        );
+      k = Math.min(ceiling, k * 2);
+    }
+    return [];
+  }
   const overFetch = options?.hnswOverFetch ?? 10;
   const hasDocIdFilter = options?.documentIds !== undefined;
   const hasFilters =
@@ -103,48 +147,111 @@ function fetchAndFilter(
   limit: number,
   filters: SearchFilters,
   documentIds?: readonly string[],
+  expectedModelId?: string | null,
 ): SearchCandidate[] {
   const hnswResults = usearch.search(queryEmbedding, effectiveK);
   if (hnswResults.length === 0) return [];
 
+  const encoding = usearch.encoding?.() ?? "f32";
+  if (!scopeSearchActive(indexDb))
+    return rankAnnHead(
+      indexDb,
+      queryEmbedding,
+      hnswResults,
+      encoding,
+      limit,
+      filters,
+      documentIds,
+      expectedModelId,
+    );
+  let head: SearchCandidate[] = [];
+  for (let offset = 0; offset < hnswResults.length; offset += 256) {
+    scopeSearchCheckpoint(indexDb);
+    head.push(
+      ...rankAnnHead(
+        indexDb,
+        queryEmbedding,
+        hnswResults.slice(offset, offset + 256),
+        encoding,
+        limit,
+        filters,
+        documentIds,
+        expectedModelId,
+      ),
+    );
+    head.sort((a, b) => b.score - a.score || a.chunkRowid! - b.chunkRowid!);
+    head = head.slice(0, limit);
+  }
+  head.forEach((row, i) => {
+    row.rank = i + 1;
+  });
+  return head;
+}
+
+function rankAnnHead(
+  indexDb: Db,
+  queryEmbedding: Float32Array,
+  hnswResults: Array<{ key: bigint; distance: number }>,
+  encoding: VectorEncoding,
+  limit: number,
+  filters: SearchFilters,
+  documentIds?: readonly string[],
+  expectedModelId?: string | null,
+): SearchCandidate[] {
   const rowids = hnswResults.map((r) => r.key);
   const distanceByRowid = new Map<bigint, number>();
   for (const r of hnswResults) distanceByRowid.set(r.key, r.distance);
-  const encoding = usearch.encoding?.() ?? "f32";
 
   // Batch fetch chunk metadata via rowid IN (...).
-  const placeholders = rowids.map(() => "?").join(",");
-  const rows = indexDb
-    .prepare(
-      // `content` is deliberately NOT selected: the chunks table is 2+ GB and
-      // reading (decrypting, under storage encryption) a content blob for every
-      // over-fetched candidate — most of which are discarded by filtering /
-      // top-k — is pure waste. The vector stage scores by distance, never by
-      // text; the pipeline hydrates `chunkText` for the FINAL results by
-      // chunkRowid (see hydrate-chunks.ts), exactly as the BM25 + browse paths do.
-      // `embedding` is selected: the stored vector re-ranks what the graph's
-      // bit codes found.
-      `SELECT c.rowid, c.document_id, c.source_id, c.document_type,
+  const scoped = scopeSearchActive(indexDb);
+  const placeholders = scoped ? "SELECT value FROM json_each(?)" : rowids.map(() => "?").join(",");
+  const scope = scopeSearchSql(indexDb);
+  const read = () => {
+    if (scoped && expectedModelId != null) {
+      const version = getActiveIndexVersion(indexDb);
+      const active = version === null ? null : getIndexVersion(indexDb, version);
+      if (
+        (version !== null && !active) ||
+        (active &&
+          (active.embed_model !== expectedModelId || active.embed_dim !== queryEmbedding.length))
+      )
+        throw new Error("Scoped ANN snapshot belongs to a different embedding generation");
+    }
+    return indexDb
+      .prepare(
+        // `content` is deliberately NOT selected: the chunks table is 2+ GB and
+        // reading (decrypting, under storage encryption) a content blob for every
+        // over-fetched candidate — most of which are discarded by filtering /
+        // top-k — is pure waste. The vector stage scores by distance, never by
+        // text; the pipeline hydrates `chunkText` for the FINAL results by
+        // chunkRowid (see hydrate-chunks.ts), exactly as the BM25 + browse paths do.
+        // `embedding` is selected: the stored vector re-ranks what the graph's
+        // bit codes found.
+        `SELECT c.rowid, c.document_id, c.source_id, c.document_type,
               c.title, c.source_url, c.source_created_at, c.author, c.tags, c.relevance_score,
               c.embedding
-         FROM chunks c
-        WHERE c.rowid IN (${placeholders})
-          AND ${visibleChunkClause("c")}`,
-    )
-    .all(...rowids.map(Number)) as Array<{
-    rowid: number;
-    document_id: string;
-    source_id: string;
-    document_type: string | null;
-    title: string;
-    source_url: string | null;
-    source_created_at: string;
-    author: string | null;
-    tags: string | null;
-    relevance_score: number | null;
-    embedding: Buffer | null;
-  }>;
-
+         ${scoped ? "FROM json_each(?) scope_rows CROSS JOIN chunks c ON c.rowid = scope_rows.value WHERE 1" : `FROM chunks c WHERE c.rowid IN (${placeholders})`}
+          AND ${visibleChunkClause("c")}
+          ${scope.sql === "1" ? "" : `AND (${scope.sql})`}`,
+      )
+      .all(
+        ...(scoped ? [JSON.stringify(rowids.map(Number))] : rowids.map(Number)),
+        ...scope.params,
+      ) as Array<{
+      rowid: number;
+      document_id: string;
+      source_id: string;
+      document_type: string | null;
+      title: string;
+      source_url: string | null;
+      source_created_at: string;
+      author: string | null;
+      tags: string | null;
+      relevance_score: number | null;
+      embedding: Buffer | null;
+    }>;
+  };
+  const rows = scoped ? indexDb.transaction(read)() : read();
   const docIdSet = documentIds ? new Set(documentIds) : undefined;
   const queryNorm = Math.sqrt(queryEmbedding.reduce((sum, x) => sum + x * x, 0));
 

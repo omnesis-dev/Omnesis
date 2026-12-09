@@ -49,6 +49,8 @@ export const DEFAULT_SEARCH_BOOSTS: SearchBoosts = { relevanceBoostWeight: 0.3 }
  * to over-fetching only on filtered queries.
  */
 export const DEFAULT_VECTOR_CONFIG: Required<SearchVectorConfig> = {
+  filteredAnnMaxCandidates: 25_000,
+  filteredMinSimilarity: 0.4,
   hnswOverFetch: 10,
   alwaysOverFetch: true,
 };
@@ -161,6 +163,10 @@ export function resolveDiversityConfig(config?: SearchConfig): ResolvedDiversity
 export function resolveVectorConfig(config?: SearchConfig): Required<SearchVectorConfig> {
   const user = config?.vector ?? {};
   return {
+    filteredAnnMaxCandidates:
+      user.filteredAnnMaxCandidates ?? DEFAULT_VECTOR_CONFIG.filteredAnnMaxCandidates,
+    filteredMinSimilarity:
+      user.filteredMinSimilarity ?? DEFAULT_VECTOR_CONFIG.filteredMinSimilarity,
     hnswOverFetch: user.hnswOverFetch ?? DEFAULT_VECTOR_CONFIG.hnswOverFetch,
     alwaysOverFetch: user.alwaysOverFetch ?? DEFAULT_VECTOR_CONFIG.alwaysOverFetch,
   };

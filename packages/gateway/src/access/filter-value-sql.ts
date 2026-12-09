@@ -611,3 +611,70 @@ export function countFilterVerdicts(
     )
     .get(...verdict.params, compiled.sourceId)!;
 }
+
+/**
+ * Unjudgeable record ids and reasons from the materialized rows. The source
+ * index narrows records before scalar checks; document metadata is never read.
+ */
+export function filterUncheckedRowsSql(
+  compiled: CompiledFilter,
+  declaration: FilterValueDeclaration,
+): FilterSql | null {
+  const plan = planOf(compiled, declaration);
+  if (!plan) return null;
+  return fragment(
+    (sql) => `WITH
+    bad(seq) AS MATERIALIZED (SELECT DISTINCT seq FROM (${unlistedRecordsSql(sql, plan)})),
+    matched(seq) AS MATERIALIZED (
+      SELECT seq FROM (${matchRowsSql(sql, plan)}) EXCEPT SELECT seq FROM bad),
+    roster(seq) AS MATERIALIZED (
+      SELECT seq FROM (${rosterRowsSql(sql, plan)})
+      EXCEPT SELECT seq FROM bad EXCEPT SELECT seq FROM matched)
+    SELECT d.rowid AS seq, d.id AS id, CASE
+      WHEN r.state NOT IN ${DECIDED} THEN 'U'
+      WHEN r.source_version < ${sql.bind(plan.minVersion)} THEN 'O'
+      WHEN ${staleSql(sql, plan)} OR NOT (${qualifies(sql, plan, "r")})
+        OR EXISTS (SELECT 1 FROM bad WHERE bad.seq = r.seq)
+        OR EXISTS (SELECT 1 FROM roster WHERE roster.seq = r.seq) THEN 'U'
+      ELSE NULL END AS verdict
+    FROM documents d INDEXED BY idx_documents_source_id
+    CROSS JOIN document_filter_records r ON r.seq = d.rowid
+    WHERE d.source_id = ${sql.bind(plan.sourceId)}`,
+  );
+}
+
+/**
+ * Readable record numbers from the materialized rows. Share-only filters
+ * start from matching postings; hide filters check compact scalar rows.
+ * No document metadata or content is read.
+ */
+export function filterReadableRowsSql(
+  compiled: CompiledFilter,
+  declaration: FilterValueDeclaration,
+): FilterSql | null {
+  const plan = planOf(compiled, declaration);
+  if (!plan) return null;
+  return fragment((sql) => {
+    const common = `WITH
+      bad(seq) AS MATERIALIZED (SELECT DISTINCT seq FROM (${unlistedRecordsSql(sql, plan)})),
+      matched(seq) AS MATERIALIZED (
+        SELECT seq FROM (${matchRowsSql(sql, plan)}) EXCEPT SELECT seq FROM bad)`;
+    if (compiled.whenMatched === "R")
+      return `${common}
+        SELECT r.seq FROM matched m
+        CROSS JOIN document_filter_records r ON r.seq = m.seq
+        WHERE r.state IN ${DECIDED} AND ${qualifies(sql, plan, "r")}
+          AND NOT (${staleSql(sql, plan)})`;
+    return `${common},
+      roster(seq) AS MATERIALIZED (
+        SELECT seq FROM (${rosterRowsSql(sql, plan)})
+        EXCEPT SELECT seq FROM bad EXCEPT SELECT seq FROM matched)
+      SELECT r.seq FROM documents d INDEXED BY idx_documents_source_id
+      CROSS JOIN document_filter_records r ON r.seq = d.rowid
+      WHERE d.source_id = ${sql.bind(plan.sourceId)} AND r.state IN ${DECIDED}
+        AND ${qualifies(sql, plan, "r")} AND NOT (${staleSql(sql, plan)})
+        AND NOT EXISTS (SELECT 1 FROM bad WHERE bad.seq = r.seq)
+        AND NOT EXISTS (SELECT 1 FROM matched WHERE matched.seq = r.seq)
+        AND NOT EXISTS (SELECT 1 FROM roster WHERE roster.seq = r.seq)`;
+  });
+}

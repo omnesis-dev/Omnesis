@@ -247,6 +247,9 @@ export function registerFilterSqlFunctions(db: Db): void {
 /** The text {@link FILTER_PEOPLE_SQL_FUNCTION} takes as its second argument. */
 export function encodeFilterPeopleSpec(spec: FilterPeopleSpec): string {
   return JSON.stringify({
+    // The reader's meaning participates in corpus and index-copy digests, so
+    // a stricter identifier reader cannot reuse rows cut under older rules.
+    revision: 2,
     roles: spec.roles,
     kinds: spec.kinds,
     maxPeople: spec.maxPeople,

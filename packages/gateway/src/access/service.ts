@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { labFeatureEnabled } from "../lab/store.js";
+import { sourceFilterIndexingActive } from "./filter-indexing.js";
 import { hasSavedScopePolicySource } from "./scope-policy-source-index.js";
 import {
   agentDeviceAuthorizations,
@@ -27,6 +29,7 @@ import { getLiveLevelRow } from "./store-level-summaries.js";
 import { getConnectionGrant } from "./store-levels.js";
 import { getGrantCapabilities, getLevelCapabilities } from "./store-rules.js";
 import { levelHasUsableAnswer } from "./store-level-writes.js";
+import type { AccessSummaryReads } from "./summary-reads.js";
 import type { Db } from "../data/types.js";
 import type { WriteGate } from "../write-gate.js";
 import type {
@@ -73,6 +76,7 @@ export class AccessService {
   constructor(
     private readonly reader: Db,
     private readonly writer: WriteGate,
+    private readonly summaryReads?: Partial<AccessSummaryReads>,
   ) {}
 
   hasSavedSourceFilters(sourceId: string): boolean {
@@ -312,6 +316,15 @@ export class AccessService {
       ...listAccessOverview(this.reader),
       pendingRequests: this.pendingRequests(),
     };
+  }
+
+  /** Filter-enabled owner requests avoid materializing the overview on the event loop. */
+  overviewForRequest() {
+    if (!this.summaryReads?.filterAccessOverview) return Promise.resolve(this.overview());
+    return labFeatureEnabled(this.reader, "sourceFilters") ||
+      sourceFilterIndexingActive(this.reader)
+      ? this.summaryReads.filterAccessOverview()
+      : Promise.resolve(this.overview());
   }
 
   /** The agent access requests waiting for the owner, without the rest of the overview. */

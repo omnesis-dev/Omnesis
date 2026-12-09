@@ -71,12 +71,19 @@ describe("canonical source-filter identifiers", () => {
     expect(value("email", raw)).toBe(expected);
   });
 
-  it.each(["maya", "@example.org", "maya@", "maya@localhost", "maya reeves@example.org", ""])(
-    "refuses %j as an email address",
-    (raw) => {
-      expect(value("email", raw)).toBeNull();
-    },
-  );
+  it.each([
+    "maya",
+    "@example.org",
+    "maya@",
+    "maya@localhost",
+    "maya reeves@example.org",
+    "%20maya@example.org",
+    "maya%0a@example.org",
+    "maya%09@example.org",
+    "",
+  ])("refuses %j as an email address", (raw) => {
+    expect(value("email", raw)).toBeNull();
+  });
 
   it.each([
     ["example.org", "example.org"],

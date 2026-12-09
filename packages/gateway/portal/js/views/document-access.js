@@ -12,6 +12,8 @@ import { getDocumentAccess } from "../api.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { sourceIcon } from "../lib/format.js";
+import { AgentIcon, agentIconForApp } from "./access/agent-brand.js";
+import { ExternalAgentGlyph } from "./audit/shared.js";
 import { CapabilityPill } from "../components/access-pills.js";
 
 /** The two ways an agent reads, in the order the page lists them. */
@@ -28,7 +30,9 @@ function VerdictMark({ readable }) {
 
 /** One agent on a level: a connection by its name, an integration with its pill. */
 function Agent({ agent }) {
+  const icon = agentIconForApp(agent.app);
   return html`<li class="doc-access-agent">
+    <span aria-hidden="true">${icon ? html`<${AgentIcon} icon=${icon} size=${18} />` : html`<${ExternalAgentGlyph} />`}</span>
     <span>${agent.name}</span>
     ${agent.kind === "device" ? html`<span class="portal-pill">${t("filters.docAccess.integration")}</span>` : null}
   </li>`;

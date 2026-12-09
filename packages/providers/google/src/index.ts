@@ -296,7 +296,7 @@ export default defineProvider<GoogleContext>({
         requires: ["state-envelope"],
       },
       documentEventProfile: googleCalendarDocumentEventProfile,
-      resyncCost: "This reads every event on every calendar again from Google.",
+      resyncCost: "This rereads events in the configured calendar history window from Google.",
       async create({ dataCutoff }, ctx) {
         const source = new GoogleCalendarSource(
           authFor(ctx, "calendar"),

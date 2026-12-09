@@ -249,6 +249,8 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
 };
 
 export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
+  rereadLimit:
+    "A reread covers events from one year ago to one year ahead, or from your configured history cutoff. Retained events outside this window are not refreshed.",
   documentTypes: ["event"],
   // The organizer is recorded as the event's author, invitees as attendees,
   // and email addresses or phone numbers in the description as mentions.
@@ -382,6 +384,8 @@ export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
  * `extra.pages` and `extra.truncated`.
  */
 export const googleDriveDocumentEventProfile: DocumentEventProfile = {
+  rereadLimit:
+    "A reread lists files currently available outside Trash. Files that are no longer accessible, excluded by your settings, too large, or no longer extractable are not refreshed.",
   documentTypes: ["file"],
   personRoles: ["owner", "author", "recipient", "mentioned"],
   metadataFields: [

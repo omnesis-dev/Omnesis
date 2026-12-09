@@ -175,6 +175,8 @@ const ROUTES: Call[] = [
   },
   { method: "GET", path: "/admin/documents/team-day/filter-details" },
   { method: "GET", path: "/admin/documents/team-day/access" },
+  { method: "GET", path: `/admin/access/source-filters/${SOURCE}/readiness` },
+  { method: "POST", path: `/admin/access/source-filters/${SOURCE}/unchecked`, body: { policy } },
 ];
 
 function send(target: Hono<AppEnv>, call: Call, headers: Record<string, string> = {}) {
@@ -220,8 +222,8 @@ describe("who may call the owner's filter routes", () => {
     },
   );
 
-  test("a portal change needs its synchronizer token, and a phone that is not the owner's is refused", async () => {
-    const preview = ROUTES[2]!;
+  test("identifier changes need owner-editor authority and portal CSRF", async () => {
+    const preview = ROUTES[3]!;
     expect((await send(app(portal), preview)).status).toBe(403);
     expect((await send(app(portal), preview, { "X-Omnesis-CSRF": "incorrect" })).status).toBe(403);
     expect((await send(app({ ...native, scopes: [SCOPE_READ] }), preview)).status).toBe(403);
@@ -232,6 +234,14 @@ describe("who may call the owner's filter routes", () => {
 });
 
 describe("what the routes return", () => {
+  test("an ordinary admin token may preview and inspect without owner-editor authority", async () => {
+    const admin = { ...native, deviceId: null };
+    expect((await send(app(admin), ROUTES[2]!)).status).toBe(200);
+    expect((await send(app(admin), ROUTES.at(-1)!)).status).toBe(200);
+    expect((await send(app(admin), ROUTES[3]!)).status).toBe(403);
+    expect((await send(app({ ...admin, scopes: [SCOPE_READ] }), ROUTES[2]!)).status).toBe(403);
+  });
+
   test("the editor answers at once, then with its counts", async () => {
     const target = app(native);
     const first = (await (await send(target, ROUTES[0]!)).json()) as Record<string, any>;

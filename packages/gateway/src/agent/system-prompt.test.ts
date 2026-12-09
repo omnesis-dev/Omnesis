@@ -550,6 +550,14 @@ describe("renderSourceRestrictedAnswerSection — a restricted Answer's groundin
     expect(section).toContain("stays attributed to the source it was read from");
   });
 
+  test("treats missing evidence as limited visibility without disclosing hidden content", () => {
+    const section = renderSourceRestrictedAnswerSection(["fictional-chat"]);
+    expect(section).toContain("may withhold individual items even within a permitted source");
+    expect(section).toContain('say "I can\'t see that in the content available to me"');
+    expect(section).toContain("rather than claiming it does not exist, is not indexed");
+    expect(section).toContain("Do not speculate about or reveal hidden items");
+  });
+
   test("says so when the grant reaches no configured source at all", () => {
     const section = renderSourceRestrictedAnswerSection([]);
     expect(section).toContain("No source is currently reachable through this grant.");

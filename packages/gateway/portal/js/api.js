@@ -1077,8 +1077,8 @@ export const getAccessOverview = (signal) =>
  * One account's filter editor: its devices, and per filterable field the
  * nouns, the picker, whether a filter can use it yet and its counts.
  */
-export const getSourceFilterEditor = (sourceId, signal) =>
-  request("GET", `/admin/access/source-filters/${encodeURIComponent(sourceId)}`, { signal, cache: "no-store" });
+export const getSourceFilterEditor = (sourceId, signal, readinessOnly = false) =>
+  request("GET", `/admin/access/source-filters/${encodeURIComponent(sourceId)}${readinessOnly ? "/readiness" : ""}`, { signal, cache: "no-store" });
 
 /** One page of a field's items: `{ field, q?, parentId?, device?, cursor? }`. */
 export const getSourceFilterOptions = (sourceId, query, signal) =>
@@ -2268,3 +2268,7 @@ export const setRecordingConversationTitle = (id, n, title) =>
   request("PUT", `${recordingPath(id)}/conversations/${encodeURIComponent(String(n))}/title`, {
     body: { title },
   });
+
+/** Owner inspection of records that a filter cannot judge. */
+export const getUncheckedFilterRecords = (sourceId, policy, options = {}, signal) =>
+  request("POST", `/admin/access/source-filters/${encodeURIComponent(sourceId)}/unchecked`, { body: { policy, ...options }, signal });

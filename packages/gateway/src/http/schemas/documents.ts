@@ -474,6 +474,7 @@ const filterListItemSchema = z.object({
   id: filterListId,
   label: z.string().max(FILTER_LIST_LIMITS.labelLength),
   parentId: filterListId.optional(),
+  equivalentTo: filterListId.optional(),
   members: z
     .array(
       z.object({

@@ -679,6 +679,7 @@ export const sourceDocumentProfilesBody = z.object({
       // counts as 0 and cannot replace a profile published with a version.
       outputRevision: sourceVersionShape.optional(),
       profile: z.object({
+        rereadLimit: z.string().min(1).max(1000).optional(),
         documentTypes: z.array(nonEmptyString).optional(),
         personRoles: z.array(z.enum(PERSON_ROLES)).optional(),
         metadataFields: z.array(documentMetadataFieldSpecSchema).optional(),

@@ -69,6 +69,9 @@ function canonicalPhone(raw: string): string | null {
 }
 
 function canonicalEmail(raw: string): string | null {
+  // Percent-encoded controls/whitespace are capture artefacts, not a mailbox
+  // spelling. Keeping them would let an owner save a rule that matches nobody.
+  if (/%(?:0[0-9a-f]|1[0-9a-f]|20|7f)/i.test(raw)) return null;
   let value = raw.normalize("NFKC").trim();
   const angle = /<([^<>]*)>$/.exec(value);
   if (angle) value = angle[1]!;

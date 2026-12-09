@@ -5,7 +5,13 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
-import { hide, insertDocument, person } from "../access/filter-test-utils.js";
+import {
+  hide,
+  insertDocument,
+  person,
+  LEDGER_PROFILE,
+  publishProfile,
+} from "../access/filter-test-utils.js";
 import { refreshSourceStatsRow } from "../data/repositories/SourceStatsRepository.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { directSourceCoverage } from "./direct-list-sources.js";
@@ -78,7 +84,55 @@ describe("directSourceCoverage", () => {
     expect(listed(direct())[LEDGER]).toMatchObject({ documentCount: 2 });
   });
 
-  it("gives no count or dates for an account read through a filter", () => {
+  it("counts the intersection of multiple policies on the same source", () => {
+    publishProfile(db, "ledger", 3, LEDGER_PROFILE);
+    for (const [number, email] of [
+      [1, "maya@example.org"],
+      [2, "jamie@example.org"],
+    ] as const)
+      db.prepare("UPDATE documents SET metadata = ? WHERE id = ?").run(
+        JSON.stringify({
+          documentType: "entry",
+          people: [{ role: "sender", emails: [email] }],
+          extra: {},
+        }),
+        `${LEDGER}-${number}`,
+      );
+    const maya = hide(LEDGER, [person("Maya", ["email", "maya@example.org"])]);
+    const jamie = hide(LEDGER, [person("Jamie", ["email", "jamie@example.org"])]);
+    expect(
+      listed(direct({ filterRevision: 1, scopePolicies: [maya] }))[LEDGER]?.documentCount,
+    ).toBe(1);
+    expect(
+      listed(direct({ filterRevision: 1, scopePolicies: [jamie] }))[LEDGER]?.documentCount,
+    ).toBe(1);
+    expect(
+      listed(direct({ filterRevision: 1, scopePolicies: [maya, jamie] }))[LEDGER],
+    ).toMatchObject({
+      documentCount: 0,
+      earliestSourceDate: null,
+      latestSourceDate: null,
+    });
+  });
+
+  it("counts only readable items and withholds dates for a filtered account", () => {
+    publishProfile(db, "ledger", 3, LEDGER_PROFILE);
+    db.prepare("UPDATE documents SET metadata = ? WHERE id = ?").run(
+      JSON.stringify({
+        documentType: "entry",
+        people: [{ role: "sender", emails: ["maya@example.org"], name: "Maya" }],
+        extra: {},
+      }),
+      `${LEDGER}-1`,
+    );
+    db.prepare("UPDATE documents SET metadata = ? WHERE id = ?").run(
+      JSON.stringify({
+        documentType: "entry",
+        people: [{ role: "sender", emails: ["jamie@example.org"], name: "Jamie" }],
+        extra: {},
+      }),
+      `${LEDGER}-2`,
+    );
     const sources = listed(
       direct({
         filterRevision: 1,
@@ -86,7 +140,7 @@ describe("directSourceCoverage", () => {
       }),
     );
     expect(sources[LEDGER]).toMatchObject({
-      documentCount: null,
+      documentCount: 1,
       earliestSourceDate: null,
       latestSourceDate: null,
     });

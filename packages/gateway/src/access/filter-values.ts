@@ -1045,11 +1045,18 @@ export function applyFilterValueWork(
   );
   let applied = 0;
   const step = 50;
-  for (let offset = 0; offset < ordered.length; offset += step) {
+  let offset = 0;
+  while (offset < ordered.length) {
     if (offset > 0 && shouldYield()) return { applied, remaining: ordered.slice(offset) };
+    const end = Math.min(offset + step, ordered.length);
     db.transaction(() => {
       const writer = new RowWriter(db);
-      for (const item of ordered.slice(offset, offset + step)) {
+      const first = offset;
+      while (offset < end) {
+        // Commit a partial slice before yielding, even if fifty records would
+        // take longer than the writer's latency budget on this store.
+        if (offset > first && shouldYield()) break;
+        const item = ordered[offset++]!;
         if (revision.get(item.documentId)?.revision !== item.revision) continue;
         if (!item.document || !item.cut) {
           writer.forget(item.documentId);

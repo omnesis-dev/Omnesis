@@ -139,6 +139,13 @@ export interface FilterListItem {
   label: string;
   /** The id of the node above, for a tree. Absent on a root. */
   parentId?: string;
+  /**
+   * Another listed id for this same item. Pickers offer that item once and
+   * save both ids explicitly when selected. Existing saved ids retain their
+   * exact meaning. Only membership fields use equivalence; the target is a
+   * listed item without its own equivalentTo.
+   */
+  equivalentTo?: string;
   /** Who belongs to the item, when the field declares `listsMembers`. */
   members?: FilterIdentifier[];
   /**

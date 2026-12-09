@@ -7,7 +7,7 @@
 // gateway's; this module only lays it out.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { getSourceFilterEditor, resyncSource } from "../api.js";
 import { t } from "../lib/i18n.js";
 import { scopeLabelGeneration, useScopeLabelGeneration } from "./source-filter-labels.js";
@@ -115,26 +115,43 @@ export function editorPollDelay(editor, forced = false) {
 // own schedule.
 const editors = new Map();
 const listeners = new Set();
-const announce = () => {
-  for (const listener of listeners) listener();
+const announce = (entry) => {
+  for (const listener of listeners) listener(entry);
 };
 
-function editorEntry(sourceId) {
-  const key = JSON.stringify([scopeLabelGeneration(), sourceId]);
+function editorEntry(sourceId, summary = false) {
+  const key = JSON.stringify([scopeLabelGeneration(), sourceId, summary]);
   for (const stale of editors.keys())
     if (JSON.parse(stale)[0] !== scopeLabelGeneration()) editors.delete(stale);
   let entry = editors.get(key);
   if (!entry) {
-    entry = { sourceId, data: null, error: "", loading: false, generation: scopeLabelGeneration() };
+    entry = { sourceId, summary, data: null, error: "", loading: false, generation: scopeLabelGeneration() };
     editors.set(key, entry);
   }
   return entry;
 }
 
+const editorQueue = [];
+let activeEditorReads = 0;
+const MAX_EDITOR_READS = 3;
+
 function readEditor(entry) {
   if (entry.loading) return;
   entry.loading = true;
-  getSourceFilterEditor(entry.sourceId)
+  editorQueue.push(entry);
+  drainEditorReads();
+}
+
+function drainEditorReads() {
+  if (activeEditorReads >= MAX_EDITOR_READS || !editorQueue.length) return;
+  const entry = editorQueue.shift();
+  if (entry.generation !== scopeLabelGeneration()) {
+    entry.loading = false;
+    drainEditorReads();
+    return;
+  }
+  activeEditorReads++;
+  Promise.resolve().then(() => getSourceFilterEditor(entry.sourceId, undefined, entry.summary))
     .then(
       (data) => {
         if (data?.sourceId !== entry.sourceId) throw new Error("mismatched editor");
@@ -150,7 +167,12 @@ function readEditor(entry) {
     })
     .finally(() => {
       entry.loading = false;
-      if (entry.generation === scopeLabelGeneration()) announce();
+      activeEditorReads--;
+      drainEditorReads();
+      if (entry.generation === scopeLabelGeneration()) {
+        if (entry.refreshAgain) { entry.refreshAgain = false; readEditor(entry); }
+        announce(entry);
+      }
     });
 }
 
@@ -159,24 +181,30 @@ function readEditor(entry) {
  * opens and again while any field is still changing, or while `expectChange`
  * says the owner just asked for a change the gateway has not reported yet.
  */
-export function useSourceFilterEditor(sourceId, { watch = false, expectChange = false } = {}) {
+export function useSourceFilterEditor(sourceId, { watch = false, expectChange = false, summary = false, refreshKey } = {}) {
   const generation = useScopeLabelGeneration();
-  const [, setVersion] = useState(0);
-  const entry = sourceId ? editorEntry(sourceId) : null;
+  const [version, setVersion] = useState(0);
+  const previousRefresh = useRef(refreshKey);
+  const entry = sourceId ? editorEntry(sourceId, summary) : null;
   useEffect(() => {
-    const update = () => setVersion((value) => value + 1);
+    const update = (changed) => { if (changed === entry) setVersion((value) => value + 1); };
     listeners.add(update);
     return () => listeners.delete(update);
-  }, []);
+  }, [entry]);
   useEffect(() => {
-    if (entry && (watch || (!entry.data && !entry.error))) readEditor(entry);
-  }, [sourceId, generation, watch]);
+    const changed = previousRefresh.current !== refreshKey;
+    previousRefresh.current = refreshKey;
+    if (entry && (watch || (!entry.data && !entry.error))) {
+      if (changed && entry.loading) entry.refreshAgain = true;
+      else readEditor(entry);
+    }
+  }, [sourceId, generation, watch, summary, refreshKey]);
   const delay = watch && entry && !entry.loading ? editorPollDelay(entry.data, expectChange) : null;
   useEffect(() => {
     if (delay == null || !entry) return;
     const timer = setTimeout(() => readEditor(entry), delay);
     return () => clearTimeout(timer);
-  }, [entry, entry?.data, delay]);
+  }, [entry, entry?.data, delay, version]);
   return {
     data: entry?.data ?? null,
     error: entry?.data ? "" : (entry?.error ?? ""),
@@ -276,6 +304,35 @@ export function FilterFieldState({ source, state, starting = false, error = "", 
 }
 
 /** Start the in-place resync a field asked for. */
-export function resyncForFilters(source) {
-  return resyncSource(accountIdOf(source), { mode: "in-place" });
+export async function resyncForFilters(source) {
+  const sourceId = accountIdOf(source);
+  const result = await resyncSource(sourceId, { mode: "in-place" });
+  // The modal reloads its full editor. The page has a separate summary
+  // cache, which must begin watching this resync as well.
+  for (const entry of editors.values()) {
+    if (!entry.summary || entry.sourceId !== sourceId || entry.generation !== scopeLabelGeneration()) continue;
+    if (entry.loading) entry.refreshAgain = true;
+    else readEditor(entry);
+  }
+  return result;
+}
+
+/** Filter readiness remains visible while the owner does other work. */
+export function SourceFilterReadinessSummary({ sourceId, refreshKey }) {
+  const { data, error, reload } = useSourceFilterEditor(sourceId, { watch: true, summary: true, refreshKey });
+  if (error) return html`<div class="source-filter-readiness" role="status">
+    <p>${error}</p><button type="button" class="btn-secondary" onClick=${reload}>${t("filters.common.tryAgain")}</button>
+  </div>`;
+  if (!data?.fields?.length) return null;
+  const groups = waitingFieldGroups(data);
+  return html`<div class="source-filter-readiness" role="status">
+    ${groups.length
+      ? groups.map((group) => html`<div key=${group.key}>
+          <p>${group.state.text}</p>
+          ${group.state.status === "resyncing" && group.state.total != null
+            ? html`<${ResyncProgress} processed=${group.state.processed} total=${group.state.total} label=${group.state.text} />`
+            : null}
+        </div>`)
+      : html`<p>${t("filters.fields.ready")}</p>`}
+  </div>`;
 }

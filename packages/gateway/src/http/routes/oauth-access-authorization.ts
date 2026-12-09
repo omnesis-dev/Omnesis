@@ -480,7 +480,7 @@ export function mountOAuthAuthorizationRoutes(
         : new Set<string>(),
     ]);
     return {
-      ...access.overview(),
+      ...(await access.overviewForRequest()),
       oauth: urls
         ? {
             resource: urls.resource,

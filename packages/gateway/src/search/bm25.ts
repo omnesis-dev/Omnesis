@@ -12,7 +12,8 @@
  * version keeps answering by its own rules until its successor is current.
  */
 
-import { scopeSearchActive } from "./scope-authorization.js";
+import { scopedRowidAuthorizer } from "./scope-membership.js";
+import { scopeSearchActive, scopeSearchCheckpoint } from "./scope-authorization.js";
 import type Database from "better-sqlite3";
 type Db = Database.Database;
 import { buildLexicalFilter, buildMetadataFilter } from "./metadata.js";
@@ -255,6 +256,8 @@ export function filterCommonTokens(
  * filters every row it returns.
  */
 export interface LexicalFilter {
+  /** Resolve permission for the matching posting head before any BM25 scores are accumulated. */
+  authorizeRowids?: (rowids: readonly number[]) => ReadonlySet<number>;
   sourceIds?: readonly string[];
   excludeSourceIds?: readonly string[];
   documentTypes?: readonly string[];
@@ -378,9 +381,9 @@ export function bm25Search(
   const prefixLastToken = opts?.prefixLastToken;
   const threshold = opts?.commonTokenThreshold ?? 0;
 
-  // A filtered search matches inside its visible set, which only the FTS5 path below does.
-  const ranker = scopeSearchActive(db) ? undefined : opts?.ranker;
-  if (!docIds && ranker) {
+  const scoped = scopeSearchActive(db);
+  const ranker = opts?.ranker;
+  if ((!docIds || scoped) && ranker) {
     const stats = threshold > 0 ? ranker.stats?.(db) : undefined;
     // A ranker that cannot follow the change log just now declines; FTS5 ranks.
     if (stats !== null) {
@@ -395,7 +398,12 @@ export function bm25Search(
         filter,
         limit,
         prefixLastToken,
-        buildLexicalFilter(filters),
+        scoped
+          ? {
+              ...buildLexicalFilter(filters),
+              authorizeRowids: scopedRowidAuthorizer(db, filters, docIds),
+            }
+          : buildLexicalFilter(filters),
       );
       if (rows) {
         return {
@@ -503,6 +511,7 @@ function rankWithRanker(
         ...(lexicalFilter ? { filter: lexicalFilter } : {}),
       });
     } catch (err) {
+      scopeSearchCheckpoint(db);
       log.warn(
         `in-memory BM25 ranking failed; FTS5 ranks instead: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -565,25 +574,27 @@ function joinRanked(
   limit: number,
 ): ScoredRow[] {
   if (ranked.length === 0) return [];
-  const byRowid = new Map(
-    db
-      .prepare<(string | number)[], Omit<Bm25Row, "bm25_score">>(
-        `SELECT ${CHUNK_COLUMNS}
+  return withDocIdRestriction(db, "c.document_id", undefined, ({ clause, params }) => {
+    const byRowid = new Map(
+      db
+        .prepare<(string | number)[], Omit<Bm25Row, "bm25_score">>(
+          `SELECT ${CHUNK_COLUMNS}
          FROM chunks c
          WHERE c.rowid IN (SELECT value FROM json_each(?))
            AND ${visibleChunkClause("c")}
-           AND ${filter.clause}`,
-      )
-      .all(JSON.stringify(ranked.map((r) => r.rowid)), ...filter.params)
-      .map((row) => [row.rowid, row]),
-  );
-  const rows: ScoredRow[] = [];
-  for (const r of ranked) {
-    const row = byRowid.get(r.rowid);
-    if (row) rows.push({ ...row, score: r.score });
-    if (rows.length === limit) break;
-  }
-  return rows;
+           AND ${filter.clause}${clause}`,
+        )
+        .all(JSON.stringify(ranked.map((r) => r.rowid)), ...filter.params, ...params)
+        .map((row) => [row.rowid, row]),
+    );
+    const rows: ScoredRow[] = [];
+    for (const r of ranked) {
+      const row = byRowid.get(r.rowid);
+      if (row) rows.push({ ...row, score: r.score });
+      if (rows.length === limit) break;
+    }
+    return rows;
+  });
 }
 
 /**
@@ -608,8 +619,11 @@ function filterFirst(
         .prepare<(string | number)[], Bm25Row>(
           `SELECT ${CHUNK_COLUMNS},
                   bm25(chunks_fts, 1.0, 2.0) as bm25_score
-           FROM chunks_fts
-           JOIN chunks c ON chunks_fts.rowid = c.rowid
+           ${
+             scopeSearchActive(db)
+               ? "FROM chunks c CROSS JOIN chunks_fts ON chunks_fts.rowid = c.rowid"
+               : "FROM chunks_fts JOIN chunks c ON chunks_fts.rowid = c.rowid"
+           }
            WHERE chunks_fts MATCH ?
              AND ${visibleChunkClause("c")}
              AND ${filter.clause}${docIdClause}

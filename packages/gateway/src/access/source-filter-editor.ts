@@ -25,6 +25,8 @@ import {
 } from "@omnesis/types";
 import { countDocumentsBySourceVersion } from "../data/repositories/SourceVersionCountRepository.js";
 import { KNOWLEDGE_READ_SOURCE_IDS } from "../agent/knowledge-read-policy.js";
+import { readUncheckedFilterRecords } from "./filter-unchecked.js";
+import { smallAllowedDocumentIds } from "./small-allowed-documents.js";
 import { createCorpusAuthorization } from "./corpus-authorization.js";
 import { documentAccessGrant } from "./document-inclusion.js";
 import { filterFieldsFor } from "./filter-fields.js";
@@ -35,7 +37,7 @@ import {
   type DocumentAccessGrant,
 } from "./filter-decision.js";
 import {
-  countFilterEntries,
+  countFilterOptionEntries,
   readDocumentFilterDetails,
   readFilterOptions,
   readFilterPreview,
@@ -49,6 +51,7 @@ import { FILTER_PEOPLE_FIELD, filterDeclarationDigest } from "./filter-sql.js";
 import {
   countUnmatchedRecords,
   filterAccountLabel,
+  filterRereadLimit,
   filterSourceName,
   readSourceFilterReadiness,
   type FilterDevice,
@@ -142,6 +145,7 @@ export function sourceFilterStamp(db: Db, sourceId: string): string {
         JSON.stringify([
           sourceId,
           filterDeclarationDigest(filterFieldsFor(db, sourceTypeOf(sourceId))),
+          filterRereadLimit(db, sourceId),
           lists,
           newest ?? null,
           countDocumentsBySourceVersion(db, sourceId),
@@ -283,7 +287,10 @@ export function readSourceFilterFieldCounts(
   return {
     tooOld: entry.tooOld,
     unmatched,
-    tooOldText: entry.tooOld > 0 ? tooOldCountText(entry.tooOld) : null,
+    tooOldText:
+      entry.tooOld > 0
+        ? [tooOldCountText(entry.tooOld), filterRereadLimit(db, sourceId)].filter(Boolean).join(" ")
+        : null,
     unmatchedText: unmatched > 0 ? unmatchedCountText(unmatched, entry.noun) : null,
   };
 }
@@ -305,8 +312,19 @@ export function readSourceFilterOptionsPage(
 }
 
 /** How many records each entry would share on its own, among every record of the account. */
-export function readSourceFilterEntryCounts(db: Db, sourceId: string, refs: FilterRef[]): number[] {
-  return countFilterEntries(db, sourceId, filterFieldsFor(db, sourceTypeOf(sourceId)), refs);
+export function readSourceFilterEntryCounts(
+  db: Db,
+  sourceId: string,
+  refs: FilterRef[],
+  groups?: FilterRef[][],
+): number[] {
+  return countFilterOptionEntries(
+    db,
+    sourceId,
+    filterFieldsFor(db, sourceTypeOf(sourceId)),
+    refs,
+    groups,
+  );
 }
 
 export type SourceFilterPreview = FilterPreview & {
@@ -364,7 +382,12 @@ export function readSourceFilterPreview(
     value: {
       ...preview.value,
       connected: true,
-      tooOldText: preview.value.tooOld > 0 ? tooOldCountText(preview.value.tooOld) : null,
+      tooOldText:
+        preview.value.tooOld > 0
+          ? [tooOldCountText(preview.value.tooOld), filterRereadLimit(db, sourceId)]
+              .filter(Boolean)
+              .join(" ")
+          : null,
       unmatchedText:
         preview.value.unmatched > 0 ? unmatchedCountText(preview.value.unmatched, noun) : null,
     },
@@ -534,7 +557,7 @@ export interface DocumentAccessAudit {
   levels: Array<{
     id: string;
     name: string;
-    agents: Array<{ id: string; name: string; kind: "connection" | "device" }>;
+    agents: Array<{ id: string; name: string; kind: "connection" | "device"; app?: string | null }>;
     answer: AuditVerdict;
     direct: AuditVerdict;
   }>;
@@ -617,6 +640,17 @@ export function readDocumentAccessAudit(
     const connectionName = db.prepare<[string], { name: string }>(
       "SELECT name FROM access_grants WHERE id = ?",
     );
+    const connectionApp = db.prepare<[string, number], { app: string }>(
+      `SELECT oc.client_name AS app FROM principal_credentials c
+         JOIN oauth_clients oc ON oc.client_id = c.oauth_client_id
+        WHERE c.grant_id = ? AND c.revoked_at IS NULL AND c.status = 'active'
+          AND (c.expires_at IS NULL OR c.expires_at > ?)
+        ORDER BY c.created_at DESC, c.id DESC LIMIT 1`,
+    );
+    const deviceApp = db.prepare<[string], { app: string | null }>(
+      `SELECT json_extract(capabilities, '$.agentIntegration.harness') AS app
+         FROM devices WHERE id = ? AND json_valid(capabilities)`,
+    );
     const levels = db
       .prepare<[], { id: string; name: string; revision: number }>(
         "SELECT id, name, revision FROM access_levels WHERE revoked_at IS NULL",
@@ -634,11 +668,13 @@ export function readDocumentAccessAudit(
           ...liveLevelMemberGrantIds(db, level.id, now).map((id) => ({
             id,
             name: connectionName.get(id)?.name ?? id,
+            app: connectionApp.get(id, now)?.app ?? null,
             kind: "connection" as const,
           })),
           ...(devices.get(level.id) ?? []).map((device) => ({
             id: device.id,
             name: device.name,
+            app: deviceApp.get(device.id)?.app ?? null,
             kind: "device" as const,
           })),
         ],
@@ -666,6 +702,8 @@ export function readDocumentAccessAudit(
 /** The reads above, and the result check of a filtered search, as one read port. */
 export const SOURCE_FILTER_READS = {
   sourceFilterEditor: readSourceFilterEditor,
+  smallAllowedDocumentIds,
+  sourceFilterUnchecked: readUncheckedFilterRecords,
   sourceFilterFieldCounts: readSourceFilterFieldCounts,
   sourceFilterOptionsPage: readSourceFilterOptionsPage,
   sourceFilterEntryCounts: readSourceFilterEntryCounts,

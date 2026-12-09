@@ -7,6 +7,10 @@ import { accountResyncText } from "../../access/filter-wording.js";
 import { runWithPriority } from "../../priority.js";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "../errors.js";
 import type {
+  UncheckedFilterRequest,
+  UncheckedFilterRecords,
+} from "../../access/filter-unchecked.js";
+import type {
   DocumentAccessAudit,
   DocumentFilterDetailsView,
   FilterEditorField,
@@ -59,10 +63,12 @@ export interface SourceFilterOptionsResponse {
   field: string;
   items: Array<{
     ref: FilterRef;
+    relatedRefs?: FilterRef[];
     label: string;
     shortLabel: string;
     count: number | null;
     parentId?: string;
+    path?: string[];
     hasChildren?: boolean;
     depth?: number;
     personId?: string;
@@ -121,7 +127,7 @@ export function summarizeResync(
       sourceName,
       processed: first.processed,
       total: first.total,
-      contentNoun,
+      contentNoun: first.unitName ?? "documents",
     }),
     processed: first.processed,
     ...(first.total === null ? {} : { total: first.total }),
@@ -208,6 +214,9 @@ export class SourceFilterService {
     private readonly canInspectSavedSource: (sourceId: string) => boolean = () => false,
     /** The source's own word for what an account holds ("emails"), when known. */
     private readonly contentNoun: (sourceId: string) => string | undefined = () => undefined,
+    private readonly readProgress: (
+      sourceId: string,
+    ) => { processed?: number; total?: number } | undefined = () => undefined,
   ) {}
 
   private assertEditable(sourceId: string): void {
@@ -241,13 +250,66 @@ export class SourceFilterService {
     }
   }
 
+  private withProgress(
+    sourceId: string,
+    sourceName: string,
+    fields: FilterEditorField[],
+  ): FilterEditorField[] {
+    const progress = this.readProgress(sourceId);
+    return fields.map((field) => {
+      if (field.state.status !== "resyncing" || !Number.isFinite(progress?.processed)) return field;
+      const processed = Math.max(0, progress!.processed!);
+      const total =
+        field.state.total !== null && Number.isFinite(progress?.total)
+          ? Math.max(processed, progress!.total!)
+          : null;
+      const unitName = this.contentNoun(sourceId) ?? "items";
+      return {
+        ...field,
+        state: {
+          ...field.state,
+          processed,
+          total,
+          unitName,
+          text: accountResyncText({
+            status: "resyncing",
+            sourceName,
+            processed,
+            total,
+            contentNoun: unitName,
+          }),
+        },
+      };
+    });
+  }
+
+  /** Lightweight page status: no background field or preview counts. */
+  async readiness(sourceId: string) {
+    this.assertEditable(sourceId);
+    const structure = await this.interactive(() => this.port().sourceFilterEditor(sourceId));
+    if (!structure) throw new NotFoundError("Source filter metadata was not found.");
+    const fields = this.withProgress(sourceId, structure.sourceName, structure.fields);
+    const resync = summarizeResync(structure.sourceName, fields, this.contentNoun(sourceId));
+    return {
+      sourceId: structure.sourceId,
+      fields,
+      ...(resync ? { resync } : {}),
+      ...(fields.some(
+        (field) => field.state.status === "resyncing" || field.state.status === "list-pending",
+      )
+        ? { retryAfterMs: FILTER_COUNTS_RETRY_MS }
+        : {}),
+    };
+  }
+
   async editor(sourceId: string): Promise<SourceFilterEditorResponse> {
     this.assertEditable(sourceId);
     const reads = this.port();
     const structure = await this.interactive(() => reads.sourceFilterEditor(sourceId));
     if (!structure) throw new NotFoundError("Source filter metadata was not found.");
     let pending = false;
-    const fields = structure.fields.map((field) => {
+    const updatedFields = this.withProgress(sourceId, structure.sourceName, structure.fields);
+    const fields = updatedFields.map((field) => {
       // A gone account has nothing to count.
       const counts = !structure.connected
         ? { tooOld: 0, unmatched: 0, tooOldText: null, unmatchedText: null }
@@ -268,11 +330,7 @@ export class SourceFilterService {
       };
     });
     if (fields.some((field) => field.state.status === "resyncing")) pending = true;
-    const resync = summarizeResync(
-      structure.sourceName,
-      structure.fields,
-      this.contentNoun(sourceId),
-    );
+    const resync = summarizeResync(structure.sourceName, updatedFields, this.contentNoun(sourceId));
     return {
       sourceId: structure.sourceId,
       sourceType: structure.sourceType,
@@ -292,12 +350,16 @@ export class SourceFilterService {
     const reads = this.port();
     const page = unwrap(await this.interactive(() => reads.sourceFilterOptionsPage(request)));
     const refs = page.items.map((item) => item.ref);
+    const groups = page.items.some((item) => item.relatedRefs?.length)
+      ? page.items.map((item) => [item.ref, ...(item.relatedRefs ?? [])])
+      : undefined;
     const counts =
       refs.length === 0
         ? []
-        : this.passes.getOrStart(
-            digest(["entry-counts", page.stamp, refs]),
-            async () => await reads.sourceFilterEntryCounts(request.sourceId, refs),
+        : this.passes.getOrStart(digest(["entry-counts", page.stamp, refs, groups]), async () =>
+            groups
+              ? await reads.sourceFilterEntryCounts(request.sourceId, refs, groups)
+              : await reads.sourceFilterEntryCounts(request.sourceId, refs),
           );
     return {
       sourceId: page.sourceId,
@@ -324,6 +386,17 @@ export class SourceFilterService {
     if (cached) return { status: "ready", ...unwrap(cached) };
     this.passes.getOrStart(key, async () => await reads.sourceFilterPreview(sourceId, filter));
     return { status: "pending", retryAfterMs: FILTER_COUNTS_RETRY_MS };
+  }
+
+  async unchecked(
+    sourceId: string,
+    request: UncheckedFilterRequest,
+  ): Promise<UncheckedFilterRecords> {
+    this.assertEditable(sourceId);
+    const reads = this.port();
+    if (!reads.sourceFilterUnchecked)
+      throw new ServiceUnavailableError("Filter inspection requires an available read worker.");
+    return unwrap(await this.interactive(() => reads.sourceFilterUnchecked(sourceId, request)));
   }
 
   identifier(

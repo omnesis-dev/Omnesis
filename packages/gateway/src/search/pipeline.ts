@@ -81,6 +81,8 @@ import {
   type SearchResultLinks,
 } from "./result-links.js";
 import {
+  DEFAULT_SEARCH_PARAMS,
+  DEFAULT_VECTOR_CONFIG,
   resolveSearchSettings,
   resolveDiversityConfig,
   resolveSourcePriorsConfig,
@@ -121,6 +123,11 @@ export class FilteredSearchUnavailableError extends Error {
 
 /** Where the results of a filtered search are checked against the corpus. */
 export interface FilterRecheckReads {
+  smallAllowedDocumentIds?(
+    grant: DocumentAccessGrant,
+    querySourceIds: readonly string[] | undefined,
+    limit: number,
+  ): Promise<string[] | null>;
   filterReadableDocumentIds(grant: DocumentAccessGrant, documentIds: string[]): Promise<string[]>;
 }
 
@@ -539,6 +546,12 @@ export class SearchPipeline {
         // Worker crashed / exited / init-failed / call rejected. Never fail the
         // unfiltered search on a dead worker — retain the main-thread fallback.
         this.searchWorkerFallbacks.error += 1;
+        if (scoped && err instanceof Error && err.name === "TimeoutError") {
+          throw new DOMException(
+            "Search with source filters exceeded its time budget. Try a narrower source or query.",
+            "TimeoutError",
+          );
+        }
         if (scoped) throw new FilteredSearchUnavailableError();
         log.warn(
           `search-worker candidate-gen failed, running on main: ${
@@ -748,6 +761,14 @@ export class SearchPipeline {
       const intersection = filters.sourceIds
         ? filters.sourceIds.filter((sourceId) => permitted.has(sourceId))
         : [...permitted];
+      if (intersection.length === 0 && scopePolicies.length) {
+        return {
+          results: [],
+          query: { original: query.text },
+          timing: { totalMs: Date.now() - startMs },
+          facets: { bySource: {}, byType: {} },
+        };
+      }
       filters.sourceIds =
         intersection.length > 0 ? intersection : ["\u0000omnesis:no-authorized-source"];
     }
@@ -763,7 +784,8 @@ export class SearchPipeline {
     // the same role bucket. Unresolved person refs (`from:typo`) push
     // a `person` notice so the caller learns why the result set is
     // empty rather than guessing.
-    const allowedDocumentIds = this.resolveAllowedDocumentIds(filters, notices);
+    let allowedDocumentIds = this.resolveAllowedDocumentIds(filters, notices);
+    let smallDocumentSet = false;
 
     const ctx: SearchStageContext = {
       query,
@@ -793,6 +815,36 @@ export class SearchPipeline {
         linkRefSource: this.linkRefSource,
       },
     };
+
+    if (filterGrant && this.filterRecheckReads?.smallAllowedDocumentIds) {
+      signal?.throwIfAborted();
+      const budget = Math.min(
+        DEFAULT_SEARCH_PARAMS.candidateLimit * DEFAULT_VECTOR_CONFIG.hnswOverFetch,
+        ctx.candidateLimit * ctx.vectorConfig.hnswOverFetch,
+      );
+      const small = await this.filterRecheckReads.smallAllowedDocumentIds(
+        filterGrant,
+        filters.sourceIds,
+        budget,
+      );
+      signal?.throwIfAborted();
+      if (small !== null) {
+        smallDocumentSet = true;
+        const permitted = new Set(small);
+        allowedDocumentIds = allowedDocumentIds
+          ? allowedDocumentIds.filter((id) => permitted.has(id))
+          : small;
+        ctx.allowedDocumentIds = allowedDocumentIds;
+        if (allowedDocumentIds.length === 0) {
+          return {
+            results: [],
+            query: { original: query.text },
+            timing: { totalMs: Date.now() - startMs },
+            facets: { bySource: {}, byType: {} },
+          };
+        }
+      }
+    }
 
     // Orchestration:
     //   1. Pre-stage (done above, on this thread): parse, filter merge,
@@ -919,6 +971,7 @@ export class SearchPipeline {
           ? {
               scopeAuthorization: {
                 filters: compiledFilters,
+                smallDocumentSet,
                 excludedSourceIds: authorization?.excludedSourceIds,
               },
             }

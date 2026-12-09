@@ -209,6 +209,7 @@ export function publishList(
       item.parentId ?? null,
       item.label,
       item.membersIncomplete === true,
+      item.equivalentTo ?? null,
     ]);
     for (const member of item.members ?? []) {
       rows.push(["member", item.id, member.type, member.value]);

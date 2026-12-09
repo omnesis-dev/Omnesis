@@ -251,6 +251,22 @@ const searchTemporal = z
 
 const searchVector = z
   .object({
+    filteredMinSimilarity: z
+      .number()
+      .min(-1)
+      .max(1)
+      .describe(
+        "Minimum cosine similarity for source-filtered vector candidates. Default 0.4; -1 disables the floor. Keyword matches remain eligible. Ordinary searches are unaffected.",
+      )
+      .optional(),
+    filteredAnnMaxCandidates: z
+      .number()
+      .int()
+      .positive()
+      .describe(
+        "Maximum ANN head for source-filtered searches before a cancellable exact fallback. Default 25000. This bounds each native ANN call without limiting readable results.",
+      )
+      .optional(),
     /** Over-fetch multiplier for HNSW post-filter. Default 10. */
     hnswOverFetch: z
       .number()
@@ -2039,6 +2055,14 @@ const gateway = z
      */
     searchWorker: z
       .object({
+        filteredTimeoutMs: z
+          .number()
+          .int()
+          .positive()
+          .describe(
+            "Deadline in milliseconds for source-filtered search candidate generation, including queue time. Default 30000. Unfiltered searches are unaffected.",
+          )
+          .optional(),
         concurrency: z
           .number()
           .int()

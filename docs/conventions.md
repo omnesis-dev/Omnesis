@@ -182,7 +182,12 @@ that is only whole then. The host compares the list's digest with the one the
 gateway reports and sends it only when it changed. A list describes what
 exists in the account, never which record belongs to what, so its cost grows
 with the number of labels or folders. The gateway switches to a list only
-once every page of it has arrived.
+once every page of it has arrived. A source may declare membership ids
+that identify the same item with `equivalentTo`, retaining each original id.
+The picker offers one entry and a new selection stores every related ref
+explicitly. This is presentation and authoring metadata: existing saved refs
+never expand when a list or identity mapping changes, and enforcement keeps
+matching their exact ids. Group counts are the union of their records.
 
 **One check.** `access/filter-sql.ts` compiles a saved filter into a verdict
 per record: readable, hidden by an item, not included, too old (the record's
@@ -195,6 +200,10 @@ compiler runs against the corpus and against the copy of the filterable
 details kept in the search index database (`indexer/filter-copy.ts`). Its
 statements call SQL functions that read people in every stored form; register
 them with `registerFilterSqlFunctions` on any connection that runs them.
+The encoded people-reader specification carries a semantic revision; bump it
+and invalidate projection headers through a keyed migration when identifier
+reading changes, so existing rows and index copies cannot preserve older
+matching rules.
 
 - A single read (fetch, URL lookup) and the owner's "who can read this
   document" page call `decideDocumentAccess` (`access/filter-decision.ts`), so

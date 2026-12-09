@@ -57,3 +57,14 @@ test("discovery monthly scan is a background IO task with a matching reader", ()
   expect(IoOps.get("io.knowledgeDiscoveryByMonth")?.runner).toBe("io");
   expect(typeof ioHandlers["io.knowledgeDiscoveryByMonth"]).toBe("function");
 });
+
+test("filtered search preflight and owner summaries reserve foreground reader capacity", () => {
+  for (const name of [
+    "io.smallAllowedDocumentIds",
+    "io.filterAccessOverview",
+    "io.filterVisibleCounts",
+    "io.sourceFilterUnchecked",
+  ]) {
+    expect(IoOps.get(name)?.priority, name).toBe("user");
+  }
+});
