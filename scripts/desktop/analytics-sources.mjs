@@ -161,11 +161,18 @@ export async function acquireAnalyticsSource(pin, cache, { fetchSource = fetch, 
   }
 }
 
+/**
+ * tar runs under a UTF-8 locale whatever the caller's: under the C locale, or a locale name this host does not
+ * know, tar escapes non-ASCII file names with backslashes, which the path check would refuse.
+ */
+const tarEnvironment = () => ({ ...process.env, LC_ALL: "C.UTF-8" });
+
 /** Only the reviewed archive root may enter a fresh, private compiler input directory. */
 export async function extractAnalyticsSource(pin, archive, destination, run = execFileSync) {
   const listing = await withVerifiedArchive(pin, archive, (fd) =>
     run("tar", ["-tzf", "/dev/fd/3"], {
       encoding: "utf8",
+      env: tarEnvironment(),
       maxBuffer: 32 * 1024 ** 2,
       stdio: ["ignore", "pipe", "pipe", fd],
     }),
@@ -187,6 +194,7 @@ export async function extractAnalyticsSource(pin, archive, destination, run = ex
   await privateBuildDirectory(destination);
   await withVerifiedArchive(pin, archive, (fd) =>
     run("tar", ["-xzf", "/dev/fd/3", "-C", destination, "--strip-components=1"], {
+      env: tarEnvironment(),
       stdio: ["ignore", "inherit", "inherit", fd],
     }),
   );

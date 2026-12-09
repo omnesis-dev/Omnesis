@@ -177,6 +177,35 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
+test.skipIf(process.platform === "win32")(
+  "a source with non-ASCII file names extracts under a locale the host does not know",
+  async () => {
+    const f = await fixture();
+    await mkdir(join(f.root, "source/data"), { recursive: true, mode: 0o700 });
+    await writeFile(join(f.root, "source/data/caf\u00e9.csv"), "a,b\n");
+    const archive = join(f.root, "source.tar.gz");
+    execFileSync("tar", ["-czf", archive, "-C", f.root, "source"], {
+      env: { ...process.env, LC_ALL: "C.UTF-8" },
+    });
+    await chmod(archive, 0o600);
+    const pin = {
+      ...f.pin,
+      sha256: createHash("sha256")
+        .update(await readFile(archive))
+        .digest("hex"),
+    };
+    vi.stubEnv("LC_ALL", "");
+    vi.stubEnv("LANG", "en_US.utf8-unknown");
+    try {
+      const target = join(f.root, "extracted");
+      await extractAnalyticsSource(pin, archive, target);
+      expect(await readFile(join(target, "data/caf\u00e9.csv"), "utf8")).toBe("a,b\n");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
 test("a concurrent unverified cache publication is refused and never overwritten", async () => {
   const f = await fixture();
   const target = join(f.root, `${f.pin.sha256}.tar.gz`);
