@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BACKGROUND_RATE_LIMIT_PATIENCE } from "@omnesis/core";
 
+import { waitForAnswerSubmission } from "../mcp/answer-wait.js";
 import { directWriteGate } from "../write-gate.js";
 import { AgentError } from "../agent/service.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
@@ -292,6 +293,62 @@ describe("AnswerService", () => {
       expect(egress?.response).not.toHaveProperty("answer");
       expect(egress?.responseJson).not.toContain(candidate.answer);
     });
+  });
+
+  it("returns an opaque MCP receipt while an unfiltered reviewed answer continues and can be retrieved", async () => {
+    let releaseReview!: () => void;
+    let reviewStarted!: () => void;
+    const reviewGate = new Promise<void>((resolve) => {
+      releaseReview = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      reviewStarted = resolve;
+    });
+    const { service } = makeService([{ decision: "allow" }], {
+      reviewGate,
+      onReviewStarted: reviewStarted,
+    });
+    const submission = waitForAnswerSubmission(service, request, 0.01);
+    await started;
+    const receipt = await submission;
+    expect(receipt.response).toEqual({ status: "pending", taskId: expect.any(String) });
+    expect(JSON.stringify(receipt)).not.toContain("Private candidate");
+    expect(service.getPendingTask(receipt.response.taskId, request.ownerId)).toEqual(
+      receipt.response,
+    );
+    expect(() => service.getPendingTask(receipt.response.taskId, "token:someone-else")).toThrow(
+      "another caller",
+    );
+    const polling = service.getResponse(receipt.response.taskId, request.ownerId, {
+      waitSeconds: 1,
+    });
+    releaseReview();
+    expect(await polling).toMatchObject({ status: "released", taskId: receipt.response.taskId });
+    expect(service.getPendingTask(receipt.response.taskId, request.ownerId)).toBeNull();
+    const released = await service.recordEgress(receipt.response.taskId, request.ownerId, "/mcp");
+    expect(released?.response).toMatchObject({ status: "released", answer: "Private candidate" });
+  });
+
+  it("an idempotent retry of a running answer returns the same pending receipt", async () => {
+    let releaseReview!: () => void;
+    let reviewStarted!: () => void;
+    const reviewGate = new Promise<void>((resolve) => {
+      releaseReview = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      reviewStarted = resolve;
+    });
+    const { service, candidates } = makeService([{ decision: "allow" }], {
+      reviewGate,
+      onReviewStarted: reviewStarted,
+    });
+    const generation = service.answer(request);
+    await started;
+    const retry = await waitForAnswerSubmission(service, request);
+    expect(retry.response).toMatchObject({ status: "pending" });
+    expect(candidates).toHaveBeenCalledTimes(1);
+    releaseReview();
+    expect((await generation).taskId).toBe(retry.response.taskId);
   });
 
   it("explicit unreviewed release skips only the reviewer and keeps scoped generation", async () => {

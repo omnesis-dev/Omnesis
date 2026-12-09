@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { waitForAnswerSubmission } from "../mcp/answer-wait.js";
 import { BadRequestError, ConflictError } from "./errors.js";
+import type { PendingAnswerMcpResponse } from "../mcp/answer-server.js";
 import type { AnswerService } from "../privacy/answer-service.js";
 import type { AnswerProfileReport } from "../privacy/answer-profile.js";
 import type {
@@ -86,8 +88,15 @@ export async function submitAnswerBoundaryWithProfile(
   endpoint: AnswerEgressEndpoint,
   signal?: AbortSignal,
   egressOptions: AnswerEgressOptions = {},
-): Promise<{ egress: RecordedAnswerEgress; profile: AnswerProfileReport | null }> {
-  const { response, profile } = await service.answerWithProfile({ ownerId, ...input });
+): Promise<{
+  egress: RecordedAnswerEgress | { response: PendingAnswerMcpResponse };
+  profile: AnswerProfileReport | null;
+}> {
+  const { response, profile } = await waitForAnswerSubmission(service, { ownerId, ...input });
+  if (response.status === "pending") {
+    signal?.throwIfAborted();
+    return { egress: { response }, profile: null };
+  }
   const egress = await releaseAnswerBoundary(
     service,
     response.taskId,
@@ -97,6 +106,26 @@ export async function submitAnswerBoundaryWithProfile(
     egressOptions,
   );
   return { egress, profile };
+}
+
+/** Running-task receipts contain no candidate content and are scoped to their owner. */
+export async function getMcpAnswerBoundary(
+  service: AnswerService,
+  taskId: string,
+  ownerId: string,
+  signal?: AbortSignal,
+  options: AnswerEgressOptions = {},
+): Promise<RecordedAnswerEgress | { response: PendingAnswerMcpResponse }> {
+  const response = options.waitSeconds
+    ? await service.getResponse(taskId, ownerId, { waitSeconds: options.waitSeconds, signal })
+    : await service.getResponse(taskId, ownerId);
+  signal?.throwIfAborted();
+  if (!response) {
+    const pending = service.getPendingTask(taskId, ownerId);
+    if (pending) return { response: pending };
+    throw new ConflictError("Answer task has not reached a release decision.");
+  }
+  return releaseAnswerBoundary(service, taskId, ownerId, "/mcp", signal, options);
 }
 
 export async function getAnswerBoundary(

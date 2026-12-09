@@ -29,7 +29,7 @@ import {
   getAnswerTaskResponse,
   loadPrivacyReviewerContext,
 } from "./store.js";
-import { getTaskByClientRequest } from "./store-internals.js";
+import { getTask, getTaskByClientRequest } from "./store-internals.js";
 import {
   createAnswerScopeReadObserver,
   assertAnswerRunScopeCurrent,
@@ -126,6 +126,8 @@ export interface AnswerRequest {
    * `ask_omnesis` `profiling` flag; every other caller leaves it absent.
    */
   profiling?: boolean;
+  /** Durable task receipt for transports that bound their synchronous wait. */
+  onTaskStarted?: (taskId: string) => void;
 }
 
 export interface AnswerCandidateGenerator {
@@ -359,6 +361,7 @@ export class AnswerService {
       }),
     );
 
+    request.onTaskStarted?.(task.taskId);
     if (task.duplicate) {
       const existing = getAnswerTaskResponse(this.deps.db, task.taskId, request.ownerId);
       // A repeat poll runs no turn: there is nothing to profile.
@@ -604,6 +607,15 @@ export class AnswerService {
     assertAnswerTaskReleaseCurrent(this.deps.db, taskId, currentIdentity);
   }
 
+  /** Only the authenticated task owner can observe an unfinished task receipt. */
+  getPendingTask(taskId: string, ownerId: string): { status: "pending"; taskId: string } | null {
+    const task = getTask(this.deps.db, taskId);
+    if (!task) return null;
+    if (task.owner_id !== ownerId)
+      throw new AnswerStoreError("owner_mismatch", "Answer task belongs to another caller.");
+    return task.status === "running" ? { status: "pending", taskId: task.id } : null;
+  }
+
   async getResponse(
     taskId: string,
     ownerId: string,
@@ -616,12 +628,10 @@ export class AnswerService {
       options.signal?.throwIfAborted();
       const response = getAnswerTaskResponse(this.deps.db, taskId, ownerId);
       const remaining = deadline - performance.now();
-      if (
-        response?.status !== "approval_required" ||
-        response.approvalExpiresAt <= this.now() ||
-        remaining <= 0
-      )
-        break;
+      const running = response === null && this.getPendingTask(taskId, ownerId) !== null;
+      const awaitingApproval =
+        response?.status === "approval_required" && response.approvalExpiresAt > this.now();
+      if ((!running && !awaitingApproval) || remaining <= 0) break;
       await delay(Math.min(1_000, remaining), undefined, { signal: options.signal });
     }
     options.signal?.throwIfAborted();

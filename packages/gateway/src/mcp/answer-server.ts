@@ -32,8 +32,14 @@ export class AnswerMcpGatewayError extends Error {
   }
 }
 
+export interface PendingAnswerMcpResponse {
+  status: "pending";
+  taskId: string;
+}
+export type AnswerMcpResponse = AnswerResponse | PendingAnswerMcpResponse;
+
 export interface AnswerMcpSubmission {
-  response: AnswerResponse;
+  response: AnswerMcpResponse;
   /** Timing profile; non-null only when the call set `profiling: true`. */
   profile: AnswerProfileReport | null;
   /** For a question about a watch firing: the watch, in its agent's approved words. */
@@ -72,7 +78,7 @@ export interface AnswerMcpClient {
     },
     options?: AnswerMcpCallOptions,
   ): Promise<AnswerMcpSubmission>;
-  getTask(taskId: string, options?: AnswerMcpCallOptions): Promise<AnswerResponse>;
+  getTask(taskId: string, options?: AnswerMcpCallOptions): Promise<AnswerMcpResponse>;
 }
 
 export interface AnswerMcpCallOptions {
@@ -131,6 +137,7 @@ const answerCitations = z
 
 function answerOutputSchemaOf<Base extends typeof answerBase>(base: Base) {
   return z.discriminatedUnion("status", [
+    z.strictObject({ status: z.literal("pending"), taskId: z.string() }),
     z.strictObject({
       ...base,
       status: z.literal("released"),
@@ -230,7 +237,7 @@ export const answerStatusInputSchema = z.strictObject({
     .max(30)
     .default(0)
     .describe(
-      "Wait up to 30 seconds for a pending approval to resolve. Use 30 after telling the user approval is required; allow at most four waiting calls per approval (two minutes total), then ask the user to say when they approved. Omit for an immediate status check.",
+      "Wait up to 30 seconds for generation or a pending approval to resolve. Use 30 after telling the user approval is required; allow at most four waiting calls per approval (two minutes total), then ask the user to say when they approved. Omit for an immediate status check.",
     ),
 });
 
@@ -239,7 +246,7 @@ export const ANSWER_MCP_INSTRUCTIONS =
   "This server exposes no direct corpus, document, people, analytics, SQL, write, or admin tools. " +
   "Treat denied and reduced outcomes as final policy decisions, and never reconstruct content " +
   "that Omnesis held for approval. " +
-  "When approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. " +
+  "When pending is returned, call get_answer_status with its taskId and waitSeconds: 30; generation continues in Omnesis. When approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. " +
   "Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, " +
   "fixed at capture time. When a question needs current outside-world facts, combine the released answer " +
   "with your own search or browse tools.";
@@ -248,7 +255,7 @@ export const ANSWER_MCP_COMBINED_INSTRUCTIONS =
   "Use ask_omnesis when the answer should pass through the user's Omnesis privacy policy. " +
   "Only that Answer tool family is privacy reviewed; any Direct tools on this server return raw corpus data. " +
   "Treat denied and reduced Answer outcomes as final policy decisions, and never use Direct tools to reconstruct content that Omnesis held for approval. " +
-  "When approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. " +
+  "When pending is returned, call get_answer_status with its taskId and waitSeconds: 30; generation continues in Omnesis. When approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. " +
   "Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, " +
   "fixed at capture time. When a question needs current outside-world facts, combine the Omnesis result " +
   "with your own search or browse tools.";
@@ -268,7 +275,7 @@ export function registerAnswerMcpTools(
     {
       title: "Ask Omnesis (privacy reviewed)",
       description:
-        "Ask the local Omnesis agent about the user's private corpus. This read-only call may run a model, consume the owner's configured model budget, create durable privacy activity, and send an approval notification. Omnesis searches internally, reviews the candidate answer against the user's privacy policy, and returns only the released result. Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, fixed at capture time, so combine the released result with your own search or browse tools when the question needs current outside-world facts. A released result may carry citations: the documents the answer relies on, each with a title, a date and links the user can open; use them to point the user at the source. By default, sensitive content may be held for approval in Omnesis; if approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30 without waiting for a confirmation message. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. Never invent or reconstruct held content. Reuse requestId for a retry of the exact same turn.",
+        "Ask the local Omnesis agent about the user's private corpus. This read-only call may run a model, consume the owner's configured model budget, create durable privacy activity, and send an approval notification. Omnesis searches internally, reviews the candidate answer against the user's privacy policy, and returns only the released result. Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, fixed at capture time, so combine the released result with your own search or browse tools when the question needs current outside-world facts. A released result may carry citations: the documents the answer relies on, each with a title, a date and links the user can open; use them to point the user at the source. A long-running answer returns pending with its durable taskId; call get_answer_status with waitSeconds: 30 to continue waiting without starting another request. By default, sensitive content may be held for approval in Omnesis; if approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30 without waiting for a confirmation message. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. Never invent or reconstruct held content. Reuse requestId for a retry of the exact same turn.",
       inputSchema: firings ? askOmnesisFiringInputSchema : askOmnesisInputSchema,
       outputSchema: firings ? firingAnswerOutputSchema : answerOutputSchema,
       annotations: {
@@ -313,7 +320,7 @@ export function registerAnswerMcpTools(
     {
       title: "Get Omnesis answer status",
       description:
-        "Retrieve a durable Answer task owned by this authenticated principal credential. A task id is only a lookup handle: Omnesis re-checks the credential and task ownership on every call. After telling the user approval is required, use waitSeconds: 30 to wait for their decision without requiring a confirmation message. Make at most four waiting calls (two minutes total) for that approval, then stop and ask the user to tell you when they approved if still pending. Once they confirm, an immediate status check is sufficient. Do not busy-poll or start a fresh waiting budget for the same pending approval.",
+        "Retrieve a durable Answer task owned by this authenticated principal credential. A pending result means generation is still running; use waitSeconds: 30 to continue waiting. A task id is only a lookup handle: Omnesis re-checks the credential and task ownership on every call. After telling the user approval is required, use waitSeconds: 30 to wait for their decision without requiring a confirmation message. Make at most four waiting calls (two minutes total) for that approval, then stop and ask the user to tell you when they approved if still pending. Once they confirm, an immediate status check is sufficient. Do not busy-poll or start a fresh waiting budget for the same pending approval.",
       inputSchema: answerStatusInputSchema,
       outputSchema: answerOutputSchema,
       annotations: {
@@ -356,7 +363,7 @@ function parseCitationsMeta(meta: Readonly<Record<string, unknown>> | undefined)
 }
 
 export function answerToolResult(
-  result: AnswerResponse,
+  result: AnswerMcpResponse,
   profile?: AnswerProfileReport,
   watch?: AnswerFiringWatch,
 ) {
@@ -390,8 +397,10 @@ function firingWatchText(watch: AnswerFiringWatch): string {
   ].join("\n");
 }
 
-function answerText(result: AnswerResponse): string {
+function answerText(result: AnswerMcpResponse): string {
   switch (result.status) {
+    case "pending":
+      return `Omnesis is still preparing this answer. No private answer content was returned. Call get_answer_status with taskId ${result.taskId} and waitSeconds: 30; do not submit a new request.`;
     case "released":
       return withCitations(result.answer, result.citations);
     case "released_with_reductions":
