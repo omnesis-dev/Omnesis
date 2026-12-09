@@ -470,7 +470,16 @@ struct AccessLevelUsageNames: View {
 
     var body: some View {
         ForEach(Array(usage.connections.enumerated()), id: \.offset) { _, name in Text(name).accessText(.subtitle) }
-        ForEach(Array(usage.integrations.enumerated()), id: \.offset) { _, name in
+        AccessIntegrationNames(names: usage.integrations)
+    }
+}
+
+/// The integrations that use an access level, one name per line, each tagged as an integration.
+struct AccessIntegrationNames: View {
+    let names: [String]
+
+    var body: some View {
+        ForEach(Array(names.enumerated()), id: \.offset) { _, name in
             HStack(spacing: 8) {
                 Text(name).accessText(.subtitle)
                 AccessIntegrationPill()
