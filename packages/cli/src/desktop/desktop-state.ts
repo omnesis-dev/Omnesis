@@ -109,6 +109,11 @@ export interface DesktopState {
   retirement?: Pick<DesktopRetirement, "mode" | "phase">;
   /** The owner stopped the library on this Mac; it stays stopped until they start it. */
   stopped?: true;
+  /**
+   * The library stays stopped until a version change finishes: an update, including a newer copy
+   * of the app placed in Applications, or a backup restore.
+   */
+  pending?: "update" | "restore";
   /** Whether this Mac collects for the library; a joined Mac may only use it. */
   collecting?: boolean;
 }

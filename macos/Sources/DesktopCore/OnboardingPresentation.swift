@@ -10,7 +10,7 @@ extension DesktopState {
 
     /// A missing mode is the sidecar's observed no-install choice, not an installed joined library.
     public var canChangeUnpreparedChoice: Bool {
-        phase == .waiting && mode == nil && retired != true
+        phase == .waiting && mode == nil && retired != true && pending == nil
     }
 }
 

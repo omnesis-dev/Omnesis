@@ -8,7 +8,7 @@ import type { DesktopRetirement } from "./retirement.js";
 
 type Operations = Pick<
   CoordinatorDependencies,
-  "readRetirement" | "readInstall" | "resumeRetirement" | "updateBlocked"
+  "readRetirement" | "readInstall" | "resumeRetirement" | "updateBlocked" | "restoreBlocked"
 >;
 
 export async function readDesktopLifecycleBlock(
@@ -23,11 +23,17 @@ export async function readDesktopLifecycleBlock(
   }
   if (await operations.updateBlocked(profile)) {
     await close();
-    return {
-      phase: "waiting",
-      message:
-        "Finish installing or recovering the pending Omnesis update or backup restore before starting this library.",
-    };
+    return (await operations.restoreBlocked(profile))
+      ? {
+          phase: "waiting",
+          pending: "restore",
+          message: "Finish restoring your backup before starting this library.",
+        }
+      : {
+          phase: "waiting",
+          pending: "update",
+          message: "Finish updating Omnesis before starting this library.",
+        };
   }
   return null;
 }

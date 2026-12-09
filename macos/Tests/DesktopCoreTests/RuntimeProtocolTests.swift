@@ -31,6 +31,22 @@ final class RuntimeProtocolTests: XCTestCase {
         }
     }
 
+    func testAPendingVersionChangeNamesWhatToFinishAndIsNotAnUnpreparedMac() throws {
+        let update = try JSONDecoder().decode(DesktopState.self, from: Data(
+            #"{"phase":"waiting","pending":"update","message":"Finish updating Omnesis before starting this library."}"#.utf8
+        ))
+        XCTAssertEqual(update.pending, "update")
+        XCTAssertEqual(update.statusLabel, "Finish updating Omnesis")
+        XCTAssertFalse(update.canChangeUnpreparedChoice)
+        XCTAssertFalse(update.waitingForLocalLibrary)
+
+        let restore = try JSONDecoder().decode(DesktopState.self, from: Data(#"{"phase":"waiting","pending":"restore"}"#.utf8))
+        XCTAssertEqual(restore.statusLabel, "Finish restoring your backup")
+        XCTAssertFalse(restore.canChangeUnpreparedChoice)
+
+        XCTAssertTrue(DesktopState(phase: .waiting).canChangeUnpreparedChoice)
+    }
+
     func testFragmentedLinesAndMultipleFrames() throws {
         var buffer = JSONLineBuffer()
         XCTAssertTrue(try buffer.append(Data(#"{"event":"sta"#.utf8)).isEmpty)

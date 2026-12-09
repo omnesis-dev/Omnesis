@@ -48,6 +48,9 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let nearby: String?
     /// The owner stopped the library on this Mac; it stays stopped until they start it.
     public let stopped: Bool?
+    /// The library stays stopped until a version change finishes: "update" (including a newer copy
+    /// of the app placed in Applications) or "restore". Unknown values are shown as an update.
+    public let pending: String?
     /// Whether this Mac collects for its library. A Mac joined to a library elsewhere may only use it.
     public let collecting: Bool?
 
@@ -83,6 +86,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         remoteRoute: DesktopServiceAdmission? = nil,
         nearby: String? = nil,
         stopped: Bool? = nil,
+        pending: String? = nil,
         collecting: Bool? = nil
     ) {
         self.phase = phase
@@ -100,6 +104,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.remoteRoute = remoteRoute
         self.nearby = nearby
         self.stopped = stopped
+        self.pending = pending
         self.collecting = collecting
     }
 
@@ -115,6 +120,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
 
     public var statusLabel: String {
         if retired == true || stopped == true { return "Omnesis is stopped" }
+        if let pending { return pending == "restore" ? "Finish restoring your backup" : "Finish updating Omnesis" }
         return switch phase {
         case .welcome: "Welcome to Omnesis"
         case .accountRequired: "Connect your Omnesis account"

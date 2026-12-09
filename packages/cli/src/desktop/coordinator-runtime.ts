@@ -38,6 +38,7 @@ import { enrollDesktopRole, type DesktopPairing } from "./enrollment.js";
 import { connectDesktopAccount } from "./account-connect.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
+import { desktopRestoreBlocked } from "./restore-intent.js";
 import { readDesktopRemoteProtection } from "./remote-protection.js";
 import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-device.js";
 import { declareDesktopManagedDevices } from "./managed-installation.js";
@@ -54,6 +55,7 @@ export interface CoordinatorDependencies {
   backgroundHandoff: typeof prepareDesktopBackgroundHandoff;
   remoteProtection: typeof readDesktopRemoteProtection;
   updateBlocked: typeof desktopUpdateBlocked;
+  restoreBlocked: typeof desktopRestoreBlocked;
   publish: typeof withDesktopPublication;
   readInstall: typeof readDesktopInstall;
   prepareInstall: typeof prepareDesktopInstall;
@@ -105,6 +107,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   backgroundHandoff: prepareDesktopBackgroundHandoff,
   remoteProtection: readDesktopRemoteProtection,
   updateBlocked: desktopUpdateBlocked,
+  restoreBlocked: desktopRestoreBlocked,
   publish: withDesktopPublication,
   readInstall: readDesktopInstall,
   prepareInstall: prepareDesktopInstall,

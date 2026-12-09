@@ -77,6 +77,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
   const deps = {
     remoteProtection: vi.fn<NonNullable<Dependencies["remoteProtection"]>>(async () => "encrypted"),
     updateBlocked: vi.fn(async () => false),
+    restoreBlocked: vi.fn(async () => false),
     readInstall: vi.fn(async () => install),
     prepareInstall: vi.fn<NonNullable<Dependencies["prepareInstall"]>>(
       async (_profile, options) => {
@@ -1033,10 +1034,14 @@ test("pending updates fence ordinary reconnect, preparation and restart without 
   f.deps.updateBlocked.mockResolvedValue(true);
   expect(await f.run("restart")).toMatchObject({
     phase: "waiting",
-    message: expect.stringContaining("pending Omnesis update"),
+    pending: "update",
+    message: "Finish updating Omnesis before starting this library.",
   });
-  expect(await f.run("prepare", { mode: "home" })).toMatchObject({ phase: "waiting" });
-  expect(await f.run("connect")).toMatchObject({ phase: "waiting" });
+  expect(await f.run("prepare", { mode: "home" })).toMatchObject({
+    phase: "waiting",
+    pending: "update",
+  });
+  expect(await f.run("connect")).toMatchObject({ phase: "waiting", pending: "update" });
   expect(f.deps.stopDaemon).not.toHaveBeenCalled();
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
   expect(f.deps.prepareInstall).not.toHaveBeenCalled();
@@ -1049,9 +1054,18 @@ test("an update beginning during restart stop cannot start an old epoch replacem
     f.deps.updateBlocked.mockResolvedValue(true);
     return true;
   });
-  expect(await f.run("restart")).toMatchObject({
+  expect(await f.run("restart")).toMatchObject({ phase: "waiting", pending: "update" });
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+});
+
+test("a pending backup restore keeps the library stopped and says the restore is what to finish", async () => {
+  const f = fixture("home");
+  f.deps.updateBlocked.mockResolvedValue(true);
+  f.deps.restoreBlocked.mockResolvedValue(true);
+  expect(await f.run("connect")).toMatchObject({
     phase: "waiting",
-    message: expect.stringContaining("pending Omnesis update"),
+    pending: "restore",
+    message: "Finish restoring your backup before starting this library.",
   });
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });

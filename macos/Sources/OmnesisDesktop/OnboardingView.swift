@@ -63,11 +63,18 @@ struct DesktopOnboardingView: View {
 
     private enum Step { case account, question, settingUp, recovery, startupRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
 
+    /// A pending backup restore is finished from Backups; every other pending change from Updates.
+    private var restoring: Bool {
+        store.state.pending == "restore"
+    }
+
     private var current: Step {
         if store.accountProgress != nil { return .account }
         if store.interaction != nil { return .question }
         if store.setupProgress != nil { return .settingUp }
-        if store.backgroundStartupBlock == .ownerMismatch || store.backgroundStartupBlock == .originRequired { return .recovery }
+        if store.backgroundStartupBlock == .ownerMismatch || store.backgroundStartupBlock == .originRequired || store.state.pending != nil {
+            return .recovery
+        }
         if store.startupRepairRequired { return .startupRepair }
         // On the first screens the welcome stays readable and the failure sits above it.
         if store.failure != nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
@@ -91,7 +98,7 @@ struct DesktopOnboardingView: View {
             return progress.intent == .find ? "Sign in to find your library" : "Connect your Omnesis account"
         case .question: return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
-        case .recovery: return "Omnesis is finishing an update"
+        case .recovery: return restoring ? "Omnesis is finishing a restore" : "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
         case .failure: return "Something didn’t work"
         case .welcome: return "Welcome to Omnesis"
@@ -117,7 +124,8 @@ struct DesktopOnboardingView: View {
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .settingUp: "Omnesis moves on by itself as each step finishes."
-        case .recovery: "Your library is safe. Review the update to keep collecting."
+        case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
+            : "Your library is safe. Review the update to keep collecting."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
         default: nil
         }
@@ -129,7 +137,8 @@ struct DesktopOnboardingView: View {
         case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
         case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
         case .recovery:
-            Button("Review Update") { store.openSettings("updates") }.buttonStyle(DesktopButtonStyle(primary: true))
+            Button(restoring ? "Review Restore" : "Review Update") { store.openSettings(restoring ? "backups" : "updates") }
+                .buttonStyle(DesktopButtonStyle(primary: true))
                 .controlSize(.large).accessibilityIdentifier("background-review-recovery")
         case .startupRepair: DesktopStartupRepairStep()
         case .failure: DesktopOnboardingFailureStep()
