@@ -4508,3 +4508,37 @@ describe("SourceSyncRunner — the lists of a source's filterable fields", () =>
     expect(gateway.listPages[0]).toMatchObject({ documents: 0, cursor: { page: 1 } });
   });
 });
+
+test("a transient upload failure resumes the committed page and retains cycle progress", async () => {
+  const gateway = new RecordingGateway();
+  const { registry, events } = makeRegistry();
+  const cursors: Array<SyncCursor | null> = [];
+  let fail = true;
+  const source = makeDocumentSource("test:resumable", async (cursor) => {
+    cursors.push(cursor);
+    const page = (typeof cursor?.page === "number" ? cursor.page : 0) + 1;
+    if (page === 2 && fail) {
+      fail = false;
+      throw new SyncError("transient", "fixture upload interrupted");
+    }
+    return {
+      documents: [makeDoc(`page-${page}`, "test:resumable")],
+      deletedExternalIds: [],
+      cursor: { page },
+      hasMore: page < 2,
+      progress: { phase: "bootstrap", total: 2, processed: page },
+    };
+  });
+  registry.registerProvider(makeProvider(source));
+  const run = () =>
+    new SourceSyncRunner(gateway as unknown as GatewayClient, registry, 60000).runOne(source);
+  await run();
+  expect(gateway.syncStates.get(source.id)?.cursor).toEqual({ page: 1 });
+  expect(registry.getStatus(source.id)?.progress?.processed).toBe(1);
+  await run();
+  expect(cursors).toEqual([null, { page: 1 }, { page: 1 }]);
+  expect(gateway.syncStates.get(source.id)?.cursor).toEqual({ page: 2 });
+  expect(events.filter((e) => e.status.progress).map((e) => e.status.progress!.processed)).toEqual(
+    expect.arrayContaining([1, 2]),
+  );
+});

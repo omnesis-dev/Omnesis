@@ -184,9 +184,8 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
    * that could read it was there, which is not a failed read. A configured
    * OCR backend that fails still returns null.
    *
-   * Identical bytes arriving again (the same file attached to a second
-   * message) are extracted from scratch — see #62 for a raw-bytes-hash
-   * cache and why it is deferred.
+   * The collector wraps this extractor with its persistent raw-bytes cache.
+   * Incomplete OCR is never published as a successful replacement.
    */
   return async function extractAttachmentText(
     data: Uint8Array,
@@ -200,7 +199,9 @@ export function createAttachmentExtractor(deps: AttachmentExtractorDeps = {}) {
       !ocrConfigured();
     const result = await extractByType(data, mimeType, base, opts);
     if (result === null && unconfigured) return { text: "", truncated: false, noExtractor: true };
-    return result;
+    // An unavailable OCR page cannot replace a complete extraction already
+    // indexed by a previous run. The source retains its existing document.
+    return result?.extra?.ocrIncomplete ? null : result;
   };
 }
 

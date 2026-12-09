@@ -4,6 +4,7 @@
 import { createServer, type Server } from "node:https";
 import { serve, type HttpBindings, type Http2Bindings } from "@hono/node-server";
 import { GatewayHttpShutdown } from "../gateway-http-shutdown.js";
+import { attachUploadTimeout } from "../http/upload-timeout.js";
 import { attachClientErrorResponses } from "../http/client-error.js";
 import { resolveRequestLocale } from "../i18n/index.js";
 import { renderStartupPage, startupPageCsp } from "./page.js";
@@ -28,6 +29,11 @@ type SniCallback = (
 export class StartupServer {
   readonly shutdown = new GatewayHttpShutdown();
   private application: GatewayFetch | undefined;
+  private uploadIdleTimeoutMs = () => 300_000;
+
+  setUploadIdleTimeout(resolve: () => number): void {
+    this.uploadIdleTimeoutMs = resolve;
+  }
   private sniCallback: SniCallback | undefined;
   private nodeServer: Server | undefined;
   private readonly pages = new Map<SupportedLocale, string>();
@@ -73,6 +79,7 @@ export class StartupServer {
       // A body cut off by the client closing its side is answered 408, as the
       // app answers one that stopped arriving; Node alone would say 400.
       attachClientErrorResponses(server);
+      attachUploadTimeout(server, () => this.uploadIdleTimeoutMs());
       server.on("upgrade", this.rejectUpgrade);
       server.once("error", reject);
     });

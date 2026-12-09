@@ -84,7 +84,7 @@ describe("extractPdfText — per-page interleave", () => {
     mockedExtract.mockResolvedValue(pages("only page one has real text", ""));
     const res = await extractPdfText(pdfBytes);
     expect(res?.text).toBe("only page one has real text");
-    expect(res?.extra).toBeUndefined();
+    expect(res?.extra).toEqual({ ocrIncomplete: true });
   });
 
   test("page-count mismatch (e.g. >50-page cap): appends OCR instead of mis-splicing", async () => {

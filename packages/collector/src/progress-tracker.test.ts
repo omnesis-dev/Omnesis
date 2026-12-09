@@ -78,3 +78,13 @@ describe("ProgressTracker.reportPage", () => {
     expect(status.progress?.percentComplete).toBeUndefined();
   });
 });
+
+test("a persisted cumulative position survives a new attempt without a total", () => {
+  const status = syncingStatus();
+  new ProgressTracker(() => {}, 0).reportPage(
+    status,
+    { phase: "bootstrap", processed: 410, cumulative: true },
+    10,
+  );
+  expect(status.progress?.processed).toBe(410);
+});

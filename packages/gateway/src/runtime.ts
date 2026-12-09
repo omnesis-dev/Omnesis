@@ -4913,6 +4913,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   boot.signal.throwIfAborted();
   complete("services");
   phase("portal");
+  boot.listener.setUploadIdleTimeout(
+    () => (configStore.get().gateway?.uploadIdleTimeoutSeconds ?? 300) * 1000,
+  );
   boot.listener.activate((request, env) => app.fetch(request, env), injectWebSocket);
   // Plain HTTP on loopback alone, so an agent on this computer needs no certificate step.
   // Never in a container, whose loopback is not the host's; a busy port is reported, not fatal.

@@ -664,6 +664,28 @@ omnesis storage cancel JOB_ID --yes</pre>
           gateway; it is never silently replaced with defaults.
         </p>
         <p>
+          Collectors share one resource budget across scheduled syncs, manual syncs and resyncs.
+          Sources waiting for a slot show <code>queued</code> progress. Configure
+          <code>collector.maxConcurrentSyncs</code> (default 4),
+          <code>collector.maxConcurrentExtractions</code> (default 2) and
+          <code>collector.maxConcurrentUploads</code> (default 2) to reduce host load. These limits
+          apply separately on each collector and update without restarting it.
+          <code>gateway.uploadIdleTimeoutSeconds</code> (default 300) limits pauses while an upload
+          body arrives; an upload that keeps sending bytes can take longer than this. An upload
+          timeout names the collector connection, and retry resumes from the last committed page.
+        </p>
+        <p>
+          A collector reuses complete attachment extraction for identical bytes, including after
+          restart. Its cache follows the installation's secret-file encryption policy and is bounded
+          by <code>collector.extractionCacheMaxBytes</code> (default 268435456, or 256 MiB; 0
+          disables it). Restart the collector after changing the cache budget. If OCR is
+          unavailable, incomplete PDF text does not replace an existing extraction; the file can be
+          read again when OCR is available. Cached complete text remains valid when a model
+          assignment changes. To force extraction with a different model, stop the collector, remove
+          its <code>cache/extractions</code> directory, then start it and resync the source in
+          place.
+        </p>
+        <p>
           While the gateway on this machine is stopped, including one that fails on start,
           <code>omnesis config get</code> / <code>set</code> / <code>edit</code> /
           <code>ls</code> work on the file directly under the same validation, and the changes apply

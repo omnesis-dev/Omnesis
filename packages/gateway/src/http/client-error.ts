@@ -31,11 +31,17 @@ export function attachClientErrorResponses(server: ServerType): void {
       deadline.unref();
       const clearDeadline = () => clearTimeout(deadline);
       socket.once("close", clearDeadline);
-      socket.end(responseFor(err.code), () => {
-        socket.off("close", clearDeadline);
-        clearDeadline();
-        socket.destroy();
-      });
+      socket.end(
+        responseFor(
+          err.code,
+          (err as NodeJS.ErrnoException & { timeoutSeconds?: number }).timeoutSeconds,
+        ),
+        () => {
+          socket.off("close", clearDeadline);
+          clearDeadline();
+          socket.destroy();
+        },
+      );
     } else {
       socket.destroy(err);
     }
@@ -47,7 +53,7 @@ const INCOMPLETE_BODY = JSON.stringify({
   code: REQUEST_BODY_INCOMPLETE,
 });
 
-function responseFor(code: string | undefined): string {
+function responseFor(code: string | undefined, timeoutSeconds?: number): string {
   switch (code) {
     case "HPE_INVALID_EOF_STATE":
       return (
@@ -60,7 +66,20 @@ function responseFor(code: string | undefined): string {
     case "HPE_CHUNK_EXTENSIONS_OVERFLOW":
       return "HTTP/1.1 413 Payload Too Large\r\nConnection: close\r\n\r\n";
     case "ERR_HTTP_REQUEST_TIMEOUT":
-      return "HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n";
+    case "ERR_HTTP_UPLOAD_IDLE_TIMEOUT": {
+      const body = JSON.stringify({
+        code: "UPLOAD_TIMEOUT",
+        error:
+          timeoutSeconds === undefined
+            ? "The upload to the gateway timed out before the request body arrived"
+            : `The upload to the gateway stopped making progress for ${timeoutSeconds} s`,
+        ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+      });
+      return (
+        "HTTP/1.1 408 Request Timeout\r\nConnection: close\r\nContent-Type: application/json\r\n" +
+        `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+      );
+    }
     default:
       return "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n";
   }

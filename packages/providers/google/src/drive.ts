@@ -48,6 +48,8 @@ export interface DriveSyncCursor extends SyncCursor {
   phase: "bootstrap" | "incremental";
   /** Page token for files.list during bootstrap */
   pageToken?: string;
+  /** Committed document count for this bootstrap, retained across retry and restart. */
+  cycleProcessed?: number;
   /**
    * The `files.list` query `pageToken` was issued for. Drive refuses a token
    * presented with any other query, and the cutoff in the current query moves
@@ -81,7 +83,13 @@ export interface DriveSyncCursor extends SyncCursor {
 export function isDriveSyncCursor(v: unknown): v is DriveSyncCursor {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;
-  return c.phase === "bootstrap" || c.phase === "incremental";
+  return (
+    (c.phase === "bootstrap" || c.phase === "incremental") &&
+    (c.cycleProcessed === undefined ||
+      (typeof c.cycleProcessed === "number" &&
+        Number.isSafeInteger(c.cycleProcessed) &&
+        c.cycleProcessed >= 0))
+  );
 }
 
 const validateDriveSyncCursor = makeCursorValidator(isDriveSyncCursor);
@@ -401,6 +409,7 @@ export class GoogleDriveSource {
     const filteredDocuments = applyDataCutoff(documents, this.dataCutoff, log, "files");
 
     const hasMore = !!res.data.nextPageToken;
+    const processed = (state.cycleProcessed ?? 0) + filteredDocuments.length;
     const mark = advanceMark(state, files);
     if (mark.unordered && !state.unordered && hasMore) {
       log.warn(
@@ -414,6 +423,7 @@ export class GoogleDriveSource {
       cursor: {
         phase: hasMore ? "bootstrap" : "incremental",
         pageToken: res.data.nextPageToken ?? undefined,
+        cycleProcessed: hasMore ? processed : undefined,
         listQuery: hasMore ? q : undefined,
         ...(hasMore ? mark : {}),
         startPageToken,
@@ -421,7 +431,8 @@ export class GoogleDriveSource {
       hasMore,
       progress: {
         phase: "bootstrap",
-        processed: filteredDocuments.length,
+        processed,
+        cumulative: true,
       },
     };
   }

@@ -1694,3 +1694,19 @@ describe("GoogleDriveSource identifiers and ownership flags", () => {
     }
   });
 });
+
+test("bootstrap progress survives a failed page and a fresh source instance", async () => {
+  const drive = createMockDrive();
+  mockDriveFilesList(drive, [makeDriveFile()], { nextPageToken: "page-2" });
+  drive.files.export = vi.fn(async () => ({ data: "Fictional museum catalogue" }));
+  const first = await createDriveSource(drive).sync(null);
+  expect(first.progress?.processed).toBe(1);
+  drive.files.list = vi
+    .fn()
+    .mockRejectedValueOnce(new SyncError("transient", "fixture connection interrupted"));
+  await expect(createDriveSource(drive).sync(first.cursor)).rejects.toThrow();
+  mockDriveFilesList(drive, [makeDriveFile({ id: "file-2" })]);
+  const second = await createDriveSource(drive).sync(first.cursor);
+  expect(drive.files.list).toHaveBeenCalledWith(expect.objectContaining({ pageToken: "page-2" }));
+  expect(second.progress).toMatchObject({ processed: 2, cumulative: true });
+});

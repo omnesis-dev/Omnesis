@@ -4,6 +4,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import {
+  ResourceBudget,
   AudioRejectedError,
   AudioUnreadableError,
   MAX_TRANSCRIPTION_MS,
@@ -11,13 +12,13 @@ import {
   TRANSCRIBE_REPORT_UNREADABLE_HEADER,
   assertNotCloudflareAccessRefusal,
   createLogger,
-  fetchAllowingSlowResponse,
   isCloudflareRefusalError,
   toErrorMessage,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
 import { isMembershipInventoryContext } from "@omnesis/source-sdk";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS, type OmnesisConfig } from "@omnesis/config";
+import { fetchUpload } from "./upload-fetch.js";
 import {
   DEFAULT_MAX_BACKPRESSURE_WAITS,
   DEFAULT_OCR_TIMEOUT_COOLDOWN_MS,
@@ -206,6 +207,39 @@ export function classifyPreviewUploadResponse(
  * Sends documents and sync state to the gateway over REST.
  */
 export class HttpGatewayClient implements GatewayClient {
+  private readonly uploadBudget = new ResourceBudget(2);
+  private uploadDeviceName = "this collector";
+  private uploadIdleTimeoutMs = 300_000;
+  private uploadResponseTimeoutMs = 3_600_000;
+
+  setUploadTimeouts(idleMs: number, responseMs: number): void {
+    this.uploadIdleTimeoutMs = validateTimerMs("uploadIdleTimeoutMs", idleMs);
+    this.uploadResponseTimeoutMs = validateTimerMs("uploadResponseTimeoutMs", responseMs);
+  }
+
+  setUploadDeviceName(name: string): void {
+    this.uploadDeviceName = name;
+  }
+
+  private uploadTimeout(body: string, elapsedMs: number): SyncError {
+    let seconds = Math.round(elapsedMs / 1000);
+    try {
+      const payload = JSON.parse(body) as { timeoutSeconds?: unknown };
+      if (typeof payload.timeoutSeconds === "number" && payload.timeoutSeconds > 0)
+        seconds = payload.timeoutSeconds;
+    } catch {
+      /* Older gateways return an empty timeout body. */
+    }
+    return new SyncError(
+      "transient",
+      `Uploads from ${this.uploadDeviceName} to the gateway are too slow or stopped making progress; timed out after ${seconds} s. Check the connection; committed pages will resume on retry.`,
+    );
+  }
+
+  setUploadConcurrency(limit: number): void {
+    this.uploadBudget.setLimit(limit);
+  }
+
   private ocrRequestTimeoutMs: number;
   private readonly ocrTimeoutCooldownMs: number;
   private readonly ocrResponseGraceMs: number;
@@ -284,19 +318,47 @@ export class HttpGatewayClient implements GatewayClient {
       }
       try {
         const url = `${this.baseUrl}${path}`;
-        const res = await fetch(url, {
-          ...options,
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${this.apiKey}`,
-            "User-Agent": "omnesis-collector",
-            ...options.headers,
-          },
-        });
+        const perform = () => {
+          const sentAt = Date.now();
+          const bytes =
+            typeof options.body === "string" ? Buffer.byteLength(options.body) : undefined;
+          if (bytes !== undefined)
+            log.debug(`Upload ready for ${path}: ${bytes} bytes buffered before request start`);
+          const requestOptions = {
+            ...options,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${this.apiKey}`,
+              "User-Agent": "omnesis-collector",
+              ...options.headers,
+            },
+          };
+          const response =
+            typeof options.body === "string"
+              ? fetchUpload(url, requestOptions, {
+                  bytes: Buffer.from(options.body),
+                  deviceName: this.uploadDeviceName,
+                  idleTimeoutMs: this.uploadIdleTimeoutMs,
+                  responseTimeoutMs: this.uploadResponseTimeoutMs,
+                })
+              : fetch(url, requestOptions);
+          return response.then((response) => {
+            if (bytes !== undefined)
+              log.debug(
+                `Upload response for ${path}: ${bytes} buffered bytes, ${Date.now() - sentAt}ms, status ${response.status}`,
+              );
+            return response;
+          });
+        };
+        const requestStartedAt = Date.now();
+        const res = options.body
+          ? await this.uploadBudget.run(perform, options.signal ?? undefined)
+          : await perform();
         await assertNotCloudflareAccessRefusal(url, res);
 
         if (!res.ok) {
           const body = await res.text();
+          if (res.status === 408) throw this.uploadTimeout(body, Date.now() - requestStartedAt);
           // Backpressure path (C8): gateway returns 503 + Retry-After
           // when its writer-worker queue is full. Honor the header
           // exactly and DON'T count this against the retry budget —
@@ -336,7 +398,8 @@ export class HttpGatewayClient implements GatewayClient {
         return res.json();
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
-        if (lastError instanceof GatewayResponseError) throw lastError;
+        if (lastError instanceof GatewayResponseError || lastError instanceof SyncError)
+          throw lastError;
         if (isCloudflareRefusalError(lastError)) throw lastError;
 
         // Network errors (fetch throws) are retryable. Read the whole cause
@@ -462,11 +525,14 @@ export class HttpGatewayClient implements GatewayClient {
     const controller = new AbortController();
     let timedOut = false;
     const deadlineMs = this.transcribeRequestTimeoutMs;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, deadlineMs);
-    timeout.unref();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const uploaded = (): void => {
+      timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, deadlineMs);
+      timeout.unref();
+    };
     try {
       const res = await this.inferenceFetch(
         "/inference/transcribe",
@@ -480,6 +546,7 @@ export class HttpGatewayClient implements GatewayClient {
           ...(contextHeader ? { "x-omnesis-transcription-context": contextHeader } : {}),
         },
         TRANSCRIBE_ITEM_STATUSES,
+        uploaded,
       );
       if (res === null) return null;
       if (res.status === UNPROCESSABLE_CONTENT) {
@@ -574,11 +641,14 @@ export class HttpGatewayClient implements GatewayClient {
     const qs = params.toString() ? `?${params.toString()}` : "";
     const controller = new AbortController();
     let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, this.ocrRequestTimeoutMs + this.ocrResponseGraceMs);
-    timeout.unref();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const uploaded = (): void => {
+      timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.ocrRequestTimeoutMs + this.ocrResponseGraceMs);
+      timeout.unref();
+    };
     try {
       const res = await this.inferenceFetch(
         "/inference/ocr",
@@ -587,6 +657,9 @@ export class HttpGatewayClient implements GatewayClient {
         mimeType,
         "OCR",
         controller.signal,
+        undefined,
+        [],
+        uploaded,
       );
       if (res === null) return null;
       const data = (await res.json()) as {
@@ -655,24 +728,41 @@ export class HttpGatewayClient implements GatewayClient {
     signal?: AbortSignal,
     extraHeaders?: Record<string, string>,
     passStatuses: readonly number[] = [],
+    onUploaded?: () => void,
   ): Promise<Response | null> {
     let res: Response;
+    const startedAt = Date.now();
+    log.debug(
+      `Upload ready for ${path}: ${body.byteLength} binary bytes buffered before request start`,
+    );
     try {
       await this.beforeRequest?.();
-      res = await fetchAllowingSlowResponse(`${this.baseUrl}${path}${qs}`, {
-        method: "POST",
-        headers: {
-          ...extraHeaders,
-          "Content-Type": mimeType || "application/octet-stream",
-          Authorization: `Bearer ${this.apiKey}`,
-          "User-Agent": "omnesis-collector",
-        },
-        body: body as unknown as BodyInit,
+      res = await this.uploadBudget.run(
+        () =>
+          fetchUpload(
+            `${this.baseUrl}${path}${qs}`,
+            {
+              method: "POST",
+              headers: {
+                ...extraHeaders,
+                "Content-Type": mimeType || "application/octet-stream",
+                Authorization: `Bearer ${this.apiKey}`,
+                "User-Agent": "omnesis-collector",
+              },
+              signal,
+            },
+            {
+              bytes: body,
+              deviceName: this.uploadDeviceName,
+              idleTimeoutMs: this.uploadIdleTimeoutMs,
+              onUploaded,
+            },
+          ),
         signal,
-      });
+      );
       await assertNotCloudflareAccessRefusal(`${this.baseUrl}${path}`, res);
     } catch (err) {
-      if (isCloudflareRefusalError(err)) throw err;
+      if (isCloudflareRefusalError(err) || err instanceof SyncError) throw err;
       // Fetch rejection is transient; surface it so the caller applies its own
       // durability policy.
       const msg = err instanceof Error ? err.message : String(err);
@@ -685,6 +775,7 @@ export class HttpGatewayClient implements GatewayClient {
     // policy. Mirrors `isRetryable`.
     if (res.status >= 500 || res.status === 429 || res.status === 408) {
       const detail = await res.text().catch(() => "");
+      if (res.status === 408) throw this.uploadTimeout(detail, Date.now() - startedAt);
       const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
       throw new InferenceBackendError(
         res.status,
@@ -721,16 +812,21 @@ export class HttpGatewayClient implements GatewayClient {
     let res: Response;
     try {
       await this.beforeRequest?.();
-      res = await fetch(`${this.baseUrl}${path}`, {
-        redirect: "manual",
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          "User-Agent": "omnesis-collector",
-        },
-        body: form,
-        signal: AbortSignal.timeout(PREVIEW_UPLOAD_TIMEOUT_MS),
-      });
+      const signal = AbortSignal.timeout(PREVIEW_UPLOAD_TIMEOUT_MS);
+      res = await this.uploadBudget.run(
+        () =>
+          fetch(`${this.baseUrl}${path}`, {
+            redirect: "manual",
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${this.apiKey}`,
+              "User-Agent": "omnesis-collector",
+            },
+            body: form,
+            signal,
+          }),
+        signal,
+      );
     } catch (err) {
       return { outcome: "transient", reason: toErrorMessage(err) };
     }

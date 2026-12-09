@@ -1958,6 +1958,15 @@ export type GatewayStoragePolicySettings = z.infer<typeof gatewayStoragePolicySc
 
 const gateway = z
   .object({
+    uploadIdleTimeoutSeconds: z
+      .number()
+      .int()
+      .min(1)
+      .max(3600)
+      .optional()
+      .describe(
+        "Maximum time with no incoming upload bytes. Default 300 seconds; uploads that keep sending have no total transfer deadline.",
+      ),
     /**
      * SQLite journal mode for omnesis.db. "TRUNCATE" (default)
      * eliminates the `-shm` file and the macOS mmap-race crash class;
@@ -4400,6 +4409,53 @@ export const omnesisConfigSchema = z
       .optional(),
     search: search
       .describe("Search pipeline: fusion weights, ranking tunables, vector/BM25, snapshots.")
+      .optional(),
+    collector: z
+      .object({
+        requestTimeoutSeconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(86400)
+          .optional()
+          .describe(
+            "Maximum gateway JSON response time after an upload finishes. Default 3600 seconds; OCR and transcription use their model deadlines after uploading.",
+          ),
+        extractionCacheMaxBytes: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Per-collector persistent attachment text cache byte budget. Default 268435456 (256 MiB); 0 disables it. Applies after collector restart.",
+          ),
+        maxConcurrentSyncs: z
+          .number()
+          .int()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe(
+            "Maximum active source syncs per collector, including resyncs and manual triggers. Default 4; waiting sources report queued progress.",
+          ),
+        maxConcurrentExtractions: z
+          .number()
+          .int()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Maximum simultaneous attachment extractions per collector. Default 2."),
+        maxConcurrentUploads: z
+          .number()
+          .int()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe(
+            "Maximum simultaneous document and inference uploads per collector. Default 2.",
+          ),
+      })
+      .strict()
       .optional(),
     gateway: gateway
       .describe("Gateway process: journal mode, concurrency, timings, background tasks.")

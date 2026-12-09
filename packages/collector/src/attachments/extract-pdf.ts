@@ -65,7 +65,7 @@ export async function extractPdfText(
 
   // Every page has a real text layer, or OCR isn't wired → native text only.
   if (sparse.length === 0 || !opts?.ocr) {
-    return assemble(perPage, perPage.length, maxLen, 0);
+    return assemble(perPage, perPage.length, maxLen, 0, sparse.length > 0);
   }
 
   // OCR only the image-only pages; the gateway returns page-aligned `pageTexts`.

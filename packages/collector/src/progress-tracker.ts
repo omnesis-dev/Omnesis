@@ -50,12 +50,17 @@ export class ProgressTracker {
    * The position is held within the total, since a queue that grew after it
    * was counted is still one pass. A page without a total has nothing to
    * measure against, so the count is `writtenDocs`, the documents this pass
-   * has written so far.
+   * has written so far. A cumulative position already persisted by the source
+   * is honored instead, so retrying a partial cycle does not reset its count.
    */
   reportPage(status: SourceStatus, pageProgress: SyncProgress, writtenDocs: number): void {
     const { total } = pageProgress;
     const processed =
-      total !== undefined ? Math.min(Math.max(0, pageProgress.processed), total) : writtenDocs;
+      total !== undefined
+        ? Math.min(Math.max(0, pageProgress.processed), total)
+        : pageProgress.cumulative
+          ? Math.max(0, pageProgress.processed)
+          : writtenDocs;
     status.progress = {
       ...pageProgress,
       processed,

@@ -460,7 +460,9 @@ export class SourceSyncRunner {
       }
     }
 
+    const resumedProgress = runInfo.reason === "resync" ? undefined : status.progress;
     SourceLifecycle.toSyncing(status, log);
+    status.progress = resumedProgress;
     this.registry.emitStatusChange({
       event: "sync.started",
       sourceId: source.id,
@@ -1494,7 +1496,11 @@ export class SourceSyncRunner {
           pages: pageCount,
           durationMs: Date.now() - startTime,
         };
+        const kind = classifySyncError(error);
+        const retainedProgress =
+          kind === "transient" || kind === "network" ? status.progress : undefined;
         SourceLifecycle.toError(status, toErrorMessage(error), log, syncRemediationOf(error));
+        status.progress = retainedProgress;
         this.registry.emitStatusChange({
           event: "sync.error",
           sourceId: source.id,

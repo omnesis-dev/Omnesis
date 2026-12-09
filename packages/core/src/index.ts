@@ -1540,3 +1540,5 @@ export {
 } from "./tailscale-embed-wire.js";
 
 export { sourceParamsFingerprint } from "./source-params-fingerprint.js";
+
+export { ResourceBudget } from "./resource-budget.js";

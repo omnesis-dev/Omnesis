@@ -6,6 +6,7 @@ import "./load-env.js";
 import { pathToFileURL } from "node:url";
 import { pairedGatewayRequestUrl, pairedLogicalGatewayUrl } from "@omnesis/cloud-relay/bootstrap";
 import {
+  ResourceBudget,
   applyPrivateUmask,
   acquireUpdateLock,
   assertNotCloudflareAccessRefusal,
@@ -51,6 +52,7 @@ import {
 } from "@omnesis/gateway-client";
 import { defaultScopesForDeviceKind } from "@omnesis/types";
 import { isTranscriptionVocabularyEnabled, type OmnesisConfig } from "@omnesis/config";
+import { withExtractionCache } from "./attachments/extraction-cache.js";
 import { SyncEngine } from "./sync-engine.js";
 import {
   createConfigRefreshQueue,
@@ -838,23 +840,39 @@ export async function main() {
   gateway.setOcrRequestTimeoutMs(ocrTimeoutMsFromConfig(unifiedConfig));
   const config = toLegacyConfig(unifiedConfig);
 
-  const engine = new SyncEngine(gateway, { ingestionContext });
+  gateway.setUploadDeviceName(deviceName);
+  gateway.setUploadTimeouts(
+    (unifiedConfig.gateway?.uploadIdleTimeoutSeconds ?? 300) * 1000,
+    (unifiedConfig.collector?.requestTimeoutSeconds ?? 3600) * 1000,
+  );
+  gateway.setUploadConcurrency(unifiedConfig.collector?.maxConcurrentUploads ?? 2);
+  const extractionBudget = new ResourceBudget(
+    unifiedConfig.collector?.maxConcurrentExtractions ?? 2,
+  );
+  const engine = new SyncEngine(gateway, {
+    ingestionContext,
+    maxConcurrentSyncs: unifiedConfig.collector?.maxConcurrentSyncs,
+  });
   // Voice notes are transcribed through the gateway. Image / scanned-PDF OCR is
   // additionally gated by the live config assignment so "OCR disabled" never
   // turns into a sync-time call to /inference/ocr.
   const transcribeAudio: AudioTranscribeFn = (data, mimeType, opts) =>
     gateway.transcribe(data, mimeType, opts);
   const ocr: OcrFn = (data, mimeType, opts) => gateway.ocr(data, mimeType, opts);
+  const cachedExtraction = withExtractionCache(
+    createAttachmentExtractor({
+      ocr,
+      ocrEnabled: () => ocrEnabled,
+      transcribe: transcribeAudio,
+    }),
+    { configDir, maxBytes: unifiedConfig.collector?.extractionCacheMaxBytes },
+  );
   const manager = new SourceManager(engine, gateway, config, {
     // STT feeds two paths from the same gateway fn: conversation sources get
     // `transcribeAudio` for inline transcription (threaded per-source by the
     // instantiator), and document sources get it inside the shared extractor as
     // `transcribe` so audio attachments become child docs.
-    extractAttachment: createAttachmentExtractor({
-      ocr,
-      ocrEnabled: () => ocrEnabled,
-      transcribe: transcribeAudio,
-    }),
+    extractAttachment: (...args) => extractionBudget.run(() => cachedExtraction(...args)),
     transcribeAudio,
     isTranscriptionVocabularyEnabled: () => transcriptionVocabularyEnabled,
     configDir,
@@ -958,6 +976,13 @@ export async function main() {
   });
 
   const refreshConfig = createConfigRefreshQueue(configFetchContext, async (next) => {
+    gateway.setUploadTimeouts(
+      (next.gateway?.uploadIdleTimeoutSeconds ?? 300) * 1000,
+      (next.collector?.requestTimeoutSeconds ?? 3600) * 1000,
+    );
+    engine.setSyncConcurrency(next.collector?.maxConcurrentSyncs ?? 4);
+    extractionBudget.setLimit(next.collector?.maxConcurrentExtractions ?? 2);
+    gateway.setUploadConcurrency(next.collector?.maxConcurrentUploads ?? 2);
     ocrEnabled = ocrEnabledFromConfig(next);
     transcriptionVocabularyEnabled = isTranscriptionVocabularyEnabled(next);
     gateway.setOcrRequestTimeoutMs(ocrTimeoutMsFromConfig(next));

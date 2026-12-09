@@ -34,7 +34,7 @@
  * ~500-line ceiling target.
  */
 
-import { createLogger, toErrorMessage, getSyncIntervalMs } from "@omnesis/core";
+import { createLogger, toErrorMessage, getSyncIntervalMs, ResourceBudget } from "@omnesis/core";
 import { parseSourceId, SourceId } from "@omnesis/types";
 import { blocksSync } from "@omnesis/source-sdk";
 import { sourceDisplayMeta } from "./source-display-meta.js";
@@ -90,6 +90,7 @@ export class SyncEngine {
   private readonly registry: SourceRegistry;
   private readonly dispatcher: SyncDispatcher;
   private readonly runner: SourceSyncRunner;
+  private readonly syncBudget: ResourceBudget;
 
   /**
    * In-flight `syncSource` promises. Populated at method entry, drained
@@ -123,9 +124,11 @@ export class SyncEngine {
       pushDebounceMs?: number;
       filePollIntervalMs?: number;
       syncTimeoutMs?: number;
+      maxConcurrentSyncs?: number;
       ingestionContext?: DocumentIngestionContext;
     },
   ) {
+    this.syncBudget = new ResourceBudget(opts?.maxConcurrentSyncs ?? DEFAULT_SYNC_CONCURRENCY);
     this.pushDebounceMs = opts?.pushDebounceMs ?? DEFAULT_PUSH_DEBOUNCE_MS;
     const syncTimeoutMs = opts?.syncTimeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
     this.fileWatchers = new FileWatcherManager(
@@ -155,6 +158,10 @@ export class SyncEngine {
   // ───────────────────────────────────────────────────────────────────────
   // Façade — delegate to SourceRegistry
   // ───────────────────────────────────────────────────────────────────────
+
+  setSyncConcurrency(limit: number): void {
+    this.syncBudget.setLimit(limit);
+  }
 
   onStatusChange(handler: (change: StatusChangeEvent) => void): void {
     this.registry.onStatusChange(handler);
@@ -1051,7 +1058,30 @@ export class SyncEngine {
    * the source so the scheduler can back off the next tick.
    */
   async syncSource(source: RegisteredSource, reason: SyncReason = "manual"): Promise<SyncOutcome> {
-    const promise = this.runner.runOne(source, reason);
+    const signal = this.registry.syncSignal(source.id);
+    if (this.syncBudget.full && this.registry.isCurrentSource(source)) {
+      const status = this.registry.getStatus(source.id);
+      if (status && status.state !== "disabled") {
+        status.state = "syncing";
+        status.lastError = undefined;
+        status.remediation = undefined;
+        status.progress = {
+          phase: "queued",
+          processed: status.progress?.processed ?? 0,
+          total: status.progress?.total,
+          detail: "Waiting for the collector sync budget",
+        };
+        this.registry.emitStatusChange({
+          event: "sync.progress",
+          sourceId: source.id,
+          status: { ...status },
+        });
+      }
+    }
+    const promise = this.syncBudget.run(async () => {
+      if (signal.aborted || this.stopping || !this.registry.isCurrentSource(source)) return;
+      return this.runner.runOne(source, reason);
+    }, signal);
     this.inflightSyncs.add(promise);
     try {
       return await promise;

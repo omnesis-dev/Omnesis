@@ -72,10 +72,13 @@ export interface SyncProgress {
    * whether or not it produced a document. The collector shows it as given,
    * held within `total`.
    *
-   * Without `total`: ignored; the collector counts the documents the cycle
-   * has written instead.
+   * Without `total`: the collector counts documents written in this attempt
+   * unless `cumulative` marks a cycle position persisted in the cursor.
    */
   processed: number;
+
+  /** Without a total, processed is a persisted cycle position rather than a page-local count. */
+  cumulative?: boolean;
 
   /** Ignored by the collector, which derives the percentage from `processed / total`. */
   percentComplete?: number;
