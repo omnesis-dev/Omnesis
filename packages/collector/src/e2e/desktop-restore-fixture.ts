@@ -372,6 +372,11 @@ export async function applyRestoreArchive(
       try {preview=await service.preview(slot.importId,{recoveryCode:proof.code},signal);}
       catch(error) {
         const known=new Map([
+          ['The selected file is not a complete supported Omnesis backup','archive-refused'],
+          ['The managed library changed during inspection','protection-race'],
+          ["Reopen this Mac's library to confirm its encryption protection before restoring",'protection-unconfirmed'],
+          ["Restore a backup on this Mac's configured library home",'installation-unconfigured'],
+          ["Unlock or recover this Mac's library key before restoring a backup",'key-unavailable'],
           ['The backup storage keys could not be reconciled with this Mac','keys-refused'],
           ['The backup database could not be prepared safely','worker-refused'],
           ['The backup database process could not be started safely','worker-start-refused'],

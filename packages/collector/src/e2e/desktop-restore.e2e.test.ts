@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { CAPABILITY_ROLES } from "@omnesis/core";
 import { DesktopRuntimeFixture } from "./desktop-runtime-fixture.js";
+import { seedRestoreHistory, restoredWorkState } from "./desktop-restore-data-fixture.js";
 import { waitForCondition } from "./multi-collector-harness.js";
 import { startOpenAiServer, type OpenAiServerHandle } from "./brain-bench/openai-server.js";
 import {
@@ -71,6 +74,28 @@ describe.skipIf(process.platform !== "linux")(
       expect(enabledSources.items.find((source) => source.id === sourceId)).toMatchObject({
         enabled: true,
       });
+      expect(await source.command("stop")).toMatchObject({ phase: "waiting" });
+      await seedRestoreHistory(source, sourceId);
+      expect(await source.command("connect")).toMatchObject({ encrypted: true });
+      expect(await source.request("/agent/conversations/restore_history")).toMatchObject({
+        title: "Fictional archived chat",
+      });
+      await target.request("/admin/config", {
+        method: "PATCH",
+        body: { inference: { assignments: { agent: null } } },
+      });
+      await target.request("/notes", {
+        method: "POST",
+        body: { text: "Invented destination-only violet marker.", surface: "cli" },
+      });
+      await waitForCondition(
+        async () =>
+          JSON.stringify(await target!.request("/notes")).includes(
+            "Invented destination-only violet marker.",
+          ),
+        30_000,
+        "target has existing data",
+      );
       const proof = await prepareRestoreProof(source);
       // The exact saved credential must authorize its own source before target rejection means anything.
       expect(await proofAuthority(source, proof)).toEqual({ status: 200 });
@@ -95,12 +120,31 @@ describe.skipIf(process.platform !== "linux")(
       expect(catalog.items[0]?.encrypted).toBe(true);
       const archive = await downloadRestoreArchive(source, catalog.items[0]!.id);
       const tampered = await tamperRestoreArchive(source, archive);
+      const truncated = join(source.root, "truncated-backup.tar");
+      const originalArchive = await readFile(archive);
+      await writeFile(
+        truncated,
+        originalArchive.subarray(0, Math.floor(originalArchive.length / 2)),
+        {
+          mode: 0o600,
+          flag: "wx",
+        },
+      );
       expect(await source.command("stop")).toMatchObject({ phase: "waiting" });
+      expect(await applyRestoreArchive(target, truncated, proof, { tampered: true })).toEqual({
+        tamperRefused: true,
+      });
+      expect(JSON.stringify(await target.request("/notes"))).toContain(
+        "Invented destination-only violet marker.",
+      );
       expect(await applyRestoreArchive(target, tampered, proof, { tampered: true })).toEqual({
         tamperRefused: true,
       });
       expect(await target.request("/whoami")).toEqual(originalIdentity);
       expect(await proofAuthority(target, proof)).toEqual({ status: 401 });
+      expect(JSON.stringify(await target.request("/notes"))).toContain(
+        "Invented destination-only violet marker.",
+      );
       expect(modelCalls).toBe(0);
       expect(await applyRestoreArchive(target, archive, proof)).toMatchObject({
         status: "committed",
@@ -145,9 +189,72 @@ describe.skipIf(process.platform !== "linux")(
       });
       const notes = await target.request("/notes");
       expect(JSON.stringify(notes)).toContain("Fictional archive recovery comet marker.");
+      expect(JSON.stringify(notes)).not.toContain("Invented destination-only violet marker.");
+      await waitForCondition(
+        async () => {
+          const found = await target!.request("/search", {
+            method: "POST",
+            body: { text: "comet marker", limit: 20 },
+          });
+          return JSON.stringify(found).includes("Fictional archive recovery comet marker.");
+        },
+        45_000,
+        "restored note is returned by the actual search pipeline",
+      );
+      expect(await target.request("/agent/conversations/restore_history")).toMatchObject({
+        title: "Fictional archived chat",
+        messages: [
+          { role: "user", parts: [{ kind: "text", text: "Invented restored chat marker." }] },
+        ],
+      });
+      expect(JSON.stringify(await target.request("/admin/instructions"))).toContain(
+        "Invented restored memory marker.",
+      );
+      const restoredSamples = JSON.stringify(
+        await target.request("/analytics/sql", {
+          method: "POST",
+          body: { sql: "SELECT id,amount FROM restore_samples" },
+        }),
+      );
+      expect(restoredSamples).toContain("archive-sample");
+      expect(restoredSamples).toContain("42.5");
+      const review = (await target.request("/admin/recordings/restore-review")) as {
+        version: string;
+        reviewRequired: boolean;
+        hasPendingChunks: boolean;
+      };
+      expect(review).toMatchObject({ reviewRequired: true, hasPendingChunks: true });
+      await expect(
+        target.request("/admin/recordings/restore-review/resume", {
+          method: "POST",
+          body: { version: review.version },
+        }),
+      ).rejects.toThrow(/answered 409/);
+      expect(await target.request("/admin/recordings/restore-review")).toMatchObject({
+        reviewRequired: true,
+      });
       expect(modelCalls).toBe(0);
       expect(await target.command("stop")).toMatchObject({ phase: "waiting" });
+      expect(await restoredWorkState(target, true)).toEqual({
+        definition: "paused",
+        active: 0,
+        timers: 0,
+        recordingAudioIntact: true,
+      });
       expect(await target.plaintextFiles("Fictional archive recovery comet marker.")).toEqual([]);
+      expect(await target.plaintextFiles("Invented restored chat marker.")).toEqual([]);
+      expect(await target.plaintextFiles("Invented restored memory marker.")).toEqual([]);
+      expect(await target.command("connect")).toMatchObject({ encrypted: true });
+      const completed = (await target.request("/admin/recordings/restore-review")) as {
+        version: string;
+      };
+      expect(
+        await target.request("/admin/recordings/restore-review/resume", {
+          method: "POST",
+          body: { version: completed.version },
+        }),
+      ).toMatchObject({ reviewRequired: false, hasPendingChunks: false });
+      expect(modelCalls).toBe(0);
     }, 360_000);
   },
 );
