@@ -61,9 +61,9 @@ describe("managed-installation changes on an ordinary fleet", () => {
         content: "Compatibility content from the first page",
       },
     ]);
-    const rows = async () =>
+    const rows = async (query = "Compatibility") =>
       harness.json<{ results: Array<{ id: string; title: string }> }>(
-        `/documents/search?q=Compatibility&sources=${encodeURIComponent(sourceId)}`,
+        `/documents/search?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(sourceId)}`,
       );
     const original = (await rows()).results.find((row) => row.title === "Compatibility fixture");
     expect(original?.id).toBeTruthy();
@@ -85,6 +85,8 @@ describe("managed-installation changes on an ordinary fleet", () => {
     expect((await rows()).results.find((row) => row.title === "Compatibility fixture")?.id).toBe(
       original!.id,
     );
+    expect((await rows("next")).results.map((row) => row.id)).toContain(original!.id);
+    expect((await rows("first")).results.map((row) => row.id)).not.toContain(original!.id);
   }, 60_000);
 
   test("a legacy phone can redeem without deviceKind; a mismatched new client leaves the right code usable", async () => {

@@ -195,8 +195,11 @@
           filenames and public manifest metadata remain readable. On an installation that requires
           encryption, conversation histories, their summary index, background transcripts, standing
           instructions and sweep files are also encrypted on disk. Edit instructions and sweeps
-          through Omnesis. Existing prose is protected before the library opens. Plaintext headless
-          installations keep their editable Markdown files.
+          through Omnesis. Existing prose and history are encrypted in the background after startup;
+          legacy history files larger than 8 MiB stay readable in plaintext and are reported in
+          status and doctor, along with files that cannot be converted. New writes are encrypted
+          regardless of their size. Plaintext headless installations keep their editable Markdown
+          files.
         </p>
 
         <h3 id="encryption-setup">Turn it on</h3>

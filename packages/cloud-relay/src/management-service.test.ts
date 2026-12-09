@@ -4087,6 +4087,32 @@ test("the public route is probed fast until it answers, hourly once it does, nev
   }
 });
 
+test("network rejections count towards the public route's backoff", async () => {
+  const probe = vi.fn(async () => {
+      throw new TypeError("Invented connection reset");
+    }),
+    f = fixture({ probe, probeRetryMs: 3600_000 });
+  manager = await GatewayCloudRelayManagement.open(f.options);
+  await manager.configure(input);
+  vi.useFakeTimers();
+  try {
+    await manager.enable();
+    await idle();
+    for (let count = 2; count <= 11; count++) {
+      await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(count));
+    }
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    // A status read also lets the refresh timer's asynchronous filesystem look settle.
+    await manager.status();
+    expect(probe).toHaveBeenCalledTimes(11);
+    await vi.advanceTimersByTimeAsync(PUBLIC_ROUTE_REFRESH_MS);
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(12));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a gateway whose enrollment failed sends no public route probe from the refresh timer", async () => {
   const probe = vi.fn(async () => true),
     f = fixture({

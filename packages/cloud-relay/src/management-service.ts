@@ -992,10 +992,16 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
   private reachable(signal: AbortSignal): Promise<boolean> {
     return this.publicRouteBinding()
       .then(async (binding) => {
-        const ready = await this.publicRouteProbe.check(binding, signal, (active) =>
-          (this.options.probe ?? defaultPublicProbe)(this.settings!.publicOrigin, active),
-        );
-        this.recordRouteProbe(binding.identity, ready);
+        const ready = await this.publicRouteProbe
+          .check(binding, signal, (active) =>
+            (this.options.probe ?? defaultPublicProbe)(this.settings!.publicOrigin, active),
+          )
+          .catch((error: unknown) => {
+            if (this.cleanup.observe(error)) throw error;
+            return false;
+          });
+        // Network and TLS rejections are misses too; cancellation belongs to the retiring route.
+        if (!signal.aborted) this.recordRouteProbe(binding.identity, ready);
         return ready;
       })
       .catch((error: unknown) => {
