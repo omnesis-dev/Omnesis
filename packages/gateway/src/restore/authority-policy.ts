@@ -27,6 +27,10 @@ const groups: Record<
     "access_level_capabilities",
     "access_levels",
     "access_principals",
+    // A per-source filter is part of the destination's access, like the capability it narrows.
+    "access_scope_capabilities",
+    "access_scope_legacy_denials",
+    "access_scope_policy_sources",
     "answer_approvals",
     "answer_audit_events",
     "answer_audit_payloads",
@@ -65,6 +69,7 @@ const groups: Record<
     "privacy_policy_versions",
     "revoked_device_keys",
     "schema_migrations",
+    "scope_policy_mutation_context",
     "sessions",
     "subscription_approvals",
     "subscription_audit_events",
@@ -81,6 +86,9 @@ const groups: Record<
   ],
   "discard-work": [
     "answer_completion_deliveries",
+    // The read scope of an Answer task goes with the task.
+    "answer_task_scope",
+    "answer_task_scope_documents",
     "answer_tasks",
     "device_doctor_runs",
     "device_pairings",
@@ -187,6 +195,24 @@ const groups: Record<
     "document_deletions",
     "document_extracted_dates",
     "document_links",
+    // Restore copies rows with triggers removed, so what triggers keep from documents
+    // travels with the documents it describes. Startup then turns filter indexing on or
+    // off for this library's own saved filters, cutting every record again when it turns on.
+    "document_filter_index_queue",
+    "document_filter_levels",
+    "document_filter_postings",
+    "document_filter_record_counts",
+    "document_filter_records",
+    "document_filter_slots",
+    "document_filter_terms",
+    "document_filter_value_queue",
+    "document_filter_value_sources",
+    "source_filter_indexing",
+    "source_version_counts",
+    // The lists collectors published for the restored sources' filterable fields.
+    "source_filter_item_members",
+    "source_filter_items",
+    "source_filter_lists",
     "document_people",
     "document_temporal_projection_sources",
     "document_temporal_projections",

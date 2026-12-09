@@ -865,3 +865,34 @@ test("restores split-conversation content and packed voices without changing inp
     restored.close();
   }
 });
+
+test("trigger-kept document counts travel with the restored documents and filters stay the destination's", () => {
+  const scope = (db: EncryptedSqliteDatabase, owner: string) =>
+    db
+      .prepare(
+        "INSERT INTO access_scope_capabilities(owner_kind,owner_id,capability,source_mode,source_ids,filter_revision,policies) VALUES ('level',?,'answer','all','[]',1,'[]')",
+      )
+      .run(owner);
+  scope(target, "level-target");
+  scope(source, "level-backup");
+  const counts = (db: EncryptedSqliteDatabase) =>
+    db
+      .prepare(
+        "SELECT source_id,source_version,document_count FROM source_version_counts ORDER BY source_id,source_version",
+      )
+      .all();
+  const backupCounts = counts(source);
+  expect(backupCounts).toEqual([
+    { source_id: "source-invented", source_version: 0, document_count: 1 },
+  ]);
+  reconcile();
+  const restored = result();
+  try {
+    expect(counts(restored)).toEqual(backupCounts);
+    expect(
+      restored.prepare("SELECT owner_id FROM access_scope_capabilities").pluck().all(),
+    ).toEqual(["level-target"]);
+  } finally {
+    restored.close();
+  }
+});
