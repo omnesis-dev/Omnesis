@@ -183,7 +183,24 @@ describe("source-owned folders on a fresh stable gateway", () => {
 
   test("the stored folder tree remains usable with collectors stopped after a gateway restart", async () => {
     expect((await harness.stopSyncLoopsAndDrain()).timedOut).toBe(false);
-    await harness.restartGateway({ gatewayMode: "stable" });
+    const collectors = harness.getDevices().filter((device) => device.kind === "collector");
+    expect(collectors.length).toBeGreaterThan(0);
+    await harness.restartGateway({
+      gatewayMode: "stable",
+      whileStopped: () => {
+        for (const collector of collectors) {
+          expect(collector.ws).toBeDefined();
+          collector.ws!.disconnect();
+        }
+      },
+    });
+    const { items } = await harness.gatewayJson<{ items: Array<{ id: string; online: boolean }> }>(
+      "/admin/devices",
+    );
+    for (const collector of collectors) {
+      expect(collector.ws!.isAuthenticated()).toBe(false);
+      expect(items.find((device) => device.id === collector.deviceId)?.online).toBe(false);
+    }
     await ask("offline-stored-folders");
   }, 90_000);
 });
