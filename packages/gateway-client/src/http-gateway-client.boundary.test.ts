@@ -35,6 +35,12 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { AccountId, SourceId, SourceType } from "@omnesis/types";
 import { HttpGatewayClient } from "./http-gateway-client.js";
+
+// Retry, authority and payload contracts substitute the production upload seam;
+// the transport's progress and deadline behavior is covered by upload-fetch.test.
+vi.mock("./upload-fetch.js", () => ({
+  fetchUpload: (url: string, init: RequestInit) => fetch(url, init),
+}));
 import { DEFAULT_MAX_BACKPRESSURE_WAITS } from "./tunables.js";
 
 let mockFetch: ReturnType<typeof vi.fn>;

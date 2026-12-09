@@ -53,6 +53,7 @@ import {
 import { defaultScopesForDeviceKind } from "@omnesis/types";
 import { isTranscriptionVocabularyEnabled, type OmnesisConfig } from "@omnesis/config";
 import { withExtractionCache } from "./attachments/extraction-cache.js";
+import { applyCollectorSyncSettings } from "./collector-sync-settings.js";
 import { SyncEngine } from "./sync-engine.js";
 import {
   createConfigRefreshQueue,
@@ -849,10 +850,8 @@ export async function main() {
   const extractionBudget = new ResourceBudget(
     unifiedConfig.collector?.maxConcurrentExtractions ?? 2,
   );
-  const engine = new SyncEngine(gateway, {
-    ingestionContext,
-    maxConcurrentSyncs: unifiedConfig.collector?.maxConcurrentSyncs,
-  });
+  const engine = new SyncEngine(gateway, { ingestionContext });
+  applyCollectorSyncSettings(engine, unifiedConfig.collector);
   // Voice notes are transcribed through the gateway. Image / scanned-PDF OCR is
   // additionally gated by the live config assignment so "OCR disabled" never
   // turns into a sync-time call to /inference/ocr.
@@ -980,7 +979,7 @@ export async function main() {
       (next.gateway?.uploadIdleTimeoutSeconds ?? 300) * 1000,
       (next.collector?.requestTimeoutSeconds ?? 3600) * 1000,
     );
-    engine.setSyncConcurrency(next.collector?.maxConcurrentSyncs ?? 4);
+    applyCollectorSyncSettings(engine, next.collector);
     extractionBudget.setLimit(next.collector?.maxConcurrentExtractions ?? 2);
     gateway.setUploadConcurrency(next.collector?.maxConcurrentUploads ?? 2);
     ocrEnabled = ocrEnabledFromConfig(next);

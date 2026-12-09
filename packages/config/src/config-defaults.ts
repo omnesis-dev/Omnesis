@@ -249,7 +249,16 @@ export const CONFIG_DEFAULTS = {
       enabled: false,
     },
   },
+  collector: {
+    syncTimeoutSeconds: 3600,
+    requestTimeoutSeconds: 3600,
+    extractionCacheMaxBytes: 268435456,
+    maxConcurrentSyncs: 4,
+    maxConcurrentExtractions: 2,
+    maxConcurrentUploads: 2,
+  },
   gateway: {
+    uploadIdleTimeoutSeconds: 300,
     journalMode: "WAL",
     // `enabled` is retained only so existing config remains valid; consent is per device.
     pushRelay: { enabled: false, url: "https://push.omnesis.app" },

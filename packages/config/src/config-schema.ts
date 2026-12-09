@@ -4412,6 +4412,15 @@ export const omnesisConfigSchema = z
       .optional(),
     collector: z
       .object({
+        syncTimeoutSeconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(86400)
+          .optional()
+          .describe(
+            "Total source sync run limit, excluding collector queue wait. Default 3600 seconds; raise it if one page needs longer on a slow link. Updates apply to newly admitted runs.",
+          ),
         requestTimeoutSeconds: z
           .number()
           .int()

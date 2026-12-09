@@ -218,7 +218,7 @@ export class SourceSyncRunner {
   constructor(
     private readonly gateway: GatewayClient,
     private readonly registry: SourceRegistry,
-    private readonly syncTimeoutMs: number,
+    private syncTimeoutMs: number,
     private readonly feedProcess: FeedProcessSupervisor = new FeedProcessSupervisor(),
     private readonly ingestionContext?: DocumentIngestionContext,
     /**
@@ -228,6 +228,13 @@ export class SourceSyncRunner {
     private readonly previews?: PreviewPageGate,
   ) {
     this.filterLists = new FilterListPublisher(gateway);
+  }
+
+  /** Apply a total-run limit to future admissions; an active attempt keeps its own deadline. */
+  setSyncTimeoutMs(timeoutMs: number): void {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647)
+      throw new Error("Sync timeout must be a positive timer duration");
+    this.syncTimeoutMs = timeoutMs;
   }
 
   /**
@@ -334,6 +341,7 @@ export class SourceSyncRunner {
       log.info(`Ignoring stale source instance for ${source.id}`);
       return;
     }
+    const syncTimeoutMs = this.syncTimeoutMs;
     const attemptToken = randomUUID();
     this.activeAttempts.set(source.id, attemptToken);
     const ownsAttempt = () => this.activeAttempts.get(source.id) === attemptToken;
@@ -342,7 +350,7 @@ export class SourceSyncRunner {
       source,
       registry: this.registry,
       gateway: this.gateway,
-      timeoutMs: this.syncTimeoutMs,
+      timeoutMs: syncTimeoutMs,
       attemptId: attemptToken,
       isCurrent,
       finish: () => {
@@ -355,7 +363,7 @@ export class SourceSyncRunner {
           reason,
           // The wall clock the host will actually enforce. Two sources race
           // their own timers against it because they could not see it.
-          deadline: Date.now() + this.syncTimeoutMs,
+          deadline: Date.now() + syncTimeoutMs,
         }).finally(() => {
           // Each written page released its offers already; whatever is still
           // staged rode on a page that was refused, superseded, aborted or

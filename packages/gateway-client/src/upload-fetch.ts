@@ -80,6 +80,7 @@ export async function fetchUpload(
   try {
     const response = await fetchAllowingSlowResponse(url, {
       ...init,
+      redirect: "manual",
       headers,
       body: body() as unknown as BodyInit,
       signal,
@@ -87,12 +88,9 @@ export async function fetchUpload(
     } as RequestInit & { duplex: "half" });
     // These endpoints return bounded JSON, not event streams. Finish the
     // response under the same deadline, then let callers parse it normally.
-    const data = await response.arrayBuffer();
-    return new Response([204, 205, 304].includes(response.status) ? null : data, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    });
+    const buffered = response.clone();
+    await response.arrayBuffer();
+    return buffered;
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason;
     throw error;

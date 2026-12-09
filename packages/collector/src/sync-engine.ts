@@ -159,6 +159,10 @@ export class SyncEngine {
   // Façade — delegate to SourceRegistry
   // ───────────────────────────────────────────────────────────────────────
 
+  setSyncTimeoutMs(timeoutMs: number): void {
+    this.runner.setSyncTimeoutMs(timeoutMs);
+  }
+
   setSyncConcurrency(limit: number): void {
     this.syncBudget.setLimit(limit);
   }

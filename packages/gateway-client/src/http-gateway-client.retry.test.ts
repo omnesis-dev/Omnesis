@@ -21,6 +21,12 @@ import { SourceId } from "@omnesis/types";
 import { toErrorMessage } from "@omnesis/core";
 import { HttpGatewayClient } from "./http-gateway-client.js";
 
+// Retry, authority and payload contracts substitute the production upload seam;
+// the transport's progress and deadline behavior is covered by upload-fetch.test.
+vi.mock("./upload-fetch.js", () => ({
+  fetchUpload: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
 let mockFetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {

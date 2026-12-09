@@ -5,6 +5,12 @@ import { afterEach, expect, test, vi } from "vitest";
 import { SourceId } from "@omnesis/types";
 import { HttpGatewayClient } from "./http-gateway-client.js";
 
+// Retry, authority and payload contracts substitute the production upload seam;
+// the transport's progress and deadline behavior is covered by upload-fetch.test.
+vi.mock("./upload-fetch.js", () => ({
+  fetchUpload: (url: string, init: RequestInit) => fetch(url, init),
+}));
+
 afterEach(() => vi.unstubAllGlobals());
 
 test("pending page transport preserves the exact payload, source scope, and generation receipts", async () => {

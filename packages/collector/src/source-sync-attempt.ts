@@ -28,7 +28,9 @@ export async function runWithSyncTimeout<T>(args: {
     if (!isCurrent()) return;
     const status = registry.getStatus(source.id);
     if (!status || status.state !== "syncing") return;
+    const progress = status.progress;
     SourceLifecycle.toError(status, toErrorMessage(error), log);
+    status.progress = progress;
     registry.emitStatusChange({
       event: "sync.error",
       sourceId: source.id,
@@ -39,7 +41,7 @@ export async function runWithSyncTimeout<T>(args: {
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       const error = new Error(
-        `Sync timed out after ${Math.round(timeoutMs / 60_000)}m for ${source.id} — provider may be stuck. Source flipped to error; next tick will retry.`,
+        `Sync timed out after ${timeoutMs / 1000} s for ${source.id}: collector.syncTimeoutSeconds total run limit reached. Committed pages will resume on retry. Increase this limit if a page needs longer on a slow connection.`,
       );
       timeoutController.abort(error);
       markTimedOut(error);

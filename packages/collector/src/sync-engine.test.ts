@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { SyncError } from "@omnesis/types";
 import { SyncEngine } from "./sync-engine.js";
+import { applyCollectorSyncSettings } from "./collector-sync-settings.js";
+import { omnesisConfigSchema } from "@omnesis/config";
 import type { RegisteredSource, RegisteredProvider } from "./sync-engine.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
 import type {
@@ -2654,4 +2656,96 @@ describe("collector-wide resource budget", () => {
       expect(started).toEqual(["first", "second"]);
     },
   );
+});
+
+test("configured total run limits exclude queue waits and live changes affect future admissions", async () => {
+  vi.useFakeTimers();
+  const gateway = new MockGateway();
+  const engine = new SyncEngine(gateway);
+  const releases: Array<() => void> = [];
+  const started: string[] = [];
+  const sources = ["first", "second"].map((id) =>
+    makeSource(id, "test", () => {
+      started.push(id);
+      return new Promise<SyncResult>((resolve) =>
+        releases.push(() =>
+          resolve({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),
+        ),
+      );
+    }),
+  );
+  engine.registerProvider(makeProvider("test", true, sources));
+  try {
+    applyCollectorSyncSettings(
+      engine,
+      omnesisConfigSchema.parse({ collector: { syncTimeoutSeconds: 1, maxConcurrentSyncs: 1 } })
+        .collector,
+    );
+    engine.triggerSync("*");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toEqual(["first"]);
+    applyCollectorSyncSettings(engine, { syncTimeoutSeconds: 2, maxConcurrentSyncs: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(started).toEqual(["first", "second"]);
+    expect(engine.getStatuses().find((s) => s.sourceId === "first")).toMatchObject({
+      state: "error",
+      lastError: expect.stringContaining("collector.syncTimeoutSeconds total run limit"),
+    });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(engine.getStatuses().find((s) => s.sourceId === "second")?.state).toBe("syncing");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(engine.getStatuses().find((s) => s.sourceId === "second")?.state).toBe("error");
+  } finally {
+    releases.forEach((release) => release());
+    await engine.stopSyncLoopAndDrain();
+    vi.useRealTimers();
+  }
+});
+
+test("the total run cap preserves the committed cursor and progress for retry", async () => {
+  vi.useFakeTimers();
+  const gateway = new MockGateway();
+  const engine = new SyncEngine(gateway);
+  const seen: Array<SyncCursor | null> = [];
+  let releaseOld!: (result: SyncResult) => void;
+  const finalPage: SyncResult = {
+    documents: [],
+    deletedExternalIds: [],
+    cursor: { page: 2 },
+    hasMore: false,
+    progress: { phase: "bootstrap", total: 2, processed: 2 },
+  };
+  const source = makeSource("test:total", "test", (cursor) => {
+    seen.push(cursor);
+    if (seen.length === 1)
+      return Promise.resolve({
+        documents: [{ ...makeDoc("first"), sourceId: "test:total", providerId: "test" }],
+        deletedExternalIds: [],
+        cursor: { page: 1 },
+        hasMore: true,
+        progress: { phase: "bootstrap", total: 2, processed: 1 },
+      });
+    if (seen.length === 2)
+      return new Promise<SyncResult>((resolve) => {
+        releaseOld = resolve;
+      });
+    return Promise.resolve(finalPage);
+  });
+  engine.registerProvider(makeProvider("test", true, [source]));
+  applyCollectorSyncSettings(engine, { syncTimeoutSeconds: 1 });
+  try {
+    const first = engine.syncSource(source);
+    await vi.advanceTimersByTimeAsync(1000);
+    await first;
+    expect(gateway.syncStates.get(source.id)?.cursor).toEqual({ page: 1 });
+    expect(engine.getStatuses()[0]).toMatchObject({ state: "error", progress: { processed: 1 } });
+    await engine.syncSource(source);
+    expect(seen).toEqual([null, { page: 1 }, { page: 1 }]);
+    expect(gateway.syncStates.get(source.id)?.cursor).toEqual({ page: 2 });
+  } finally {
+    releaseOld?.(finalPage);
+    await vi.advanceTimersByTimeAsync(0);
+    await engine.stopSyncLoopAndDrain();
+    vi.useRealTimers();
+  }
 });

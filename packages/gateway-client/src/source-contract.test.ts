@@ -5,6 +5,12 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { SOURCE_CONTRACT_WIRE_RANGE } from "@omnesis/core";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { HttpGatewayClient } from "./http-gateway-client.js";
+
+// Retry, authority and payload contracts substitute the production upload seam;
+// the transport's progress and deadline behavior is covered by upload-fetch.test.
+vi.mock("./upload-fetch.js", () => ({
+  fetchUpload: (url: string, init: RequestInit) => fetch(url, init),
+}));
 import { requireGatewaySourceContract } from "./source-contract.js";
 
 const url = "https://gateway.example.com";

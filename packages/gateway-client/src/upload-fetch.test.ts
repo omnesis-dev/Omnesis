@@ -91,3 +91,28 @@ test("a transport that stops draining gets an upload error instead of a backend 
     message: expect.stringContaining("Uploads from Example collector"),
   });
 });
+
+test("upload redirects remain inspectable without replaying a streaming mutation", async () => {
+  const destination = "https://access-login.example.com/login";
+  const url = await listen((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      response.writeHead(302, { Location: destination });
+      response.end("Sign in");
+    });
+  });
+  const response = await fetchUpload(
+    url,
+    { method: "POST" },
+    {
+      bytes: new Uint8Array([1]),
+      deviceName: "Example collector",
+      idleTimeoutMs: 1000,
+      responseTimeoutMs: 1000,
+    },
+  );
+  expect(response.status).toBe(302);
+  expect(response.url).toBe(url);
+  expect(response.headers.get("location")).toBe(destination);
+  expect(await response.text()).toBe("Sign in");
+});

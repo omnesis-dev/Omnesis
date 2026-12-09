@@ -676,7 +676,11 @@ omnesis storage cancel JOB_ID --yes</pre>
           <code>collector.requestTimeoutSeconds</code> (default 3600) bounds the collector's wait
           for the gateway response after its upload drains; long transcription keeps its longer
           recording deadline. The gateway separately enforces OCR and transcription model deadlines
-          once it has received the body.
+          once it has received the body. Separately, <code>collector.syncTimeoutSeconds</code>
+          caps each whole source run at 3600 seconds by default, excluding time queued for a slot. A
+          very slow or large page may need a higher total run cap; its error names this setting. A
+          live change applies to newly admitted runs, while an active run keeps its deadline.
+          Committed pages remain the retry point when this cap is reached.
         </p>
         <p>
           A collector reuses complete attachment extraction for identical bytes, including after
