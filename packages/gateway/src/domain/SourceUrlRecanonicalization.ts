@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, normalizeUrl, type UrlCanonicalizerSpec } from "@omnesis/core";
+import { runWithPriority } from "../priority.js";
 import {
   collectorRosterRevisionMatches,
   collectorRosterSnapshot,
@@ -275,7 +276,7 @@ export class SourceUrlRecanonicalizationService {
   recompute(specs: readonly UrlCanonicalizerSpec[]): Promise<RecanonicalizationResult> {
     if (this.closed) return Promise.reject(new Error("source URL repair closed"));
     this.latest = specs;
-    this.running ??= this.drain();
+    this.running ??= Promise.resolve(runWithPriority("background", () => this.drain()));
     return this.running;
   }
 

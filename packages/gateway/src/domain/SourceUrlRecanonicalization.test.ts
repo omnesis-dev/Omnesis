@@ -8,6 +8,7 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../db.js";
+import { getActivePriority, runWithPriority } from "../priority.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { beginLinkDeclarationUpdate, finishLinkDeclarationUpdate } from "../data/list-revisions.js";
 import { getRecanonicalizeFingerprint } from "../data/repositories/CanonicalizationStateRepository.js";
@@ -380,6 +381,36 @@ describe("source URL recanonicalization", () => {
     );
     await expect(service.recompute(current)).resolves.toEqual({ scanned: 0, touched: 0 });
     expect(seen).toEqual(["first", "latest"]);
+  });
+
+  test("runs repairs at background priority even when an interactive caller requests them", async () => {
+    const priorities: Array<string | null> = [];
+    const service = new SourceUrlRecanonicalizationService({
+      plan: async () => {
+        priorities.push(getActivePriority());
+        await Promise.resolve();
+        return {
+          cursor: {
+            fingerprint: "generation",
+            expectedDeclarationRevision: 0,
+            cycleMaxRowid: 0,
+            afterRowid: 0,
+            scanned: 0,
+          },
+          mutations: [],
+          done: true,
+          alreadyCurrent: false,
+          abandoned: false,
+        };
+      },
+      apply: async () => ({ touched: 0, abandoned: false }),
+      finish: async () => {
+        priorities.push(getActivePriority());
+        return true;
+      },
+    });
+    await runWithPriority("user", () => service.recompute([]));
+    expect(priorities).toEqual(["background", "background"]);
   });
 
   test("acknowledges pending work before the first page completes and joins it on shutdown", async () => {
