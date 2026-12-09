@@ -81,7 +81,10 @@ describe("local-files in-place resync", () => {
         for (const doc of first.documents) {
           doc.externalId = cursor.fileMap[join(root, doc.title)]!.stableId;
         }
-        await harness.pushDocuments(collector, first.documents);
+        await harness.pushDocuments(
+          collector,
+          first.documents.map((doc) => ({ ...doc, metadata: { ...doc.metadata } })),
+        );
         const gateway = new HttpGatewayClient(harness.gatewayUrl, collector.token);
         await gateway.setSyncState(sourceId, first.cursor!);
         // An installed collector has a committed cursor but no identity journal yet.
@@ -120,7 +123,10 @@ describe("local-files in-place resync", () => {
         device = 88;
         const reread = await (await create()).sync(null);
         expect(reread.documents).toHaveLength(2);
-        await harness.pushDocuments(collector, reread.documents);
+        await harness.pushDocuments(
+          collector,
+          reread.documents.map((doc) => ({ ...doc, metadata: { ...doc.metadata } })),
+        );
         expect(records()).toEqual(before);
         expect((await (await create()).sync(reread.cursor)).documents).toEqual([]);
       } finally {
