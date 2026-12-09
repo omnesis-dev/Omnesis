@@ -271,19 +271,29 @@ export class KnowledgeEngine {
       if (node.kind === "wiki" || node.kind === "root")
         versions[`organization:${id}`] = knowledgeOrganizationVersion(this.deps.db, id);
       // Selection is durable input context, not a claim-support relationship.
-      // Scope it to source generations actually retained by this batch.
+      // Scope it to source generations retained by this batch, or to a
+      // selection whose source already settled its discovery and that is still
+      // outstanding because the page has not changed since: a repair carried
+      // out of an abandoned batch still reads the evidence that selected the
+      // page. An unsettled selection returns with its requeued source instead.
       if (batchId) {
         const discovered = this.deps.db
           .prepare<[string, string], { id: string; revision: string }>(
             `SELECT DISTINCT t.source_id AS id,t.source_revision AS revision
           FROM knowledge_discovery_targets t
           JOIN documents d ON d.id=t.source_id AND ${knowledgeSourceRevisionSql()}=t.source_revision
-          JOIN knowledge_frontier f ON f.batch_id=? AND f.node_id='source:'||t.source_id
-          JOIN json_each(f.input_versions_json) v ON v.key='source:'||t.source_id
-            AND v.value=t.source_revision
-          WHERE t.node_id=? ORDER BY t.source_id`,
+          WHERE t.node_id=? AND (
+            EXISTS(SELECT 1 FROM knowledge_frontier f
+              JOIN json_each(f.input_versions_json) v ON v.key='source:'||t.source_id
+                AND v.value=t.source_revision
+              WHERE f.batch_id=? AND f.node_id='source:'||t.source_id)
+            OR (t.created_at>=(SELECT n.updated_at FROM knowledge_nodes n WHERE n.id=t.node_id)
+              AND EXISTS(SELECT 1 FROM knowledge_discovery_coverage c
+                WHERE c.subject_id=t.source_id AND c.input_revision=t.source_revision
+                  AND c.phase='interpretation' AND c.status='considered')))
+          ORDER BY t.source_id`,
           )
-          .all(batchId, id);
+          .all(id, batchId);
         for (const source of discovered)
           if (isKnowledgeEvidenceReadable(this.deps.db, source.id))
             versions[sourceKey(source.id)] = source.revision;

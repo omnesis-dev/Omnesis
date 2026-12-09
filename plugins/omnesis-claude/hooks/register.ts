@@ -4,20 +4,26 @@
 import type { EngineInterface, Register } from "claude-code";
 import {
   applyHelperLine,
+  collectedAnswerTask,
   helperConfig,
   GET_TICKET_TOOL,
   HIDDEN_TICKET_TOOL,
   isTicketTool,
   markAnnounced,
+  markAnswerCollected,
   MCP_SERVER_LISTED_NAME,
   mcpUrlFrom,
+  moreStatusesLine,
   parseHelperLine,
   parseSessionDelivery,
   promptFor,
   sessionKey,
   splitLines,
   staleSessionKeys,
+  statusLine,
+  statusSummary,
   ticketFromResult,
+  visibleStatuses,
   watchIdFromCreateResult,
   withTicket,
   type DeliveryTicket,
@@ -141,11 +147,14 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
   if (line.type === "stopped") debug($, `stream for watch ${line.watchId} stopped: ${line.reason}`);
   const state = await update($, (current, now) => applyHelperLine(current, line, now));
   if (line.type === "lifecycle") {
+    const status = state?.statuses?.[line.watchId];
     $.ui.log(
-      `Omnesis watch ${line.label || line.watchId}: ${line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`,
+      `Omnesis watch ${status?.label || line.label || line.watchId}: ${status ? statusSummary(status) : `${line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`}`,
     );
     $.ui.invalidate("ui.render");
   }
+  // A firing changes the status line's count too.
+  if (line.type === "event") $.ui.invalidate("ui.render");
   if (state && state.pending.length > 0) scheduleFlush($);
 }
 
@@ -267,6 +276,11 @@ async function follow($: EngineInterface): Promise<void> {
   );
 }
 
+/** A firing's time on the status line: the hour and minute, in the session's locale. */
+function timeOfDay(at: number): string {
+  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export const register: Register = (on, options) => {
   mcpUrl = mcpUrlFrom(options);
 
@@ -274,9 +288,10 @@ export const register: Register = (on, options) => {
     if (mcpUrl && (await $.session.id()) !== sessionId) await follow($);
     if (!sessionId || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     const state = await read($, sessionId);
-    const latest = Object.entries(state.statuses ?? {}).slice(-3);
+    const latest = visibleStatuses(state, await $.clock.now());
     if (latest.length === 0) return next(e);
-    const resource = mcpUrl ? new URL(mcpUrl) : null;
+    const origin = mcpUrl ? new URL(mcpUrl).origin : null;
+    const more = moreStatusesLine(state, await $.clock.now(), origin);
     const existing = await next(e);
     return {
       type: "Box",
@@ -285,14 +300,12 @@ export const register: Register = (on, options) => {
         existing,
         {
           type: "Text",
-          children: latest.map(([watchId, status]) => {
-            const label = (status.label || watchId).replace(/[\x00-\x1f]/g, " ").slice(0, 120);
-            const link =
-              status.state === "awaiting_approval" && resource
-                ? ` — Open ${resource.origin}/portal/watches${status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : ""}`
-                : "";
-            return `Omnesis: ${label} · ${status.state.replaceAll("_", " ")}${status.reason ? ` — ${status.reason.replace(/[\x00-\x1f]/g, " ").slice(0, 200)}` : ""}${link}\n`;
-          }),
+          children: [
+            ...latest.map(
+              ([watchId, status]) => `${statusLine(watchId, status, origin, timeOfDay)}\n`,
+            ),
+            ...(more ? [`${more}\n`] : []),
+          ],
         },
       ],
     };
@@ -317,7 +330,20 @@ export const register: Register = (on, options) => {
     const resource = mcpUrl;
     const ran = await next(e);
     if (mine !== generation || id !== sessionId || resource !== mcpUrl) return ran;
-    if (!mcpUrl || !("result" in ran) || !isTicketTool(e.tool)) return ran;
+    if (!mcpUrl || !("result" in ran)) return ran;
+    const collected = collectedAnswerTask(
+      e.tool,
+      e as unknown as Record<string, unknown>,
+      ran.result,
+      ran.isError === true,
+    );
+    if (collected) {
+      void update($, (state, now) => markAnswerCollected(state, collected, now)).catch(
+        (error: unknown) => debug($, `could not note a collected answer: ${String(error)}`),
+      );
+      return ran;
+    }
+    if (!isTicketTool(e.tool)) return ran;
     void fetchTicket($, ran.result).catch((error: unknown) =>
       debug($, `could not get a ticket: ${String(error)}`),
     );

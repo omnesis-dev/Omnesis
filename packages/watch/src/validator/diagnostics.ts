@@ -113,6 +113,16 @@ export const WATCH_DIAGNOSTIC_CODES = [
   "LEXICAL_TERM_FLOOD_PRONE",
   "EXACT_LEXICAL_WITH_JUDGEMENT",
   "LEXICAL_TERM_COMMON",
+  /** A deletion's lexical terms can only meet its title: the body went with it. */
+  "LEXICAL_DELETED_TITLE_ONLY",
+  /** A `match: "regex"` term that does not parse. */
+  "REGEX_INVALID",
+  /** A pattern using a construct the linear matcher refuses: backreferences, lookaround, anchors. */
+  "REGEX_UNSUPPORTED",
+  /** A pattern, or an arm of patterns, past the matcher's size bounds. */
+  "REGEX_TOO_COMPLEX",
+  /** A pattern that matches the empty string, and so every document. */
+  "REGEX_MATCHES_EMPTY",
 
   // --- Lints (warnings) --------------------------------------------------
   "LINT_LLM_BEHIND_FAST_TIMER",

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 import { html } from "htm/preact";
 import { useEffect, useRef } from "preact/hooks";
+import { t } from "../lib/i18n.js";
 
 /** A visible boundary must leave and re-enter before another admission. */
 export function observeKnowledgeBoundary({ target, root, current, Observer = globalThis.IntersectionObserver }) {
@@ -37,10 +38,10 @@ export function KnowledgeInfiniteScroll({ page, listRef, resetKey }) {
     return () => { cleanup(); window.removeEventListener("resize", connect); };
   }, [page.loaded, resetKey]);
   return html`<div ref=${targetRef} class="kn-page-boundary">
-    ${page.loadingMore && html`<p role="status">Loading more pages…</p>`}
+    ${page.loadingMore && html`<p role="status">${t("content.knowledge.loadingMorePages")}</p>`}
     ${page.loadMoreError && (page.loadMoreError.code === "STALE_PAGE_CURSOR"
-      ? html`<p role="status">Library changed. Refresh to continue browsing.</p><button class="kn-button" onClick=${page.reload}>Refresh library</button>`
-      : html`<p role="alert">More pages could not be loaded.</p><button class="kn-button" onClick=${page.loadMore}>Retry loading pages</button>`)}
-    ${page.cursorStalled && html`<p role="status">Additional pages could not be advanced. Refresh to try again.</p>`}
+      ? html`<p role="status">${t("content.knowledge.libraryChanged")}</p><button class="kn-button" onClick=${page.reload}>${t("content.knowledge.refreshLibrary")}</button>`
+      : html`<p role="alert">${t("content.knowledge.morePagesError")}</p><button class="kn-button" onClick=${page.loadMore}>${t("content.knowledge.retryLoadingPages")}</button>`)}
+    ${page.cursorStalled && html`<p role="status">${t("content.knowledge.cursorStalled")}</p>`}
   </div>`;
 }

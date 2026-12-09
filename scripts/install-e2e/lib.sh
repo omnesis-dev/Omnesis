@@ -11,8 +11,15 @@
 
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_ROOT="$(cd "$E2E_DIR/../.." && pwd)"
-# Installation fixtures may launch real services and production images.
-export OMNESIS_RUNTIME_MODE=test OMNESIS_TELEMETRY=off OMNESIS_TEST_INSTANCE=1
+# Installation fixtures may launch real services and production images. These
+# settings keep every gateway they start a test instance that never reports
+# installation telemetry: the installer records OMNESIS_TELEMETRY and
+# OMNESIS_TEST_INSTANCE in the config directory's .env, which the installed
+# service reads and a Docker install's compose file interpolates. A process
+# started with a fresh environment (sudo, env -i) is handed them explicitly
+# with "${ISOLATION_ENV[@]}".
+ISOLATION_ENV=(OMNESIS_RUNTIME_MODE=test OMNESIS_TELEMETRY=off OMNESIS_TEST_INSTANCE=1)
+export "${ISOLATION_ENV[@]}"
 : "${E2E_WORK:?set E2E_WORK to the scratch directory of the lane}"
 mkdir -p "$E2E_WORK"
 export INSTALL_E2E_SECRETS_FILE="$E2E_WORK/secrets"
@@ -279,6 +286,34 @@ mint_probe_token() {
   [ -n "$token" ] || die "the probe token was not printed"
   secret "$token"
   (umask 077 && printf '%s\n' "$token" >"$TOKEN_FILE")
+}
+
+# assert_gateway_telemetry_off <gateway url>: the running gateway, whichever
+# release it is, reports installation telemetry forced off, so a test install
+# fails here at once rather than by a timed report to production minutes
+# later. Needs the probe token (mint_probe_token).
+assert_gateway_telemetry_off() {
+  probe telemetry --url "$1" --token-file "$TOKEN_FILE" ||
+    die "the installed gateway at $1 does not run with installation telemetry off"
+}
+
+# assert_container_telemetry_off <config dir> <version>: every running gateway
+# container of the Docker install at <config dir> was started with
+# OMNESIS_TELEMETRY=off. Releases before 0.9.0 have no telemetry and pass.
+assert_container_telemetry_off() {
+  local compose="$1/docker-compose.yml" version="$2" era=0 ids id
+  node -e 'const m = /^(\d+)\.(\d+)\.\d+/.exec(process.argv[1]);
+    process.exit(!m ? 2 : Number(m[1]) > 0 || Number(m[2]) >= 9 ? 0 : 1)' "$version" || era=$?
+  [ "$era" != 2 ] || die "cannot tell whether the installed version '$version' has installation telemetry"
+  [ "$era" = 0 ] || return 0
+  ids="$(docker ps --filter "label=com.docker.compose.project.config_files=$compose" \
+    --filter label=com.docker.compose.service=gateway -q)"
+  [ -n "$ids" ] || die "no gateway container of $compose is running"
+  for id in $ids; do
+    docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -qx 'OMNESIS_TELEMETRY=off' ||
+      die "the gateway container of $compose does not run with OMNESIS_TELEMETRY=off"
+  done
+  log "the gateway container of $compose runs with installation telemetry off"
 }
 
 # An invented Obsidian vault: three notes, one carrying a word nothing else

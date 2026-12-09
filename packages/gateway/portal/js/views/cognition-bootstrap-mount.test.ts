@@ -62,3 +62,28 @@ it("shows an initial request failure without waiting for a polling retry", async
   expect(host.textContent).toContain("Discovery temporarily unavailable");
   expect(host.textContent).not.toContain("Loading discovery status");
 });
+
+
+it("exposes source import diagnostics and coverage without collapsible sections", async () => {
+  await act(async () => render(h(BootstrapTab, {}), host));
+  await act(async () => { await Promise.resolve(); });
+  const section = host.querySelector('[aria-label="Source import diagnostics"]');
+  expect(section?.tagName).toBe("SECTION");
+  expect(section?.querySelector("h2")?.textContent).toContain("Source import diagnostics");
+  expect(host.querySelector("details")).toBeNull();
+  expect(host.textContent).toContain("Coverage milestones");
+});
+
+
+it("puts historical admission controls before coverage and keeps source diagnostics available", async () => {
+  await act(async () => render(h(BootstrapTab, {}), host));
+  await act(async () => { await Promise.resolve(); });
+  const page = host.querySelector(".brain-discovery");
+  const children = [...(page?.children ?? [])];
+  const controls = host.querySelector(".brain-discovery-top");
+  const timeline = host.querySelector(".cognition-timeline");
+  expect(children.indexOf(controls!)).toBeLessThan(children.indexOf(timeline!));
+  expect(controls?.textContent).toContain("Pause backfill");
+  expect(host.querySelector(".brain-admission-counts")?.textContent).toContain("Settled work items");
+  expect(host.querySelectorAll(".brain-discovery-diagnostics > section")).toHaveLength(2);
+});

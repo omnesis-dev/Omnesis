@@ -12,11 +12,17 @@ import {
   WsInvalidInputError,
 } from "@omnesis/core";
 import { AccountId, SourceId, SourceType, trySourceType } from "@omnesis/types";
-import { isDrivenByHost } from "@omnesis/source-sdk";
+import {
+  formatConfigIssues,
+  frameworkSettingsFor,
+  isDrivenByHost,
+  schemaFromSettingSpecs,
+} from "@omnesis/source-sdk";
 import {
   allDescriptors as defaultDescriptors,
   allDefinitions as defaultDefinitions,
   experimentalDescriptorHidden,
+  extractDescriptors,
 } from "./source-descriptors.js";
 import {
   anotherEnabledKeyAddresses,
@@ -31,7 +37,7 @@ import type { SourceSetupFailure } from "./source-instantiator.js";
 import type { SourceConfig, AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
 import type {
   AccountDescriptor,
-  DocumentEventProfile,
+  DocumentEventProfilePublication,
   GatewayClient,
   SourceDescriptor,
   SourceOrProviderDefinition,
@@ -126,9 +132,12 @@ export function collectOwnedWebDomains(
 
 /**
  * Collect the `documentEventProfile` declared by *every* source definition —
- * added or not — as `{ sourceType, profile }` entries. The gateway persists
- * them so subscription compilation can learn what each source's documents can
- * be asked about without holding source-specific knowledge itself.
+ * added or not — as `{ sourceType, outputRevision, profile }` entries. The
+ * gateway persists them so subscription compilation can learn what each
+ * source's documents can be asked about without holding source-specific
+ * knowledge itself. `outputRevision` is the source's own version, which lets
+ * the gateway keep the newest description when collectors on different builds
+ * publish the same source type.
  *
  * Definitions that declare no profile contribute nothing; their documents stay
  * addressable only through the fields every document has. Entries are sorted
@@ -138,16 +147,19 @@ export function collectOwnedWebDomains(
  */
 export function collectDocumentEventProfiles(
   definitions: readonly SourceOrProviderDefinition[],
-): Array<{ sourceType: string; profile: DocumentEventProfile }> {
-  const entries: Array<{ sourceType: string; profile: DocumentEventProfile }> = [];
-  const collect = (sourceType: string, profile: DocumentEventProfile | undefined): void => {
-    if (profile) entries.push({ sourceType, profile });
-  };
+): DocumentEventProfilePublication[] {
+  const entries: DocumentEventProfilePublication[] = [];
   for (const def of definitions) {
-    if (def.type === "provider") {
-      for (const source of def.sources) collect(source.id, source.documentEventProfile);
-    } else {
-      collect(def.id, def.documentEventProfile);
+    // The descriptor carries the revision the source's sync pages are sent at.
+    const revisions = new Map(
+      extractDescriptors(def).map((descriptor) => [
+        String(descriptor.id),
+        descriptor.outputRevision,
+      ]),
+    );
+    const declared = def.type === "provider" ? def.sources : [def];
+    for (const { id, documentEventProfile: profile } of declared) {
+      if (profile) entries.push({ sourceType: id, outputRevision: revisions.get(id), profile });
     }
   }
   return entries.sort((a, b) => a.sourceType.localeCompare(b.sourceType));
@@ -218,6 +230,12 @@ export interface AddSourcesRequest {
   descriptorId: string;
   accountIds: string[];
   params?: Record<string, string>;
+  /**
+   * Omnesis's own settings chosen while adding — sync interval, age limit,
+   * attachments, previews — so the first sync already uses them. See
+   * `FRAMEWORK_SETTINGS`.
+   */
+  settings?: Record<string, unknown>;
 }
 
 /**
@@ -537,13 +555,10 @@ export class SourceManager {
   private async addSourcesInternal(request: AddSourcesRequest): Promise<{ sourceIds: string[] }> {
     if (!this.config.sources) this.config.sources = {};
 
-    // Per-descriptor suggested sync interval — applied at add time so
-    // rate-limited sources (Notion) pick a safer default than the global
-    // 5m. User can override later by editing the source's config.
     const addDescriptor = this._descriptors.find(
       (d) => String(d.id) === String(request.descriptorId),
     );
-    const defaultSyncInterval = addDescriptor?.defaultSyncInterval;
+    const addTimeSettings = addTimeFrameworkSettings(addDescriptor, request.settings);
 
     if (addDescriptor?.resolveAccountId) {
       if (request.accountIds.length !== 1) {
@@ -643,8 +658,12 @@ export class SourceManager {
       const current = this.locallyAssignedSources.get(key);
       stagedConfigs[key] = {
         ...current,
+        ...addTimeSettings,
         enabled: true,
-        syncInterval: current?.syncInterval ?? defaultSyncInterval,
+        // Unset, the definition's own interval applies: the sync engine
+        // reads it from the source, so the configuration records only an
+        // interval the owner chose.
+        syncInterval: addTimeSettings.syncInterval ?? current?.syncInterval,
         params:
           request.params && Object.keys(request.params).length > 0
             ? { ...current?.params, ...request.params }
@@ -1503,4 +1522,33 @@ export class SourceManager {
 
     return sources;
   }
+}
+
+/**
+ * Omnesis's own settings chosen while adding a source, checked and typed.
+ *
+ * Only the settings that do something for this source are accepted, and each
+ * is parsed against its declaration, so a choice the first sync would ignore
+ * or misread is refused before the gateway hears of the source.
+ */
+function addTimeFrameworkSettings(
+  descriptor: SourceDescriptor | undefined,
+  settings: Record<string, unknown> | undefined,
+): Partial<SourceConfig> {
+  if (!settings || Object.keys(settings).length === 0) return {};
+  if (!descriptor)
+    throw new WsInvalidInputError("settings name a source this collector does not have");
+  const specs = frameworkSettingsFor(descriptor);
+  const known = new Set(specs.map((spec) => spec.name));
+  const unknown = Object.keys(settings).filter((name) => !known.has(name));
+  if (unknown.length > 0) {
+    throw new WsInvalidInputError(
+      `${String(descriptor.id)} has no setting named ${unknown.join(", ")} to choose while adding it`,
+    );
+  }
+  const parsed = schemaFromSettingSpecs(specs.filter((spec) => spec.name in settings)).parse(
+    settings,
+  );
+  if (!parsed.ok) throw new WsInvalidInputError(formatConfigIssues(parsed.issues));
+  return parsed.value as Partial<SourceConfig>;
 }

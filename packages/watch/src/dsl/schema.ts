@@ -94,10 +94,9 @@ const constantSchema = z
 const stringOrArray = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 
 /**
- * `deleted` is accepted by the schema and rejected by the validator. Nothing in
- * the substrate emits a document deletion today, so the spelling is reserved
- * rather than absent: a compiler that reaches for it gets a diagnostic naming
- * the reason instead of a shape error naming nothing.
+ * `deleted` is a document its source removed. The event describes the document
+ * as it last stood; the validator refuses it on a node with a semantic recall,
+ * because nothing is left to match against.
  */
 const documentEventOpSchema = z.enum(["created", "updated", "deleted"]);
 
@@ -163,19 +162,32 @@ const recallSchema = z
          * against the ontology, immune to corpus drift, and honest in the
          * approval interpretation — "I will also nominate any document
          * containing 'XR-4471'".
+         *
+         * Under `match: "regex"` each entry is a regular expression instead,
+         * read by the linear matcher in `runtime/pattern.ts`.
          */
         terms: z.array(z.string().min(1)).min(1),
         /**
          * What kind of term this is, which the validator holds you to.
          *
-         * Not a runtime branch: after normalization a padded substring search
-         * is whole-word matching for a one-word needle and adjacent-phrase
-         * matching for a longer one, so one test serves both. What `match`
-         * buys is a checkable claim — a term with a space declared `token` is
-         * a diagnostic rather than a silent reinterpretation.
+         * Between `token` and `phrase` it is not a runtime branch: after
+         * normalization a padded substring search is whole-word matching for a
+         * one-word needle and adjacent-phrase matching for a longer one, so one
+         * test serves both. What it buys is a checkable claim — a term with a
+         * space declared `token` is a diagnostic rather than a silent
+         * reinterpretation.
+         *
+         * `regex` is a third kind, carried by this field rather than by a
+         * field of its own so that everything else about the arm — exact
+         * firing, once per document, deletions matching the title alone —
+         * holds for patterns unchanged. A build that predates it refuses the
+         * value as it refuses any unknown one, so a stored regex watch is
+         * paused there as no longer valid; and since the patterns still sit in
+         * `terms`, anything that reads them as literals sees text that
+         * normalizes to an unlikely phrase, never an arm with nothing in it.
          */
-        match: z.enum(["token", "phrase"]),
-        /** The literal term is the whole predicate; fire without a model, once per document. */
+        match: z.enum(["token", "phrase", "regex"]),
+        /** The terms are the whole predicate; fire without a model, once per document. */
         exact: z.boolean().optional(),
       })
       .strict()

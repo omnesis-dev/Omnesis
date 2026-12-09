@@ -60,6 +60,7 @@ describe("agents' watch requests that are not a watch yet", () => {
         {
           grantId: "grant-a",
           requestId: "req-1",
+          watchId: "watch-parcel",
           condition: "A fictional parcel ships.",
           label: "Parcel",
           startedAt: NOW - 5_000,
@@ -73,6 +74,8 @@ describe("agents' watch requests that are not a watch yet", () => {
       ["run_refused", "refused"],
     ]);
     expect(requests[0]).toMatchObject({
+      // The page the compiling request opens: its watch's, under the id it will keep.
+      watchId: "watch-parcel",
       compileRunId: null,
       label: "Parcel",
       externalAgent: { displayName: "Assistant" },
@@ -83,6 +86,62 @@ describe("agents' watch requests that are not a watch yet", () => {
       refusals: [{ code: "ambiguous_request", sentence: expect.any(String) }],
       externalAgent: { displayName: "Assistant" },
     });
+  });
+
+  it("leaves out a compile stopped because its watch was deleted", () => {
+    compileRun("run_withdrawn", NOW - 10_000, "failed", "withdrawn", {
+      request: "A fictional parcel ships.",
+      authoredBy: "integration",
+      path: "session",
+      requester,
+    });
+    expect(listAgentWatchRequests(db, [], NOW)).toEqual([]);
+  });
+
+  it("lists every compile of one connection, each by its own watch id, and which ones wait", () => {
+    const conversationKey = "conversation-a";
+    const requests = listAgentWatchRequests(
+      db,
+      [
+        {
+          grantId: "grant-a",
+          requestId: "req-1",
+          watchId: "watch-1",
+          condition: "A fictional parcel ships.",
+          label: null,
+          startedAt: NOW - 3_000,
+          conversationKey,
+        },
+        {
+          grantId: "grant-a",
+          requestId: "req-2",
+          watchId: "watch-2",
+          condition: "A fictional invoice arrives.",
+          label: null,
+          startedAt: NOW - 2_000,
+          conversationKey,
+        },
+        {
+          grantId: "grant-a",
+          requestId: "req-3",
+          watchId: "watch-3",
+          condition: "A fictional receipt arrives.",
+          label: null,
+          startedAt: NOW - 1_000,
+          conversationKey,
+          queuedAhead: 0,
+        },
+      ],
+      NOW,
+    );
+    expect(
+      requests.map((request) => [request.watchId, request.status, request.queuedAhead]),
+    ).toEqual([
+      ["watch-1", "compiling", undefined],
+      ["watch-2", "compiling", undefined],
+      ["watch-3", "compiling", 0],
+    ]);
+    expect(requests[0]).not.toHaveProperty("queuedAhead");
   });
 
   it("leaves out compiles that made a watch, the operator's own, and old refusals", () => {
@@ -153,6 +212,7 @@ describe("agents' watch requests that are not a watch yet", () => {
           {
             grantId: "grant-a",
             requestId: "retry",
+            watchId: "watch-retry",
             condition: "A status update arrives.",
             label: null,
             startedAt: NOW - 1000,

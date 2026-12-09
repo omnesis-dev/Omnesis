@@ -190,7 +190,7 @@ class DeviceEnrollmentScreenshotTest {
     }
 
     @Test fun sign_in_without_an_omnesis_account() = capture("pane-no-account") {
-        AccountCloudPairingPane(accountPairingPreviewState(AccountPairingPhase.Failed).copy(error = "There is no Omnesis account for this sign-in yet. Create one from your gateway: open its portal, go to Settings, then Account, and choose \"Create an Omnesis account\". You can also pair directly with a QR code."), true, true, {}, {}, {}, {}, choosingSignIn = true)
+        AccountCloudPairingPane(accountPairingPreviewState(AccountPairingPhase.Failed).copy(error = "There is no Omnesis account for this sign-in yet. Connect your gateway to an Omnesis account first: open its portal and go to Settings, then Connectivity, then Omnesis account. You can also pair directly with a QR code."), true, true, {}, {}, {}, {}, choosingSignIn = true)
     }
 
     @Test fun sign_in_expired_while_waiting() = capture("pane-expired") {

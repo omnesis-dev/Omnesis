@@ -97,7 +97,6 @@ import dev.omnesis.android.transport.dto.RecentModelEntry
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
-import dev.omnesis.android.ui.common.ExperimentalBadge
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.Loadable
 
@@ -419,9 +418,6 @@ private fun CapabilityCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(cap.title, style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                if (cap.experimental) {
-                    ExperimentalBadge()
-                }
                 StateBadge(state)
             }
             if (display != null && display.configured) {

@@ -61,7 +61,7 @@
       <main id="main" class="docs-content">
         <p class="docs-kicker">Legal</p>
         <h1>Omnesis Browser Extension Privacy Policy</h1>
-        <p class="docs-lead"><strong>Last updated:</strong> 2026-11-14</p>
+        <p class="docs-lead"><strong>Last updated:</strong> 2026-12-06</p>
 
         <h2>Summary</h2>
         <p>
@@ -87,17 +87,22 @@
             stored on your gateway and shared by every browser paired to it, each captured page also
             uploads a screenshot of the visible part of the page: the viewport only, not the whole
             page, taken after the same five seconds of focus, only while that tab is the active tab
-            of a focused window and still at the address the capture came from, and only when the
-            page has no password, one-time-code or card field and nothing is being typed. It is
-            downscaled to at most 1280 pixels on its longest side, encoded as WebP (or JPEG), and
-            skipped when it is over 512 KB. Screenshots are not redacted the way text is: anything
-            visible on screen, including content that page text extraction removes, is in the image.
-            Pages the extension never captures are never screenshotted. The gateway keeps one
-            screenshot per page and deletes it with the page, including when you delete the page for
-            good or exclude its domain with deletion. Turning screenshots off stops new ones; saved
-            ones stay with their pages. Chrome lets an extension take screenshots only with access
-            to all sites, so turning them on asks Chrome for that permission in each browser; it is
-            used only for these screenshots and removed when you unpair.
+            of a focused window and still at the address the capture came from. Before each attempt,
+            the extension screens the page DOM and its open shadow roots for recognized password,
+            one-time-code and card fields, focused editable controls and modified input or textarea
+            values, and skips the screenshot when it detects them. This screening is best effort: it
+            cannot inspect closed shadow roots or content inside embedded frames, and a page can
+            change between the check and the screenshot. It is downscaled to at most 1280 pixels on
+            its longest side, encoded as WebP (or JPEG), and skipped when it is over 512 KB.
+            Screenshots are not redacted the way text is: anything visible on screen, including
+            content that page text extraction removes, is in the image. They can contain sensitive
+            information even when screening passes. Pages the extension never captures are never
+            screenshotted. The gateway keeps one screenshot per page and deletes it with the page,
+            including when you delete the page for good or exclude its domain with deletion. Turning
+            screenshots off stops new ones; saved ones stay with their pages. Chrome lets an
+            extension take screenshots only with access to all sites, so turning them on asks Chrome
+            for that permission in each browser; it is used only for these screenshots and removed
+            when you unpair.
           </li>
           <li>
             <strong>Visit metadata</strong> — the normalized page URL, domain, title, visit time,

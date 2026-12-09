@@ -382,7 +382,7 @@ export class SyncEngine {
     this.stopping = false;
     // Compute and store intervals before initial sync so status API shows them immediately
     for (const { source } of this.registry.allSources()) {
-      const intervalMs = getSyncIntervalMs(source.id, config);
+      const intervalMs = getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
       const status = this.registry.getStatus(source.id);
       if (status) status.syncIntervalMs = intervalMs;
     }
@@ -413,7 +413,8 @@ export class SyncEngine {
         continue;
       }
       const intervalMs =
-        this.registry.getStatus(source.id)?.syncIntervalMs ?? getSyncIntervalMs(source.id, config);
+        this.registry.getStatus(source.id)?.syncIntervalMs ??
+        getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
 
       log.info(`Scheduling ${source.id} every ${formatInterval(intervalMs)}`);
 
@@ -429,7 +430,7 @@ export class SyncEngine {
    */
   updateSyncIntervals(config: CollectorInternalConfig): void {
     for (const { provider, source } of this.registry.allSources()) {
-      const newIntervalMs = getSyncIntervalMs(source.id, config);
+      const newIntervalMs = getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
       const status = this.registry.getStatus(source.id);
       if (!status) continue;
 
@@ -807,7 +808,7 @@ export class SyncEngine {
         log.info(`Skipping sync loop for ${source.id} (push-based)`);
         continue;
       }
-      const intervalMs = getSyncIntervalMs(source.id, config);
+      const intervalMs = getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
       const status = this.registry.getStatus(source.id);
       if (status) status.syncIntervalMs = intervalMs;
 

@@ -110,6 +110,9 @@ import dev.omnesis.android.transport.dto.SourceMetaEntry
 import dev.omnesis.android.transport.dto.SourceInventory
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResponse
+import dev.omnesis.android.transport.dto.SourceSettingsChange
+import dev.omnesis.android.transport.dto.SourceSettingsChangeResult
+import dev.omnesis.android.transport.dto.SourceSettingsView
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
@@ -133,6 +136,11 @@ import dev.omnesis.android.transport.http.postJsonDiscarding
 import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.http.putJson
+import dev.omnesis.android.transport.http.GatewayStepUp
+import dev.omnesis.android.transport.http.JSON_MEDIA
+import dev.omnesis.android.transport.http.StepUpConfirm
+import dev.omnesis.android.transport.http.getBytes
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -194,7 +202,8 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
     }
 
-    override suspend fun cloudRelayStatus(): CloudRelayStatus = http.getJson("admin/cloud-relay")
+    override suspend fun cloudRelayStatus(signup: Boolean): CloudRelayStatus =
+        http.getJson("admin/cloud-relay", if (signup) mapOf("signup" to "1") else emptyMap())
 
     override suspend fun connectCloudRelay(intent: String): CloudRelayStatus =
         http.postJson("admin/cloud-relay/connect", CloudRelayConnectBody(termsAccepted = true, intent = intent))
@@ -230,6 +239,41 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.getPrivateJson(listOf("admin", "access", "authorizations", id))
 
     /** Authority choices available to a paired owner approving an MCP request. */
+    suspend fun createAccessLevel(body: dev.omnesis.android.transport.dto.AccessLevelCreateBody) =
+        http.postJson<dev.omnesis.android.transport.dto.AccessLevelCreateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels", body).level
+
+    suspend fun updateAccessLevel(id: String, body: dev.omnesis.android.transport.dto.AccessLevelUpdateBody) =
+        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body).level
+
+    /** `DELETE /admin/access/levels/{id}`. The gateway refuses a level that connections or integrations use with `level-in-use`. */
+    suspend fun deleteAccessLevel(id: String) = http.deleteSegments(listOf("admin", "access", "levels", id))
+
+    /** `GET /admin/access/source-filters/{sourceId}`: what the account's filter can match on, field by field. */
+    suspend fun filterEditor(sourceId: String): dev.omnesis.android.transport.dto.FilterEditor =
+        http.getPrivateJson(listOf("admin", "access", "source-filters", sourceId))
+
+    /** One page of a field's choices: a search with [query], or the children of [parentId] in [device]'s tree. */
+    suspend fun filterOptions(
+        sourceId: String, field: String, query: String = "", parentId: String? = null, device: String? = null, cursor: String? = null,
+    ): dev.omnesis.android.transport.dto.FilterOptions =
+        http.getPrivateJson(listOf("admin", "access", "source-filters", sourceId, "options"),
+            buildMap { put("field", field); put("q", query); parentId?.let { put("parentId", it) }; device?.let { put("device", it) }; cursor?.let { put("cursor", it) } })
+
+    suspend fun filterPreview(policy: dev.omnesis.android.transport.dto.SourceFilter): dev.omnesis.android.transport.dto.FilterPreview =
+        http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "preview"), dev.omnesis.android.transport.dto.FilterPreviewBody(policy))
+
+    /** The gateway's reading of a typed phone number, email or domain: the canonical address, or the sentence to show. */
+    suspend fun checkFilterIdentifier(type: String, value: String): dev.omnesis.android.transport.dto.FilterIdentifierCheck =
+        http.postJsonSegments(listOf("admin", "access", "source-filters", "identifiers"), dev.omnesis.android.transport.dto.FilterIdentifierBody(type, value))
+
+    /** `GET /admin/documents/{id}/filter-details`: what a filter sees of the document. */
+    suspend fun documentFilterDetails(documentId: String): dev.omnesis.android.transport.dto.DocumentFilterDetails =
+        http.getPrivateJson(listOf("admin", "documents", documentId, "filter-details"))
+
+    /** `GET /admin/documents/{id}/access`: every access level, with whether its Answer and Direct can read the document. */
+    suspend fun documentAccess(documentId: String): dev.omnesis.android.transport.dto.DocumentAccessAudit =
+        http.getPrivateJson(listOf("admin", "documents", documentId, "access"))
+
     suspend fun accessOverview(): AccessOverview = http.getPrivateJson(listOf("admin", "access"))
 
     /** Approve or deny a pending MCP authorization request. */
@@ -394,6 +438,16 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     }
 
     /** Fetch one provider logo only through the paired gateway's cached SVG route. */
+    /**
+     * One of the agent logos the gateway's portal serves (`/portal/img/agents/<file>`), as bytes:
+     * the apps carry no agent brand art of their own. [file] is one of [AGENT_LOGO_FILES].
+     */
+    suspend fun agentLogo(file: String): ByteArray {
+        require(file in AGENT_LOGO_FILES) { "unknown agent logo" }
+        val accept = if (file.endsWith(".png")) "image/png" else "image/svg+xml"
+        return http.getBytes(listOf("portal", "img", "agents", file), accept)
+    }
+
     suspend fun providerLogo(providerId: String): String {
         require(PROVIDER_SLUG.matches(providerId)) { "invalid provider id" }
         val url = http.urlForSegments(listOf("model-logos", "$providerId.svg"))
@@ -553,37 +607,72 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.deleteSegments(listOf("admin", "privacy", "direct", "sessions", sessionId))
     }
 
+    /**
+     * `GET /admin/privacy/subscription-approvals`. A null [status] lists every request, decided
+     * or not, newest first, which is what the Audit timeline reads; the gateway's own default for
+     * a missing status is its pending queue on releases that predate the full listing.
+     */
     suspend fun privacySubscriptionApprovals(
-        status: String = "pending",
+        status: String? = "pending",
         limit: Int = 50,
         cursor: String? = null,
+        appStepUp: Boolean = false,
     ): PrivacySubscriptionApprovalsEnvelope =
         http.getPrivateJson(
             listOf("admin", "privacy", "subscription-approvals"),
             buildMap {
-                put("status", status)
+                status?.let { put("status", it) }
                 put("limit", limit.coerceIn(1, 50).toString())
                 cursor?.let { put("cursor", it) }
             },
+            if (appStepUp) GatewayStepUp.APP_HEADERS else emptyMap(),
         )
 
-    suspend fun privacySubscriptionApproval(id: String): PrivacySubscriptionApprovalDetail =
-        http.getPrivateJson<PrivacySubscriptionApprovalEnvelope>(
+    /**
+     * One watch request. With [appStepUp] (only where the gateway advertises
+     * `watchApprovalStepUp`), it also carries whether approving will ask this app for the
+     * passkey, which the gateway says on its list for an app that says it can confirm.
+     */
+    suspend fun privacySubscriptionApproval(id: String, appStepUp: Boolean = false): PrivacySubscriptionApprovalDetail {
+        val envelope = http.getPrivateJson<PrivacySubscriptionApprovalEnvelope>(
             listOf("admin", "privacy", "subscription-approvals", id),
-        ).approval.requireTrustedSubscriptionApproval()
+        )
+        val approval = envelope.approval.requireTrustedSubscriptionApproval()
+        val required = if (appStepUp) {
+            runCatching { privacySubscriptionApprovals(limit = 1, appStepUp = true).stepUpRequired }.getOrNull()
+        } else {
+            null
+        }
+        return approval.copy(stepUpRequired = required ?: approval.stepUpRequired ?: envelope.stepUpRequired)
+    }
 
     /**
      * Approve a watch request. [confirmTask] approves the Claude task its agent supplied in the
      * same decision; send it only for a request that shows a task waiting.
+     *
+     * A gateway may first ask for the owner's passkey (428 `STEP_UP_REQUIRED`), and asks an app
+     * only when it says it can confirm (`X-Omnesis-App-Step-Up`). With [confirm] — pass it only
+     * where the gateway advertises `watchApprovalStepUp` — the app says so, the confirmation runs
+     * on the gateway's page and the approval is sent again ([GatewayStepUp]); without it the
+     * request is the one an older app sends, and any refusal is thrown for the caller to explain.
      */
-    suspend fun approvePrivacySubscription(id: String, confirmTask: Boolean = false) {
-        http.postJsonSegments<SubscriptionApprovalDecisionBody, JsonElement>(
-            listOf("admin", "privacy", "subscription-approvals", id, "resolve"),
+    suspend fun approvePrivacySubscription(
+        id: String,
+        confirmTask: Boolean = false,
+        confirm: StepUpConfirm? = null,
+    ) {
+        val body = OmnesisJson.encodeToString(
+            SubscriptionApprovalDecisionBody.serializer(),
             SubscriptionApprovalDecisionBody(
                 "approve",
                 confirmTask = if (confirmTask) SubscriptionTaskConfirmation() else null,
             ),
         )
+        val request = http.newRequest(
+            http.urlForSegments(listOf("admin", "privacy", "subscription-approvals", id, "resolve")),
+        ).apply { if (confirm != null) GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(JSON_MEDIA)).build()
+        if (confirm == null) http.execute(request) else GatewayStepUp(http, confirm).send(request)
     }
 
     suspend fun denyPrivacySubscription(id: String) {
@@ -932,6 +1021,22 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         }
     }
 
+    /**
+     * `GET /admin/sources/:id/settings` — every setting the source has, with its value, where
+     * that value comes from and what changing it does. Only on a gateway that advertises the
+     * `sourceSettings` capability.
+     */
+    suspend fun sourceSettings(sourceId: String): SourceSettingsView =
+        http.getJson("admin/sources/$sourceId/settings")
+
+    /**
+     * `PATCH /admin/sources/:id/settings` — change the named settings of one scope (the shared
+     * ones, or [SourceSettingsChange.deviceId]'s own). 409 `SETTINGS_CHANGED` when the stored
+     * settings moved past the change's revision.
+     */
+    suspend fun patchSourceSettings(sourceId: String, change: SourceSettingsChange): SourceSettingsChangeResult =
+        http.patchJson("admin/sources/$sourceId/settings", change)
+
     /** Replace the complete, expiring OS-permission snapshot for one phone-hosted source. */
     suspend fun putPermissionHealth(sourceId: String, snapshot: PermissionHealthSnapshot) {
         http.putJson<PermissionHealthSnapshot, OkResponse>(
@@ -1096,3 +1201,6 @@ private fun PrivacySubscriptionApprovalDetail.hasExactlyOneTrustedOwner(): Boole
 
 /** The largest approval page the gateway serves. */
 const val PRIVACY_APPROVALS_PAGE_MAX = 500
+
+/** The agent logos a gateway's portal serves, which [AdminClient.agentLogo] may fetch. */
+val AGENT_LOGO_FILES: Set<String> = setOf("claude.svg", "antigravity.svg", "openclaw.svg", "hermes.png")

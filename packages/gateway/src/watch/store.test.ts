@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 
-import { seenKey, WatchJournalStore } from "./store.js";
+import { JOURNAL_SPAN_SQL, seenKey, WatchJournalStore } from "./store.js";
 import type { NewJournalEvent } from "./store.js";
 
 let dir: string;
@@ -132,7 +132,7 @@ describe("an event the current build cannot read", () => {
     // A payload shape can move between builds. Throwing here would stop a
     // consumer at the first row it cannot parse and leave every later event
     // permanently unreachable — the journal's whole purpose lost to one row.
-    store.commit({ events: [docEvent(A), docEvent(B)] });
+    store.commit({ events: [docEvent(A)] });
 
     const raw = new Database(path);
     raw
@@ -148,8 +148,8 @@ describe("an event the current build cannot read", () => {
          VALUES ('doc.event', '2026-03-01T09:00:02.000Z', '2026-03-01T09:00:07.000Z', 'not json')`,
       )
       .run();
-    raw.prepare("UPDATE watch_events SET seq = 5 WHERE seq = 2").run();
     raw.close();
+    store.commit({ events: [docEvent(B)] });
 
     const events = store.read(0, 10);
     expect(
@@ -189,6 +189,55 @@ describe("finding a document the journal carried", () => {
     expect(store.documentAt(A, 2)?.seq, "the lookup read past the sequence asked for").toBe(1);
     expect(store.documentAt(A, 0), "a lookup before the document existed found one").toBeNull();
     expect(store.documentAt("11111111-2222-4333-8444-55555555ffff", 9)).toBeNull();
+  });
+});
+
+describe("how many events the journal holds", () => {
+  it("matches the rows on disk across batches, including one that rolled back", () => {
+    store.commit({ events: [docEvent(A), docEvent(B)] });
+    expect(() =>
+      store.commit({
+        events: [docEvent(A), docEvent(B), docEvent(A)],
+        seenRows: [{ table: "t", pkHash: "p", rowHash: { nope: true } as unknown as string }],
+      }),
+    ).toThrow();
+    store.commit({ events: [docEvent(B)] });
+    store.commit({ events: [docEvent(A), docEvent(A), docEvent(B)] });
+
+    const raw = new Database(path, { readonly: true });
+    try {
+      const rows = raw.prepare("SELECT seq FROM watch_events ORDER BY seq").all() as {
+        seq: number;
+      }[];
+      expect(
+        rows.map((r) => r.seq),
+        "a rolled-back batch left a gap",
+      ).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(store.count()).toBe(rows.length);
+    } finally {
+      raw.close();
+    }
+  });
+
+  it("is read from the ends of the sequence, never by scanning the table", () => {
+    // The journal grows with everything the install observes, and the report
+    // that shows this number runs on the gateway's main thread. A plan that
+    // visits every row costs time in proportion to the journal's whole history.
+    store.commit({ events: [docEvent(A), docEvent(B)] });
+    const raw = new Database(path, { readonly: true });
+    try {
+      const plan = raw.prepare(`EXPLAIN QUERY PLAN ${JOURNAL_SPAN_SQL}`).all() as {
+        detail: string;
+      }[];
+      const details = plan.map((step) => step.detail);
+      const journalSteps = details.filter((detail) => detail.includes("watch_events"));
+      expect(journalSteps, `the span query scans: ${details.join(" | ")}`).toEqual([
+        "SEARCH watch_events",
+        "SEARCH watch_events",
+      ]);
+    } finally {
+      raw.close();
+    }
   });
 });
 

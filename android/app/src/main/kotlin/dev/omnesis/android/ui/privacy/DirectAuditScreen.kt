@@ -6,7 +6,6 @@ package dev.omnesis.android.ui.privacy
 import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,18 +17,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,9 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,9 +56,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.DirectAuditEvent
-import dev.omnesis.android.transport.dto.DirectAuditSession
 import dev.omnesis.android.ui.common.GatewayErrorView
-import dev.omnesis.android.ui.common.PullToRefresh
 import java.util.Locale
 import kotlinx.serialization.json.JsonElement
 
@@ -74,195 +66,6 @@ import kotlinx.serialization.json.JsonElement
  * speak, through the shared error card inside the flat card.
  */
 internal fun directPayloadHasResult(payload: JsonElement?): Boolean = directRecordHasResult(payload)
-
-/* ── Session list ───────────────────────────────────────────────────────── */
-
-@Composable
-fun DirectAuditScreen(
-    onOpenSession: (String) -> Unit,
-    onOpenSettings: () -> Unit = {},
-    vm: DirectAuditViewModel = hiltViewModel(),
-) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    DirectAuditPane(
-        state = state,
-        onOpenSession = onOpenSession,
-        onRetry = { vm.load() },
-        onPullRefresh = { vm.load(showLoadingIndicator = false) },
-        onOpenSettings = onOpenSettings,
-    )
-}
-
-@Composable
-fun DirectAuditPane(
-    state: DirectAuditUiState,
-    onOpenSession: (String) -> Unit,
-    onRetry: () -> Unit,
-    onPullRefresh: () -> Unit = onRetry,
-    onOpenSettings: () -> Unit = {},
-) {
-    val c = OmTheme.colors
-    Box(Modifier.fillMaxSize().background(c.bgPrimary)) {
-        when {
-            state.loading && state.sessions.isEmpty() -> LoadingView()
-            state.unavailable && state.sessions.isEmpty() -> DirectUnsupportedPane(onRetry = onRetry)
-            state.error != null && state.sessions.isEmpty() -> GatewayErrorView(
-                context = "load direct activity",
-                error = state.error,
-                onRetry = onRetry,
-                onOpenSettings = onOpenSettings,
-            )
-            else -> PullToRefresh(refreshing = false, onRefresh = onPullRefresh) {
-                DirectSessionList(sessions = state.sessions, onOpenSession = onOpenSession)
-            }
-        }
-    }
-}
-
-/** A gateway from before the Direct boundary: version skew, not a failure. Answer keeps working. */
-@Composable
-private fun DirectUnsupportedPane(onRetry: () -> Unit) {
-    val c = OmTheme.colors
-    Column(
-        Modifier.fillMaxSize().padding(OmSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-    ) {
-        Text(
-            "Direct reads land here, grouped into sessions.",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.textSecondary,
-        )
-        PrivacyEmptyState(
-            title = "Direct transcripts need a newer gateway",
-            message = "This gateway predates Direct audit transcripts. Update it to see raw reads here — " +
-                "the Answer tab is unaffected.",
-        )
-        PrivacyTextLink(text = "Retry", onClick = onRetry)
-    }
-}
-
-@Composable
-private fun DirectSessionList(
-    sessions: List<DirectAuditSession>,
-    onOpenSession: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
-    val use24HourClock = DateFormat.is24HourFormat(context)
-    val c = OmTheme.colors
-    if (sessions.isEmpty()) {
-        Column(
-            Modifier.fillMaxSize().padding(OmSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-        ) {
-            Text(
-                "Direct reads land here, grouped into sessions.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-            )
-            PrivacyEmptyState(
-                title = "No direct reads recorded",
-                message = "Every raw corpus read by an external agent appears here, " +
-                    "with the tool calls it made.",
-            )
-        }
-        return
-    }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
-    ) {
-        item("lede") {
-            Text(
-                "Raw, unreviewed reads — what left without a privacy review.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-            )
-        }
-        items(sessions, key = { it.id }) { session ->
-            DirectSessionRow(session, locale, use24HourClock) { onOpenSession(session.id) }
-            HorizontalDivider(thickness = Dp.Hairline, color = OmTheme.colors.borderLight)
-        }
-        item("tail") { Spacer(Modifier.height(OmSpacing.lg)) }
-    }
-}
-
-@Composable
-private fun DirectSessionRow(
-    session: DirectAuditSession,
-    locale: Locale,
-    use24HourClock: Boolean,
-    onClick: () -> Unit,
-) {
-    val c = OmTheme.colors
-    val at = (session.lastEventAt.takeIf { it > 0 } ?: session.createdAt)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = OmSpacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
-            Text(
-                directAuditAgentName(session),
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = c.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    directAuditSessionLabel(session),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Text(
-                    if (session.eventCount == 1) "1 call" else "${session.eventCount} calls",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textSecondary,
-                )
-                if (session.explicitKey == null) {
-                    Text(
-                        "heuristic",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.textMuted,
-                    )
-                }
-            }
-        }
-        Text(
-            formatPrivacyFeedTime(at, locale = locale, use24HourClock = use24HourClock),
-            fontSize = 12.sp,
-            color = c.textMuted,
-            maxLines = 1,
-            textAlign = TextAlign.End,
-            modifier = Modifier
-                .widthIn(min = 48.dp)
-                .semantics {
-                    contentDescription = formatPrivacyFeedDateTime(
-                        at,
-                        locale = locale,
-                        use24HourClock = use24HourClock,
-                    )
-                },
-        )
-        Icon(
-            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = c.textMuted,
-            modifier = Modifier.size(11.dp),
-        )
-    }
-}
 
 /* ── One session's transcript ─────────────────────────────────────────── */
 

@@ -3,7 +3,7 @@
 
 import { join } from "node:path";
 import { DEFAULT_CONFIG_DIR, listBrokeredAccountIds, resolveAttachmentConfig } from "@omnesis/core";
-import { config, defineProvider } from "@omnesis/source-sdk";
+import { config, defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import {
   GoogleProvider,
   discoverAccounts,
@@ -23,11 +23,20 @@ import {
 import { googleCredentialsSpec } from "./credentials-spec.js";
 import { googleBrokerSpec, type GoogleBrokerPurpose } from "./broker.js";
 import {
+  GMAIL_OUTPUT_REVISION,
+  GOOGLE_CALENDAR_FIELD,
+  GOOGLE_CALENDAR_OUTPUT_REVISION,
+  GOOGLE_CONTACTS_GROUPS_FIELD,
+  GOOGLE_CONTACTS_OUTPUT_REVISION,
+  GOOGLE_DRIVE_OUTPUT_REVISION,
   gmailDocumentEventProfile,
   googleCalendarDocumentEventProfile,
   googleDriveDocumentEventProfile,
   googleContactsDocumentEventProfile,
 } from "./document-event-profiles.js";
+import { GMAIL_LABELS_FIELD } from "./gmail-labels.js";
+import { DRIVE_FOLDERS_FIELD } from "./drive-folders.js";
+import { GMAIL_MESSAGES_PER_DAY } from "./constants.js";
 import {
   gmailStateSpec,
   googleCalendarStateSpec,
@@ -46,7 +55,20 @@ export {
 export { GmailSource } from "./gmail.js";
 export { GoogleCalendarSource } from "./calendar.js";
 export { GoogleDriveSource } from "./drive.js";
-export { GoogleContactsSource } from "./contacts.js";
+export { GoogleContactsSource, contactGroupItems } from "./contacts.js";
+export {
+  GMAIL_LABELS_FIELD,
+  gmailLabelItems,
+  gmailListedLabelIds,
+  gmailRecordLabelIds,
+} from "./gmail-labels.js";
+export { GOOGLE_CALENDAR_FIELD, GOOGLE_CONTACTS_GROUPS_FIELD } from "./document-event-profiles.js";
+export {
+  DRIVE_FOLDERS_FIELD,
+  driveFolderItems,
+  driveParentIds,
+  type DriveFolderListing,
+} from "./drive-folders.js";
 
 // ── Context ──────────────────────────────────────────────────────────
 
@@ -59,7 +81,6 @@ interface GoogleContext {
    */
   auth?: ReturnType<GoogleProvider["getAuth"]>;
   accountId: string;
-  dataCutoff?: string;
 }
 
 /**
@@ -79,6 +100,7 @@ function authFor(ctx: GoogleContext, purpose: GoogleBrokerPurpose) {
  */
 const gmailSettings = config.object({
   indexDrafts: config.boolean({
+    change: "resync",
     label: "Index drafts",
     help: "Makes your unsent drafts searchable, each as its own document. Turn off to stop reading drafts and remove the ones already indexed.",
     default: true,
@@ -123,14 +145,13 @@ export default defineProvider<GoogleContext>({
     await rm(accountDir, { recursive: true, force: true });
   },
 
-  async createContext({ accountId, dataCutoff, host }) {
+  async createContext({ accountId, host }) {
     const provider = new GoogleProvider(accountId, host?.configDir);
     await provider.initialize();
     return {
       provider,
       ...(provider.brokered ? {} : { auth: provider.getAuth() }),
       accountId,
-      dataCutoff,
     };
   },
 
@@ -148,6 +169,7 @@ export default defineProvider<GoogleContext>({
       name: "Gmail",
       description: "Emails from your Gmail account",
       unitName: "emails",
+      readsAttachments: true,
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.
@@ -194,12 +216,14 @@ export default defineProvider<GoogleContext>({
       },
       icon: { sfSymbol: "envelope.fill", color: "#EA4335", bgColor: "#2D1716", url: gmailIconUrl },
       contract: {
+        outputRevision: GMAIL_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
         state: gmailStateSpec,
       },
       documentEventProfile: gmailDocumentEventProfile,
+      resyncCost: `This reads about ${GMAIL_MESSAGES_PER_DAY.toLocaleString("en-US")} messages a day.`,
       documentTemporalProjections: [
         {
           slot: "scheduled",
@@ -238,10 +262,10 @@ export default defineProvider<GoogleContext>({
           draftIdentityPath: host ? join(host.stateDir, "gmail-draft-identities.json") : undefined,
           configDir: host?.configDir,
         });
-        return {
-          supportsMembershipInventory: true,
-          sync: (cursor, opts) => source.sync(cursor, opts),
-        };
+        return withFilterLists(
+          { supportsMembershipInventory: true, sync: (cursor, opts) => source.sync(cursor, opts) },
+          { [GMAIL_LABELS_FIELD]: () => source.listLabels() },
+        );
       },
     },
     {
@@ -260,6 +284,7 @@ export default defineProvider<GoogleContext>({
         url: googleCalendarIconUrl,
       },
       contract: {
+        outputRevision: GOOGLE_CALENDAR_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
@@ -271,19 +296,23 @@ export default defineProvider<GoogleContext>({
         requires: ["state-envelope"],
       },
       documentEventProfile: googleCalendarDocumentEventProfile,
-      async create(_options, ctx) {
+      resyncCost: "This reads every event on every calendar again from Google.",
+      async create({ dataCutoff }, ctx) {
         const source = new GoogleCalendarSource(
           authFor(ctx, "calendar"),
           ctx.accountId,
-          ctx.dataCutoff,
+          dataCutoff,
         );
         // Event documents sync alongside the analytics dual-push: a
         // `google_calendar_events` table and the synthesized doc↔row edge.
-        return {
-          sync: (cursor) => source.sync(cursor),
-          syncStructured: (cursor) => source.syncStructured(cursor),
-          analyticsSchemas: source.analyticsSchemas,
-        };
+        return withFilterLists(
+          {
+            sync: (cursor) => source.sync(cursor),
+            syncStructured: (cursor) => source.syncStructured(cursor),
+            analyticsSchemas: source.analyticsSchemas,
+          },
+          { [GOOGLE_CALENDAR_FIELD]: () => source.listCalendarItems() },
+        );
       },
     },
     {
@@ -291,6 +320,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Drive",
       description: "Files from your Google Drive",
       unitName: "files",
+      readsAttachments: true,
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },
         { regex: "drive\\.google\\.com/file/d/([^/]+)" },
@@ -326,12 +356,14 @@ export default defineProvider<GoogleContext>({
         url: googleDriveIconUrl,
       },
       contract: {
+        outputRevision: GOOGLE_DRIVE_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
         state: googleDriveStateSpec,
       },
       documentEventProfile: googleDriveDocumentEventProfile,
+      resyncCost: "This downloads every file in your Drive again.",
       async create({ accountId, dataCutoff, sourceConfig, host }, ctx) {
         // Drive defaults to extracting binary file content (PDFs, Office,
         // …) so a search for "annual report" hits the PDF in your Drive
@@ -346,10 +378,10 @@ export default defineProvider<GoogleContext>({
           extractAttachment: host?.extractAttachment,
           now: host ? () => host.now().getTime() : undefined,
         });
-        return {
-          supportsMembershipInventory: true,
-          sync: (cursor, opts) => source.sync(cursor, opts),
-        };
+        return withFilterLists(
+          { supportsMembershipInventory: true, sync: (cursor, opts) => source.sync(cursor, opts) },
+          { [DRIVE_FOLDERS_FIELD]: ({ signal }) => source.listFolders(signal) },
+        );
       },
     },
     {
@@ -357,6 +389,8 @@ export default defineProvider<GoogleContext>({
       name: "Google Contacts",
       description: "Contacts from your Google account",
       unitName: "contacts",
+      // Contacts are kept however old they are, so an age limit skips none.
+      maxAgeApplies: false,
       icon: {
         sfSymbol: "person.crop.circle.fill",
         color: "#4285F4",
@@ -364,15 +398,20 @@ export default defineProvider<GoogleContext>({
         url: googleContactsIconUrl,
       },
       contract: {
+        outputRevision: GOOGLE_CONTACTS_OUTPUT_REVISION,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
         state: googleContactsStateSpec,
       },
       documentEventProfile: googleContactsDocumentEventProfile,
+      resyncCost: "This reads every contact again from Google, a hundred at a time.",
       async create(_options, ctx) {
         const source = new GoogleContactsSource(authFor(ctx, "contacts"), ctx.accountId);
-        return { sync: (cursor) => source.sync(cursor) };
+        return withFilterLists(
+          { sync: (cursor) => source.sync(cursor) },
+          { [GOOGLE_CONTACTS_GROUPS_FIELD]: () => source.listContactGroups() },
+        );
       },
     },
   ],

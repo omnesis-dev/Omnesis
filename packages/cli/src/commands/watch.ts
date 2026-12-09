@@ -54,8 +54,15 @@ interface WatchSummary {
 }
 
 /** A watch as the store holds it — the DSL included, which the listing omits. */
-interface StoredWatch extends Omit<WatchSummary, "firings"> {
-  dsl: unknown;
+/**
+ * A watch as `GET /admin/watch/watches/:id` returns it. A connected app's
+ * request still compiling, or refused while it compiled, reads with a status
+ * of its own and no spec.
+ */
+interface StoredWatch extends Omit<WatchSummary, "firings" | "status"> {
+  status: WatchSummary["status"] | "compiling" | "refused" | "pending_approval";
+  dsl?: unknown;
+  refusedReason?: string;
 }
 
 /**
@@ -520,8 +527,17 @@ const showCommand = defineCommand({
     );
     if (!res.ok) throw gatewayError(res.status, await res.text(), false);
     const { watch } = (await res.json()) as { watch: StoredWatch };
+    const diffFile =
+      typeof ctx.args.diff === "string" && ctx.args.diff !== "" ? ctx.args.diff : null;
 
-    if (typeof ctx.args.diff !== "string" || ctx.args.diff === "") {
+    // A connected app's request reads as a watch while it compiles, and for a
+    // while after it was refused, with no spec yet. JSON mode prints the record
+    // as it is; otherwise there is no spec to show or compare.
+    if (watch.dsl === undefined && (!isJSON || diffFile !== null)) {
+      throw new CliError(withoutSpec(watch), EXIT_USER_ERROR);
+    }
+
+    if (diffFile === null) {
       // JSON mode prints the whole stored record because a script wants the
       // status and cursor alongside the spec; a person asked to see the spec is
       // shown the spec.
@@ -533,10 +549,10 @@ const showCommand = defineCommand({
     // request this command makes is the GET above.
     let local: unknown;
     try {
-      local = JSON.parse(readFileSync(ctx.args.diff, "utf8")) as unknown;
+      local = JSON.parse(readFileSync(diffFile, "utf8")) as unknown;
     } catch (err) {
       throw new CliError(
-        `${c.red}Could not read ${ctx.args.diff}: ${err instanceof Error ? err.message : String(err)}${c.reset}`,
+        `${c.red}Could not read ${diffFile}: ${err instanceof Error ? err.message : String(err)}${c.reset}`,
         EXIT_USER_ERROR,
       );
     }
@@ -546,9 +562,25 @@ const showCommand = defineCommand({
       console.log(JSON.stringify({ id: watch.id, name: watch.name, differences: diffs }, null, 2));
       return;
     }
-    for (const line of renderDifferences(diffs, watch.name, ctx.args.diff)) console.log(line);
+    for (const line of renderDifferences(diffs, watch.name, diffFile)) console.log(line);
   },
 });
+
+/** Why a watch read has no spec to show, in a sentence. */
+export function withoutSpec(watch: {
+  id: string;
+  status?: string;
+  refusedReason?: string;
+}): string {
+  if (watch.status === "compiling") {
+    return `${c.yellow}Watch ${watch.id} is still compiling; it has no spec yet.${c.reset} Try again once it is done.`;
+  }
+  if (watch.status === "refused") {
+    const reason = watch.refusedReason ? `: ${watch.refusedReason}` : ".";
+    return `${c.red}Watch ${watch.id} was refused while compiling and has no spec${reason}${c.reset}`;
+  }
+  return `${c.red}Watch ${watch.id} has no spec to show (status ${watch.status ?? "unknown"}).${c.reset}`;
+}
 
 /** Send a status change and report what came back. Shared by `pause` and `resume`. */
 async function setStatus(
@@ -1570,6 +1602,8 @@ const reportCommand = defineCommand({
       };
       health: {
         active: number;
+        /** Paused on purpose by the owner or the agent; absent from older gateways. */
+        paused?: number;
         stopped: { total: number; failed: number; drifted: number; held: number; retired: number };
         liveness: {
           lastEvaluatedAt: string | null;
@@ -1656,8 +1690,10 @@ const reportCommand = defineCommand({
       );
     } else {
       const { active, stopped, liveness, alarm } = report.health;
+      const paused = report.health.paused ?? 0;
       console.log(
         `${stopped.total > 0 ? c.yellow : c.dim}watches: ${active} evaluating` +
+          (paused > 0 ? `, ${paused} paused` : "") +
           (stopped.total > 0 ? `, ${stopped.total} stopped (${describeStopped(stopped)})` : "") +
           `${c.reset}`,
       );

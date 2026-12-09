@@ -6,7 +6,7 @@
 // renders for a given route, and which clicks are allowed to rewrite the
 // address bar. Both are one-expression behaviours with no other coverage.
 
-import { h, render } from "preact";
+import { h, render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -24,13 +24,12 @@ vi.mock("../api.js", () => ({
 }));
 // The heavy tab bodies are not under test — each is covered by its own view.
 vi.mock("./graph.js", () => ({ GraphView: () => h("div", { class: "stub-graph" }) }));
-vi.mock("./cognition.js", () => ({ CognitionView: () => h("div", { class: "stub-cognition" }) }));
+vi.mock("./cognition.js", () => ({ CognitionView: ({ navigation }: { navigation: () => ComponentChildren }) => h("div", { class: "stub-cognition" }, navigation()) }));
 vi.mock("./doctor.js", () => ({ DoctorTab: () => h("div", { class: "stub-doctor" }) }));
 vi.mock("./data.js", () => ({ DataView: () => h("div", { class: "stub-data" }) }));
 vi.mock("./sql.js", () => ({ SqlView: () => h("div", { class: "stub-sql" }) }));
 vi.mock("./watch-debug.js", () => ({
-  WatchDebugTab: ({ watchId }: { watchId: string }) =>
-    h("div", { class: "stub-watch", "data-watch-id": watchId }),
+  WatchDebugTab: () => h("div", { class: "stub-watch" }),
 }));
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -76,19 +75,19 @@ describe("Debug tab bar", () => {
   }
 
   function activeTabLabel(): string | undefined {
-    return host.querySelector('a[aria-current="page"]')?.textContent?.trim() ?? undefined;
+    return (host.querySelector(".debug-location strong") ?? host.querySelector(".config-tab.active"))?.textContent?.trim() ?? undefined;
   }
 
   test("renders the tab the route names", async () => {
     await mount({ tab: "graph", experimental: false });
-    expect(activeTabLabel()).toBe("Document graph");
+    expect(activeTabLabel()).toBe("Graph");
     expect(host.querySelector(".stub-graph")).not.toBeNull();
   });
 
   test("selecting another tab rewrites the path to that tab", async () => {
     await mount({ tab: "graph", experimental: false });
     await act(async () => {
-      tabLink("System").click();
+      tabLink("Health").click();
     });
     expect(navigate).toHaveBeenCalledWith("/portal/debug/doctor");
   });
@@ -100,7 +99,9 @@ describe("Debug tab bar", () => {
     });
     await mount({ tab: "graph", experimental: false });
     await act(async () => {
-      tabLink("Document graph").click();
+      const directory = host.querySelector<HTMLDetailsElement>(".debug-directory");
+      if (directory) directory.open = true;
+      tabLink("Graph").click();
     });
     expect(navigate).not.toHaveBeenCalled();
     expect(window.location.search).toBe("?node=fixture");
@@ -116,6 +117,8 @@ describe("Debug tab bar", () => {
     // While the two disagree, a click must still be able to repair the URL —
     // the no-op guard compares against the route, not the rendered tab.
     await act(async () => {
+      const directory = host.querySelector<HTMLDetailsElement>(".debug-directory");
+      if (directory) directory.open = true;
       tabLink("Tables").click();
     });
     expect(navigate).toHaveBeenCalledWith("/portal/debug/data");
@@ -123,18 +126,18 @@ describe("Debug tab bar", () => {
 
   test("the same route resolves to Cognition once experimental is on", async () => {
     await mount({ tab: "brain", experimental: true });
-    expect(activeTabLabel()).toBe("Agent runs");
+    expect(activeTabLabel()).toBe("Overview");
     expect(host.querySelector(".stub-cognition")).not.toBeNull();
   });
 
-  test("the Watch tab is gated the same way, and carries the watch id it was given", async () => {
-    await mount({ tab: "watch", experimental: false, watchDebugId: "watch-01" });
+  test("the Watch tab is gated the same way", async () => {
+    await mount({ tab: "watch", experimental: false });
     expect(host.querySelector(".stub-watch")).toBeNull();
     expect(activeTabLabel()).toBe("Tables");
 
-    await mount({ tab: "watch", experimental: true, watchDebugId: "watch-01" });
+    await mount({ tab: "watch", experimental: true });
     expect(activeTabLabel()).toBe("Watch runtime");
-    expect(host.querySelector(".stub-watch")?.getAttribute("data-watch-id")).toBe("watch-01");
+    expect(host.querySelector(".stub-watch")).not.toBeNull();
   });
 
   test("an unrenderable tab shows the default without claiming to be it", async () => {

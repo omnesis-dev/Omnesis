@@ -29,6 +29,7 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { StructuredForm } from "./config-structured-form.js";
 import { PrivacyPolicyDiff } from "./policies/policy.js";
 import { setRouteLeaveGuard } from "../lib/router.js";
+import { t, tRich } from "../lib/i18n.js";
 import {
   applyMergePatchToDraft,
   canonicalJson,
@@ -118,7 +119,7 @@ function RawEditor({ text, onTextChange, busy, serverErrors }) {
     <div class="config-raw">
       <div class="config-raw-toolbar">
         <span class=${`config-raw-status ${parseError ? "bad" : "good"}`}>
-          ${parseError ? `JSON error: ${parseError}` : "Valid JSON"}
+          ${parseError ? t("settings.config.jsonError", { error: parseError }) : t("settings.config.validJson")}
         </span>
       </div>
       ${serverErrors ? renderErrors(serverErrors) : null}
@@ -126,9 +127,7 @@ function RawEditor({ text, onTextChange, busy, serverErrors }) {
         <${JsonEditor} value=${text} onChange=${onTextChange} readOnly=${busy} />
       </div>
       <p class="config-raw-hint">
-        Full replace semantics (PUT) once saved. Edits stage locally — Save
-        shows a diff to review and confirm. Switching views keeps staged
-        edits; leaving Settings discards them.
+        ${t("settings.config.rawHint")}
       </p>
     </div>
   `;
@@ -355,7 +354,7 @@ export function ConfigView() {
       const { ok, body } = await patchAdminConfig(patch);
       if (!ok) {
         setServerErrors(Array.isArray(body?.detail) ? body.detail : null);
-        flashErr(body?.error || "Validation failed");
+        flashErr(body?.error || t("settings.config.validationFailed"));
         return false;
       }
       // Response carries the fresh config; skip the extra round-trip.
@@ -378,9 +377,9 @@ export function ConfigView() {
       });
       setRawText(`${JSON.stringify(body.config, null, 2)}\n`);
       if (body.changedPaths?.length) {
-        flashOk(`Saved (${body.changedPaths.length} path${body.changedPaths.length === 1 ? "" : "s"}).`);
+        flashOk(t("settings.config.savedPaths", { count: body.changedPaths.length }));
       } else {
-        flashOk("Saved — already up to date.");
+        flashOk(t("settings.config.alreadyUpToDate"));
       }
       // Pull the canonical text so the Raw tab reflects the latest write.
       try { setRawText(await getAdminConfigRaw()); } catch { /* best-effort */ }
@@ -395,7 +394,7 @@ export function ConfigView() {
       const { ok, body } = await putAdminConfig(value);
       if (!ok) {
         setServerErrors(Array.isArray(body?.detail) ? body.detail : null);
-        flashErr(body?.error || "Validation failed");
+        flashErr(body?.error || t("settings.config.validationFailed"));
         return false;
       }
       setConfig(body.config);
@@ -407,9 +406,9 @@ export function ConfigView() {
       setExternalRevision((revision) => revision + 1);
       setRawText(`${JSON.stringify(value, null, 2)}\n`);
       if (body.changedPaths?.length) {
-        flashOk("Config replaced.");
+        flashOk(t("settings.config.replaced"));
       } else {
-        flashOk("Saved — already up to date.");
+        flashOk(t("settings.config.alreadyUpToDate"));
       }
       // Re-read the canonical text rather than trusting the echo.
       try { setRawText(await getAdminConfigRaw()); } catch { /* best-effort */ }
@@ -463,7 +462,7 @@ export function ConfigView() {
   useEffect(() => {
     setRouteLeaveGuard(
       hasStagedEdits
-        ? () => "You have unsaved config changes. Leave without saving?"
+        ? () => t("settings.config.leaveGuard")
         : null,
     );
     return () => setRouteLeaveGuard(null);
@@ -506,13 +505,13 @@ export function ConfigView() {
   if (loadError) {
     return html`
       <div class="config-view">
-        <div class="config-banner error">Failed to load config: ${loadError}</div>
+        <div class="config-banner error">${t("settings.config.loadFailed", { error: loadError })}</div>
       </div>
     `;
   }
 
   if (config === null) {
-    return html`<div class="config-view"><p class="config-empty">Loading config…</p></div>`;
+    return html`<div class="config-view"><p class="config-empty">${t("settings.config.loadingConfig")}</p></div>`;
   }
 
   return html`
@@ -520,31 +519,26 @@ export function ConfigView() {
       <header class="config-header">
         <div>
           <p class="config-subtitle">
-            The single source of truth for Omnesis settings, served from
-            ${" "}<code>~/.config/omnesis/omnesis.json</code>. Edits made here,
-            in the CLI, or by editing the file directly all converge —
-            every writer goes through the same schema validation.
+            ${tRich("settings.config.subtitle", { path: html`<code>~/.config/omnesis/omnesis.json</code>` })}
           </p>
         </div>
-        <div class="config-version">version ${version}</div>
+        <div class="config-version">${t("settings.config.version", { version })}</div>
       </header>
 
       ${flashBanner}
       ${externalNotice && hasStagedEdits ? html`
         <div class="config-banner notice">
-          The config changed elsewhere (CLI, file edit, or another tab) while
-          you had unsaved edits. Your edits were kept — Save diffs them
-          against the latest version, so review carefully before confirming.
+          ${t("settings.config.externalNotice")}
         </div>
       ` : null}
 
       <div class="config-toolbar">
         <div class="config-toolbar-mode">
-          <span class="segmented-row-label">Edit as</span>
+          <span class="segmented-row-label">${t("settings.config.editAs")}</span>
           <${Segmented}
             options=${[
-              { value: "structured", label: "Structured" },
-              { value: "raw", label: "Raw JSON" },
+              { value: "structured", label: t("settings.config.modeStructured") },
+              { value: "raw", label: t("settings.config.modeRaw") },
             ]}
             value=${mode}
             onChange=${setMode}
@@ -553,15 +547,15 @@ export function ConfigView() {
         <div class="config-toolbar-actions">
           <span class="config-savebar-status">
             ${busy
-              ? "Saving…"
+              ? t("settings.config.saving")
               : pendingDiffs.length === 0
                 ? (mode === "raw" && rawTextLocal !== null && !rawParse?.ok
-                  ? "Staged raw edits need valid JSON before they can be reviewed."
-                  : "No unsaved changes.")
-                : `${pendingDiffs.length} unsaved change${pendingDiffs.length === 1 ? "" : "s"} — nothing is written until you Save and confirm.`}
+                  ? t("settings.config.invalidJsonStatus")
+                  : t("settings.config.noChanges"))
+                : t("settings.config.unsavedChanges", { count: pendingDiffs.length })}
           </span>
-          <button type="button" class="btn-secondary" onClick=${discardDrafts} disabled=${busy || !hasStagedEdits}>Discard</button>
-          <button type="button" class="btn-primary" onClick=${openReview} disabled=${saveDisabled}>Save</button>
+          <button type="button" class="btn-secondary" onClick=${discardDrafts} disabled=${busy || !hasStagedEdits}>${t("settings.config.discard")}</button>
+          <button type="button" class="btn-primary" onClick=${openReview} disabled=${saveDisabled}>${t("settings.config.save")}</button>
         </div>
       </div>
 
@@ -586,17 +580,15 @@ export function ConfigView() {
 
       <${ConfirmModal}
         open=${!!review}
-        title=${review ? `Review ${review.diffs.length} change${review.diffs.length === 1 ? "" : "s"} before saving` : ""}
+        title=${review ? t("settings.config.reviewTitle", { count: review.diffs.length }) : ""}
         body=${review ? html`<div>
           ${review.stale ? html`<p class="config-banner notice">
-            The config changed elsewhere while this review was open, so this
-            diff is stale. Close it and Save again to re-review against the
-            latest version before confirming.
+            ${t("settings.config.reviewStale")}
           </p>` : null}
-          <p>Red lines will be removed. Green lines will be added.</p>
-          <${PrivacyPolicyDiff} before=${review.beforeText} after=${review.afterText} label="Config changes" />
+          <p>${t("settings.config.diffLegend")}</p>
+          <${PrivacyPolicyDiff} before=${review.beforeText} after=${review.afterText} label=${t("settings.config.diffLabel")} />
         </div>` : null}
-        confirmLabel="Confirm save"
+        confirmLabel=${t("settings.config.confirmSave")}
         confirmDisabled=${busy || review?.stale}
         cancelDisabled=${busy}
         onCancel=${() => setReview(null)}

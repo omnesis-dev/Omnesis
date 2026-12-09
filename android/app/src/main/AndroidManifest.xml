@@ -39,6 +39,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.OmnesisAndroid">
 
@@ -61,6 +62,16 @@
                 <data
                     android:scheme="omnesis"
                     android:host="access-authorization" />
+            </intent-filter>
+            <!-- The gateway's step-up page sending the owner back after a passkey confirmed a
+                 change. It names only the ceremony; the app collects the result itself. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="omnesis-step-up"
+                    android:host="done" />
             </intent-filter>
             <!-- Read-only task destinations from a widget. Task completion uses
                  an app-private receiver, never a URI-triggered mutation. -->

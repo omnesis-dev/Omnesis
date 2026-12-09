@@ -13,8 +13,9 @@
 //     loop in the gateway (indexer cycle, link / people backfills,
 //     stats refreshes, token usage flush, …) with progress and state.
 //   - Cognition: the cognitive-state inspector (experimental only).
-//   - Watch: one watch's definition drawn as the graph the Watch
-//     runtime evaluates (experimental only).
+//   - Watch: the Watch runtime's engine-wide health — evaluation, journal
+//     position, compiles, judge and delivery allowance (experimental only).
+//     One watch's graph and trace live on that watch's Technical tab.
 //   - Doctor: /admin/doctor — the gateway's self-diagnosis, the same
 //     report `omnesis doctor` prints.
 //
@@ -40,6 +41,7 @@ import { GraphView } from "./graph.js";
 import { CognitionView } from "./cognition.js";
 import { CalendarTab } from "./calendar.js";
 import { DoctorTab } from "./doctor.js";
+import { t, tRich } from "../lib/i18n.js";
 
 // SQL-capable tabs load on first open rather than with the page. They reach
 // the SQL editor module and its CodeMirror dependency (~480 KB of vendor JS),
@@ -50,17 +52,17 @@ const SqlView = lazy(() => import("./sql.js").then((m) => m.SqlView));
 const WatchDebugTab = lazy(() => import("./watch-debug.js").then((m) => m.WatchDebugTab));
 
 const WINDOW_OPTIONS = [
-  { label: "1 min", seconds: 60 },
-  { label: "5 min", seconds: 300 },
-  { label: "15 min", seconds: 900 },
-  { label: "1 hour", seconds: 3600 },
+  { get label() { return t("debug.metrics.win1m"); }, seconds: 60 },
+  { get label() { return t("debug.metrics.win5m"); }, seconds: 300 },
+  { get label() { return t("debug.metrics.win15m"); }, seconds: 900 },
+  { get label() { return t("debug.metrics.win1h"); }, seconds: 3600 },
 ];
 
 const REFRESH_OPTIONS = [
   { label: "1s", ms: 1000 },
   { label: "2s", ms: 2000 },
   { label: "5s", ms: 5000 },
-  { label: "off", ms: 0 },
+  { get label() { return t("debug.metrics.refreshOff"); }, ms: 0 },
 ];
 
 function fmtMs(n) {
@@ -103,7 +105,7 @@ function slaColor(value, budget) {
 function Sparkline({ samples, peak }) {
   // Inline SVG sparkline. samples: [{ts, depth}].
   if (!samples || samples.length === 0) {
-    return html`<div class="metrics-sparkline-empty">no data</div>`;
+    return html`<div class="metrics-sparkline-empty">${t("debug.metrics.noData")}</div>`;
   }
   const w = 480;
   const h = 64;
@@ -138,7 +140,7 @@ const DEBUG_INTROS = {
   "background-jobs": ["Gateway jobs", "Background processes that keep ingestion, search, and the Brain running."],
   doctor: ["System health", "Check this gateway and its host for configuration or runtime problems."],
   calendar: ["Timeline", "Explore dated source records, annotations, and mentions in context."],
-  watch: ["Watch runtime", "Inspect installed watch definitions and their execution."],
+  watch: ["Watch runtime", "Engine-wide health of the watch runtime. Each watch's graph and trace are on its Technical tab in Watches."],
 };
 
 export function DebugView({
@@ -152,8 +154,6 @@ export function DebugView({
   cognitionTab,
   cognitionId,
   calendarId,
-  watchDebugId,
-  watchDebugSeq,
 } = {}) {
   const tabs = debugTabs(experimental, lab);
   const validTabs = new Set(tabs.map((t) => t.key));
@@ -166,7 +166,7 @@ export function DebugView({
 
   return html`
     <div class="debug-view debug-workspace">
-      <${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} />
+      ${activeTab !== "brain" && html`<${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} />`}
       ${DEBUG_INTROS[activeTab] && html`<header class="debug-section-heading"><h1>${DEBUG_INTROS[activeTab][0]}</h1><p>${DEBUG_INTROS[activeTab][1]}</p></header>`}
       ${activeTab === "data" && html`<${DataView}
         store=${dataParams?.store ?? null}
@@ -184,14 +184,12 @@ export function DebugView({
         developer=${developer}
       />`}
       ${activeTab === "brain" && lab.brain && html`<${CognitionView}
+        navigation=${(status) => html`<${DebugNavigation} tab=${activeTab} routeTab=${tab} cognitionTab=${cognitionTab} experimental=${experimental} lab=${lab} status=${status} />`}
         subTab=${cognitionTab}
         selectedId=${cognitionId}
         developer=${developer}
       />`}
-      ${activeTab === "watch" && lab.watches && html`<${WatchDebugTab}
-        watchId=${watchDebugId ?? null}
-        seq=${watchDebugSeq ?? null}
-      />`}
+      ${activeTab === "watch" && lab.watches && html`<${WatchDebugTab} />`}
       ${activeTab === "graph" && html`<${GraphView}
         initialDocumentId=${graphParams?.documentId ?? ""}
         initialDepth=${graphParams?.depth}
@@ -231,37 +229,34 @@ function ProcessHealthSection({ vitals }) {
 
   return html`
     <section class="debug-section">
-      <h2 class="debug-section-title">Process health</h2>
-      <p class="debug-section-sub">
-        Event loop delay, CPU usage, memory, and GC pauses. High event
-        loop delay means the main thread is CPU-blocked.
-      </p>
+      <h2 class="debug-section-title">${t("debug.metrics.processHealth")}</h2>
+<p class="debug-section-sub">${t("debug.metrics.processHealthSub")}</p>
       <div class="debug-queue-cards">
         <div class="debug-card">
-          <div class="debug-card-label">Event loop p99</div>
+          <div class="debug-card-label">${t("debug.metrics.eventLoopP99")}</div>
           <div class="debug-card-value" style=${`color:${elColor(el?.p99Ms)}`}>
             ${el ? fmtMs(el.p99Ms) + "ms" : "—"}
           </div>
         </div>
         <div class="debug-card">
-          <div class="debug-card-label">CPU (of 1 core)</div>
+          <div class="debug-card-label">${t("debug.metrics.cpuOneCore")}</div>
           <div class="debug-card-value">
             ${cpu ? fmtPct(cpu.totalPct) : "—"}
           </div>
         </div>
         <div class="debug-card">
-          <div class="debug-card-label">RSS</div>
+          <div class="debug-card-label">${t("debug.metrics.rss")}</div>
           <div class="debug-card-value">${mem ? fmtBytes(mem.rssBytes) : "—"}</div>
         </div>
         <div class="debug-card">
-          <div class="debug-card-label">GC pauses (window)</div>
+          <div class="debug-card-label">${t("debug.metrics.gcPauses")}</div>
           <div class="debug-card-value">
             ${gc ? `${gc.windowCount}` : "—"}
             ${gc && gc.windowTotalMs > 0 ? html`<span style="color:var(--text-secondary);font-size:14px;"> · ${fmtMs(gc.windowTotalMs)}ms</span>` : ""}
           </div>
         </div>
         <div class="debug-card debug-card-spark">
-          <div class="debug-card-label">CPU% over window</div>
+          <div class="debug-card-label">${t("debug.metrics.cpuOverWindow")}</div>
           <${Sparkline}
             samples=${(vitals.cpu?.samples ?? []).map((s) => ({ ts: s.ts, depth: s.totalPct * 100 }))}
             peak=${(vitals.cpu?.peakTotalPct ?? 0) * 100}
@@ -270,21 +265,21 @@ function ProcessHealthSection({ vitals }) {
       </div>
       <div class="debug-queue-cards" style="margin-top:12px;">
         <div class="debug-card">
-          <div class="debug-card-label">Heap used / total</div>
+          <div class="debug-card-label">${t("debug.metrics.heapUsedTotal")}</div>
           <div class="debug-card-value" style="font-size:18px;">
             ${mem ? `${fmtBytes(mem.heapUsedBytes)} / ${fmtBytes(mem.heapTotalBytes)}` : "—"}
           </div>
         </div>
         <div class="debug-card">
-          <div class="debug-card-label">CPU peak (window)</div>
+          <div class="debug-card-label">${t("debug.metrics.cpuPeak")}</div>
           <div class="debug-card-value">${fmtPct(vitals.cpu?.peakTotalPct)}</div>
         </div>
         <div class="debug-card">
-          <div class="debug-card-label">CPU mean (window)</div>
+          <div class="debug-card-label">${t("debug.metrics.cpuMean")}</div>
           <div class="debug-card-value">${fmtPct(vitals.cpu?.meanTotalPct)}</div>
         </div>
         <div class="debug-card debug-card-spark">
-          <div class="debug-card-label">Event loop p99 over window</div>
+          <div class="debug-card-label">${t("debug.metrics.eventLoopOverWindow")}</div>
           <${Sparkline}
             samples=${(vitals.eventLoop?.samples ?? []).map((s) => ({ ts: s.ts, depth: s.p99Ms }))}
             peak=${Math.max(1, ...(vitals.eventLoop?.samples ?? []).map((s) => s.p99Ms))}
@@ -340,67 +335,63 @@ function MetricsTab() {
       <div class="debug-header">
         <div>
           <p class="debug-sub">
-            In-memory snapshot of <code>/admin/metrics</code>. Use this to
-            validate the gateway-fairness work — user-initiated routes
-            (cli / portal / ios) should keep <code>wq</code>
-            (writer-queue wait) low even while the writer is busy with
-            collector ingest + background reconciles.
+            ${tRich("debug.metrics.intro", { endpoint: html`<code>/admin/metrics</code>`, wq: html`<code>wq</code>` })}
           </p>
         </div>
         <div class="debug-controls">
           <label class="debug-control">
-            Window
+            ${t("debug.metrics.windowLabel")}
             <select value=${windowSec} onChange=${(e) => setWindowSec(Number(e.target.value))}>
               ${WINDOW_OPTIONS.map((o) => html`<option value=${o.seconds}>${o.label}</option>`)}
             </select>
           </label>
           <label class="debug-control">
-            Refresh
+            ${t("debug.metrics.refreshLabel")}
             <select value=${refreshMs} onChange=${(e) => setRefreshMs(Number(e.target.value))}>
               ${REFRESH_OPTIONS.map((o) => html`<option value=${o.ms}>${o.label}</option>`)}
             </select>
           </label>
-          <button class="debug-refresh" onClick=${load}>Refresh now</button>
+          <button class="debug-refresh" onClick=${load}>${t("debug.metrics.refreshNow")}</button>
         </div>
       </div>
 
       ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
-      ${!data && !loadedOnce && html`<div class="debug-loading">Loading…</div>`}
+      ${!data && !loadedOnce && html`<div class="debug-loading">${t("debug.metrics.loading")}</div>`}
       ${vitals && html`<${ProcessHealthSection} vitals=${vitals} />`}
 
       ${data && html`
         <section class="debug-section">
-          <h2 class="debug-section-title">Writer-worker queue</h2>
+          <h2 class="debug-section-title">${t("debug.metrics.writerQueueTitle")}</h2>
           <div class="debug-queue-cards">
             <div class="debug-card">
-              <div class="debug-card-label">Current depth</div>
+              <div class="debug-card-label">${t("debug.metrics.currentDepth")}</div>
               <div class="debug-card-value">${data.writerQueue.currentDepth}</div>
             </div>
             <div class="debug-card">
-              <div class="debug-card-label">Peak (window)</div>
+              <div class="debug-card-label">${t("debug.metrics.peakWindow")}</div>
               <div class="debug-card-value">${data.writerQueue.peakDepth}</div>
             </div>
             <div class="debug-card">
-              <div class="debug-card-label">Mean (window)</div>
+              <div class="debug-card-label">${t("debug.metrics.meanWindow")}</div>
               <div class="debug-card-value">${data.writerQueue.meanDepth.toFixed(1)}</div>
             </div>
             <div class="debug-card debug-card-spark">
-              <div class="debug-card-label">Depth over window</div>
+              <div class="debug-card-label">${t("debug.metrics.depthOverWindow")}</div>
               <${Sparkline} samples=${data.writerQueue.samples} peak=${data.writerQueue.peakDepth} />
             </div>
           </div>
           ${data.writerQueue.byOp && data.writerQueue.byOp.length > 0 && html`
             <div class="debug-byop">
               <div class="debug-byop-title">
-                Pending by op (current snapshot)
-                <span class="debug-byop-hint">— what's filling the queue right now</span>
+                ${t("debug.metrics.pendingByOp")}
+                <span class="debug-byop-hint">${t("debug.metrics.pendingByOpHint")}</span>
               </div>
               <div class="debug-table-scroll" role="region" aria-label="Diagnostics table" tabindex="0"><table class="debug-byop-table">
                 <thead>
                   <tr>
-                    <th>Op</th>
-                    <th>Priority</th>
-                    <th class="num">Count</th>
+                    <th>${t("debug.metrics.colOp")}</th>
+                    <th>${t("debug.metrics.colPriority")}</th>
+                    <th class="num">${t("debug.metrics.colCount")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -422,28 +413,30 @@ function MetricsTab() {
         </section>
 
         <section class="debug-section">
-          <h2 class="debug-section-title">Per-route latency (sorted by p95 total)</h2>
+          <h2 class="debug-section-title">${t("debug.metrics.perRouteTitle")}</h2>
           <p class="debug-section-sub">
-            <strong>total</strong> = wall-clock end-to-end ·
-            <strong>wq</strong> = writer-queue wait sum ·
-            <strong>wx</strong> = writer-exec sum ·
-            <strong>calls</strong> = writer-proxy calls / req
+            ${tRich("debug.metrics.perRouteSub", {
+              total: html`<strong>total</strong>`,
+              wq: html`<strong>wq</strong>`,
+              wx: html`<strong>wx</strong>`,
+              calls: html`<strong>calls</strong>`,
+            })}
           </p>
           ${data.routes.length === 0
-            ? html`<div class="debug-empty">No requests recorded in this window.</div>`
+            ? html`<div class="debug-empty">${t("debug.metrics.noRequests")}</div>`
             : html`
               <div class="debug-table-scroll" role="region" aria-label="Diagnostics table" tabindex="0"><table class="debug-table">
                 <thead>
                   <tr>
-                    <th>Route</th>
-                    <th>Caller</th>
+                    <th>${t("debug.metrics.colRoute")}</th>
+                    <th>${t("debug.metrics.colCaller")}</th>
                     <th class="num">N</th>
-                    <th class="num">total p50</th>
-                    <th class="num">total p95</th>
-                    <th class="num">total p99</th>
-                    <th class="num">wq p95</th>
-                    <th class="num">wx p95</th>
-                    <th class="num">calls/req</th>
+                    <th class="num">${t("debug.metrics.colTotalP50")}</th>
+                    <th class="num">${t("debug.metrics.colTotalP95")}</th>
+                    <th class="num">${t("debug.metrics.colTotalP99")}</th>
+                    <th class="num">${t("debug.metrics.colWqP95")}</th>
+                    <th class="num">${t("debug.metrics.colWxP95")}</th>
+                    <th class="num">${t("debug.metrics.colCallsReq")}</th>
                     <th class="num">5xx</th>
                   </tr>
                 </thead>
@@ -473,7 +466,7 @@ function MetricsTab() {
 
         <${SchedulerPanels} snapshot=${scheduler} />
 
-        <div class="debug-footer">Generated ${new Date(data.generatedAt).toLocaleTimeString()} · window ${data.windowSeconds}s</div>
+        <div class="debug-footer">${t("debug.metrics.footer", { time: new Date(data.generatedAt).toLocaleTimeString(), window: data.windowSeconds })}</div>
       `}
     </div>
   `;
@@ -483,23 +476,23 @@ function SchedulerPanels({ snapshot }) {
   if (!snapshot) {
     return html`
       <section class="debug-section">
-        <h2 class="debug-section-title">Scheduler</h2>
-        <div class="debug-empty">Scheduler snapshot unavailable.</div>
+        <h2 class="debug-section-title">${t("debug.metrics.schedulerTitle")}</h2>
+        <div class="debug-empty">${t("debug.metrics.schedulerUnavailable")}</div>
       </section>
     `;
   }
   const { userSla, perRunner, perTask } = snapshot;
   return html`
     <section class="debug-section">
-      <h2 class="debug-section-title">Scheduler · user-priority SLA</h2>
+      <h2 class="debug-section-title">${t("debug.metrics.schedulerSlaTitle")}</h2>
       <p class="debug-section-sub">
-        Latency of every <strong>user</strong>-priority task that ran in
-        the window, end-to-end. Budget is <code>${userSla.budgetMs}ms</code>;
-        gauges turn yellow above 1× and red above 2×. Violations =
-        executions that exceeded budget.
+        ${tRich("debug.metrics.schedulerSlaSub", {
+          user: html`<strong>user</strong>`,
+          budget: html`<code>${userSla.budgetMs}ms</code>`,
+        })}
       </p>
       ${userSla.count === 0
-        ? html`<div class="debug-empty">No user-priority traffic in window.</div>`
+        ? html`<div class="debug-empty">${t("debug.metrics.noUserTraffic")}</div>`
         : html`
           <div class="debug-queue-cards">
             ${[
@@ -509,14 +502,14 @@ function SchedulerPanels({ snapshot }) {
               { label: "p999", value: userSla.p999 },
             ].map((g) => html`
               <div class="debug-card">
-                <div class="debug-card-label">${g.label} (budget ${userSla.budgetMs}ms)</div>
+                <div class="debug-card-label">${t("debug.metrics.budgetLabel", { label: g.label, ms: userSla.budgetMs })}</div>
                 <div class="debug-card-value" style=${`color:${slaColor(g.value, userSla.budgetMs)}`}>
                   ${fmtMs(g.value)}
                 </div>
               </div>
             `)}
             <div class="debug-card">
-              <div class="debug-card-label">Violations / N</div>
+              <div class="debug-card-label">${t("debug.metrics.violationsN")}</div>
               <div class="debug-card-value">
                 <span style=${`color:${userSla.violations > 0 ? "#fca5a5" : "var(--text-primary)"}`}>${userSla.violations}</span>
                 <span style="color:var(--text-secondary); font-size:14px;"> / ${userSla.count}</span>
@@ -527,23 +520,21 @@ function SchedulerPanels({ snapshot }) {
     </section>
 
     <section class="debug-section">
-      <h2 class="debug-section-title">Scheduler · per-runner queue health</h2>
+      <h2 class="debug-section-title">${t("debug.metrics.perRunnerTitle")}</h2>
       <p class="debug-section-sub">
-        Live queue depth + max head-of-queue age per priority. Rows where any
-        age exceeds <strong>5000ms</strong> are highlighted — that's the
-        starvation signal we're watching for.
+        ${tRich("debug.metrics.perRunnerSub", { threshold: html`<strong>5000ms</strong>` })}
       </p>
       ${perRunner.length === 0
-        ? html`<div class="debug-empty">No runners registered.</div>`
+        ? html`<div class="debug-empty">${t("debug.metrics.noRunners")}</div>`
         : html`
           <div class="debug-table-scroll" role="region" aria-label="Diagnostics table" tabindex="0"><table class="debug-table">
             <thead>
               <tr>
-                <th>Runner</th>
-                <th class="num">Util%</th>
-                <th class="num">In-flight</th>
-                <th>Queue depth (user / realtime / background)</th>
-                <th>Queue age max ms (user / realtime / background)</th>
+                <th>${t("debug.metrics.colRunner")}</th>
+                <th class="num">${t("debug.metrics.colUtil")}</th>
+                <th class="num">${t("debug.metrics.colInFlight")}</th>
+                <th>${t("debug.metrics.colQueueDepth")}</th>
+                <th>${t("debug.metrics.colQueueAge")}</th>
               </tr>
             </thead>
             <tbody>
@@ -583,34 +574,33 @@ function SchedulerPanels({ snapshot }) {
     </section>
 
     <section class="debug-section">
-      <h2 class="debug-section-title">Scheduler · top tasks by p99 exec</h2>
+      <h2 class="debug-section-title">${t("debug.metrics.topTasksTitle")}</h2>
       <p class="debug-section-sub">
-        Top 15 tasks by p99 exec time. <strong>slow</strong> = executions
-        exceeding the task's <code>latencyBudgetMs</code>; <strong>yields</strong>
-        signal cooperative preemption (informational); <strong>err</strong>
-        = throws. Priority is resolved per execution, so a task that ran at
-        more than one shows a pill per priority with its count. Every count
-        covers the task's last 500 executions at most, so a hot task's row
-        describes its most recent runs rather than the whole window.
+        ${tRich("debug.metrics.topTasksSub", {
+          slow: html`<strong>${t("debug.metrics.colSlow")}</strong>`,
+          budget: html`<code>latencyBudgetMs</code>`,
+          yields: html`<strong>${t("debug.metrics.colYields")}</strong>`,
+          err: html`<strong>${t("debug.metrics.colErr")}</strong>`,
+        })}
       </p>
       ${perTask.length === 0
-        ? html`<div class="debug-empty">No task executions recorded in this window.</div>`
+        ? html`<div class="debug-empty">${t("debug.metrics.noTasks")}</div>`
         : html`
           <div class="debug-table-scroll" role="region" aria-label="Diagnostics table" tabindex="0"><table class="debug-table">
             <thead>
               <tr>
-                <th>Task</th>
-                <th>Runner</th>
-                <th>Priority</th>
+                <th>${t("debug.metrics.colTask")}</th>
+                <th>${t("debug.metrics.colRunner")}</th>
+                <th>${t("debug.metrics.colPriority")}</th>
                 <th class="num">N</th>
                 <th class="num">p50</th>
                 <th class="num">p95</th>
                 <th class="num">p99</th>
                 <th class="num">max</th>
                 <th class="num">CPU%</th>
-                <th class="num">slow</th>
-                <th class="num">yields</th>
-                <th class="num">err</th>
+                <th class="num">${t("debug.metrics.colSlow")}</th>
+                <th class="num">${t("debug.metrics.colYields")}</th>
+                <th class="num">${t("debug.metrics.colErr")}</th>
               </tr>
             </thead>
             <tbody>
@@ -677,28 +667,28 @@ const CATEGORY_ORDER = [
 function fmtRelativeMs(ts) {
   if (!ts) return "—";
   const ageMs = Date.now() - ts;
-  if (ageMs < 0) return "now";
-  if (ageMs < 1000) return "<1s ago";
-  if (ageMs < 60_000) return `${Math.round(ageMs / 1000)}s ago`;
-  if (ageMs < 3600_000) return `${Math.round(ageMs / 60_000)}m ago`;
-  return `${Math.round(ageMs / 3600_000)}h ago`;
+  if (ageMs < 0) return t("debug.jobs.now");
+  if (ageMs < 1000) return t("debug.jobs.lessThan1sAgo");
+  if (ageMs < 60_000) return t("debug.jobs.sAgo", { n: Math.round(ageMs / 1000) });
+  if (ageMs < 3600_000) return t("debug.jobs.mAgo", { n: Math.round(ageMs / 60_000) });
+  return t("debug.jobs.hAgo", { n: Math.round(ageMs / 3600_000) });
 }
 
 function fmtCadence(c) {
   if (!c) return "—";
   switch (c.mode) {
     case "periodic":
-      return `every ${fmtDurationMs(c.intervalMs)}`;
+      return t("debug.jobs.cadencePeriodic", { duration: fmtDurationMs(c.intervalMs) });
     case "drip":
-      return `${fmtDurationMs(c.activeMs)} active · ${fmtDurationMs(c.idleMs)} idle`;
+      return t("debug.jobs.cadenceDrip", { active: fmtDurationMs(c.activeMs), idle: fmtDurationMs(c.idleMs) });
     case "wake-driven":
-      return `wake-driven (${c.debounceMs}ms debounce)`;
+      return t("debug.jobs.cadenceWake", { ms: c.debounceMs });
     case "continuous":
       return c.nominalIntervalMs
-        ? `continuous (~${fmtDurationMs(c.nominalIntervalMs)})`
-        : "continuous";
+        ? t("debug.jobs.cadenceContinuousInterval", { duration: fmtDurationMs(c.nominalIntervalMs) })
+        : t("debug.jobs.cadenceContinuous");
     case "on-demand":
-      return "on-demand";
+      return t("debug.jobs.cadenceOnDemand");
     default:
       return "—";
   }
@@ -753,30 +743,32 @@ function BackgroundJobsTab() {
       <div class="debug-header">
         <div>
           <p class="debug-sub">
-            Every long-running loop in the gateway, surfaced from
-            <code>/admin/background-jobs</code>. Trackers maintain their
-            counters in-memory so this view is free to poll. State pills:
-            <span class="debug-pill" style=${pillStyle("running")}>running</span>
-            <span class="debug-pill" style=${pillStyle("idle")}>idle</span>
-            <span class="debug-pill" style=${pillStyle("erroring")}>erroring</span>
-            <span class="debug-pill" style=${pillStyle("unknown")}>unknown</span>
-            <span class="debug-pill" style=${pillStyle("disabled")}>disabled</span>
+            ${tRich("debug.jobs.intro", {
+              endpoint: html`<code>/admin/background-jobs</code>`,
+              pills: html`
+                <span class="debug-pill" style=${pillStyle("running")}>running</span>
+                <span class="debug-pill" style=${pillStyle("idle")}>idle</span>
+                <span class="debug-pill" style=${pillStyle("erroring")}>erroring</span>
+                <span class="debug-pill" style=${pillStyle("unknown")}>unknown</span>
+                <span class="debug-pill" style=${pillStyle("disabled")}>disabled</span>
+              `,
+            })}
           </p>
         </div>
         <div class="debug-controls">
           <label class="debug-control">
-            Refresh
+            ${t("debug.metrics.refreshLabel")}
             <select value=${refreshMs} onChange=${(e) => setRefreshMs(Number(e.target.value))}>
               ${REFRESH_OPTIONS.map((o) => html`<option value=${o.ms}>${o.label}</option>`)}
             </select>
           </label>
-          <button class="debug-refresh" onClick=${load}>Refresh now</button>
+          <button class="debug-refresh" onClick=${load}>${t("debug.metrics.refreshNow")}</button>
         </div>
       </div>
       ${error && html`<div class="debug-error">⚠️ ${error}</div>`}
-      ${!snapshot && !loadedOnce && html`<div class="debug-loading">Loading…</div>`}
+      ${!snapshot && !loadedOnce && html`<div class="debug-loading">${t("debug.metrics.loading")}</div>`}
       ${snapshot && grouped.length === 0 && html`
-        <div class="debug-empty">No background jobs registered.</div>
+        <div class="debug-empty">${t("debug.jobs.noJobs")}</div>
       `}
       ${grouped.map(([category, jobs]) => html`
         <section class="debug-section">
@@ -784,15 +776,15 @@ function BackgroundJobsTab() {
           <div class="debug-table-scroll" role="region" aria-label="Diagnostics table" tabindex="0"><table class="debug-table">
             <thead>
               <tr>
-                <th>Job</th>
-                <th>State</th>
-                <th>Cadence</th>
-                <th>Progress</th>
-                <th class="num">Last tick</th>
-                <th class="num">Avg ms</th>
-                <th class="num">P99 ms</th>
-                <th class="num">Ticks/h</th>
-                <th class="num">Errors</th>
+                <th>${t("debug.jobs.colJob")}</th>
+                <th>${t("debug.jobs.colState")}</th>
+                <th>${t("debug.jobs.colCadence")}</th>
+                <th>${t("debug.jobs.colProgress")}</th>
+                <th class="num">${t("debug.jobs.colLastTick")}</th>
+                <th class="num">${t("debug.jobs.colAvgMs")}</th>
+                <th class="num">${t("debug.jobs.colP99Ms")}</th>
+                <th class="num">${t("debug.jobs.colTicksH")}</th>
+                <th class="num">${t("debug.jobs.colErrors")}</th>
               </tr>
             </thead>
             <tbody>
@@ -803,8 +795,7 @@ function BackgroundJobsTab() {
       `)}
       ${snapshot && html`
         <div class="debug-footer">
-          Generated ${new Date(snapshot.generatedAt).toLocaleTimeString()}
-          · ${snapshot.jobs.length} jobs
+          ${t("debug.jobs.footer", { time: new Date(snapshot.generatedAt).toLocaleTimeString(), count: snapshot.jobs.length })}
         </div>
       `}
     </div>
@@ -848,7 +839,7 @@ function JobRow({ job }) {
       </td>
       <td>
         <span class="debug-pill" style=${pillStyle(state)}>
-          ${state}${obs.inFlight && state !== "running" ? " · in flight" : ""}
+          ${state}${obs.inFlight && state !== "running" ? t("debug.jobs.inFlightSuffix") : ""}
         </span>
       </td>
       <td style="font-size:12px; color:var(--text-secondary);">
@@ -881,12 +872,12 @@ function OldestPending({ oldestPendingMs, pendingSlaMs }) {
     <span
       class=${late ? "debug-err" : ""}
       title=${late
-        ? `The oldest item in this backlog has waited longer than the ${formatDurationShort(pendingSlaMs)} this job is held to — work depending on it is proceeding without it.`
-        : "Age of the oldest item still waiting at the head of this backlog."}
+        ? t("debug.jobs.oldestLateTitle", { duration: formatDurationShort(pendingSlaMs) })
+        : t("debug.jobs.oldestTitle")}
       style="font-size:11px; margin-left:6px; ${late
         ? "font-weight:600;"
         : "color:var(--text-secondary);"}"
-      >oldest ${formatDurationShort(oldestPendingMs)}${late ? " ⚠" : ""}</span
+      >${t("debug.jobs.oldestLabel", { duration: formatDurationShort(oldestPendingMs), warn: late ? " ⚠" : "" })}</span
     >
   `;
 }
@@ -901,7 +892,7 @@ function ProgressCell({ progress, inFlight }) {
       // Tick happened but nothing to do AND no historical work.
       // The state pill ("idle") already conveys "loop alive";
       // showing "0 remaining · 0.00/s rate" just adds noise.
-      return html`<span style="color:var(--text-secondary); font-style:italic; opacity:0.6;">no backlog</span>`;
+      return html`<span style="color:var(--text-secondary); font-style:italic; opacity:0.6;">${t("debug.jobs.noBacklog")}</span>`;
     }
     if (caughtUp) {
       // Drip caught up: hide the noisy "0 remaining · 0.00/s rate"
@@ -909,24 +900,24 @@ function ProgressCell({ progress, inFlight }) {
       // processedSinceBoot for context.
       return html`
         <div>
-          <span style=${pillStyle("idle")} class="debug-pill">caught up</span>
+          <span style=${pillStyle("idle")} class="debug-pill">${t("debug.jobs.caughtUp")}</span>
         </div>
         <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">
-          ${progress.processedSinceBoot.toLocaleString()} processed since boot
+          ${t("debug.jobs.processedSinceBoot", { count: progress.processedSinceBoot.toLocaleString() })}
         </div>
       `;
     }
     return html`
       <div>
         <strong>${progress.remaining.toLocaleString()}</strong>
-        <span style="color:var(--text-secondary); font-size:12px;"> remaining</span>
+        <span style="color:var(--text-secondary); font-size:12px;">${t("debug.jobs.remainingSuffix")}</span>
         ${OldestPending({
           oldestPendingMs: progress.oldestPendingMs,
           pendingSlaMs: progress.pendingSlaMs,
         })}
       </div>
       <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">
-        ${progress.processedSinceBoot.toLocaleString()} processed · ${rate.toFixed(2)}/s rate
+        ${t("debug.jobs.processedRate", { count: progress.processedSinceBoot.toLocaleString(), rate: rate.toFixed(2) })}
       </div>
     `;
   }
@@ -937,7 +928,7 @@ function ProgressCell({ progress, inFlight }) {
       </div>
       ${progress.lagDocs != null && html`
         <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">
-          lag ${progress.lagDocs.toLocaleString()} docs
+          ${t("debug.jobs.lagDocs", { count: progress.lagDocs.toLocaleString() })}
           ${progress.lagSec != null ? ` · ${progress.lagSec}s` : ""}
         </div>
       `}
@@ -954,26 +945,27 @@ function ProgressCell({ progress, inFlight }) {
     if (inFlight && neverSwept) {
       return html`
         <div>
-          <strong style="color:var(--accent);">first sweep in progress</strong>
+          <strong style="color:var(--accent);">${t("debug.jobs.firstSweep")}</strong>
         </div>
         <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">
-          coverage will jump to 100% on completion
+          ${t("debug.jobs.firstSweepSub")}
         </div>
       `;
     }
     return html`
       <div>
         <strong>${pct}%</strong>
-        <span style="color:var(--text-secondary); font-size:12px;"> coverage</span>
+        <span style="color:var(--text-secondary); font-size:12px;">${t("debug.jobs.coverageSuffix")}</span>
       </div>
       <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">
         ${neverSwept
-          ? "no sweep yet"
-          : html`last sweep ${fmtRelativeMs(progress.lastSweepCompletedAt)}${
-              progress.itemsAffectedLastSweep != null
-                ? ` · ${progress.itemsAffectedLastSweep.toLocaleString()} affected`
-                : ""
-            }`}
+          ? t("debug.jobs.noSweepYet")
+          : t("debug.jobs.lastSweep", {
+              when: fmtRelativeMs(progress.lastSweepCompletedAt),
+              affected: progress.itemsAffectedLastSweep != null
+                ? t("debug.jobs.affectedSuffix", { count: progress.itemsAffectedLastSweep.toLocaleString() })
+                : "",
+            })}
       </div>
     `;
   }

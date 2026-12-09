@@ -73,13 +73,12 @@ import {
 } from "../enrichment/temporal-annotations/storage.js";
 import { createDocumentTemporalProjectionTables } from "../enrichment/temporal-projections/document-storage.js";
 import { supersedeNotificationsByCollapseIdPrefix } from "../push/queue.js";
+import { advanceWorkflowDisclosure, parseReview } from "../privacy/store-internals.js";
 import {
-  advanceWorkflowDisclosure,
   createAnswerApprovalListIndexes,
   createAnswerPrivacyTables,
   createDirectAuditTables,
-  parseReview,
-} from "../privacy/store.js";
+} from "../privacy/store-schema.js";
 import {
   createSubscriptionApprovalListIndexes,
   createSubscriptionTables,

@@ -18,11 +18,11 @@
  * via `runWithPriority`.
  */
 
-import type { DocumentTextReader } from "@omnesis/watch";
-import type { AbsenceImportPolicy } from "../absence/import-window.js";
 import { STORAGE_INDEX_READS } from "../storage/reads.js";
 import { IO_READS } from "./io-read-ports.js";
 import { ioReadOpNames, ioReadPort, type ReadPort } from "./read-port.js";
+import type { AbsenceImportPolicy } from "../absence/import-window.js";
+import type { DocumentTextReader } from "@omnesis/watch";
 import type { KnowledgeSelectionReads } from "../brain/knowledge/selection-reads.js";
 import type {
   AutoDetectedRule,
@@ -516,13 +516,23 @@ interface IoOpDef {
 const DEFAULT_BUDGET_MS = 200;
 const HEAVY_BUDGET_MS = 2_000;
 
+const USER_IO_READS: ReadonlySet<string> = new Set([
+  "io.filterReadableDocumentIds",
+  "io.sourceFilterEditor",
+  "io.sourceFilterOptionsPage",
+  "io.documentFilterDetails",
+  "io.documentAccessAudit",
+]);
+
 const COMPUTE_OP_DEFS: readonly IoOpDef[] = [
   // Every read port in `io-read-ports.ts`: the status cache's refresh, the
   // knowledge engine's planning window, batch recovery and payload capture,
   // and an analytics page's replica ledger reads.
+  // A filtered search's result check and the owner's filter screens are
+  // waited on by a person, so they run ahead of background reads.
   ...ioReadOpNames({ ...IO_READS, ...STORAGE_INDEX_READS }).map((name): IoOpDef => ({
     name,
-    priority: "background",
+    priority: USER_IO_READS.has(name) ? "user" : "background",
     latencyBudgetMs: HEAVY_BUDGET_MS,
   })),
   { name: "io.fetchTranscriptionVocabularyBatch", priority: "background" },
@@ -734,7 +744,8 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
     knowledgeArcs: (inputs, bound) => call("io.knowledgeArcs", [[...inputs], bound]),
     knowledgeDiscoveryBacklog: (options) => call("io.knowledgeDiscoveryBacklog", [options]),
     watchPeopleDirectory: (knownHash) => call("io.watchPeopleDirectory", [knownHash]),
-    watchDocumentText: (document, terms) => call("io.watchDocumentText", [document, [...terms]]),
+    watchDocumentText: (document, terms, match = "token") =>
+      call("io.watchDocumentText", [document, [...terms], match]),
     watchDocumentHistories: (requests) => call("io.watchDocumentHistories", [[...requests]]),
     sqliteTableStats: (tableName) => call("io.sqliteTableStats", [tableName]),
     bootstrapCorpusByMonth: (recencyFloor, todayIso) =>

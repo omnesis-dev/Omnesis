@@ -7,8 +7,12 @@ import { createLogger, experimentalEnabled } from "@omnesis/core";
 import {
   executionModeOf,
   isDrivenByHost,
+  mergeContractDeclarations,
+  resolveOutputRevision,
   resolveProvider,
   memberScopedParamNames,
+  settingSpecsFor,
+  settingValidatorFor,
 } from "@omnesis/source-sdk";
 import { SourceType, ProviderType, AccountId } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
@@ -45,10 +49,15 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     authType: def.authType,
     acceptsAuthCode: def.acceptsAuthCode,
     experimental: def.experimental,
+    outputRevision: resolveOutputRevision(def.contract),
     widgetOrigins: def.widgetOrigins,
     widgetRenderer: def.widgetRenderer,
     conversational: def.conversational,
     documentPreviews: def.documentPreviews,
+    // Normalized: this collector speaks the settings contract, so "not
+    // declared" means the source reads none, not that nothing was said.
+    readsAttachments: def.readsAttachments === true,
+    maxAgeApplies: def.maxAgeApplies,
     selfIdentity: def.selfIdentity,
     unitName: def.unitName,
     primaryCount: def.primaryCount,
@@ -59,6 +68,8 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     icon: def.icon,
     attribution: def.attribution,
     params: def.params,
+    settings: settingSpecsFor(def),
+    validateSetting: settingValidatorFor(def),
     memberScopedParamNames: memberScopedParamNames(def),
     execution: executionModeOf(def),
     pushBased: !isDrivenByHost(def),
@@ -138,10 +149,17 @@ function providerSourceToDescriptor(
     // A per-source flag wins over the provider default, so a multi-source
     // provider can mark one source experimental without hiding its siblings.
     experimental: sourceDef.experimental ?? providerDef.experimental,
+    outputRevision: resolveOutputRevision(
+      mergeContractDeclarations(providerDef.contract, sourceDef.contract),
+    ),
     widgetOrigins: providerDef.widgetOrigins,
     widgetRenderer: providerDef.widgetRenderer,
     conversational: sourceDef.conversational,
     documentPreviews: sourceDef.documentPreviews,
+    // Normalized: this collector speaks the settings contract, so "not
+    // declared" means the source reads none, not that nothing was said.
+    readsAttachments: sourceDef.readsAttachments === true,
+    maxAgeApplies: sourceDef.maxAgeApplies,
     selfIdentity: sourceDef.selfIdentity,
     unitName: sourceDef.unitName,
     primaryCount: sourceDef.primaryCount,
@@ -152,6 +170,8 @@ function providerSourceToDescriptor(
     icon: sourceDef.icon,
     attribution: sourceDef.attribution,
     params: sourceDef.params,
+    settings: settingSpecsFor(sourceDef),
+    validateSetting: settingValidatorFor(sourceDef),
     memberScopedParamNames: memberScopedParamNames(sourceDef),
     execution: executionModeOf(sourceDef),
     pushBased: !isDrivenByHost(sourceDef),

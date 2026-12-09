@@ -489,6 +489,66 @@ describe("invite-only relay", () => {
   });
 });
 
+describe("relay closed to new accounts", () => {
+  const CLOSED =
+    "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen. If you already have an account, you can still connect this gateway to it.";
+  const lede = () => host.querySelector(".relay-lede")?.textContent?.replace(/\s+/g, " ") ?? "";
+  /** The closed notice, said once in its own paragraph beside the explanation. */
+  const notices = () =>
+    [...host.querySelectorAll(".relay-notice")].map((node) => node.textContent?.replace(/\s+/g, " ") ?? "");
+  test("asks for no invite, offers no new account, links to the news and still connects an existing one", async () => {
+    state.status = { ...base(), signup: { closed: true } };
+    await show();
+    expect(headline()).toBe("Do you already have an Omnesis account?");
+    expect(notices()).toEqual([CLOSED]);
+    expect(lede()).not.toContain("closed for now");
+    const site = host.querySelector('.relay-notice a[href="https://omnesis.dev"]');
+    expect(site?.textContent).toBe("omnesis.dev");
+    expect(site?.getAttribute("target")).toBe("_blank");
+    expect(host.querySelector("#relay-invite-input")).toBeNull();
+    expect(host.querySelector(".relay-private-badge")).toBeNull();
+    expect(text()).not.toContain("invite");
+    expect(button("Create an account")).toBeUndefined();
+    expect(button("I already have one")).toBeUndefined();
+    await click("Connect my account");
+    expect(state.run).toHaveBeenLastCalledWith("connect", { termsAccepted: true, intent: "existing" });
+  });
+  test("refused by the relay while connecting, it says why once and offers an existing account again", async () => {
+    // The gateway's last reading of the relay may still have been open.
+    state.status = { ...base(), connect: { state: "failed", error: "signup-closed" } };
+    await show();
+    expect(headline()).toBe("Do you already have an Omnesis account?");
+    expect(notices()).toEqual([CLOSED]);
+    expect(lede()).not.toContain("closed for now");
+    expect(text()).not.toContain("Copy details");
+    expect(text()).not.toContain("Couldn't connect");
+    expect(button("Create an account")).toBeUndefined();
+    expect(button("Try again")).toBeUndefined();
+    expect(button("Connect my account")).toBeDefined();
+  });
+  test("refused as the person presses to create, it is said once, not twice", async () => {
+    Object.assign(state, { error: "Omnesis accounts are closed for now.", errorCode: "signup-closed" });
+    try {
+      state.status = base();
+      await show();
+      expect(notices()).toEqual([CLOSED]);
+    expect(lede()).not.toContain("closed for now");
+      expect(button("Create an account")).toBeUndefined();
+    } finally {
+      Object.assign(state, { error: "", errorCode: "" });
+    }
+  });
+  test("a relay anyone can join asks for no invite and says nothing of closing", async () => {
+    state.status = base();
+    await show();
+    expect(text()).not.toContain("invite");
+    expect(text()).not.toContain("closed for now");
+    expect(lede()).toContain("which gateways are yours. It's optional:");
+    expect(button("Create an account").disabled).toBe(false);
+    expect(button("I already have one")).toBeDefined();
+  });
+});
+
 test("unavailable installations explain the situation, offer nothing to press and never show service URLs", async () => {
   state.status = {
     ...base(),
@@ -1581,7 +1641,9 @@ test("a connection that never finished leads the account page, with both ways on
 test("a chosen new account that already existed is said once connected, with the invite unused, and only once", async () => {
   vi.useFakeTimers();
   try {
-    state.status = connected({ connect: { state: "done", existingAccount: true } });
+    state.status = connected({
+      connect: { state: "done", existingAccount: true, inviteUnused: true },
+    });
     await show();
     const notice =
       "You already had an Omnesis account, so this gateway is now linked to it. Your invite wasn't used.";
@@ -1612,7 +1674,9 @@ test("a chosen new account that already existed is said once connected, with the
     await show();
     expect(text()).not.toContain("Your invite wasn't used");
     // Nor once the page no longer shows a finished connection.
-    state.status = connected({ connect: { state: "done", existingAccount: true } });
+    state.status = connected({
+      connect: { state: "done", existingAccount: true, inviteUnused: true },
+    });
     await show();
     state.status = connected();
     await show();
@@ -1620,6 +1684,20 @@ test("a chosen new account that already existed is said once connected, with the
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("an account that already existed is said without an invite when none was sent", async () => {
+  state.status = connected({ connect: { state: "done", existingAccount: true } });
+  await show();
+  expect(text()).toContain(
+    "You already had an Omnesis account, so this gateway is now linked to it.",
+  );
+  expect(text()).not.toContain("invite");
+  // Acknowledged, the page keeps the same words.
+  state.status = connected({ connect: { state: "done" } });
+  await show();
+  expect(text()).toContain("so this gateway is now linked to it.");
+  expect(text()).not.toContain("invite");
 });
 
 test("waiting after choosing to create an account names the button for it", async () => {

@@ -4,6 +4,7 @@
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getLab, setLabFeature } from "../api.js";
+import { t } from "../lib/i18n.js";
 
 export function LabView({ onChange } = {}) {
   const [features, setFeatures] = useState(null);
@@ -36,17 +37,17 @@ export function LabView({ onChange } = {}) {
 
   return html`<section class="lab-view" aria-labelledby="lab-heading">
     <header class="lab-header">
-      <h2 id="lab-heading">Omnesis Lab</h2>
-      <p>Explore what Omnesis is becoming. Turn on experimental features, and turn them off whenever you like.</p>
-      <div class="lab-notice">These experimental features may change, have bugs, or be token expensive.</div>
+      <h2 id="lab-heading">${t("settings.lab.title")}</h2>
+      <p>${t("settings.lab.subtitle")}</p>
+      <div class="lab-notice">${t("settings.lab.notice")}</div>
     </header>
-    ${error && html`<div class="lab-error" role="alert">${error} ${!features && html`<button class="btn-secondary" onClick=${() => setRetry((n) => n + 1)}>Try again</button>`}</div>`}
-    ${!features && !error && html`<p role="status">Loading experiments…</p>`}
+    ${error && html`<div class="lab-error" role="alert">${error} ${!features && html`<button class="btn-secondary" onClick=${() => setRetry((n) => n + 1)}>${t("settings.lab.tryAgain")}</button>`}</div>`}
+    ${!features && !error && html`<p role="status">${t("settings.lab.loading")}</p>`}
     <div class="lab-features">
       ${features?.map((feature) => html`<article class="lab-feature" key=${feature.id}>
         <div class="lab-feature-icon" aria-hidden="true"><img src=${`data:image/svg+xml,${encodeURIComponent(feature.iconSvg)}`} alt="" width="32" height="32" /></div>
         <div class="lab-feature-copy"><h3>${feature.name}</h3><p>${feature.description}</p></div>
-        <div class="lab-feature-control"><button type="button" role="switch" class="lab-switch" aria-label=${`Enable ${feature.name}`} aria-checked=${feature.enabled} disabled=${saving !== null} onClick=${() => toggle(feature)}><span></span></button><span class="lab-feature-state">${saving === feature.id ? "Saving…" : feature.enabled ? "Enabled" : "Off"}</span></div>
+        <div class="lab-feature-control"><button type="button" role="switch" class="lab-switch" aria-label=${t("settings.lab.enableLabel", { name: feature.name })} aria-checked=${feature.enabled} disabled=${saving !== null} onClick=${() => toggle(feature)}><span></span></button><span class="lab-feature-state">${saving === feature.id ? t("settings.lab.saving") : feature.enabled ? t("settings.lab.enabled") : t("settings.lab.off")}</span></div>
       </article>`)}
     </div>
   </section>`;

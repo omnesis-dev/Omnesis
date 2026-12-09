@@ -28,13 +28,15 @@ import {
 } from "../schemas/subscriptions.js";
 import { parseAnswerCitationsQuery } from "../answer-boundary.js";
 import { scope } from "../scope.js";
+import { appWithoutStepUp, requireStepUp, stepUpRequired } from "../step-up.js";
 import { validateJson } from "../validate.js";
 import { exactJsonResponse, mapAnswerError } from "./agent.js";
 import type { CompilesInFlight } from "../../watch/in-flight-requests.js";
 import type { z } from "zod";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../../watch/authoring.js";
 import type { AnswerService } from "../../privacy/answer-service.js";
+import type { DeviceAnswerScope } from "../../access/device-answer-scope.js";
 import type { AppEnv, RouteApp } from "./types.js";
 
 const log = createLogger("gateway:http").child("routes:subscriptions");
@@ -84,6 +86,12 @@ export interface SubscriptionRoutesDeps {
   /** Getter because model reconfiguration hot-swaps the live AnswerService. */
   getAnswerService?: () => AnswerService | undefined;
   /**
+   * What the calling device may be answered from over `/answer`. A firing
+   * answer researches the whole corpus, so it is refused for a device whose
+   * access level filters a source.
+   */
+  deviceAnswerScope?: (deviceId: string, tokenId: string) => DeviceAnswerScope;
+  /**
    * Turn an integration's request into a Watch V2 watch that wakes it back.
    *
    * The creation path once the first engine is retired. The record it produces
@@ -118,6 +126,30 @@ function caller(auth: {
 }): DeviceSubscriptionCaller {
   if (!auth.deviceId) throw new HttpError(403, "DEVICE_REQUIRED", "A paired device is required.");
   return { kind: "device", deviceId: auth.deviceId, tokenId: auth.tokenId };
+}
+
+/**
+ * A firing answer runs with every corpus tool and no source boundary, so a
+ * device whose access level filters one of its Answer sources gets no firing
+ * answer rather than one drawn from items the filter hides. A level that only
+ * lists whole sources does not bound a firing answer.
+ */
+function assertFiringAnswerUnrestricted(
+  deps: SubscriptionRoutesDeps,
+  authCaller: DeviceSubscriptionCaller,
+): void {
+  if (!deps.deviceAnswerScope) {
+    throw new ServiceUnavailableError("device answer access is not configured on this gateway");
+  }
+  if (!authCaller.tokenId) return;
+  const answerScope = deps.deviceAnswerScope(authCaller.deviceId, authCaller.tokenId);
+  if (answerScope.kind === "level" && answerScope.authorization.scopePolicies.length > 0) {
+    throw new HttpError(
+      403,
+      "ACCESS_LEVEL_RESTRICTED",
+      "This device's access level filters a source, so it cannot ask about a firing.",
+    );
+  }
 }
 
 function mapError(err: unknown): never {
@@ -241,7 +273,9 @@ async function createOnWatchV2(
     // scoping `replayedRequest` applies to the record itself.
     requestKey: `${deviceId}\u0000${request.idempotencyKey}`,
   });
-  if (result.status === "timed-out") {
+  // Nothing withdraws a compile asked for here, so `withdrawn` reads as what it
+  // would mean: nothing was decided.
+  if (result.status === "timed-out" || result.status === "withdrawn") {
     // 503, not the 422 a refusal gets: nothing was decided about the request,
     // and an agent told its condition was unsupported would stop asking.
     throw new ServiceUnavailableError(
@@ -441,8 +475,11 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
     scope.subscriptionsReceive(),
     async (c) => {
       try {
+        const authCaller = caller(c.get("auth"));
+        // A filter added while the answer waited for approval withholds it.
+        assertFiringAnswerUnrestricted(deps, authCaller);
         const result = await requireService().finalizeCompletionEgress(
-          caller(c.get("auth")),
+          authCaller,
           c.req.param("deliveryId"),
         );
         return exactJsonResponse(result.responseJson);
@@ -469,6 +506,7 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
         throw new ServiceUnavailableError("Agent harness not enabled on this gateway.");
       }
       const authCaller = caller(c.get("auth"));
+      assertFiringAnswerUnrestricted(deps, authCaller);
       const firingId = c.req.param("id");
       const body = c.req.valid("json");
       const includeCitations = parseAnswerCitationsQuery(c.req.query("citations"));
@@ -507,6 +545,8 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
           // paid for the moment it starts, so cancelling saves nothing while
           // losing an answer that may already be through the reviewer.
         });
+        // A filter added to the device's level while the turn ran withholds it.
+        assertFiringAnswerUnrestricted(deps, authCaller);
         // Revalidation + exact task/firing binding + egress ledger commit are
         // one writer transaction, closing revocation races.
         const egress = await requireService().finalizeFiringAnswerEgress(authCaller, {
@@ -570,13 +610,15 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
         : undefined;
     if (rawStatus && !status) throw new BadRequestError("Invalid approval status.");
     try {
-      return c.json(
-        requireService().listApprovalPage(
+      return c.json({
+        ...requireService().listApprovalPage(
           status,
           limit(c.req.query("limit"), 100),
           c.req.query("cursor") || undefined,
         ),
-      );
+        // Whether approving here will ask for the passkey, for the button to say so.
+        stepUpRequired: stepUpRequired(c) && !appWithoutStepUp(c),
+      });
     } catch (err) {
       return mapError(err);
     }
@@ -599,6 +641,7 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
     requireFeature,
     noStore,
     scope.admin(),
+    watchApprovalStepUp((body) => (body as { decision?: unknown } | null)?.decision === "deny"),
     validateJson(subscriptionApprovalDecisionSchema),
     async (c) => {
       try {
@@ -622,6 +665,8 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
       requireFeature,
       noStore,
       scope.admin(),
+      // Declining only makes the gateway stricter.
+      ...(decision === "approve" ? [watchApprovalStepUp()] : []),
       async (c) => {
         try {
           return c.json({
@@ -734,4 +779,15 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
       }
     },
   );
+}
+
+/**
+ * The passkey step-up for approving a watch an agent asked for: the same
+ * guard as approving a change of a watch's instructions, with a decline
+ * exempt. Apps that did not say they can run the ceremony are exempt too; see
+ * `APP_STEP_UP_HEADER` in step-up.ts.
+ */
+function watchApprovalStepUp(declines?: (body: unknown) => boolean): MiddlewareHandler<AppEnv> {
+  const guard = requireStepUp(declines);
+  return (c, next) => (appWithoutStepUp(c) ? next() : guard(c, next));
 }

@@ -4,6 +4,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ANNOUNCED_LIMIT,
+  ANSWER_STATUS_TOOL,
+  collectedAnswerTask,
+  markAnswerCollected,
   SESSION_RETENTION_MS,
   applyHelperLine,
   emptyDelivery,
@@ -11,12 +14,18 @@ import {
   isTicketTool,
   markAnnounced,
   mcpUrlFrom,
+  moreStatusesLine,
   parseHelperLine,
   parseSessionDelivery,
   promptFor,
   splitLines,
   staleSessionKeys,
+  stateText,
+  statusLine,
+  statusSummary,
+  TERMINAL_STATUS_MS,
   ticketFromResult,
+  visibleStatuses,
   watchIdFromCreateResult,
   withTicket,
 } from "../../../plugins/omnesis-claude/hooks/watch-delivery.ts";
@@ -356,5 +365,230 @@ describe("watch lifecycle delivery", () => {
     const resumed = parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW);
     expect(resumed.pending[0].state).toBe("denied");
     expect(resumed.statuses["watch-1"].state).toBe("denied");
+  });
+});
+
+describe("watch status line", () => {
+  const lifecycle = (watchId, state, extra = {}) =>
+    parseHelperLine(
+      JSON.stringify({
+        type: "lifecycle",
+        watchId,
+        state,
+        eventId: `event-${watchId}-${state}`,
+        label: `Watch ${watchId}`,
+        cursor: `cursor-${watchId}-${state}`,
+        ...extra,
+      }),
+    );
+  const fired = (watchId, firingId) =>
+    parseHelperLine(
+      JSON.stringify({
+        type: "event",
+        watchId,
+        firingId,
+        label: `Watch ${watchId}`,
+        cursor: `cursor-${firingId}`,
+        test: false,
+      }),
+    );
+  const at = () => "10:42";
+
+  it("orders watches by their latest change, not by when the session first saw them", () => {
+    let state = emptyDelivery(NOW);
+    state = applyHelperLine(state, lifecycle("a", "approved"), NOW);
+    state = applyHelperLine(state, lifecycle("b", "approved"), NOW + 1);
+    state = applyHelperLine(state, lifecycle("c", "approved"), NOW + 2);
+    state = applyHelperLine(state, lifecycle("d", "approved"), NOW + 3);
+    state = applyHelperLine(state, lifecycle("a", "paused"), NOW + 4);
+    expect(visibleStatuses(state, NOW + 5).map(([id]) => id)).toEqual(["a", "d", "c"]);
+  });
+
+  it("counts the watches the status line leaves out, and points to them all", () => {
+    let state = emptyDelivery(NOW);
+    for (const [index, id] of ["a", "b", "c"].entries())
+      state = applyHelperLine(state, lifecycle(id, "approved"), NOW + index);
+    expect(moreStatusesLine(state, NOW + 5, "https://gateway.example.com")).toBeNull();
+    state = applyHelperLine(state, lifecycle("d", "approved"), NOW + 3);
+    expect(moreStatusesLine(state, NOW + 5, "https://gateway.example.com")).toBe(
+      "Omnesis: +1 more watch — Open https://gateway.example.com/portal/watches",
+    );
+    state = applyHelperLine(state, lifecycle("e", "denied"), NOW + 4);
+    expect(moreStatusesLine(state, NOW + 5, null)).toBe("Omnesis: +2 more watches");
+    // A watch that ended long ago is forgotten, and no longer counted.
+    expect(moreStatusesLine(state, NOW + 4 + TERMINAL_STATUS_MS, null)).toBe(
+      "Omnesis: +1 more watch",
+    );
+  });
+
+  it("keeps a removed watch's label when its last transition carries none", () => {
+    let state = applyHelperLine(emptyDelivery(NOW), lifecycle("a", "approved"), NOW);
+    state = applyHelperLine(state, lifecycle("a", "ended", { label: null }), NOW + 1);
+    const [[, ended]] = visibleStatuses(state, NOW + 2);
+    expect(statusLine("a", ended, null, at)).toBe("Omnesis: Watch a · removed");
+    state = applyHelperLine(state, lifecycle("b", "refused", { label: "" }), NOW + 3);
+    expect(state.pending.at(-1)).toMatchObject({ watchId: "b", label: "" });
+  });
+
+  it("shows an ended watch for a while, then forgets it", () => {
+    let state = applyHelperLine(
+      emptyDelivery(NOW),
+      lifecycle("a", "denied", { reason: "The owner declined this watch." }),
+      NOW,
+    );
+    state = applyHelperLine(state, lifecycle("b", "approved"), NOW);
+    expect(visibleStatuses(state, NOW + 1).map(([id]) => id)).toContain("a");
+    expect(visibleStatuses(state, NOW + TERMINAL_STATUS_MS).map(([id]) => id)).toEqual(["b"]);
+    state = applyHelperLine(state, lifecycle("b", "paused"), NOW + TERMINAL_STATUS_MS + 1);
+    expect(Object.keys(state.statuses)).toEqual(["b"]);
+  });
+
+  it("drops a legacy ended status that has no time of its own", () => {
+    const state = parseSessionDelivery(
+      { statuses: { old: { state: "refused", label: "Old" } }, pending: [], announced: [] },
+      NOW,
+    );
+    expect(visibleStatuses(state, NOW)).toEqual([]);
+  });
+
+  it("says a paused watch approved again was resumed, and counts its firings", () => {
+    let state = applyHelperLine(emptyDelivery(NOW), lifecycle("a", "approved"), NOW);
+    state = applyHelperLine(state, fired("a", "firing-1"), NOW + 1);
+    state = applyHelperLine(state, fired("a", "firing-2"), NOW + 2);
+    state = applyHelperLine(state, fired("a", "firing-2"), NOW + 3);
+    state = applyHelperLine(
+      state,
+      lifecycle("a", "paused", { reason: "Paused at the agent's request." }),
+      NOW + 4,
+    );
+    const [[, paused]] = visibleStatuses(state, NOW + 5);
+    expect(statusLine("a", paused, null, at)).toBe(
+      "Omnesis: Watch a · paused · fired 2 times, last at 10:42 — Paused at the agent's request.",
+    );
+    state = applyHelperLine(state, lifecycle("a", "approved"), NOW + 6);
+    const [[, resumed]] = visibleStatuses(state, NOW + 7);
+    expect(stateText(resumed)).toBe("resumed");
+    expect(resumed.firings).toBe(2);
+    const reread = parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW + 8);
+    expect(reread.statuses.a).toEqual(resumed);
+  });
+
+  it("says plainly that a change of instructions awaits the owner, whatever the gateway's wording", () => {
+    for (const reason of [
+      "A change of its instructions waits for the owner's approval.",
+      "Change awaiting your approval.",
+    ]) {
+      const line = lifecycle("a", "approved", { instructions: "pending", reason });
+      expect(line.instructions).toBe("pending");
+      const state = applyHelperLine(emptyDelivery(NOW), line, NOW);
+      expect(state.statuses.a.instructions).toBe("pending");
+      expect(statusLine("a", state.statuses.a, null, at)).toBe(
+        "Omnesis: Watch a · active · change awaiting your approval",
+      );
+      expect(statusSummary(state.statuses.a)).toBe("active · change awaiting your approval");
+    }
+    // Another reason the gateway gave stays.
+    const held = applyHelperLine(
+      emptyDelivery(NOW),
+      lifecycle("b", "paused", {
+        instructions: "pending",
+        reason: "The owner paused it. Change awaiting your approval.",
+      }),
+      NOW,
+    );
+    expect(statusLine("b", held.statuses.b, null, at)).toBe(
+      "Omnesis: Watch b · paused · change awaiting your approval — The owner paused it.",
+    );
+    const approved = applyHelperLine(emptyDelivery(NOW), lifecycle("c", "approved"), NOW);
+    expect(statusLine("c", approved.statuses.c, null, at)).toBe("Omnesis: Watch c · active");
+  });
+
+  it("links an approval waiting for the owner to its page", () => {
+    const state = applyHelperLine(
+      emptyDelivery(NOW),
+      lifecycle("a", "awaiting_approval", { approvalId: "approval 1" }),
+      NOW,
+    );
+    expect(statusLine("a", state.statuses.a, "https://gateway.example.com", at)).toBe(
+      "Omnesis: Watch a · awaiting approval — Open https://gateway.example.com/portal/watches/approvals/approval%201",
+    );
+  });
+});
+
+describe("decisions on held answers", () => {
+  const decided = {
+    type: "answer",
+    watchId: "watch-1",
+    eventId: "evt_decided",
+    taskId: "task-1",
+    decision: "approved",
+    cursor: "c1_3_0",
+  };
+
+  it("reads the helper's answer line", () => {
+    expect(parseHelperLine(JSON.stringify(decided))).toEqual(decided);
+    expect(parseHelperLine(JSON.stringify({ ...decided, decision: "maybe" }))).toBeNull();
+  });
+
+  it("queues the decision once and tells the session to read the outcome", () => {
+    let state = applyHelperLine(streaming(), firing("firing-1"), NOW);
+    state = markAnnounced(state, ["firing-1"], NOW);
+    state = applyHelperLine(state, decided, NOW);
+    state = applyHelperLine(state, decided, NOW);
+    expect(state.streams["watch-1"].cursor).toBe("c1_3_0");
+    expect(state.pending).toEqual([
+      {
+        firingId: "evt_decided",
+        watchId: "watch-1",
+        label: "new mail",
+        answerTaskId: "task-1",
+        decision: "approved",
+      },
+    ]);
+    expect(parseSessionDelivery(JSON.parse(JSON.stringify(state)), NOW)).toEqual(state);
+    expect(promptFor(state.pending)).toBe(
+      "The owner approved the held Omnesis answer about watch new mail; call get_answer_status taskId=task-1 to read the outcome.",
+    );
+    state = markAnnounced(state, ["evt_decided"], NOW);
+    expect(applyHelperLine(state, decided, NOW).pending).toEqual([]);
+  });
+
+  it("drops the decision once the session collected the answer itself, before or after it arrives", () => {
+    const tool = ANSWER_STATUS_TOOL;
+    const released = {
+      content: [{ type: "text", text: "The fictional invoice arrived on Monday." }],
+      structuredContent: { status: "released", taskId: "task-1" },
+    };
+    const waiting = [
+      { type: "text", text: "Omnesis requires user approval before it can release an answer." },
+    ];
+    expect(collectedAnswerTask(tool, { taskId: "task-1" }, released, false)).toBe("task-1");
+    expect(
+      collectedAnswerTask(
+        tool,
+        { taskId: "task-1" },
+        [{ type: "text", text: "An answer." }],
+        false,
+      ),
+    ).toBe("task-1");
+    expect(collectedAnswerTask(tool, { taskId: "task-1" }, waiting, false)).toBeNull();
+    expect(collectedAnswerTask(tool, { taskId: "task-1" }, released, true)).toBeNull();
+    expect(
+      collectedAnswerTask("mcp__other__get_answer_status", { taskId: "task-1" }, released, false),
+    ).toBeNull();
+
+    // Queued before the session collected it: dropped.
+    let state = applyHelperLine(streaming(), decided, NOW);
+    expect(state.pending).toHaveLength(1);
+    state = markAnswerCollected(state, "task-1", NOW);
+    expect(state.pending).toEqual([]);
+    // Arriving after: never queued.
+    let later = markAnswerCollected(streaming(), "task-1", NOW);
+    later = applyHelperLine(later, decided, NOW);
+    expect(later.pending).toEqual([]);
+    // Another answer's decision still comes through.
+    later = applyHelperLine(later, { ...decided, eventId: "evt_other", taskId: "task-2" }, NOW);
+    expect(later.pending.map((entry) => entry.answerTaskId)).toEqual(["task-2"]);
+    expect(parseSessionDelivery(JSON.parse(JSON.stringify(later)), NOW)).toEqual(later);
   });
 });

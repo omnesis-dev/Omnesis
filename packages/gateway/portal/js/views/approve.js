@@ -7,6 +7,7 @@
 
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
+import { t, tRich } from "../lib/i18n.js";
 import { loadDeviceKey } from "../lib/device-key-store.js";
 import { approveWithPasskey, GatewayPasskeyError } from "../lib/gateway-passkey.js";
 
@@ -56,66 +57,53 @@ export function ApproveView({
       if (request.deviceKeyRequired) {
         key = (await deviceKey())?.privateKey;
         if (!key)
-          throw new GatewayPasskeyError("Open this link in the browser that asked to join.");
+          throw new GatewayPasskeyError(t("content.approve.browserMismatch"));
       }
       await approve({ requestId, ...(key ? { deviceKey: key } : {}) });
       setState("approved");
     } catch (failure) {
       setError(
-        failure instanceof GatewayPasskeyError ? failure.message : "Couldn't approve. Try again.",
+        failure instanceof GatewayPasskeyError ? failure.message : t("content.approve.couldNotApprove"),
       );
       setState("ready");
     }
   };
   return html`<div class="login-container">
     <div class="login-card approve-card">
-      <h1 class="login-title">Approve a new device</h1>
+      <h1 class="login-title">${t("content.approve.title")}</h1>
       ${
         state === "missing"
-          ? html`<p class="login-subtitle">
-              Nothing is waiting for approval at this link. The request may have been approved,
-              denied or have expired.
-            </p>`
+          ? html`<p class="login-subtitle">${t("content.approve.missing")}</p>`
           : state === "loading"
-            ? html`<p class="login-subtitle" role="status">Loading the request…</p>`
+            ? html`<p class="login-subtitle" role="status">${t("content.approve.loading")}</p>`
             : state === "approved"
-              ? html`<p class="login-subtitle" role="status">
-                  Approved. ${request.name} can finish joining now.
-                </p>`
+              ? html`<p class="login-subtitle" role="status">${t("content.approve.approved", { name: request.name })}</p>`
               : html`
-                  <p class="login-subtitle">
-                    <strong>${request.name}</strong> (${KIND_LABELS[request.kind] ?? request.kind})
-                    asked to join this gateway at${" "}
-                    ${new Date(request.createdAt).toLocaleTimeString(undefined, {
+                  <p class="login-subtitle">${tRich("content.approve.askedToJoin", {
+                    name: html`<strong>${request.name}</strong>`,
+                    kind: KIND_LABELS[request.kind] ?? request.kind,
+                    time: new Date(request.createdAt).toLocaleTimeString(undefined, {
                       hour: "2-digit",
                       minute: "2-digit",
-                    })}.
-                  </p>
+                    }),
+                  })}</p>
                   ${
                     request.revokedDevice &&
-                    html`<p class="cloud-pairing-revoked">
-                      You revoked this device earlier. Approve only if it is back in your hands.
-                    </p>`
+                    html`<p class="cloud-pairing-revoked">${t("content.approve.revokedWarning")}</p>`
                   }
                   <code class="cloud-pairing-code">${request.verificationCode}</code>
-                  <p class="login-hint">
-                    Approve only if you asked for this yourself and the device shows this same
-                    code. Anyone who sent you this link could be asking for their own device.
-                  </p>
+                  <p class="login-hint">${t("content.approve.codeHint")}</p>
                   ${
                     // An older gateway doesn't say; only an explicit false hides the button.
                     request.passkeyApproval === false
-                      ? html`<p class="login-subtitle" role="status">
-                          This gateway doesn't have passkey approval set up yet. Approve this
-                          device from the Omnesis portal on your computer.
-                        </p>`
+                      ? html`<p class="login-subtitle" role="status">${t("content.approve.noPasskey")}</p>`
                       : html`<button
                           type="button"
                           class="login-button"
                           disabled=${state === "approving"}
                           onClick=${confirm}
                         >
-                          ${state === "approving" ? "Waiting for your passkey…" : "Approve with passkey"}
+                          ${state === "approving" ? t("content.approve.waitingPasskey") : t("content.approve.approveWithPasskey")}
                         </button>`
                   }
                 `

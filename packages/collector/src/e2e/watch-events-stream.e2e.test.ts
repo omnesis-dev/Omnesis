@@ -27,7 +27,7 @@
 
 import "./synth-env.js";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import {
   promptTextOf,
@@ -36,6 +36,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled, type WatchToolAnswer } from "./watch-create-helpers.js";
 
 const EVENT = "omnesis.watch.fired";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -68,6 +69,31 @@ function compiledWatch(name: string): Record<string, unknown> {
     },
   };
 }
+
+/**
+ * A question the replay agent answers with a reference the scripted reviewer
+ * holds for the owner. It names the default universe's
+ * `privacy-member-reference` trigger, which is what makes the replay agent
+ * answer it with the reference; any other wording gets the replay agent's
+ * no-match reply, which the reviewer allows.
+ */
+const HELD_QUESTION = "What is the Northstar Club member reference?";
+const HELD_REFERENCE = "NS-4827-ALPHA";
+
+const ASK_VERDICT = {
+  decision: "ask",
+  confidence: 0.9,
+  findings: [
+    {
+      category: "membership",
+      detailLevel: "exact",
+      subject: "user",
+      disposition: "approval",
+      description: "An exact membership reference.",
+    },
+  ],
+  rationale: "The owner decides on exact references.",
+};
 
 const ALLOW_VERDICT = {
   decision: "allow",
@@ -110,9 +136,20 @@ interface DeliveryTicket {
 
 interface FiringDelivery {
   firingId: string;
+  subscriptionId: string;
   firedAt: number;
   state: string;
   ownerToldAt: number | null;
+}
+
+/** What the firing's own page reads about its way to the app. */
+interface FiringPageDelivery {
+  state: string;
+  route: string;
+  deliveredAt: number | null;
+  streamOpen: boolean | null;
+  lastConnectedAt: number | null;
+  connection: { grantId: string | null; externalAgent: { displayName: string } };
 }
 
 interface ClaimedNotification {
@@ -125,7 +162,15 @@ interface ClaimedNotification {
 interface StreamedEvent {
   eventId: string;
   cursor: string;
-  data: { firingId?: string; watchId?: string; state?: string; approvalId?: string };
+  name?: string;
+  data: {
+    firingId?: string;
+    watchId?: string;
+    state?: string;
+    approvalId?: string;
+    taskId?: string;
+    decision?: string;
+  };
 }
 
 // ── One push stream, read as it arrives ─────────────────────────────────────
@@ -276,6 +321,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
   let watchId = "";
   let ticket: DeliveryTicket;
   let cursorBeforeDrop = "";
+  let deliveredFiringId = "";
   let compileRelease: (() => void) | null = null;
   let compileGate: Promise<void> | null = null;
 
@@ -321,6 +367,20 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     return rpc("tools/call", { name, arguments: args }, { bearer });
   }
 
+  /**
+   * A new watch's id, once its compile has finished: the watch is followed
+   * with get_watch while it compiles, as the tools tell an agent to.
+   */
+  async function compiledWatchId(created: { reply: RpcMessage }): Promise<string> {
+    expect(created.reply.error, JSON.stringify(created.reply)).toBeUndefined();
+    const answer = await untilCompiled(
+      created.reply.result as WatchToolAnswer,
+      async (id) => (await callTool("get_watch", { watchId: id })).reply.result as WatchToolAnswer,
+    );
+    expect(answer.isError, JSON.stringify(answer)).not.toBe(true);
+    return (answer.structuredContent as WatchView).watchId;
+  }
+
   /** A watch's delivery ticket, asked for as the plugin asks: get_watch_ticket. */
   async function ticketFor(id: string): Promise<DeliveryTicket> {
     const { reply } = await callTool("get_watch_ticket", { watchId: id });
@@ -350,12 +410,33 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
 
   /**
    * The firing the test's own mail made. The watch also fires on mail the
-   * corpus already holds, and those firings carry that mail's old dates; the
-   * watch detail lists the latest-dated first, so the test's mail, dated now,
-   * leads it.
+   * corpus already holds, but those are all sent before the test's mail is
+   * pushed; the watch detail lists the latest sent first, so the firing for
+   * the test's mail leads it.
    */
   async function firingSince(since: number): Promise<FiringDelivery | undefined> {
     return (await firings()).find((firing) => firing.firedAt >= since);
+  }
+
+  /**
+   * One firing as the owner's firing page and the watch's firing ledger read
+   * it: the page's delivery block, and the ledger entry's delivery.
+   */
+  async function ownerReads(firing: FiringDelivery) {
+    const { firing: page } = await harness.gatewayJson<{
+      firing: { indexEventKey: string; connectionDelivery?: FiringPageDelivery };
+    }>(
+      `/admin/privacy/subscriptions/${encodeURIComponent(firing.subscriptionId)}/firings/${encodeURIComponent(firing.firingId)}`,
+    );
+    const { firings: ledger } = await harness.gatewayJson<{
+      firings: Array<{
+        seq: number;
+        delivery?: { kind: string; delivered: number; received?: { state: string } };
+      }>;
+    }>(`/admin/watch/watches/${encodeURIComponent(watchId)}/firings`);
+    // The key is `<watch>:<seq>:<node>:<key hash>`.
+    const seq = Number(page.indexEventKey.slice(watchId.length + 1).split(":")[0]);
+    return { page: page.connectionDelivery, ledger: ledger.find((f) => f.seq === seq)?.delivery };
   }
 
   async function pushMail(title: string): Promise<void> {
@@ -427,7 +508,11 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       respond: (messages) =>
         messages.some((message) => message.role === "tool")
           ? { kind: "text", text: "Recorded." }
-          : { kind: "tool", name: "submit_privacy_review", args: ALLOW_VERDICT },
+          : {
+              kind: "tool",
+              name: "submit_privacy_review",
+              args: JSON.stringify(messages).includes(HELD_REFERENCE) ? ASK_VERDICT : ALLOW_VERDICT,
+            },
     });
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
@@ -468,6 +553,48 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     const gmail = harness.getSourceIds().filter((id) => id.startsWith("gmail:"));
     expect(gmail).not.toHaveLength(0);
     for (const id of gmail) await harness.triggerSyncAndWait(id, 60_000);
+
+    // A watch compiled before the watch journal holds a measured span of mail
+    // has an unknown firing rate, and an unknown rate correctly waits for the
+    // owner rather than the privacy policy: its record never becomes active
+    // here, and every firing is dropped for want of one. The synced mail
+    // reaches the journal on the materializer's own schedule, possibly in one
+    // batch sharing one timestamp, so two seeds in two materialization turns
+    // are waited for before any watch is created.
+    async function replayHistory() {
+      try {
+        return await harness.gatewayJson<{ window: { events: number; observedMs: number } }>(
+          "/admin/watch/preflight",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              dsl: { watch: compiledWatch("fixture-history")["watch"] },
+              days: 90,
+            }),
+          },
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    await pushMail("Fictional replay seed one");
+    await waitFor(
+      "the first replay seed to materialize",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.events > 0 ? report : undefined;
+      },
+      60_000,
+    );
+    await pushMail("Fictional replay seed two");
+    await waitFor(
+      "a measured replay observation span",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.observedMs > 0 ? report : undefined;
+      },
+      60_000,
+    );
     ({ authToken: phoneAuth } = await harness.registerFakeIosDevice("Fictional owner phone"));
 
     connection = await authorizeMcpClient(
@@ -485,6 +612,23 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       },
     );
   }, 300_000);
+
+  // Each test leaves no stream open behind it, failed or not, so a test that
+  // needs the app away never inherits one: dropped here, and waited for until
+  // the gateway itself reads the watch's app as gone.
+  afterEach(async () => {
+    const open = streams.splice(0);
+    for (const stream of open) stream.drop();
+    await Promise.allSettled(open.map((stream) => stream.ended));
+    if (watchId === "" || open.length === 0) return;
+    const firing = (await firings()).find((f) => f.subscriptionId !== undefined);
+    if (!firing) return;
+    await waitFor(
+      "the gateway to see every stream closed",
+      async () => ((await ownerReads(firing)).page?.streamOpen === false ? true : undefined),
+      30_000,
+    );
+  }, 60_000);
 
   afterAll(async () => {
     for (const stream of streams) stream.drop();
@@ -613,8 +757,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     expect(created.reply.result?.["isError"], JSON.stringify(created.reply)).not.toBe(true);
     // The answer carries no ticket for a plugin to read.
     expect(JSON.stringify(created.reply)).not.toContain("omtk_");
-    const view = created.reply.result?.["structuredContent"] as WatchView;
-    watchId = view.watchId;
+    watchId = await compiledWatchId(created);
 
     const issued = await ticketFor(watchId);
     expect(issued).toMatchObject({
@@ -635,8 +778,18 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       },
       60_000,
     );
-    const read = await callTool("get_watch", { watchId });
-    expect(read.reply.error, JSON.stringify(read.reply)).toBeUndefined();
+    // Running is not enough to fire: the policy has to approve the watch's
+    // record too, and until it does every firing is dropped.
+    const read = await waitFor(
+      "the privacy policy to approve the watch",
+      async () => {
+        const answer = await callTool("get_watch", { watchId });
+        expect(answer.reply.error, JSON.stringify(answer.reply)).toBeUndefined();
+        const view = answer.reply.result?.["structuredContent"] as WatchView;
+        return view.status === "active" ? answer : undefined;
+      },
+      60_000,
+    );
     expect((read.reply.result?.["structuredContent"] as WatchView).route).toMatchObject({
       kind: "stream",
     });
@@ -698,7 +851,27 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     expect(
       (await callTool("get_watch", { watchId })).reply.result?.["structuredContent"],
     ).toMatchObject({ route: { kind: "stream", open: true } });
+    // The owner reads it as received by the connected app, on the firing's
+    // page and in the watch's firing ledger alike.
+    const received = await ownerReads(
+      (await firings()).find((f) => f.firingId === firing.firingId)!,
+    );
+    expect(received.page).toMatchObject({
+      state: "delivered",
+      route: "plugin",
+      deliveredAt: expect.any(Number),
+      streamOpen: true,
+      lastConnectedAt: expect.any(Number),
+      connection: { grantId: connection.grantId },
+    });
+    expect(received.page?.connection.externalAgent.displayName).toEqual(expect.any(String));
+    expect(received.ledger).toMatchObject({
+      kind: "mcp-event",
+      delivered: 1,
+      received: { state: "delivered" },
+    });
 
+    deliveredFiringId = firing.firingId;
     stream.drop();
     await stream.ended;
     cursorBeforeDrop = stream.cursor()!;
@@ -768,13 +941,105 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
     await resumed.ended;
   }, 300_000);
 
+  test("the owner's decision on a held answer about a firing reaches a stream that asks for it", async () => {
+    expect(deliveredFiringId).not.toBe("");
+    const following = await open(ticket.ticket, {
+      name: EVENT,
+      arguments: { watchId },
+      includeAnswers: true,
+      heartbeatMs: 1_000,
+    });
+    expect(following.status).toBe(200);
+    const start = await waitFor(
+      "the stream to start",
+      () => following.messages.find((m) => m.method === "notifications/events/active"),
+      30_000,
+    );
+    const startCursor = start.params?.["cursor"] as string;
+
+    const asked = await callTool("ask_omnesis", {
+      question: HELD_QUESTION,
+      requestId: `fictional-held-firing-question-${randomUUID()}`,
+      firingId: deliveredFiringId,
+    });
+    expect(asked.reply.error, JSON.stringify(asked.reply)).toBeUndefined();
+    let held = asked.reply.result?.["structuredContent"] as {
+      status: string;
+      taskId: string;
+      approvalId?: string;
+    };
+    if (held.status !== "approval_required") {
+      held = await waitFor(
+        "the answer held for the owner",
+        async () => {
+          const { reply } = await callTool("get_answer_status", { taskId: held.taskId });
+          const status = reply.result?.["structuredContent"] as typeof held;
+          if (status.status === "approval_required") return status;
+          // Settled without the owner: it will never be held, so say how it settled.
+          if (
+            ["released", "released_with_reductions", "denied", "failed", "expired"].includes(
+              status.status,
+            )
+          ) {
+            throw new Error(`the answer settled as ${status.status}: ${JSON.stringify(status)}`);
+          }
+          return undefined;
+        },
+        120_000,
+      );
+    }
+    expect(JSON.stringify(held)).not.toContain(HELD_REFERENCE);
+    // Nothing is told until the owner decides.
+    expect(following.events().filter((e) => e.name === "omnesis.answer.decided")).toEqual([]);
+
+    await harness.gatewayJson(
+      `/admin/privacy/approvals/${encodeURIComponent(held.approvalId!)}/approve`,
+      { method: "POST" },
+    );
+    const decided = await waitFor(
+      "the decision on the stream",
+      () => following.events().find((e) => e.name === "omnesis.answer.decided"),
+      30_000,
+    );
+    expect(decided.data).toEqual({
+      taskId: held.taskId,
+      firingId: deliveredFiringId,
+      watchId,
+      decision: "approved",
+    });
+    expect(JSON.stringify(decided)).not.toContain(HELD_REFERENCE);
+    following.drop();
+    await following.ended;
+
+    // A client that does not ask for decisions, as every opener before them,
+    // replays the same span of the log without one.
+    const unaware = await open(ticket.ticket, {
+      name: EVENT,
+      arguments: { watchId },
+      cursor: startCursor,
+      heartbeatMs: 1_000,
+    });
+    expect(unaware.status).toBe(200);
+    await waitFor(
+      "the unaware stream to read past the decision",
+      () =>
+        unaware.messages.filter((m) => m.method === "notifications/events/heartbeat").length >= 2
+          ? true
+          : undefined,
+      30_000,
+    );
+    expect(unaware.events().filter((e) => e.name === "omnesis.answer.decided")).toEqual([]);
+    expect(unaware.events().some((e) => e.data.taskId !== undefined)).toBe(false);
+    unaware.drop();
+    await unaware.ended;
+  }, 300_000);
+
   test("a ticket cannot receive another watch, call a tool or reach the stream once revoked", async () => {
     const other = await callTool("create_watch", {
       condition: OTHER,
       requestId: `fictional-other-${randomUUID()}`,
     });
-    expect(other.reply.error, JSON.stringify(other.reply)).toBeUndefined();
-    const otherId = (other.reply.result?.["structuredContent"] as WatchView).watchId;
+    const otherId = await compiledWatchId(other);
     const otherTicket = await ticketFor(otherId);
     expect(otherTicket.watchId).toBe(otherId);
 
@@ -806,8 +1071,7 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       condition: THIRD,
       requestId: `fictional-third-${randomUUID()}`,
     });
-    expect(third.reply.error, JSON.stringify(third.reply)).toBeUndefined();
-    const thirdId = (third.reply.result?.["structuredContent"] as WatchView).watchId;
+    const thirdId = await compiledWatchId(third);
     const thirdTicket = await ticketFor(thirdId);
     expect(thirdTicket.watchId).toBe(thirdId);
     await harness.gatewayJson(`/admin/watch/watches/${encodeURIComponent(thirdId)}`, {
@@ -832,6 +1096,23 @@ describe("a watch's firings over the push stream, opened with a delivery ticket"
       180_000,
     );
     expect(firing.state).not.toBe("delivered");
+    // Handed to the watch's record is not delivered: the owner reads it as
+    // waiting for the app, which was last connected when the earlier stream
+    // closed.
+    const waiting = await ownerReads(firing);
+    expect(waiting.page).toMatchObject({
+      state: "sending",
+      route: "plugin",
+      deliveredAt: null,
+      streamOpen: false,
+      lastConnectedAt: expect.any(Number),
+    });
+    expect(waiting.page!.lastConnectedAt!).toBeLessThan(pushedAt);
+    expect(waiting.ledger).toMatchObject({
+      kind: "mcp-event",
+      delivered: 0,
+      received: { state: "sending" },
+    });
 
     const told = await notification(
       "the follow-up for the firing while the app was away",

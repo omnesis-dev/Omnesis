@@ -14,7 +14,7 @@ import {
   EXIT_FAILURE,
   EXIT_GATEWAY_ERROR,
 } from "../utils.js";
-import { runAuthFlow } from "../auth-flow.js";
+import { runAuthFlowDetailed } from "../auth-flow.js";
 import {
   collectCredentialFields,
   fetchCredentialsStatus,
@@ -48,7 +48,7 @@ import type { ConfiguredSourcesSnapshot, SerializedDescriptor } from "../utils.j
  *      source under that pair to drive the auth flow.
  *   2. Run the existing auth flow (`POST /admin/auth-flows`) — the
  *      subprocess writes fresh credentials to disk.
- *   3. Verify the resolved accountId matches what we expected.
+ *   3. Verify the accounts the sign-in renewed include the one expected.
  *   4. Call `POST /admin/sources/reauth-finalize` so the collector re-instantiates
  *      every sibling source under that provider+account, flipping them from
  *      `needs-auth` back to `idle` without a restart.
@@ -124,7 +124,7 @@ export const reauthCommand = defineCommand({
     // `accountId` rides along so the provider's authFlow knows which
     // existing account is being re-authed (and can reuse stored
     // per-account parameters); `acceptsAuthCode` gates the paste prompt.
-    const newAccountId = await runAuthFlow(
+    const outcome = await runAuthFlowDetailed(
       { deviceId: descSnapshot.deviceId },
       driverSourceType,
       {},
@@ -134,18 +134,21 @@ export const reauthCommand = defineCommand({
         credentials,
       },
     );
-    if (!newAccountId) {
+    const renewed = outcome.accountIds;
+    if (!renewed) {
       throw new CliError(`${c.red}Re-auth aborted.${c.reset}`, EXIT_FAILURE);
     }
 
     // Defend against the flow resolving a different account — that would write
     // credentials to a NEW account directory and leave the old (still-broken)
-    // account untouched. Bail rather than silently
-    // doing the wrong thing.
-    if (newAccountId !== accountId) {
+    // account untouched. Bail rather than silently doing the wrong thing. One
+    // sign-in can renew several accounts (several workspaces, several
+    // networks), so the account being renewed only has to be among them.
+    if (!renewed.includes(accountId)) {
+      const got = renewed.join(", ");
       throw new CliError(
-        `${c.red}Auth resolved to a different account: expected ${accountId}, got ${newAccountId}.${c.reset}\n` +
-          `${c.dim}Credentials were written for ${newAccountId}. The original account still needs reauth — re-run with the right account, or run \`cli add ${driverSourceType}\` to add the new account as a separate source set.${c.reset}`,
+        `${c.red}Auth resolved to a different account: expected ${accountId}, got ${got}.${c.reset}\n` +
+          `${c.dim}Credentials were written for ${got}. The original account still needs reauth — re-run with the right account, or run \`cli add ${driverSourceType}\` to add the new account as a separate source set.${c.reset}`,
         EXIT_FAILURE,
       );
     }

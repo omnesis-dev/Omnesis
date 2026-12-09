@@ -57,3 +57,24 @@ it("daily calendar boundaries span 23 or 25 hours when daylight saving changes",
     { previous: "2026-10-24T04:00:00.000Z", next: "2026-10-25T05:00:00.000Z", hours: 25 },
   ]);
 });
+
+it("files an instant under the local calendar day, not the UTC day", () => {
+  const helper = new URL("./local-calendar.ts", import.meta.url).href;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      `
+    import { localDay } from ${JSON.stringify(helper)};
+    const instants = ["2026-03-14T23:59:58Z", "2026-07-14T23:30:00Z", "2026-12-31T23:00:00Z"];
+    console.log(JSON.stringify(instants.map(at => localDay(Date.parse(at)))));
+  `,
+    ],
+    { env: { ...process.env, TZ: "Europe/London" }, encoding: "utf8" },
+  );
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual(["2026-03-14", "2026-07-15", "2026-12-31"]);
+});

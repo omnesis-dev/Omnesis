@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/** A watch's activity and delivery configuration, with one ledger per firing. */
+/**
+ * One watch's page: Activity (its firings), Instructions & approvals,
+ * Delivery and Technical, under breadcrumbs back to the list — and the list
+ * itself.
+ */
 
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
@@ -12,25 +16,51 @@ import {
   deleteWatchV2Watch,
   getWatchV2Watch,
   listPrivacySubscriptionFirings,
+  getStatus,
   listWatchV2Firings,
+  pauseWatchV2Watch,
   restampWatchV2Watch,
+  resumeWatchV2Watch,
   testWatchV2Route,
 } from "../../api.js";
-import { WatchDeliverySection, firingStateChip, firingStateDetail, watchRouteSummary } from "./delivery.js";
-import { CallerMark } from "../audit/shared.js";
+import { firingDeliveryStatus, runtimeFiringDeliveryRecord, watchDeliveryRoute, watchRouteSummary } from "./delivery.js";
+import { CallerMark, externalAgentConnectionName, externalAgentNarrativeName } from "../audit/shared.js";
+import { RowActionMenu } from "../../components/row-action-menu.js";
+import { WatchSettingsView } from "./settings.js";
+import { WatchInstructionChangeCard, useWatchInstructions } from "./watch-instructions.js";
+import {
+  approvalClaudeTask,
+  resolveSubscriptionApprovalRequest,
+  useWatchApprovalStepUp,
+  watchApproveLabel,
+} from "./approval.js";
 import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { Loading } from "../../components/loading.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import { navigate } from "../../lib/router.js";
-import { watchDebugHref } from "../../lib/watch-trace.js";
+import { lazy } from "../../lib/lazy.js";
+import {
+  watchAuditHref,
+  watchFiringPageHref,
+  watchPageHref,
+  watchTechnicalHref,
+} from "../../lib/watch-paths.js";
+import { WatchBreadcrumbs } from "./breadcrumbs.js";
+import { WatchInstructionsTab } from "./instructions-tab.js";
 import {
   errorMessage,
   formatPrivacyDate,
   formatPrivacyRelativeDate,
+  formatPrivacyTimeOfDay,
   privacyCollection,
   privacyDateTimeAttribute,
 } from "../shared/privacy-vocabulary.js";
+
+// The canvas, state and trace are an engineer's view and the heaviest code on
+// the page, so they load when the Technical tab first opens.
+const WatchTechnicalView = lazy(() => import("../watch-debug.js").then((m) => m.WatchTechnicalView));
 import {
   canPurgePrivacySubscription,
   canRevokePrivacySubscription,
@@ -38,10 +68,11 @@ import {
   installedWatchDelivery,
   installedWatchDocument,
   installedWatchStatusLabel,
-  installedWatchSummary,
+  installedWatchLabel,
+  installedWatchRequest,
+  installedWatchTitle,
   isDriftedWatch,
   isSurfaceReviewWatch,
-  subscriptionFiringHref,
   watchAskedBy,
   watchDeliveryLabel,
   watchDiagnosticsList,
@@ -49,59 +80,60 @@ import {
   watchDisclosure,
   watchDriftEntries,
   watchInstant,
-  watchInstantsAgree,
+  watchNeedsDecision,
+  watchPausable,
+  supportsWatchOwnerPause,
+  watchPendingInstructionChange,
   watchVerdictMark,
 } from "./vocabulary.js";
+import { WatchNeedsApprovalMark } from "./needs-approval.js";
+
 
 /**
- * A watch id is an opaque string from a store that never promised it would be
- * path-safe, so it is encoded rather than interpolated.
+ * What waits for the owner first, then the newest watch first, finished
+ * watches last. Paused and active share one run: a paused watch is a fact about
+ * that watch, not a reason to bury the one an agent added a minute ago.
  */
-function installedWatchHref(watchId) {
-  return `/portal/watches/${encodeURIComponent(watchId)}`;
-}
-
-/** Needs attention first; within each state show the newest watch first. */
-const WATCH_STATUS_RANK = { paused: 0, active: 1, retired: 2 };
-
 export function orderedInstalledWatches(watches) {
-  return [...watches].sort((left, right) => {
-    const rank = (watch) => WATCH_STATUS_RANK[watch.status] ?? WATCH_STATUS_RANK.retired;
-    return rank(left) - rank(right)
-      || (watchInstant(right.addedAt) ?? 0) - (watchInstant(left.addedAt) ?? 0);
-  });
+  const rank = (watch) => (watchNeedsDecision(watch)
+    ? 0
+    : watch.status === "active" || watch.status === "paused" ? 1 : 2);
+  return [...watches].sort((left, right) =>
+    rank(left) - rank(right)
+      || (watchInstant(right.addedAt) ?? 0) - (watchInstant(left.addedAt) ?? 0));
 }
 
 export function InstalledWatchList({ watches, showEmpty = true }) {
   if (watches.length === 0) {
     if (!showEmpty) return null;
     return html`<div class="privacy-empty-state">
-      <strong>No watches yet</strong>
-      <span>Ask your agent to keep an eye on something and the watch it writes appears here.</span>
+      <strong>${t("content.watches.installed.emptyTitle")}</strong>
+      <span>${t("content.watches.installed.emptyBody")}</span>
     </div>`;
   }
   return html`<ul class="privacy-conversation-list privacy-subscription-list">
     ${orderedInstalledWatches(watches).map((watch) => {
-      const href = installedWatchHref(watch.id);
+      const href = watchPageHref(watch.id);
       const firings = Number.isFinite(watch.firings) ? watch.firings : 0;
       const verdictMark = watchVerdictMark(watch);
+      const needsDecision = watchNeedsDecision(watch);
       return html`<li key=${watch.id}>
         <a
-          class="privacy-conversation-row"
+          class=${needsDecision ? "privacy-conversation-row watch-row-needs-decision" : "privacy-conversation-row"}
           href=${href}
-          onClick=${(event) => {
-            event.preventDefault();
-            navigate(href);
-          }}
+          onClick=${plainNavigation(href)}
         >
           <span class="privacy-conversation-main">
-            <strong>${installedWatchSummary(watch)}</strong>
-            <span>${watch.name} · ${firings} firing${firings === 1 ? "" : "s"}</span>
+            <strong>${installedWatchTitle(watch)}</strong>
+            ${installedWatchLabel(watch) && installedWatchRequest(watch)
+              ? html`<span class="watch-row-request">${installedWatchRequest(watch)}</span>`
+              : null}
+            <span>${firings === 1 ? t("content.watches.installed.firingOne", { name: watch.name, count: firings }) : t("content.watches.installed.firingMany", { name: watch.name, count: firings })}</span>
             <span class="watch-row-indicators">
               <span class="watch-indicator"><${CallerMark}
                 caller=${{ externalAgent: watchDisclosure(watch)?.externalAgent ?? {} }}
-                size=${14} class="privacy-feed-device"
-              />${watchAskedBy(watch)}</span>
+                size=${12} class="privacy-feed-device"
+              /><span>${watchAskedBy(watch)}</span></span>
               <span class="watch-indicator">${watchDeliveryLabel(watch)}</span>
               ${verdictMark
                 ? // Only a verdict there is something to do about, and
@@ -120,11 +152,13 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
               : null}
           </span>
           <span class="privacy-conversation-meta">
-            Added ${formatPrivacyRelativeDate(watchInstant(watch.addedAt))}
+            ${t("content.watches.installed.addedRelative", { ago: formatPrivacyRelativeDate(watchInstant(watch.addedAt)) })}
           </span>
-          <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
-            ${displayedWatchStatus(watch).label}
-          </span>
+          ${needsDecision
+            ? html`<${WatchNeedsApprovalMark} change=${watchPendingInstructionChange(watch) !== null} />`
+            : html`<span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
+                ${displayedWatchStatus(watch).label}
+              </span>`}
         </a>
       </li>`;
     })}
@@ -171,86 +205,15 @@ function firingDeliveryLabel(firing) {
   if (!delivery || delivery.kind === "none") return null;
   if (delivery.delivered > 0) {
     const where = delivery.kind === "agent-wake"
-      ? "Woke an agent"
+      ? t("content.watches.installed.wokeAgent")
       : delivery.kind === "mcp-event"
-        ? "Told a connected app"
-        : "Notified you";
+        ? t("content.watches.installed.toldApp")
+        : t("content.watches.installed.notifiedYou");
     return html`<span class="privacy-item-status success">${where}</span>`;
   }
   return html`<span class="privacy-item-status error" title=${delivery.error ?? ""}>
-    ${delivery.error ? `Not delivered: ${delivery.error}` : "Not delivered"}
+    ${delivery.error ? t("content.watches.installed.notDeliveredWithError", { error: delivery.error }) : t("content.watches.delivery.stateGaveUp")}
   </span>`;
-}
-
-/** A readable link to one recorded explanation or delivery. */
-function FiringRecordLink({ label, href, presentTitle }) {
-  return html`<a
-    class="watch-link watch-firing-record"
-    href=${href}
-    title=${presentTitle}
-    onClick=${(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-        return;
-      }
-      event.preventDefault();
-      navigate(href);
-    }}
-  >${label}</a>`;
-}
-
-/**
- * The referents a wake hands over with its instruction.
- *
- * Printed as name and value rather than folded into the sentence above: the
- * instruction is prose an operator reads, and a referent is a value they check
- * against the thing it points at. Nothing when there are none, which is most
- * watches — an empty list would read as a wake that lost them.
- */
-function WatchWakeBindings({ bindings }) {
-  if (!bindings || bindings.length === 0) return null;
-  return html`<div>
-    <p class="privacy-subscription-note">
-      Handed to the agent with the instruction — what its words point at:
-    </p>
-    <dl class="watch-pane-rows is-mono">
-      ${bindings.map(
-        ([name, referent]) => html`<div key=${name}>
-          <dt>${name}</dt>
-          <dd>${referent}</dd>
-        </div>`,
-      )}
-    </dl>
-  </div>`;
-}
-
-/**
- * What this watch is allowed to say, and to whom.
- *
- * A watch that wakes an agent crosses an egress boundary, and this is the one
- * sentence that says where its firings land. The record behind it carries a
- * good deal more — its identifier, which revision of it stands, which revision
- * of the policy judged it — and none of that is on the screen: an operator
- * reading this page is asking what the watch does, and an identifier they can
- * read off the address bar is not an answer to that.
- *
- * Absent entirely for a watch that wakes nobody. There was no egress, so there
- * is nothing to disclose — an empty section would report that as something
- * missing.
- */
-function WatchDisclosureSection({ disclosure, bindings = [] }) {
-  if (!disclosure) return null;
-  return html`<section class="privacy-section watch-disclosure">
-    <header class="privacy-section-head"><h2>What it tells an integration</h2></header>
-    <p class="watch-settings-description">
-      Wakes ${disclosure.integrationName ?? "an integration"}: ${disclosure.instruction
-        || "No instruction was recorded."}
-    </p>
-    <${WatchWakeBindings} bindings=${bindings} />
-    <p class="privacy-subscription-note">
-      The wake itself carries no corpus content — only what is shown above. What the firing
-      recorded reaches the agent only as an answer that passed the privacy boundary.
-    </p>
-  </section>`;
 }
 
 /**
@@ -338,43 +301,164 @@ function firingRowInstant(row) {
   return Number.isFinite(sent) ? sent : null;
 }
 
-/** Recorded evidence, delivery facts and the records available for one match. */
-function WatchFiringRow({ watchId, row, subscriptionId, egressKnown = true, deliveryState = null, delivers = false, onOpenDelivery = null }) {
+/**
+ * Who paused a paused watch, when the gateway says: the owner and the agent
+ * can each pause one, and the page should say which. Null otherwise.
+ */
+export function watchPausedByLabel(watch, agentName = null) {
+  if (watch?.status !== "paused") return null;
+  if (watch.pausedBy === "owner") return t("watches.status.pausedByOwner");
+  if (watch.pausedBy === "agent") return t("watches.status.pausedByAgent", { agent: agentName ?? t("watches.settings.theAgent") });
+  return null;
+}
+
+/**
+ * Why one firing matched, in the owner's terms, from what the firing already
+ * records: the first document the watch read for it, when Omnesis saw that
+ * change (`noticedAt`, the instant of the update that matched), and what the
+ * watch looks for. The runtime keeps no matched phrase, so none is claimed.
+ * Null when there is neither a document nor a condition to name.
+ */
+export function watchMatchReason(firing, condition = null) {
+  if (!firing) return null;
+  const first = Array.isArray(firing.documents) ? firing.documents[0] : null;
+  const document = typeof first?.title === "string" && first.title.trim() ? first.title.trim() : null;
+  const at = watchInstant(firing.noticedAt) ?? watchInstant(firing.firedAt);
+  const looksFor = typeof condition === "string" && condition.trim() ? condition.trim() : null;
+  if (!document && !looksFor) return null;
+  return { document, at, condition: looksFor };
+}
+
+function WatchMatchReason({ firing, condition }) {
+  const reason = watchMatchReason(firing, condition);
+  if (!reason) return null;
+  return html`<p class="watch-match-reason">
+    ${reason.document
+      ? html`<span>${t("watches.match.matched")} <q class="watch-match-document">${reason.document}</q>${reason.at !== null
+          ? html` <span class="watch-match-when">${t("watches.match.at", { time: formatPrivacyTimeOfDay(reason.at) })}</span>`
+          : null}</span>`
+      : null}
+    ${reason.condition ? html`<span class="watch-match-condition">${t("watches.match.looksFor", { condition: reason.condition })}</span>` : null}
+  </p>`;
+}
+
+/**
+ * Where one row of the Activity list opens: the firing's own page when the
+ * firing was sent anywhere (it has a record), else the moment it happened on
+ * the Technical tab. Null for a row with neither. `recordId` is the record
+ * that authorised the watch, which keeps the firing's page readable after the
+ * watch is removed.
+ */
+export function watchFiringRowHref(watchId, row, recordId = null) {
+  if (row.sent?.id) return watchFiringPageHref(watchId, row.sent.id, recordId);
+  if (Number.isFinite(row.firing?.seq)) return watchTechnicalHref(watchId, row.firing.seq);
+  return null;
+}
+
+/**
+ * One match: what made it fire, when, and what became of it, in the same
+ * words the firing's own page and the page header use. The whole row opens
+ * the firing; the documents inside it stay their own links.
+ */
+function WatchFiringRow({ watchId, recordId = null, row, condition = null, deliveryState = null, delivers = false, route = null, app = null, onOpenDelivery = null }) {
   const { firing, sent } = row;
   const at = firingRowInstant(row);
-  const dated = firing?.noticedAt && !watchInstantsAgree(firing.noticedAt, firing.firedAt)
-    ? formatPrivacyDate(watchInstant(firing.firedAt)) : null;
-  const debugHref = Number.isFinite(firing?.seq) ? watchDebugHref(watchId, firing.seq) : null;
-  const auditHref = sent && subscriptionId ? subscriptionFiringHref(subscriptionId, sent.id) : null;
+  const href = watchFiringRowHref(watchId, row, recordId);
   const evidence = firing ? firingEvidence(firing) : null;
-  const state = deliveryState ? firingStateChip(deliveryState.state) : null;
-  const missingReceipt = delivers && !state && (!firing?.delivery || firing.delivery.kind === "none") && !sent;
-  const delivery = state
-    ? html`<span class=${`privacy-item-status ${state.tone}`} title=${firingStateDetail(deliveryState)}>${state.label}</span>`
+  // The app's receipt, from the watch's list of its latest firings or the
+  // runtime's own record of the firing, read in the same words as the firing's
+  // page; an older gateway has neither, and the row falls back to what was sent.
+  const record = deliveryState ?? runtimeFiringDeliveryRecord(firing);
+  const status = record ? firingDeliveryStatus(record, { route, app }) : null;
+  const missingReceipt = delivers && !status && (!firing?.delivery || firing.delivery.kind === "none") && !sent;
+  const delivery = status
+    ? html`<span class=${`privacy-item-status ${status.tone}`} title=${status.detail}>${status.label}</span>`
     : firing?.delivery && firing.delivery.kind !== "none"
       ? firingDeliveryLabel(firing)
       : sent
         ? html`<span class="privacy-item-status muted">${firingDeliveryStatusLabel(sent.deliveryStatus ?? sent.status)}</span>`
-        : html`<span class="watch-match-delivery-note">${delivers ? t("watches.delivery.unconfirmed") : "Recorded only"}</span>`;
-  return html`<li class="privacy-subscription-firing-row watch-match-row">
+        : html`<span class="watch-match-delivery-note">${delivers ? t("watches.delivery.unconfirmed") : t("content.watches.installed.recordedOnly")}</span>`;
+  const when = html`<time datetime=${privacyDateTimeAttribute(at)} title=${formatPrivacyDate(at)}>${formatPrivacyDate(at)}</time>`;
+  return html`<li class=${`privacy-subscription-firing-row watch-match-row${href ? " is-link" : ""}`}>
     <div class="watch-match-main">
-      ${evidence ?? html`<p class="watch-match-subject">${firing?.forced ? "Test firing" : firing ? "The watch condition was met" : "Firing sent to the integration"}</p>`}
+      ${evidence ?? html`<p class="watch-match-subject">${firing?.forced
+        ? t("content.watches.installed.testFiring")
+        : firing ? t("content.watches.installed.conditionMet") : t("content.watches.installed.sentToIntegration")}</p>`}
       <div class="watch-match-meta">
-        <time datetime=${privacyDateTimeAttribute(at)} title=${formatPrivacyDate(at)}>${formatPrivacyDate(at)}</time>
-        ${firing?.forced ? html`<span class="privacy-item-status muted">By hand</span>` : null}
+        ${href
+          ? html`<a class="watch-match-open" href=${href} onClick=${plainNavigation(href)}
+              aria-label=${t("content.watches.installed.openFiringAt", { time: formatPrivacyDate(at) })}>${when}</a>`
+          : when}
+        ${firing?.forced ? html`<span class="privacy-item-status muted">${t("content.watches.installed.byHand")}</span>` : null}
         ${delivery}
-        ${dated ? html`<span class="watch-firing-about">About ${dated}</span>` : null}
       </div>
+      <${WatchMatchReason} firing=${firing} condition=${condition} />
+      ${status?.tone === "warning" && status.detail ? html`<p class="watch-match-delivery-help">${status.detail}</p>` : null}
       ${missingReceipt ? html`<p class="watch-match-delivery-help">${t("watches.delivery.missingReceipt")}</p>` : null}
+      ${missingReceipt && onOpenDelivery
+        ? html`<button type="button" class="btn-secondary watch-firing-record" onClick=${onOpenDelivery}>${t("watches.delivery.settings")}</button>`
+        : null}
     </div>
-    <div class="watch-match-links">
-      ${missingReceipt && onOpenDelivery ? html`<button type="button" class="btn-secondary watch-firing-record" onClick=${onOpenDelivery}>${t("watches.delivery.settings")}</button>` : null}
-      ${debugHref ? html`<${FiringRecordLink} label="Why it matched" href=${debugHref}
-        presentTitle="See why this match met the watch's condition." />` : null}
-      ${subscriptionId && egressKnown && auditHref ? html`<${FiringRecordLink} label="Delivery record" href=${auditHref}
-        presentTitle="See what this firing disclosed to the integration." />` : null}
-    </div>
+    ${href ? html`<span class="privacy-row-chevron" aria-hidden="true">›</span>` : null}
   </li>`;
+}
+
+/** The agent a watch's disclosure names, in a sentence; null for the owner's own watch. */
+function watchAgentName(disclosure) {
+  if (!disclosure) return null;
+  return disclosure.externalAgent
+    ? externalAgentNarrativeName({ externalAgent: disclosure.externalAgent })
+    : disclosure.integrationName ?? null;
+}
+
+/**
+ * The connected app a watch's firings go to, by the name its connection has
+ * in Access ("Claude Code 5"), else the agent's name; null for the owner's own
+ * watch.
+ */
+export function watchAppName(disclosure) {
+  if (!disclosure) return null;
+  return externalAgentConnectionName({ externalAgent: disclosure.externalAgent ?? {} })
+    ?? watchAgentName(disclosure);
+}
+
+/**
+ * A new watch an agent asked for, at the top of its page while the owner has
+ * not decided: the same two answers the request's own page offers, and a link
+ * to that page for the whole request.
+ */
+function WatchApprovalDecisionCard({ agentName, approvalId, busy, error, onApprove, onDeny, stepUp = false }) {
+  const href = `/portal/watches/approvals/${encodeURIComponent(approvalId)}`;
+  return html`<section class="watch-decision" aria-labelledby="watch-decision-new-title">
+    <header class="watch-decision-head">
+      <${WatchNeedsApprovalMark} />
+      <h2 id="watch-decision-new-title">${t("watches.decision.newTitle", { agent: agentName ?? t("watches.settings.theAgent") })}</h2>
+      <p class="watch-decision-lede">${t("watches.decision.newLede")}</p>
+    </header>
+    <div class="watch-decision-actions">
+      <button type="button" class="btn-primary" disabled=${Boolean(busy)} onClick=${onApprove}>
+        ${watchApproveLabel({ busy: busy === "approve", stepUp })}
+      </button>
+      <button type="button" class="btn-secondary" disabled=${Boolean(busy)} onClick=${onDeny}>
+        ${busy === "deny" ? t("watches.decision.declining") : t("watches.decision.deny")}
+      </button>
+      <a class="watch-link" href=${href} onClick=${plainNavigation(href)}>${t("watches.decision.fullRequest")}</a>
+    </div>
+    ${error ? html`<p class="access-error" role="alert">${error}</p>` : null}
+  </section>`;
+}
+
+/** The watch's management actions that are not its pause: revoke, delete the record, remove. */
+function watchManageItems({ disclosure, onRevoke, onPurge, onRemove }) {
+  const items = [];
+  if (onRevoke && disclosure && canRevokePrivacySubscription(disclosure.status)) {
+    items.push({ label: t("watches.manage.revoke"), onSelect: onRevoke });
+  }
+  if (onPurge && disclosure && canPurgePrivacySubscription(disclosure.status)) {
+    items.push({ label: t("watches.manage.purge"), onSelect: onPurge, danger: true });
+  }
+  if (onRemove) items.push({ label: t("watches.manage.remove"), onSelect: onRemove, danger: true });
+  return items;
 }
 
 export function InstalledWatchDetail({
@@ -398,7 +482,22 @@ export function InstalledWatchDetail({
   egressError = null,
   onRevoke = null,
   onPurge = null,
+  // The owner pausing or resuming the watch; the route passes it only where
+  // the gateway offers it (see supportsWatchOwnerPause).
+  onTogglePause = null,
+  pausing = false,
+  // The page's one read of the watch's instructions (useWatchInstructions),
+  // shared by the decision at the top and the row in Delivery settings.
+  instructions = null,
+  // A new watch's decision, taken from its own page.
+  onDecideWatch = null,
+  decidingWatch = null,
+  // Approving the watch asks for the passkey here, so the button says so.
+  approvalStepUp = false,
+  decideWatchError = null,
   tab = "activity",
+  // The journal event the Technical tab has selected, from the address.
+  seq = null,
   onSelectTab = () => {},
   // A connected app's watch: its route, latest firings and Send test.
   onTestRoute = null,
@@ -410,6 +509,7 @@ export function InstalledWatchDetail({
 }) {
   const pushDelivery = installedWatchDelivery(watch);
   const disclosure = watchDisclosure(watch);
+  const agentName = watchAgentName(disclosure);
   const addedAt = watchInstant(watch.addedAt);
   const drifted = isDriftedWatch(watch);
   const changedEntries = drifted ? watchDriftEntries(watch) : null;
@@ -419,34 +519,58 @@ export function InstalledWatchDetail({
       ? watchDiagnosticsList(watch.drift.diagnostics)
       : [];
   const restampLabel = restamping
-    ? "Re-stamping…"
+    ? t("content.watches.restamping")
     : isSurfaceReviewWatch(watch)
       ? "Accept & resume"
       : "Re-stamp";
-  // The compile this watch came out of — its transcript is what the compiler
-  // read and answered before deciding what the watch means. Null for a watch
-  // added from a hand-written DSL document, and for one compiled before
-  // compiles were recorded.
-  const compileRunHref = watch.compileRunId
-    ? `/portal/watches/compiles/${encodeURIComponent(watch.compileRunId)}`
-    : null;
   const rows = mergeWatchFirings(firings, egress);
-  const route = watch.delivery ? watchRouteSummary(watch.delivery.route) : null;
+  const app = watchAppName(disclosure);
+  const route = watch.delivery ? watchRouteSummary(watch.delivery.route, app) : null;
   const deliveryStates = new Map((watch.delivery?.firings ?? []).map((firing) => [firing.firingId, firing]));
+  const status = displayedWatchStatus(watch);
+  const canPause = Boolean(onTogglePause) && watchPausable(watch) && disclosure?.status !== "pending_approval";
+  const manageItems = watchManageItems({ disclosure, onRevoke, onPurge, onRemove });
+  const approvalId = disclosure?.status === "pending_approval" ? disclosure.approval?.id ?? null : null;
+  const auditHref = disclosure ? watchAuditHref(watch.id) : null;
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
-    <header class="privacy-detail-header">
+    <header class="privacy-detail-header watch-detail-header">
       <div>
-        <h1>${installedWatchSummary(watch)}</h1>
+        <h1>${installedWatchTitle(watch)}</h1>
+        ${installedWatchLabel(watch) && installedWatchRequest(watch)
+          ? html`<p class="watch-detail-request">${installedWatchRequest(watch)}</p>`
+          : null}
         <div class="watch-detail-meta">
           <span class="watch-detail-caller"><${CallerMark} caller=${{ externalAgent: disclosure?.externalAgent ?? {} }} size=${14} />${watchAskedBy(watch)}</span>
           ${route ? html`<span class=${`watch-route-state ${route.tone}`}>${route.label}</span>` : html`<span>${watchDeliveryLabel(watch)}</span>`}
-          <span>Added ${formatPrivacyRelativeDate(addedAt)}</span>
+          <span>${t("content.watches.installed.added", { ago: formatPrivacyRelativeDate(addedAt) })}</span>
+          ${auditHref
+            ? html`<a class="watch-link" href=${auditHref} onClick=${plainNavigation(auditHref)}>${t("content.watches.seeInAudit")}</a>`
+            : null}
         </div>
       </div>
-      <span class=${`privacy-item-status ${displayedWatchStatus(watch).tone}`}>
-        ${displayedWatchStatus(watch).label}
-      </span>
+      <div class="watch-detail-controls">
+        <span class=${`watch-detail-status ${status.tone}`}>
+          <span class="watch-setting-dot" aria-hidden="true"></span>${watchPausedByLabel(watch, agentName) ?? status.label}
+        </span>
+        ${canPause
+          ? html`<button type="button" class="btn-secondary watch-pause-button" disabled=${pausing} onClick=${onTogglePause}>
+              ${watch.status === "paused"
+                ? pausing ? t("watches.manage.resuming") : t("watches.manage.resume")
+                : pausing ? t("watches.manage.pausing") : t("watches.manage.pause")}
+            </button>`
+          : null}
+        ${manageItems.length > 0
+          ? html`<${RowActionMenu} items=${manageItems} label=${t("watches.manage.more")} />`
+          : null}
+      </div>
     </header>
+    ${approvalId && onDecideWatch
+      ? html`<${WatchApprovalDecisionCard} agentName=${agentName} approvalId=${approvalId}
+          busy=${decidingWatch} error=${decideWatchError}
+          stepUp=${approvalStepUp}
+          onApprove=${() => onDecideWatch(approvalId, "approve")} onDeny=${() => onDecideWatch(approvalId, "deny")} />`
+      : null}
+    <${WatchInstructionChangeCard} agentName=${agentName ?? t("watches.settings.theAgent")} instructions=${instructions} />
     ${watch.note || drifted
       ? html`<div class=${`privacy-banner warning${drifted ? " watch-drift-banner" : ""}`}>
           <div class="watch-drift-banner-body">
@@ -455,7 +579,7 @@ export function InstalledWatchDetail({
             </p>
             ${changedEntries && changedEntries.length > 0
               ? html`<div class="watch-drift-context">
-                  <span>Changed on this watch's surface:</span>
+                  <span>${t("content.watches.installed.changedSurface")}</span>
                   <ul class="watch-drift-changes">
                     ${changedEntries.map(
                       (entry, index) => html`<li key=${`${entry.kind}:${entry.target ?? ""}:${entry.field ?? ""}:${index}`}>
@@ -494,46 +618,34 @@ export function InstalledWatchDetail({
       : restampNotice
         ? html`<div class="privacy-banner success" role="status">${restampNotice}</div>`
         : null}
-    <${TabBar} tabs=${[{ key: "activity", label: "Activity" }, { key: "delivery", label: "Delivery settings" }]}
-      active=${tab} onSelect=${onSelectTab} label="Watch views" />
+    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
+    <${TabBar} tabs=${[
+        { key: "activity", label: t("content.watches.tabs.activity") },
+        { key: "instructions", label: t("content.watches.tabs.instructions") },
+        { key: "delivery", label: t("content.watches.tabs.delivery") },
+        { key: "technical", label: t("content.watches.tabs.technical") },
+      ]}
+      active=${tab} onSelect=${onSelectTab} label=${t("content.watches.tabs.label")} />
     ${tab === "activity" ? html`
       <section class="privacy-section watch-firings">
-        <header class="privacy-section-head privacy-section-head--count"><h2>Recent matches</h2><span>${rows.length}</span></header>
-        <p class="watch-match-intro">Recorded matches, with their evidence and delivery status.</p>
-        ${firingsError ? html`<div class="privacy-banner error" role="alert">Failed to load firings: ${firingsError}</div>` : null}
-        ${egressError ? html`<div class="privacy-banner error" role="alert">Failed to load what it has sent: ${egressError}</div>` : null}
-        ${firingsLoading || egressLoading ? html`<${Loading} label="Loading firings…" />`
+        <header class="privacy-section-head privacy-section-head--count"><h2>${t("content.watches.installed.matchesHeading")}</h2><span>${rows.length}</span></header>
+        ${firingsError ? html`<div class="privacy-banner error" role="alert">${t("content.watches.installed.firingsFailed", { error: firingsError })}</div>` : null}
+        ${egressError ? html`<div class="privacy-banner error" role="alert">${t("content.watches.installed.egressFailed", { error: egressError })}</div>` : null}
+        ${firingsLoading || egressLoading ? html`<${Loading} label=${t("content.watches.installed.loadingFirings")} />`
           : rows.length ? html`<ol class="watch-match-list">${rows.map((row) => html`<${WatchFiringRow}
-              key=${row.key} watchId=${watch.id} row=${row} subscriptionId=${disclosure?.subscriptionId ?? null}
-              egressKnown=${egressError === null} deliveryState=${deliveryStates.get(row.sent?.id) ?? null}
+              key=${row.key} watchId=${watch.id} recordId=${disclosure?.subscriptionId ?? null} row=${row}
+              condition=${disclosure?.interpretation || installedWatchRequest(watch)}
+              deliveryState=${deliveryStates.get(row.sent?.id) ?? null}
+              route=${watchDeliveryRoute(watch.delivery)} app=${app}
               delivers=${pushDelivery.delivers || Boolean(watch.delivery)} onOpenDelivery=${() => onSelectTab("delivery")} />`)}</ol>`
-          : firingsError || egressError ? null : html`<div class="watch-matches-empty"><strong>No matches yet</strong><p>This watch has not fired. Matches appear here when its condition is met.</p></div>`}
+          : firingsError || egressError ? null : html`<div class="watch-matches-empty"><strong>${t("content.watches.installed.noMatchesTitle")}</strong><p>${t("content.watches.installed.noMatchesBody")}</p></div>`}
       </section>
-    ` : html`<div class="watch-settings-view">
-      ${watch.delivery ? html`<${WatchDeliverySection} watchId=${watch.id} delivery=${watch.delivery}
-          onHookChanged=${onHookChanged} onTest=${onTestRoute} testing=${routeTesting}
-          test=${routeTest} testError=${routeTestError} />`
-        : html`<section class="privacy-section"><header class="privacy-section-head"><h2>When it fires</h2></header><p class="watch-settings-description">${pushDelivery.text}</p>
-            <${WatchWakeBindings} bindings=${pushDelivery.bindings} />
-            ${!pushDelivery.delivers ? html`<p class="privacy-subscription-note">Delivery is off. To enable it, run <code>omnesis watch deliver ${watch.name}</code>.</p>` : null}
-          </section>`}
-      <${WatchDisclosureSection} disclosure=${disclosure} bindings=${pushDelivery.bindings} />
-      <section class="privacy-section watch-settings-records"><header class="privacy-section-head"><h2>Watch details</h2></header>
-        <p class="privacy-subscription-note">${watch.name} · Added ${formatPrivacyDate(addedAt)}</p>
-        <div class="watch-settings-record-links">
-          ${compileRunHref ? html`<a class="watch-link" href=${compileRunHref} onClick=${(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return; event.preventDefault(); navigate(compileRunHref); }}>View compilation transcript</a>` : null}
-          <a class="watch-link" href=${watchDebugHref(watch.id)} onClick=${(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return; event.preventDefault(); navigate(watchDebugHref(watch.id)); }}>View technical definition</a>
-        </div>
-      </section>
-      <section class="privacy-section watch-settings-management"><header class="privacy-section-head"><h2>Manage watch</h2></header>
-        <div class="watch-settings-actions">
-          ${onRevoke && disclosure && canRevokePrivacySubscription(disclosure.status) ? html`<button type="button" class="privacy-deny-button" onClick=${onRevoke}>Revoke this watch's access</button>` : null}
-          ${onPurge && disclosure && canPurgePrivacySubscription(disclosure.status) ? html`<button type="button" class="privacy-deny-button" onClick=${onPurge}>Delete this record permanently</button>` : null}
-          <button type="button" class="privacy-deny-button" onClick=${onRemove}>Remove watch</button>
-        </div>
-      </section>
-    </div>`}
-    ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
+    ` : tab === "instructions" ? html`<${WatchInstructionsTab} watch=${watch} disclosure=${disclosure}
+        instructions=${instructions} agentName=${app ?? agentName} />`
+      : tab === "technical" ? html`<${WatchTechnicalView} watchId=${watch.id} seq=${seq} compileRunId=${watch.compileRunId ?? null} />`
+      : html`<${WatchSettingsView} watch=${watch} pushDelivery=${pushDelivery} disclosure=${disclosure}
+        agentName=${agentName} onHookChanged=${onHookChanged} app=${app}
+        onTestRoute=${onTestRoute} routeTesting=${routeTesting} routeTest=${routeTest} routeTestError=${routeTestError} />`}
   </div>`;
 }
 
@@ -545,7 +657,7 @@ export function InstalledWatchDetail({
  * already answered would be a round trip for nothing. The firings are this
  * screen's own read — the listing counts them and carries none.
  */
-export function InstalledWatchRoute({ watch }) {
+export function InstalledWatchRoute({ watch, tab = "activity", seq = null }) {
   const [currentWatch, setCurrentWatch] = useState(watch);
   const [firings, setFirings] = useState([]);
   const [firingsLoading, setFiringsLoading] = useState(true);
@@ -556,7 +668,6 @@ export function InstalledWatchRoute({ watch }) {
   const [restampError, setRestampError] = useState(null);
   const [restampDiagnostics, setRestampDiagnostics] = useState([]);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const [tab, setTab] = useState("activity");
   const [removing, setRemoving] = useState(false);
   const [egress, setEgress] = useState([]);
   const [egressLoading, setEgressLoading] = useState(false);
@@ -581,9 +692,31 @@ export function InstalledWatchRoute({ watch }) {
     setRestampError(null);
     setRestampDiagnostics([]);
   }, [watch]);
+  const [pausing, setPausing] = useState(false);
+  // Pause and Resume show once `/status` says the gateway serves them, and go
+  // again if the route answers 404 anyway.
+  const [ownerPause, setOwnerPause] = useState(false);
+  const [decidingWatch, setDecidingWatch] = useState(null);
+  const [decideWatchError, setDecideWatchError] = useState(null);
   const watchId = currentWatch.id;
   const disclosure = watchDisclosure(currentWatch);
   const subscriptionId = disclosure?.subscriptionId ?? null;
+  // A decided change alters what the list and the sidebar count, so the watch
+  // is read again for its announced pending change.
+  const instructions = useWatchInstructions(watchId, { onDecided: () => rereadWatch() });
+  const approvalStepUp = useWatchApprovalStepUp(disclosure?.status === "pending_approval");
+
+  useEffect(() => {
+    let live = true;
+    getStatus()
+      .then((status) => {
+        if (live) setOwnerPause(supportsWatchOwnerPause(status?.capabilities));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     const current = ++firingsGeneration.current;
@@ -670,6 +803,51 @@ export function InstalledWatchRoute({ watch }) {
     }
   }
 
+  async function togglePause() {
+    if (pausing) return;
+    setPausing(true);
+    setError(null);
+    try {
+      const payload = currentWatch.status === "paused"
+        ? await resumeWatchV2Watch(watchId)
+        : await pauseWatchV2Watch(watchId);
+      if (!mounted.current) return;
+      const updated = installedWatchDocument(payload);
+      if (updated) setCurrentWatch(updated);
+      else await rereadWatch();
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err?.status === 404) setOwnerPause(false);
+      else setError(err?.serverMessage ?? errorMessage(err));
+    } finally {
+      if (mounted.current) setPausing(false);
+    }
+  }
+
+  async function decideWatch(approvalId, action) {
+    if (decidingWatch) return;
+    setDecidingWatch(action);
+    setDecideWatchError(null);
+    try {
+      const resolved = await resolveSubscriptionApprovalRequest(approvalId, action, undefined, {
+        stepUpAnnounced: action === "approve" && approvalStepUp,
+      });
+      if (!mounted.current) return;
+      if (resolved.status === "denied") {
+        navigate("/portal/watches");
+        return;
+      }
+      if (resolved.status === "approved" && approvalClaudeTask(resolved)?.awaitingOwner) {
+        setDecideWatchError(t("watches.decision.taskUnconfirmed"));
+      }
+      await rereadWatch();
+    } catch (err) {
+      if (mounted.current) setDecideWatchError(errorMessage(err));
+    } finally {
+      if (mounted.current) setDecidingWatch(null);
+    }
+  }
+
   async function revoke() {
     if (!subscriptionId) return;
     setConfirmRevoke(false);
@@ -714,7 +892,7 @@ export function InstalledWatchRoute({ watch }) {
         setCurrentWatch(updated);
       }
       if (payload?.resumed !== false && !updated?.note) {
-        setRestampNotice("Re-stamped and resumed against the current ontology.");
+        setRestampNotice(t("content.watches.installed.restampedNotice"));
       }
     } catch (err) {
       if (!mounted.current) return;
@@ -741,14 +919,16 @@ export function InstalledWatchRoute({ watch }) {
     }
   }
 
+  // Each tab is an address, so a refresh or a shared link opens the same tab,
+  // and the browser's back button steps back through the tabs.
+  const selectTab = (next) => navigate(watchPageHref(watchId, next));
+
   return html`<div class="privacy-view">
-    <a class="doc-back" href="/portal/watches" onClick=${(event) => {
-      event.preventDefault();
-      navigate("/portal/watches");
-    }}>← Watches</a>
+    <${WatchBreadcrumbs} trail=${[{ label: installedWatchTitle(currentWatch) }]} />
     <${InstalledWatchDetail}
       tab=${tab}
-      onSelectTab=${setTab}
+      seq=${seq}
+      onSelectTab=${selectTab}
       watch=${currentWatch}
       firings=${firings}
       firingsLoading=${firingsLoading}
@@ -770,29 +950,36 @@ export function InstalledWatchRoute({ watch }) {
       routeTest=${routeTest}
       routeTestError=${routeTestError}
       onHookChanged=${rereadWatch}
+      onTogglePause=${ownerPause ? togglePause : null}
+      pausing=${pausing}
+      instructions=${instructions}
+      onDecideWatch=${decideWatch}
+      decidingWatch=${decidingWatch}
+      decideWatchError=${decideWatchError}
+      approvalStepUp=${approvalStepUp}
     />
     <${ConfirmModal}
       open=${confirmRevoke}
-      title="Revoke this watch's access?"
-      body="The watch stays, and stops waking the integration. Everything it has already sent is kept — an egress ledger with the record removed would describe disclosures nothing accounts for."
-      confirmLabel="Revoke"
+      title=${t("content.watches.installed.revokeTitle")}
+      body=${t("content.watches.installed.revokeBody")}
+      confirmLabel=${t("content.watches.installed.revokeConfirm")}
       onConfirm=${revoke}
       onCancel=${() => setConfirmRevoke(false)}
     />
     <${ConfirmModal}
       open=${confirmPurge}
-      title="Delete this record permanently?"
-      body="The watch stays. What goes is the record of what was approved and every disclosure it accounts for. Only a record that has already ended can be deleted, and this cannot be undone."
-      confirmLabel="Delete"
+      title=${t("content.watches.installed.purgeTitle")}
+      body=${t("content.watches.installed.purgeBody")}
+      confirmLabel=${t("content.watches.installed.purgeConfirm")}
       destructive=${true}
       onConfirm=${purge}
       onCancel=${() => setConfirmPurge(false)}
     />
     <${ConfirmModal}
       open=${confirmRemove}
-      title="Remove this watch?"
-      body="It stops watching, and everything the runtime holds for it — its place in the journal, what it has already looked at, and every firing it recorded — goes with it. This cannot be undone."
-      confirmLabel=${removing ? "Removing…" : "Remove"}
+      title=${t("content.watches.installed.removeTitle")}
+      body=${t("content.watches.installed.removeBody")}
+      confirmLabel=${removing ? t("content.watches.installed.removing") : t("content.watches.hook.remove")}
       destructive=${true}
       onConfirm=${remove}
       onCancel=${() => { if (!removing) setConfirmRemove(false); }}

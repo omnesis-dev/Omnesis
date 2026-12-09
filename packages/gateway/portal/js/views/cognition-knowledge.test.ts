@@ -17,7 +17,7 @@ import {
   navigateKnowledgeSelection,
 } from "./cognition-knowledge.js";
 import { resolveSection } from "./cognition.js";
-import { NodeReviewDetails } from "./knowledge-decision-context.js";
+import { KnowledgeReviewDecisions } from "./knowledge-reader.js";
 import { KnowledgeContent, KnowledgeProse } from "./knowledge-reader.js";
 function hosts(value, out = []) {
   if (value == null || typeof value === "boolean") return out;
@@ -27,7 +27,7 @@ function hosts(value, out = []) {
   }
   if (typeof value !== "object") return out;
   // Hook-driven content is exercised by the browser suite, not invoked outside Preact.
-  if ((value.type === KnowledgeContent || value.type === NodeReviewDetails)) {
+  if ((value.type === KnowledgeContent || value.type === KnowledgeReviewDecisions)) {
     out.push(value);
     return out;
   }
@@ -40,7 +40,7 @@ function text(value) {
   if (value == null || typeof value === "boolean") return "";
   if (Array.isArray(value)) return value.map(text).join("");
   if (typeof value !== "object") return String(value);
-  if ((value.type === KnowledgeContent || value.type === NodeReviewDetails)) return "";
+  if ((value.type === KnowledgeContent || value.type === KnowledgeReviewDecisions)) return "";
   if (typeof value.type === "function") return text(value.type(value.props));
   return text(value.props?.children);
 }
@@ -253,7 +253,7 @@ it("selects library entries without leaving the document or changing the library
     currentTarget: { getAttribute: () => href },
   });
   expect(preventDefault).toHaveBeenCalledOnce();
-  expect(pushState).toHaveBeenCalledWith(null, "", href);
+  expect(pushState).toHaveBeenCalledWith({ __omnesisRouteIndex: 1 }, "", href);
   expect(dispatchEvent).toHaveBeenCalledOnce();
 });
 it("keeps All selected while loop and observation cards supply canonical detail hints", () => {

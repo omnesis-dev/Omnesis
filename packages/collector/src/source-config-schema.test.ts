@@ -78,9 +78,25 @@ function vaultSource(seen: { config?: unknown; sourceConfig?: unknown }) {
     description: "Notes from a folder",
     authType: "local",
     config: c.object({
-      vaultPath: c.path({ label: "Vault path", required: true, scope: "member" }),
-      exclude: c.list(c.string({ label: "Pattern" }), { label: "Exclude", default: [] }),
-      maxDepth: c.number({ label: "Max depth", min: 1, max: 20, integer: true, default: 5 }),
+      vaultPath: c.path({
+        label: "Vault path",
+        required: true,
+        scope: "member",
+        change: "next-sync",
+      }),
+      exclude: c.list(c.string({ label: "Pattern" }), {
+        label: "Exclude",
+        default: [],
+        change: "resync",
+      }),
+      maxDepth: c.number({
+        label: "Max depth",
+        min: 1,
+        max: 20,
+        integer: true,
+        default: 5,
+        change: "resync",
+      }),
     }),
     discover: async () => [AccountId("local")],
     create: async (options) => {
@@ -204,7 +220,7 @@ describe("declaring both a schema and a hand-written form", () => {
         name: "Both",
         description: "Two statements of one fact",
         authType: "local",
-        config: c.object({ a: c.string({ label: "A" }) }),
+        config: c.object({ a: c.string({ label: "A", change: "next-sync" }) }),
         params: [{ name: "a", label: "A", type: "string" }],
         create: async () => ({
           sync: async () => ({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),
@@ -224,7 +240,7 @@ describe("declaring both a schema and a hand-written form", () => {
       name: "Vault",
       description: "A vault",
       authType: "local",
-      config: c.object({ a: c.string({ label: "A" }) }),
+      config: c.object({ a: c.string({ label: "A", change: "next-sync" }) }),
       create: async () => ({
         sync: async () => ({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),
       }),
@@ -244,7 +260,7 @@ describe("declaring both a schema and a hand-written form", () => {
       name: "Vault",
       description: "A vault",
       authType: "local",
-      config: c.object({ a: c.string({ label: "A" }) }),
+      config: c.object({ a: c.string({ label: "A", change: "next-sync" }) }),
       create: async () => ({
         sync: async () => ({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),
       }),

@@ -33,6 +33,7 @@ import {
   waitFor,
   type ListedNoteDto,
 } from "./brain-bench/index.js";
+import { localDay } from "./brain-bench/local-calendar.js";
 import type { SyntheticE2EHarness } from "./synth-harness.js";
 
 compressCognitionCadences();
@@ -602,7 +603,9 @@ describe("the note agent (Tasks enabled, Brain off, Agent puppet, no Brain model
   }, 180_000);
 
   test("a note giving a task up strikes it, with the reason, into the done history", async () => {
-    const at = new Date();
+    // Told just before midnight and read after it: the strike lands on a later
+    // day than the capture, as it does for any note read across midnight.
+    const at = new Date("2026-03-13T23:59:58Z");
     const day = isoDay(at);
     const fence = await bench.obs.createTask({ title: FENCE_TITLE });
     const taskId = fence.task!.id;
@@ -623,12 +626,18 @@ describe("the note agent (Tasks enabled, Brain off, Agent puppet, no Brain model
       surface: "note",
       note: `Struck: ${FENCE_REASON}`,
     });
-    // Struck is resolved: it lists under Done (and on today's page as
-    // resolved today), and no longer in any open view or count.
+    // Struck is resolved: it lists under Done, on the page of the day it was
+    // struck (not the capture day), and no longer in any open view or count.
     expect((await bench.obs.tasks("done")).tasks.map((t) => t.id)).toContain(taskId);
+    const struckDay = localDay(Date.parse(detail.task.resolvedAt!));
+    expect(struckDay > day).toBe(true);
     expect(
-      (await bench.obs.tasks("today", { date: day })).tasks.find((t) => t.id === taskId)?.state,
+      (await bench.obs.tasks("today", { date: struckDay })).tasks.find((t) => t.id === taskId)
+        ?.state,
     ).toBe("dismissed");
+    expect((await bench.obs.tasks("today", { date: day })).tasks.map((t) => t.id)).not.toContain(
+      taskId,
+    );
     expect((await bench.obs.tasks("anytime", { date: day })).tasks.map((t) => t.id)).not.toContain(
       taskId,
     );
@@ -674,7 +683,9 @@ describe("the note agent (Tasks enabled, Brain off, Agent puppet, no Brain model
   }, 180_000);
 
   test("a note completing today's task lowers today's open count", async () => {
-    const at = new Date();
+    // Told just before midnight and read after it: the completion lands on the
+    // next day, while the capture day's open count still loses the task.
+    const at = new Date("2026-03-14T23:59:58Z");
     const day = isoDay(at);
     const boxes = await bench.obs.createTask({ title: WINDOW_BOXES_TITLE, scheduledFor: day });
     const taskId = boxes.task!.id;
@@ -690,10 +701,17 @@ describe("the note agent (Tasks enabled, Brain off, Agent puppet, no Brain model
 
     const after = await bench.obs.taskCounts(day);
     expect(after.counts.today).toBe(before.counts.today - 1);
-    // The view's own counts agree, and the task stays on today's page as done.
+    // The view's own counts agree. A completion belongs to the day it
+    // happened: the task is on that day's page as done, not the capture day's.
     const view = await bench.obs.tasks("today", { date: day });
     expect(view.counts).toEqual(after.counts);
-    expect(view.tasks.find((t) => t.id === taskId)?.state).toBe("done");
+    expect(view.tasks.map((t) => t.id)).not.toContain(taskId);
+    const detail = await bench.obs.task(taskId);
+    expect(detail.task.state).toBe("done");
+    const doneDay = localDay(Date.parse(detail.task.resolvedAt!));
+    expect(doneDay > day).toBe(true);
+    const donePage = await bench.obs.tasks("today", { date: doneDay });
+    expect(donePage.tasks.find((t) => t.id === taskId)?.state).toBe("done");
   }, 180_000);
 
   test("a note accepts and ignores named suggestions with receipts and undo", async () => {

@@ -20,6 +20,7 @@ import {
   deviceKindSchema,
   nonEmptyString,
   scopeArraySchema,
+  sourceVersionShape,
   stringParamsSchema,
   urlPatternRegexSchema,
 } from "./common.js";
@@ -229,6 +230,11 @@ export const sourceAddBody = z.object({
   descriptorId: nonEmptyString,
   accountIds: z.array(z.string()).min(1),
   params: stringParamsSchema.optional(),
+  /** Omnesis's own settings, applied before the first sync. See `FRAMEWORK_SETTINGS`. */
+  settings: z
+    .record(z.string().min(1).max(128), z.unknown())
+    .refine((settings) => Object.keys(settings).length <= 64, "at most 64 settings at once")
+    .optional(),
 });
 export type SourceAddBody = z.infer<typeof sourceAddBody>;
 
@@ -346,6 +352,22 @@ export const sourceLegacyRowsBody = z.object({
   action: z.enum(["claim", "drop"]),
 });
 export type SourceLegacyRowsBody = z.infer<typeof sourceLegacyRowsBody>;
+
+// PATCH /admin/sources/:id/settings
+export const sourceSettingsChangeBody = z.object({
+  /** The `revision` of the settings this change was made against. */
+  revision: z.string().max(64).optional(),
+  /** The device whose own settings `set`/`unset` address. */
+  deviceId: z.string().min(1).optional(),
+  set: z
+    .record(z.string().min(1).max(128), z.unknown())
+    .refine((set) => Object.keys(set).length <= 64, "at most 64 settings at once")
+    .optional(),
+  unset: z.array(z.string().min(1).max(128)).max(64).optional(),
+  /** Read the source again, in place, once the change is saved. */
+  resync: z.boolean().optional(),
+});
+export type SourceSettingsChangeBody = z.infer<typeof sourceSettingsChangeBody>;
 
 // PATCH /admin/sources/:id
 export const patchSourceBody = z.object({
@@ -624,6 +646,7 @@ export type OwnedWebDomainsBody = z.infer<typeof ownedWebDomainsBody>;
 // `validateDocumentEventProfile` at the route so both the collector and the
 // gateway enforce one definition. Each profile is opaque source-declared
 // data — no source name is interpreted here.
+const filterDeclarationSchema = z.record(z.string(), z.unknown());
 const documentMetadataFieldSpecSchema = z.object({
   path: nonEmptyString,
   type: z.enum(["string", "number", "boolean", "string-array"]),
@@ -641,15 +664,26 @@ const documentMetadataFieldSpecSchema = z.object({
   // undeclared key would be stripped and the agent's message counts would
   // silently fall back to one message per document.
   semantics: z.enum(DOCUMENT_FIELD_SEMANTICS).optional(),
+  // How a filter matches on the field. Kept as the object the source
+  // declared, without naming its keys: a collector newer than this gateway may
+  // declare a capability or a key this build does not know, and that has to be
+  // stored and reported as such rather than refused or half-stripped.
+  // `access/filter-fields.ts` is where it is read and judged.
+  filter: filterDeclarationSchema.optional(),
 });
 export const sourceDocumentProfilesBody = z.object({
   entries: z.array(
     z.object({
       sourceType: nonEmptyString,
+      // The source version the profile describes. A collector that sends none
+      // counts as 0 and cannot replace a profile published with a version.
+      outputRevision: sourceVersionShape.optional(),
       profile: z.object({
         documentTypes: z.array(nonEmptyString).optional(),
         personRoles: z.array(z.enum(PERSON_ROLES)).optional(),
         metadataFields: z.array(documentMetadataFieldSpecSchema).optional(),
+        // See `filter` on a field.
+        personFilter: filterDeclarationSchema.optional(),
       }),
     }),
   ),

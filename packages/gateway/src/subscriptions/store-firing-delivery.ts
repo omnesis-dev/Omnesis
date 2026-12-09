@@ -313,6 +313,8 @@ export interface FiringDeliveryView {
   gaveUpAt: number | null;
   /** When the owner was told nobody handled it, if they were. */
   ownerToldAt: number | null;
+  /** The watch firing's own key, which the watch's firing ledger is matched by. */
+  indexEventKey?: string;
 }
 
 /** A connection watch's most recent firings, newest first, through its event log. */
@@ -326,6 +328,7 @@ export function recentConnectionFiringDeliveries(
       {
         id: string;
         subscription_id: string;
+        index_event_key: string;
         fired_at: number;
         delivery_route: FiringDeliveryRoute | null;
         delivered_at: number | null;
@@ -334,7 +337,7 @@ export function recentConnectionFiringDeliveries(
         owner_told_at: number | null;
       }
     >(
-      `SELECT f.id, f.subscription_id, f.fired_at, f.delivery_route, f.delivered_at,
+      `SELECT f.id, f.subscription_id, f.index_event_key, f.fired_at, f.delivery_route, f.delivered_at,
               f.handled_at, f.gave_up_at, f.owner_told_at
          FROM mcp_events ev
          JOIN subscription_firings f ON f.id = ev.firing_id
@@ -354,5 +357,125 @@ export function recentConnectionFiringDeliveries(
       handledAt: row.handled_at,
       gaveUpAt: row.gave_up_at,
       ownerToldAt: row.owner_told_at,
+      indexEventKey: row.index_event_key,
     }));
+}
+
+/**
+ * One connection firing's delivery as the owner reads it on the firing's own
+ * page: the same state the watch page lists, the route it took, and whether
+ * the app that receives it is connected. `deliveredAt` is when the app
+ * received it — a push stream wrote it to a session that was connected, or a
+ * webhook acknowledged it — and `handledAt` when the agent asked Omnesis
+ * about it.
+ */
+export interface ConnectionFiringDelivery extends Omit<
+  FiringDeliveryView,
+  "subscriptionId" | "indexEventKey"
+> {
+  route: FiringDeliveryRoute;
+  routedAt: number | null;
+  /** The connection the watch belongs to. */
+  grantId: string | null;
+  /** For a push stream: whether a session that receives the watch is connected now. */
+  streamOpen: boolean | null;
+  /**
+   * For a push stream: when a session that receives the watch was last
+   * connected — now, while one is open. Null when none connected in the last
+   * week, which is as long as closed sessions are remembered.
+   */
+  lastConnectedAt: number | null;
+}
+
+/**
+ * A firing's delivery to a connection, or null for a firing no connection's
+ * route took. `watchId` is the watch that fired, which the stream sessions
+ * that receive it are matched by.
+ */
+export function connectionFiringDelivery(
+  db: Db,
+  input: { firingId: string; watchId: string | null; now: number },
+): ConnectionFiringDelivery | null {
+  const { firingId, watchId, now } = input;
+  const row = db
+    .prepare<
+      [string],
+      {
+        id: string;
+        fired_at: number;
+        delivery_route: FiringDeliveryRoute | null;
+        routed_at: number | null;
+        delivered_at: number | null;
+        handled_at: number | null;
+        gave_up_at: number | null;
+        owner_told_at: number | null;
+        grant_id: string | null;
+        host_issuer: string | null;
+        host_person: string | null;
+        host_agent: string | null;
+      }
+    >(
+      `SELECT f.id, f.fired_at, f.delivery_route, f.routed_at, f.delivered_at, f.handled_at,
+              f.gave_up_at, f.owner_told_at, s.access_grant_id AS grant_id, s.host_issuer, s.host_person, s.host_agent
+         FROM subscription_firings f
+         JOIN subscriptions s ON s.id = f.subscription_id
+        WHERE f.id = ?`,
+    )
+    .get(firingId);
+  if (!row || row.delivery_route === null) return null;
+  let streamOpen: boolean | null = null;
+  let lastConnectedAt: number | null = null;
+  if (row.delivery_route === "plugin" && row.grant_id !== null && watchId !== null) {
+    ({ streamOpen, lastConnectedAt } = watchStreamPresence(db, {
+      grantId: row.grant_id,
+      watchId,
+      host: [row.host_issuer, row.host_person, row.host_agent],
+      now,
+    }));
+  }
+  return {
+    firingId: row.id,
+    firedAt: row.fired_at,
+    state: firingDeliveryState(row),
+    deliveredAt: row.delivered_at,
+    handledAt: row.handled_at,
+    gaveUpAt: row.gave_up_at,
+    ownerToldAt: row.owner_told_at,
+    route: row.delivery_route,
+    routedAt: row.routed_at,
+    grantId: row.grant_id,
+    streamOpen,
+    lastConnectedAt,
+  };
+}
+
+/**
+ * Whether a push-stream session that receives a watch is connected now, and
+ * when one last was: now while one is open, else when the last one closed,
+ * or null when none connected in the last week, which is as long as closed
+ * sessions are remembered. `host` names the agent host's agent that keeps
+ * the watch, all null for a connection's own.
+ */
+export function watchStreamPresence(
+  db: Db,
+  input: {
+    grantId: string;
+    watchId: string;
+    host: [string | null, string | null, string | null];
+    now: number;
+  },
+): { streamOpen: boolean; lastConnectedAt: number | null } {
+  const seen = db
+    .prepare<
+      [string, string, string | null, string | null, string | null],
+      { open: number | null; closed: number | null }
+    >(
+      `SELECT MAX(st.closed_at IS NULL) AS open, MAX(st.closed_at) AS closed
+         FROM mcp_event_streams st
+        WHERE st.access_grant_id = ? AND (st.watch_id IS NULL OR st.watch_id = ?)
+          AND st.host_issuer IS ? AND st.host_person IS ? AND st.host_agent IS ?`,
+    )
+    .get(input.grantId, input.watchId, ...input.host);
+  const streamOpen = seen?.open === 1;
+  return { streamOpen, lastConnectedAt: streamOpen ? input.now : (seen?.closed ?? null) };
 }

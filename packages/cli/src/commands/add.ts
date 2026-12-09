@@ -70,6 +70,7 @@ import {
   setupKeys,
   sortSuppliedSettings,
 } from "./add-settings.js";
+import { gatewaySpeaksSourceSettings } from "./source-settings.js";
 import type { ConfiguredSourcesSnapshot, SerializedDescriptor } from "../utils.js";
 import type { MultiDeviceMode } from "@omnesis/types";
 
@@ -474,6 +475,41 @@ async function chooseAccounts(
 }
 
 /**
+ * Which of the accounts one sign-in resolved to add. A sign-in can cover
+ * several accounts (several workspaces, every network one app connects). The
+ * ones the gateway already lists stay as they are and the rest are offered:
+ * on a terminal as a choice with every one ticked, and without a terminal all
+ * of them, since the sign-in itself already chose them. `--account` takes
+ * exactly the accounts it names, refusing one the sign-in did not resolve. A
+ * sign-in that resolved one account, or nothing new, goes on with its first
+ * account. The add then settles every account the gateway already lists.
+ */
+export async function accountsFromSignIn(
+  descriptorId: string,
+  signedIn: readonly string[],
+  sources: readonly AdminSourceEntry[],
+  deps: Pick<AddDeps, "prompts" | "interactive" | "accounts">,
+): Promise<string[]> {
+  if (deps.accounts) return selectRequestedAccounts(descriptorId, signedIn, deps.accounts);
+  const [first] = signedIn;
+  if (first === undefined) return [];
+  if (signedIn.length === 1) return [first];
+  const { fresh } = splitConfiguredAccounts(descriptorId, signedIn, sources);
+  if (fresh.length <= 1) return fresh.length === 1 ? fresh : [first];
+  if (deps.interactive) {
+    return pickMany(deps.prompts, {
+      message: `This sign-in covers ${fresh.length} ${descriptorId} accounts not added yet. Which would you like to add?`,
+      options: fresh.map((a) => ({ value: a, label: a })),
+      initialValues: fresh,
+    });
+  }
+  console.log(
+    `${c.dim}This sign-in covers ${fresh.length} ${descriptorId} accounts not added yet: ${fresh.join(", ")}. Adding them.${c.reset}`,
+  );
+  return fresh;
+}
+
+/**
  * What authorises joining the target device to a source another device hosts.
  * A terminal is asked; `--yes` answers for it; a run with neither has nobody
  * to ask, and making a machine a member of another one's source unasked is
@@ -781,6 +817,25 @@ export async function runMultiCollectorAddFlow(
     };
     await runAddFlow(addCtx, id, undefined, deps);
   }
+}
+
+/**
+ * Why `host`, the device a source is being added on, cannot take `names`
+ * while adding it, or null when it can or nothing is asked of it. Only a
+ * collector that announces the settings contract applies settings beyond the
+ * form before the first sync; one that announces nothing, or an older one,
+ * would have the add refused by the gateway. A host the device listing does
+ * not name is left to the gateway.
+ */
+export function addTimeSettingsRefusal(
+  host: Pick<AdminDeviceEntry, "name" | "capabilities"> | undefined,
+  names: readonly string[],
+): string | null {
+  if (names.length === 0 || !host || host.capabilities?.sourceSettings) return null;
+  return (
+    `${host.name} runs a collector too old to apply ${names.join(", ")} while adding a source. ` +
+    `Update it, or add the source without them and change them afterwards with omnesis sources settings.`
+  );
 }
 
 /**
@@ -1545,6 +1600,46 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
     }
   }
 
+  // Settings the form does not ask for, given on the command line: checked on
+  // the collector's machine when the source says only it can, as the form's
+  // are.
+  const formNames = new Set(formParams.map((param) => param.name));
+  const advancedKeys = new Map(setupKeys(descriptor).map((key) => [key.key, key]));
+  for (const [name, given] of Object.entries(supplied.params)) {
+    if (formNames.has(name)) continue;
+    const key = advancedKeys.get(name);
+    const value =
+      key?.type === "path" && given !== ""
+        ? pathValueForCollector(given, ctx.collectorHostname)
+        : given;
+    if (key?.hostCheck) {
+      const err = await validateParam(ctx, descriptor.id, name, value);
+      if (err) refuseParam(err, key.type === "path" && value !== "" ? value : null);
+    }
+    params[name] = value;
+  }
+  // Omnesis's own settings go with the add so the first sync honours them. An
+  // older gateway would drop them without a word, so it is asked first.
+  const omnesisSettings = supplied.settings;
+  if (Object.keys(omnesisSettings).length > 0 && !(await gatewaySpeaksSourceSettings())) {
+    throw new CliError(
+      `${c.red}This gateway is too old to apply ${Object.keys(omnesisSettings).join(", ")} while adding a source. ` +
+        `Update it, or add the source without them and change them afterwards with omnesis sources settings.${c.reset}`,
+      EXIT_USER_ERROR,
+    );
+  }
+  // A collector built before the settings contract cannot apply them either;
+  // the gateway would refuse the add, so say so before any sign-in.
+  const beyondForm = [
+    ...Object.keys(omnesisSettings),
+    ...Object.keys(supplied.params).filter((name) => !formNames.has(name)),
+  ];
+  const tooOld = addTimeSettingsRefusal(
+    ctx.devices.find((d) => d.id === ctx.deviceId),
+    beyondForm,
+  );
+  if (tooOld) throw new CliError(`${c.red}${tooOld}${c.reset}`, EXIT_USER_ERROR);
+
   // Resolve account IDs (auth flow / local discover / "local")
   let accountIds: string[] | undefined;
 
@@ -1716,7 +1811,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
         if (!recovered) throw new CliError("", EXIT_USER_ERROR);
         outcome = await runAuthFlowDetailed(ctx, descriptor.id, params, flowOptions);
       }
-      if (!outcome.accountId && flowOptions.credentials) {
+      if (!outcome.accountIds && flowOptions.credentials) {
         // Keep what the user typed. A credential a platform shows once at
         // creation cannot be re-read, so sending them back for a fresh one is
         // not a recovery.
@@ -1726,8 +1821,8 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
         );
       }
       // The flow has already said why it ended without an account.
-      if (!outcome.accountId) throw new CliError("", EXIT_FAILURE);
-      accountIds = [outcome.accountId];
+      if (!outcome.accountIds) throw new CliError("", EXIT_FAILURE);
+      accountIds = await accountsFromSignIn(descriptor.id, outcome.accountIds, ctx.sources, deps);
     }
   } else if (descriptor.authType === "local") {
     if (descriptor.hasResolveAccountId) {
@@ -1796,6 +1891,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
           descriptorId: descriptor.id,
           accountIds: fresh,
           params: Object.keys(params).length > 0 ? params : undefined,
+          ...(Object.keys(omnesisSettings).length > 0 ? { settings: omnesisSettings } : {}),
         }),
       }),
     );

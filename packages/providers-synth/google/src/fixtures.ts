@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   sha256Hex,
   personMention,
@@ -17,6 +19,7 @@ import {
 } from "@omnesis/core";
 import {
   type DocumentInput,
+  type FilterListItem,
   type PersonMention,
   type ProviderId,
   type SourceId,
@@ -56,6 +59,11 @@ export interface EmailEntry {
   sentAt: string;
   threadId: string;
   labels: string[];
+  /**
+   * Gmail's id for each entry of `labels`, in the same order. A fixture that
+   * leaves it out has ids derived from the label names by the mailbox.
+   */
+  labelIds?: string[];
   /** Structurally declared planned time, projected by the Gmail descriptor. */
   scheduledAt?: string;
   /** Structurally declared deadline, projected by the Gmail descriptor. */
@@ -113,6 +121,7 @@ export function mapEmail(
       extra: {
         threadId: e.threadId,
         labels: e.labels,
+        ...(e.labelIds ? { labelIds: e.labelIds } : {}),
         ...(attachmentInfos.length > 0 ? { attachments: attachmentInfos } : {}),
       },
     },
@@ -169,13 +178,28 @@ export function loadEvents(): EventEntry[] {
   );
   return eventsCache;
 }
+/** The calendar a fixture event sits on; one that names none is on the primary calendar. */
+function eventCalendar(e: EventEntry): { id: string; label: string } {
+  return { id: e.calendarId ?? "primary", label: e.calendarName ?? "Primary" };
+}
+
+/** The calendars the fixture's events sit on, as the real source lists calendars. */
+export function eventCalendarItems(entries: readonly EventEntry[]): FilterListItem[] {
+  const calendars = new Map<string, string>();
+  for (const entry of entries) {
+    const { id, label } = eventCalendar(entry);
+    if (!calendars.has(id)) calendars.set(id, label);
+  }
+  return [...calendars].map(([id, label]) => ({ id, label }));
+}
+
 export function mapEvent(
   e: EventEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
 ): DocumentInput {
   const people: PersonMention[] = e.attendees.map((ref, i) => ({
     ...personMention(ref, "attendee"),
-    emails: [e.attendeeEmails[i]],
+    emails: [e.attendeeEmails[i]!.toLowerCase()],
   }));
   const content = `${e.title}\n\n${e.description}\n\nLocation: ${e.location}\nWhen: ${e.startTime} → ${e.endTime}`;
   return {
@@ -189,6 +213,7 @@ export function mapEvent(
       documentType: "event",
       people,
       extra: {
+        calendarId: eventCalendar(e).id,
         location: e.location,
         startTime: e.startTime,
         endTime: e.endTime,
@@ -219,8 +244,8 @@ export function mapEventRecord(e: EventEntry, sourceAccount: string): Record<str
   return {
     id: e.externalId,
     source_account: sourceAccount,
-    calendar_id: e.calendarId ?? "primary",
-    calendar_name: e.calendarName ?? "Primary",
+    calendar_id: eventCalendar(e).id,
+    calendar_name: eventCalendar(e).label,
     event_id: e.externalId,
     ical_uid: e.iCalUID ?? `${e.externalId}@calendar.example`,
     title: e.title,
@@ -240,7 +265,7 @@ export function mapEventRecord(e: EventEntry, sourceAccount: string): Record<str
 
 // ── Drive ─────────────────────────────────────────────────────────
 
-interface DriveFileEntry {
+export interface DriveFileEntry {
   externalId: string;
   name: string;
   mimeType: string;
@@ -248,6 +273,15 @@ interface DriveFileEntry {
   owner: string;
   createdAt: string;
   modifiedAt: string;
+  /** Ids of the folders the file sits in directly. */
+  parentIds?: string[];
+}
+
+export interface DriveFolderEntry {
+  id: string;
+  name: string;
+  /** Ids of the folders this one sits in; empty for a top-level folder. */
+  parentIds: string[];
 }
 let filesCache: DriveFileEntry[] | null = null;
 export function loadFiles(): DriveFileEntry[] {
@@ -258,6 +292,13 @@ export function loadFiles(): DriveFileEntry[] {
     "files.json",
   );
   return filesCache;
+}
+/** The universe's Drive folders; a universe that describes none has none. */
+export function loadDriveFolders(): DriveFolderEntry[] {
+  const universe = loadActiveUniverse();
+  return existsSync(join(universe.dir, "sources", "google-drive", "folders.json"))
+    ? loadSourceFixtureJson<DriveFolderEntry[]>(universe, "google-drive", "folders.json")
+    : [];
 }
 export function mapDriveFile(
   e: DriveFileEntry,
@@ -278,6 +319,7 @@ export function mapDriveFile(
       people: [personMention(e.owner, "owner")],
       extra: {
         mimeType: e.mimeType,
+        ...(e.parentIds ? { folderIds: e.parentIds } : {}),
         ownerName: getPerson(e.owner).name,
       },
     },
@@ -308,6 +350,17 @@ export function loadContacts(): ContactEntry[] {
   );
   return contactsCache;
 }
+/**
+ * Google puts every contact the owner saves in its "My Contacts" group. The
+ * fixture names no other group, so that one holds every contact.
+ */
+const MY_CONTACTS_GROUP = { id: "contactGroups/myContacts", label: "My Contacts" };
+
+/** The contact groups of the fixture account, as the real source lists them. */
+export function contactGroupListItems(): FilterListItem[] {
+  return [MY_CONTACTS_GROUP];
+}
+
 export function mapContact(
   e: ContactEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
@@ -335,6 +388,7 @@ export function mapContact(
         company: e.company,
         title: e.title,
         canonicalName: getPerson(e.personRef).name,
+        groupResourceNames: [MY_CONTACTS_GROUP.id],
       },
     },
     sourceCreatedAt: e.createdAt,

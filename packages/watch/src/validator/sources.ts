@@ -15,7 +15,8 @@
 
 import { parseValueType } from "../dsl/value-type.js";
 import { parseCron } from "../time/cron.js";
-import { normalizeForMatch } from "../runtime/lexical.js";
+import { normalizeForMatch, type LexicalArm } from "../runtime/lexical.js";
+import { compileWatchPattern, MAX_PATTERNS_PER_ARM } from "../runtime/pattern.js";
 import { analyzeSql } from "./sql.js";
 import { sourceIdsOf, type ValidationContext } from "./context.js";
 import type { WatchNode } from "../dsl/schema.js";
@@ -123,15 +124,48 @@ export class SourceChecker {
       });
     }
 
-    node.filter.event.forEach((op, i) => {
-      if (op !== "deleted") return;
-      this.ctx.diag.error(
-        "EVENT_OP_UNSUPPORTED",
-        `${path}/filter/event/${i}`,
-        `Nothing in the substrate emits a document deletion, so a 'deleted' filter can never fire. The spelling is reserved for when it does.`,
-        { op },
-      );
-    });
+    // A deleted document is described by what it last looked like and nothing
+    // more: its row and its index are gone by the time the event is journaled.
+    // A node that waits for the index to answer a semantic match would wait
+    // for an index event that can never arrive, so the watch would look
+    // installed and never fire on a deletion.
+    if (node.recall?.semantic !== undefined) {
+      node.filter.event.forEach((op, i) => {
+        if (op !== "deleted") return;
+        this.ctx.diag.error(
+          "EVENT_OP_UNSUPPORTED",
+          `${path}/filter/event/${i}`,
+          `A deleted document has no index left to match against, so a 'deleted' filter cannot be combined with a semantic recall. Match the deletion structurally, by source, type, metadata or title.`,
+          { op },
+        );
+      });
+    }
+    // Lexical terms match a document's title and body, but a deleted document
+    // has only its title left. An exact arm is the whole condition, so with
+    // the body gone it would claim a document contained a term after looking
+    // at the title alone: refused. A nominating arm still works on the title,
+    // so it is allowed with a warning that names what it can no longer see.
+    const lexical = node.recall?.lexical;
+    if (lexical !== undefined) {
+      node.filter.event.forEach((op, i) => {
+        if (op !== "deleted") return;
+        if (lexical.exact === true) {
+          this.ctx.diag.error(
+            "EVENT_OP_UNSUPPORTED",
+            `${path}/filter/event/${i}`,
+            `A deleted document has only its title left, so an exact lexical recall cannot prove it contained a term. Match the deletion by its title with a judge, or structurally by source, type or metadata.`,
+            { op },
+          );
+          return;
+        }
+        this.ctx.diag.warn(
+          "LEXICAL_DELETED_TITLE_ONLY",
+          `${path}/filter/event/${i}`,
+          `A deleted document has only its title left, so on a deletion the lexical terms match the title alone, never the body.`,
+          { op },
+        );
+      });
+    }
 
     const declaredTypes = this.declaredAcrossSources(sourceIds, (s) => s.profile.documentTypes);
     if (node.filter.documentType !== undefined && declaredTypes !== null) {
@@ -251,10 +285,11 @@ export class SourceChecker {
    * documents rather than by scoring, and the backtest's reach count stays the
    * empirical guardrail behind it.
    */
-  checkLexicalArm(
-    lexical: { readonly terms: readonly string[]; readonly match: "token" | "phrase" },
-    path: string,
-  ): void {
+  checkLexicalArm(lexical: LexicalArm, path: string): void {
+    if (lexical.match === "regex") {
+      this.checkPatterns(lexical.terms, path);
+      return;
+    }
     for (const [index, term] of lexical.terms.entries()) {
       const termPath = `${path}/recall/lexical/terms/${index}`;
       if (normalizeForMatch(term).trim().length === 0) {
@@ -297,6 +332,35 @@ export class SourceChecker {
           { term, documents: frequency.documents, corpus: frequency.corpus },
         );
       }
+    }
+  }
+
+  /**
+   * Regular-expression terms: each must compile under the matcher's bounds.
+   *
+   * There is no corpus count for a pattern — document frequency is a literal
+   * term's question — so the replay estimate is what speaks to how often a
+   * pattern fires. Every refusal names what to write instead, because the
+   * reader is the compiler model on its repair turn.
+   */
+  checkPatterns(patterns: readonly string[], path: string): void {
+    if (patterns.length > MAX_PATTERNS_PER_ARM) {
+      this.ctx.diag.error(
+        "REGEX_TOO_COMPLEX",
+        `${path}/recall/lexical/terms`,
+        `A lexical arm holds at most ${MAX_PATTERNS_PER_ARM} patterns; this one has ${patterns.length}. Combine alternatives with | or drop the least specific.`,
+        { count: patterns.length },
+      );
+    }
+    for (const [index, pattern] of patterns.entries()) {
+      const compiled = compileWatchPattern(pattern);
+      if (compiled.ok) continue;
+      this.ctx.diag.error(
+        compiled.problem.code,
+        `${path}/recall/lexical/terms/${index}`,
+        compiled.problem.message,
+        { pattern },
+      );
     }
   }
 

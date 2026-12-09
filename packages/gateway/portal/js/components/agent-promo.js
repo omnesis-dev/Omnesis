@@ -11,6 +11,7 @@ import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getAccessOverview } from "../api.js";
 import { navigate } from "../lib/router.js";
+import { t } from "../lib/i18n.js";
 import { ProviderIcon } from "./provider-icon.js";
 
 export const AGENT_CONNECT_PATH = "/portal/settings/access/connect";
@@ -51,15 +52,15 @@ export function useAgentPromoVisible() {
 
 export function AgentPromoCard() {
   return html`
-    <section class="ext-promo agent-promo" aria-label="Connect an agent">
+    <section class="ext-promo agent-promo" aria-label=${t("agent.promo.ariaLabel")}>
       <span class="agent-promo-marks">
         ${AGENT_MARKS.map((mark) => mark.providerId
           ? html`<${ProviderIcon} key=${mark.name} providerId=${mark.providerId} size=${16} />`
           : html`<img key=${mark.name} src=${mark.src} alt="" title=${mark.name} width="16" height="16" />`)}
       </span>
       <div class="ext-promo-body">
-        <strong class="ext-promo-title">Connect your favorite agent</strong>
-        <p class="ext-promo-text">Claude, ChatGPT, Codex and more can ask Omnesis.</p>
+        <strong class="ext-promo-title">${t("agent.promo.title")}</strong>
+        <p class="ext-promo-text">${t("agent.promo.text")}</p>
       </div>
       <a
         class="ext-promo-open agent-promo-connect"
@@ -68,7 +69,7 @@ export function AgentPromoCard() {
           event.preventDefault();
           navigate(AGENT_CONNECT_PATH);
         }}
-      >Connect</a>
+      >${t("agent.promo.connect")}</a>
     </section>
   `;
 }

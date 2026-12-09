@@ -22,10 +22,22 @@
  * decide `invalidatesSourceCursors` explicitly.
  */
 
+import { createHash } from "node:crypto";
+import {
+  addRealtimeCallingLabFeature,
+  addSourceFiltersLabFeature,
+  initializeLabFlags,
+} from "../lab/store.js";
+import { createScopePolicyStore } from "../access/scope-policy-store.js";
+import {
+  createDocumentFilterValueTables,
+  createFilterValueQueueTriggers,
+} from "../access/filter-values.js";
+import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
+import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
+import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
-import { createHash } from "node:crypto";
-import { addRealtimeCallingLabFeature } from "../lab/store.js";
 import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
 import { createReplicaSnapshotObservationsTable } from "./migration-replica-snapshot-observations.js";
 import { addApprovalHookAttribution } from "./migration-approval-hook.js";
@@ -35,7 +47,14 @@ import { addWatchAgentHostColumns } from "./migration-watch-agent-hosts.js";
 import { addWatchHookColumns } from "./migration-watch-hooks.js";
 import { createMcpEventStreamTables } from "./migration-mcp-event-streams.js";
 import { createWatchInstructionsTable } from "./migration-watch-instructions.js";
+import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
+import { addSourceVersionDeclarations } from "./migration-source-version-declarations.js";
+import { addSourceFilterLists } from "./migration-source-filter-lists.js";
+import { addSourceVersion } from "./migration-source-version.js";
+import { addInventoryFullRead } from "./migration-inventory-full-read.js";
+import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
+import { createDocumentDeletionsTable } from "./document-deletions.js";
 import type { Db } from "./types.js";
 
 export interface KeyedMigration {
@@ -231,6 +250,97 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "publish watch owner prompts only after privacy policy settlement",
     invalidatesSourceCursors: false,
     up: addWatchApprovalNotificationReadiness,
+  },
+  {
+    key: "2026-12-02-document-deletions",
+    description: "record each document a sync deletes, for readers that hear of it afterwards",
+    invalidatesSourceCursors: false,
+    up(db) {
+      createDocumentDeletionsTable(db);
+    },
+  },
+  {
+    key: "2026-12-06-watch-decision-audit",
+    description: "index owner decisions on watch instruction changes for the Audit page",
+    invalidatesSourceCursors: false,
+    up: createWatchDecisionAuditIndex,
+  },
+  {
+    key: "2026-12-07-watch-activity-by-watch",
+    description: "index connection events, watch calls and decisions by watch for the Audit filter",
+    invalidatesSourceCursors: false,
+    up: createWatchActivityByWatchIndexes,
+  },
+  {
+    key: "2026-12-06-source-version-declarations",
+    description: "record the source version of each published profile and a source's resync cost",
+    invalidatesSourceCursors: false,
+    up: addSourceVersionDeclarations,
+  },
+  {
+    key: "2026-12-06-source-filter-lists",
+    description: "store the lists collectors publish for a source's filterable fields",
+    invalidatesSourceCursors: false,
+    up: addSourceFilterLists,
+  },
+  {
+    key: "2026-12-06-source-version",
+    description: "record the source version on every document, cursor row and inventory",
+    // A cursor row's source version says which version its last page was
+    // written at; the cursor itself reads the same. A gateway that does not
+    // know this writes version 0, which a filter treats as not yet re-read.
+    invalidatesSourceCursors: false,
+    up: addSourceVersion,
+  },
+  {
+    key: "2026-12-06-inventory-full-read",
+    description: "record when an enumeration had read everything its source holds",
+    invalidatesSourceCursors: false,
+    up: addInventoryFullRead,
+  },
+  {
+    // Saved source filters, with the triggers that keep a gateway built
+    // before them from widening a filtered level, and what a filtered Answer
+    // read, checked again before the answer is released. New tables only.
+    key: "2026-12-06-source-filters",
+    description: "store saved source filters and what a filtered Answer read",
+    invalidatesSourceCursors: false,
+    up(db) {
+      createScopePolicyStore(db);
+      createAnswerScopeSchema(db);
+    },
+  },
+  {
+    // New tables and triggers only. The rows of the records already stored
+    // are cut by the background pass, a bounded batch at a time, so an
+    // upgrade does not hold the writer for a read of every record.
+    key: "2026-12-06-document-filter-values",
+    description: "keep the filter details of every record as indexed rows",
+    invalidatesSourceCursors: false,
+    up: createDocumentFilterValueTables,
+  },
+  {
+    // Source filters become a Lab opt-in, and the work that keeps what they
+    // read runs only while it is on or a filter is saved. The triggers on the
+    // access tables come with the first saved filter instead of here. A database that
+    // already holds a saved filter keeps the editor it was saved with.
+    key: "2026-12-08-source-filters-lab",
+    description: "add the explicit source filters Lab opt-in and gate filter indexing on it",
+    invalidatesSourceCursors: false,
+    up(db) {
+      addSourceFiltersLabFeature(db);
+      createSourceFilterIndexingTable(db);
+      createFilterValueQueueTriggers(db, "replace");
+      removeUnusedLegacyScopeFloor(db);
+      const saved =
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'access_scope_policy_sources'",
+          )
+          .get() !== undefined &&
+        db.prepare("SELECT 1 FROM access_scope_policy_sources LIMIT 1").get() !== undefined;
+      if (saved) initializeLabFlags(db, { sourceFilters: true });
+    },
   },
 ];
 

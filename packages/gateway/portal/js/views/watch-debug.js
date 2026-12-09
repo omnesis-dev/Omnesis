@@ -2,16 +2,22 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Watch — the definition of one watch, as the runtime holds it.
+ * The watch runtime, seen by an engineer.
  *
- * The Watches page says what a watch was asked to catch and what it has caught.
- * This is the other question: what it is actually *shaped* like. A watch is a
- * graph of keyed nodes, and until you can see the graph, "why did this not
- * fire" is answered by reading a JSON document top to bottom and holding the
- * edges in your head.
+ * Two views live here. `WatchDebugTab` is Debug › Watch: the runtime as a
+ * whole — whether it is evaluating, where it is in the journal, compiles, the
+ * judge, today's delivery allowance, and how far each watch has read. Nothing
+ * about one watch is inspected here; every row links to that watch's page.
+ *
+ * `WatchTechnicalView` is the Technical tab of one watch's page: the graph of
+ * keyed nodes the runtime evaluates, its live state, and the path each journal
+ * event took across it. Until you can see the graph, "why did this not fire"
+ * is answered by reading a JSON document top to bottom and holding the edges
+ * in your head.
  *
  * Read-only, and deliberately: probing, firing by hand, pausing and resuming
- * all stay in the CLI. Nothing on this page changes anything.
+ * all stay in the CLI (pausing is also on the watch's page). Nothing here
+ * changes anything.
  *
  * The definition comes from `GET /admin/watch/watches/:id`, which serves the
  * stored DSL verbatim; the live state from `GET .../state`, which returns one
@@ -26,7 +32,7 @@
 import { html } from "htm/preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import { getWatchV2Watch, getWatchV2WatchState, listWatchV2Watches } from "../api.js";
+import { getWatchV2Report, getWatchV2Watch, getWatchV2WatchState, listWatchV2Watches } from "../api.js";
 import { navigate } from "../lib/router.js";
 import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { layoutWatchDag, readWatchDag } from "../lib/watch-dag.js";
@@ -36,10 +42,7 @@ import {
   readWatchStateSnapshot,
   watchStateNames,
 } from "../lib/watch-state.js";
-// Where this tab lives, and how one watch — with or without an event selected
-// — is addressed. Owned by the trace library so a firing in the Watches ledger
-// can link here without pulling the canvas in behind it.
-import { WATCH_DEBUG_PATH, watchDebugHref } from "../lib/watch-trace.js";
+import { watchTechnicalHref } from "../lib/watch-paths.js";
 import {
   errorMessage,
   formatPrivacyRelativeDate,
@@ -60,39 +63,59 @@ import {
 import { WatchDagPane, WatchRawJson } from "./watch-debug/pane.js";
 import { WatchStateBar } from "./watch-debug/state.js";
 import { useWatchFiringAuditHref } from "./watch-debug/firing-audit.js";
+import { t, tRich } from "../lib/i18n.js";
 
-export function WatchDebugTab({ watchId = null, seq = null }) {
-  return watchId
-    ? html`<${WatchDefinitionRoute} watchId=${watchId} seq=${seq} />`
-    : html`<${WatchPicker} />`;
+export function WatchDebugTab() {
+  return html`<${WatchEngineReport} />`;
 }
 
-// ── Choosing a watch ────────────────────────────────────────────────────────
+// ── The runtime as a whole ──────────────────────────────────────────────────
 
-function WatchPicker() {
+/** A count of milliseconds as the report reads it: whole ms below a second. */
+function formatMs(value) {
+  if (!Number.isFinite(value)) return "—";
+  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+}
+
+function ReportCard({ label, value, tone = null, note = null }) {
+  return html`<div class="debug-card">
+    <div class="debug-card-label">${label}</div>
+    <div class=${`debug-card-value${tone ? ` watch-engine-${tone}` : ""}`}>${value}</div>
+    ${note ? html`<p class="watch-engine-note">${note}</p>` : null}
+  </div>`;
+}
+
+/**
+ * Engine-wide state, from `GET /admin/watch/report` and the watch listing's
+ * journal positions. Each part reads defensively: an older gateway that lacks
+ * a block leaves its cards out rather than printing a broken number.
+ */
+function WatchEngineReport() {
+  const [report, setReport] = useState(null);
   const [watches, setWatches] = useState([]);
+  const [journalHead, setJournalHead] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [journalHead, setJournalHead] = useState(null);
   const generation = useRef(0);
   const [refresh, setRefresh] = useState(0);
   useVisiblePoll(() => setRefresh((count) => count + 1), 5_000);
 
   useEffect(() => {
     const current = ++generation.current;
-    listWatchV2Watches()
-      .then((payload) => {
+    Promise.all([
+      getWatchV2Report().catch((err) => (err?.status === 404 ? null : Promise.reject(err))),
+      listWatchV2Watches().catch((err) => (err?.status === 404 ? null : Promise.reject(err))),
+    ])
+      .then(([reportPayload, listPayload]) => {
         if (generation.current !== current) return;
-        const items = privacyCollection(payload, "watches") ?? [];
+        setReport(reportPayload && typeof reportPayload === "object" ? reportPayload : null);
+        const items = privacyCollection(listPayload, "watches") ?? [];
         setWatches(items.map(installedWatchDocument).filter((watch) => watch !== null));
-        // The producer's position, which each row's cursor is read against.
-        setJournalHead(Number.isInteger(payload?.journalHead) ? payload.journalHead : null);
+        setJournalHead(Number.isInteger(listPayload?.journalHead) ? listPayload.journalHead : null);
         setError(null);
       })
       .catch((err) => {
-        if (generation.current !== current) return;
-        if (err?.status === 404) setWatches([]);
-        else setError(errorMessage(err));
+        if (generation.current === current) setError(errorMessage(err));
       })
       .finally(() => {
         if (generation.current === current) setLoading(false);
@@ -102,43 +125,89 @@ function WatchPicker() {
     };
   }, [refresh]);
 
-  if (loading) return html`<div class="debug-loading">Loading watches…</div>`;
+  if (loading) return html`<div class="debug-loading">${t("debug.watch.loadingEngine")}</div>`;
   if (error) return html`<div class="debug-error" role="alert">${error}</div>`;
-  if (watches.length === 0) {
-    return html`<div class="debug-empty">
-      No watches are installed. Ask your agent to keep an eye on something, or add a definition with${" "}
-      <code>omnesis watch add</code>.
-    </div>`;
-  }
-  return html`<div class="debug-section">
-    <p class="debug-sub">
-      Pick a watch to see the graph the runtime evaluates: its nodes, the keys that flow between
-      them, and everything the definition sets on each one.
-    </p>
-    <ul class="watch-dag-picker">
-      ${watches.map((watch) => {
-        const href = watchDebugHref(watch.id);
-        return html`<li key=${watch.id}>
-          <a
-            href=${href}
-            onClick=${(event) => {
-              if (isModifiedClick(event)) return;
-              event.preventDefault();
-              navigate(href);
-            }}
-          >
-            <span class="watch-dag-picker-main">
-              <strong class="watch-dag-picker-title">${installedWatchSummary(watch)}</strong>
-              <span class="watch-dag-picker-meta">
-                <code>${watch.name}</code> · ${installedWatchStatusLabel(watch.status)} ·${" "}
-                <${Liveness} watch=${watch} journalHead=${journalHead} />
-              </span>
-            </span>
-            <span class="privacy-row-chevron" aria-hidden="true">›</span>
-          </a>
-        </li>`;
-      })}
-    </ul>
+
+  const health = report?.health ?? null;
+  const liveness = health?.liveness ?? null;
+  const head = Number.isFinite(report?.journalHead) ? report.journalHead : journalHead;
+  const latency = report?.evaluation ?? null;
+  const delivery = report?.delivery ?? null;
+  const judge = report?.judge ?? null;
+  const compiles = report?.compiles ?? null;
+
+  return html`<div class="watch-engine">
+    ${health
+      ? html`<div class=${`privacy-banner ${health.alarm ? "warning" : "success"}`} role="status">
+          ${health.alarm ?? t("debug.watch.healthy")}
+        </div>`
+      : null}
+    <section class="debug-section">
+      <h2 class="debug-section-title">${t("debug.watch.engineTitle")}</h2>
+      <div class="debug-queue-cards">
+        ${health ? html`
+          <${ReportCard} label=${t("debug.watch.active")} value=${health.active} />
+          <${ReportCard} label=${t("debug.watch.paused")} value=${health.paused} />
+          <${ReportCard} label=${t("debug.watch.stopped")} value=${health.stopped?.total ?? 0}
+            tone=${health.stopped?.total > 0 ? "warning" : null} />` : null}
+        ${liveness ? html`<${ReportCard}
+          label=${t("debug.watch.lastEvaluated")}
+          value=${liveness.lastEvaluatedAt ? formatPrivacyRelativeDate(Date.parse(liveness.lastEvaluatedAt)) : t("debug.watch.notSinceBoot")}
+          tone=${liveness.stalled ? "warning" : null} />` : null}
+        ${latency && latency.samples > 0 ? html`
+          <${ReportCard} label=${t("debug.watch.evaluationP50")} value=${formatMs(latency.p50Ms)} />
+          <${ReportCard} label=${t("debug.watch.evaluationP95")} value=${formatMs(latency.p95Ms)} />` : null}
+      </div>
+    </section>
+    <section class="debug-section">
+      <h2 class="debug-section-title">${t("debug.watch.journalTitle")}</h2>
+      <div class="debug-queue-cards">
+        ${head !== null && head !== undefined ? html`<${ReportCard} label=${t("debug.watch.journalHead")} value=${head} />` : null}
+        ${Number.isFinite(report?.journalEvents) ? html`<${ReportCard} label=${t("debug.watch.journalEvents")} value=${report.journalEvents} />` : null}
+        ${liveness?.journalHeadAt ? html`<${ReportCard} label=${t("debug.watch.journalHeadAt")} value=${formatPrivacyRelativeDate(Date.parse(liveness.journalHeadAt))} />` : null}
+      </div>
+    </section>
+    ${compiles || judge || delivery ? html`<section class="debug-section">
+      <h2 class="debug-section-title">${t("debug.watch.workTitle")}</h2>
+      <div class="debug-queue-cards">
+        ${compiles ? html`<${ReportCard} label=${t("debug.watch.compiles")}
+          value=${compiles.accepting === false ? t("debug.watch.compilesClosed", { count: compiles.running }) : compiles.running}
+          tone=${compiles.accepting === false ? "warning" : null} />` : null}
+        ${judge ? html`<${ReportCard} label=${t("debug.watch.judge")}
+          value=${judge.loadable === false ? t("debug.watch.judgeUnavailable") : t("debug.watch.judgeCalls", { calls: judge.calls ?? 0, deferrals: judge.deferrals ?? 0 })}
+          tone=${judge.loadable === false || judge.errors > 0 ? "warning" : null}
+          note=${judge.loadable === false ? judge.reason ?? null : null} />` : null}
+        ${delivery ? html`<${ReportCard} label=${t("debug.watch.deliveryToday")}
+          value=${t("debug.watch.deliveryOfCap", { attempted: delivery.attempted ?? 0, cap: delivery.dailyCap ?? "—" })} />` : null}
+      </div>
+    </section>` : null}
+    <section class="debug-section">
+      <h2 class="debug-section-title">${t("debug.watch.positionsTitle")}</h2>
+      <p class="debug-section-sub">${t("debug.watch.positionsSub")}</p>
+      ${watches.length === 0
+        ? html`<div class="debug-empty">${tRich("debug.watch.noWatches", { cmd: html`<code>omnesis watch add</code>` })}</div>`
+        : html`<ul class="watch-dag-picker">
+            ${watches.map((watch) => {
+              const href = watchTechnicalHref(watch.id);
+              return html`<li key=${watch.id}>
+                <a href=${href} onClick=${(event) => {
+                  if (isModifiedClick(event)) return;
+                  event.preventDefault();
+                  navigate(href);
+                }}>
+                  <span class="watch-dag-picker-main">
+                    <strong class="watch-dag-picker-title">${installedWatchSummary(watch)}</strong>
+                    <span class="watch-dag-picker-meta">
+                      ${installedWatchStatusLabel(watch.status)} ·${" "}
+                      <${Liveness} watch=${watch} journalHead=${journalHead} />
+                    </span>
+                  </span>
+                  <span class="privacy-row-chevron" aria-hidden="true">›</span>
+                </a>
+              </li>`;
+            })}
+          </ul>`}
+    </section>
   </div>`;
 }
 
@@ -167,46 +236,50 @@ function Liveness({ watch, journalHead }) {
   const kept =
     remembering === 0
       ? null
-      : `${remembering} more ${remembering === 1 ? "cell is" : "cells are"} kept as bookkeeping — a spent cooldown, a drained window — and hold nothing.`;
+      : t("debug.watch.keptBookkeeping", { count: remembering, noun: t(remembering === 1 ? "debug.watch.cellIs" : "debug.watch.cellsAre") });
   return html`<span class="watch-liveness" title=${kept ?? ""}>
     ${/* The spaces are explicit because the template collapses a newline
           between two interpolations, which is how "15 armedtimers" happens. */
     live.holding
       ? html`<span class="watch-liveness-mark is-holding" aria-hidden="true">●</span>${" "}${live.keys >
         0
-          ? `${live.keys} ${live.keys === 1 ? "key" : "keys"}`
+          ? `${live.keys} ${t(live.keys === 1 ? "debug.watch.keySingular" : "debug.watch.keyPlural")}`
           : // Holding a timer and no cell: a watch on a clock, which is the one
             // kind that acts with nothing arriving at all.
-            "armed"}`
+            t("debug.watch.armed")}`
       : html`<span class="watch-liveness-mark" aria-hidden="true">○</span>${" "}<span
             class="watch-liveness-idle"
-            >nothing live</span
+            >${t("debug.watch.nothingLive")}</span
           >`}
     ${live.nextDueAt === null
       ? null
       : live.nextDueAt <= Date.now()
         ? html` ·${" "}<span
               class="watch-liveness-behind"
-              title="Due, but timers are only swept by an evaluation pass — it fires on the next tick."
-              >due now</span
+              title=${t("debug.watch.dueNowTitle")}
+              >${t("debug.watch.dueNow")}</span
             >`
-        : html` · <span title="The soonest deadline this watch has armed."
-              >next ${formatPrivacyRelativeDate(live.nextDueAt)}</span
+        : html` · <span title=${t("debug.watch.nextDueTitle")}
+              >${t("debug.watch.nextDue", { when: formatPrivacyRelativeDate(live.nextDueAt) })}</span
             >`}
     ${live.behind === 0
       ? null
       : html` ·${" "}
           <span
             class="watch-liveness-behind"
-            title="This watch has not read that many journal events yet, so what it holds is not the whole story."
-            >Catching up: ${live.behind} new items</span
+            title=${t("debug.watch.behindTitle")}
+            >${t("debug.watch.behindCount", { count: live.behind })}</span
           >`}
   </span>`;
 }
 
-// ── One watch's definition ──────────────────────────────────────────────────
+// ── One watch's definition: the Technical tab ───────────────────────────────
 
-function WatchDefinitionRoute({ watchId, seq }) {
+/**
+ * The Technical tab of one watch's page. `compileRunId`, when the watch was
+ * compiled from a request, links how that compile went.
+ */
+export function WatchTechnicalView({ watchId, seq = null, compileRunId = null }) {
   const [watch, setWatch] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -231,7 +304,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
       .then((payload) => {
         if (generation.current !== current) return;
         const full = payload?.watch;
-        if (!full?.dsl) throw new Error("The watch came back without its definition.");
+        if (!full?.dsl) throw new Error(t("debug.watch.missingDefinition"));
         setWatch(full);
         setError(null);
       })
@@ -239,7 +312,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
         if (generation.current !== current) return;
         setWatch(null);
         setError(
-          err?.status === 404 ? "This install has no watch with that id." : errorMessage(err),
+          err?.status === 404 ? t("debug.watch.notFound") : errorMessage(err),
         );
       })
       .finally(() => {
@@ -292,7 +365,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
     const onKeyDown = (event) => {
       if (event.key !== "Escape") return;
       if (selection) setSelection(null);
-      else navigate(watchDebugHref(watchId));
+      else navigate(watchTechnicalHref(watchId));
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -342,28 +415,30 @@ function WatchDefinitionRoute({ watchId, seq }) {
   // printing ids beside the selector's names.
   const names = useMemo(() => watchStateNames(state), [state]);
 
-  if (loading) return html`<div class="debug-loading">Loading the definition…</div>`;
+  if (loading) return html`<div class="debug-loading">${t("debug.watch.loadingDef")}</div>`;
   if (error || !watch) {
     return html`<div class="debug-section">
-      <${BackLink} />
-      <div class="debug-error" role="alert">${error ?? "This watch could not be read."}</div>
+      <div class="debug-error" role="alert">${error ?? t("debug.watch.couldNotRead")}</div>
     </div>`;
   }
 
-  return html`<div class="debug-section watch-dag-view">
-    <${BackLink} />
-    <header class="watch-dag-header">
-      <button
-        type="button"
-        class="watch-dag-header-button"
-        onClick=${() => setSelection({ kind: "watch" })}
-      >
-        <span class="watch-dag-header-name">${installedWatchSummary(watch)}</span>
-        <span class="watch-dag-header-sub">
-          <code>${watch.name}</code> · ${installedWatchStatusLabel(watch.status)} · open the watch
-        </span>
-      </button>
-    </header>
+  const compileHref = compileRunId
+    ? `/portal/watches/compiles/${encodeURIComponent(compileRunId)}`
+    : null;
+  return html`<div class="debug-section watch-dag-view watch-technical">
+    <p class="watch-technical-intro">
+      <span>${t("debug.watch.technicalIntro")}</span>
+      ${" "}<button type="button" class="watch-dag-header-button watch-technical-name"
+        title=${t("debug.watch.inspectWatch")}
+        onClick=${() => setSelection({ kind: "watch" })}><code>${watch.name}</code></button>
+      ${compileHref
+        ? html` · <a class="watch-link" href=${compileHref} onClick=${(event) => {
+            if (isModifiedClick(event)) return;
+            event.preventDefault();
+            navigate(compileHref);
+          }}>${t("debug.watch.compileTrace")}</a>`
+        : null}
+    </p>
     ${watch.note
       ? html`<div class="privacy-banner warning">
           ${installedWatchStatusLabel(watch.status)}: ${watch.note}
@@ -395,19 +470,13 @@ function WatchDefinitionRoute({ watchId, seq }) {
         `
       : html`<div class="watch-dag-unreadable">
           <div class="debug-error" role="alert">
-            <strong>This definition cannot be drawn.</strong> ${read.reason}
+            <strong>${t("debug.watch.cannotDrawTitle")}</strong> ${read.reason}
           </div>
-          <p class="watch-pane-note">
-            The runtime stores a watch exactly as it was accepted, so what is below is what it is
-            running — even where this page cannot make a graph of it.
-          </p>
+          <p class="watch-pane-note">${t("debug.watch.cannotDrawNote")}</p>
           <${WatchRawJson} value=${watch.dsl} />
         </div>`}
     ${seq !== null && !history.loading && !history.path
-      ? html`<div class="privacy-banner warning">
-          Event ${seq} is not on this page of the history — it is older than the events below, or
-          the runtime never recorded it.
-        </div>`
+      ? html`<div class="privacy-banner warning">${t("debug.watch.seqNotOnPage", { seq })}</div>`
       : null}
     <${WatchHistoryList} lens=${history} names=${names} onSelect=${() => setSelection(null)} />
     ${selection === null && history.path
@@ -418,7 +487,7 @@ function WatchDefinitionRoute({ watchId, seq }) {
           lineage=${history.lineage}
           documents=${history.documents}
           exchanges=${history.exchanges}
-          onClose=${() => navigate(watchDebugHref(watchId))}
+          onClose=${() => navigate(watchTechnicalHref(watchId))}
         />`
       : html`<${WatchDagPane}
           selection=${selection}
@@ -432,18 +501,6 @@ function WatchDefinitionRoute({ watchId, seq }) {
   </div>`;
 }
 
-function BackLink() {
-  return html`<a
-    class="doc-back"
-    href=${WATCH_DEBUG_PATH}
-    onClick=${(event) => {
-      if (isModifiedClick(event)) return;
-      event.preventDefault();
-      navigate(WATCH_DEBUG_PATH);
-    }}
-  >← All watches</a>`;
-}
-
 /**
  * What the line styles mean. The three edge kinds carry different consequences
  * — an arm starts or advances a cell, a cancel kills one, a broadcast reaches
@@ -451,10 +508,10 @@ function BackLink() {
  */
 function CanvasLegend() {
   return html`<div class="watch-dag-legend">
-    <span><i class="watch-dag-legend-line arm"></i>arm</span>
-    <span><i class="watch-dag-legend-line cancel"></i>cancel</span>
-    <span><i class="watch-dag-legend-line broadcast"></i>broadcast — reaches every live key</span>
-    <span><i class="watch-dag-legend-line sink"></i>to the sink</span>
+    <span><i class="watch-dag-legend-line arm"></i>${t("debug.watch.legendArm")}</span>
+    <span><i class="watch-dag-legend-line cancel"></i>${t("debug.watch.legendCancel")}</span>
+    <span><i class="watch-dag-legend-line broadcast"></i>${t("debug.watch.legendBroadcast")}</span>
+    <span><i class="watch-dag-legend-line sink"></i>${t("debug.watch.legendSink")}</span>
   </div>`;
 }
 

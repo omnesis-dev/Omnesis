@@ -3,6 +3,7 @@
 
 package dev.omnesis.android
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -28,7 +29,9 @@ import dev.omnesis.android.notifications.NotificationApprovalKind
 import dev.omnesis.android.notifications.NotificationLaunchBus
 import dev.omnesis.android.notifications.validNotificationId
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.SourceMembership
+import dev.omnesis.android.transport.http.GatewayStepUp
 import dev.omnesis.android.ui.capture.CaptureLaunchBus
 import dev.omnesis.android.ui.capture.CaptureSurface
 import dev.omnesis.android.ui.root.RootScreen
@@ -68,8 +71,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var taskFocusBus: TaskFocusBus
 
+    @Inject
+    lateinit var stepUpBrowser: StepUpBrowser
+
     /** Which launch intents were already acted on; kept across recreations. */
     private lateinit var launches: OneShotLaunches
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(dev.omnesis.android.ui.settings.AppLocaleManager.wrapBaseContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,6 +129,16 @@ class MainActivity : ComponentActivity() {
         handleLaunch(intent, LaunchDelivery.NEW_INTENT)
     }
 
+    override fun onResume() {
+        super.onResume()
+        stepUpBrowser.hostResumed()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        stepUpBrowser.hostPaused()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         launches.save(outState)
@@ -161,7 +181,9 @@ class MainActivity : ComponentActivity() {
             ACTION_TAILSCALE_JOIN_REQUESTS -> handleTailscaleJoinRequests(launchIntent, delivery)
             ACTION_SEARCH -> handleSearch(launchIntent, delivery)
             Intent.ACTION_VIEW ->
-                handleTaskWidgetDeepLink(launchIntent, delivery) || handleAccessAuthorizationDeepLink(launchIntent)
+                handleTaskWidgetDeepLink(launchIntent, delivery) ||
+                    handleStepUpReturn(launchIntent, delivery) ||
+                    handleAccessAuthorizationDeepLink(launchIntent)
             else -> false
         }
         if (handled) setIntent(consumedLaunchIntent(launchIntent))
@@ -234,6 +256,17 @@ class MainActivity : ComponentActivity() {
             pairingIdentity = pairingIdentity,
             onLaunch = notificationLaunchBus::postAccessAuthorization,
         )
+    }
+
+    /**
+     * The gateway's step-up page sending the owner back. A replayed address (a rebuilt activity,
+     * the recent apps list) is taken off the activity without being handed on.
+     */
+    private fun handleStepUpReturn(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
+        val address = launchIntent.dataString ?: return false
+        if (GatewayStepUp.ceremony(address) == null) return false
+        if (launches.accept(KIND_STEP_UP, launchIntent, stamp = 0L, delivery)) stepUpBrowser.returned(address)
+        return true
     }
 
     private fun handleAgentConversation(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
@@ -364,6 +397,7 @@ class MainActivity : ComponentActivity() {
         private const val KIND_REMOTE_SOURCE_PERMISSION = "remote_source_permission"
         private const val KIND_DEVICES = "devices"
         private const val KIND_TAILSCALE_JOIN = "tailscale_join"
+        private const val KIND_STEP_UP = "step_up"
 
         /** [intent] with the request it carried removed: no action, no link, no extras. */
         internal fun consumedLaunchIntent(intent: Intent): Intent = Intent(intent).apply {

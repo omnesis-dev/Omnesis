@@ -32,6 +32,7 @@ import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
   DocumentInput,
+  FilterListItem,
 } from "@omnesis/types";
 
 export type { OutlookEmailCursor, OutlookEmailSourceOptions } from "./outlook-types.js";
@@ -430,6 +431,33 @@ export class OutlookEmailSource {
     return ids;
   }
 
+  /**
+   * The folders of the mailbox as a filter offers them, for the list
+   * published for `extra.folderId`: every folder the sync reads, each under
+   * the folder it sits in. A top-level folder sits in the mailbox's hidden
+   * root, which is not listed, so it is a root here. Deleted Items and Junk
+   * Email are not read, so neither they nor the folders inside them are
+   * listed. Throws when any page of the walk fails.
+   */
+  async listFolderItems(): Promise<FilterListItem[]> {
+    let folders: GraphMailFolder[];
+    try {
+      folders = await this.fetchAllFolders();
+    } catch (error) {
+      if (error instanceof AuthError) throw toConnectionAuthError(error);
+      throw error;
+    }
+    const listed = new Set(folders.map((folder) => folder.id));
+    return folders.map((folder) => {
+      const parentId = folder.parentFolderId;
+      return {
+        id: folder.id,
+        label: folder.displayName || folder.id,
+        ...(parentId && parentId !== folder.id && listed.has(parentId) ? { parentId } : {}),
+      };
+    });
+  }
+
   private async fetchAllFolders(): Promise<GraphMailFolder[]> {
     const skipIds = await this.resolveSkipFolderIds();
     const allFolders: GraphMailFolder[] = [];
@@ -472,23 +500,25 @@ export class OutlookEmailSource {
     visited: Set<string>,
   ): Promise<GraphMailFolder[]> {
     const result: GraphMailFolder[] = [];
-    const res = await this.graph.get<GraphFolderListResponse>(
-      `/me/mailFolders/${parentId}/childFolders?$top=100`,
-    );
-    for (const folder of res.value) {
-      if (skipIds.has(folder.id)) continue;
-      if (visited.has(folder.id)) {
-        log.warn(
-          `Outlook folder cycle detected under ${parentId}: ${folder.displayName} (${folder.id}) — skipping recursion`,
-        );
-        continue;
+    let nextUrl: string | undefined = `/me/mailFolders/${parentId}/childFolders?$top=100`;
+    while (nextUrl) {
+      const res: GraphFolderListResponse = await this.graph.get<GraphFolderListResponse>(nextUrl);
+      for (const folder of res.value) {
+        if (skipIds.has(folder.id)) continue;
+        if (visited.has(folder.id)) {
+          log.warn(
+            `Outlook folder cycle detected under ${parentId}: ${folder.displayName} (${folder.id}) — skipping recursion`,
+          );
+          continue;
+        }
+        visited.add(folder.id);
+        result.push(folder);
+        if (folder.childFolderCount > 0) {
+          const children = await this.fetchChildFolders(folder.id, skipIds, visited);
+          result.push(...children);
+        }
       }
-      visited.add(folder.id);
-      result.push(folder);
-      if (folder.childFolderCount > 0) {
-        const children = await this.fetchChildFolders(folder.id, skipIds, visited);
-        result.push(...children);
-      }
+      nextUrl = res["@odata.nextLink"];
     }
     return result;
   }

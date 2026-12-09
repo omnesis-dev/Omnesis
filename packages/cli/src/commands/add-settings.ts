@@ -25,6 +25,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { validateCredentialFields } from "@omnesis/core";
+import {
+  formatConfigIssues,
+  frameworkSettingsFor,
+  schemaFromSettingSpecs,
+  type SettingChange,
+  type SettingSpec,
+} from "@omnesis/source-sdk";
 import { c, CliError, EXIT_USER_ERROR, type SerializedDescriptor } from "../utils.js";
 
 /** One answer the add can take up front, as the descriptor declares it. */
@@ -35,10 +42,11 @@ export interface SetupKey {
    * `setting` is stored with the source. `account-credential` is the account
    * being connected and goes to its sign-in. `provider-credential` is the
    * application credential every account of the provider uses, saved on the
-   * collector the first time an add needs it.
+   * collector the first time an add needs it. `omnesis-setting` is one of
+   * the settings Omnesis gives every source, such as how often it syncs.
    */
-  kind: "setting" | "account-credential" | "provider-credential";
-  type: "string" | "path" | "select" | "secret";
+  kind: "setting" | "omnesis-setting" | "account-credential" | "provider-credential";
+  type: "string" | "path" | "select" | "secret" | "number" | "boolean" | "list";
   required: boolean;
   secret: boolean;
   /** For a setting: whether it describes one machine (`member`) or the source. */
@@ -48,14 +56,46 @@ export interface SetupKey {
   options?: Array<{ value: string; label: string }>;
   pattern?: string;
   patternHint?: string;
+  /** Not on the add form: given on the command line or changed later. */
+  advanced?: boolean;
+  /** The source's device checks the value before it is kept. */
+  hostCheck?: boolean;
+  /** What changing it after the add does, when the collector says. */
+  change?: SettingChange;
+  /** The full declaration, for a key that has one, to check a value by its rules. */
+  spec?: SettingSpec;
 }
 
-type DescriptorSetup = Pick<SerializedDescriptor, "params" | "credentials" | "hasAuthFlow">;
+type DescriptorSetup = Pick<SerializedDescriptor, "params" | "credentials" | "hasAuthFlow"> &
+  Partial<
+    Pick<SerializedDescriptor, "settings" | "pushBased" | "analyticsSchemas" | "documentPreviews">
+  >;
+
+function keyFromSpec(spec: SettingSpec, kind: "setting" | "omnesis-setting"): SetupKey {
+  return {
+    key: spec.name,
+    label: spec.label,
+    kind,
+    type: spec.kind,
+    required: false,
+    secret: spec.kind === "secret",
+    advanced: true,
+    spec,
+    ...(spec.scope ? { scope: spec.scope } : {}),
+    ...(spec.help ? { help: spec.help } : {}),
+    ...(spec.placeholder ? { placeholder: spec.placeholder } : {}),
+    ...(spec.kind === "select" ? { options: [...spec.options] } : {}),
+    ...(spec.hostCheck ? { hostCheck: true } : {}),
+    ...(spec.change ? { change: spec.change } : {}),
+  };
+}
 
 /**
- * Every key an add of this source can be given, settings first. Credential
- * fields count only for a source whose add signs in, which is the only add
- * that sends them.
+ * Every key an add of this source can be given: the add form's settings, then
+ * the settings the form leaves out and the ones Omnesis gives every source —
+ * both only from a collector that declares its settings, which is the only
+ * one that applies them before the first sync — then credential fields, which
+ * count only for a source whose add signs in.
  */
 export function setupKeys(descriptor: DescriptorSetup): SetupKey[] {
   const keys: SetupKey[] = (descriptor.params ?? []).map((p) => ({
@@ -72,8 +112,32 @@ export function setupKeys(descriptor: DescriptorSetup): SetupKey[] {
     ...(p.pattern ? { pattern: p.pattern } : {}),
     ...(p.patternHint ? { patternHint: p.patternHint } : {}),
   }));
-  const spec = descriptor.hasAuthFlow ? descriptor.credentials : undefined;
   const taken = new Set(keys.map((k) => k.key));
+  if (Array.isArray(descriptor.settings)) {
+    const formKeys = new Map(keys.map((k) => [k.key, k]));
+    for (const setting of descriptor.settings) {
+      const onForm = formKeys.get(setting.name);
+      if (onForm) {
+        onForm.spec = setting;
+        if (setting.change) onForm.change = setting.change;
+        continue;
+      }
+      keys.push(keyFromSpec(setting, "setting"));
+      taken.add(setting.name);
+    }
+    // The gateway lists Omnesis's settings with the descriptor; the CLI's own
+    // list stands in for a gateway that does not.
+    const served = (descriptor as { frameworkSettings?: unknown }).frameworkSettings;
+    const framework = Array.isArray(served)
+      ? (served as SettingSpec[])
+      : frameworkSettingsFor(descriptor);
+    for (const setting of framework) {
+      if (taken.has(setting.name)) continue;
+      keys.push(keyFromSpec(setting, "omnesis-setting"));
+      taken.add(setting.name);
+    }
+  }
+  const spec = descriptor.hasAuthFlow ? descriptor.credentials : undefined;
   for (const field of spec?.fields ?? []) {
     if (taken.has(field.name)) continue;
     keys.push({
@@ -213,6 +277,8 @@ export function readSuppliedSettings(
 /** What was supplied, sorted by where it goes. */
 export interface SortedSettings {
   params: Record<string, string>;
+  /** Omnesis's own settings for the source, sent beside the params. */
+  settings: Record<string, string>;
   credentials: Record<string, string>;
 }
 
@@ -239,7 +305,7 @@ export function sortSuppliedSettings(
 ): SortedSettings {
   const keys = setupKeys(descriptor);
   const byKey = new Map(keys.map((k) => [k.key, k]));
-  const sorted: SortedSettings = { params: {}, credentials: {} };
+  const sorted: SortedSettings = { params: {}, settings: {}, credentials: {} };
   for (const [name, value] of Object.entries(supplied)) {
     const key = byKey.get(name);
     if (!key) {
@@ -248,8 +314,19 @@ export function sortSuppliedSettings(
           `See them with: omnesis sources describe ${descriptor.id}`,
       );
     }
-    if (key.kind !== "setting") {
+    if (key.kind === "account-credential" || key.kind === "provider-credential") {
       sorted.credentials[name] = value;
+      continue;
+    }
+    if (key.spec && value !== "") {
+      const parsed = schemaFromSettingSpecs([{ ...key.spec, required: false }]).parse({
+        [name]: value,
+      });
+      if (!parsed.ok) refuse(formatConfigIssues(parsed.issues));
+    }
+    if (key.kind === "omnesis-setting") {
+      // Left blank, the source starts with the broader value, as if not given.
+      if (value.trim() !== "") sorted.settings[name] = value;
       continue;
     }
     if (key.options && value !== "" && !key.options.some((o) => o.value === value)) {

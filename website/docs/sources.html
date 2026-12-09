@@ -169,11 +169,15 @@
         <p>
           A <strong>source</strong> is one account's data from one platform, such as a Gmail mailbox
           or your Apple Notes. A <strong>provider</strong> is one sign-in that serves several source
-          types: signing in to Google once covers Gmail, Calendar, Drive, and Contacts. Most sources
-          run on a collector — some on any machine, some only on macOS because they read local Apple
-          databases. A few run inside the <a href="apps">phone apps</a> and push straight to the
-          gateway. A handful live on the gateway itself: Web Pages (type <code>web</code>), fed by
-          the browser extension and by Safari on iPhone, and the Omnesis-native sources listed under
+          types: signing in to Google once covers Gmail, Calendar, Drive, and Contacts. One sign-in
+          can also cover several accounts, such as several Slack workspaces. Adding the source then
+          offers each account that is not a source yet, all selected, and adds the ones you keep;
+          without a terminal, <code>omnesis sources add</code> adds them all, and
+          <code>--account</code> names the ones to add. Most sources run on a collector — some on
+          any machine, some only on macOS because they read local Apple databases. A few run inside
+          the <a href="apps">phone apps</a> and push straight to the gateway. A handful live on the
+          gateway itself: Web Pages (type <code>web</code>), fed by the browser extension and by
+          Safari on iPhone, and the Omnesis-native sources listed under
           <a href="#omnesis-itself">Omnesis itself</a>.
         </p>
         <p>
@@ -1165,7 +1169,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           The collector accepts at most 10,000 transcript files per source. It rejects a file above
           1 GiB before or after decompression. It also rejects a daily document above 16 MiB. One
           session can contain at most 4,000 daily documents, and one source can track at most
-          100,000 daily documents. A rejected file does not delete its last indexed documents.
+          100,000 daily documents. A rejected file does not delete its last indexed documents. A
+          partly damaged transcript keeps the days its readable part covers, sessions deleted beside
+          it are still removed, and the source shows a note naming the damaged files.
         </p>
         <div class="table-wrap">
           <table>
@@ -1473,8 +1479,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           For PDFs with repeated wide column gaps, extracted text preserves positioned segments in a
           labelled text block. Coordinates describe the source layout; they are not values or
           inferred table headings. This keeps otherwise empty columns distinguishable. Ordinary
-          prose stays plain text. Existing extracted copies change only when fetched again;
-          rebuilding a source deletes its indexed data before fetching it again.
+          prose stays plain text. Existing extracted copies change only when the source fetches the
+          file again, as a resync does.
         </p>
 
         <h3 id="local-files">Local Files</h3>
@@ -2238,6 +2244,86 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           its accounts, sums their documents, and tallies their states; click it to show or hide
           each account. It opens on its own when one of its accounts needs attention, such as an
           error or a sign-in to renew.
+        </p>
+
+        <h3 id="source-settings">Changing a source's settings</h3>
+        <p>
+          A source's settings are one list, the same in the portal, the CLI and the phone apps: the
+          settings its source type declares, such as a vault folder or the labels to skip, and the
+          ones Omnesis manages for it, such as how often it syncs and how far back it keeps items.
+          Each source lists only the settings that do something for it: a source whose data a phone
+          pushes has no <strong>Sync every</strong>, and one that reads no attachments has no
+          attachment settings. In the portal, open <strong>Settings…</strong> in the source's menu
+          on the Sources page; on a phone, open the source and tap <strong>Settings</strong>; on a
+          terminal, run <code>omnesis sources settings &lt;source&gt;</code>. Each setting shows its
+          value, where that value comes from (this source, a device's own value, every source of its
+          type, every source, the data retention window, or a default), and what changing it does:
+        </p>
+        <ul>
+          <li>
+            <strong>Applies from the next sync.</strong> The change takes effect on the source's
+            next sync, with nothing else to do.
+          </li>
+          <li>
+            <strong>Applies to new items.</strong> Items collected from then on follow it; the ones
+            already here keep what an earlier read made of them until the source is read again.
+            Saving offers <strong>Save and resync</strong>, which reads the source again in place
+            and keeps every item's identity; plain <strong>Save</strong> never starts one.
+          </li>
+          <li>
+            <strong>Defines the source.</strong> A setting such as the account or workspace the
+            source reads is fixed once it is added. To read another, add another source.
+          </li>
+        </ul>
+        <p>
+          A setting a source keeps per device, such as a folder path when several machines host it,
+          is listed under each device and changed for that device alone; one that is checked on its
+          machine, such as a folder that must exist, needs that device connected.
+          <strong>Reset</strong>, or emptying the field, clears the source's own value so the
+          broader one applies again. A source whose data is only ever pushed to the gateway cannot
+          be read again, so its settings offer no <strong>Save and resync</strong>; a resync asked
+          for while no device hosting the source is connected starts once one connects. Closing the
+          editor with changes not yet saved asks before discarding them. A value is checked before
+          it is saved, the same way as when the source was added, and a change made elsewhere in the
+          meantime is not overwritten: the editor shows the current values and asks to save again.
+          On a terminal, each setting is listed by the key <code>--set</code> takes and its label;
+          <code>--all</code> adds the advanced ones and <code>--verbose</code> says what each one
+          does.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p class="t-dim"># every setting, with where its value comes from</p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis sources settings imap:maya@example.com --all</span>
+            </p>
+            <p class="t-dim"># keep two years of mail and read the source again in place</p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis sources settings imap:maya@example.com --set maxAge=2y --resync</span
+              >
+            </p>
+            <p class="t-dim"># go back to the value every source of the type uses</p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis sources settings imap:maya@example.com --unset syncInterval</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          The same settings can be given while adding a source: under
+          <strong>More settings (optional)</strong> on the portal's add form, or with
+          <code>--set</code> on <code>omnesis sources add</code>. A collector older than its gateway
+          cannot take them when a source is added; the add is refused with a request to update the
+          collector, and the source can be added without them and changed afterwards. Such a
+          collector's own settings are listed without saying what changing them does. The values are
+          the <code>sources</code> entries of the configuration (see
+          <a href="operating#configuration">Operating → Configuration</a>), so
+          <code>omnesis config</code> edits the same values.
         </p>
 
         <h3 id="google-oauth-client">Google's OAuth client</h3>

@@ -19,8 +19,6 @@ import { join } from "node:path";
 import {
   AnthropicBackend,
   HttpAgentBackend,
-  buildBuiltinTools,
-  CitationReads,
   selectNonCitationTools,
   createBuiltinSpecialistRegistry,
   type ToolHandle,
@@ -45,7 +43,6 @@ import { directIndexWriteGate } from "../indexer/index-write-gate.js";
 import { bootOmnesisChat } from "../sources/omnesis-chat/index.js";
 import { listSources } from "../data/repositories/SourceRepository.js";
 import { retainOmnesisChatConversation } from "../sources/omnesis-chat/wiring.js";
-import { resolveSelfMemory } from "../brain/self-memory.js";
 import { AnswerService } from "../privacy/answer-service.js";
 import { PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { PrivacyAdminService } from "../privacy/admin-service.js";
@@ -55,6 +52,11 @@ import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import { captureKnowledgeRootContext } from "../brain/knowledge/root-context.js";
 import { namedPagesNote, renderKnowledgePageDirectory } from "../brain/knowledge/page-directory.js";
+import { resolveGatewayLocale } from "../i18n/index.js";
+import {
+  createExternalAnswerTools,
+  resolveExternalAnswerContext,
+} from "./external-answer-scope.js";
 import { renderNoteConversationContext } from "./note-context.js";
 import { makeReplayBackendFactory } from "./replay-factory.js";
 import {
@@ -62,11 +64,6 @@ import {
   resolveViewingTtlMs,
   type ConversationReadStatePort,
 } from "./conversation-read-state-service.js";
-import {
-  createGatewayDocumentByUrlPort,
-  createGatewayDocumentPort,
-  createGatewaySearchPort,
-} from "./ports.js";
 import { createGatewayAgentPorts } from "./tool-ports.js";
 import { AgentService, type AgentAnswerNotification, type AgentPromptContext } from "./service.js";
 import { StoredConversationReader } from "./conversation-reader.js";
@@ -75,6 +72,8 @@ import {
   renderSourceRestrictedAnswerSection,
   rendersTimeline,
 } from "./system-prompt.js";
+import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
+import type { AnswerHistoryReads } from "../privacy/context-reads.js";
 import type {
   HistoryCleanupCandidate,
   HistoryCleanupOutcome,
@@ -159,6 +158,7 @@ export interface AgentServiceDeps {
    * a gateway assembled without a config directory (tests, embedded harnesses).
    */
   getOperatorInstructions?: () => string;
+  getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   getKnowledgeRootMaxChars?: () => number;
   /** Snapshot at service construction; restart after changing the config. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
@@ -424,16 +424,19 @@ export function createAgentService(
       copyableValues?: boolean;
       authorization?: CorpusAuthorization;
       memoryWrites?: boolean;
+      scopeReads?: AnswerScopeReadObserver;
     },
   ): Promise<string> => {
     const restricted = options.authorization?.restricted === true;
-    const catalog = restricted ? [] : await analyticsDb.getCatalog();
+    const { catalog, selfMemory, selfPersonId } = await resolveExternalAnswerContext(
+      db,
+      analyticsDb,
+      options.authorization,
+      options.scopeReads,
+    );
     const sourceTypes = permittedSourceTypes(options.authorization);
     const experimental = restricted ? false : experimentalVisible();
-    const { selfMemory, selfPersonId } = resolveSelfMemory(db, !restricted);
-    // Deliberately NOT gated on `restricted`, unlike the catalog, the
-    // experimental sections and the self-memory above. Those are corpus
-    // exposure, which a scoped grant must not widen. This is the operator
+    // The operator's standing instructions apply to every audience. This is the operator
     // telling their own agent how to behave, and it applies whoever asked —
     // what may actually leave the machine is still the privacy reviewer's call.
     const operatorInstructions = deps.getOperatorInstructions?.() ?? "";
@@ -445,6 +448,7 @@ export function createAgentService(
       audience: options.audience,
       now: new Date(),
       timeZone: context.timeZone,
+      locale: context.locale ?? deps.getLocale?.(),
       catalog,
       sourceTypes,
       experimental,
@@ -455,7 +459,7 @@ export function createAgentService(
       selfPersonId,
       knowledgeRootContext:
         restricted || !knowledgeReads ? root.text : root.text + renderKnowledgePageDirectory(db),
-      knowledgeReads,
+      knowledgeReads: knowledgeReads && !options.authorization?.scopePolicies.length,
       memoryWrites: options.memoryWrites === true && !restricted,
       temporal: !restricted,
       messageCounts: !restricted,
@@ -488,45 +492,20 @@ export function createAgentService(
         copyableValues: profile === "interactive",
         memoryWrites: profile !== "answer",
       }),
-    externalAnswerScope: async (authorization) => {
-      // `annotate_many` resolves each citation through the same restricted
-      // document port, so a restricted caller can cite only what it may read.
-      const safeNames = new Set([
-        "search_many",
-        "fetch_many",
-        "lookup_document_by_url",
-        "annotate_many",
-      ]);
-      const citationReads = new CitationReads();
-      const document = createGatewayDocumentPort(
+    externalAnswerScope: async (authorization, scopeReads) => {
+      const tools = createExternalAnswerTools({
         db,
+        analyticsDb,
+        searchPipeline,
         syncStatus,
-        { knowledgeReads, allowVerifiedAnswers },
         authorization,
-      );
-      const tools = buildBuiltinTools({
-        citationReads,
-        experimental: false,
-        ports: {
-          search: createGatewaySearchPort(
-            searchPipeline,
-            syncStatus,
-            db,
-            authorization,
-            knowledgeReads,
-          ),
-          document,
-          documentByUrl: createGatewayDocumentByUrlPort(
-            db,
-            syncStatus,
-            authorization,
-            knowledgeReads,
-          ),
-        },
-      }).filter((tool) => safeNames.has(tool.name));
+        knowledgeReads,
+        allowVerifiedAnswers,
+        scopeReads,
+      });
       const base = await buildLiveSystemPrompt(
         {},
-        { audience: "interactive", citationSurface: false, authorization },
+        { audience: "interactive", citationSurface: false, authorization, scopeReads },
       );
       return {
         tools,
@@ -608,6 +587,7 @@ export function createAgentService(
 
 /** Everything {@link AgentLifecycle} needs beyond the agent's own ports. */
 export interface AgentLifecycleDeps {
+  scopeHistoryReads?: AnswerHistoryReads;
   inferenceRegistry: InferenceRegistry;
   /** Config snapshot the initial boot resolves the agent from. */
   config: ReturnType<ConfigStore["get"]>;
@@ -671,6 +651,8 @@ export interface AgentLifecycleDeps {
   notifyPrivacyApproval?: (approvalId: string) => Promise<void>;
   /** Every newly held answer, as it is held; see AnswerService's `onApprovalHeld`. */
   onPrivacyApprovalHeld?: () => void;
+  /** An answer's first disclosure to its agent; see AnswerService's `onEgressRecorded`. */
+  onPrivacyEgressRecorded?: () => void;
   /** Best-effort push delivery for a turn that outlived its `notifyAfterMs` budget. */
   notifyAgentAnswer?: (notification: AgentAnswerNotification) => Promise<void>;
   /** Best-effort push for a conversation that just became unread. */
@@ -1009,12 +991,14 @@ export class AgentLifecycle {
     this.privacyReviewerMaxToolIterations = maxToolIterations;
     return new AnswerService({
       db: this.deps.db,
+      scopeHistoryReads: this.deps.scopeHistoryReads,
       writeGate: this.deps.writeGate,
       agent: agentService,
       reviewer: this.privacyReviewer,
       policyStore: this.privacyPolicyStore,
       notifyApproval: this.deps.notifyPrivacyApproval,
       onApprovalHeld: this.deps.onPrivacyApprovalHeld,
+      onEgressRecorded: this.deps.onPrivacyEgressRecorded,
     });
   }
 
@@ -1057,6 +1041,7 @@ export class AgentLifecycle {
         watchFiringCount: this.deps.watchFiringCount,
         ...(this.deps.watchPreflight ? { watchPreflight: this.deps.watchPreflight } : {}),
         ...operatorInstructionsSeam(this.deps.operatorInstructions),
+        getLocale: () => resolveGatewayLocale(this.deps.configStore.get().locale),
         getOmnesisChatRuntime: () => this.omnesisChatRuntime,
         notifyAgentAnswer: this.deps.notifyAgentAnswer,
         conversationReadState: this.conversationReadState,

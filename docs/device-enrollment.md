@@ -1099,7 +1099,10 @@ certificate. Only a matching comparison and gateway approval let it redeem a cre
 
 `POST /_relay/v3/signup/start` is signed by the gateway's owner key and returns
 `authorizeUrl`, `connectUrl`, `code`. After sign-in, subject to the relay's
-`OMNESIS_CLOUD_RELAY_SIGNUP_POLICY` (`closed`, `invite`, `open`),
+sign-up policy (`closed`, `invite`, `open`; set by
+`OMNESIS_CLOUD_RELAY_SIGNUP_POLICY` or, while the relay runs, a sign-up flag;
+see `packages/cloud-relay/README.md`), which decides only whether a new account
+may be created,
 `POST /_relay/v3/signup/poll` returns an enrollment invitation and sign-in proof.
 The gateway registers with the invitation, then `POST /_relay/v3/signup/link`
 binds the account using its new owner session.

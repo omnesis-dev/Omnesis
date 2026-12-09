@@ -70,6 +70,7 @@ export default defineStructuredSource({
   authType: "local",
   unitName: "sessions",
   contract: {
+    outputRevision: 1,
     // The host resolves the stored cursor against this before `sync` runs,
     // so the sync below only ever receives the current shape.
     state: screenTimeStateSpec,
@@ -86,6 +87,7 @@ export default defineStructuredSource({
   analyticsSchemas: allSchemas,
   config: configSchema.object({
     dbPath: configSchema.path({
+      change: "next-sync",
       label: "Screen Time database",
       // Member-scoped: it names a file on one Mac, and a second Mac hosting
       // this source has its own.

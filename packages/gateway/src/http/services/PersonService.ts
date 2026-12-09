@@ -43,7 +43,10 @@ import {
 } from "../../domain/merge/rule-groups.js";
 import { ValidationError } from "../errors.js";
 import { listSelfIdentitySources } from "../../self-identity-sources.js";
-import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
+import {
+  knowledgeDocumentsReadable,
+  matchReadableDocumentIdPrefix,
+} from "../../brain/knowledge/retrieval-fence.js";
 import type {
   PersonBrowseCursor,
   PersonSortBy,
@@ -299,8 +302,18 @@ export class PersonService {
     return result;
   }
 
+  /** People per document; a document the reader may not see reports none, like an unknown id. */
   bulkAssignDocumentsSummary(ids: string[]) {
-    return getDocumentsPeopleSummary(this.db, ids);
+    const readable = knowledgeDocumentsReadable(
+      this.db,
+      ids.map((documentId) => ({ documentId })),
+    );
+    const summary = getDocumentsPeopleSummary(
+      this.db,
+      ids.filter((_, index) => readable[index]),
+    );
+    for (const id of ids) summary[id] ??= { people: [], total: 0 };
+    return summary;
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -384,7 +397,7 @@ export class PersonService {
     matches: string[];
     people: ReturnType<typeof getDocumentPeople>;
   } {
-    const matches = matchDocumentIdPrefix(this.db, idPrefix);
+    const matches = matchReadableDocumentIdPrefix(this.db, idPrefix);
     return {
       matches,
       people: matches.length === 1 ? getDocumentPeople(this.db, matches[0]!) : [],

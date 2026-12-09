@@ -22,10 +22,8 @@
 #   - config dir /tmp/omnesis-ios-e2e (wiped on each run)
 #   - universe e2e-minimal (slim, deterministic, fast boot)
 #
-# The shell script does NOT register iOS as a paired device — the tests
-# use the bootstrap admin token directly, bypassing the pairing flow.
-# Pairing-flow E2E coverage is a follow-up; this wrapper is intentionally
-# scoped to "the Swift transport classes decode real gateway responses."
+# Tests use a genuinely paired owner phone, so native-only owner boundaries
+# are exercised as well as the transport response shapes.
 
 set -euo pipefail
 
@@ -83,6 +81,7 @@ fi
 cleanup() {
   echo "→ Stopping synth gateway…"
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
+  rm -f /tmp/omnesis-ios-e2e-config.json
 }
 # Startup can fail after spawning either process; always tear both down.
 trap cleanup EXIT
@@ -106,10 +105,17 @@ echo "→ Gateway up. Token captured."
 
 # Opt into only the products this fixture exercises. Keep the Brain off so
 # autonomous background work cannot alter the live transport test's inputs.
-for feature in tasks watches; do
+for feature in tasks watches sourceFilters; do
   curl --fail --silent --show-error --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
     -X PUT --data '{"enabled":true}' "${URL}/admin/lab/$feature" >/dev/null
+done
+# Filter lists reach the gateway on each source's next sync once the opt-in
+# is on, so sync every source now instead of waiting for its interval.
+for source_id in $(curl -skf -H "Authorization: Bearer $TOKEN" "${URL}/admin/sources" |
+  python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(s['id'] for s in d.get('items', d.get('sources', []))))"); do
+  curl -sk -o /dev/null -H "Authorization: Bearer $TOKEN" -X POST \
+    "${URL}/admin/sources/$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$source_id")/sync" || true
 done
 
 # Poll until Jane Doe resolves in the people graph. `synth-gateway.sh
@@ -142,12 +148,8 @@ echo "→ Running OmnesisTests/GatewayLiveE2ETests against the gateway…"
 # XCTSkip if it's missing — so running xcodebuild test directly without
 # this wrapper script skips the suite cleanly.
 CONFIG_FILE=/tmp/omnesis-ios-e2e-config.json
-# The config carries the gateway admin token; create it owner-only from the
-# start (umask in a subshell, no world-readable window) and remove it on exit.
-(umask 077; python3 -c "
-import json, sys
-json.dump({'gatewayURL': '$URL', 'apiToken': '$TOKEN'}, sys.stdout)
-" > "$CONFIG_FILE")
+# Pair a real owner phone; the helper writes its short-lived config owner-only.
+node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" ios "$CONFIG_FILE"
 RESULT_DIR="$(mktemp -d)"
 trap 'cleanup; rm -f "$CONFIG_FILE"; rm -rf "$RESULT_DIR"' EXIT
 

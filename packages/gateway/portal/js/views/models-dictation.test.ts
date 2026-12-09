@@ -52,7 +52,7 @@ describe("Gateway dictation setting", () => {
     api.getStatus.mockResolvedValue({ experimental: false, dictation: dictation({ enabled: true, active: true }) });
     await mount();
     expect(toggle().getAttribute("aria-checked")).toBe("true");
-    expect(host.querySelector(".experimental-tag")).toBeNull();
+    expect(host.textContent).not.toContain("Experimental");
   });
 
   it("switches the opt-in on through the config and shows the gateway's new state", async () => {

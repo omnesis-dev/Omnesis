@@ -539,6 +539,14 @@ export interface DeviceCapability {
   syncLease?: boolean;
   /** Accepts correlated collector-local health-check commands. */
   deviceDoctor?: true;
+  /**
+   * The collector speaks the source settings contract: its descriptors
+   * declare every setting with what changing it does, and it accepts
+   * Omnesis's own settings with `source.add`, applying them before the first
+   * sync. An older collector drops such settings unread, so a gateway sends
+   * them only where this is set.
+   */
+  sourceSettings?: true;
   /** First-party external-agent integration delivery contract. */
   agentIntegration?: {
     harness: "openclaw" | "hermes";

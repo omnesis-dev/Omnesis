@@ -54,7 +54,9 @@ describe("every job that runs Gradle restores the closest Gradle cache", () => {
       const cache = steps.find(isGradleCache);
       expect(cache, "no Gradle cache step").toBeTruthy();
       expect(cache.with.key).toMatch(/hashFiles\('android\/\*\*\/\*\.gradle\*'/u);
-      expect(cache.with.key.startsWith(cache.with["restore-keys"])).toBe(true);
+      // The first restore key is the key's own prefix: the closest older entry.
+      const [closest] = cache.with["restore-keys"].trim().split("\n");
+      expect(cache.with.key.startsWith(closest)).toBe(true);
       const gradle = steps.findIndex(runsGradle);
       if (gradle >= 0) expect(steps.indexOf(cache)).toBeLessThan(gradle);
     });
@@ -80,9 +82,12 @@ describe("each Gradle cache entry has one job that saves it", () => {
       expect(ids).toHaveLength(1);
     });
   }
-  test("the Android lane's build-and-test job saves the Linux entry", () => {
+  test("build-and-test saves the shared Linux entry and the journeys build its own", () => {
     const linux = [...savers].filter(([entry]) => entry.startsWith('"ubuntu-latest" '));
-    expect(linux.map(([, ids]) => ids)).toEqual([["android.yml build-and-test"]]);
+    expect(linux.map(([, ids]) => ids).sort()).toEqual([
+      ["android.yml build-and-test"],
+      ["mobile-journeys.yml android"],
+    ]);
   });
 });
 
@@ -109,7 +114,9 @@ describe("build-and-test resolves offline from an exact Gradle cache entry", () 
   });
 
   test("every job that restores the Linux entry names the same key", () => {
-    const linux = gradleJobs.filter(({ runsOn }) => runsOn === "ubuntu-latest");
+    const linux = gradleJobs.filter(
+      ({ id, runsOn }) => runsOn === "ubuntu-latest" && id !== "mobile-journeys.yml android",
+    );
     expect(linux.length).toBeGreaterThan(1);
     for (const { steps } of linux) expect(steps.find(isGradleCache).with.key).toBe(cache.with.key);
   });
@@ -154,6 +161,75 @@ describe("the live-gateway E2E resolves offline from an exact Gradle cache entry
       .filter((line) => /^\s*("\$GRADLEW"|\.\/gradlew)\s/u.test(line));
     expect(builds.length).toBeGreaterThan(1);
     for (const line of builds) expect(line.trim()).toMatch(/^"\$GRADLEW" /u);
+  });
+});
+
+// The journeys build compiles the app's androidTest sources and the connected
+// run resolves the test platform, neither of which build-and-test resolves, so
+// with the shared Linux entry alone it downloaded those from the repositories on
+// every run, and a miss or an HTTP 429 that outlasted Gradle's retries failed
+// it (#1635). It keeps an entry of its own, which only main saves, after the
+// connected run, and an exact hit takes both its Gradle runs offline.
+describe("the journeys build resolves offline from an exact entry of its own", () => {
+  const job = gradleJobs.find(({ id }) => id === "mobile-journeys.yml android");
+  const shared = gradleJobs
+    .find(({ id }) => id === "android.yml build-and-test")
+    .steps.find(isGradleCache);
+  const cache = job.steps.find(isGradleCache);
+  const offline = job.steps.find((step) => /OMNESIS_GRADLE_OFFLINE=true/u.test(step.run ?? ""));
+  const build = job.steps.find(runsGradle);
+  const lane = job.steps.find((step) =>
+    /run-mobile-journeys\.sh android/u.test(step.with?.script ?? ""),
+  );
+
+  test("its key covers the build files and both of its Gradle command lines", () => {
+    expect(cache.with.key).toMatch(
+      /^gradle-journeys-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/u,
+    );
+    for (const input of [
+      "android/**/*.gradle*",
+      "android/gradle/libs.versions.toml",
+      "android/gradle/wrapper/gradle-wrapper.properties",
+      "android/gradle.properties",
+      ".github/workflows/mobile-journeys.yml",
+      "scripts/run-mobile-journeys.sh",
+    ]) {
+      expect(cache.with.key).toContain(`'${input}'`);
+    }
+  });
+
+  test("a new key starts from its closest older entry, else the shared Linux entry", () => {
+    expect(cache.with["restore-keys"].trim().split("\n")).toEqual([
+      "gradle-journeys-${{ runner.os }}-${{ runner.arch }}-",
+      shared.with["restore-keys"],
+    ]);
+    // build-and-test's restore keys cannot match this entry.
+    expect(cache.with.key.startsWith(shared.with["restore-keys"])).toBe(false);
+  });
+
+  test("an exact hit, and only an exact hit, takes the build offline through the wrapper", () => {
+    expect(offline?.if).toBe(`steps.${cache.id}.outputs.cache-hit == 'true'`);
+    expect(job.steps.indexOf(offline)).toBeGreaterThan(job.steps.indexOf(cache));
+    expect(job.steps.indexOf(build)).toBeGreaterThan(job.steps.indexOf(offline));
+    expect(build.run.trim()).toMatch(
+      /^\$GITHUB_WORKSPACE\/scripts\/ci\/gradlew\.sh :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest /u,
+    );
+  });
+
+  test("the connected run honours the same offline switch", () => {
+    expect(job.steps.indexOf(lane)).toBeGreaterThan(job.steps.indexOf(offline));
+    const script = readFileSync(join(root, "scripts", "run-mobile-journeys.sh"), "utf8");
+    const runs = script.split("\n").filter((line) => /^\s*\.\/gradlew\s/u.test(line));
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toContain('"${args[@]}"');
+    expect(script).toMatch(
+      /\[\[ "\$\{OMNESIS_GRADLE_OFFLINE:-\}" == true \]\] && args\+=\(--offline\)/u,
+    );
+  });
+
+  test("the entry is saved after the connected run, so it holds what that run resolved", () => {
+    const save = job.steps.find(isGradleSave);
+    expect(job.steps.indexOf(save)).toBeGreaterThan(job.steps.indexOf(lane));
   });
 });
 

@@ -8,8 +8,9 @@
  * approval waiting for the owner, or a watch already running. Before that it
  * existed nowhere the owner could look. Two kinds of request are in that gap:
  *
- * - **compiling**: a connection's request whose compile is still running,
- *   held in memory by the connection-watch service, and
+ * - **compiling**: a connection's request whose compile is still running or
+ *   waits for a compile slot, held in memory by the connection-watch service;
+ *   a connection may have several, and each is listed, and
  * - **not compiled**: a compile an agent asked for that ended without a watch
  *   (a refusal, a timeout, or no valid watch), read from the compile's run in
  *   the cognition ledger, which also holds its transcript.
@@ -37,6 +38,8 @@ type Requester = { kind: "connection"; grantId: string } | { kind: "device"; dev
 export interface AgentWatchRequest {
   /** The compile run's id, or the client's request id while still compiling. */
   id: string;
+  /** While compiling: the id the watch will keep, whose page shows the compile live. */
+  watchId?: string;
   status: "compiling" | "refused" | "failed";
   condition: string;
   label: string | null;
@@ -49,6 +52,11 @@ export interface AgentWatchRequest {
   reasons?: string[];
   /** Fixed sentences for older compiles without explanations. */
   refusals: Array<{ code: string; sentence: string }>;
+  /**
+   * While compiling but waiting for a compile slot: how many other requests
+   * wait ahead of it. Absent once its compile runs.
+   */
+  queuedAhead?: number;
 }
 
 interface CompileRunRow {
@@ -116,11 +124,13 @@ export function listAgentWatchRequests(
     const key = requestKey(requester, payload.request, payload.conversationKey);
     if (seen.has(key)) return false;
     seen.add(key);
-    return row.status === "failed";
+    // A compile stopped because its watch was deleted is not a failure the owner should see.
+    return row.status === "failed" && row.failure_code !== "withdrawn";
   });
   return [
     ...compiling.map((entry): AgentWatchRequest => ({
       id: entry.requestId,
+      watchId: entry.watchId,
       status: "compiling",
       condition: entry.condition,
       label: entry.label,
@@ -129,6 +139,7 @@ export function listAgentWatchRequests(
       finishedAt: null,
       compileRunId: null,
       refusals: [],
+      ...(entry.queuedAhead === undefined ? {} : { queuedAhead: entry.queuedAhead }),
     })),
     ...latest.map(({ row, payload, requester }): AgentWatchRequest => ({
       id: row.id,

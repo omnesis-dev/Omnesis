@@ -47,6 +47,7 @@ import {
   watchVerdictSentence,
 } from "../watches/vocabulary.js";
 import { WatchNodeStateSection, WatchWatchStateSection } from "./state.js";
+import { t } from "../../lib/i18n.js";
 
 /**
  * The pane itself. It borrows the Sources debug drawer's chrome — sticky
@@ -72,16 +73,16 @@ export function WatchDagPane({
       ? watch.name
       : node?.kind === "sink"
         ? "sink"
-        : (node?.type ?? "Unknown node");
+        : (node?.type ?? t("debug.watchPane.unknownNode"));
   const subtitle = selection.kind === "node" && node?.kind === "node" ? node.id : null;
   return html`<div
     class="sources-drawer watch-dag-drawer"
     role="dialog"
-    aria-label=${`Watch definition — ${title}`}
+    aria-label=${t("debug.watchPane.ariaLabel", { title })}
   >
     <div class="sources-drawer-header">
       <h3>${title}${subtitle ? html` — <code>${subtitle}</code>` : null}</h3>
-      <button type="button" class="btn-tiny" onClick=${onClose}>close</button>
+      <button type="button" class="btn-tiny" onClick=${onClose}>${t("debug.watchPane.close")}</button>
     </div>
     <div class="sources-drawer-body">
       ${selection.kind === "watch"
@@ -100,9 +101,7 @@ export function WatchDagPane({
                 state=${state}
                 selectedKeyHash=${selectedKeyHash}
               />`
-          : html`<p class="privacy-empty">
-              This node is no longer part of the definition on screen.
-            </p>`}
+          : html`<p class="privacy-empty">${t("debug.watchPane.nodeGone")}</p>`}
     </div>
   </div>`;
 }
@@ -124,48 +123,41 @@ function WatchPane({ watch, dag, state, onSelectKey }) {
   // humanised, because they are facts about this install rather than part of
   // the definition.
   const runRows = [
-    ["Status", installedWatchStatusLabel(watch.status)],
-    ["Paused because", watch.note],
-    ["Firing policy", watchFiringPolicyLabel(definition?.firing_policy)],
-    ["Expires", definition?.expires_at ?? "Never — it has no horizon of its own"],
-    ["Ontology fingerprint", code(definition?.ontology_fingerprint)],
-    ["Delivery", delivery.text],
+    [t("debug.watchPane.rowStatus"), installedWatchStatusLabel(watch.status)],
+    [t("debug.watchPane.rowPausedBecause"), watch.note],
+    [t("debug.watchPane.rowFiringPolicy"), watchFiringPolicyLabel(definition?.firing_policy)],
+    [t("debug.watchPane.rowExpires"), definition?.expires_at ?? t("debug.watchPane.neverExpires")],
+    [t("debug.watchPane.rowOntologyFingerprint"), code(definition?.ontology_fingerprint)],
+    [t("debug.watchPane.rowDelivery"), delivery.text],
     // The referents the instruction names, on one line. A reader who never
     // opens the sink node still has to be able to see what the wake points at.
     [
-      "Referents",
+      t("debug.watchPane.rowReferents"),
       (delivery.bindings ?? []).map(([name, referent]) => `${name} = ${referent}`).join(", "),
     ],
-    ["Added", formatPrivacyDate(watchInstant(watch.addedAt))],
-    ["Watching from", `journal event ${watch.fromSeq ?? 0}`],
-    ["Watch id", code(watch.id)],
-    ["Name", code(definition?.name ?? watch.name)],
+    [t("debug.watchPane.rowAdded"), formatPrivacyDate(watchInstant(watch.addedAt))],
+    [t("debug.watchPane.rowWatchingFrom"), t("debug.watchPane.watchingFromSeq", { seq: watch.fromSeq ?? 0 })],
+    [t("debug.watchPane.rowWatchId"), code(watch.id)],
+    [t("debug.watchPane.rowName"), code(definition?.name ?? watch.name)],
   ];
   const verdict = watch?.verdict ?? null;
   return html`
     <${WatchWatchStateSection} state=${state} onSelectKey=${onSelectKey} />
     ${verdict
-      ? html`<${Section} title="Whether it is any good">
+      ? html`<${Section} title=${t("debug.watchPane.sectionVerdict")}>
           <p class="watch-pane-prose">
             ${watchVerdictSentence(watch)}.
           </p>
-          <p class="watch-pane-note">
-            Read from what this watch has caught, declined and been judged on. A
-            watch that has said nothing looks the same on every other section of
-            this page whether it is waiting, too narrow, or reaching nobody.
-          </p>
+          <p class="watch-pane-note">${t("debug.watchPane.verdictNote")}</p>
         <//>`
       : null}
-    <${Section} title="What you asked for">
+    <${Section} title=${t("debug.watchPane.sectionRequest")}>
       <p class="watch-pane-prose">
-        ${request ?? "This watch was written as a definition, so it carries no request."}
+        ${request ?? t("debug.watchPane.noRequest")}
       </p>
     <//>
-    <${Section} title="What it decides">
-      <p class="watch-pane-note">
-        An installed watch stores no approved interpretation. What it decides is the propositions
-        its judging nodes carry — the exact sentences a model is asked to answer.
-      </p>
+    <${Section} title=${t("debug.watchPane.sectionDecides")}>
+      <p class="watch-pane-note">${t("debug.watchPane.decidesNote")}</p>
       ${propositions.length > 0
         ? html`<ul class="watch-pane-list">
             ${propositions.map(
@@ -175,11 +167,9 @@ function WatchPane({ watch, dag, state, onSelectKey }) {
               </li>`,
             )}
           </ul>`
-        : html`<p class="privacy-empty">
-            Nothing is judged: this watch fires on a condition Omnesis decides outright.
-          </p>`}
+        : html`<p class="privacy-empty">${t("debug.watchPane.nothingJudged")}</p>`}
     <//>
-    <${Section} title="How it runs">
+    <${Section} title=${t("debug.watchPane.sectionHowRuns")}>
       <${Rows} rows=${runRows} />
       ${compileRunHref
         ? html`<p class="watch-pane-prose">
@@ -197,18 +187,13 @@ function WatchPane({ watch, dag, state, onSelectKey }) {
                 event.preventDefault();
                 navigate(compileRunHref);
               }}
-            >View the compile transcript</a>
+            >${t("debug.watchPane.viewCompileTranscript")}</a>
           </p>`
-        : html`<p class="watch-pane-note">
-            No compile transcript: this watch was installed from a hand-written definition.
-          </p>`}
+        : html`<p class="watch-pane-note">${t("debug.watchPane.noCompileTranscript")}</p>`}
     <//>
     ${constants.length > 0
-      ? html`<${Section} title="Constants">
-          <p class="watch-pane-note">
-            Values the compiler resolved from the corpus once, because they will never arrive as an
-            event.
-          </p>
+      ? html`<${Section} title=${t("debug.watchPane.sectionConstants")}>
+          <p class="watch-pane-note">${t("debug.watchPane.constantsNote")}</p>
           <ul class="watch-pane-list">
             ${constants.map(
               ([name, constant]) => html`<li key=${name}>
@@ -241,19 +226,19 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
       state=${state}
       selectedKeyHash=${selectedKeyHash}
     />
-    <${Section} title="What it is">
+    <${Section} title=${t("debug.watchPane.sectionNode")}>
       <${Rows}
         rows=${[
-          ["Type", code(node.type)],
-          ["Id", code(node.id)],
-          ["In one line", watchNodeSummary(raw)],
+          [t("debug.watchPane.rowType"), code(node.type)],
+          [t("debug.watchPane.rowId"), code(node.id)],
+          [t("debug.watchPane.rowInOneLine"), watchNodeSummary(raw)],
           [
-            "Holds state",
+            t("debug.watchPane.rowHoldsState"),
             traits === null
-              ? "This build does not recognise the type, so it makes no claim."
+              ? t("debug.watchPane.stateUnknown")
               : isWatchNodeStateful(raw)
-                ? "Yes — a cell lives between arm and fire"
-                : "No — it evaluates on arrival and keeps nothing",
+                ? t("debug.watchPane.stateYes")
+                : t("debug.watchPane.stateNo"),
           ],
         ]}
       />
@@ -261,11 +246,9 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
         ? html`<p class="watch-pane-prose watch-pane-comment">${raw.comment}</p>`
         : null}
     <//>
-    <${Section} title="Inputs">
+    <${Section} title=${t("debug.watchPane.sectionInputs")}>
       ${inbound.length === 0
-        ? html`<p class="privacy-empty">
-            Nothing upstream — this is a trip-wire, armed by the journal.
-          </p>`
+        ? html`<p class="privacy-empty">${t("debug.watchPane.nothingUpstream")}</p>`
         : html`<ul class="watch-pane-list">
             ${inbound.map(
               (edge) => html`<li key=${edge.from}>
@@ -275,15 +258,13 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
                     ${edge.role}
                   </span>
                   ${edge.broadcast
-                    ? html`<span class="watch-dag-note broadcast">broadcast</span>`
+                    ? html`<span class="watch-dag-note broadcast">${t("debug.watchPane.broadcast")}</span>`
                     : null}
                 </div>
                 ${edge.key
-                  ? html`<${ExpressionMap} map=${edge.key} caption="Keyed by" />`
+                  ? html`<${ExpressionMap} map=${edge.key} caption=${t("debug.watchPane.keyedBy")} />`
                   : html`<p class="watch-pane-note">
-                      No key on this edge${edge.broadcast
-                        ? " — it fans out to every live key."
-                        : "."}
+                      ${t("debug.watchPane.noKeyOnEdge", { suffix: edge.broadcast ? t("debug.watchPane.fansOut") : "." })}
                     </p>`}
               </li>`,
             )}
@@ -291,25 +272,25 @@ function NodePane({ node, dag, state, selectedKeyHash }) {
       <${Rows}
         rows=${[
           [
-            "Keyed",
+            t("debug.watchPane.rowKeyed"),
             node.keyed
-              ? `Yes — one cell per (${node.keyComponents.join(", ")})`
-              : "No — one global cell",
+              ? t("debug.watchPane.keyedYes", { components: node.keyComponents.join(", ") })
+              : t("debug.watchPane.keyedNo"),
           ],
-          ["Cancellable", traits === null ? null : traits.cancellable ? "Yes" : "No"],
+          [t("debug.watchPane.rowCancellable"), traits === null ? null : traits.cancellable ? t("debug.watchPane.yes") : t("debug.watchPane.no")],
         ]}
       />
     <//>
     ${nodeDetail(node.type, raw)}
     ${badges.length > 0
-      ? html`<${Section} title="Behaviour">
+      ? html`<${Section} title=${t("debug.watchPane.sectionBehaviour")}>
           <${Rows} rows=${badges.map((badge) => [badge.label, badge.title])} />
         <//>`
       : null}
     ${isPlainObject(raw.output_map)
-      ? html`<${Section} title="Output">
+      ? html`<${Section} title=${t("debug.watchPane.sectionOutput")}>
           <p class="watch-pane-note">
-            What this node hands downstream, and the name each field arrives under.
+            ${t("debug.watchPane.outputNote")}
           </p>
           <${ExpressionMap} map=${raw.output_map} />
         <//>`
@@ -329,18 +310,18 @@ function nodeDetail(type, node) {
 
 const NODE_DETAILS = {
   "source.document_event": (node) => html`
-    <${Section} title="Filter">
+    <${Section} title=${t("debug.watchPane.sectionFilter")}>
       <${Rows}
         rows=${[
-          ["Source", textList(node.filter?.source)],
-          ["Document type", textList(node.filter?.documentType)],
-          ["Events", textList(node.filter?.event)],
+          [t("debug.watchPane.rowSource"), textList(node.filter?.source)],
+          [t("debug.watchPane.rowDocType"), textList(node.filter?.documentType)],
+          [t("debug.watchPane.rowEvents"), textList(node.filter?.event)],
         ]}
       />
       ${Array.isArray(node.filter?.metadata) && node.filter.metadata.length > 0
         ? html`<${Rows}
             rows=${node.filter.metadata.map((predicate, index) => [
-              index === 0 ? "Metadata" : "",
+              index === 0 ? t("debug.watchPane.rowMetadata") : "",
               code(metadataPredicateText(predicate)),
             ])}
           />`
@@ -348,155 +329,159 @@ const NODE_DETAILS = {
       ${Array.isArray(node.filter?.people) && node.filter.people.length > 0
         ? html`<${Rows}
             rows=${node.filter.people.map((predicate, index) => [
-              index === 0 ? "People" : "",
+              index === 0 ? t("debug.watchPane.rowPeople") : "",
               personPredicateText(predicate),
             ])}
           />`
         : null}
     <//>
     ${isPlainObject(node.recall)
-      ? html`<${Section} title="Recall">
-          <p class="watch-pane-note">
-            How a document is put in front of the judge. The arms are OR-composed, and nomination
-            is never firing.
-          </p>
+      ? html`<${Section} title=${t("debug.watchPane.sectionRecall")}>
+          <p class="watch-pane-note">${t("debug.watchPane.recallNote")}</p>
           <${Rows}
             rows=${[
-              ["Semantic query", node.recall.semantic?.query],
+              [t("debug.watchPane.rowSemanticQuery"), node.recall.semantic?.query],
               [
-                "Similarity floor",
+                t("debug.watchPane.rowSimilarityFloor"),
                 Number.isFinite(node.recall.semantic?.threshold)
                   ? String(node.recall.semantic.threshold)
                   : null,
               ],
-              ["Literal terms", textList(node.recall.lexical?.terms)],
-              ["Term kind", node.recall.lexical?.match],
+              [
+                t(
+                  node.recall.lexical?.match === "regex"
+                    ? "debug.watchPane.rowRegexPatterns"
+                    : "debug.watchPane.rowLiteralTerms",
+                ),
+                textList(node.recall.lexical?.terms),
+              ],
+              [t("debug.watchPane.rowTermKind"), node.recall.lexical?.match],
             ]}
           />
         <//>`
       : null}
     ${isPlainObject(node.judge)
-      ? html`<${Section} title="Judge">
+      ? html`<${Section} title=${t("debug.watchPane.sectionJudge")}>
           <p class="watch-pane-prose">${node.judge.proposition}</p>
           <${SchemaTable} schema=${node.judge.output_schema} />
         <//>`
       : null}
   `,
   "source.analytics_row": (node) => html`
-    <${Section} title="Rows">
+    <${Section} title=${t("debug.watchPane.sectionRows")}>
       <${Rows}
         rows=${[
-          ["Table", code(node.table)],
-          ["Arrivals", textList(node.op)],
-          ["Backfill", node.backfill ?? "ignore"],
+          [t("debug.watchPane.rowTable"), code(node.table)],
+          [t("debug.watchPane.rowArrivals"), textList(node.op)],
+          [t("debug.watchPane.rowBackfill"), node.backfill ?? "ignore"],
         ]}
       />
       ${node.predicate ? html`<${Code} text=${node.predicate} />` : null}
     <//>
   `,
   "source.open_loop": (node) => html`
-    <${Section} title="Loops">
+    <${Section} title=${t("debug.watchPane.sectionLoops")}>
       <${Rows}
         rows=${[
-          ["Arrivals", textList(node.op)],
-          ["Named loops", textList(node.loop_ids) ?? "Any loop"],
-          ["States", textList(node.filter?.state)],
-          ["Actors", textList(node.filter?.actors)],
-          ["Involved", textList(node.filter?.involved)],
+          [t("debug.watchPane.rowArrivals"), textList(node.op)],
+          [t("debug.watchPane.rowNamedLoops"), textList(node.loop_ids) ?? t("debug.watchPane.anyLoop")],
+          [t("debug.watchPane.rowStates"), textList(node.filter?.state)],
+          [t("debug.watchPane.rowActors"), textList(node.filter?.actors)],
+          [t("debug.watchPane.rowInvolved"), textList(node.filter?.involved)],
         ]}
       />
     <//>
   `,
   "source.time": (node) => html`
-    <${Section} title="Clock">
+    <${Section} title=${t("debug.watchPane.sectionClock")}>
       <${Rows}
         rows=${[
-          ["Recurring", code(node.recurring)],
-          ["One-off", node.one_off],
+          [t("debug.watchPane.rowRecurring"), code(node.recurring)],
+          [t("debug.watchPane.rowOneOff"), node.one_off],
         ]}
       />
     <//>
   `,
   "stateless.transform": (node) => html`
-    <${Section} title="Query">
+    <${Section} title=${t("debug.watchPane.sectionQuery")}>
       <${SqlQuery} text=${node.query} />
     <//>
   `,
   "stateful.wait": (node) => html`
-    <${Section} title="Wait">
-      <${Rows} rows=${[["Duration", node.duration]]} />
-      <p class="watch-pane-note">The wait is the deadline: its expiry is the fire.</p>
+    <${Section} title=${t("debug.watchPane.sectionWait")}>
+      <${Rows} rows=${[[t("debug.watchPane.rowDuration"), node.duration]]} />
+      <p class="watch-pane-note">${t("debug.watchPane.waitNote")}</p>
     <//>
   `,
   "stateful.and": (node) => html`
-    <${Section} title="Join">
-      <${Rows} rows=${[["Deadline", node.deadline]]} />
+    <${Section} title=${t("debug.watchPane.sectionJoin")}>
+      <${Rows} rows=${[[t("debug.watchPane.rowDeadline"), node.deadline]]} />
     <//>
   `,
   "stateful.threshold": (node) => html`
-    <${Section} title="Threshold">
+    <${Section} title=${t("debug.watchPane.sectionThreshold")}>
       <${Rows}
         rows=${[
-          ["Arms needed", Number.isInteger(node.n) ? String(node.n) : null],
-          ["Deadline", node.deadline],
+          [t("debug.watchPane.rowArmsNeeded"), Number.isInteger(node.n) ? String(node.n) : null],
+          [t("debug.watchPane.rowDeadline"), node.deadline],
         ]}
       />
     <//>
   `,
   "stateful.sequence": (node) => html`
-    <${Section} title="Order">
+    <${Section} title=${t("debug.watchPane.sectionOrder")}>
       <p class="watch-pane-prose">
-        ${Array.isArray(node.order) ? node.order.join(" → ") : "No order declared."}
+        ${Array.isArray(node.order) ? node.order.join(" → ") : t("debug.watchPane.noOrder")}
       </p>
-      <${Rows} rows=${[["Deadline", node.deadline]]} />
+      <${Rows} rows=${[[t("debug.watchPane.rowDeadline"), node.deadline]]} />
     <//>
   `,
   "stateful.cooldown": (node) => html`
-    <${Section} title="Cooldown">
-      <${Rows} rows=${[["Minimum interval", node.min_interval]]} />
+    <${Section} title=${t("debug.watchPane.sectionCooldown")}>
+      <${Rows} rows=${[[t("debug.watchPane.rowMinInterval"), node.min_interval]]} />
     <//>
   `,
   "stateful.persistence": (node) => html`
-    <${Section} title="Persistence">
+    <${Section} title=${t("debug.watchPane.sectionPersistence")}>
       <${Rows}
         rows=${[
-          ["Window", node.duration],
-          ["Events needed", Number.isInteger(node.min_events) ? String(node.min_events) : null],
+          [t("debug.watchPane.rowWindow"), node.duration],
+          [t("debug.watchPane.rowEventsNeeded"), Number.isInteger(node.min_events) ? String(node.min_events) : null],
         ]}
       />
     <//>
   `,
   sql: (node) => html`
-    <${Section} title="Query">
+    <${Section} title=${t("debug.watchPane.sectionQuery")}>
       <${SqlQuery} text=${node.query} />
       <${Rows}
         rows=${[
-          ["Fires on", node.fire_on],
-          ["Level before the first run", node.initial_level],
-          ["Re-run interval", node.timer],
-          ["Must hold for", node.persistence],
-          ["Deadline", node.deadline],
+          [t("debug.watchPane.rowFiresOn"), node.fire_on],
+          [t("debug.watchPane.rowInitialLevel"), node.initial_level],
+          [t("debug.watchPane.rowRerunInterval"), node.timer],
+          [t("debug.watchPane.rowMustHoldFor"), node.persistence],
+          [t("debug.watchPane.rowDeadline"), node.deadline],
         ]}
       />
     <//>
   `,
   llm: (node) => html`
-    <${Section} title="Deliberation">
-      <${Rows} rows=${[["Mode", node.mode]]} />
+    <${Section} title=${t("debug.watchPane.sectionDeliberation")}>
+      <${Rows} rows=${[[t("debug.watchPane.rowMode"), node.mode]]} />
       <p class="watch-pane-prose">${node.proposition}</p>
       <${SchemaTable} schema=${node.output_schema} />
       <${Rows}
         rows=${[
-          ["Fires when", code(node.fire_when ?? "decision")],
-          ["Horizon", node.scope?.horizon],
-          ["Tools", textList(node.tools)],
+          [t("debug.watchPane.rowFiresWhen"), code(node.fire_when ?? "decision")],
+          [t("debug.watchPane.rowHorizon"), node.scope?.horizon],
+          [t("debug.watchPane.rowTools"), textList(node.tools)],
           [
-            "Budget",
+            t("debug.watchPane.rowBudget"),
             isPlainObject(node.budget)
-              ? `${node.budget.tool_calls} tool calls · ${node.budget.tokens} tokens`
+              ? t("debug.watchPane.budgetValue", { calls: node.budget.tool_calls, tokens: node.budget.tokens })
               : null,
           ],
-          ["Deadline", node.deadline],
+          [t("debug.watchPane.rowDeadline"), node.deadline],
         ]}
       />
     <//>
@@ -521,9 +506,9 @@ function metadataPredicateText(predicate) {
 function personPredicateText(predicate) {
   if (!isPlainObject(predicate)) return null;
   if (typeof predicate.person === "string") return `${predicate.role}: ${predicate.person}`;
-  if (predicate.isSelf === true) return `${predicate.role}: you`;
-  if (predicate.isSelf === false) return `${predicate.role}: anyone but you`;
-  return `${predicate.role}: anyone`;
+  if (predicate.isSelf === true) return t("debug.watchPane.personYou", { role: predicate.role });
+  if (predicate.isSelf === false) return t("debug.watchPane.personAnyoneButYou", { role: predicate.role });
+  return t("debug.watchPane.personAnyone", { role: predicate.role });
 }
 
 // ── The sink ────────────────────────────────────────────────────────────────
@@ -531,33 +516,29 @@ function personPredicateText(predicate) {
 function SinkPane({ node }) {
   const delivery = watchDeliveryFields(node.delivery);
   return html`
-    <${Section} title="Input">
-      <${Rows} rows=${[["From", code(node.node?.input)]]} />
+    <${Section} title=${t("debug.watchPane.sectionInput")}>
+      <${Rows} rows=${[[t("debug.watchPane.rowFrom"), code(node.node?.input)]]} />
       <p class="watch-pane-note">
-        The terminal node. What it hands the sink is what the firing carries.
+        ${t("debug.watchPane.sinkInputNote")}
       </p>
     <//>
     ${isPlainObject(node.node?.output_map)
-      ? html`<${Section} title="Output">
-          <p class="watch-pane-note">The fields a firing is recorded with.</p>
+      ? html`<${Section} title=${t("debug.watchPane.sectionOutput")}>
+          <p class="watch-pane-note">${t("debug.watchPane.sinkOutputNote")}</p>
           <${ExpressionMap} map=${node.node.output_map} />
         <//>`
-      : html`<${Section} title="Output">
-          <p class="privacy-empty">
-            No output map: the firing carries the terminal node's own output.
-          </p>
+      : html`<${Section} title=${t("debug.watchPane.sectionOutput")}>
+          <p class="privacy-empty">${t("debug.watchPane.noSinkOutputMap")}</p>
         <//>`}
-    <${Section} title="Delivery">
+    <${Section} title=${t("debug.watchPane.sectionDelivery")}>
       ${delivery
         ? html`
             <${Rows}
-              rows=${[["Kind", code(delivery.kind)], ...delivery.fields]}
+              rows=${[[t("debug.watchPane.rowKind"), code(delivery.kind)], ...delivery.fields]}
             />
             ${delivery.note ? html`<p class="watch-pane-note">${delivery.note}</p>` : null}
           `
-        : html`<p class="privacy-empty">
-            Delivers nowhere. Every firing is recorded and nobody is told.
-          </p>`}
+        : html`<p class="privacy-empty">${t("debug.watchPane.deliversNowhere")}</p>`}
     <//>
     <${WatchRawJson} value=${{ sink: node.node, delivery: node.delivery }} />
   `;
@@ -611,11 +592,9 @@ function ExpressionMap({ map, caption = null }) {
 function SchemaTable({ schema }) {
   const entries = isPlainObject(schema) ? Object.entries(schema) : [];
   if (entries.length === 0) {
-    return html`<p class="watch-pane-note">
-      The answer carries no fields of its own — the decision is the whole of it.
-    </p>`;
+    return html`<p class="watch-pane-note">${t("debug.watchPane.answersEmpty")}</p>`;
   }
-  return html`<${ExpressionMap} map=${schema} caption="Answers in" />`;
+  return html`<${ExpressionMap} map=${schema} caption=${t("debug.watchPane.answersIn")} />`;
 }
 
 /** DuckDB uses the SQL tab's PostgreSQL formatter, with Watch DSL references. */
@@ -651,7 +630,7 @@ function code(value) {
  */
 export function WatchRawJson({ value }) {
   return html`<details class="watch-dag-raw" open>
-    <summary>Raw JSON</summary>
+    <summary>${t("debug.watchPane.rawJson")}</summary>
     <pre><${JsonCode} text=${JSON.stringify(value, null, 2) ?? "null"} /></pre>
   </details>`;
 }

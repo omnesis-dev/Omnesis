@@ -34,6 +34,13 @@
  * answers tells it the section contains answers.
  */
 
+import {
+  MAX_PATTERN_INSTRUCTIONS,
+  MAX_PATTERN_LENGTH,
+  MAX_PATTERN_SIZE,
+  MAX_PATTERN_TEXT,
+  MAX_PATTERNS_PER_ARM,
+} from "../runtime/pattern.js";
 import { ontologyDigest } from "./ontology-digest.js";
 import { MODEL_REFUSAL_CODES } from "./refusal.js";
 import { dslSchemaReference } from "./schema-reference.js";
@@ -263,8 +270,14 @@ were given) and \`ontology_fingerprint\`.
 
 # Source nodes — trip-wires the journal instantiates
 
-**source.document_event** — one document arriving. Filter on the source, the event ops,
-the document type, metadata predicates and role-based person predicates. There is no
+**source.document_event** — one document arriving, changing or being removed. Filter on
+the source, the event ops, the document type, metadata predicates and role-based person
+predicates. The ops are \`created\`, \`updated\` and \`deleted\`. A \`deleted\` event is the
+source reporting an item gone — a cancelled appointment, a withdrawn message — and it
+describes the document as it last stood: its title, metadata and people are still there to
+filter on, its body and its index are not, so match a deletion structurally and never
+with a semantic recall. A lexical term meets only a deletion's title, and an exact lexical
+recall cannot prove a deletion at all. There is no
 direction field on a document: *inbound* is a \`sender\` mention with \`isSelf: false\`,
 *outbound* is \`sender\` with \`isSelf: true\`. A person role the source does not declare
 is an error. The roles each source declares are listed under "The world you are compiling
@@ -298,9 +311,27 @@ when the request permits; terms may also be common. Do
 not refuse a request just because its literal term occurs frequently. The compile
 replay estimates firing frequency and a high rate requires the owner's confirmation.
 
+Declare \`match: "regex"\` when the request is about a *shape* rather than one literal: "any
+invoice number like INV- and four to six digits", "a tracking code of two letters and nine
+digits", "an order number after #". Each entry of \`terms\` is then a regular expression
+(JavaScript syntax, written as a JSON string, so a backslash is doubled: \`"INV-\\\\d{4,6}"\`).
+Use regex only when no fixed list of terms can say it; a word or phrase belongs in
+\`token\` or \`phrase\`, which ignore punctuation the way people write it. A pattern
+matches anywhere in the title or body, always ignores case, and is not normalized: write
+the punctuation you expect. \`\\w\` and \`\\b\` count letters and digits of every script.
+Supported: literals, \`.\`, classes such as \`[A-Z0-9]\` and \`\\d \\w \\s \\p{L}\`, groups,
+\`|\`, \`? * + {n} {n,m}\` and \`\\b\`. Not supported: backreferences, lookahead or
+lookbehind, and the \`^\`/\`$\` anchors. A pattern is at most ${MAX_PATTERN_LENGTH} characters, and at most
+${MAX_PATTERN_SIZE} characters long once its counts are written out (so prefer \`+\` to \`{1,80}\`); an
+arm holds at most ${MAX_PATTERNS_PER_ARM} patterns; and a pattern that can match an empty string is refused,
+because it would match every document. Repeating something that reads no text (an empty
+group or a bare \`\\b\`) is refused, and so is a pattern whose alternatives and optional copies
+add up to more than ${MAX_PATTERN_INSTRUCTIONS} steps; keep alternations short. Only the first ${MAX_PATTERN_TEXT.toLocaleString("en-US")} characters of a text are searched.
+
 When the complete condition is just “a document contains this literal term”, set
 \`recall.lexical.exact: true\` and omit both semantic recall and the judge. The
-runtime proves the literal condition without calling a model.
+runtime proves the literal condition without calling a model. The same holds for a
+pattern: "a document mentions something shaped like INV-1234" is an exact regex arm.
 It fires only once per document, when the term first appears. Include both
 \`created\` and \`updated\` events so a growing day document or edited note can
 match later. Do not set exact when a term merely nominates documents for a richer

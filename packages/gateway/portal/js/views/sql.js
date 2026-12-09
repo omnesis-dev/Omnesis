@@ -37,6 +37,7 @@ import {
 import { SqlEditor, highlightSqlToHtml } from "../lib/sql-editor.js";
 import { PromptModal } from "../components/confirm-modal.js";
 import { STORAGE_PREFIXES } from "../lib/storage.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const PLACEHOLDERS = {
   sqlite: "SELECT * FROM documents ORDER BY source_updated_at DESC LIMIT 10",
@@ -179,39 +180,39 @@ function SchemaSidebar({ mode, sqliteTables, analyticsTables, onInsert }) {
   const activeTables = activeStore === "duckdb" ? analyticsTables : sqliteTables;
 
   return html`
-    <${SchemaRail} title="Schema">
+    <${SchemaRail} title=${t("debug.sql.schemaTitle")}>
       ${activeTables.length === 0
-        ? html`<${SchemaRailEmpty}>No tables</${SchemaRailEmpty}>`
-        : activeTables.map((t) => {
-            const key = `${activeStore}:${t.tableName}`;
+        ? html`<${SchemaRailEmpty}>${t("debug.sql.noTables")}</${SchemaRailEmpty}>`
+        : activeTables.map((tbl) => {
+            const key = `${activeStore}:${tbl.tableName}`;
             const isOpen = expanded === key;
             const insertBtn = html`
               <button
                 type="button"
                 class="schema-rail-insert"
-                aria-label=${`Insert table ${t.tableName} into query`}
-                title=${`Insert ${t.tableName}`}
-                onClick=${() => onInsert(t.tableName)}
+                aria-label=${t("debug.sql.insertTableAria", { name: tbl.tableName })}
+                title=${t("debug.sql.insertTitle", { name: tbl.tableName })}
+                onClick=${() => onInsert(tbl.tableName)}
               ><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg></button>
             `;
             return html`
               <${SchemaRailItem}
                 key=${key}
-                onClick=${() => toggle(activeStore, t.tableName)}
+                onClick=${() => toggle(activeStore, tbl.tableName)}
                 leadIcon=${html`<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d=${isOpen ? "M4 6l4 4 4-4" : "M6 4l4 4-4 4"}/></svg>`}
-                name=${t.tableName}
+                name=${tbl.tableName}
                 rowEnd=${insertBtn}
-                title=${t.description}
+                title=${tbl.description}
                 expanded=${isOpen}
                 controls=${`sql-columns-${encodeURIComponent(key)}`}
               >
                 ${isOpen && html`
                   <ul class="schema-rail-cols" id=${`sql-columns-${encodeURIComponent(key)}`}>
-                    ${t.columns.map((c) => html`
+                    ${tbl.columns.map((c) => html`
                       <li key=${c.name}>
                         <button type="button" class="schema-rail-column"
                           onClick=${() => onInsert(c.name)}
-                          aria-label=${`Insert column ${c.name} from ${t.tableName} into query`}
+                          aria-label=${t("debug.sql.insertColumnAria", { col: c.name, table: tbl.tableName })}
                           title=${c.description || c.type}>
                           <code>${c.name}</code>
                           <span class="schema-rail-type">${c.type}</span>
@@ -245,15 +246,15 @@ function QueryLibrary({ mode, history, saved, onLoad, onSave, onDelete, currentS
   return html`
     <div class="sql-library">
       <button class="sql-library-toggle" onClick=${() => setExpanded(!expanded)}>
-        ${expanded ? "▾" : "▸"} History & saved
-        <span class="muted">(${history.length} recent · ${saved.length} saved)</span>
+        ${expanded ? "▾" : "▸"} ${t("debug.sql.historyAndSaved")}
+        <span class="muted">${t("debug.sql.historyCounts", { recent: history.length, saved: saved.length })}</span>
       </button>
       <${PromptModal}
         open=${showSaveDialog}
-        title="Save query"
-        body=${`Give this ${MODE_LABELS[mode]} query a label so you can find it later.`}
-        placeholder="e.g. Recent documents by author"
-        confirmLabel="Save"
+        title=${t("debug.sql.saveQueryTitle")}
+        body=${t("debug.sql.saveQueryBody", { store: MODE_LABELS[mode] })}
+        placeholder=${t("debug.sql.saveQueryPlaceholder")}
+        confirmLabel=${t("debug.sql.saveBtn")}
         onCancel=${() => setShowSaveDialog(false)}
         onSubmit=${handleSaveConfirm}
       />
@@ -261,11 +262,11 @@ function QueryLibrary({ mode, history, saved, onLoad, onSave, onDelete, currentS
         <div class="sql-library-panels">
           <div class="sql-library-col">
             <div class="sql-library-head">
-              <strong>Saved</strong>
-              <button class="btn-tiny" onClick=${handleSave} disabled=${!currentSql.trim()}>Save current</button>
+              <strong>${t("debug.sql.savedHeading")}</strong>
+              <button class="btn-tiny" onClick=${handleSave} disabled=${!currentSql.trim()}>${t("debug.sql.saveCurrent")}</button>
             </div>
             ${saved.length === 0
-              ? html`<div class="muted sql-library-empty">No saved queries for ${MODE_LABELS[mode]}</div>`
+              ? html`<div class="muted sql-library-empty">${t("debug.sql.noSavedQueries", { store: MODE_LABELS[mode] })}</div>`
               : html`<ul class="sql-library-list">
                   ${saved.map((s) => html`
                     <li key=${s.id}>
@@ -279,9 +280,9 @@ function QueryLibrary({ mode, history, saved, onLoad, onSave, onDelete, currentS
             }
           </div>
           <div class="sql-library-col">
-            <div class="sql-library-head"><strong>Recent</strong></div>
+            <div class="sql-library-head"><strong>${t("debug.sql.recentHeading")}</strong></div>
             ${history.length === 0
-              ? html`<div class="muted sql-library-empty">Run a query to build history</div>`
+              ? html`<div class="muted sql-library-empty">${t("debug.sql.noRecentQueries")}</div>`
               : html`<ul class="sql-library-list">
                   ${history.slice(0, 15).map((q, i) => {
                     const oneLine = q.replace(/\s+/g, " ").trim();
@@ -419,7 +420,7 @@ export function SqlView({ initialStore = null, initialSql = null } = {}) {
 
         <div class="sql-main">
           <div class="segmented-row sql-store-toggle">
-            <span class="segmented-row-label">Store</span>
+            <span class="segmented-row-label">${t("debug.sql.storeLabel")}</span>
             <${Segmented}
               options=${["sqlite", "duckdb"].map((m) => ({ value: m, label: MODE_LABELS[m] }))}
               value=${mode}
@@ -443,15 +444,19 @@ export function SqlView({ initialStore = null, initialSql = null } = {}) {
                   class="sql-format-btn"
                   onClick=${() => setSql(formatSql(sql, mode))}
                   disabled=${!sql.trim()}
-                  title="Pretty-print the query"
-                >Format</button>
+                  title=${t("debug.sql.prettyPrintTitle")}
+                >${t("debug.sql.formatBtn")}</button>
                 <button class="sql-run-btn" onClick=${runQuery} disabled=${loading}>
-                  ${loading ? "Running…" : "Run"}
+                  ${loading ? t("debug.sql.running") : t("debug.sql.runBtn")}
                 </button>
               </div>
               <span class="sql-hint">
-                <kbd>${navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}</kbd>+<kbd>Enter</kbd> run ·
-                <kbd>⌥</kbd>+<kbd>↑↓</kbd> history
+                ${tRich("debug.sql.shortcutHint", {
+                  mod: html`<kbd>${navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}</kbd>`,
+                  enter: html`<kbd>Enter</kbd>`,
+                  opt: html`<kbd>⌥</kbd>`,
+                  arrows: html`<kbd>↑↓</kbd>`,
+                })}
               </span>
             </div>
           </div>
@@ -472,10 +477,10 @@ export function SqlView({ initialStore = null, initialSql = null } = {}) {
             <div class="sql-results">
               <div class="sql-results-footer">
                 <span>
-                  ${result.rowCount} row${result.rowCount !== 1 ? "s" : ""} in ${result.timing}ms
+                  ${t("debug.sql.rowsInMs", { count: result.rowCount, noun: t(result.rowCount === 1 ? "debug.sql.rowSingular" : "debug.sql.rowPlural"), ms: result.timing })}
                   ${result.truncated && html`
-                    <span class="sql-truncated-tag" title="Server-side row cap of ${result.rowCap} hit. Add a tighter LIMIT or WHERE clause to see the rest.">
-                      · truncated at ${result.rowCap}
+                    <span class="sql-truncated-tag" title=${t("debug.sql.truncatedTitle", { cap: result.rowCap })}>
+                      ${t("debug.sql.truncatedTag", { cap: result.rowCap })}
                     </span>
                   `}
                 </span>

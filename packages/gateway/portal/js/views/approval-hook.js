@@ -72,8 +72,6 @@ export function ApprovalHookView() {
     if (target === "edit") editButton.current?.focus();
   }, [editing, credential]);
 
-  const changed = settings && (url.trim() !== (settings.url ?? "")
-    || (mode === "signed" ? publicKey.trim() : "") !== (settings.publicKey ?? "").trim());
   const blocked = busy || Boolean(credential);
 
   async function mutate(action) {
@@ -187,7 +185,7 @@ export function ApprovalHookView() {
                   <span>I trust this service to receive proposed disclosures and decide every pending approval handled by this hook.</span></label>
                 ${errorPanel}
                 <div class="approval-hook-actions">
-                  <button type="submit" class="btn-primary" disabled=${busy || !trusted || !url.trim() || mode === "signed" && !publicKey.trim() || settings.enabled && !changed}>
+                  <button type="submit" class="btn-primary" disabled=${busy || !trusted || !url.trim() || mode === "signed" && !publicKey.trim()}>
                     ${busy ? "Saving…" : settings.enabled ? "Save replacement" : "Enable hook"}
                   </button>
                   ${settings.enabled && html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${() => { focusAfterRender.current = "edit"; install(settings); setError(""); }}>Cancel</button>`}

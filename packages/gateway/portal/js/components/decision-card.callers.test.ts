@@ -133,6 +133,10 @@ describe("every decision surface renders the shared card", () => {
       provenance: null,
     });
     await mount(h(ObservationDetail, { id: "obs_fixture" }));
+    const decisionsTab = [...host.querySelectorAll("button")].find((button) => button.textContent.trim().startsWith("Decisions"));
+    expect(decisionsTab).toBeDefined();
+    await act(async () => decisionsTab.click());
+    await flush();
     expectShared(["dec_salience"]);
   });
 

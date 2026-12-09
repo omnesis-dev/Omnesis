@@ -29,6 +29,7 @@ internal object CloudAccountFixtures {
         serviceConfigured: Boolean = true,
         enrollment: String = """{"state":"unconfigured"}""",
         connect: String? = null,
+        signup: String? = null,
     ): String = """{$MONITOR,"revision":1,"enabled":false,"configured":false,"serviceConfigured":$serviceConfigured,
         ${if (serviceConfigured) "" else """"serviceError":"relay-service-unavailable","""}
         "identities":[$DIRECT,{"id":"cloud","names":[],"kind":"unconfigured","state":"unconfigured","pinPolicy":"strict-key-pin-or-public-pki"}],
@@ -38,6 +39,7 @@ internal object CloudAccountFixtures {
         "publicMcp":{"ready":false},"google":{"configured":false,"linked":false,"canLink":false,"canUnlink":false},
         "account":{"activated":false,"configured":true,"linked":false,"canLink":false,"canUnlink":false,"pendingUnlink":false},
         ${connect?.let { """"connect":$it,""" } ?: ""}
+        ${signup?.let { """"signup":$it,""" } ?: ""}
         "deviceEnrollment":{"policy":"automatic","trustedSignIns":[]},
         "can":{"configure":$serviceConfigured,"enable":false,"disable":false,"reconnect":false,"renew":false}}"""
 

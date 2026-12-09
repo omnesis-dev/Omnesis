@@ -2,8 +2,16 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { assertNever } from "@omnesis/core";
-import { externalAgentIdentity } from "../privacy/presentation.js";
+import {
+  externalAgentIdentity,
+  fallbackExternalAgentIdentity,
+  privacyExternalAgentIdentities,
+} from "../privacy/presentation.js";
 import { getDocumentTitlesAndSources } from "../data/repositories/DocumentRepository.js";
+import {
+  connectionFiringDelivery,
+  type ConnectionFiringDelivery,
+} from "./store-firing-delivery.js";
 import { isWatchV2Plan, watchV2FiringSeq } from "./watch-v2-plan.js";
 import {
   hostWatchAgentColumns,
@@ -31,7 +39,7 @@ import type {
   SubscriptionIosPushReaction,
   SubscriptionSummary,
 } from "@omnesis/types";
-import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
+import type { PrivacyExternalAgentIdentity, PrivacyReviewRecord } from "@omnesis/types/privacy";
 import type { Db } from "../data/types.js";
 import type {
   StoredSubscriptionApprovalRow,
@@ -233,6 +241,8 @@ interface TrustedSubscriptionFiringEvaluation {
 interface TrustedSubscriptionFiringAnswerTask {
   taskId: string;
   conversationId: string;
+  /** What the agent asked Omnesis about the firing. */
+  question: string;
   status:
     | "running"
     | "approval_required"
@@ -260,6 +270,14 @@ export interface TrustedSubscriptionFiringDetail extends SubscriptionFiringSumma
   /** The same documents, named — minus any the corpus no longer holds. */
   evidenceDocuments: { id: string; title: string; sourceId: string }[];
   answerTasks: TrustedSubscriptionFiringAnswerTask[];
+  /**
+   * For a firing of a watch a connected app keeps: whether the app received
+   * it and its agent asked about it, the route it took, and the connection,
+   * named as the Audit names it. Absent for every other firing.
+   */
+  connectionDelivery?: ConnectionFiringDelivery & {
+    connection: { grantId: string | null; externalAgent: PrivacyExternalAgentIdentity };
+  };
 }
 
 /** Firing totals for one subscription. */
@@ -706,6 +724,41 @@ const APPROVAL_SELECT = `
     JOIN answer_workflows w ON w.id = r.workflow_id
 `;
 
+/**
+ * The app each connection signed in from and the name of its installation, by
+ * grant id, as the Audit names a connection: what a client draws the agent's
+ * logo from.
+ */
+function connectionClients(
+  db: Db,
+  grantIds: ReadonlyArray<string | null>,
+): Map<string, Pick<PrivacyExternalAgentIdentity, "clientName" | "connectionName">> {
+  const known = [...new Set(grantIds.filter((id): id is string => id !== null))];
+  const identities = privacyExternalAgentIdentities(db, known.map(subscriptionOwnerIdForGrant));
+  return new Map(
+    known.map((grantId) => {
+      const identity = identities.get(subscriptionOwnerIdForGrant(grantId));
+      return [
+        grantId,
+        {
+          clientName: identity?.clientName ?? null,
+          connectionName: identity?.connectionName ?? null,
+        },
+      ];
+    }),
+  );
+}
+
+/** An approval's integration with its connection's app, for a connection's record. */
+function withConnectionClient<T extends SubscriptionApprovalSummary>(
+  approval: T,
+  clients: ReadonlyMap<string, Pick<PrivacyExternalAgentIdentity, "clientName" | "connectionName">>,
+  grantId: string | null,
+): T {
+  const client = grantId === null ? undefined : clients.get(grantId);
+  return client ? { ...approval, integration: { ...approval.integration, ...client } } : approval;
+}
+
 export function getSubscriptionApproval(
   db: Db,
   approvalId: string,
@@ -720,7 +773,11 @@ export function getSubscriptionApproval(
     .get(approvalId);
   if (!row) return null;
   return {
-    ...projectApprovalSummary(row, now),
+    ...withConnectionClient(
+      projectApprovalSummary(row, now),
+      connectionClients(db, [row.access_grant_id]),
+      row.access_grant_id,
+    ),
     grounding:
       row.grounding_json === null
         ? null
@@ -884,7 +941,14 @@ export function listSubscriptionApprovalPage(
     )
     .all(...params);
   const hasMore = rows.length > safeLimit;
-  const approvals = rows.slice(0, safeLimit).map((row) => projectApprovalSummary(row, now));
+  const page = rows.slice(0, safeLimit);
+  const clients = connectionClients(
+    db,
+    page.map((row) => row.access_grant_id),
+  );
+  const approvals = page.map((row) =>
+    withConnectionClient(projectApprovalSummary(row, now), clients, row.access_grant_id),
+  );
   const last = approvals.at(-1);
   const totalCount =
     db
@@ -1104,6 +1168,7 @@ export function getSubscriptionFiring(
   db: Db,
   subscriptionId: string,
   firingId: string,
+  now: number = Date.now(),
 ): TrustedSubscriptionFiringDetail | null {
   const row = db
     .prepare<
@@ -1158,12 +1223,13 @@ export function getSubscriptionFiring(
       {
         id: string;
         conversation_id: string;
+        question: string;
         status: TrustedSubscriptionFiringAnswerTask["status"];
         created_at: number;
         resolved_at: number | null;
       }
     >(
-      `SELECT id, conversation_id, status, created_at, resolved_at
+      `SELECT id, conversation_id, question, status, created_at, resolved_at
          FROM answer_tasks
         WHERE subscription_firing_id = ?
         ORDER BY created_at, id`,
@@ -1172,10 +1238,35 @@ export function getSubscriptionFiring(
     .map((task) => ({
       taskId: task.id,
       conversationId: task.conversation_id,
+      question: task.question,
       status: task.status,
       createdAt: task.created_at,
       resolvedAt: task.resolved_at,
     }));
+  const origin = watchOrigin(
+    getSubscriptionCompiledPlanJson(db, subscriptionId, row.revision),
+    row.index_event_key,
+  );
+  const delivered = connectionFiringDelivery(db, {
+    firingId: row.id,
+    watchId: typeof origin.watchId === "string" ? origin.watchId : null,
+    now,
+  });
+  const connectionDelivery = delivered
+    ? {
+        ...delivered,
+        connection: {
+          grantId: delivered.grantId,
+          externalAgent:
+            delivered.grantId === null
+              ? fallbackExternalAgentIdentity()
+              : (privacyExternalAgentIdentities(db, [
+                  subscriptionOwnerIdForGrant(delivered.grantId),
+                ]).get(subscriptionOwnerIdForGrant(delivered.grantId)) ??
+                fallbackExternalAgentIdentity()),
+        },
+      }
+    : null;
   return {
     id: row.id,
     subscriptionId: row.subscription_id,
@@ -1192,10 +1283,7 @@ export function getSubscriptionFiring(
     // The moment in the runtime that produced this, so the page can open the
     // canvas on it. Same projection the listing carries; absent together when
     // the record is not a watch's.
-    ...watchOrigin(
-      getSubscriptionCompiledPlanJson(db, subscriptionId, row.revision),
-      row.index_event_key,
-    ),
+    ...origin,
     delivery:
       row.delivery_id === null
         ? null
@@ -1211,6 +1299,7 @@ export function getSubscriptionFiring(
     evidenceDocumentIds,
     evidenceDocuments,
     answerTasks,
+    ...(connectionDelivery ? { connectionDelivery } : {}),
   };
 }
 

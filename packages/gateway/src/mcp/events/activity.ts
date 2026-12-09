@@ -4,16 +4,25 @@
 /**
  * What connected agents did with watches, for the owner's Audit page.
  *
- * Two reads over records the gateway already keeps for other reasons:
+ * Reads over records the gateway already keeps for other reasons:
  *
  * - the access ledger's `mcp-tool-invoked` rows for the `watches` capability
- *   (every watch tool call and every `events/*` method, with its outcome), and
+ *   (every watch tool call and every `events/*` method, with its outcome),
+ *   less the plugin's own ticket plumbing, which no person asked for;
  * - the webhook outbox (`mcp_event_deliveries`), which says what Omnesis sent
- *   to each agent and whether the agent's endpoint took it, and
- * - the watch audit trail's firing outcomes: an agent asking Omnesis about a
- *   firing, and the owner being told about one nobody handled.
+ *   to each agent and whether the agent's endpoint took it;
+ * - each firing in the connection's event log that no webhook carried: one a
+ *   push stream carries (the Claude Code plugin's), with whether the stream
+ *   wrote it out, or one that had no route at all;
+ * - the watch audit trail's follow-ups: the owner being told about a firing
+ *   nobody handled. An agent asking about a firing is its Answer, which the
+ *   Answer audit shows linked to the firing, so it is not repeated here; and
+ * - the owner's decisions on the instruction changes agents asked for.
  *
- * Both carry identifiers and outcomes only. No condition text, corpus content
+ * A watch's lifecycle receipts (compiling, approved, paused, …) share the event
+ * log with its firings but are not firings, and never appear as one.
+ *
+ * All carry identifiers and outcomes only. No condition text, corpus content
  * or webhook secret is read here; a webhook's address is reduced to its host,
  * since the path of an address an agent chose can carry its own token.
  */
@@ -38,11 +47,25 @@ const WATCH_LEDGER_PREDICATE =
   "e.event_type = 'mcp-tool-invoked' AND json_extract(e.detail, '$.capability') = 'watches'";
 
 /**
- * The watch audit rows this page reads, matched by the partial index
- * `idx_subscription_audit_firing_outcomes` so the read never walks the rest of
- * the trail.
+ * The predicate of the partial index `idx_subscription_audit_firing_outcomes`,
+ * stated in the query so SQLite reads through that index rather than walking
+ * the whole trail; the query narrows it to the follow-ups this page lists.
  */
-const FIRING_OUTCOME_PREDICATE = "a.event_type IN ('firing_handled', 'firing_followed_up')";
+const FIRING_OUTCOME_INDEX_TERM = "a.event_type IN ('firing_handled', 'firing_followed_up')";
+
+/**
+ * The calls this page leaves out: `get_watch_ticket` is the Claude Code
+ * plugin fetching its own delivery ticket after `create_watch`, which the
+ * plugin hides from the model and no person asked for.
+ */
+const HIDDEN_CALLS = ["get_watch_ticket"];
+
+/**
+ * The owner's decisions on instruction changes, matched by the partial index
+ * `idx_access_audit_events_watch_decisions`.
+ */
+const DECISION_PREDICATE =
+  "e.event_type IN ('watch-instructions-change-approved', 'watch-instructions-change-kept')";
 
 /** The connection, named as the Answer audit names it, so both tabs agree on who it was. */
 export interface WatchActivityConnection {
@@ -76,6 +99,12 @@ export type WatchAgentActivity =
       connection: WatchActivityConnection;
       /** `event` for a watch firing; `terminated` when Omnesis ended the webhook. */
       deliveryKind: "event" | "terminated";
+      /**
+       * `webhook`: a message to one of the connection's webhooks. `stream`: a
+       * firing a push stream carries, such as the Claude Code plugin's, which
+       * is delivered once the stream wrote it out.
+       */
+      channel: "webhook" | "stream";
       status: "pending" | "claimed" | "delivered" | "abandoned" | "cancelled";
       attempts: number;
       settledAt: number | null;
@@ -91,9 +120,10 @@ export type WatchAgentActivity =
       id: string;
       at: number;
       /**
-       * A watch fired and the event was logged, but no webhook of the
-       * connection covered it, so nothing was sent. The agent can still read
-       * it by subscribing with an earlier cursor.
+       * A watch fired and the event was logged, but it had no route — no
+       * webhook of the connection covered it and no push stream carries it —
+       * so nothing was sent. The agent can still read it by subscribing with
+       * an earlier cursor.
        */
       kind: "unsent";
       connection: WatchActivityConnection;
@@ -105,10 +135,7 @@ export type WatchAgentActivity =
   | {
       id: string;
       at: number;
-      /**
-       * `handled`: an agent asked Omnesis about the firing. `followed_up`: no
-       * agent did, and the owner was told, for `reason`.
-       */
+      /** No agent asked Omnesis about the firing, and the owner was told, for `reason`. */
       kind: "outcome";
       connection: WatchActivityConnection;
       outcome: WatchFiringOutcome;
@@ -117,10 +144,23 @@ export type WatchAgentActivity =
       firingId: string;
       subscriptionId: string | null;
       watch: WatchDescription | null;
+    }
+  | {
+      id: string;
+      at: number;
+      /** The owner decided an instruction change the agent asked for. */
+      kind: "decision";
+      connection: WatchActivityConnection;
+      decision: WatchOwnerDecision;
+      watchId: string;
+      watch: WatchDescription | null;
     };
 
+/** The owner's decision on an instruction change: the change applies, or the current one stays. */
+export type WatchOwnerDecision = "instructions_approved" | "instructions_kept";
+
 /** What became of a firing after it was sent, in the activity timeline. */
-export type WatchFiringOutcome = "handled" | "followed_up";
+export type WatchFiringOutcome = "followed_up";
 
 export interface WatchActivityCursor {
   at: number;
@@ -148,7 +188,8 @@ export interface WatchAgentWebhook {
 interface ActivityRow {
   id: string;
   at: number;
-  kind: "call" | "delivery" | "unsent" | "outcome";
+  kind: "call" | "delivery" | "unsent" | "outcome" | "decision";
+  channel: "webhook" | "stream" | null;
   grant_id: string | null;
   method: string | null;
   outcome: string | null;
@@ -171,12 +212,24 @@ interface ActivityRow {
  *
  * A delivery is placed at the moment it was queued, which never changes, so a
  * page boundary holds still while it is retried and settled.
+ *
+ * With `watchId`, only that watch's rows: the calls that named it, its
+ * events and their follow-ups, and the owner's decisions on it. Each part then
+ * reads through an index keyed by the watch
+ * (`2026-12-07-watch-activity-by-watch`), so a watch's older rows are found
+ * however much other activity came after them.
  */
 export function listWatchAgentActivity(
   db: Db,
-  input: { limit: number; after?: WatchActivityCursor; describeWatch?: DescribeWatch },
+  input: {
+    limit: number;
+    after?: WatchActivityCursor;
+    watchId?: string;
+    describeWatch?: DescribeWatch;
+  },
 ): { items: WatchAgentActivity[]; next: WatchActivityCursor | null } {
   const after = input.after;
+  const watchId = input.watchId;
   const rows = db
     .prepare<Record<string, string | number>, ActivityRow>(
       `SELECT * FROM (
@@ -190,9 +243,11 @@ export function listWatchAgentActivity(
                 (SELECT ws.url FROM mcp_event_subscriptions ws
                   WHERE ws.id = json_extract(e.detail, '$.subject.webhookId')) AS url,
                 NULL AS watch_id, NULL AS firing_id, NULL AS subscription_id,
-                NULL AS event_type, NULL AS reason
+                NULL AS event_type, NULL AS reason, NULL AS channel
            FROM access_audit_events e
           WHERE ${WATCH_LEDGER_PREDICATE}
+            AND json_extract(e.detail, '$.tool') NOT IN (${HIDDEN_CALLS.map((name) => `'${name}'`).join(", ")})
+            ${watchId !== undefined ? "AND json_extract(e.detail, '$.subject.watchId') = @watchId" : ""}
             ${after ? "AND (e.occurred_at < @afterAt OR (e.occurred_at = @afterAt AND e.id < @afterId))" : ""}
           ORDER BY e.occurred_at DESC, e.id DESC
           LIMIT @take
@@ -206,26 +261,37 @@ export function listWatchAgentActivity(
                 d.settled_at AS settled_at, d.last_error AS last_error, s.url AS url,
                 ev.watch_id AS watch_id, ev.firing_id AS firing_id,
                 ev.subscription_id AS subscription_id,
-                NULL AS event_type, NULL AS reason
+                NULL AS event_type, NULL AS reason, 'webhook' AS channel
            FROM mcp_event_deliveries d
            JOIN mcp_event_subscriptions s ON s.id = d.event_subscription_id
            LEFT JOIN mcp_events ev ON ev.sequence = d.event_sequence
-          ${after ? "WHERE (d.created_at < @afterAt OR (d.created_at = @afterAt AND d.id < @afterId))" : ""}
+          WHERE 1 = 1
+            ${watchId !== undefined ? "AND ev.watch_id = @watchId" : ""}
+            ${after ? "AND (d.created_at < @afterAt OR (d.created_at = @afterAt AND d.id < @afterId))" : ""}
           ORDER BY d.created_at DESC, d.id DESC
           LIMIT @take
        )
        UNION ALL
        SELECT * FROM (
-         SELECT ev.event_id AS id, ev.created_at AS at, 'unsent' AS kind,
+         SELECT ev.event_id AS id, ev.created_at AS at,
+                CASE WHEN f.delivery_route = 'plugin' THEN 'delivery' ELSE 'unsent' END AS kind,
                 ev.access_grant_id AS grant_id,
                 NULL AS method, NULL AS outcome, NULL AS subject_json,
-                NULL AS delivery_kind, NULL AS status, NULL AS attempts,
-                NULL AS settled_at, NULL AS last_error, NULL AS url,
+                'event' AS delivery_kind,
+                CASE WHEN f.delivered_at IS NOT NULL THEN 'delivered'
+                     WHEN f.gave_up_at IS NOT NULL THEN 'abandoned'
+                     ELSE 'pending' END AS status,
+                CASE WHEN f.delivered_at IS NOT NULL THEN 1 ELSE 0 END AS attempts,
+                COALESCE(f.delivered_at, f.gave_up_at) AS settled_at,
+                NULL AS last_error, NULL AS url,
                 ev.watch_id AS watch_id, ev.firing_id AS firing_id,
                 ev.subscription_id AS subscription_id,
-                NULL AS event_type, NULL AS reason
+                NULL AS event_type, NULL AS reason, 'stream' AS channel
            FROM mcp_events ev
-          WHERE NOT EXISTS (
+           JOIN subscription_firings f ON f.id = ev.firing_id
+          WHERE ev.firing_id IS NOT NULL
+            ${watchId !== undefined ? "AND ev.watch_id = @watchId" : ""}
+            AND NOT EXISTS (
                   SELECT 1 FROM mcp_event_deliveries d WHERE d.event_sequence = ev.sequence
                 )
             ${after ? "AND (ev.created_at < @afterAt OR (ev.created_at = @afterAt AND ev.event_id < @afterId))" : ""}
@@ -242,12 +308,39 @@ export function listWatchAgentActivity(
                 ev.watch_id AS watch_id, ev.firing_id AS firing_id,
                 ev.subscription_id AS subscription_id,
                 a.event_type AS event_type,
-                json_extract(a.payload_json, '$.reason') AS reason
+                json_extract(a.payload_json, '$.reason') AS reason, NULL AS channel
            FROM subscription_audit_events a
            JOIN mcp_events ev ON ev.firing_id = a.firing_id
-          WHERE ${FIRING_OUTCOME_PREDICATE}
+          WHERE ${FIRING_OUTCOME_INDEX_TERM}
+            AND a.event_type = 'firing_followed_up'
+            ${
+              watchId !== undefined
+                ? `AND ev.watch_id = @watchId
+                   AND a.subscription_id IN (
+                         SELECT w.subscription_id FROM mcp_events w
+                          WHERE w.watch_id = @watchId AND w.subscription_id IS NOT NULL
+                       )`
+                : ""
+            }
             ${after ? "AND (a.created_at < @afterAt OR (a.created_at = @afterAt AND a.id < @afterId))" : ""}
           ORDER BY a.created_at DESC, a.id DESC
+          LIMIT @take
+       )
+       UNION ALL
+       SELECT * FROM (
+         SELECT e.id AS id, e.occurred_at AS at, 'decision' AS kind,
+                e.grant_id AS grant_id,
+                NULL AS method, NULL AS outcome, NULL AS subject_json,
+                NULL AS delivery_kind, NULL AS status, NULL AS attempts,
+                NULL AS settled_at, NULL AS last_error, NULL AS url,
+                json_extract(e.detail, '$.watchId') AS watch_id,
+                NULL AS firing_id, NULL AS subscription_id,
+                e.event_type AS event_type, NULL AS reason, NULL AS channel
+           FROM access_audit_events e
+          WHERE ${DECISION_PREDICATE}
+            ${watchId !== undefined ? "AND json_extract(e.detail, '$.watchId') = @watchId" : ""}
+            ${after ? "AND (e.occurred_at < @afterAt OR (e.occurred_at = @afterAt AND e.id < @afterId))" : ""}
+          ORDER BY e.occurred_at DESC, e.id DESC
           LIMIT @take
        )
        ORDER BY at DESC, id DESC
@@ -256,6 +349,7 @@ export function listWatchAgentActivity(
     .all({
       take: input.limit + 1,
       ...(after ? { afterAt: after.at, afterId: after.id } : {}),
+      ...(watchId !== undefined ? { watchId } : {}),
     });
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
@@ -315,7 +409,7 @@ function activityFromRow(
       at: row.at,
       kind: "outcome",
       connection,
-      outcome: row.event_type === "firing_handled" ? "handled" : "followed_up",
+      outcome: "followed_up",
       reason:
         row.reason === "no_route" ||
         row.reason === "gave_up" ||
@@ -326,6 +420,20 @@ function activityFromRow(
       watchId: row.watch_id ?? "",
       firingId: row.firing_id ?? "",
       subscriptionId: row.subscription_id,
+      watch: watchOf(row.watch_id),
+    };
+  }
+  if (row.kind === "decision") {
+    return {
+      id: row.id,
+      at: row.at,
+      kind: "decision",
+      connection,
+      decision:
+        row.event_type === "watch-instructions-change-approved"
+          ? "instructions_approved"
+          : "instructions_kept",
+      watchId: row.watch_id ?? "",
       watch: watchOf(row.watch_id),
     };
   }
@@ -347,6 +455,7 @@ function activityFromRow(
     kind: "delivery",
     connection,
     deliveryKind: row.delivery_kind ?? "event",
+    channel: row.channel === "stream" ? "stream" : "webhook",
     status: (row.status ?? "pending") as Extract<
       WatchAgentActivity,
       { kind: "delivery" }

@@ -55,6 +55,14 @@ describe("the portal stylesheet", () => {
     );
   });
 
+  test("paints a confirmation's primary action with the action fill its label is made for", () => {
+    // workspace.css forces --on-action on this label, which is only readable
+    // on the --action-primary fill; the lighter --accent fill fails contrast.
+    const rules = [...css.matchAll(/\.confirm-modal-actions \.btn-primary\s*\{([^}]*)\}/g)].map((match) => match[1]);
+    const backgrounds = rules.flatMap((body) => [...body.matchAll(/\bbackground:\s*([^;]+);/g)].map((match) => match[1].trim()));
+    expect(backgrounds).toEqual(["var(--action-primary)"]);
+  });
+
   test("closes every rule it opens", () => {
     let depth = 0;
     let line = 1;

@@ -30,6 +30,7 @@ import { hostTimeZone, normalizeTimeZone, utcOffsetLabel } from "@omnesis/core";
 import { type AnalyticsCatalogEntry } from "@omnesis/source-sdk";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import { CITATION_GROUNDING } from "./citation-grounding.js";
+import type { SupportedLocale } from "@omnesis/core/i18n";
 
 export interface SystemPromptInput {
   /** Which agent consumes the prompt. Defaults to the interactive parent. */
@@ -47,6 +48,8 @@ export interface SystemPromptInput {
    * may not be the reader's.
    */
   timeZone?: string;
+  /** Interface language for the session; when non-English, the agent replies in that language by default. */
+  locale?: SupportedLocale;
   /**
    * Live analytics catalog — every table currently registered by a
    * source. The canonical renderer includes only validated table names,
@@ -319,7 +322,7 @@ ${operatorSection}
 
 ${renderRetrievalContext(input)}${selfMemorySection}${input.knowledgeRootContext ?? ""}
 
-${callerZoneBlock}`;
+${callerZoneBlock}${input.locale && input.locale !== "en" ? `\n\n${renderLanguageBlock(input.locale)}` : ""}`;
 }
 
 /**
@@ -343,6 +346,19 @@ export function renderSourceRestrictedAnswerSection(sourceTypes: readonly string
 This grant can access only selected source instances. Use only the supplied retrieval tools. A source filter may narrow this scope but can never widen it. Do not infer unavailable sources from omissions.
 
 ${permittedLine} When the question asks about a source or kind of data outside this scope, say plainly that it is outside what this grant can see; never present evidence from a permitted source as if it came from the excluded one. Content a permitted source holds about another source — a forwarded email inside a chat, a screenshot of a calendar — stays attributed to the source it was read from.`;
+}
+
+const LOCALE_NAMES: Record<SupportedLocale, string> = {
+  en: "English",
+  it: "Italian",
+};
+
+function renderLanguageBlock(locale: SupportedLocale | undefined): string {
+  if (!locale || locale === "en") return "";
+  const name = LOCALE_NAMES[locale] ?? locale;
+  return `# Language
+
+The user's interface language is ${name} (\`${locale}\`). Reply in ${name} by default unless the user writes in another language or explicitly asks for another language. Keep verbatim quotes, identifiers, and source snippets in their original language.`;
 }
 
 export function buildSystemPrompt(input: SystemPromptInput = {}): string {
@@ -693,7 +709,7 @@ ${operatorSection}
 
 ${renderRetrievalContext(input)}${selfMemorySection}${input.memoryWrites ? `\n\n${renderSelfIdentity(input.selfPersonId)}` : ""}${input.knowledgeRootContext ?? ""}
 
-${callerZoneBlock}`;
+${callerZoneBlock}${input.locale && input.locale !== "en" ? `\n\n${renderLanguageBlock(input.locale)}` : ""}`;
 }
 
 function removeCitationSurfaceGuidance(prompt: string): string {

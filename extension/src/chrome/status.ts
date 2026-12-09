@@ -3,6 +3,7 @@
 
 import { pauseActive } from "@omnesis/provider-web/capture-policy";
 import { readCachedPolicy } from "../capture/policy.js";
+import { et } from "../i18n/index.js";
 import { hasExactWebScope, type ExtensionConfig } from "./storage.js";
 import {
   CAPTURE_HANDOFF_FAILURE_KEY,
@@ -228,36 +229,36 @@ const GREEN = "#238636";
  * Pure — no `chrome.*` — so it's unit-tested directly.
  */
 export function badgeFor(status: CaptureStatus): BadgeSpec {
-  if (!status.paired) return { text: "", color: GREY, title: "Omnesis — not paired" };
+  if (!status.paired) return { text: "", color: GREY, title: et("chrome.badge.notPaired") };
 
   if (status.health && !status.health.ok) {
     return {
       text: "!",
       color: RED,
-      title: `Omnesis — pages rejected by the gateway${
-        status.health.reason ? `: ${status.health.reason}` : ""
-      }. Re-pair to fix.`,
+      title: et("chrome.badge.rejected", {
+        reason: status.health.reason ? `: ${status.health.reason}` : "",
+      }),
     };
   }
   if (!status.scopeOk) {
     return {
       text: "!",
       color: RED,
-      title: "Omnesis — pairing scope is outdated or unexpected; re-pair to use write:web only",
+      title: et("chrome.badge.badScope"),
     };
   }
   if (!status.hostPermissionOk) {
     return {
       text: "!",
       color: RED,
-      title: "Omnesis — HTTPS page access is missing; open Pairing settings to grant it",
+      title: et("chrome.badge.missingHost"),
     };
   }
   if (status.handoffFailure) {
     return {
       text: "!",
       color: RED,
-      title: "Omnesis — capture handoff delayed; retrying while the page remains open",
+      title: et("chrome.badge.handoffDelayed"),
     };
   }
   if (status.serverState) {
@@ -266,76 +267,78 @@ export function badgeFor(status: CaptureStatus): BadgeSpec {
       color: AMBER,
       title:
         status.serverState.state === "paused"
-          ? "Omnesis — collecting from this browser is paused in Omnesis"
-          : "Omnesis — the Browser source was removed in Omnesis; re-pair to resume",
+          ? et("chrome.badge.serverPaused")
+          : et("chrome.badge.serverRemoved"),
     };
   }
   if (status.retry) {
     return {
       text: "!",
       color: RED,
-      title: `Omnesis — upload retained for retry: ${status.retry.reason}`,
+      title: et("chrome.badge.retry", { reason: status.retry.reason }),
     };
   }
   if (status.pause.paused) {
     return {
       text: "॥",
       color: AMBER,
-      title: "Omnesis — capture paused",
+      title: et("chrome.badge.paused"),
     };
   }
   if (status.connectivity && !status.connectivity.reachable) {
     return {
       text: "·",
       color: GREY,
-      title: `Omnesis — gateway unreachable${
-        status.queueDepth ? `; ${status.queueDepth} queued` : ""
-      }`,
+      title: et("chrome.badge.unreachable", {
+        queued: status.queueDepth
+          ? et("chrome.badge.unreachableQueued", { count: status.queueDepth })
+          : "",
+      }),
     };
   }
   if (status.connectivity?.degraded) {
     return {
       text: "!",
       color: AMBER,
-      title: `Omnesis — gateway check was inconclusive${
-        status.connectivity.reason ? `: ${status.connectivity.reason}` : ""
-      }`,
+      title: et("chrome.badge.degraded", {
+        reason: status.connectivity.reason ? `: ${status.connectivity.reason}` : "",
+      }),
     };
   }
   if (!status.policyLoaded) {
     return {
       text: "!",
       color: AMBER,
-      title: "Omnesis — waiting for the gateway's capture settings; nothing is captured yet",
+      title: et("chrome.badge.waitingPolicy"),
     };
   }
   if (status.queueCorruption) {
     return {
       text: "!",
       color: AMBER,
-      title: "Omnesis — damaged pending uploads were discarded; new captures continue",
+      title: et("chrome.badge.queueCorruption"),
     };
   }
   if (status.queueOverflow) {
     return {
       text: "!",
       color: AMBER,
-      title: "Omnesis — local upload budget was reached; older pending data was discarded",
+      title: et("chrome.badge.queueOverflow"),
     };
   }
   if (status.failure) {
     return {
       text: "!",
       color: AMBER,
-      title: `Omnesis — an upload was discarded: ${status.failure.reason}`,
+      title: et("chrome.badge.failure", { reason: status.failure.reason }),
     };
   }
   if (status.queueDepth > 0) {
     return {
       text: status.queueDepth > 99 ? "99+" : String(status.queueDepth),
       color: BLUE,
-      title: `Omnesis — ${status.queueDepth} upload${status.queueDepth === 1 ? "" : "s"} queued`,
+      title: et("chrome.badge.queued", { count: status.queueDepth }),
     };
   }
-  return { text: "", color: GREEN, title: "Omnesis — ready to capture" };
+  return { text: "", color: GREEN, title: et("chrome.badge.ready") };
 }

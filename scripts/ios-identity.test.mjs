@@ -985,6 +985,10 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
           echo "verify" >> "$TEST_CALLS"
           exit 0
         fi
+        if [[ "$1" == */native-e2e-pair.mjs ]]; then
+          echo "pair:$5" >> "$TEST_CALLS"
+          exit 0
+        fi
         echo "prepare:$*" >> "$TEST_CALLS"
         ${simulatorFails ? "exit 70" : 'echo "00000000-0000-0000-0000-000000000017"'}
       `,
@@ -1135,6 +1139,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     "packages",
     discovered,
     "start:300",
+    // The live tests use a genuinely paired owner phone.
+    "pair:ios",
   ];
 
   it("runs the live tests once and verifies their results", () => {
@@ -1222,7 +1228,10 @@ function bootstrap(failedFeature = "") {
       writeFileSync(path, `#!/usr/bin/env bash\nset -eu\n${source}`);
       chmodSync(path, 0o755);
     }
-    executable(join(bin, "node"), 'echo "discovery" >> "$TEST_CALLS"');
+    executable(
+      join(bin, "node"),
+      'if [[ "$1" == */native-e2e-pair.mjs ]]; then echo "pair" >> "$TEST_CALLS"; else echo "discovery" >> "$TEST_CALLS"; fi',
+    );
     executable(join(bin, "xcodegen"), 'echo "project" >> "$TEST_CALLS"');
     executable(join(scripts, "ci/resolve-ios-packages.sh"), 'echo "packages" >> "$TEST_CALLS"');
     executable(
@@ -1285,7 +1294,7 @@ function bootstrap(failedFeature = "") {
 }
 
 describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", () => {
-  it("opts into Tasks and Watches before launching native tests, keeping Brain off", () => {
+  it("opts into Tasks, Watches and Source filters before launching native tests, keeping Brain off", () => {
     const result = bootstrap();
     expect(result.status, result.stderr).toBe(59);
     expect(result.calls).toEqual([
@@ -1295,13 +1304,15 @@ describe.skipIf(process.platform === "win32")("iOS live gateway Lab fixture", ()
       "start:experimental=1",
       "lab:tasks",
       "lab:watches",
+      "lab:sourceFilters",
       "people",
+      "pair",
       "xcodebuild",
       "stop",
     ]);
   });
 
-  it.each(["tasks", "watches"])(
+  it.each(["tasks", "watches", "sourceFilters"])(
     "fails before Xcode and cleans up when %s opt-in fails",
     (feature) => {
       const result = bootstrap(feature);

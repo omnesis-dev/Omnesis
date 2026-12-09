@@ -1,0 +1,8 @@
+{
+  "extDescription": {
+    "message": "Pairs to your Omnesis gateway and captures the web pages you read into your private index."
+  },
+  "commandTellOmnesis": {
+    "message": "Tell Omnesis about the current page or selection"
+  }
+}

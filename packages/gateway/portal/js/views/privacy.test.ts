@@ -770,7 +770,7 @@ describe("the activity feed", () => {
     expect(new Set(days.map((day: { key: string }) => day.key)).size).toBe(2);
   });
 
-  test("a settled outcome is a mark on the row; one that is not settled keeps the chip", () => {
+  test("every outcome on a row is a quiet mark, never a chip", () => {
     const settled = expandToHostNodes(PrivacyFeedOutcome({ exchange: SHARED_EXCHANGE }));
     expect(settled.some((node) => String(node.class).includes("privacy-status--reduced"))).toBe(true);
     expect(settled.some((node) => String(node.class).includes("privacy-chip"))).toBe(false);
@@ -778,7 +778,9 @@ describe("the activity feed", () => {
     const failed = expandToHostNodes(
       PrivacyFeedOutcome({ exchange: { ...SHARED_EXCHANGE, outcome: "failed", sharedAt: null } }),
     );
-    expect(failed.some((node) => String(node.class).includes("privacy-chip--failed"))).toBe(true);
+    expect(failed.some((node) => String(node.class).includes("privacy-status--failed"))).toBe(true);
+    expect(failed.some((node) => String(node.class).includes("privacy-status-dot"))).toBe(true);
+    expect(failed.some((node) => String(node.class).includes("privacy-chip"))).toBe(false);
   });
 
   test("the short outcome never drops a word an unrecognised outcome needs", () => {
@@ -786,6 +788,16 @@ describe("the activity feed", () => {
     const unknown = privacyFeedOutcomeDisplay({ ...SHARED_EXCHANGE, outcome: "invented_by_a_newer_gateway" });
     expect(unknown.label).toBe("Outcome not recognised");
     expect(unknown.known).toBe(false);
+  });
+
+  test("a released answer says who released it and that it waits for the agent", () => {
+    const ready = { ...SHARED_EXCHANGE, outcome: "ready", waitingOn: "agent" };
+    const approved = { ...ready, userDecision: "approved" };
+    const released = { ...ready, userDecision: null };
+    expect(privacyFeedOutcomeDisplay(approved).label).toMatch(/^Approved, waiting for /);
+    expect(privacyFeedOutcomeDisplay(released).label).toMatch(/^Released, waiting for /);
+    expect(privacyExchangeOutcomeDisplay(approved).label).toBe(privacyFeedOutcomeDisplay(approved).label);
+    expect(privacyFeedOutcomeDisplay(approved).label).not.toBe("Approved, waiting");
   });
 
   test("every outcome the feed can render belongs to exactly one filter", () => {

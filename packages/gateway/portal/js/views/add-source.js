@@ -16,7 +16,10 @@
 //      configure, a stored source whose descriptor mode can be enabled, or a
 //      source another device hosts — joined from a device of the operator's
 //      choosing when the type allows several hosts, moved when it allows one
-//   2. Fill any required params (validated via /validate-param)
+//   2. Fill any required params (validated via /validate-param), and,
+//      optionally, the settings the form does not ask for — the source's
+//      advanced ones and Omnesis's own — when the chosen collector applies
+//      them before the first sync
 //   3. For local sources with hasDiscover: auto-discover + multi-select accounts
 //   4. For sources with hasAuthFlow: POST /admin/auth-flows, then consume SSE
 //      events (/admin/auth-flows/:id/events) rendering URL / device code / QR
@@ -37,6 +40,7 @@
 //     canvas. Used by the WhatsApp pairing flow.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../lib/i18n.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   addSource,
@@ -63,6 +67,7 @@ import { ConfirmModal } from "../components/confirm-modal.js";
 import { CopyBlock } from "../components/copy-button.js";
 import { ExtensionPromoCard } from "../components/extension-promo.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
+import { SettingInput, SettingRow, isThreeWaySwitch, settingPlaceholder, settingValueProblem } from "../components/setting-field.js";
 import { CredentialsWizard } from "./credentials-wizard.js";
 
 const SOURCES_PATH = "/portal/sources";
@@ -184,13 +189,13 @@ export function memberUpdateOutcome(source, device) {
 export function joinModeSentence(mode, name) {
   switch (mode) {
     case "handoff":
-      return `Sync hands off to whichever machine is awake; ${name} needs its own sign-in.`;
+      return t("sources.add.joinHandoff", { name });
     case "replicated":
-      return `${name} syncs its own copy alongside the others.`;
+      return t("sources.add.joinReplicated", { name });
     case "partitioned":
-      return `${name} contributes its own stream.`;
+      return t("sources.add.joinPartitioned", { name });
     default:
-      return `${name} would become a second host, which the type does not allow.`;
+      return t("sources.add.joinExclusive", { name });
   }
 }
 
@@ -201,7 +206,7 @@ export function joinModeSentence(mode, name) {
  * yet and signs in for itself.
  */
 export function moveSentence(source, fromName, toName) {
-  return `${toName} takes over ${source.id}; ${fromName} stops syncing it. Indexed documents stay, but credentials do not travel — if the source needs a sign-in, sign in on ${toName} afterwards.`;
+  return t("sources.add.moveSentence", { toName, id: source.id, fromName });
 }
 
 /**
@@ -325,26 +330,26 @@ export function describeTileState(d, registeredSources, devices) {
 export function tileStateLabel(state) {
   switch (state.kind) {
     case "add":
-      return "add";
+      return t("sources.add.tile.add");
     case "accounts":
       if (state.singleInstance) {
-        return `${state.count} configured · set up on another device`;
+        return t("sources.add.tile.singleInstance", { count: state.count });
       }
       return state.paused
-        ? `${state.count} configured · ${state.paused} paused`
-        : `${state.count} configured`;
+        ? t("sources.add.tile.accountsPaused", { count: state.count, paused: state.paused })
+        : t("sources.add.tile.accounts", { count: state.count });
     case "paused":
-      return `resume · paused on ${state.hostName}`;
+      return t("sources.add.tile.paused", { hostName: state.hostName });
     case "join":
-      return `join · configured on ${state.hostName}`;
+      return t("sources.add.tile.join", { hostName: state.hostName });
     case "exclusive":
-      return `move… · exclusive, lives on ${state.hostName}`;
+      return t("sources.add.tile.exclusive", { hostName: state.hostName });
     case "enable":
-      return `enable ${state.desiredMode} mode`;
+      return t("sources.add.tile.enable", { mode: state.desiredMode });
     case "configure":
-      return `configured on ${state.memberCount} device${state.memberCount === 1 ? "" : "s"}`;
+      return t("sources.add.tile.configure", { count: state.memberCount });
     default:
-      return `configured on ${state.hostName}`;
+      return t("sources.add.tile.default", { hostName: state.hostName });
   }
 }
 
@@ -368,6 +373,29 @@ export function splitConfiguredAccounts(descriptorId, accountIds, registeredSour
     else fresh.push(accountId);
   }
   return { fresh, configured };
+}
+
+/**
+ * What to do with the accounts one sign-in resolved. A sign-in can cover
+ * several (several workspaces, every network one app connects): when more
+ * than one of them is not a source yet, they are offered as a choice with
+ * every one ticked (`choose`). Otherwise the add goes on with the one new
+ * account, or, when nothing is new, with the first account, which the add
+ * settles like any other (`add`).
+ */
+export function signInAccountsChoice(descriptorId, accountIds, registeredSources) {
+  if (accountIds.length <= 1) return { add: [...accountIds] };
+  const { fresh, configured } = splitConfiguredAccounts(descriptorId, accountIds, registeredSources);
+  if (fresh.length === 0) return { add: [accountIds[0]] };
+  if (fresh.length === 1) return { add: fresh };
+  return {
+    choose: {
+      all: [...accountIds],
+      alreadyAdded: configured.map((row) => row.accountId ?? row.id.slice(descriptorId.length + 1)),
+      newAccounts: fresh,
+      fromSignIn: true,
+    },
+  };
 }
 
 /**
@@ -532,6 +560,7 @@ export function AddSourceFlow({
   // Every paired device — names the host of a configured source, and lists
   // the candidates a join or a move may pick from.
   const [devices, setDevices] = useState([]);
+  const deviceById = (id) => devices.find((device) => device.id === id);
   /**
    * A configured source the picker is acting on instead of adding: the join
    * step's candidates, or the exclusive step's host and move targets.
@@ -550,6 +579,11 @@ export function AddSourceFlow({
   // Selected descriptor + collected state
   const [descriptor, setDescriptor] = useState(null);
   const [params, setParams] = useState({});
+  // Settings chosen beyond the form, by name; see addTimeSettingFields.
+  const [addSettings, setAddSettings] = useState({});
+  // What the add sends as Omnesis's settings, once the form is through. A
+  // ref, because the add runs from sign-in callbacks after a render.
+  const addSettingsRef = useRef({});
   const [paramErrors, setParamErrors] = useState({});
   const [discoveredAccounts, setDiscoveredAccounts] = useState(null); // array or null
   const [selectedAccounts, setSelectedAccounts] = useState([]);
@@ -578,13 +612,26 @@ export function AddSourceFlow({
   const { authState, start: startAuthRun, cancel: cancelAuthRun, reset: resetAuthState } =
     useAuthFlow({
       deviceId,
-      onAccount: (accountId) => {
+      onAccount: (accountId, accountIds) => {
         const ctx = flowContextRef.current;
         if (!ctx.descriptor) return;
+        const choice = signInAccountsChoice(
+          ctx.descriptor.id,
+          accountIds ?? [accountId],
+          registeredSources,
+        );
         // `advanceToAdd` re-sets selectedAccounts internally, so no separate
         // setter call is needed here. Defer so React state settles before we
         // advance the step.
-        setTimeout(() => advanceToAdd(ctx.descriptor, [accountId], ctx.params), 0);
+        setTimeout(() => {
+          if (choice.add) {
+            advanceToAdd(ctx.descriptor, choice.add, ctx.params);
+            return;
+          }
+          setDiscoveredAccounts(choice.choose);
+          setSelectedAccounts(choice.choose.newAccounts);
+          setStep("discover");
+        }, 0);
       },
       onError: () => {
         // AuthStep already renders the error from authState.
@@ -660,7 +707,7 @@ export function AddSourceFlow({
       setStep(pendingDevices.length > 1 ? "devicePick" : "error");
       return;
     }
-    if (d.params && d.params.length > 0) {
+    if ((d.params && d.params.length > 0) || addTimeSettingFields(d, deviceById(picked.id)).length > 0) {
       setStep("params");
     } else {
       advanceFromParams(d, {});
@@ -734,6 +781,8 @@ export function AddSourceFlow({
   function selectDescriptor(d, state) {
     setDescriptor(d);
     setParams({});
+    setAddSettings({});
+    addSettingsRef.current = {};
     setParamErrors({});
     setDiscoveredAccounts(null);
     setSelectedAccounts([]);
@@ -968,7 +1017,7 @@ export function AddSourceFlow({
     // Required check first
     for (const p of paramsToValidate) {
       const v = (params[p.name] || "").trim();
-      if (p.required && !v) errors[p.name] = `${p.label} is required`;
+      if (p.required && !v) errors[p.name] = t("sources.add.paramRequired", { label: p.label });
     }
     // Server-side validation for non-empty values
     if (Object.keys(errors).length === 0) {
@@ -982,9 +1031,32 @@ export function AddSourceFlow({
             paramName: p.name,
             value: v,
           });
-          if (!r.valid) errors[p.name] = r.error || "Invalid value";
+          if (!r.valid) errors[p.name] = r.error || t("sources.add.paramInvalid");
         } catch (e) {
           errors[p.name] = errorText(e);
+        }
+      }
+    }
+    const settingFields = memberAction ? [] : addTimeSettingFields(descriptor, deviceById(deviceId));
+    const chosen = splitAddTimeSettings(settingFields, addSettings);
+    for (const field of settingFields) {
+      const problem = settingValueProblem(field, chosen.params[field.name] ?? chosen.settings[field.name]);
+      if (problem) errors[field.name] = problem;
+    }
+    if (Object.keys(errors).length === 0) {
+      for (const field of settingFields) {
+        const value = chosen.params[field.name];
+        if (!field.hostCheck || value === undefined) continue;
+        try {
+          const r = await validateSourceParam({
+            deviceId,
+            descriptorId: descriptor.id,
+            paramName: field.name,
+            value,
+          });
+          if (!r.valid) errors[field.name] = r.error || t("sources.add.paramInvalid");
+        } catch (e) {
+          errors[field.name] = errorText(e);
         }
       }
     }
@@ -994,7 +1066,8 @@ export function AddSourceFlow({
       await applyMemberAction(memberAction, params);
       return;
     }
-    advanceFromParams(descriptor, params);
+    addSettingsRef.current = chosen.settings;
+    advanceFromParams(descriptor, { ...params, ...chosen.params });
   }
 
   // After params (or if no params), decide the next step: discover / auth / add
@@ -1200,6 +1273,8 @@ export function AddSourceFlow({
           accountIds: fresh,
           params:
             collectedParams && Object.keys(collectedParams).length ? collectedParams : undefined,
+          settings:
+            Object.keys(addSettingsRef.current).length > 0 ? addSettingsRef.current : undefined,
         });
         sourceIds = result.sourceIds || [];
       } catch (e) {
@@ -1238,7 +1313,7 @@ export function AddSourceFlow({
     installation: () => html`
       <${ExtensionPromoCard} />
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${() => showStep("picker")}>back</button>
+        <button class="btn-tiny" onClick=${() => showStep("picker")}>${t("sources.add.back")}</button>
       </div>
     `,
     devicePick: () => html`<${DevicePickStep}
@@ -1288,6 +1363,9 @@ export function AddSourceFlow({
       params=${params}
       errors=${paramErrors}
       onChange=${setParams}
+      settingFields=${memberAction ? [] : addTimeSettingFields(descriptor, deviceById(deviceId))}
+      settings=${addSettings}
+      onSettingsChange=${setAddSettings}
       onBack=${() => showStep(memberAction ? tileState?.kind ?? "picker" : "picker")}
       onContinue=${validateAndContinue}
     />`,
@@ -1334,16 +1412,16 @@ export function AddSourceFlow({
       />
       <div class="add-source-body">
         ${loading
-          ? html`<div class="add-source-loading">Loading sources…</div>`
+          ? html`<div class="add-source-loading">${t("sources.add.loading")}</div>`
           : loadError
             ? html`<div class="sources-banner-v2 error">${loadError}</div>`
             : renderStep()}
       </div>
       ${moveTarget && tileState?.source && html`<${ConfirmModal}
         open
-        title=${`Move ${tileState.source.id} to ${moveTarget.name}?`}
+        title=${t("sources.add.moveTitle", { id: tileState.source.id, name: moveTarget.name })}
         body=${moveSentence(tileState.source, tileState.hostName, moveTarget.name)}
-        confirmLabel="Move"
+        confirmLabel=${t("sources.add.moveConfirm")}
         onConfirm=${() => moveTo(tileState.source, moveTarget)}
         onCancel=${() => setMoveTarget(null)}
       />`}
@@ -1383,21 +1461,21 @@ function PageHeader({ descriptor, onBack }) {
   useEffect(() => { if (descriptor) headingRef.current?.focus(); }, [descriptor?.id]);
   return html`<header class="access-page-header add-source-page-header">
     <button type="button" class="doc-back access-page-back" onClick=${onBack}>
-      ← ${descriptor ? "Choose another source" : "Back to sources"}
+      ← ${descriptor ? t("sources.add.chooseAnother") : t("sources.add.backToSources")}
     </button>
     ${descriptor
       ? html`<div>
-          <span class="access-eyebrow">Add a source</span>
+          <span class="access-eyebrow">${t("sources.add.title")}</span>
           <h1 ref=${headingRef} tabIndex="-1" class="add-source-page-title">
             <span class="add-source-page-icon">${descriptorIcon(descriptor)}</span>
             ${descriptor.name}
           </h1>
           ${(showProvider || descriptor.experimental) && html`<p class="add-source-page-meta">
             ${showProvider && descriptor.provider.name}
-            ${descriptor.experimental && html`<span class="add-source-experimental">Experimental</span>`}
+            ${descriptor.experimental && html`<span class="add-source-experimental">${t("sources.add.experimental")}</span>`}
           </p>`}
         </div>`
-      : html`<h1 ref=${headingRef} tabIndex="-1" class="add-source-page-title">Add a source</h1>`}
+      : html`<h1 ref=${headingRef} tabIndex="-1" class="add-source-page-title">${t("sources.add.title")}</h1>`}
   </header>`;
 }
 
@@ -1407,10 +1485,10 @@ function NoCollectorHint() {
 
   return html`
     <div class="add-source-empty no-collector-hint">
-      <strong>No collector connected</strong>
-      <p>Sources are advertised by a running collector. Start one and it will pair with this gateway automatically.</p>
+      <strong>${t("sources.add.noCollectorTitle")}</strong>
+      <p>${t("sources.add.noCollectorBody")}</p>
       <div class="no-collector-section">
-        <span class="no-collector-label">Run from the Omnesis project directory</span>
+        <span class="no-collector-label">${t("sources.add.noCollectorRunFrom")}</span>
         <${CopyBlock} text=${cmd} />
       </div>
     </div>
@@ -1420,15 +1498,15 @@ function NoCollectorHint() {
 function SourceTile({ item, onPick }) {
   const { d, state, configured } = item;
   const title = configured
-    ? `${d.name} is already set up on ${state.hostName} — it supports one account.`
+    ? t("sources.add.tileTitleConfigured", { name: d.name, hostName: state.hostName })
     : state.kind === "join"
-      ? `${d.name} is configured on ${state.hostName}; another device can join it.`
+      ? t("sources.add.tileTitleJoin", { name: d.name, hostName: state.hostName })
       : state.kind === "configure"
-        ? `${d.name} has separate settings on each collector; pick it to edit one.`
+        ? t("sources.add.tileTitleConfigure", { name: d.name })
       : state.kind === "exclusive"
-        ? `${d.name} lives on ${state.hostName}; its type allows one host at a time.`
+        ? t("sources.add.tileTitleExclusive", { name: d.name, hostName: state.hostName })
         : state.kind === "paused"
-          ? `${d.name} is configured on ${state.hostName} and paused; picking it resumes it.`
+          ? t("sources.add.tileTitlePaused", { name: d.name, hostName: state.hostName })
           : d.description;
   return html`
     <button
@@ -1441,7 +1519,7 @@ function SourceTile({ item, onPick }) {
       <span class="add-source-tile-icon">${descriptorIcon(d)}</span>
       <span class="add-source-tile-name">${d.name}</span>
       <span class="add-source-tile-state">${tileStateLabel(state)}</span>
-      ${configured && html`<span class="add-source-tile-check" aria-label="already configured">✓</span>`}
+      ${configured && html`<span class="add-source-tile-check" aria-label=${t("sources.add.alreadyConfiguredBadge")}>✓</span>`}
     </button>
   `;
 }
@@ -1466,14 +1544,14 @@ function Picker({ tiles, filter, onFilter, registeredSources, onPick, hasDescrip
       <input
         class="add-source-filter"
         type="search"
-        placeholder="Filter sources…"
-        aria-label="Filter sources"
+        placeholder=${t("sources.add.filterPlaceholder")}
+        aria-label=${t("sources.add.filterLabel")}
         value=${filter}
         onInput=${(e) => onFilter(e.target.value)}
         ref=${filterRef}
       />
       ${tiles.length === 0
-        ? html`<div class="add-source-empty">No sources match "${filter}".</div>`
+        ? html`<div class="add-source-empty">${t("sources.add.noMatch", { filter })}</div>`
         : html`
           ${stable.length > 0 && html`
             <div class="add-source-grid">
@@ -1481,14 +1559,14 @@ function Picker({ tiles, filter, onFilter, registeredSources, onPick, hasDescrip
             </div>
           `}
           ${experimental.length > 0 && html`
-            <div class="add-source-section-heading">Experimental</div>
+            <div class="add-source-section-heading">${t("sources.add.experimental")}</div>
             <div class="add-source-grid">
               ${experimental.map((item) => html`<${SourceTile} key=${item.d.id} item=${item} onPick=${onPick} />`)}
             </div>
           `}
         `}
       ${configuredCount > 0 && html`
-        <div class="add-source-footer-hint">${configuredCount} source${configuredCount === 1 ? "" : "s"} already configured.</div>
+        <div class="add-source-footer-hint">${t("sources.add.configuredCount", { count: configuredCount })}</div>
       `}
     </div>
   `;
@@ -1504,11 +1582,11 @@ function DevicePickStep({ descriptor, devices, error, onPick, onBack }) {
     <div class="add-source-form">
       ${error && html`<div class="sources-banner-v2 error">${error}</div>`}
       <p class="add-source-step-hint">
-        Multiple collectors host <strong>${descriptor.name}</strong>. Pick one:
+        ${tRich("sources.add.multiCollector", { name: html`<strong>${descriptor.name}</strong>` })}
       </p>
       <${DeviceList} devices=${devices.map((d) => ({ ...d, kind: "collector" }))} onPick=${onPick} />
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
       </div>
     </div>
   `;
@@ -1550,29 +1628,33 @@ function JoinStep({ descriptor, state, onJoin, onConfigure, onBack }) {
   return html`
     <div class="add-source-form">
       <p class="add-source-step-hint">
-        <strong>${descriptor.name}</strong> (<code>${state.source.id}</code>) is configured on${" "}
-        <strong>${state.hostName}</strong>, ${mode}. Pick the device to join from:
+        ${tRich("sources.add.joinHint", {
+          name: html`<strong>${descriptor.name}</strong>`,
+          id: html`<code>${state.source.id}</code>`,
+          hostName: html`<strong>${state.hostName}</strong>`,
+          mode,
+        })}
       </p>
       <${DeviceList}
-        devices=${state.candidates.map((c) => ({ ...c, hint: c.online ? null : "offline" }))}
+        devices=${state.candidates.map((c) => ({ ...c, hint: c.online ? null : t("sources.member.offline") }))}
         selectedId=${picked?.id}
         onPick=${setPicked}
       />
       ${picked && html`<p class="add-source-step-hint">${joinModeSentence(mode, picked.name)}</p>`}
       ${(state.members ?? []).length > 0 && html`
-        <p class="add-source-step-hint">Or update an existing member's device settings:</p>
+        <p class="add-source-step-hint">${t("sources.add.orUpdateMember")}</p>
         <div class="add-source-actions">
           ${state.members.map((member) => html`
             <button class="btn-tiny" key=${member.id} onClick=${() => onConfigure(member)}>
-              Configure ${member.name}
+              ${t("sources.add.configureName", { name: member.name })}
             </button>
           `)}
         </div>
       `}
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
         <button class="btn-primary" disabled=${!picked} onClick=${() => picked && onJoin(picked)}>
-          Join from ${picked ? picked.name : "…"}
+          ${t("sources.add.joinFrom", { name: picked ? picked.name : "…" })}
         </button>
       </div>
     </div>
@@ -1585,8 +1667,7 @@ function MemberConfigureStep({ descriptor, state, onConfigure, onBack }) {
   return html`
     <div class="add-source-form">
       <p class="add-source-step-hint">
-        <strong>${descriptor.name}</strong> keeps these settings separately on each collector. Pick
-        the collector to configure:
+        ${tRich("sources.add.memberConfigureHint", { name: html`<strong>${descriptor.name}</strong>` })}
       </p>
       <${DeviceList}
         devices=${state.members}
@@ -1594,12 +1675,12 @@ function MemberConfigureStep({ descriptor, state, onConfigure, onBack }) {
         onPick=${setPicked}
       />
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
         <button
           class="btn-primary"
           disabled=${!picked}
           onClick=${() => picked && onConfigure(picked)}
-        >Configure ${picked ? picked.name : "…"}</button>
+        >${t("sources.add.configureName", { name: picked ? picked.name : "…" })}</button>
       </div>
     </div>
   `;
@@ -1610,13 +1691,12 @@ function EnableModeStep({ descriptor, state, onEnable, onBack }) {
   return html`
     <div class="add-source-form">
       <p class="add-source-step-hint">
-        <strong>${descriptor.name}</strong> was stored before ${state.desiredMode} mode was
-        enabled. Omnesis will adopt its existing history before another collector can join.
+        ${tRich("sources.add.enableModeHint", { name: html`<strong>${descriptor.name}</strong>`, mode: state.desiredMode })}
       </p>
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
         <button class="btn-primary" onClick=${onEnable}>
-          Enable ${state.desiredMode} mode
+          ${t("sources.add.enableModeBtn", { mode: state.desiredMode })}
         </button>
       </div>
     </div>
@@ -1635,24 +1715,27 @@ function ExclusiveStep({ descriptor, state, targets, onMove, onBack }) {
   return html`
     <div class="add-source-form">
       <div class="sources-banner-v2 info">
-        <strong>${descriptor.name}</strong> (<code>${state.source.id}</code>) lives on${" "}
-        <strong>${state.hostName}</strong>, and its type allows one host at a time.
+        ${tRich("sources.add.exclusiveBanner", {
+          name: html`<strong>${descriptor.name}</strong>`,
+          id: html`<code>${state.source.id}</code>`,
+          hostName: html`<strong>${state.hostName}</strong>`,
+        })}
       </div>
       ${targets.length > 0
         ? html`
-          <p class="add-source-step-hint">Move it to another collector — ${state.hostName} stops syncing it:</p>
+          <p class="add-source-step-hint">${t("sources.add.moveHint", { hostName: state.hostName })}</p>
           <${DeviceList}
-            devices=${targets.map((t) => ({ id: t.id, name: t.name, kind: "collector", hint: t.online === false ? "offline" : null }))}
+            devices=${targets.map((t) => ({ id: t.id, name: t.name, kind: "collector", hint: t.online === false ? t("sources.member.offline") : null }))}
             selectedId=${picked?.id}
             onPick=${setPicked}
           />
         `
-        : html`<p class="add-source-step-hint">No other collector is paired, so there is nowhere to move it.</p>`}
+        : html`<p class="add-source-step-hint">${t("sources.add.noOtherCollector")}</p>`}
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
         ${targets.length > 0 && html`
           <button class="btn-primary" disabled=${!picked} onClick=${() => picked && onMove(picked)}>
-            Move to ${picked ? picked.name : "…"}…
+            ${t("sources.add.moveToBtn", { name: picked ? picked.name : "…" })}
           </button>
         `}
       </div>
@@ -1670,19 +1753,22 @@ function PausedStep({ descriptor, state, onResume, onBack }) {
   return html`
     <div class="add-source-form">
       <div class="sources-banner-v2 info">
-        <strong>${descriptor.name}</strong> (<code>${state.source.id}</code>) is configured on${" "}
-        <strong>${state.hostName}</strong>, and paused.
+        ${tRich("sources.add.pausedBanner", {
+          name: html`<strong>${descriptor.name}</strong>`,
+          id: html`<code>${state.source.id}</code>`,
+          hostName: html`<strong>${state.hostName}</strong>`,
+        })}
       </div>
       <p class="add-source-step-hint">
-        Resume it and ${state.hostName} starts syncing it again on the next cycle.
+        ${t("sources.add.pausedHint", { hostName: state.hostName })}
       </p>
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
         <button
           class="btn-primary"
           disabled=${busy}
           onClick=${() => { setBusy(true); onResume(); }}
-        >Resume</button>
+        >${t("sources.add.resumeBtn")}</button>
       </div>
     </div>
   `;
@@ -1698,19 +1784,96 @@ function PausedStep({ descriptor, state, onResume, onBack }) {
  */
 export function paramHint(p) {
   if (p.help) return p.help;
-  if (p.type === "path") return "An absolute path, or one starting with ~ for your home directory.";
+  if (p.type === "path") return t("sources.add.pathHint");
   return null;
 }
 
-export function ParamsForm({ descriptor, params, errors, onChange, onBack, onContinue }) {
+/**
+ * The settings an add can choose besides its form: the source's own that the
+ * form leaves out, then Omnesis's. Only when the device the source is added
+ * on applies them before its first sync and its descriptor declares them;
+ * otherwise none, and they are changed after the add.
+ */
+export function addTimeSettingFields(descriptor, device) {
+  if (device?.capabilities?.sourceSettings !== true) return [];
+  if (!Array.isArray(descriptor?.settings)) return [];
+  const onForm = new Set((descriptor.params ?? []).map((p) => p.name));
+  const own = descriptor.settings.filter((field) => !onForm.has(field.name));
+  const ownNames = new Set(own.map((field) => field.name));
+  const omnesis = (descriptor.frameworkSettings ?? []).filter((field) => !ownNames.has(field.name));
+  return [
+    ...own.map((field) => ({ ...field, owner: "source" })),
+    ...omnesis.map((field) => ({ ...field, owner: "omnesis" })),
+  ];
+}
+
+/**
+ * Split the chosen settings by where they go: the source's own travel with
+ * its params, as text; Omnesis's travel as the add's `settings`. A blank
+ * entry was not chosen.
+ */
+export function splitAddTimeSettings(fields, values) {
+  const params = {};
+  const settings = {};
+  for (const field of fields) {
+    const value = values?.[field.name];
+    if (value === undefined || value === "") continue;
+    if (field.owner === "omnesis") settings[field.name] = value;
+    else params[field.name] = String(value);
+  }
+  return { params, settings };
+}
+
+function AddTimeSettings({ fields, values, errors, onChange }) {
+  const [open, setOpen] = useState(Object.keys(values ?? {}).length > 0);
+  return html`
+    <details class="add-source-settings" open=${open} onToggle=${(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span class="add-source-settings-title">${t("sources.add.moreSettings")}</span>
+        <span class="add-source-settings-hint">${t("sources.add.moreSettingsHint")}</span>
+      </summary>
+      <div class="add-source-settings-rows">
+        ${fields.map(
+          (field) => html`<${SettingRow}
+            key=${field.name}
+            id=${`add-setting-${field.name}`}
+            field=${field}
+            error=${errors?.[field.name]}
+            control=${html`<${SettingInput}
+              id=${`add-setting-${field.name}`}
+              field=${field}
+              value=${values?.[field.name] ??
+              (field.kind === "boolean" && !isThreeWaySwitch(field) ? field.default === true : "")}
+              placeholder=${settingPlaceholder(field)}
+              onValue=${(value) => onChange({ ...values, [field.name]: value })}
+            />`}
+          />`,
+        )}
+      </div>
+    </details>
+  `;
+}
+
+export function ParamsForm({
+  descriptor,
+  params,
+  errors,
+  onChange,
+  onBack,
+  onContinue,
+  settingFields = [],
+  settings = {},
+  onSettingsChange,
+}) {
   return html`
     <div class="add-source-form">
       <${SetupMarkdown} className="add-source-step-hint" text=${descriptor.description} />
-      ${descriptor.params.map((p) => html`
+      ${(descriptor.params ?? []).map((p) => html`
         <div class="form-group" key=${p.name}>
-          <label>${p.label}${p.required ? html`<span class="add-source-req"> *</span>` : null}</label>
+          <label for=${`add-source-param-${p.name}`}>${p.label}${p.required ? html`<span class="add-source-req"> *</span>` : null}</label>
           ${p.type === "select" && p.options
             ? html`<select
+                id=${`add-source-param-${p.name}`}
                 value=${params[p.name] || ""}
                 onChange=${(e) => onChange({ ...params, [p.name]: e.target.value })}
               >
@@ -1718,6 +1881,7 @@ export function ParamsForm({ descriptor, params, errors, onChange, onBack, onCon
                 ${p.options.map((o) => html`<option value=${o.value} key=${o.value}>${o.label}</option>`)}
               </select>`
             : html`<input
+                id=${`add-source-param-${p.name}`}
                 type=${p.type === "secret" ? "password" : "text"}
                 placeholder=${p.placeholder || ""}
                 value=${params[p.name] || ""}
@@ -1727,9 +1891,11 @@ export function ParamsForm({ descriptor, params, errors, onChange, onBack, onCon
           ${errors[p.name] && html`<span class="add-source-field-error">${errors[p.name]}</span>`}
         </div>
       `)}
+      ${settingFields.length > 0 &&
+      html`<${AddTimeSettings} fields=${settingFields} values=${settings} errors=${errors} onChange=${onSettingsChange} />`}
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
-        <button class="btn-primary" onClick=${onContinue}>Continue</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
+        <button class="btn-primary" onClick=${onContinue}>${t("sources.add.continue")}</button>
       </div>
     </div>
   `;
@@ -1737,21 +1903,23 @@ export function ParamsForm({ descriptor, params, errors, onChange, onBack, onCon
 
 function DiscoverStep({ descriptor, discovered, selected, onToggle, onBack, onContinue, onAddAnother }) {
   if (!discovered) {
-    return html`<div class="add-source-loading">Discovering ${descriptor.name} accounts…</div>`;
+    return html`<div class="add-source-loading">${t("sources.add.discovering", { name: descriptor.name })}</div>`;
   }
-  const { newAccounts, alreadyAdded } = discovered;
+  const { newAccounts, alreadyAdded, fromSignIn } = discovered;
   return html`
     <div class="add-source-form">
       <p class="add-source-step-hint">
-        ${newAccounts.length === 0
-          ? `No new ${descriptor.name} accounts found.`
-          : newAccounts.length === 1
-            ? `Found 1 account.`
-            : `Found ${newAccounts.length} accounts. Pick the ones to add.`}
+        ${fromSignIn
+          ? t("sources.add.signInCoversMany", { count: newAccounts.length, name: descriptor.name })
+          : newAccounts.length === 0
+            ? t("sources.add.foundNone", { name: descriptor.name })
+            : newAccounts.length === 1
+              ? t("sources.add.foundOne")
+              : t("sources.add.foundMany", { count: newAccounts.length })}
       </p>
       ${alreadyAdded.length > 0 && html`
         <div class="add-source-alreadyadded">
-          Already configured: ${alreadyAdded.join(", ")}
+          ${t("sources.add.alreadyConfiguredList", { list: alreadyAdded.join(", ") })}
         </div>
       `}
       <div class="add-source-account-list">
@@ -1766,14 +1934,14 @@ function DiscoverStep({ descriptor, discovered, selected, onToggle, onBack, onCo
           </label>
         `)}
       </div>
-      ${onAddAnother && html`
+      ${onAddAnother && !fromSignIn && html`
         <button class="add-source-add-another" onClick=${onAddAnother}>
-          + Connect a different ${descriptor.name} account
+          ${t("sources.add.connectDifferent", { name: descriptor.name })}
         </button>
       `}
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
-        <button class="btn-primary" onClick=${onContinue} disabled=${selected.length === 0}>Continue</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
+        <button class="btn-primary" onClick=${onContinue} disabled=${selected.length === 0}>${t("sources.add.continue")}</button>
       </div>
     </div>
   `;
@@ -1795,8 +1963,8 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
     <div class="add-source-form">
       ${added.length > 0 && html`
         <div class="sources-banner-v2 info add-source-done">
-          <strong>${descriptor.name} added.</strong>
-          ${" "}Sync will run on the next cycle.
+          <strong>${t("sources.add.doneAddedTitle", { name: descriptor.name })}</strong>
+          ${" "}${t("sources.add.doneAddedTail")}
         </div>
         <ul class="add-source-result-list">
           ${added.map((id) => html`<li key=${id}><code>${id}</code></li>`)}
@@ -1804,38 +1972,38 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
       `}
       ${joined.map(({ source, device, members }) => html`
         <div class="sources-banner-v2 info add-source-done" key=${source.id}>
-          <strong>${device.name} joined <code>${source.id}</code></strong>
-          ${members > 0 ? ` (${members} members). ` : ". "}
+          <strong>${tRich("sources.add.doneJoinedTitle", { device: device.name, id: html`<code>${source.id}</code>` })}</strong>
+          ${members > 0 ? t("sources.add.doneJoinedMembers", { count: members }) : ". "}
           ${joinModeSentence(source.multiDeviceMode, device.name)}
-          ${!source.pushBased && ` If it needs a sign-in, reauth it from the Sources page.`}
+          ${!source.pushBased && t("sources.add.doneJoinedReauth")}
         </div>
       `)}
       ${updated.map((entry) => html`
         <div class="sources-banner-v2 info add-source-done" key=${entry.source.id}>
-          <strong>Updated <code>${entry.source.id}</code> on ${entry.device.name}.</strong>
-          ${" "}Its next sync uses that collector's local settings.
+          <strong>${tRich("sources.add.doneUpdatedTitle", { id: html`<code>${entry.source.id}</code>`, device: entry.device.name })}</strong>
+          ${" "}${t("sources.add.doneUpdatedTail")}
         </div>
       `)}
       ${moved && html`
         <div class="sources-banner-v2 info add-source-done">
-          <strong>Moved <code>${moved.source.id}</code> to ${moved.device.name}.</strong>
-          ${" "}${moved.fromName} stops syncing it. Credentials do not travel with a move — if it needs a sign-in, sign ${moved.device.name} in from the Sources page.
+          <strong>${tRich("sources.add.doneMovedTitle", { id: html`<code>${moved.source.id}</code>`, device: moved.device.name })}</strong>
+          ${" "}${t("sources.add.doneMovedTail", { fromName: moved.fromName, device: moved.device.name })}
         </div>
       `}
       ${resumed && html`
         <div class="sources-banner-v2 info add-source-done">
-          <strong>Resumed <code>${resumed.source.id}</code>.</strong>
-          ${" "}${resumed.hostName} syncs it again on the next cycle.
+          <strong>${tRich("sources.add.doneResumedTitle", { id: html`<code>${resumed.source.id}</code>` })}</strong>
+          ${" "}${t("sources.add.doneResumedTail", { hostName: resumed.hostName })}
         </div>
       `}
       ${refused.map(({ sourceId, reason }) => html`
         <div class="sources-banner-v2 error add-source-done" key=${sourceId}>
-          <strong>Left <code>${sourceId}</code> alone.</strong> ${" "}${reason}
+          <strong>${tRich("sources.add.doneRefusedTitle", { id: html`<code>${sourceId}</code>` })}</strong> ${" "}${reason}
         </div>
       `)}
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onAddAnother}>Add another source</button>
-        <button class="btn-primary" onClick=${onClose}>Done</button>
+        <button class="btn-tiny" onClick=${onAddAnother}>${t("sources.add.addAnother")}</button>
+        <button class="btn-primary" onClick=${onClose}>${t("sources.add.doneBtn")}</button>
       </div>
     </div>
   `;
@@ -1846,8 +2014,8 @@ function NoticeStep({ message, onBack, onClose }) {
     <div class="add-source-form">
       <div class="sources-banner-v2 info">${message}</div>
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
-        <button class="btn-primary" onClick=${onClose}>Done</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
+        <button class="btn-primary" onClick=${onClose}>${t("sources.add.doneBtn")}</button>
       </div>
     </div>
   `;
@@ -1856,10 +2024,10 @@ function NoticeStep({ message, onBack, onClose }) {
 function ErrorStep({ message, onBack, onClose }) {
   return html`
     <div class="add-source-form">
-      <div class="sources-banner-v2 error">${message || "Something went wrong."}</div>
+      <div class="sources-banner-v2 error">${message || t("sources.add.errorFallback")}</div>
       <div class="add-source-actions">
-        <button class="btn-tiny" onClick=${onBack}>back</button>
-        <button class="btn-tiny" onClick=${onClose}>Back to sources</button>
+        <button class="btn-tiny" onClick=${onBack}>${t("sources.add.back")}</button>
+        <button class="btn-tiny" onClick=${onClose}>${t("sources.add.backToSources")}</button>
       </div>
     </div>
   `;

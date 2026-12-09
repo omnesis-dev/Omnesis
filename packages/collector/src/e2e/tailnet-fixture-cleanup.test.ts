@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "vitest";
 import { TailnetGateway, type TailnetMachine, type TailnetTools } from "./tailnet-harness.js";
 import { runCliOn, stopTailnetCommands } from "./tailnet-command-processes.js";
 import { tailnetMachineEnv } from "./tailnet-machine-env.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { TestPki } from "./fixture-pki.js";
 
 const roots: string[] = [];
@@ -57,6 +58,39 @@ test("a closed producer's ordinary startup refusal still permits input cleanup",
   expect(existsSync(gateway.dir)).toBe(false);
 });
 
+/**
+ * A real CLI here is a fresh `tsx` process inside a Windows job-object wrapper. On a
+ * hosted Windows runner it takes 3.5 s warm and 5–10 s with a cold transform
+ * cache, and a start on a loaded runner can exceed 30 s. Its start is the
+ * same cold `tsx` boot the shared budget describes (the spawner already gives
+ * its preparation that budget), so the CLI gets that budget and the test adds
+ * the teardown's own bound: 5 s for a graceful stop and 2 s for the job kill.
+ */
+const CLI_BUDGET_MS = gatewayBootBudgetMs();
+const CLI_TEST_TIMEOUT_MS = CLI_BUDGET_MS + 15_000;
+
+async function withinCliBudget<T>(args: readonly string[], work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `real CLI ${args.join(" ")} did not finish within the shared boot budget (${CLI_BUDGET_MS} ms)`,
+              ),
+            ),
+          CLI_BUDGET_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test.each([
   { args: ["--version"], success: true },
   { args: ["--fixture-invalid-option"], success: false },
@@ -74,7 +108,7 @@ test.each([
       env: (ca) => tailnetMachineEnv(dir, "http://127.0.0.1:32145", ca),
     };
     machines.push(machine);
-    const result = await runCliOn(machine, "", args);
+    const result = await withinCliBudget(args, runCliOn(machine, "", args));
     if (success) {
       expect(result.code).toBe(0);
       expect(result.stdout).toMatch(/\d+\.\d+\.\d+/u);
@@ -85,5 +119,5 @@ test.each([
     await stopTailnetCommands([machine]);
     expect(existsSync(dir)).toBe(true);
   },
-  30_000,
+  CLI_TEST_TIMEOUT_MS,
 );

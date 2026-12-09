@@ -350,6 +350,7 @@ describe("a watch's hook", () => {
       kind: "claude_task",
       watchId: "watch-1",
       triggerId: "trig_01ExampleTask",
+      hookId: getWatchHook(db, "watch-1", NOW)!.id,
       awaitingOwner: true,
       askGrantId: "grant-a",
       askConnectionName: "Northstar",

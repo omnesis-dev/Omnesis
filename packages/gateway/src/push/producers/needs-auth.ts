@@ -3,6 +3,8 @@
 
 import { createHash } from "node:crypto";
 import { createLogger } from "@omnesis/core";
+import { DEFAULT_LOCALE, type SupportedLocale } from "@omnesis/core/i18n";
+import { gt } from "../../i18n/index.js";
 import type { NotificationMessage } from "@omnesis/core/push";
 import type { DeviceId } from "@omnesis/types";
 import type { DurableNotificationPublisher } from "../broadcast.js";
@@ -25,6 +27,7 @@ export interface NeedsAuthNotifierOptions {
    * gate absorbs.
    */
   deviceName: (deviceId: DeviceId) => string;
+  locale?: () => SupportedLocale;
 }
 
 /**
@@ -67,11 +70,12 @@ export class NeedsAuthNotifier {
         );
         return;
       }
+      const locale = this.options.locale?.() ?? DEFAULT_LOCALE;
       const deviceName = this.options.deviceName(source.deviceId);
       const message: NotificationMessage = {
         kind: "needs-auth",
-        title: "Re-auth needed",
-        body: `Sign in again on ${deviceName} to keep ${principal} syncing.`,
+        title: gt(locale, "push.needsAuth.title"),
+        body: gt(locale, "push.needsAuth.body", { deviceName, principal }),
         data: {
           sourceId: source.sourceId,
           ...(source.providerId ? { providerId: source.providerId } : {}),

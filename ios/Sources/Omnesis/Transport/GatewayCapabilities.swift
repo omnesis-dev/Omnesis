@@ -18,6 +18,25 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Confirming a refused request with the owner's passkey on the gateway's page
     /// (`POST /admin/step-up/page`, see `GatewayStepUp`).
     public let appStepUp: GatewayCapabilityRange?
+    /// Approving a watch request asks this app for the passkey when the app
+    /// says it can run the step-up (`X-Omnesis-App-Step-Up`). Present while
+    /// Watches is on.
+    public let watchApprovalStepUp: GatewayCapabilityRange?
+    /// Creating and changing access levels from a paired phone.
+    public let accessLevelEditing: GatewayCapabilityRange?
+    /// The gateway takes an app's decision on a change an agent asked for to
+    /// a watch's instructions. Absent where only its portal decides.
+    public let watchInstructionsDecide: GatewayCapabilityRange?
+    /// The gateway takes this app's confirmation or removal of a Claude task an
+    /// agent supplied as its watch's destination. Absent where only its portal
+    /// does, and where Watches is off.
+    public let watchTaskConfirm: GatewayCapabilityRange?
+    /// A connected app's watch request is read on its watch page while it
+    /// compiles, with the compile's transcript live
+    /// (`GET /admin/watch/watches/:id/compile[/events]`).
+    public let watchCompileTranscript: GatewayCapabilityRange?
+    /// Reading and changing one source's settings (`GET`/`PATCH /admin/sources/:id/settings`).
+    public let sourceSettings: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -27,17 +46,32 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         taskNoteCapture: GatewayCapabilityRange? = nil,
         phoneWebCapture: GatewayCapabilityRange? = nil,
         deviceKeyBinding: GatewayCapabilityRange? = nil,
-        appStepUp: GatewayCapabilityRange? = nil
+        appStepUp: GatewayCapabilityRange? = nil,
+        watchApprovalStepUp: GatewayCapabilityRange? = nil,
+        accessLevelEditing: GatewayCapabilityRange? = nil,
+        watchInstructionsDecide: GatewayCapabilityRange? = nil,
+        watchTaskConfirm: GatewayCapabilityRange? = nil,
+        watchCompileTranscript: GatewayCapabilityRange? = nil,
+        sourceSettings: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
         self.phoneWebCapture = phoneWebCapture
         self.deviceKeyBinding = deviceKeyBinding
         self.appStepUp = appStepUp
+        self.watchApprovalStepUp = watchApprovalStepUp
+        self.accessLevelEditing = accessLevelEditing
+        self.watchInstructionsDecide = watchInstructionsDecide
+        self.watchTaskConfirm = watchTaskConfirm
+        self.watchCompileTranscript = watchCompileTranscript
+        self.sourceSettings = sourceSettings
     }
 
     private enum CodingKeys: String, CodingKey {
-        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp
+        case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
+        case accessLevelEditing
+        case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript
+        case sourceSettings
     }
 
     public init(from decoder: Decoder) throws {
@@ -48,6 +82,23 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         phoneWebCapture = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .phoneWebCapture)
         deviceKeyBinding = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .deviceKeyBinding)
         appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
+        watchApprovalStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchApprovalStepUp)
+        accessLevelEditing = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .accessLevelEditing)
+        watchInstructionsDecide = try? container.decodeIfPresent(
+            GatewayCapabilityRange.self,
+            forKey: .watchInstructionsDecide
+        )
+        watchTaskConfirm = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchTaskConfirm)
+        watchCompileTranscript = try? container.decodeIfPresent(
+            GatewayCapabilityRange.self,
+            forKey: .watchCompileTranscript
+        )
+        sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
+    }
+
+    /// Whether this gateway lets the app create and change access levels.
+    public var supportsAccessLevelEditing: Bool {
+        accessLevelEditing?.contains(1) ?? false
     }
 
     /// Whether the Safari extension may be given its web-only token here.
@@ -64,9 +115,31 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         deviceKeyBinding?.contains(1) ?? false
     }
 
+    /// Whether approving a watch request here should ask this app for the
+    /// owner's passkey: the gateway guards it, and this app can confirm on
+    /// the gateway's page.
+    public var supportsWatchApprovalStepUp: Bool {
+        (watchApprovalStepUp?.contains(1) ?? false) && supportsAppStepUp
+    }
+
+    /// Whether this app may decide a change to a watch's instructions here.
+    public var supportsWatchInstructionsDecide: Bool {
+        watchInstructionsDecide?.contains(1) ?? false
+    }
+
+    /// Whether this app may confirm or remove a Claude task waiting on a watch here.
+    public var supportsWatchTaskConfirm: Bool {
+        watchTaskConfirm?.contains(1) ?? false
+    }
+
     /// Whether this app can confirm a step-up on the gateway's own page.
     public var supportsAppStepUp: Bool {
         appStepUp?.contains(1) ?? false
+    }
+
+    /// Whether this app can show and change a source's settings on this gateway.
+    public var supportsSourceSettings: Bool {
+        sourceSettings?.contains(1) ?? false
     }
 
     /// Whether this app can start a chat about a task on this gateway.

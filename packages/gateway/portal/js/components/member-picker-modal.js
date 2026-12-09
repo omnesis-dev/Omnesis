@@ -19,6 +19,7 @@
 import { html } from "htm/preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { handleRadioKey, useDialogFocus } from "./dialog-focus.js";
+import { t } from "../lib/i18n.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
 
 /**
@@ -39,12 +40,14 @@ export function MemberPickerModal({
   title,
   body,
   devices,
-  emptyText = "No eligible device.",
-  confirmLabel = "OK",
+  emptyText,
+  confirmLabel,
   destructive = false,
   onConfirm,
   onCancel,
 }) {
+  const resolvedEmptyText = emptyText ?? t("content.memberPicker.emptyDefault");
+  const resolvedConfirmLabel = confirmLabel ?? t("content.memberPicker.confirmDefault");
   // The only device is preselected; the selection is dropped if the list
   // stops holding it (a member detached elsewhere while the modal was open).
   const [selectedId, setSelectedId] = useState(devices.length === 1 ? devices[0].id : null);
@@ -66,7 +69,7 @@ export function MemberPickerModal({
       <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="confirm-modal" onClick=${(e) => e.stopPropagation()}>
         <div id=${titleId} class="confirm-modal-title">${title}</div>
         ${devices.length === 0
-          ? html`<div class="confirm-modal-body">${emptyText}</div>`
+          ? html`<div class="confirm-modal-body">${resolvedEmptyText}</div>`
           : html`
               <div class="member-picker-list" role="radiogroup" aria-label=${title} onKeyDown=${handleRadioKey}>
                 ${devices.map(
@@ -89,14 +92,14 @@ export function MemberPickerModal({
             `}
         ${bodyText && html`<div class="confirm-modal-body">${bodyText}</div>`}
         <div class="confirm-modal-actions">
-          <button type="button" ref=${cancelRef} class="btn-ghost" onClick=${onCancel}>Cancel</button>
+          <button type="button" ref=${cancelRef} class="btn-ghost" onClick=${onCancel}>${t("content.memberPicker.cancel")}</button>
           <button
             type="button"
             class="btn-primary ${danger ? "danger" : ""}"
             disabled=${!selected}
             onClick=${() => selected && onConfirm?.(selected.id)}
           >
-            ${confirmLabel}
+            ${resolvedConfirmLabel}
           </button>
         </div>
       </div>

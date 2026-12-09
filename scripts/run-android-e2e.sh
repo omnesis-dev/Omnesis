@@ -16,7 +16,8 @@ export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
 export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-/tmp/omnesis-android-e2e}"
 export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-17700}"
 export OMNESIS_SYNTH_UNIVERSE="${OMNESIS_SYNTH_UNIVERSE:-e2e-minimal}"
-# The task transport case explicitly opts into its Lab feature.
+# The task transport case opts into its Lab feature, and the access-level case
+# turns on Source filters in the Lab below.
 export OMNESIS_EXPERIMENTAL=1
 
 URL="https://localhost:${OMNESIS_GATEWAY_PORT}"
@@ -67,6 +68,17 @@ if ! curl -sk "${URL}/health" >/dev/null 2>&1; then
 fi
 
 TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
+
+# The access-level case authors source filters, which need their own Lab choice.
+curl -skf -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -X PUT --data '{"enabled":true}' "${URL}/admin/lab/sourceFilters" >/dev/null
+# Filter lists reach the gateway on each source's next sync once the opt-in
+# is on, so sync every source now instead of waiting for its interval.
+for source_id in $(curl -skf -H "Authorization: Bearer $TOKEN" "${URL}/admin/sources" |
+  python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(s['id'] for s in d.get('items', d.get('sources', []))))"); do
+  curl -sk -o /dev/null -H "Authorization: Bearer $TOKEN" -X POST \
+    "${URL}/admin/sources/$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$source_id")/sync" || true
+done
 FINGERPRINT="$(openssl x509 -fingerprint -sha256 -noout -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" | cut -d= -f2 | tr -d ':')"
 
 # Wait for at least one document to be ingested so search has something to return.
@@ -97,12 +109,8 @@ if [[ "$catalogue_ready" != 1 ]]; then
   exit 1
 fi
 
-# The config carries the gateway admin token; create it owner-only from the
-# start (umask in a subshell, no world-readable window).
-(umask 077; cat > "$CONFIG_FILE" <<EOF
-{"gatewayURL":"$URL","apiToken":"$TOKEN","tlsFingerprint":"$FINGERPRINT"}
-EOF
-)
+# Pair a real owner phone; the helper writes its short-lived config owner-only.
+node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" android "$CONFIG_FILE" "$FINGERPRINT"
 echo "→ Config written to $CONFIG_FILE (fingerprint=$FINGERPRINT)"
 
 echo "→ Running Android live-gateway E2E (host JVM, real TLS pinning)…"
@@ -132,6 +140,7 @@ if expected == 0 or tests != expected or skipped or failed:
 PY
 }
 run_suite :core-transport dev.omnesis.android.transport.e2e.GatewayLiveE2ETest
+run_suite :core-transport dev.omnesis.android.transport.e2e.SourceSettingsLiveE2ETest
 run_suite :core-pairing dev.omnesis.android.pairing.e2e.DeviceEnrollmentLiveE2ETest
 
 echo "✓ Android live-gateway E2E complete."

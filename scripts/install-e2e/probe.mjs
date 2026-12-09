@@ -12,6 +12,12 @@
  *        --expect-version <x.y.z> [--expect-restart gateway,collector] [--expect-backup]
  *        [--expect-title <t>] [--expect-fleet-current]
  *   node scripts/install-e2e/probe.mjs pair --url <gateway> --token-file <f> --kind <kind> [--ttl <s>]
+ *   node scripts/install-e2e/probe.mjs telemetry --url <gateway> --token-file <f>
+ *
+ * `telemetry` fails unless the running gateway reports installation telemetry
+ * forced off by the OMNESIS_TELEMETRY=off its service was started with: a
+ * test install must never report to the production telemetry endpoint. A
+ * release from before telemetry has no such report and passes.
  *
  * `pair` mints a pairing code with a lifetime of its own choosing: the
  * collector redeems it only after cloning and building, which can outlast the
@@ -64,6 +70,33 @@ export async function mintPairingCode(base, token, { kind, ttlSeconds }) {
     throw new Error("the gateway answered without a pairing code");
   }
   return pending.pairingCode;
+}
+
+/**
+ * Installation telemetry as the gateway reports it: `null` from a release
+ * that has no telemetry, otherwise the `/admin/telemetry` answer.
+ */
+export async function readTelemetry(base, token) {
+  const res = await fetch(new URL("/admin/telemetry", base), {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (res.status === 404) {
+    await res.body?.cancel();
+    return null;
+  }
+  if (!res.ok) throw new Error(`GET /admin/telemetry: HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Why a gateway's telemetry report is not that of an isolated test install, or null. */
+export function telemetryProblem(report) {
+  if (report === null) return null;
+  if (report.forcedDisabled !== true) {
+    return "the gateway's service does not see OMNESIS_TELEMETRY=off: an installed test gateway could report to production";
+  }
+  if (report.enabled !== false) return "the gateway reports installation telemetry enabled";
+  return null;
 }
 
 function readJsonFile(path) {
@@ -246,6 +279,7 @@ const COMMANDS = {
     numbers: ["ttl"],
     required: ["url", "token-file", "kind"],
   },
+  telemetry: { values: ["url", "token-file"], required: ["url", "token-file"] },
 };
 
 async function main(argv) {
@@ -278,6 +312,20 @@ async function main(argv) {
       ttlSeconds: flags.ttl ?? 3600,
     });
     process.stdout.write(`${code}\n`);
+    return;
+  }
+  if (command === "telemetry") {
+    const report = await readTelemetry(flags.url, token);
+    const problem = telemetryProblem(report);
+    if (problem) {
+      process.stdout.write(`::error::${problem} (${JSON.stringify(report)})\n`);
+      process.exit(1);
+    }
+    process.stdout.write(
+      report === null
+        ? "probe: this release has no installation telemetry\n"
+        : "probe: installation telemetry is forced off on the running gateway\n",
+    );
     return;
   }
   const before = readJsonFile(flags.before);

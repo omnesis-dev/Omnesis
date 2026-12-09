@@ -44,6 +44,7 @@ import { WatchJournalStore } from "../../watch/store.js";
 import { WriteLease } from "../../watch/write-lease.js";
 import { getPersonNames } from "../../data/repositories/PersonRepository.js";
 import { watchDisclosure, watchDisclosureSummaries } from "../../watch/disclosure.js";
+import { PAUSED_BY_AGENT, PAUSED_BY_OWNER, watchPauses } from "../../watch/pause.js";
 import type { WatchLiveState, FailureClass } from "@omnesis/watch";
 import type { WatchStateResult } from "../../watch/engine-host.js";
 import type { PreviewWatchRequest, PreviewWatchResult } from "../../watch/authoring.js";
@@ -64,6 +65,11 @@ let ADMIN_TOKEN: string;
 let READ_TOKEN: string;
 let forgotten: string[];
 let reactivated: string[];
+let skippedToHead: string[];
+let ownerChanges: string[];
+let ownerChangeKinds: string[];
+/** The watch an instruction change waits on, if any. */
+let changeWaitsOn: string | null;
 let skipRequests: string[];
 /** What the runtime would say stopped a watch, for the resume tests. */
 let recordedFailure: { seq: number; nodeId: string; failure: FailureClass } | null;
@@ -156,6 +162,9 @@ let recordedFirings: ReturnType<WatchV2RoutesDeps["firings"]> = [];
  */
 let recordedWorkflows = new Map<string, WatchWorkflowOutcome>();
 let recordedDeliveries: ReturnType<WatchV2RoutesDeps["deliveries"]> = [];
+let recordedReceipts: ReturnType<NonNullable<WatchV2RoutesDeps["connectionReceipts"]>> = new Map();
+/** Connected apps' requests not yet a watch, by the id their watch will keep. */
+let compilingRequests = new Map<string, { status: string }>();
 let corpus = new Map<string, { id: string; title: string; sourceId: string }>();
 /** What the route asked the engine to fire, and what the engine answered. */
 let fireRequests: Array<{ watchId: string; input: unknown }> = [];
@@ -208,9 +217,15 @@ beforeEach(() => {
   traces = new WatchTraceStore(adminDb);
   forgotten = [];
   reactivated = [];
+  skippedToHead = [];
+  ownerChanges = [];
+  ownerChangeKinds = [];
+  changeWaitsOn = null;
   recordedFirings = [];
   recordedWorkflows = new Map();
   recordedDeliveries = [];
+  recordedReceipts = new Map();
+  compilingRequests = new Map();
   corpus = new Map();
   skipRequests = [];
   fireRequests = [];
@@ -250,6 +265,8 @@ beforeEach(() => {
     ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
     firings: () => recordedFirings,
     deliveries: () => recordedDeliveries,
+    connectionReceipts: () => recordedReceipts,
+    compilingWatch: (id) => compilingRequests.get(id) ?? null,
     evidenceDocuments: (ids) => ids.flatMap((id) => corpus.get(id) ?? []),
     firingCount: () => recordedFirings.length,
     // Only the keys the route asked about, like the real reader: a map holding
@@ -296,6 +313,31 @@ beforeEach(() => {
     // A stub here would hide the half of a resume that matters: a definition
     // marked active while the engine still holds its runtime flag down.
     reactivate: (id) => reactivated.push(id),
+    // The real pause over this test's definitions; only the engine's half of a
+    // resume is recorded.
+    pauses: watchPauses({
+      definitions,
+      writes: { run: (fn) => fn() },
+      reactivate: (id) => reactivated.push(id),
+      skipToHead: (id) => skippedToHead.push(id),
+    }),
+    ownerChanged: (id, change) => {
+      ownerChanges.push(id);
+      ownerChangeKinds.push(change);
+      return Promise.resolve();
+    },
+    instructionChanges: () =>
+      new Map(
+        changeWaitsOn === null
+          ? []
+          : [[changeWaitsOn, { id: "change-1", requestedAt: "2026-01-02T03:04:05.000Z" }]],
+      ),
+    pendingDecisions: () => ({
+      total: 2,
+      newWatches: 1,
+      instructionChanges: 1,
+      watchIds: ["watch-new", "watch-with-change"],
+    }),
     // The route calls this whenever a delivery block changes or a watch is
     // removed; the anchor machinery itself is exercised in its own tests.
     setWakeAnchor: () => Promise.resolve(null),
@@ -958,6 +1000,67 @@ describe("reading a trace", () => {
     expect(body.firings[1]?.delivery).toMatchObject({ kind: "agent-wake", delivered: 1 });
   });
 
+  test("calls a connection's firing delivered once its app received it", async () => {
+    const id = await addWatch();
+    const firing = {
+      nodeId: "mail",
+      keyHash: "k1:0",
+      firedAt: "2026-05-04T09:15:00.000Z",
+      noticedAt: null,
+      payload: {},
+      documentIds: [],
+      forced: false,
+    };
+    recordedFirings = [21, 22, 23, 24].map((seq) => ({ ...firing, seq }));
+    recordedDeliveries = recordedFirings.map(({ seq }) => ({
+      seq,
+      nodeId: "mail",
+      keyHash: "k1:0",
+      kind: "mcp-event",
+      attempted: 1,
+      // Handed to the watch's record, which is all the watch layer knows.
+      delivered: 1,
+      error: null,
+      degraded: null,
+      at: "2026-05-04T09:15:01.000Z",
+    }));
+    const key = (seq: number) => `${id}:${seq}:mail:k1:0`;
+    const receipt = { gaveUpAt: null };
+    recordedReceipts = new Map([
+      [key(21), { ...receipt, state: "sending", deliveredAt: null, handledAt: null }],
+      [key(22), { ...receipt, state: "delivered", deliveredAt: 1_000, handledAt: null }],
+      [key(23), { ...receipt, state: "handled", deliveredAt: 1_000, handledAt: 2_000 }],
+      // Recorded before receipts were kept: the old meaning stands.
+      [key(24), { ...receipt, state: "untracked", deliveredAt: null, handledAt: null }],
+    ]);
+
+    const body = (await (await req(`/admin/watch/watches/${id}/firings`)).json()) as {
+      firings: { delivery?: { delivered: number; received?: Record<string, unknown> } }[];
+    };
+    expect(body.firings.map((f) => f.delivery?.delivered)).toEqual([0, 1, 1, 1]);
+    expect(body.firings[0]?.delivery?.received).toEqual({
+      state: "sending",
+      receivedAt: null,
+      askedAt: null,
+      gaveUpAt: null,
+    });
+    expect(body.firings[2]?.delivery?.received).toMatchObject({
+      state: "handled",
+      receivedAt: 1_000,
+      askedAt: 2_000,
+    });
+    expect(body.firings[3]?.delivery).not.toHaveProperty("received");
+  });
+
+  test("reads a connected app's request still compiling under the id its watch will keep", async () => {
+    compilingRequests.set("watch-compiling", { status: "compiling" });
+    const res = await req("/admin/watch/watches/watch-compiling");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ watch: { status: "compiling" } });
+    // Only the page itself: what a running watch has is not there yet.
+    expect((await req("/admin/watch/watches/watch-compiling/trace")).status).toBe(404);
+  });
+
   test("404s an id that is not a watch", async () => {
     expect((await req("/admin/watch/watches/nope/trace")).status).toBe(404);
     expect((await req("/admin/watch/watches/nope/firings")).status).toBe(404);
@@ -1164,6 +1267,99 @@ describe("every watch's firings in one read", () => {
   });
 });
 
+describe("the owner's pause and resume", () => {
+  test("pauses a running watch, says who paused it, and tells its keeper", async () => {
+    const id = await addWatch();
+    const res = await req(`/admin/watch/watches/${id}/pause`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const { watch } = (await res.json()) as { watch: Record<string, unknown> };
+    expect(watch).toMatchObject({ id, status: "paused", pausedBy: "owner", note: PAUSED_BY_OWNER });
+    expect(definitions.get(id)).toMatchObject({ status: "paused", note: PAUSED_BY_OWNER });
+    expect(ownerChanges).toEqual([id]);
+
+    const list = (await (await req("/admin/watch/watches")).json()) as {
+      watches: Array<{ id: string; pausedBy: string | null; status: string }>;
+    };
+    expect(list.watches.find((row) => row.id === id)).toMatchObject({
+      status: "paused",
+      pausedBy: "owner",
+    });
+  });
+
+  test("takes over a pause its agent made, and resumes it from now", async () => {
+    const id = await addWatch();
+    definitions.setStatus(id, "paused", PAUSED_BY_AGENT);
+    const paused = await req(`/admin/watch/watches/${id}/pause`, { method: "POST" });
+    expect(((await paused.json()) as { watch: { pausedBy: string } }).watch.pausedBy).toBe("owner");
+
+    const res = await req(`/admin/watch/watches/${id}/resume`, { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { watch: Record<string, unknown> }).watch).toMatchObject({
+      status: "active",
+      pausedBy: null,
+    });
+    // The cursor moves to the head before the runtime takes the watch back.
+    expect(skippedToHead).toEqual([id]);
+    expect(reactivated).toEqual([id]);
+  });
+
+  test("resumes a watch its agent paused", async () => {
+    const id = await addWatch();
+    definitions.setStatus(id, "paused", PAUSED_BY_AGENT);
+    const res = await req(`/admin/watch/watches/${id}/resume`, { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(definitions.get(id)).toMatchObject({ status: "active", note: null });
+  });
+
+  test("leaves a watch Omnesis stopped for a fault to its own recovery", async () => {
+    const id = await addWatch();
+    definitions.setStatus(id, "paused", "drift: unknown-field:fictional_metric");
+    expect((await req(`/admin/watch/watches/${id}/resume`, { method: "POST" })).status).toBe(409);
+    expect((await req(`/admin/watch/watches/${id}/pause`, { method: "POST" })).status).toBe(409);
+    expect(definitions.get(id)?.status).toBe("paused");
+    expect(reactivated).toEqual([]);
+  });
+
+  test("404s an unknown watch and is admin-only", async () => {
+    expect((await req("/admin/watch/watches/nope/pause", { method: "POST" })).status).toBe(404);
+    expect((await req("/admin/watch/watches/nope/resume", { method: "POST" })).status).toBe(404);
+    const id = await addWatch();
+    expect(
+      (await req(`/admin/watch/watches/${id}/pause`, { method: "POST" }, READ_TOKEN)).status,
+    ).toBe(403);
+  });
+
+  test("carries an instruction change waiting for the owner on the watch's row and page", async () => {
+    const id = await addWatch();
+    const detail = (await (await req(`/admin/watch/watches/${id}`)).json()) as {
+      watch: Record<string, unknown>;
+    };
+    expect(detail.watch).toMatchObject({ pausedBy: null, instructionsChange: null });
+    changeWaitsOn = id;
+    const change = { id: "change-1", requestedAt: "2026-01-02T03:04:05.000Z" };
+    const page = (await (await req(`/admin/watch/watches/${id}`)).json()) as {
+      watch: Record<string, unknown>;
+    };
+    expect(page.watch["instructionsChange"]).toEqual(change);
+    const list = (await (await req("/admin/watch/watches")).json()) as {
+      watches: Array<{ id: string; instructionsChange: unknown }>;
+    };
+    expect(list.watches.find((row) => row.id === id)?.instructionsChange).toEqual(change);
+  });
+
+  test("counts what waits for the owner's decision", async () => {
+    const res = await req("/admin/watch/pending-decisions");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      total: 2,
+      newWatches: 1,
+      instructionChanges: 1,
+      watchIds: ["watch-new", "watch-with-change"],
+    });
+    expect((await req("/admin/watch/pending-decisions", {}, READ_TOKEN)).status).toBe(403);
+  });
+});
+
 describe("holding and resuming", () => {
   test("refuses a status that is neither", async () => {
     const id = await addWatch();
@@ -1259,6 +1455,59 @@ describe("holding and resuming", () => {
     });
     expect(res.status).toBe(400);
     expect(await res.text()).toContain("nothing a skip can move it past");
+  });
+
+  test("resumes a watch paused on purpose from now, like the owner's resume", async () => {
+    for (const note of [PAUSED_BY_OWNER, PAUSED_BY_AGENT]) {
+      const id = await addWatch();
+      definitions.setStatus(id, "paused", note);
+      skippedToHead = [];
+      ownerChangeKinds = [];
+
+      const res = await req(`/admin/watch/watches/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "active" }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(definitions.get(id)).toMatchObject({ status: "active", note: null });
+      expect(skippedToHead, `a resume of a pause (${note}) read what arrived meanwhile`).toEqual([
+        id,
+      ]);
+      expect(ownerChangeKinds).toEqual(["resumed"]);
+    }
+  });
+
+  test("pauses a running watch as its owner, taking over the agent's pause", async () => {
+    const id = await addWatch();
+    const res = await req(`/admin/watch/watches/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "paused" }),
+    });
+    expect(res.status).toBe(200);
+    expect(definitions.get(id)).toMatchObject({ status: "paused", note: PAUSED_BY_OWNER });
+    expect(ownerChangeKinds).toEqual(["paused"]);
+
+    const agents = await addWatch();
+    definitions.setStatus(agents, "paused", PAUSED_BY_AGENT);
+    await req(`/admin/watch/watches/${agents}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "paused" }),
+    });
+    expect(definitions.get(agents)).toMatchObject({ status: "paused", note: PAUSED_BY_OWNER });
+  });
+
+  test("resumes a watch Omnesis stopped for a fault without moving it to the head", async () => {
+    const id = await addWatch();
+    definitions.setStatus(id, "paused", "drift: unknown-field:fictional_metric");
+    const res = await req(`/admin/watch/watches/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "active" }),
+    });
+    expect(res.status).toBe(200);
+    expect(definitions.get(id)).toMatchObject({ status: "active", note: null });
+    expect(reactivated).toEqual([id]);
+    expect(skippedToHead).toEqual([]);
   });
 
   test("refuses a skip on a pause, which has nothing to skip", async () => {
@@ -1496,6 +1745,32 @@ describe("listing watches", () => {
     const body = (await res.json()) as { watches: Array<{ name: string; request: string | null }> };
 
     expect(body.watches.find((w) => w.name === "no-request")?.request).toBeNull();
+  });
+
+  test("carries the short name its delivery gives it, trimmed, and null without one", async () => {
+    const labelled = await addWatch("labelled-watch");
+    const blank = await addWatch("blank-label");
+    const withLabel = async (id: string, label: string) => {
+      const row = adminDb.prepare("SELECT dsl_json FROM watch_defs WHERE id = ?").get(id) as {
+        dsl_json: string;
+      };
+      const dsl = JSON.parse(row.dsl_json) as { watch: Record<string, unknown> };
+      dsl.watch["delivery"] = { kind: "mcp-event", connection: "grant-fictional", label };
+      adminDb
+        .prepare("UPDATE watch_defs SET dsl_json = ? WHERE id = ?")
+        .run(JSON.stringify(dsl), id);
+    };
+    await withLabel(labelled, "  Bakery invoices ");
+    await withLabel(blank, "   ");
+    await addWatch("unlabelled-watch");
+
+    const body = (await (await req("/admin/watch/watches")).json()) as {
+      watches: Array<{ name: string; label: string | null }>;
+    };
+    const labelOf = (name: string) => body.watches.find((w) => w.name === name)?.label;
+    expect(labelOf("labelled-watch")).toBe("Bakery invoices");
+    expect(labelOf("blank-label")).toBeNull();
+    expect(labelOf("unlabelled-watch")).toBeNull();
   });
 
   test("carries a verdict on every row, and the same one on the watch's own page", async () => {
@@ -1770,6 +2045,19 @@ describe("re-stamping after the ontology moves", () => {
     expect(
       (after.dsl as { watch: { ontology_fingerprint: string } }).watch.ontology_fingerprint,
     ).toBe(body.fingerprint);
+  });
+
+  test("re-stamps a watch paused on purpose but leaves it paused", async () => {
+    for (const note of [PAUSED_BY_OWNER, PAUSED_BY_AGENT]) {
+      const id = await addStale(`paused-${note === PAUSED_BY_OWNER ? "owner" : "agent"}`);
+      definitions.setStatus(id, "paused", note);
+      reactivated = [];
+
+      expect((await req("/admin/watch/restamp", { method: "POST" })).status).toBe(200);
+
+      expect(definitions.get(id)).toMatchObject({ status: "paused", note });
+      expect(reactivated).not.toContain(id);
+    }
   });
 
   test("refuses a watch that no longer validates, and leaves it alone", async () => {

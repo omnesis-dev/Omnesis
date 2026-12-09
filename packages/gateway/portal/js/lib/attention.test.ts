@@ -38,8 +38,8 @@ describe("the sentence each mark carries", () => {
     ["access", 2, "2 agents are waiting for your approval to connect."],
     ["answers", 1, "An answer is waiting for your review."],
     ["answers", 140, "140 answers are waiting for your review."],
-    ["watches", 1, "A watch request is waiting for your approval."],
-    ["watches", 5, "5 watch requests are waiting for your approval."],
+    ["watches", 1, "A watch is waiting for your approval."],
+    ["watches", 5, "5 watch decisions are waiting for your approval."],
   ])("%s × %i", (topic, count, sentence) => {
     expect(attentionText(topic, count)).toBe(sentence);
   });
@@ -92,7 +92,7 @@ describe("Audit and Watches in the sidebar", () => {
 
   test("Watches is marked for watch requests, not for answers", () => {
     expect(navAttention("watches", attention({ watches: 1 }))).toEqual({
-      label: "A watch request is waiting for your approval.",
+      label: "A watch is waiting for your approval.",
       href: null,
     });
     expect(navAttention("watches", attention({ answers: 1 }))).toBeNull();

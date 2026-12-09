@@ -256,6 +256,9 @@ public struct PrivacyExchangePresentation: Decodable, Equatable, Sendable, Ident
     public let agentTraces: [PrivacyAgentTrace]
     /// Stored attempts omitted because of projection size/count/shape limits.
     public let agentTraceOmittedAttempts: Int
+    /// The watch firing this question was asked about, when an agent asked
+    /// Omnesis about one. Nil from a gateway that predates the link.
+    public let watchFiring: WatchActivityFiring?
 
     public var id: String {
         taskId
@@ -318,7 +321,8 @@ public struct PrivacyExchangePresentation: Decodable, Equatable, Sendable, Ident
         review: PrivacyExchangeReview?,
         failure: PrivacyExchangeFailure? = nil,
         agentTraces: [PrivacyAgentTrace] = [],
-        agentTraceOmittedAttempts: Int = 0
+        agentTraceOmittedAttempts: Int = 0,
+        watchFiring: WatchActivityFiring? = nil
     ) {
         self.taskId = taskId
         self.conversationId = conversationId
@@ -345,6 +349,7 @@ public struct PrivacyExchangePresentation: Decodable, Equatable, Sendable, Ident
         self.failure = failure
         self.agentTraces = agentTraces
         self.agentTraceOmittedAttempts = agentTraceOmittedAttempts
+        self.watchFiring = watchFiring
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -352,7 +357,7 @@ public struct PrivacyExchangePresentation: Decodable, Equatable, Sendable, Ident
         case status, outcome, createdAt, resolvedAt, sharedAt, sharedAnswer, draftAnswer
         case pendingCandidate, reductions, approval, userDecision, denialReason, review, failure
         case sharedCitations, draftCitations, pendingCitations
-        case agentTraces, agentTraceOmittedAttempts
+        case agentTraces, agentTraceOmittedAttempts, watchFiring
     }
 
     /// Hand-rolled so one malformed exchange cannot take the whole feed page
@@ -415,6 +420,7 @@ public struct PrivacyExchangePresentation: Decodable, Equatable, Sendable, Ident
         agentTraces = rawTraces.compactMap(PrivacyAgentTrace.init(json:))
         agentTraceOmittedAttempts =
             (try? container.decodeIfPresent(Int.self, forKey: .agentTraceOmittedAttempts)) ?? 0
+        watchFiring = try? container.decodeIfPresent(WatchActivityFiring.self, forKey: .watchFiring)
     }
 }
 

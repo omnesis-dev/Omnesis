@@ -3,20 +3,23 @@
 
 import Foundation
 
-/// Read-only client for the gateway's `/admin/watch/*` surface.
+/// Client for the gateway's `/admin/watch/*` surface.
 ///
-/// Read-only on purpose, and not a temporary shape. A watch is authored as a
-/// DSL document and installed by the operator at a terminal; the phone is where
-/// you find out what a watch has been doing, which is a different job from
-/// writing one. Editing a watch from a phone would mean rendering a graph
-/// editor for a language whose whole point is that it is exact.
+/// Reads, on purpose, plus one decision. A watch is authored as a DSL document
+/// and installed by the operator at a terminal; the phone is where you find out
+/// what a watch has been doing, which is a different job from writing one.
+/// Editing a watch from a phone would mean rendering a graph editor for a
+/// language whose whole point is that it is exact. The one write is the
+/// owner's answer to a change an agent asked for to what its watch does when it
+/// fires (`WatchInstructionChange.swift`), which waits for the owner wherever
+/// they are.
 ///
 /// Same dispatch helper and error translation as the other admin clients, kept
 /// separate because the two object graphs have nothing to do with each other.
 public final class WatchesClient: Sendable {
     public let baseURL: URL
     public let token: String
-    private let session: URLSessionLike
+    let session: URLSessionLike
     private let decoder: JSONDecoder
 
     public init(baseURL: URL, token: String, session: URLSessionLike = OmnesisURLSession.client) {
@@ -86,7 +89,27 @@ public final class WatchesClient: Sendable {
 
     // MARK: - Internals
 
-    private func dispatch(method: String, path: String) async throws -> (Data, HTTPURLResponse) {
+    /// `GET /admin/watch/agents/activity` — what connected agents did with
+    /// watches, newest first. A gateway without it answers 404 (`notFound`).
+    public func listAgentActivity(limit: Int = 50, cursor: String? = nil) async throws -> WatchAgentActivityPage {
+        var path = "/admin/watch/agents/activity?limit=\(limit)"
+        if let cursor, let encoded = cursor.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            path += "&cursor=\(encoded)"
+        }
+        let (data, _) = try await dispatch(method: "GET", path: path)
+        return try decodeOrThrow(WatchAgentActivityPage.self, from: data)
+    }
+
+    /// `stepUp` runs the owner's passkey confirmation when the gateway asks
+    /// for it (`GatewayStepUp`); without it a refusal comes back as an error.
+    func dispatch(
+        method: String,
+        path: String,
+        body: Data? = nil,
+        headers: [String: String] = [:],
+        stepUp: GatewayStepUp.Confirm? = nil
+    ) async throws
+        -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
             throw GatewayClient.Error.invalidURL
         }
@@ -94,14 +117,26 @@ public final class WatchesClient: Sendable {
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }
         switch http.statusCode {
         case 200 ... 299: return (data, http)
         case 401: throw GatewayClient.Error.unauthorized
-        case 403: throw GatewayClient.Error.forbidden
+        case 403: throw StepUpRefusal.forbidden(data)
         // The whole surface 404s when the gateway is not in experimental mode,
         // which is indistinguishable from a watch that does not exist — and
         // deliberately so on the gateway side. The screen reads both as "no
@@ -113,7 +148,7 @@ public final class WatchesClient: Sendable {
         }
     }
 
-    private func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decodeOrThrow<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try decoder.decode(type, from: data)
         } catch {
@@ -121,8 +156,8 @@ public final class WatchesClient: Sendable {
         }
     }
 
-    private func percentEncode(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s
+    func percentEncode(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
     }
 }
 
@@ -156,6 +191,12 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
     /// Whether the watch is any good, and the numbers that say so. Nil on a
     /// gateway that predates the field — a row without one renders as a row.
     public let verdict: WatchVerdict?
+    /// A change to the watch's instructions its agent asked for, waiting for
+    /// the owner. Nil when none waits, and on a gateway that predates it.
+    public let instructionsChange: WatchInstructionsChangeRef?
+    /// The watch's short name, as its definition gives it. Nil when it has
+    /// none, and on a gateway that predates the field.
+    public let label: String?
 
     public init(
         id: String,
@@ -166,7 +207,9 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         request: String?,
         delivery: String? = nil,
         disclosure: WatchDisclosure? = nil,
-        verdict: WatchVerdict? = nil
+        verdict: WatchVerdict? = nil,
+        instructionsChange: WatchInstructionsChangeRef? = nil,
+        label: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -177,6 +220,8 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         self.delivery = delivery
         self.disclosure = disclosure
         self.verdict = verdict
+        self.instructionsChange = instructionsChange
+        self.label = label
     }
 }
 

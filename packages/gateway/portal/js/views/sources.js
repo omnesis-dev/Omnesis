@@ -52,11 +52,17 @@ import {
   getSourceDescriptorsUnion,
 } from "../api.js";
 import { sourceIcon, sourceLabel, refreshSourceMeta, sourceIconResolves } from "../lib/format.js";
+import { t, tRich } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
-import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
+import {
+  SourceSettingsModal,
+  sourceHasSettingsDialog,
+  sourceSettingsSections,
+} from "../components/source-settings.js";
+import { isBrowserCaptureDescriptor } from "../components/browser-capture-settings.js";
 import { AndroidPromoCard } from "../components/android-promo.js";
 import { shouldShowMobilePromos } from "../components/mobile-promo.js";
 import { AgentPromoCard, useAgentPromoVisible } from "../components/agent-promo.js";
@@ -186,28 +192,28 @@ export function sourceActionMenuItems({
   // Gateway-internal sources (a dataset the gateway hosts itself) have no sync engine,
   // no registration and no device to act on — the only meaningful action is
   // opening their recent documents. Document deletion lives on that page.
-  if (internal) return [{ action: "recent", label: "See recent" }];
+  if (internal) return [{ action: "recent", label: t("sources.menu.recent") }];
   if (archived) return [
-    { action: "recent", label: "See recent" },
-    ...(multiDevice && canJoin ? [{ action: "join-member", label: "Join a device…" }] : []),
-    { action: "debug", label: "Debug" },
-    { action: "remove", label: "Remove", danger: true },
+    { action: "recent", label: t("sources.menu.recent") },
+    ...(multiDevice && canJoin ? [{ action: "join-member", label: t("sources.menu.joinDevice") }] : []),
+    { action: "debug", label: t("sources.menu.debug") },
+    { action: "remove", label: t("sources.menu.remove"), danger: true },
   ];
   return [
-    { action: "recent", label: "See recent" },
-    ...(canManualSync ? [{ action: "sync", label: "Sync", disabled: paused }] : []),
-    { action: "pause-toggle", label: paused ? "Resume sync" : "Pause sync (keep data)" },
+    { action: "recent", label: t("sources.menu.recent") },
+    ...(canManualSync ? [{ action: "sync", label: t("sources.menu.sync"), disabled: paused }] : []),
+    { action: "pause-toggle", label: paused ? t("sources.menu.resumeSync") : t("sources.menu.pauseSync") },
     ...(multiDevice
       ? [
-          { action: "join-member", label: "Join a device…", disabled: !canJoin },
-          { action: "detach-member", label: "Detach a device…", disabled: !canDetach },
+          { action: "join-member", label: t("sources.menu.joinDevice"), disabled: !canJoin },
+          { action: "detach-member", label: t("sources.menu.detachDevice"), disabled: !canDetach },
         ]
       : []),
-    ...(hasSettings ? [{ action: "settings", label: "Settings…" }] : []),
-    { action: "debug", label: "Debug" },
-    ...(canManualSync ? [{ action: "resync", label: "Resync…" }] : []),
-    ...(canImport ? [{ action: "import-history", label: importLabel || "Import full history" }] : []),
-    { action: "remove", label: "Remove", danger: true },
+    ...(hasSettings ? [{ action: "settings", label: t("sources.menu.settings") }] : []),
+    { action: "debug", label: t("sources.menu.debug") },
+    ...(canManualSync ? [{ action: "resync", label: t("sources.menu.resync") }] : []),
+    ...(canImport ? [{ action: "import-history", label: importLabel || t("sources.menu.importHistory") }] : []),
+    { action: "remove", label: t("sources.menu.remove"), danger: true },
   ];
 }
 
@@ -241,14 +247,14 @@ function memberSyncStatus(syncStatus, deviceId) {
 }
 
 export function wholeSourceRemovalBody(s) {
-  return `Remove the whole source ${s.id} for every device, including offline members. All managed gateway data for this source will be deleted in the background. Re-add is blocked until cleanup completes. Originals on the provider or phone, retained backups and exported copies are not deleted. This is not physical secure erasure.`;
+  return t("sources.removal.wholeBody", { id: s.id });
 }
 
 export function memberDetachBody(s, d) {
   const effect = s.multiDeviceMode === "partitioned"
-    ? `Delete ${d.name}'s managed gateway contribution to ${s.id}. Other members' data stays. Originals, backups and exports are not deleted; this is not physical secure erasure.`
-    : `${d.name} stops contributing to ${s.id}. Shared indexed data stays; if the source is partitioned when the gateway handles the request, this device’s contribution is deleted. Other members’ data stays. Originals, backups and exports are not deleted; this is not physical secure erasure.`;
-  return `${effect} If this device owns the source, ownership passes to a remaining member. The gateway checks current membership: the last member cannot detach. An offline device learns the change when it reconnects.`;
+    ? t("sources.removal.detachPartitioned", { device: d.name, id: s.id })
+    : t("sources.removal.detachShared", { device: d.name, id: s.id });
+  return `${effect} ${t("sources.removal.detachTail")}`;
 }
 
 /**
@@ -278,29 +284,29 @@ export function buildMemberLines(source, deviceById, syncStatus, now = Date.now(
     let label;
     let tone;
     if (status?.state === "syncing") {
-      label = "syncing now";
+      label = t("sources.member.syncingNow");
       tone = "syncing";
     } else if (status?.state === "needs-auth") {
-      label = "needs sign-in";
+      label = t("sources.member.needsSignIn");
       tone = "warn";
     } else if (status?.state === "error" && status.remediation) {
       // The failure named its remedy; the banner above carries the steps.
-      label = "needs access";
+      label = t("sources.member.needsAccess");
       tone = "warn";
     } else if (status?.state === "error") {
-      label = "error";
+      label = t("sources.member.error");
       tone = "error";
     } else if (!Number.isNaN(lastSyncMs)) {
-      label = `synced ${fmtTime(lastSyncMs, now)}`;
+      label = t("sources.member.syncedAgo", { ago: fmtTime(lastSyncMs, now) });
       tone = "muted";
     } else if (device && device.online === false) {
-      label = "offline";
+      label = t("sources.member.offline");
       tone = "muted";
     } else if (handoff && source.leaseHolder && source.leaseHolder !== deviceId) {
-      label = "standby";
+      label = t("sources.member.standby");
       tone = "muted";
     } else {
-      label = "idle";
+      label = t("sources.member.idle");
       tone = "muted";
     }
     return {
@@ -338,17 +344,17 @@ export function sourceRowProgress(state, syncStatus, memberLines) {
  * named after the ones that accepted.
  */
 export function syncTargetNote(response, deviceById) {
-  const nameOf = (id) => deviceById?.get(id)?.name ?? (id ? id.slice(0, 8) : "device");
+  const nameOf = (id) => deviceById?.get(id)?.name ?? (id ? id.slice(0, 8) : t("sources.syncNote.device"));
   const results = response?.results;
   if (!Array.isArray(results)) {
     const target = response?.deviceId ? nameOf(response.deviceId) : null;
     if (response?.result?.triggered === 0) {
-      const where = target ?? "the device";
+      const where = target ?? t("sources.syncNote.theDevice");
       return (response.result.disabled ?? 0) > 0
-        ? `Sync skipped; the source is paused on ${where}`
-        : `Sync skipped; ${where} was already syncing`;
+        ? t("sources.syncNote.skippedPaused", { where })
+        : t("sources.syncNote.skippedSyncing", { where });
     }
-    return target ? `Sync sent to ${target}` : "Sync sent";
+    return target ? t("sources.syncNote.sentTo", { target }) : t("sources.syncNote.sent");
   }
   // A member that accepted the command but triggered nothing (the source is
   // disabled or already syncing there) was skipped, not synced.
@@ -360,17 +366,17 @@ export function syncTargetNote(response, deviceById) {
     .map((r) => `${nameOf(r.deviceId)}${r.error ? ` (${r.error})` : ""}`)
     .join(", ");
   const tails = [
-    skipped.length > 0 ? `${names(skipped)} skipped` : "",
-    failed.length > 0 ? `failed on ${failures}` : "",
+    skipped.length > 0 ? t("sources.syncNote.skippedNames", { names: names(skipped) }) : "",
+    failed.length > 0 ? t("sources.syncNote.failedNames", { failures }) : "",
   ].filter(Boolean);
   if (sent.length === 0) {
-    if (failed.length === 0 && skipped.length === 0) return "Sync sent";
-    return failed.length === 0 ? `Sync skipped on ${names(skipped)}` : `Sync failed on ${failures}`;
+    if (failed.length === 0 && skipped.length === 0) return t("sources.syncNote.sent");
+    return failed.length === 0 ? t("sources.syncNote.allSkipped", { names: names(skipped) }) : t("sources.syncNote.allFailed", { failures });
   }
   const head =
     sent.length === 1
-      ? `Sync sent to ${nameOf(sent[0].deviceId)}`
-      : `Sync sent to ${sent.length} devices`;
+      ? t("sources.syncNote.sentTo", { target: nameOf(sent[0].deviceId) })
+      : t("sources.syncNote.sentDevices", { count: sent.length });
   return tails.length === 0 ? head : `${head}; ${tails.join("; ")}`;
 }
 
@@ -406,36 +412,36 @@ export function syncNotesReducer(state, event) {
  * waits for one.
  */
 export function resyncNote(response, deviceById) {
-  const nameOf = (id) => deviceById?.get(id)?.name ?? (id ? id.slice(0, 8) : "device");
+  const nameOf = (id) => deviceById?.get(id)?.name ?? (id ? id.slice(0, 8) : t("sources.syncNote.device"));
   const list = (key) => (Array.isArray(response?.[key]) ? response[key] : []);
   const sent = list("deviceIds");
   const restarting = list("restarting");
   const skipped = list("skipped");
   const disabled = list("disabled");
   if (sent.length + restarting.length + skipped.length + disabled.length === 0) {
-    return "Resync queued; no member is online";
+    return t("sources.resyncNote.queuedOffline");
   }
-  const names = (ids) => (ids.length === 1 ? nameOf(ids[0]) : `${ids.length} devices`);
+  const names = (ids) => (ids.length === 1 ? nameOf(ids[0]) : t("sources.resyncNote.devicesCount", { count: ids.length }));
   const verdicts = [
-    sent.length > 0 ? `sent to ${names(sent)}` : "",
-    restarting.length > 0 ? `restarting the sync in flight on ${names(restarting)}` : "",
+    sent.length > 0 ? t("sources.resyncNote.sentTo", { names: names(sent) }) : "",
+    restarting.length > 0 ? t("sources.resyncNote.restarting", { names: names(restarting) }) : "",
     skipped.length > 0
-      ? `${names(skipped)} ${skipped.length === 1 ? "was" : "were"} already syncing`
+      ? t("sources.resyncNote.alreadySyncing", { names: names(skipped), count: skipped.length })
       : "",
     disabled.length > 0
-      ? `the source is paused on ${names(disabled)}; it re-syncs when resumed`
+      ? t("sources.resyncNote.paused", { names: names(disabled) })
       : "",
   ].filter(Boolean);
   let head;
-  if (sent.length > 0 || restarting.length > 0) head = `Resync ${verdicts.join("; ")}`;
-  else if (skipped.length > 0) head = `Resync skipped; ${verdicts.join("; ")}`;
+  if (sent.length > 0 || restarting.length > 0) head = t("sources.resyncNote.headStarted", { verdicts: verdicts.join("; ") });
+  else if (skipped.length > 0) head = t("sources.resyncNote.headSkipped", { verdicts: verdicts.join("; ") });
   // Only paused members answered: the sync waits, as it does for an offline one.
-  else head = `Resync queued; ${verdicts.join("; ")}`;
+  else head = t("sources.resyncNote.headQueued", { verdicts: verdicts.join("; ") });
   // A replicated device's cursor has nothing to delete, whatever was asked.
   if (response.mode === "in-place" || response.scope === "cursor") {
-    return `${head}; nothing was deleted`;
+    return t("sources.resyncNote.nothingDeleted", { head });
   }
-  return response.scope === "stream" ? `${head}; its contribution was removed first` : head;
+  return response.scope === "stream" ? t("sources.resyncNote.contributionRemoved", { head }) : head;
 }
 
 /**
@@ -615,9 +621,6 @@ export function SourcesView({ demo = false } = {}) {
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
   const [importSpecByType, setImportSpecByType] = useState({});
-  // Source types whose descriptors declare `documentPreviews`, which gives
-  // their sources the switch for saving previews.
-  const [previewTypes, setPreviewTypes] = useState(() => new Set());
   // The source whose settings dialog is open, by id.
   const [settingsFor, setSettingsFor] = useState(null);
   const [importState, setImportState] = useState(null); // { sourceId, spec } | null
@@ -676,15 +679,16 @@ export function SourcesView({ demo = false } = {}) {
       // generic noun.
       const primaryCountByType = {};
       const descriptorUnitByType = {};
-      const previewTypeIds = new Set();
+      // The type capturing browsers write to, whose settings dialog also
+      // carries their shared capture settings.
+      const browserCaptureTypes = new Set();
       for (const d of descriptorsRes.items || []) {
         if (d.historyImport) importSpecs[d.id] = d.historyImport;
-        if (d.documentPreviews === true) previewTypeIds.add(d.id);
+        if (isBrowserCaptureDescriptor(d)) browserCaptureTypes.add(d.id);
         if (d.primaryCount) primaryCountByType[d.id] = d.primaryCount;
         if (d.unitName) descriptorUnitByType[d.id] = d.unitName;
       }
       setImportSpecByType(importSpecs);
-      setPreviewTypes(previewTypeIds);
 
       const registered = registeredRes.items || [];
       const pendingRemovals = registeredRes.pendingRemovals || [];
@@ -703,7 +707,7 @@ export function SourcesView({ demo = false } = {}) {
           type: r.type,
           accountId: r.accountId,
           deviceId: r.deviceId,
-          deviceName: r.archived ? "Historical data" : (deviceById.get(r.deviceId)?.name ?? r.deviceId.slice(0, 8)),
+          deviceName: r.archived ? t("sources.page.historicalData") : (deviceById.get(r.deviceId)?.name ?? r.deviceId.slice(0, 8)),
           archived: r.archived === true,
           archivedDevices: r.archivedDevices ?? [],
           deviceKind: deviceById.get(r.deviceId)?.kind ?? null,
@@ -719,6 +723,10 @@ export function SourcesView({ demo = false } = {}) {
           pushBased: !!r.pushBased,
           // The modes a resync of the whole source offers; absent, both.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
+          // Whether the source has a setting to show; a gateway that does
+          // not say leaves it absent, which reads as yes.
+          hasSettings: typeof r.hasSettings === "boolean" ? r.hasSettings : undefined,
+          browserCapture: browserCaptureTypes.has(r.type),
           registered: true,
           discoveredOnly: false,
           syncStatus: null,
@@ -956,9 +964,9 @@ export function SourcesView({ demo = false } = {}) {
   async function handleRemove(s) {
     const body = wholeSourceRemovalBody(s);
     setConfirmState({
-      title: `Remove ${sourceLabel(s.id)}?`,
+      title: t("sources.removal.wholeTitle", { label: sourceLabel(s.id) }),
       body,
-      confirmLabel: "Remove whole source",
+      confirmLabel: t("sources.removal.wholeConfirm"),
       danger: true,
       // One call: the gateway stops the source and then purges its data in
       // the background, reporting it in `pendingRemovals` until that finishes.
@@ -1002,8 +1010,7 @@ export function SourcesView({ demo = false } = {}) {
 
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
-    const hasSettings =
-      !s.internal && !s.archived && sourceSettingsSections(s, previewTypes).length > 0;
+    const hasSettings = sourceHasSettingsDialog(s);
     return html`
       <${SourceRow}
         key=${s.id}
@@ -1039,10 +1046,10 @@ export function SourcesView({ demo = false } = {}) {
     <div class="sources-view-v2">
       <div class="sources-header-v2">
         <div>
-          <h1>Sources</h1>
+          <h1>${t("sources.page.title")}</h1>
         </div>
         <div class="sources-header-right">
-          <button class="btn-primary sources-add-btn" onClick=${() => navigate(ADD_SOURCE_PATH)}>+ Add source</button>
+          <button class="btn-primary sources-add-btn" onClick=${() => navigate(ADD_SOURCE_PATH)}>${t("sources.page.add")}</button>
         </div>
       </div>
 
@@ -1082,33 +1089,38 @@ export function SourcesView({ demo = false } = {}) {
 
       ${showLegacyMigrationBanner(overall, sources) && html`
         <div class="sources-banner-v2 info">
-          <strong>None of your sources are registered with the gateway yet.</strong>
-          They were added via <code>${"npm run cli -- add <source>"}</code> which writes to <code>collector.json</code> directly. The gateway is the long-term source of truth.
-          Sources still work; some actions (Remove) are limited.
+          <strong>${t("sources.page.legacyTitle")}</strong>
+          ${tRich("sources.page.legacyBody", {
+            cmd: html`<code>${"npm run cli -- add <source>"}</code>`,
+            file: html`<code>collector.json</code>`,
+          })}
         </div>
       `}
 
 
 
       ${loading
-        ? html`<${Loading} label="Loading sources…" />`
+        ? html`<${Loading} label=${t("sources.page.loading")} />`
         : sources.length === 0
           ? html`<div class="sources-empty-v2">
-              <p>No sources yet.</p>
-              <p class="dim">Click <strong>+ Add source</strong> above, or run <code>${"npm run cli -- add <source>"}</code>.</p>
+              <p>${t("sources.page.empty")}</p>
+              <p class="dim">${tRich("sources.page.emptyHint", {
+                addBtn: html`<strong>${t("sources.page.add")}</strong>`,
+                cmd: html`<code>${"npm run cli -- add <source>"}</code>`,
+              })}</p>
             </div>`
           : html`
             <div class="sources-table-wrap-v2">
               <table class="sources-table-v2">
                 <thead>
                   <tr>
-                    <th>Source</th>
-                    <th>State</th>
-                    <th>Count</th>
-                    <th>Indexing</th>
-                    <th>Last sync</th>
-                    <th>Last activity</th>
-                    <th>Device</th>
+                    <th>${t("sources.page.colSource")}</th>
+                    <th>${t("sources.page.colState")}</th>
+                    <th>${t("sources.page.colCount")}</th>
+                    <th>${t("sources.page.colIndexing")}</th>
+                    <th>${t("sources.page.colLastSync")}</th>
+                    <th>${t("sources.page.colLastActivity")}</th>
+                    <th>${t("sources.page.colDevice")}</th>
                     <th class="sources-actions-col"></th>
                   </tr>
                 </thead>
@@ -1140,10 +1152,10 @@ export function SourcesView({ demo = false } = {}) {
 
       ${!loading && demo === false
         && (shouldShowExtensionPromo({ sources }) || shouldShowMobilePromos({ sources }) || agentPromoVisible)
-        && html`<section class="sources-collection-options" aria-label="More ways to collect">
+        && html`<section class="sources-collection-options" aria-label=${t("sources.page.moreWays")}>
           ${collectionOptionsHidden
-            ? html`<button class="btn-secondary" onClick=${() => hideCollectionOptions(false)}>More ways to collect</button>`
-            : html`<div class="sources-collection-options-head"><div><h2>More ways to collect</h2><p>Add another way to bring your data together.</p></div><button class="btn-tiny" onClick=${() => hideCollectionOptions(true)}>Hide suggestions</button></div>
+            ? html`<button class="btn-secondary" onClick=${() => hideCollectionOptions(false)}>${t("sources.page.moreWays")}</button>`
+            : html`<div class="sources-collection-options-head"><div><h2>${t("sources.page.moreWays")}</h2><p>${t("sources.page.moreWaysSub")}</p></div><button class="btn-tiny" onClick=${() => hideCollectionOptions(true)}>${t("sources.page.hideSuggestions")}</button></div>
               <div class="sources-promo-row">
                 ${shouldShowExtensionPromo({ sources }) && html`<${ExtensionPromoCard} />`}
                 ${shouldShowMobilePromos({ sources }) && html`<${IosPromoCard} /><${AndroidPromoCard} />`}
@@ -1157,7 +1169,7 @@ export function SourcesView({ demo = false } = {}) {
         key=${`settings:${settingsSourceRow.id}`}
         source=${settingsSourceRow}
         label=${sourceLabel(settingsSourceRow.id)}
-        sections=${sourceSettingsSections(settingsSourceRow, previewTypes)}
+        sections=${sourceSettingsSections(settingsSourceRow)}
         onClose=${() => setSettingsFor(null)}
       />`}
 
@@ -1184,15 +1196,15 @@ export function SourcesView({ demo = false } = {}) {
             id: d.id,
             name: d.name,
             kind: d.kind,
-            hint: d.online ? null : "offline",
+            hint: d.online ? null : t("sources.member.offline"),
           }));
           return html`<${MemberPickerModal}
             key=${`join:${s.id}`}
-            title=${`Join a device to ${label}`}
-            body=${(d) => `${d.name} starts contributing to ${s.id} alongside its current device${s.members.length === 1 ? "" : "s"}.`}
+            title=${t("sources.join.title", { label })}
+            body=${(d) => t("sources.join.body", { name: d.name, id: s.id, count: s.members.length })}
             devices=${candidates}
-            emptyText="No other device can host this source: every device that could is already a member."
-            confirmLabel="Join"
+            emptyText=${t("sources.join.empty")}
+            confirmLabel=${t("sources.join.confirm")}
             onConfirm=${confirmMemberPick}
             onCancel=${() => setMemberPicker(null)}
           />`;
@@ -1205,10 +1217,10 @@ export function SourcesView({ demo = false } = {}) {
         }));
         return html`<${MemberPickerModal}
           key=${`detach:${s.id}`}
-          title=${`Detach a device from ${label}`}
+          title=${t("sources.detach.title", { label })}
           body=${(d) => memberDetachBody(s, d)}
           devices=${members}
-          confirmLabel=${s.multiDeviceMode === "partitioned" ? "Detach and delete device data" : "Detach device"}
+          confirmLabel=${s.multiDeviceMode === "partitioned" ? t("sources.detach.confirmDelete") : t("sources.detach.confirm")}
           destructive
           onConfirm=${confirmMemberPick}
           onCancel=${() => setMemberPicker(null)}
@@ -1220,9 +1232,9 @@ export function SourcesView({ demo = false } = {}) {
         const label = sourceLabel(s.id);
         const whole = {
           id: RESYNC_WHOLE_SOURCE,
-          name: "Whole source",
+          name: t("sources.resyncDialog.wholeName"),
           kind: null,
-          hint: "every device",
+          hint: t("sources.resyncDialog.wholeHint"),
           icon: html`<${WholeSourceIcon} />`,
         };
         const members =
@@ -1236,7 +1248,7 @@ export function SourcesView({ demo = false } = {}) {
             : [];
         return html`<${ResyncModal}
           key=${`resync:${s.id}`}
-          title=${`Resync ${label}`}
+          title=${t("sources.resyncDialog.title", { label })}
           scopes=${[whole, ...members]}
           optionsFor=${(scope) =>
             resyncOptions({
@@ -1274,13 +1286,13 @@ function SourceGroupRow({ group, familyLabel, expanded, onToggle }) {
           type="button"
           class="source-group-toggle"
           aria-expanded=${expanded ? "true" : "false"}
-          title=${expanded ? `Hide ${familyLabel} accounts` : `Show ${familyLabel} accounts`}
+          title=${expanded ? t("sources.group.hide", { label: familyLabel }) : t("sources.group.show", { label: familyLabel })}
           onClick=${onToggle}
         >
           <svg aria-hidden="true" class="source-group-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
           <span class="source-icon-wrap">${sourceIcon(group.type)}</span>
           <span class="source-group-name">${familyLabel}</span>
-          <span class="source-group-count">${group.rows.length} accounts</span>
+          <span class="source-group-count">${t("sources.group.accounts", { count: group.rows.length })}</span>
         </button>
       </td>
       <td class="source-state-cell">
@@ -1295,7 +1307,7 @@ function SourceGroupRow({ group, familyLabel, expanded, onToggle }) {
         <span class="source-unit">${pluralizeUnit(group.unitName ?? "doc", group.total)}</span>
       </td>
       <td class="source-progress-cell"></td>
-      <td class="source-time source-lastsync-cell" data-label="Synced">${fmtTimeIso(group.lastSyncAt)}</td>
+      <td class="source-time source-lastsync-cell" data-label=${t("sources.row.dataSynced")}>${fmtTimeIso(group.lastSyncAt)}</td>
       <td class="source-activity-cell"></td>
       <td class="source-device-cell"></td>
       <td class="sources-actions-v2"></td>
@@ -1344,16 +1356,16 @@ function SourceRow({
           <div class="source-cell-name-text">
             <span class="source-display-name" title=${s.id}>${label}</span>
             ${!grouped && html`<span class="source-id-inline"><code>${s.id}</code></span>`}
-            ${s.discoveredOnly && html`<span class="source-discovered-tag" title="Discovered via sync.status only — not in /admin/sources">discovered</span>`}
-            ${!s.enabled && !s.archived && html`<span class="source-paused-tag">paused</span>`}
+            ${s.discoveredOnly && html`<span class="source-discovered-tag" title=${t("sources.row.discoveredTitle")}>${t("sources.row.discovered")}</span>`}
+            ${!s.enabled && !s.archived && html`<span class="source-paused-tag">${t("sources.row.paused")}</span>`}
           </div>
         </div>
       </td>
       <td class="source-state-cell">
-        <${StatePill} state=${state} label=${s.archived ? "Historical" : undefined} />
+        <${StatePill} state=${state} label=${s.archived ? t("sources.row.historical") : undefined} />
         ${s.removing && html`
-          <div class="source-removing-line" title="Removal is durable — the source has already stopped syncing. Deleting what it ingested runs in the background and is queued behind indexing, so on a large source it can take several minutes.">
-            deleting all source data; re-add after cleanup…
+          <div class="source-removing-line" title=${t("sources.row.removingTitle")}>
+            ${t("sources.row.removingDetail")}
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
@@ -1362,14 +1374,14 @@ function SourceRow({
         ${fmtNumber(s.displayCount ?? s.documentCount)}
         <span class="source-unit">${pluralizeUnit(s.unitName ?? s.syncStatus?.unitName ?? "doc", s.displayCount ?? s.documentCount)}</span>
       </td>
-      <td class="source-progress-cell" data-label="Indexed"><${ProgressCell} source=${s} /></td>
+      <td class="source-progress-cell" data-label=${t("sources.row.dataIndexed")}><${ProgressCell} source=${s} /></td>
       <td class="source-time source-lastsync-cell" data-label="Synced">${fmtTimeIso(lastSyncAt)}</td>
       <td class="source-activity-cell"><${ActivityCell} activity=${s.latestActivity} /></td>
       <td class="source-device-cell">
         ${s.removing
           ? html`<span class="source-device-none">—</span>`
           : s.archived
-            ? html`<span class="source-device-none">Historical data</span>`
+            ? html`<span class="source-device-none">${t("sources.page.historicalData")}</span>`
           : memberLines.length > 1
             ? html`<div class="source-device-members">
                 ${memberLines.map(
@@ -1397,11 +1409,11 @@ function SourceRow({
                 />
               </div>`}
         ${syncNote && html`<div class="source-sync-note" role="status">${syncNote}</div>`}
-        ${(s.archivedDevices ?? []).map((device) => html`<div class="source-history-label" key=${device.deviceId}>History from ${device.name}</div>`)}
+        ${(s.archivedDevices ?? []).map((device) => html`<div class="source-history-label" key=${device.deviceId}>${t("sources.row.historyFrom", { name: device.name })}</div>`)}
       </td>
       <td class="sources-actions-v2">
         ${s.removing
-          ? html`<span class="source-busy danger" title="Deleting this source's documents, analytics, derived notes and search-index entries. It disappears when that finishes.">removing…</span>`
+          ? html`<span class="source-busy danger" title=${t("sources.row.removingBtnTitle")}>${t("sources.row.removingBtn")}</span>`
           : busy
           ? html`<span class="source-busy">${busy}…</span>`
           : html`<${SourceActionMenu}
@@ -1479,10 +1491,10 @@ function ProgressCell({ source: s }) {
       ${hover && html`
         <div class="source-progress-popover" style=${styleStr} role="tooltip">
           ${pct === null || pct === undefined
-            ? html`<div class="source-progress-popover-note">${s.indexNote ?? "Not indexed"}</div>`
+            ? html`<div class="source-progress-popover-note">${s.indexNote ?? t("sources.progress.notIndexed")}</div>`
             : html`
               <div class="source-progress-popover-row">
-                <span class="source-progress-popover-label">Indexed</span>
+                <span class="source-progress-popover-label">${t("sources.progress.indexed")}</span>
                 <span class="source-progress-popover-value">
                   ${indexedDocs != null && gatewayDocs != null
                     ? `${fmtNumber(indexedDocs)} / ${fmtNumber(gatewayDocs)}`
@@ -1490,24 +1502,24 @@ function ProgressCell({ source: s }) {
                 </span>
               </div>
               <div class="source-progress-popover-row">
-                <span class="source-progress-popover-label">Range</span>
+                <span class="source-progress-popover-label">${t("sources.progress.range")}</span>
                 <span class="source-progress-popover-value">
                   ${earliest && latest ? `${earliest} → ${latest}` : "—"}
                 </span>
               </div>
               ${errors > 0 && html`
                 <div class="source-progress-popover-row">
-                  <span class="source-progress-popover-label">Failed</span>
+                  <span class="source-progress-popover-label">${t("sources.progress.failed")}</span>
                   <span class="source-progress-popover-value error">${fmtNumber(errors)}</span>
                 </div>
               `}
               ${degraded > 0 && html`
                 <div class="source-progress-popover-row">
-                  <span class="source-progress-popover-label">Degraded</span>
+                  <span class="source-progress-popover-label">${t("sources.progress.degraded")}</span>
                   <span class="source-progress-popover-value">
                     ${fmtNumber(degraded)}
                     ${(s.truncatedChunks > 0 || s.droppedChunks > 0)
-                      ? ` (${fmtNumber(s.truncatedChunks)} trunc, ${fmtNumber(s.droppedChunks)} dropped)`
+                      ? t("sources.progress.chunksDetail", { truncated: fmtNumber(s.truncatedChunks), dropped: fmtNumber(s.droppedChunks) })
                       : ""}
                   </span>
                 </div>
@@ -1588,13 +1600,13 @@ function ActivityCell({ activity }) {
   let labelClass;
   let detail;
   if (isAnalytics) {
-    label = "Latest sample";
+    label = t("sources.activity.latestSample");
     labelClass = "analytics";
-    detail = activity.tableDisplayName?.trim() || activity.tableName || "Analytics record";
+    detail = activity.tableDisplayName?.trim() || activity.tableName || t("sources.activity.analyticsRecord");
   } else {
-    label = activity.isNew ? "Created" : "Updated";
+    label = t(activity.isNew ? "sources.activity.created" : "sources.activity.updated");
     labelClass = activity.isNew ? "new" : "updated";
-    detail = activity.title?.trim() || "(no title)";
+    detail = activity.title?.trim() || t("sources.activity.noTitle");
   }
   const truncated = detail.length > 60 ? detail.slice(0, 60) + "…" : detail;
   const styleStr = style ? Object.entries(style).map(([k, v]) => `${k}:${v}`).join(";") : "";
@@ -1708,14 +1720,14 @@ function DebugDrawer({ drawer, onClose }) {
   useDialogFocus({ panelRef, onClose });
   return html`
     <div class="sources-drawer-backdrop" onClick=${onClose}>
-      <div class="sources-drawer" ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-label="Source diagnostics" onClick=${(e) => e.stopPropagation()}>
+      <div class="sources-drawer" ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-label=${t("sources.debug.label")} onClick=${(e) => e.stopPropagation()}>
         <div class="sources-drawer-header">
-          <h3>Debug — <code>${drawer.sourceId}</code></h3>
-          <button class="btn-tiny" onClick=${onClose}>close</button>
+          <h3>${tRich("sources.debug.title", { id: html`<code>${drawer.sourceId}</code>` })}</h3>
+          <button class="btn-tiny" onClick=${onClose}>${t("sources.debug.close")}</button>
         </div>
         <div class="sources-drawer-body">
           ${drawer.loading
-            ? html`<div class="dim">Loading…</div>`
+            ? html`<div class="dim">${t("sources.debug.loading")}</div>`
             : drawer.error
               ? html`<div class="sources-banner-v2 error">${drawer.error}</div>`
               : html`
@@ -1730,19 +1742,19 @@ function DebugDrawer({ drawer, onClose }) {
   `;
 }
 
-const watermarkMeaning = {
-  "change-cut": "The source reported a durable upstream change position.",
-  snapshot: "The source completed a bounded snapshot of its configured scope.",
-  "best-effort-scan": "The source finished a scan, but cannot prove a complete upstream cut.",
-  observation: "A source sync completed at this time; it does not prove upstream completeness.",
+const watermarkMeaningKeys = {
+  "change-cut": "sources.watermark.changeCut",
+  snapshot: "sources.watermark.snapshot",
+  "best-effort-scan": "sources.watermark.bestEffort",
+  observation: "sources.watermark.observation",
 };
 
 function CoverageWatermark({ watermark, error }) {
   if (error) {
     return html`
       <section class="source-watermark">
-        <h4>Coverage watermark</h4>
-        <p class="dim">Unavailable: ${error}</p>
+        <h4>${t("sources.watermark.title")}</h4>
+        <p class="dim">${t("sources.watermark.unavailable", { error })}</p>
       </section>
     `;
   }
@@ -1750,7 +1762,7 @@ function CoverageWatermark({ watermark, error }) {
     return html`
       <section class="source-watermark">
         <h4>Coverage watermark</h4>
-        <p class="dim">No completed sync has recorded coverage yet.</p>
+        <p class="dim">${t("sources.watermark.none")}</p>
       </section>
     `;
   }
@@ -1759,15 +1771,15 @@ function CoverageWatermark({ watermark, error }) {
     <section class="source-watermark">
       <h4>Coverage watermark</h4>
       <dl class="source-watermark-grid">
-        <dt>Guarantee</dt><dd><code>${watermark.guarantee}</code></dd>
-        <dt>Observed</dt><dd title=${watermark.observedAt}>${fmtTimeIso(watermark.observedAt)}</dd>
+        <dt>${t("sources.watermark.guarantee")}</dt><dd><code>${watermark.guarantee}</code></dd>
+        <dt>${t("sources.watermark.observed")}</dt><dd title=${watermark.observedAt}>${fmtTimeIso(watermark.observedAt)}</dd>
         ${watermark.semanticTimeThrough && html`
-          <dt>Semantic time through</dt><dd title=${watermark.semanticTimeThrough}>${fmtTimeIso(watermark.semanticTimeThrough)}</dd>
+          <dt>${t("sources.watermark.semanticTime")}</dt><dd title=${watermark.semanticTimeThrough}>${fmtTimeIso(watermark.semanticTimeThrough)}</dd>
         `}
-        <dt>Generation</dt><dd>${watermark.generation}</dd>
-        <dt>Updated</dt><dd title=${watermark.committedAt}>${fmtTimeIso(watermark.committedAt)}</dd>
+        <dt>${t("sources.watermark.generation")}</dt><dd>${watermark.generation}</dd>
+        <dt>${t("sources.watermark.updated")}</dt><dd title=${watermark.committedAt}>${fmtTimeIso(watermark.committedAt)}</dd>
       </dl>
-      <p class="source-watermark-meaning">${watermark.detail || watermarkMeaning[watermark.guarantee]}</p>
+      <p class="source-watermark-meaning">${watermark.detail || (watermarkMeaningKeys[watermark.guarantee] ? t(watermarkMeaningKeys[watermark.guarantee]) : undefined)}</p>
     </section>
   `;
 }

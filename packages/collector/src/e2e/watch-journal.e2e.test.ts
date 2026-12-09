@@ -106,14 +106,21 @@ describe("the watch journal (e2e-minimal universe)", () => {
 
     for (const event of events) {
       const payload = JSON.parse(event.payload) as DocEventPayload;
-      // Every mention is either resolved to a canonical id or the event says
-      // out loud that it shipped without them. A null id on an event that does
-      // not admit to being degraded is the failure this contract exists for:
-      // a person-keyed predicate that silently matches nothing.
+      // Every mention is resolved to a canonical id, or the event says out loud
+      // that it shipped without its people, or it is a role that resolution
+      // settled on nobody (a no-reply sender): one placeholder per such role,
+      // never the owner, and never beside a person linked in the same role.
+      // A null id that is none of these is the failure this contract exists
+      // for: a person-keyed predicate that silently matches nothing.
       const unresolved = payload.people.filter((p) => p.personId === null);
-      if (unresolved.length > 0) {
+      if (unresolved.length > 0 && payload.degraded !== true) {
+        const linkedRoles = new Set(
+          payload.people.filter((p) => p.personId !== null).map((p) => p.role),
+        );
+        const roles = unresolved.map((p) => p.role);
         expect(
-          payload.degraded,
+          unresolved.every((p) => !p.isSelf && !linkedRoles.has(p.role)) &&
+            new Set(roles).size === roles.length,
           `${payload.docId} carries unresolved people without saying so`,
         ).toBe(true);
       }

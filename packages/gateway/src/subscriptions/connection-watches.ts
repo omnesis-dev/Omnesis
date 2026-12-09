@@ -18,18 +18,21 @@
  * anchor is re-minted.
  */
 
-import {
-  ownsWatchLifecycle,
-  watchCompileEstimateIds,
-  watchFiringEstimate,
-  type WatchLifecycleState,
-} from "../mcp/events/lifecycle.js";
 import { createHash, randomUUID } from "node:crypto";
 import { assertNever, createLogger } from "@omnesis/core";
 import { refusalSentence, type RefusalCode } from "@omnesis/watch";
+import {
+  keptWatchLifecycle,
+  ownsWatchLifecycle,
+  watchCompileEstimateIds,
+  watchFiringEstimate,
+  type WatchLifecycleInstructions,
+  type WatchLifecycleState,
+} from "../mcp/events/lifecycle.js";
 import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/anchors.js";
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
+import { pausedBy, type WatchPauses } from "../watch/pause.js";
 import { claudeTaskAllowsAsk, getWatchHook, type WatchHook } from "../mcp/events/watch-hook.js";
 import { encodeCursor } from "../mcp/events/protocol.js";
 import { liveTicketHolders, type TicketRevokedReason } from "../mcp/events/stream-store.js";
@@ -38,25 +41,36 @@ import {
   claudeTaskTriggerId,
   isClaudeTaskToken,
 } from "../mcp/events/claude-task.js";
+import { LiveCompileTranscripts, type CompileObserver } from "../watch/compile-live.js";
+import {
+  fallbackExternalAgentIdentity,
+  privacyExternalAgentIdentities,
+} from "../privacy/presentation.js";
 import { connectionGrantLive } from "./connection-owner.js";
 import { TestSpacing } from "./test-spacing.js";
 import { connectionWatchRoute, type WatchRoute } from "./watch-route.js";
 import {
   hostWatchAgentOfColumns,
   MAX_WATCH_THREAD_CHARS,
+  hostWatchAgentColumns,
   sameHostWatchAgent,
   watchKeeperLive,
   type HostWatchAgent,
 } from "./host-watch-agent.js";
 import {
   recentConnectionFiringDeliveries,
+  watchStreamPresence,
   type FiringDeliveryView,
 } from "./store-firing-delivery.js";
 import {
   validateConnectionFiringAnswerAuthority,
   type ConnectionFiringAnswerAuthority,
 } from "./connection-firing-authority.js";
-import { getSubscriptionCompiledPlan, subscriptionOwnerIdForGrant } from "./store-queries.js";
+import {
+  getSubscriptionCompiledPlan,
+  listSubscriptionApprovals,
+  subscriptionOwnerIdForGrant,
+} from "./store-queries.js";
 import { isWatchV2Plan } from "./watch-v2-plan.js";
 import {
   getWatchInstructions,
@@ -68,8 +82,10 @@ import {
   type WatchPrefer,
 } from "./watch-instructions.js";
 import { SubscriptionServiceError } from "./service.js";
+import { CompileQueue, type CompileQueueLimits } from "./compile-queue.js";
 import type { SubscriptionService, ConnectionSubscriptionCaller } from "./service.js";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../watch/authoring.js";
+import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
 import type { StoredWatch, WatchDefinitionStore } from "../watch/definitions.js";
 import type { CompilesInFlight } from "../watch/in-flight-requests.js";
 import type { McpToolInvocationAuditInput } from "../access/types.js";
@@ -92,6 +108,40 @@ const log = createLogger("gateway:subscriptions").child("connection-watches");
  * with the creates of its still compiling.
  */
 export const MAX_CONNECTION_WATCHES = 25;
+
+/** The replay rate above which a watch waits for its owner, unless configured. */
+export const DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY = 10;
+
+/**
+ * Whether a compile-time firing estimate needs the owner's explicit review:
+ * the rate is unknown, above the limit, or could be above it had the
+ * historical bodies the replay could not read all matched. Unreadable bodies
+ * whose worst case stays within the limit leave the estimate standing.
+ */
+export function firingEstimateNeedsOwner(
+  estimate: { perDay: number | null; unavailableRevisions?: number; ceilingPerDay?: number },
+  limit: number,
+): boolean {
+  if (estimate.perDay === null || estimate.perDay > limit) return true;
+  if ((estimate.unavailableRevisions ?? 0) === 0) return false;
+  return estimate.ceilingPerDay === undefined || estimate.ceilingPerDay > limit;
+}
+
+/** Why a request whose compile a gateway restart cut short has no watch. */
+const RESTARTED_WHILE_COMPILING =
+  "The gateway restarted before this watch finished compiling. Create a new request.";
+
+/**
+ * An unexpected failure of a watch call, for the log: one line of its kind,
+ * message and cause, never the call's arguments.
+ */
+export function watchErrorSummary(error: unknown): string {
+  const text =
+    error instanceof Error
+      ? `${error.name}: ${error.message}${error.cause instanceof Error ? ` (cause ${error.cause.name}: ${error.cause.message})` : ""}`
+      : String(error);
+  return text.replace(/\s+/gu, " ").slice(0, 500);
+}
 
 /** Records and endpoints one sweep pass retires at most. */
 const SWEEP_BATCH = 50;
@@ -158,6 +208,8 @@ export interface ConnectionWatchView {
   deliverTo: { kind: "claude_task"; triggerId: string; confirmed: boolean } | null;
   /** Why the gateway stopped it, when `status` is `held`. */
   heldReason?: string;
+  /** Who declined it, when `status` is `denied` and that is known. */
+  deniedBy?: "user" | "privacy_policy";
   /** The thread the agent named when it asked, carried in every firing. */
   thread: string | null;
   /** What the agent said to do when the watch fires, as approved. */
@@ -198,14 +250,21 @@ export type ConnectionWatchErrorCode =
   | "busy"
   /** No model is assigned to compile watches; retrying cannot help until the owner assigns one. */
   | "no_compiler"
-  /** The request cannot be honoured as asked, and an unchanged retry will not help. */
+  /**
+   * The request cannot be honoured as asked, and an unchanged retry will not
+   * help. The message is a fixed sentence saying why, written for the agent.
+   */
   | "conflict"
+  /** The request id already names a different watch of this connection. */
+  | "request_conflict"
   /** The connection already keeps {@link MAX_CONNECTION_WATCHES} standing watches. */
   | "limit"
   /** A field is out of bounds. */
   | "invalid"
   /** No such watch or firing belongs to this connection. */
   | "not_found"
+  /** The watch is still compiling, so only reading or deleting it can act on it yet. */
+  | "compiling"
   /** Watches are off, or this connection may not own watches right now. */
   | "unavailable";
 
@@ -222,6 +281,27 @@ export class ConnectionWatchError extends Error {
   ) {
     super(message);
   }
+}
+
+/** An instruction change waiting for the owner, as a watch row names it. */
+export interface WatchInstructionsChangeRef {
+  readonly id: string;
+  /** ISO time the agent asked. */
+  readonly requestedAt: string;
+}
+
+/** What the owner did to a connection's watch. */
+export type OwnerWatchChange = "paused" | "resumed" | "instructions";
+
+/** What waits for the owner's decision across Watches. */
+export interface OwnerPendingDecisions {
+  total: number;
+  /** New watches waiting for the owner's approval. */
+  newWatches: number;
+  /** Changes of a watch's instructions an agent asked for. */
+  instructionChanges: number;
+  /** The watches those decisions are about. */
+  watchIds: string[];
 }
 
 /** A task an Answer about one of this connection's firings started. */
@@ -287,6 +367,23 @@ export interface ConnectionWatchServiceDeps {
     watchId: string;
     changeId: string;
   }) => Promise<void>;
+  /**
+   * Tell the owner's surfaces that what waits for their decision changed: an
+   * agent asked to change a watch's instructions, or withdrew a change.
+   */
+  readonly onOwnerDecisionsChanged?: () => void;
+  /**
+   * Tell the owner's surfaces that the requests still compiling changed: one
+   * was asked for, started after waiting, or settled.
+   */
+  readonly onCompilingChanged?: () => void;
+  /** How many compiles run at once; {@link COMPILE_QUEUE_LIMITS} by default. */
+  readonly compileLimits?: Partial<CompileQueueLimits>;
+  /**
+   * Pause and resume a watch's definition, which is what the runtime reads.
+   * Absent where no runtime runs watches; pausing then refuses.
+   */
+  readonly pauses?: WatchPauses;
   /** Whether Watches is enabled in Omnesis Lab. */
   readonly enabled: () => boolean;
   /**
@@ -302,11 +399,13 @@ export interface ConnectionWatchServiceDeps {
 const MAX_CONDITION_CHARS = 4_000;
 /**
  * How long `start` waits for a compile before answering that it is still
- * compiling. Agents give up on a tool call long before a compile can take, and
- * one that gives up asks again; answering first keeps that retry from
- * starting a second compile.
+ * compiling. A compile runs a model and usually takes one to several minutes;
+ * agents give up on a tool call long before that, and one that gives up asks
+ * again, often in other words. Answering within a few seconds with the watch's
+ * id lets the agent follow the compile with `get_watch` instead, and a compile
+ * that does finish this fast is still answered with its watch.
  */
-export const CREATE_WAIT_MS = 20_000;
+export const CREATE_WAIT_MS = 3_000;
 /**
  * How long a watch whose client's plugin asks for a delivery ticket after
  * creating it may run without a route before the owner is told.
@@ -323,6 +422,12 @@ export interface ConnectionWatchDelivery {
   hook: WatchHook | null;
   /** The connection that keeps the watch, which a Claude task's asking defaults to. */
   grantId: string;
+  /**
+   * For a push-stream route: when a session that receives the watch was last
+   * connected — now while one is — or null when none was in the last week.
+   * What a firing still sending waits for. Absent for any other route.
+   */
+  lastConnectedAt?: number | null;
   firings: FiringDeliveryView[];
 }
 
@@ -384,10 +489,42 @@ export interface DeliveryTicket {
   cursor: string;
 }
 
-/** What `start` hands back: the watch, or word that it is still compiling. */
+/**
+ * What `start` hands back: the watch, or word that it is still compiling.
+ *
+ * `queuedAhead` is present while the request waits for a compile slot: how
+ * many other requests wait ahead of it.
+ */
 export type ConnectionWatchStart =
   | { status: "ready"; watch: ConnectionWatchView }
-  | { status: "compiling"; requestId: string; watchId: string };
+  | { status: "compiling"; requestId: string; watchId: string; queuedAhead?: number };
+
+/**
+ * A create request that has not become a watch, as its connection reads it
+ * by the watch id `start` answered with: still compiling, or refused while
+ * compiling. Its fields are the ones a watch has, as far as the request
+ * knows them; nothing about it fires or has a route yet.
+ */
+export interface ConnectionWatchRequestView extends Omit<
+  ConnectionWatchView,
+  "status" | "approvalId" | "heldReason" | "deniedBy" | "route"
+> {
+  status: "compiling" | "refused";
+  /**
+   * `pending` while it compiles: its route is decided once it is a watch.
+   * `none` once refused: nothing will ever be delivered.
+   */
+  route: { kind: "pending" } | { kind: "none" };
+  /** Why it was refused, in fixed sentences, when `status` is `refused`. */
+  refusedReason?: string;
+  /** The Answer task that explains a refusal, read with `get_answer_status`. */
+  refusalAnswerTaskId?: string;
+  /** While it waits for a compile slot: how many other requests wait ahead of it. */
+  queuedAhead?: number;
+}
+
+/** What a connection reads about one of its watches, or a create request of its that has none yet. */
+export type ConnectionWatchReport = ConnectionWatchView | ConnectionWatchRequestView;
 
 interface CompileInFlight {
   watchId: string;
@@ -399,8 +536,18 @@ interface CompileInFlight {
   grantId: string;
   condition: string;
   label: string | null;
+  purpose: string | null;
+  thread: string | null;
+  /** The instructions and prefer the request asked for, which the watch is reviewed with. */
+  version: WatchInstructionsVersion;
   startedAt: number;
   settledAt: number | null;
+  /**
+   * Aborted when its connection deletes it while it compiles: the compile
+   * stops and gives up its slot, whatever it made is removed at once, and
+   * nothing about it is published.
+   */
+  withdrawal: AbortController;
 }
 
 /** A watch as the owner's Audit page names it. */
@@ -415,17 +562,47 @@ export interface CompilingWatchRequest {
   conversationKey?: string;
   grantId: string;
   requestId: string;
+  /** The id the watch will keep once compiled. */
+  watchId: string;
   condition: string;
   label: string | null;
   startedAt: number;
+  /** While it waits for a compile slot: how many other requests wait ahead of it. */
+  queuedAhead?: number;
 }
 const MAX_LABEL_CHARS = 200;
 const MAX_PURPOSE_CHARS = 500;
 /** How many of a watch's latest firings its page shows. */
 const RECENT_FIRINGS = 10;
 
+/**
+ * A connection's request as the owner's watch page reads it while it has no
+ * watch: still compiling, or refused while compiling.
+ */
+export interface OwnerCompilingWatch {
+  id: string;
+  name: string;
+  status: "compiling" | "refused";
+  /** When it was asked for, which the watch keeps once compiled. */
+  addedAt: string;
+  condition: string;
+  label: string | null;
+  purpose: string | null;
+  instructions: string | null;
+  prefer: WatchInstructionsVersion["prefer"];
+  requestId: string;
+  externalAgent: PrivacyExternalAgentIdentity;
+  /** The ledger run the compile is stored under once it settles. */
+  compile: { runId: string | null; startedAt: number };
+  refusedReason?: string;
+  /** While it waits for a compile slot: how many other requests wait ahead of it. */
+  queuedAhead?: number;
+}
+
 export class ConnectionWatchService {
   private readonly now: () => number;
+  /** What each request is compiling, as it happens, for the owner's watch page. */
+  readonly liveCompiles: LiveCompileTranscripts;
   /**
    * Creates each connection has in flight, counted against its limit while
    * they compile. Taken and returned synchronously around the await, so two
@@ -436,6 +613,8 @@ export class ConnectionWatchService {
   /** Compiles in progress or recently finished, by request key and by sentence. */
   private readonly compiles = new Map<string, CompileInFlight>();
   private readonly compilesByCondition = new Map<string, string>();
+  /** The compiles that run at once, and the order the rest wait in. */
+  private readonly compileQueue: CompileQueue;
   /** Route tests of each watch, spaced. */
   private readonly routeTests = new TestSpacing();
   /**
@@ -453,24 +632,30 @@ export class ConnectionWatchService {
 
   constructor(private readonly deps: ConnectionWatchServiceDeps) {
     this.now = deps.now ?? Date.now;
+    this.liveCompiles = new LiveCompileTranscripts(this.now);
+    this.compileQueue = new CompileQueue(deps.compileLimits, ({ waiting, started }) => {
+      for (const watchId of started) this.liveCompiles.queued(watchId, null);
+      for (const [watchId, ahead] of waiting) this.liveCompiles.queued(watchId, ahead);
+      if (started.length > 0 || waiting.size > 0) this.deps.onCompilingChanged?.();
+    });
   }
 
   /**
-   * Compile a condition into a watch this connection owns.
-   *
-   * Idempotent on `idempotencyKey` within the connection: a retry returns the
-   * watch the first call made rather than compiling a second one. The record
-   * then waits for the privacy policy or the operator, as an agent's request
-   * does; the returned status says which.
-   */
-  /**
    * Create a watch, answering within {@link CREATE_WAIT_MS} either way.
    *
-   * A compile still running then is left to finish, and the agent is told to
-   * ask again with the same request id. A repeat of a request still compiling,
-   * under its own id or with the same sentence under a new one, joins that
-   * compile instead of starting another; once it finishes, a repeat collects
-   * its outcome, refusal included.
+   * A compile still running then is left to finish, and the answer carries
+   * the watch id it will have, which `read` follows. A repeat of a request
+   * still compiling, under its own id or with the same sentence under a new
+   * one, joins that compile instead of starting another; once it finishes, a
+   * repeat collects its outcome, refusal included.
+   *
+   * A connection may have several requests compiling at once. A bounded
+   * number compile together (see {@link CompileQueue}); the rest wait their
+   * turn, and the answer says how many wait ahead. A request whose watch
+   * already exists is answered with that watch as always.
+   *
+   * A failure after the watch was made answers with the watch, never an
+   * error: the agent would otherwise make it again.
    */
   async start(
     caller: ConnectionCaller,
@@ -481,7 +666,8 @@ export class ConnectionWatchService {
     // Checked before joining a compile already in flight, so a request that
     // only shares its condition with an earlier one is refused on its own terms.
     this.validateCreate(caller, input);
-    const scope = keeperKey(keeperOfCaller(caller));
+    const keeper = keeperOfCaller(caller);
+    const scope = keeperKey(keeper);
     const requestKey = `${scope}\u0000${input.idempotencyKey}`;
     // A retry under a new requestId joins the compile of the same condition
     // only when it names the same destination; a different task is a
@@ -503,32 +689,52 @@ export class ConnectionWatchService {
             )
             .digest("hex");
     const conditionKey = `${scope}\u0000${input.condition.trim().toLowerCase()}\u0000${destination}`;
+    const conversationKey = input.thread
+      ? createHash("sha256").update(`${scope}\u0000${input.thread}`).digest("hex")
+      : undefined;
     let entry =
       this.compiles.get(requestKey) ??
       this.compiles.get(this.compilesByCondition.get(conditionKey) ?? "");
     if (entry === undefined) {
-      const keeper = keeperOfCaller(caller);
-      const reserved = this.deps.definitions.findByRequestKey(requestKey)?.id ?? randomUUID();
-      const conversationKey = input.thread
-        ? createHash("sha256").update(`${scope}\u0000${input.thread}`).digest("hex")
-        : undefined;
+      const made = this.deps.definitions.findByRequestKey(requestKey)?.id;
+      const reserved = made ?? randomUUID();
       const created: CompileInFlight = {
         watchId: reserved,
         keeper,
         ...(conversationKey ? { conversationKey } : {}),
-        promise: this.create(caller, input, reserved, conversationKey),
+        promise: Promise.resolve() as unknown as Promise<ConnectionWatchView>,
         requestId: input.idempotencyKey,
         conditionKey,
         grantId: caller.grantId,
         condition: input.condition.trim(),
         label: input.label?.trim() || null,
+        purpose: input.purpose?.trim() || null,
+        thread: input.thread?.trim() || null,
+        version: {
+          instructions: input.instructions?.trim() || null,
+          prefer: input.prefer ?? null,
+        },
         startedAt: this.now(),
         settledAt: null,
+        withdrawal: new AbortController(),
       };
-      created.promise.then(
-        () => (created.settledAt = this.now()),
-        () => (created.settledAt = this.now()),
+      // Only a request that will compile is shown compiling.
+      const observe = made === undefined ? this.liveCompiles.start(reserved) : undefined;
+      created.promise = this.create(
+        caller,
+        input,
+        reserved,
+        conversationKey,
+        created.withdrawal.signal,
+        created.startedAt,
+        observe,
       );
+      const settled = (): void => {
+        created.settledAt = this.now();
+        if (observe) this.liveCompiles.finish(reserved, this.settledStatus(keeper, reserved));
+        this.deps.onCompilingChanged?.();
+      };
+      created.promise.then(settled, settled);
       this.compiles.set(requestKey, created);
       this.compilesByCondition.set(conditionKey, requestKey);
       entry = created;
@@ -540,10 +746,23 @@ export class ConnectionWatchService {
     });
     try {
       const created = await Promise.race([entry.promise, waited]);
-      return created === null
-        ? { status: "compiling", requestId: entry.requestId, watchId: entry.watchId }
-        : { status: "ready", watch: created };
+      if (created !== null) return { status: "ready", watch: created };
+      const ahead = this.compileQueue.ahead(entry.watchId);
+      return {
+        status: "compiling",
+        requestId: entry.requestId,
+        watchId: entry.watchId,
+        ...(ahead === null ? {} : { queuedAhead: ahead }),
+      };
     } catch (error) {
+      if (!(error instanceof ConnectionWatchError)) {
+        log.warn(`Creating watch ${entry.watchId} failed: ${watchErrorSummary(error)}`);
+        const made = this.deps.definitions.get(entry.watchId);
+        if (made && ownedBy(made, keeper)) {
+          return { status: "ready", watch: this.viewOne(keeper, made) };
+        }
+        throw error;
+      }
       if (
         error instanceof ConnectionWatchError &&
         error.refusalAnswerTaskId &&
@@ -576,14 +795,143 @@ export class ConnectionWatchService {
     return [...this.compiles.values()]
       .filter((entry) => entry.settledAt === null)
       .sort((a, b) => a.startedAt - b.startedAt)
-      .map(({ grantId, requestId, condition, label, startedAt, conversationKey }) => ({
-        ...(conversationKey ? { conversationKey } : {}),
-        grantId,
-        requestId,
-        condition,
-        label,
-        startedAt,
-      }));
+      .map(({ grantId, requestId, watchId, condition, label, startedAt, conversationKey }) => {
+        const ahead = this.compileQueue.ahead(watchId);
+        return {
+          ...(conversationKey ? { conversationKey } : {}),
+          grantId,
+          requestId,
+          watchId,
+          condition,
+          label,
+          startedAt,
+          ...(ahead === null ? {} : { queuedAhead: ahead }),
+        };
+      });
+  }
+
+  /**
+   * A connection's request that has no watch, for the owner: still compiling,
+   * or refused while compiling for as long as it is remembered. Null for
+   * anything else, a request that became a watch included.
+   */
+  ownerCompiling(watchId: string): OwnerCompilingWatch | null {
+    if (this.deps.definitions.get(watchId)) return null;
+    const entry = [...this.compiles.values()].find((each) => each.watchId === watchId);
+    if (!entry) return null;
+    const view = this.requestView(entry.keeper, watchId);
+    if (!view) return null;
+    const ownerId = subscriptionOwnerIdForGrant(entry.grantId);
+    return {
+      id: watchId,
+      name: view.label ?? view.condition,
+      status: view.status,
+      addedAt: view.createdAt,
+      condition: view.condition,
+      label: view.label,
+      purpose: view.purpose,
+      instructions: view.instructions,
+      prefer: view.prefer,
+      requestId: entry.requestId,
+      externalAgent:
+        privacyExternalAgentIdentities(this.deps.db, [ownerId]).get(ownerId) ??
+        fallbackExternalAgentIdentity(),
+      compile: {
+        runId: this.liveCompiles.read(watchId)?.runId ?? null,
+        startedAt: entry.startedAt,
+      },
+      ...(view.refusedReason ? { refusedReason: view.refusedReason } : {}),
+      ...(view.queuedAhead === undefined ? {} : { queuedAhead: view.queuedAhead }),
+    };
+  }
+
+  /** A settled request's status as the owner reads it: its watch's, or why it has none. */
+  private settledStatus(keeper: WatchKeeper, watchId: string): string | null {
+    try {
+      const watch = this.deps.definitions.get(watchId);
+      if (watch) return this.viewOne(keeper, watch).status;
+      return this.requestView(keeper, watchId)?.status ?? null;
+    } catch (error) {
+      log.warn(`Could not read watch ${watchId} after it compiled: ${watchErrorSummary(error)}`);
+      return null;
+    }
+  }
+
+  /**
+   * A create request of this keeper's that has no watch, as `read` reports
+   * it: still compiling, or refused while compiling, restart included. Null
+   * for anything else, a request whose watch exists or was deleted included.
+   */
+  private requestView(keeper: WatchKeeper, watchId: string): ConnectionWatchRequestView | null {
+    const scope = keeperKey(keeper);
+    const entry = [...this.compiles.values()].find(
+      (each) => each.watchId === watchId && keeperKey(each.keeper) === scope,
+    );
+    const base = (condition: string, startedAt: number) => ({
+      watchId,
+      condition,
+      label: entry?.label ?? null,
+      purpose: entry?.purpose ?? null,
+      createdAt: new Date(startedAt).toISOString(),
+      lastFiredAt: null,
+      firingCount: 0,
+      route: { kind: "none" } as const,
+      deliverTo: null,
+      thread: entry?.thread ?? null,
+      instructions: entry?.version.instructions ?? null,
+      prefer: entry?.version.prefer ?? null,
+      instructionsChange: null,
+    });
+    if (entry && entry.settledAt === null) {
+      const ahead = this.compileQueue.ahead(watchId);
+      return {
+        ...base(entry.condition, entry.startedAt),
+        route: { kind: "pending" },
+        status: "compiling",
+        ...(ahead === null ? {} : { queuedAhead: ahead }),
+      };
+    }
+    const last = keptWatchLifecycle(this.deps.db, keeper, watchId);
+    if (!last) return null;
+    // A compile with no outcome on record that no longer runs here was cut
+    // short by a restart.
+    const cutShort =
+      (last.state === "compiling" || last.state === "compiled") &&
+      entry === undefined &&
+      !this.creatingWatchIds.has(watchId);
+    if (last.state !== "refused" && !cutShort) return null;
+    return {
+      ...base(entry?.condition ?? last.label ?? "", entry?.startedAt ?? last.firstAt),
+      status: "refused",
+      refusedReason: cutShort
+        ? RESTARTED_WHILE_COMPILING
+        : (last.reason ?? "The watch could not be created."),
+      ...(last.refusalAnswerTaskId ? { refusalAnswerTaskId: last.refusalAnswerTaskId } : {}),
+    };
+  }
+
+  /**
+   * Stop a request of this keeper's still compiling: a waiting one never
+   * starts, and a running one's compile is stopped and gives up its slot to
+   * the next in line; whatever it made before it stopped is removed. False
+   * when the keeper has no such request.
+   */
+  private async withdrawCompile(keeper: WatchKeeper, watchId: string): Promise<boolean> {
+    const scope = keeperKey(keeper);
+    for (const [key, entry] of this.compiles) {
+      if (entry.watchId !== watchId || entry.settledAt !== null) continue;
+      if (keeperKey(entry.keeper) !== scope) continue;
+      entry.withdrawal.abort();
+      this.compileQueue.withdraw(watchId);
+      this.compiles.delete(key);
+      if (this.compilesByCondition.get(entry.conditionKey) === key) {
+        this.compilesByCondition.delete(entry.conditionKey);
+      }
+      await this.lifecycle(keeper, watchId, "ended", entry.label);
+      log.info(`Watch ${watchId} was deleted by its connection while it compiled`);
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -684,11 +1032,26 @@ export class ConnectionWatchService {
     return { keeper, condition, label, purpose, thread, version };
   }
 
+  /**
+   * Compile a condition into a watch this connection owns, waiting for the
+   * compile to finish; `start` is what answers an agent.
+   *
+   * Idempotent on `idempotencyKey` within the connection: a retry returns the
+   * watch the first call made rather than compiling a second one. The record
+   * then waits for the privacy policy or the operator, as an agent's request
+   * does; the returned status says which.
+   */
   async create(
     caller: ConnectionCaller,
     input: ConnectionWatchCreateInput,
     reservedWatchId: string = randomUUID(),
     conversationKey?: string,
+    /** Aborted when the connection deletes the request while it compiles. */
+    withdrawal: AbortSignal = new AbortController().signal,
+    /** When the request was made; the watch is dated by it. */
+    requestedAt: number = this.now(),
+    /** Told the compile's progress, for the owner's live view of it. */
+    observeCompile?: CompileObserver,
   ): Promise<ConnectionWatchView> {
     this.requireAvailable(caller);
     const { keeper, condition, label, purpose, thread, version } = this.validateCreate(
@@ -696,6 +1059,7 @@ export class ConnectionWatchService {
       input,
     );
     const deliverTo = input.deliverTo;
+    const withdrawn = (): boolean => withdrawal.aborted;
     // Scoped to the keeper, because the key is a name the client chose and two
     // connections, or two agents of one host, can choose the same one.
     const requestKey = `${keeperKey(keeper)}\u0000${input.idempotencyKey}`;
@@ -719,10 +1083,37 @@ export class ConnectionWatchService {
     if (deliverTo !== undefined) this.destinationsCompiling.add(requestKey);
     if (hasWatchInstructions(version)) this.instructionsCompiling.set(requestKey, version);
     let result: AuthorWatchResult | undefined;
+    let releaseSlot: (() => void) | undefined;
     try {
       if (retried === null) this.creatingWatchIds.add(reservedWatchId);
-      if (retried === null)
+      if (retried === null) {
         await this.lifecycle(keeper, reservedWatchId, "compiling", label ?? condition);
+        // Deleted while its log was written: it never joins the line, and its
+        // log ends again, after the entry that landed late.
+        if (withdrawn()) {
+          await this.lifecycle(keeper, reservedWatchId, "ended", label ?? condition);
+          throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
+        }
+        // A retry of a request that already made its watch compiles nothing,
+        // so only a new request waits for a slot.
+        const slot = await this.compileQueue.acquire(reservedWatchId, caller.grantId);
+        if ("withdrawn" in slot) {
+          throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
+        }
+        releaseSlot = slot.release;
+        // A deletion frees the slot at once, for the next in line, rather
+        // than when the stopped compile has finished unwinding.
+        withdrawal.addEventListener("abort", slot.release, { once: true });
+        if (withdrawn()) {
+          throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
+        }
+        if (this.deps.compiles && !this.deps.compiles.open) {
+          throw new ConnectionWatchError(
+            "busy",
+            "This gateway is restarting and did not start compiling. Ask again in a moment.",
+          );
+        }
+      }
       result = await this.deps.authorWatch({
         watchId: reservedWatchId,
         onFiringEstimate: async (watchId, estimate) => {
@@ -738,6 +1129,9 @@ export class ConnectionWatchService {
                   samples: estimate.samples.map(({ seq }) => ({ seq })),
                   ...(estimate.unavailableRevisions
                     ? { unavailableRevisions: estimate.unavailableRevisions }
+                    : {}),
+                  ...(estimate.ceilingPerDay !== undefined
+                    ? { ceilingPerDay: estimate.ceilingPerDay }
                     : {}),
                   ...(estimate.shortWindowDays !== undefined
                     ? { shortWindowDays: estimate.shortWindowDays }
@@ -762,6 +1156,9 @@ export class ConnectionWatchService {
         },
         authoredBy: "integration",
         requestKey,
+        requestedAt: new Date(requestedAt).toISOString(),
+        ...(retried === null && observeCompile ? { observeCompile } : {}),
+        signal: withdrawal,
       });
       // Only the request that made the watch proposes its task: a retry of a
       // request that already made it never puts a task back after the owner
@@ -769,12 +1166,14 @@ export class ConnectionWatchService {
       if (
         retried === null &&
         deliverTo !== undefined &&
+        !withdrawn() &&
         (result.status === "installed" || result.status === "unarmed")
       ) {
         await this.proposeDestination(keeper.grantId, result.watch.id, deliverTo, purpose);
       }
       if (
         hasWatchInstructions(version) &&
+        !withdrawn() &&
         (result.status === "installed" || result.status === "unarmed")
       ) {
         await this.deps.writeGate.saveWatchInstructions({
@@ -785,7 +1184,8 @@ export class ConnectionWatchService {
         });
       }
     } catch (error) {
-      if (this.deps.definitions.findByRequestKey(requestKey) === null) {
+      // A request its connection deleted already ended on its log.
+      if (!withdrawn() && this.deps.definitions.findByRequestKey(requestKey) === null) {
         await this.lifecycle(
           keeper,
           reservedWatchId,
@@ -798,6 +1198,10 @@ export class ConnectionWatchService {
     } finally {
       // Settled either way: a compile that timed out installed nothing, and a
       // retry carries its destination and instructions again.
+      if (releaseSlot) {
+        withdrawal.removeEventListener("abort", releaseSlot);
+        releaseSlot();
+      }
       this.creatingWatchIds.delete(reservedWatchId);
       this.destinationsCompiling.delete(requestKey);
       this.instructionsCompiling.delete(requestKey);
@@ -806,6 +1210,16 @@ export class ConnectionWatchService {
         if (left > 0) this.creating.set(caller.grantId, left);
         else this.creating.delete(caller.grantId);
       }
+    }
+    if (withdrawn()) {
+      if (result.status === "installed" || result.status === "unarmed") {
+        await this.delete(caller, result.watch.id).catch((error: unknown) => {
+          log.warn(
+            `Could not remove watch ${result.watch.id}, deleted while it compiled: ${watchErrorSummary(error)}`,
+          );
+        });
+      }
+      throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
     }
     const refusalAnswerTaskId =
       result.status === "refused" && input.prepareRefusalAnswer
@@ -863,8 +1277,18 @@ export class ConnectionWatchService {
           result.codes,
           refusalAnswerTaskId ?? undefined,
         );
+      // Only this request's own deletion withdraws its compile, and that is
+      // answered above; the arm is here for completeness.
+      case "withdrawn":
+        throw new ConnectionWatchError("not_found", "This watch was deleted while it compiled.");
       case "conflict":
-        throw new ConnectionWatchError("conflict", result.because);
+        if (result.reason === "disabled") {
+          throw new ConnectionWatchError("unavailable", "Watches are unavailable.");
+        }
+        throw new ConnectionWatchError(
+          "request_conflict",
+          "This request id already names a different watch.",
+        );
       case "unarmed":
       case "installed": {
         const created = this.viewOne(keeper, result.watch);
@@ -911,13 +1335,7 @@ export class ConnectionWatchService {
    */
   destinationAwaitsOwner(watchId: string): boolean {
     const estimate = watchFiringEstimate(this.deps.db, watchId);
-    if (
-      estimate &&
-      (estimate.perDay === null ||
-        estimate.perDay > (this.deps.maxAutoApprovedFiringsPerDay?.() ?? 10) ||
-        (estimate.unavailableRevisions ?? 0) > 0)
-    )
-      return true;
+    if (estimate && firingEstimateNeedsOwner(estimate, this.autoApproveLimit())) return true;
     const requestKey = this.deps.definitions.get(watchId)?.requestKey;
     if (requestKey && this.destinationsCompiling.has(requestKey)) return true;
     return getWatchHook(this.deps.db, watchId, this.now())?.awaitingOwner === true;
@@ -982,6 +1400,42 @@ export class ConnectionWatchService {
   }
 
   /**
+   * One of this caller's watches by the id `start` answered with, whether it
+   * is a watch yet or not: a request still compiling reads as `compiling`,
+   * and one refused while compiling as `refused` with its reason. What its
+   * agent follows a compile with.
+   */
+  read(caller: ConnectionCaller, watchId: string): ConnectionWatchReport {
+    this.requireEnabled();
+    const keeper = keeperOfCaller(caller);
+    const watch = this.deps.definitions.get(watchId);
+    if (watch && ownedBy(watch, keeper)) return this.viewOne(keeper, watch);
+    const request = this.requestView(keeper, watchId);
+    if (!request) throw new ConnectionWatchError("not_found", "No such watch.");
+    return request;
+  }
+
+  /**
+   * Every watch this caller keeps, after its create requests that have no
+   * watch yet: those still compiling, and those refused recently enough to
+   * be remembered here. Newest first.
+   */
+  listAll(caller: ConnectionCaller): ConnectionWatchReport[] {
+    const watches = this.list(caller);
+    const keeper = keeperOfCaller(caller);
+    const scope = keeperKey(keeper);
+    const shown = new Set(watches.map((watch) => watch.watchId));
+    const requests = [...this.compiles.values()]
+      .filter((entry) => keeperKey(entry.keeper) === scope && !shown.has(entry.watchId))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .flatMap((entry) => {
+        const request = this.requestView(keeper, entry.watchId);
+        return request ? [request] : [];
+      });
+    return [...requests, ...watches];
+  }
+
+  /**
    * Send a test of one of this connection's watches through its route now,
    * and say what happened. A watch with no route sends nothing.
    */
@@ -1021,8 +1475,12 @@ export class ConnectionWatchService {
   }
 
   /**
-   * Pause or resume a watch. A paused watch's firings are not carried; resuming
-   * needs the approval it already had to still stand.
+   * Pause or resume a watch at its agent's request.
+   *
+   * The pause is held on the watch itself, so a paused watch matches nothing
+   * and the owner's surfaces read the same state the agent does. Resuming
+   * continues from now. An agent cannot resume a watch its owner paused, and
+   * resuming needs the approval it already had to still stand.
    *
    * Resuming also re-arms a watch Omnesis held because its record could not be
    * made — watches were off on the connection for a while, say — once the
@@ -1046,18 +1504,118 @@ export class ConnectionWatchService {
         "Only an approved watch can be paused or resumed.",
       );
     }
-    const status = paused ? "paused" : "active";
-    if (anchor.status !== status) {
-      try {
-        await this.subscriptionService().update(subscriptionCaller(caller), anchor.subscriptionId, {
-          expectedRevision: anchor.revision,
-          status,
-        });
-      } catch (error) {
-        throw mapSubscriptionError(error);
+    const pauses = this.deps.pauses;
+    if (!pauses) {
+      throw new ConnectionWatchError(
+        "unavailable",
+        "Watches cannot be paused on this gateway now.",
+      );
+    }
+    if (paused) {
+      await pauses.pause(watchId, "agent");
+      // The record carries the agent's pause too: a gateway that reads the
+      // pause from the record alone still sees it, and where Omnesis holds the
+      // watch for another reason the record keeps the agent's wish once that
+      // hold lifts.
+      if (anchor.status === "active") await this.setAnchorStatus(keeper, anchor, "paused");
+    } else {
+      if (pausedBy(watch) === "owner") {
+        throw new ConnectionWatchError(
+          "conflict",
+          "The user paused this watch in Omnesis; only they can resume it.",
+        );
+      }
+      // The record carries the agent's pause beside the watch's.
+      if (anchor.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
+      const outcome = await pauses.resume(watchId, "agent");
+      if (outcome === "owner-paused") {
+        throw new ConnectionWatchError(
+          "conflict",
+          "The user paused this watch in Omnesis; only they can resume it.",
+        );
       }
     }
-    return this.viewOne(keeper, watch);
+    const latest = this.deps.definitions.get(watchId) ?? watch;
+    await this.publishLifecycle(keeper, latest);
+    return this.viewOne(keeper, latest);
+  }
+
+  /** Move a watch's record to `active` or `paused`, as the connection that keeps it. */
+  private async setAnchorStatus(
+    keeper: WatchKeeper,
+    anchor: AnchorRow,
+    status: "active" | "paused",
+  ): Promise<void> {
+    try {
+      await this.subscriptionService().update(
+        {
+          kind: "connection",
+          grantId: keeper.grantId,
+          ...(keeper.agent ? { agent: keeper.agent } : {}),
+        },
+        anchor.subscriptionId,
+        { expectedRevision: anchor.revision, status },
+      );
+    } catch (error) {
+      throw mapSubscriptionError(error);
+    }
+  }
+
+  /**
+   * The owner changed one of a connection's watches — paused or resumed it,
+   * or decided a change of its instructions — from any surface: tell the
+   * agent that keeps it. A watch no connection keeps has nobody to tell.
+   */
+  async ownerChanged(watchId: string, change: OwnerWatchChange): Promise<void> {
+    const keeper = this.keeperOf(watchId);
+    const watch = this.deps.definitions.get(watchId);
+    if (!keeper || !watch) return;
+    // The owner resuming a watch resumes it for its agent too, so the agent's
+    // pause its record carries is lifted with it. Any other change leaves the
+    // record as it is.
+    if (change === "resumed" && watch.status === "active") {
+      const anchor = this.records(keeper).get(watchId);
+      if (anchor?.status === "paused") await this.setAnchorStatus(keeper, anchor, "active");
+    }
+    await this.publishLifecycle(keeper, watch);
+  }
+
+  /**
+   * Instruction changes waiting for the owner, by watch, for the owner's list
+   * and pages: the same ones the pending-decisions count holds, so a list never
+   * shows a change the badge does not count.
+   */
+  ownerInstructionChanges(): Map<string, WatchInstructionsChangeRef> {
+    const now = this.now();
+    const rows = this.deps.db
+      .prepare<[], { watch_id: string; change_id: string; change_requested_at: number }>(
+        `SELECT watch_id, change_id, change_requested_at FROM watch_instructions
+          WHERE change_id IS NOT NULL`,
+      )
+      .all()
+      .filter((row) => this.instructionChangeDecidable(row.watch_id, now));
+    return new Map(
+      rows.map((row) => [
+        row.watch_id,
+        { id: row.change_id, requestedAt: new Date(row.change_requested_at).toISOString() },
+      ]),
+    );
+  }
+
+  /**
+   * Whether the owner can still decide a change waiting on `watchId`. A change
+   * on a watch that is gone or retired, or whose connection or keeper is gone,
+   * cannot be; the sweep forgets it.
+   */
+  private instructionChangeDecidable(watchId: string, now: number): boolean {
+    const watch = this.deps.definitions.get(watchId);
+    if (!watch || watch.status === "retired") return false;
+    const keeper = this.keeperOf(watchId);
+    return (
+      keeper !== null &&
+      connectionGrantLive(this.deps.db, keeper.grantId, now) &&
+      watchKeeperLive(this.deps.db, keeper.grantId, keeper.agent, now)
+    );
   }
 
   /**
@@ -1113,6 +1671,10 @@ export class ConnectionWatchService {
         );
       });
     }
+    // Either way what waits for the owner may have changed: a change that
+    // says what the approved version says withdraws one that waited.
+    this.deps.onOwnerDecisionsChanged?.();
+    await this.publishLifecycle(keeper, watch);
     return this.viewOne(keeper, watch);
   }
 
@@ -1161,6 +1723,51 @@ export class ConnectionWatchService {
         change: null,
       }
     );
+  }
+
+  /**
+   * What waits for the owner's decision across Watches: new watches waiting
+   * for approval and instruction changes agents asked for, with the watches
+   * they are about. Each kind is read up to `limit`.
+   */
+  ownerPendingDecisions(limit = 100): OwnerPendingDecisions {
+    const watchIds = new Set<string>();
+    const approvals = listSubscriptionApprovals(
+      this.deps.db,
+      "pending",
+      this.now(),
+      "decidable",
+      limit,
+    );
+    // Only an approval for a watch is a decision about Watches; other
+    // subscriptions wait on the owner elsewhere.
+    let newWatches = 0;
+    for (const approval of approvals) {
+      const plan = getSubscriptionCompiledPlan(
+        this.deps.db,
+        approval.subscriptionId,
+        approval.revision,
+      );
+      if (plan && isWatchV2Plan(plan)) {
+        newWatches += 1;
+        watchIds.add(plan.predicate.watchId);
+      }
+    }
+    const now = this.now();
+    const changes = this.deps.db
+      .prepare<[number], { watch_id: string }>(
+        "SELECT watch_id FROM watch_instructions WHERE change_id IS NOT NULL ORDER BY watch_id LIMIT ?",
+      )
+      .all(limit)
+      .map((row) => row.watch_id)
+      .filter((watchId) => this.instructionChangeDecidable(watchId, now));
+    for (const watchId of changes) watchIds.add(watchId);
+    return {
+      total: newWatches + changes.length,
+      newWatches,
+      instructionChanges: changes.length,
+      watchIds: [...watchIds],
+    };
   }
 
   /**
@@ -1225,11 +1832,13 @@ export class ConnectionWatchService {
       ...estimate,
       samples,
       watchId,
-      requiresOwnerApproval:
-        estimate.perDay === null ||
-        estimate.perDay > (this.deps.maxAutoApprovedFiringsPerDay?.() ?? 10) ||
-        (estimate.unavailableRevisions ?? 0) > 0,
+      autoApprovedPerDay: this.autoApproveLimit(),
+      requiresOwnerApproval: firingEstimateNeedsOwner(estimate, this.autoApproveLimit()),
     };
+  }
+
+  private autoApproveLimit(): number {
+    return this.deps.maxAutoApprovedFiringsPerDay?.() ?? DEFAULT_AUTO_APPROVED_FIRINGS_PER_DAY;
   }
 
   /** Owner-only lifecycle read for a bounded zero-token command-line wait. */
@@ -1262,26 +1871,7 @@ export class ConnectionWatchService {
   async publishLifecycleChanges(): Promise<void> {
     for (const watch of this.deps.definitions.list()) {
       const keeper = this.keeperOf(watch.id);
-      if (!keeper) continue;
-      const view = this.viewOne(keeper, watch);
-      const state: WatchLifecycleState =
-        view.status === "pending_approval"
-          ? "awaiting_approval"
-          : view.status === "active"
-            ? "approved"
-            : view.status === "denied"
-              ? "denied"
-              : view.status === "paused" || view.status === "held"
-                ? "paused"
-                : "ended";
-      await this.lifecycle(
-        keeper,
-        watch.id,
-        state,
-        view.label ?? view.condition,
-        state === "denied" ? "The owner or privacy policy declined this watch." : undefined,
-        view.approvalId,
-      );
+      if (keeper) await this.publishLifecycle(keeper, watch);
     }
     void this.deps
       .notifyPendingApprovals?.()
@@ -1290,6 +1880,61 @@ export class ConnectionWatchService {
           "Could not queue owner watch approvals; the pending decisions remain available in Watches",
         ),
       );
+  }
+
+  /**
+   * Record where one watch stands now on its keeper's event log, unless that
+   * is what the log already says. The plugin following the watch learns of
+   * each transition from it, without a model turn.
+   */
+  private async publishLifecycle(keeper: WatchKeeper, watch: StoredWatch): Promise<void> {
+    const current = this.viewOne(keeper, watch);
+    const instructions = this.instructionsStanding(watch.id);
+    const { state, reason } = lifecycleOf(current, pausedBy(watch), instructions);
+    await this.deps.writeGate.recordWatchLifecycle?.({
+      ...keeper,
+      watchId: watch.id,
+      state,
+      label: current.label ?? current.condition,
+      ...(reason ? { reason } : {}),
+      ...(current.approvalId ? { approvalId: current.approvalId } : {}),
+      ...(instructions ? { instructions } : {}),
+      now: this.now(),
+    });
+  }
+
+  /**
+   * Where a watch's instructions stand: a change waiting for the owner, or
+   * the owner's latest decision on one; null when nobody asked for a change.
+   */
+  private instructionsStanding(watchId: string): WatchLifecycleInstructions | null {
+    if (getWatchInstructions(this.deps.db, watchId)?.change) return "pending";
+    // Read through the decisions' partial index, which holds only these rows.
+    const decided = this.deps.db
+      .prepare<[string], { event_type: string }>(
+        `SELECT event_type FROM access_audit_events
+          WHERE event_type IN ('watch-instructions-change-approved', 'watch-instructions-change-kept')
+            AND json_extract(detail, '$.watchId') = ?
+          ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+      )
+      .get(watchId);
+    if (!decided) return null;
+    return decided.event_type === "watch-instructions-change-approved" ? "approved" : "kept";
+  }
+
+  /** Who declined a watch's record, from its latest denied approval. */
+  private deniedBy(subscriptionId: string): ConnectionWatchView["deniedBy"] | undefined {
+    const row = this.deps.db
+      .prepare<[string], { resolved_by: string | null; resolved_by_hook: number }>(
+        `SELECT resolved_by, resolved_by_hook FROM subscription_approvals
+          WHERE subscription_id = ? AND status = 'denied'
+          ORDER BY resolved_at DESC, id DESC LIMIT 1`,
+      )
+      .get(subscriptionId);
+    if (!row) return undefined;
+    if (row.resolved_by_hook === 1) return "user";
+    if (row.resolved_by === "policy") return "privacy_policy";
+    return row.resolved_by === null ? undefined : "user";
   }
 
   private standing(keeper: WatchKeeper, watch: StoredWatch): boolean {
@@ -1314,14 +1959,7 @@ export class ConnectionWatchService {
           "invalid",
           "This watch has ended, so it has no push stream to open.",
         );
-    } else if (
-      ![...this.compiles.values()].some(
-        (entry) =>
-          entry.settledAt === null &&
-          entry.watchId === watchId &&
-          keeperKey(entry.keeper) === keeperKey(keeper),
-      )
-    ) {
+    } else if (!this.isCompiling(keeper, watchId)) {
       throw new ConnectionWatchError("not_found", "No such watch.");
     }
     return this.mintTicket(keeper, watchId);
@@ -1348,9 +1986,17 @@ export class ConnectionWatchService {
   }
 
   /** Withdraw the watch: revoke its record, then remove its definition. */
+  /**
+   * Delete one of this caller's watches, or withdraw a create request of its
+   * still compiling, by the watch id `start` answered with.
+   */
   async delete(caller: ConnectionCaller, watchId: string): Promise<void> {
     this.requireEnabled();
     const keeper = keeperOfCaller(caller);
+    const existing = this.deps.definitions.get(watchId);
+    if (!(existing && ownedBy(existing, keeper)) && (await this.withdrawCompile(keeper, watchId))) {
+      return;
+    }
     this.owned(keeper, watchId);
     const anchor = this.records(keeper).get(watchId);
     if (anchor !== undefined && isStandingAnchorStatus(anchor.status)) {
@@ -1388,7 +2034,7 @@ export class ConnectionWatchService {
    * A reader-side check of everything the firing's disclosure rests on, made
    * at the moment of asking: the firing belongs to a record this connection
    * owns, the connection may still own watches, the record is active on the
-   * revision that fired, its approval stands, the firing was not blocked, and
+   * revision that fired and its watch is not paused, its approval stands, the firing was not blocked, and
    * every document it named still exists. Anything else is `not_found` for a
    * firing the connection does not own and `unavailable` for one it does.
    */
@@ -1404,8 +2050,18 @@ export class ConnectionWatchService {
       this.now(),
     );
     switch (result.outcome) {
-      case "authorized":
+      case "authorized": {
+        // A watch paused on purpose answers nothing about its firings until
+        // it is resumed, as a record paused for it did.
+        const watch = this.deps.definitions.get(result.authority.watchId);
+        if (watch && pausedBy(watch) !== null) {
+          throw new ConnectionWatchError(
+            "unavailable",
+            "This firing can no longer be asked about.",
+          );
+        }
         return result.authority;
+      }
       case "not_found":
         throw new ConnectionWatchError("not_found", "No such firing.");
       case "unavailable":
@@ -1564,6 +2220,11 @@ export class ConnectionWatchService {
     const keepers = new Map<string, "gone" | "held" | "live">();
     const holds: string[] = [];
     const resumes: Array<{ keeper: WatchKeeper; watch: StoredWatch }> = [];
+    // Records an agent paused while the pause lived on the record alone. The
+    // watch kept matching then; the pause is copied onto the watch, and the
+    // record keeps it too.
+    const recordPauses: Array<{ anchor: AnchorRow }> = [];
+    const recordsOf = new Map<string, Map<string, AnchorRow>>();
     for (const watch of this.deps.definitions.list()) {
       const declared = wakeDelivery(watch.dsl);
       if (declared?.kind !== "connection") continue;
@@ -1580,7 +2241,15 @@ export class ConnectionWatchService {
       }
       if (state === "gone") removals.add(watch.id);
       else if (state === "held" && watch.status === "active") holds.push(watch.id);
-      else if (
+      else if (state === "live" && watch.status === "active" && this.deps.pauses) {
+        let records = recordsOf.get(key);
+        if (records === undefined) {
+          records = this.records(keeper);
+          recordsOf.set(key, records);
+        }
+        const anchor = records.get(watch.id);
+        if (anchor?.status === "paused") recordPauses.push({ anchor });
+      } else if (
         state === "live" &&
         watch.status === "paused" &&
         watch.note === ANCHOR_CONNECTION_GONE_NOTE &&
@@ -1621,6 +2290,17 @@ export class ConnectionWatchService {
       } catch (error) {
         log.warn(
           `could not resume watch ${watch.id} of a connection whose watches are on again: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    for (const { anchor } of recordPauses) {
+      try {
+        await this.deps.pauses?.pause(anchor.watchId, "agent");
+      } catch (error) {
+        log.warn(
+          `could not move the pause of watch ${anchor.watchId} onto the watch: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
@@ -1677,9 +2357,7 @@ export class ConnectionWatchService {
             holder.watchId,
             last?.state === "compiling" ? "refused" : "ended",
             null,
-            last?.state === "compiling"
-              ? "The gateway restarted before this watch finished compiling. Create a new request."
-              : undefined,
+            last?.state === "compiling" ? RESTARTED_WHILE_COMPILING : undefined,
           );
         }
       }
@@ -1770,9 +2448,26 @@ export class ConnectionWatchService {
   private owned(keeper: WatchKeeper, watchId: string): StoredWatch {
     const watch = this.deps.definitions.get(watchId);
     if (!watch || !ownedBy(watch, keeper)) {
+      if (this.isCompiling(keeper, watchId)) {
+        throw new ConnectionWatchError("compiling", "This watch is still compiling.");
+      }
       throw new ConnectionWatchError("not_found", "No such watch.");
     }
     return watch;
+  }
+
+  /** Whether this keeper has a create request for this watch id still compiling. */
+  private isCompiling(keeper: WatchKeeper, watchId: string): boolean {
+    const scope = keeperKey(keeper);
+    for (const entry of this.compiles.values()) {
+      if (
+        entry.settledAt === null &&
+        entry.watchId === watchId &&
+        keeperKey(entry.keeper) === scope
+      )
+        return true;
+    }
+    return false;
   }
 
   /** The last record each of this keeper's watches held, by watch. */
@@ -1845,9 +2540,12 @@ export class ConnectionWatchService {
             )
             .get(anchor.subscriptionId, anchor.revision)
         : null;
+    const deniedBy =
+      anchor && result.status === "denied" ? this.deniedBy(anchor.subscriptionId) : undefined;
     return {
       ...result,
       ...(approval ? { approvalId: approval.id } : {}),
+      ...(deniedBy ? { deniedBy } : {}),
     };
   }
 
@@ -1859,17 +2557,47 @@ export class ConnectionWatchService {
   ownerDelivery(watchId: string): ConnectionWatchDelivery | null {
     const keeper = this.keeperOf(watchId);
     if (keeper === null) return null;
+    const route = this.routeOf(keeper, watchId);
     return {
       firingEstimate: this.ownerFiringEstimate(watchId),
-      route: this.routeOf(keeper, watchId),
+      route,
       hook: getWatchHook(this.deps.db, watchId, this.now()),
       grantId: keeper.grantId,
+      ...(route.kind === "stream"
+        ? {
+            lastConnectedAt: watchStreamPresence(this.deps.db, {
+              grantId: keeper.grantId,
+              watchId,
+              host: hostWatchAgentColumns(keeper.agent),
+              now: this.now(),
+            }).lastConnectedAt,
+          }
+        : {}),
       firings: recentConnectionFiringDeliveries(this.deps.db, {
         grantId: keeper.grantId,
         watchId,
         limit: RECENT_FIRINGS,
       }),
     };
+  }
+
+  /**
+   * What became of a connection watch's latest `limit` firings, by the watch
+   * firing's key: whether the app received each and its agent asked about it.
+   * Empty for a watch no connection keeps.
+   */
+  ownerFiringReceipts(watchId: string, limit: number): Map<string, FiringDeliveryView> {
+    const keeper = this.keeperOf(watchId);
+    if (keeper === null) return new Map();
+    return new Map(
+      recentConnectionFiringDeliveries(this.deps.db, {
+        grantId: keeper.grantId,
+        watchId,
+        limit,
+      }).flatMap((view) =>
+        view.indexEventKey === undefined ? [] : [[view.indexEventKey, view] as const],
+      ),
+    );
   }
 
   /**
@@ -2060,6 +2788,7 @@ const HELD_REASONS = {
   drifted:
     "Omnesis paused it because the data it reads changed shape; the user can resume it in Omnesis.",
   unminted: "Omnesis could not finish setting it up; resuming it tries again.",
+  owner: "The user paused it in Omnesis; only they can resume it.",
   other: "Omnesis paused it.",
 } as const;
 
@@ -2074,6 +2803,14 @@ function statusOf(
   watch: StoredWatch,
   recordStatus: string | null,
 ): Pick<ConnectionWatchView, "status" | "heldReason"> {
+  // A pause somebody chose. The agent's own reads as paused, which it can
+  // undo; the owner's holds the watch until the owner resumes it.
+  const paused = pausedBy(watch);
+  if (paused !== null && recordStatus !== null && !isSpentAnchorStatus(recordStatus)) {
+    return paused === "agent"
+      ? { status: "paused" }
+      : { status: "held", heldReason: HELD_REASONS.owner };
+  }
   switch (stoppedCause(watch, false)) {
     case "retired":
       return { status: "expired" };
@@ -2104,6 +2841,68 @@ function statusOf(
     default:
       return { status: "held", heldReason: HELD_REASONS.unminted };
   }
+}
+
+/**
+ * The sentence a lifecycle event carries for where a watch's instructions
+ * stand. The plugin shows it to the owner on the session's status line, so it
+ * speaks to them.
+ */
+const INSTRUCTIONS_REASONS: Record<WatchLifecycleInstructions, string> = {
+  pending: "Change awaiting your approval.",
+  approved: "You approved its new instructions.",
+  kept: "You kept its current instructions.",
+};
+
+/**
+ * The lifecycle state and reason an agent's plugin is told for a watch, from
+ * the view its agent reads. Every reason is a fixed sentence.
+ */
+export function lifecycleOf(
+  view: Pick<ConnectionWatchView, "status" | "heldReason" | "deniedBy">,
+  paused: "owner" | "agent" | null,
+  instructions: WatchLifecycleInstructions | null,
+): { state: WatchLifecycleState; reason?: string } {
+  const reasons: string[] = [];
+  let state: WatchLifecycleState;
+  switch (view.status) {
+    case "pending_approval":
+      state = "awaiting_approval";
+      break;
+    case "active":
+      state = "approved";
+      break;
+    case "denied":
+      state = "denied";
+      reasons.push(
+        view.deniedBy === "user"
+          ? "The owner declined this watch."
+          : view.deniedBy === "privacy_policy"
+            ? "The privacy policy declined this watch."
+            : "The owner or privacy policy declined this watch.",
+      );
+      break;
+    case "paused":
+      state = "paused";
+      reasons.push("Paused at the agent's request.");
+      break;
+    case "held":
+      state = "paused";
+      reasons.push(
+        paused === "owner" ? "The owner paused it." : (view.heldReason ?? HELD_REASONS.other),
+      );
+      break;
+    case "revoked":
+    case "expired":
+      state = "ended";
+      break;
+    default:
+      return assertNever(view.status);
+  }
+  if (instructions && state !== "denied" && state !== "ended") {
+    reasons.push(INSTRUCTIONS_REASONS[instructions]);
+  }
+  return reasons.length ? { state, reason: reasons.join(" ") } : { state };
 }
 
 /**

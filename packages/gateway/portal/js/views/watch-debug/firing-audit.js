@@ -4,7 +4,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { listPrivacySubscriptionFirings } from "../../api.js";
 import { privacyCollection } from "../shared/privacy-vocabulary.js";
-import { subscriptionFiringHref, watchDisclosure } from "../watches/vocabulary.js";
+import { watchFiringPageHref } from "../../lib/watch-paths.js";
+import { watchDisclosure } from "../watches/vocabulary.js";
 
 /**
  * The summary wire identifies a journal event, not its individual firings.
@@ -18,7 +19,7 @@ export function watchFiringAuditHref(watchId, subscriptionId, path, firings) {
   const matches = firings.filter((firing) => firing.watchId === watchId && firing.seq === path.seq);
   const match = matches.length === 1 ? matches[0] : null;
   return typeof match?.id === "string" && match.id.length > 0
-    ? subscriptionFiringHref(subscriptionId, match.id)
+    ? watchFiringPageHref(watchId, match.id, subscriptionId)
     : null;
 }
 

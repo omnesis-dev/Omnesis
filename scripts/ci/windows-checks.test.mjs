@@ -39,6 +39,7 @@ describe("Windows CI coverage", () => {
   test("keeps dotenv refusals, CI isolation and read ownership in focused pull-request coverage", () => {
     for (const file of [
       "scripts/ci/production-network.test.mjs",
+      "scripts/ci/production-dns-proxy.test.mjs",
       "packages/config/src/dotenv-writer.test.ts",
       "packages/config/src/load-dotenv.test.ts",
       "packages/config/src/dotenv-bootstrap.test.ts",

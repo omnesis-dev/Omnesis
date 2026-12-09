@@ -32,6 +32,8 @@ import { CopyIconButton } from "../components/copy-button.js";
 import { Loading } from "../components/loading.js";
 import { TextEditor } from "../lib/json-editor.js";
 import { errorMessage } from "./access/shared.js";
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 
 /**
  * Seeded into the editor when the file does not exist yet — a shape to write
@@ -91,7 +93,7 @@ export function OmnesisMdView() {
       // refresh should not look like an empty gateway. `failed` is what the
       // render branches on, so there is always a banner and a way back.
       setFailed(true);
-      setNotice({ kind: "error", message: errorMessage(err, "OMNESIS.md could not be read.") });
+      setNotice({ kind: "error", message: errorMessage(err, t("settings.omnesisMd.readError")) });
       return null;
     } finally {
       setLoading(false);
@@ -151,7 +153,7 @@ export function OmnesisMdView() {
       setFile(next);
       setDraft(next.content ?? "");
       setEditing(true);
-      setNotice({ kind: "success", message: "Saved. The next agent run reads it." });
+      setNotice({ kind: "success", message: t("settings.omnesisMd.savedNotice") });
     } catch (err) {
       if (err?.status === 409) {
         // Keep the draft — the operator's words are the thing worth protecting
@@ -160,8 +162,8 @@ export function OmnesisMdView() {
         setNotice({
           kind: "warning",
           message: latest
-            ? "OMNESIS.md changed on disk since this tab loaded — someone edited it elsewhere. Your text is still here; discard it to see the current file, or save again to overwrite."
-            : errorMessage(err, "OMNESIS.md could not be saved."),
+            ? t("settings.omnesisMd.conflictSave")
+            : errorMessage(err, t("settings.omnesisMd.saveError")),
         });
       } else {
         setNotice({ kind: "error", message: errorMessage(err, "OMNESIS.md could not be saved.") });
@@ -185,7 +187,7 @@ export function OmnesisMdView() {
       setEditing(false);
       const next = await load();
       if (next) {
-        setNotice({ kind: "success", message: "Deleted. The agent runs on its defaults again." });
+        setNotice({ kind: "success", message: t("settings.omnesisMd.deletedNotice") });
       }
     } catch (err) {
       setConfirmDelete(false);
@@ -193,8 +195,8 @@ export function OmnesisMdView() {
         kind: err?.status === 409 ? "warning" : "error",
         message:
           err?.status === 409
-            ? "OMNESIS.md changed on disk since this tab loaded. Reload before deleting it."
-            : errorMessage(err, "OMNESIS.md could not be deleted."),
+            ? t("settings.omnesisMd.conflictDelete")
+            : errorMessage(err, t("settings.omnesisMd.deleteError")),
       });
       await load({ keepDraft: true });
     } finally {
@@ -202,16 +204,13 @@ export function OmnesisMdView() {
     }
   }
 
-  if (loading) return html`<${Loading} label="Loading OMNESIS.md…" />`;
+  if (loading) return html`<${Loading} label=${t("settings.omnesisMd.loading")} />`;
 
   return html`<div class="omnesis-md-view">
     <header class="omnesis-md-header">
-      <h2>OMNESIS.md</h2>
+      <h2>${t("settings.omnesisMd.title")}</h2>
       <p class="omnesis-md-lede">
-        Your standing instructions to the agent — who you are, how you want to be
-        answered, conventions you expect it to keep. Every agent run reads them,
-        from the agent you chat with to the background agent; the privacy
-        reviewer does not, so nothing here widens what leaves this machine.
+        ${t("settings.omnesisMd.lede")}
       </p>
       ${file
         ? html`<p class="omnesis-md-path">
@@ -238,7 +237,7 @@ export function OmnesisMdView() {
                 disabled=${busy}
                 onClick=${() => load({ keepDraft: dirty })}
               >
-                Try again
+                ${t("settings.omnesisMd.tryAgain")}
               </button>`
             : null}
         </div>`
@@ -246,8 +245,7 @@ export function OmnesisMdView() {
 
     ${file?.truncated && !unloadable
       ? html`<div class="omnesis-md-banner warning" role="status">
-          This file is ${file.bytes.toLocaleString()} bytes. Only the first
-          ${file.maxBytes.toLocaleString()} reach the agent — the rest is cut off.
+          ${t("settings.omnesisMd.truncated", { bytes: formatNumber(file.bytes), maxBytes: formatNumber(file.maxBytes) })}
         </div>`
       : null}
 
@@ -255,8 +253,8 @@ export function OmnesisMdView() {
       ? html`<div class="omnesis-md-banner error" role="alert">
           <span>
             ${file.problem === "too-large"
-              ? `This file is ${file.bytes.toLocaleString()} bytes — far past the ${file.maxBytes.toLocaleString()}-byte limit, so the agent ignores it entirely and it is not loaded here. Trim it in your own editor, or delete it.`
-              : "This file cannot be read — check its permissions. The agent gets nothing from it until it can be read."}
+              ? t("settings.omnesisMd.tooLarge", { bytes: formatNumber(file.bytes), maxBytes: formatNumber(file.maxBytes) })
+              : t("settings.omnesisMd.unreadable")}
           </span>
           <button
             type="button"
@@ -264,7 +262,7 @@ export function OmnesisMdView() {
             disabled=${busy}
             onClick=${() => setConfirmDelete(true)}
           >
-            Delete file
+            ${t("settings.omnesisMd.deleteFile")}
           </button>
         </div>`
       : null}
@@ -272,8 +270,7 @@ export function OmnesisMdView() {
     ${file && !file.exists && !editing
       ? html`<div class="omnesis-md-empty">
           <p>
-            There is no OMNESIS.md yet, and the agent runs on its defaults. Write
-            one when you have something durable to tell it.
+            ${t("settings.omnesisMd.emptyBody")}
           </p>
           <button
             type="button"
@@ -284,18 +281,18 @@ export function OmnesisMdView() {
               setNotice(null);
             }}
           >
-            Write OMNESIS.md
+            ${t("settings.omnesisMd.writeBtn")}
           </button>
         </div>`
       : null}
 
     ${editing && !unloadable
       ? html`<section class="omnesis-md-editor-section">
-          <div class="omnesis-md-label">Instructions (Markdown)</div>
+          <div class="omnesis-md-label">${t("settings.omnesisMd.editorLabel")}</div>
           <div class="omnesis-md-code-editor">
             <${TextEditor}
               value=${draft}
-              ariaLabel="OMNESIS.md instructions"
+              ariaLabel=${t("settings.omnesisMd.editorAriaLabel")}
               wrap
               onChange=${(value) => {
                 setDraft(value);
@@ -306,7 +303,7 @@ export function OmnesisMdView() {
           <div class="omnesis-md-toolbar">
             <span class="omnesis-md-status">
               <span class=${overCap ? "omnesis-md-bytes over" : "omnesis-md-bytes"}>
-                ${bytes.toLocaleString()} / ${(file?.maxBytes ?? 0).toLocaleString()} bytes
+                ${t("settings.omnesisMd.bytesCounter", { bytes: formatNumber(bytes), maxBytes: formatNumber(file?.maxBytes ?? 0) })}
               </span>
               ${file?.exists
                 ? html`<button
@@ -315,7 +312,7 @@ export function OmnesisMdView() {
                     disabled=${busy}
                     onClick=${() => setConfirmDelete(true)}
                   >
-                    Delete file
+                    ${t("settings.omnesisMd.deleteFile")}
                   </button>`
                 : null}
             </span>
@@ -330,7 +327,7 @@ export function OmnesisMdView() {
                   setNotice(null);
                 }}
               >
-                Discard changes
+                ${t("settings.omnesisMd.discard")}
               </button>
               <button
                 type="button"
@@ -338,7 +335,7 @@ export function OmnesisMdView() {
                 disabled=${busy || overCap || draft.trim() === "" || (file?.exists === true && !dirty)}
                 onClick=${save}
               >
-                ${busy ? "Saving…" : "Save"}
+                ${busy ? t("settings.omnesisMd.saving") : t("settings.omnesisMd.save")}
               </button>
             </span>
           </div>
@@ -347,15 +344,14 @@ export function OmnesisMdView() {
 
     <${ConfirmModal}
       open=${confirmDelete}
-      title="Delete OMNESIS.md?"
+      title=${t("settings.omnesisMd.deleteModalTitle")}
       body=${html`<p>
-        The file is removed from disk and the agent goes back to its defaults on
-        the next run. There is no version history to restore it from.${dirty
-          ? " Your unsaved changes go with it."
-          : ""}
+        ${t("settings.omnesisMd.deleteModalBody", {
+          unsaved: dirty ? t("settings.omnesisMd.deleteModalUnsaved") : "",
+        })}
       </p>`}
-      confirmLabel=${busy ? "Deleting…" : "Delete file"}
-      cancelLabel="Keep it"
+      confirmLabel=${busy ? t("settings.omnesisMd.deleting") : t("settings.omnesisMd.deleteFile")}
+      cancelLabel=${t("settings.omnesisMd.keepIt")}
       destructive
       confirmDisabled=${busy}
       onConfirm=${remove}

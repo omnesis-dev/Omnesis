@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 
 /** Renders a filter value as a pill-style tag. */
 function FilterPill({ label, value }) {
@@ -63,22 +64,22 @@ function StageRow({ branch, label, report, modelId }) {
         <span class="pipeline-branch">${branch}</span>
         <span class="pipeline-key">${label}:</span>
         <span class="pipeline-val pipeline-skipped">
-          skipped${report.reason ? html` — <span class="pipeline-skipped-reason">${report.reason}</span>` : null}
+          ${t("debug.pipeline.skipped")}${report.reason ? html` — <span class="pipeline-skipped-reason">${report.reason}</span>` : null}
         </span>
       </div>
     `;
   }
   const parts = [];
   if (modelId) parts.push(modelId);
-  if (report.candidates != null) parts.push(`${report.candidates} candidates`);
+  if (report.candidates != null) parts.push(t("debug.pipeline.candidates", { count: report.candidates }));
   if (report.durationMs != null) parts.push(`${report.durationMs}ms`);
   // Vector stage carries an `embedMs` + `sqlMs` split — surface it
   // inline as `(embed=Xms, sql=Yms)` so users can tell whether a
   // slow vector stage was embedder contention or HNSW search + JOIN.
   // The temporal lane says how many documents the time index placed in its
   // windows and whether it ranked them by the query's words or by time.
-  if (report.eventDocuments != null) parts.push(`${report.eventDocuments} about the window`);
-  if (report.ranking === "time") parts.push("listed by time");
+  if (report.eventDocuments != null) parts.push(t("debug.pipeline.aboutWindow", { count: report.eventDocuments }));
+  if (report.ranking === "time") parts.push(t("debug.pipeline.listedByTime"));
   if (report.embedMs != null || report.sqlMs != null) {
     const sub = [];
     if (report.embedMs != null) sub.push(`embed=${report.embedMs}ms`);
@@ -89,7 +90,7 @@ function StageRow({ branch, label, report, modelId }) {
     <div class="pipeline-row">
       <span class="pipeline-branch">${branch}</span>
       <span class="pipeline-key">${label}:</span>
-      <span class="pipeline-val">${parts.join(" · ") || "ran"}</span>
+      <span class="pipeline-val">${parts.join(" · ") || t("debug.pipeline.ran")}</span>
     </div>
   `;
 }
@@ -106,16 +107,16 @@ function FusionRow({ branch, report }) {
     const params = [];
     if (report.rrfK != null) params.push(`k=${report.rrfK}`);
     if (weights.length) params.push(weights.join(", "));
-    summary = html`RRF(${params.join(", ")}) → ${report.resultCount} results`;
+    summary = t("debug.pipeline.rrfSummary", { params: params.join(", "), count: report.resultCount });
   } else if (report.method === "bm25-only") {
-    summary = html`BM25-only → ${report.resultCount} results`;
+    summary = t("debug.pipeline.bm25Summary", { count: report.resultCount });
   } else {
-    summary = `${report.resultCount} results`;
+    summary = t("debug.pipeline.genericSummary", { count: report.resultCount });
   }
   return html`
     <div class="pipeline-row">
       <span class="pipeline-branch">${branch}</span>
-      <span class="pipeline-key">Fusion:</span>
+      <span class="pipeline-key">${t("debug.pipeline.fusionKey")}</span>
       <span class="pipeline-val">${summary}</span>
     </div>
   `;
@@ -169,59 +170,59 @@ export function PipelineDebug({ response }) {
 
   return html`
     <div class="pipeline-debug">
-      <div class="pipeline-header">Pipeline</div>
+      <div class="pipeline-header">${t("debug.pipeline.header")}</div>
 
       <div class="pipeline-section">
-        <div class="pipeline-label">Query</div>
+        <div class="pipeline-label">${t("debug.pipeline.queryLabel")}</div>
         <div class="pipeline-tree">
           <div class="pipeline-row">
             <span class="pipeline-branch">├─</span>
-            <span class="pipeline-key">Original:</span>
+            <span class="pipeline-key">${t("debug.pipeline.originalKey")}</span>
             <span class="pipeline-val">"${query.original}"</span>
           </div>
           ${query.effectiveText && html`
             <div class="pipeline-row">
               <span class="pipeline-branch">├─</span>
-              <span class="pipeline-key">Effective:</span>
+              <span class="pipeline-key">${t("debug.pipeline.effectiveKey")}</span>
               <span class="pipeline-val">"${query.effectiveText}"</span>
             </div>
           `}
           ${windows.length > 0 && html`
             <div class="pipeline-row">
               <span class="pipeline-branch">├─</span>
-              <span class="pipeline-key">Time:</span>
+              <span class="pipeline-key">${t("debug.pipeline.timeKey")}</span>
               <span class="pipeline-val">${windows.map(formatTemporalWindow).join("; ")}</span>
             </div>
           `}
           <div class="pipeline-row">
             <span class="pipeline-branch">└─</span>
-            <span class="pipeline-key">Filters:</span>
+            <span class="pipeline-key">${t("debug.pipeline.filtersKey")}</span>
             ${filters.length > 0
               ? html`<span class="pipeline-filters">${filters.map(f => html`<${FilterPill} label=${f.label} value=${f.value} />`)}</span>`
-              : html`<span class="pipeline-val pipeline-none">none</span>`
+              : html`<span class="pipeline-val pipeline-none">${t("debug.pipeline.none")}</span>`
             }
           </div>
         </div>
       </div>
 
       <div class="pipeline-section">
-        <div class="pipeline-label">Stages</div>
+        <div class="pipeline-label">${t("debug.pipeline.stagesLabel")}</div>
         <div class="pipeline-tree">
-          <${StageRow} branch=${branch("bm25")} label="BM25" report=${bm25Stage} />
-          <${StageRow} branch=${branch("vector")} label="Vector" report=${vectorStage} modelId=${embeddingModel} />
-          <${StageRow} branch=${branch("temporal")} label="Time window" report=${temporalStage} />
+          <${StageRow} branch=${branch("bm25")} label=${t("debug.pipeline.stageBm25")} report=${bm25Stage} />
+          <${StageRow} branch=${branch("vector")} label=${t("debug.pipeline.stageVector")} report=${vectorStage} modelId=${embeddingModel} />
+          <${StageRow} branch=${branch("temporal")} label=${t("debug.pipeline.stageTemporal")} report=${temporalStage} />
           <${FusionRow} branch=${branch("fusion")} report=${fusionStage} />
           ${visibleStages.length === 0 && html`
             <div class="pipeline-row">
               <span class="pipeline-branch">└─</span>
-              <span class="pipeline-val pipeline-none">no stages ran</span>
+              <span class="pipeline-val pipeline-none">${t("debug.pipeline.noStagesRan")}</span>
             </div>
           `}
         </div>
       </div>
 
       <div class="pipeline-footer">
-        ${resultCount} result${resultCount !== 1 ? "s" : ""} in ${timing.totalMs}ms
+        ${t("debug.pipeline.footer", { count: resultCount, noun: t(resultCount === 1 ? "debug.pipeline.resultSingular" : "debug.pipeline.resultPlural"), ms: timing.totalMs })}
       </div>
     </div>
   `;

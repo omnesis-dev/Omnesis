@@ -6,6 +6,7 @@ import { useState, useEffect, useMemo } from "preact/hooks";
 import { listMergeCandidates, denyMergeCandidate, mergeCluster, getMergeJudgeDecision } from "../api.js";
 import { DecisionCard } from "../components/decision-card.js";
 import { renderAvatar } from "../lib/person-card.js";
+import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { LoadMore } from "../components/load-more.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
@@ -79,7 +80,7 @@ function clusterAdjudications(cl) {
     .map((c) => ({
       key: c.id,
       label:
-        c.adjudicationVerdict === "merge" ? "merge (blocked — needs review)" : c.adjudicationVerdict,
+        c.adjudicationVerdict === "merge" ? t("content.mergeCand.blockedNeedsReview") : c.adjudicationVerdict,
       reason: c.adjudicationReason,
       needsOperator: c.needsOperator,
     }));
@@ -107,13 +108,15 @@ function clusterTitle(members) {
   const best = [...pool].sort(
     (a, b) => (b.interactionScoreRecent ?? 0) - (a.interactionScoreRecent ?? 0),
   )[0];
-  return best?.canonicalName ?? "Unknown";
+  return best?.canonicalName ?? t("content.mergeCand.unknownName");
 }
 
-const EMPTY_COPY = {
-  pending: { icon: "✓", title: "No pending candidates", body: "The fuzzy detector hasn't found any probable duplicates you haven't already decided on." },
-  denied: { icon: "⃠", title: "Nothing dismissed yet", body: "Clusters you dismiss won't be re-proposed, and will be listed here." },
-};
+function emptyCopy(statusFilter) {
+  if (statusFilter === "denied") {
+    return { icon: "⃠", title: t("content.mergeCand.emptyDeniedTitle"), body: t("content.mergeCand.emptyDeniedBody") };
+  }
+  return { icon: "✓", title: t("content.mergeCand.emptyPendingTitle"), body: t("content.mergeCand.emptyPendingBody") };
+}
 
 export function MergeCandidatesView() {
   const [statusFilter, setStatusFilter] = useState("pending"); // pending | denied
@@ -217,7 +220,7 @@ export function MergeCandidatesView() {
   async function handleMerge(cl) {
     const ids = checkedMemberIds(cl);
     if (ids.length < 2) {
-      setNotice({ kind: "err", text: "Select at least two entities to merge." });
+      setNotice({ kind: "err", text: t("content.mergeCand.needTwoError") });
       return;
     }
     setBusy(cl.id, true);
@@ -228,10 +231,10 @@ export function MergeCandidatesView() {
       await page.reload();
       setNotice({
         kind: "ok",
-        text: `Merge recorded for ${ids.length} entities — ${result.rulesCreated} rule(s) created.`,
+        text: t("content.mergeCand.mergeSuccess", { count: ids.length, rules: result.rulesCreated }),
       });
     } catch (err) {
-      setNotice({ kind: "err", text: `Merge failed: ${err.message}` });
+      setNotice({ kind: "err", text: t("content.mergeCand.mergeFailed", { error: err.message }) });
     } finally {
       setBusy(cl.id, false);
     }
@@ -242,11 +245,11 @@ export function MergeCandidatesView() {
     setNotice(null);
     try {
       await Promise.all(cl.candidates.map((c) => denyMergeCandidate(c.id)));
-      setNotice({ kind: "ok", text: `Dismissed — these ${cl.members.length} entities won't be re-proposed as the same person.` });
+      setNotice({ kind: "ok", text: t("content.mergeCand.dismissSuccess", { count: cl.members.length }) });
       dropDeselected(cl.id);
       await page.reload();
     } catch (err) {
-      setNotice({ kind: "err", text: `Dismiss failed: ${err.message}` });
+      setNotice({ kind: "err", text: t("content.mergeCand.dismissFailed", { error: err.message }) });
     } finally {
       setBusy(cl.id, false);
     }
@@ -276,7 +279,7 @@ export function MergeCandidatesView() {
               class=${`mc-check ${checked ? "checked" : ""}`}
               role="checkbox"
               aria-checked=${checked}
-              aria-label=${`Include ${m.canonicalName || "this entity"}`}
+              aria-label=${t("content.mergeCand.includeAria", { name: m.canonicalName || t("content.mergeCand.thisEntity") })}
               disabled=${busy}
               onClick=${() => toggleMember(cl.id, m.id)}
             >${checked ? "✓" : ""}</button>`
@@ -285,14 +288,14 @@ export function MergeCandidatesView() {
           <a
             class="mc-member-title"
             href=${`/portal/people/${encodeURIComponent(m.id)}`}
-            title=${`Open ${m.canonicalName || "person"}`}
+            title=${t("content.mergeRules.openName", { name: m.canonicalName || t("content.mergeCand.personFallback") })}
             onClick=${(e) => { e.preventDefault(); e.stopPropagation(); navigate(`/portal/people/${encodeURIComponent(m.id)}`); }}
-          >${m.canonicalName || "(unnamed)"}</a>
+          >${m.canonicalName || t("content.mergeCand.unnamed")}</a>
           <div class="mc-attr-line">
             ${shown.map((a) => renderAttr(a))}
             ${attrs.length > ATTR_LIMIT && html`
               <button class="mc-attr-more" onClick=${() => toggleAttrs(key)}>
-                ${expanded ? "show less" : `+${hidden} more`}
+                ${expanded ? t("content.mergeCand.showLess") : t("content.mergeCand.moreCount", { count: hidden })}
               </button>
             `}
           </div>
@@ -312,28 +315,28 @@ export function MergeCandidatesView() {
           ${renderAvatar(clusterTitle(cl.members), "sm")}
           <div class="mc-cluster-titlewrap" onClick=${() => toggleCollapse(cl.id)}>
             <span class="mc-cluster-name">${clusterTitle(cl.members)}</span>
-            <span class="mc-cluster-count">${cl.members.length} ${cl.members.length === 1 ? "entity" : "entities"}</span>
+            <span class="mc-cluster-count">${cl.members.length === 1 ? t("content.mergeCand.entityOne", { count: cl.members.length }) : t("content.mergeCand.entityMany", { count: cl.members.length })}</span>
           </div>
-          ${isPending && html`<span class="mc-selected-count">${checkedCount} of ${cl.members.length} selected</span>`}
+          ${isPending && html`<span class="mc-selected-count">${t("content.mergeCand.selectedOf", { selected: checkedCount, total: cl.members.length })}</span>`}
           <div style="flex:1 1 auto;"></div>
           ${isPending && html`
             <button class="mc-toggle-all" disabled=${busy} onClick=${() => toggleAll(cl, allChecked)}>
-              ${allChecked ? "Uncheck all" : "Check all"}
+              ${allChecked ? t("content.mergeCand.uncheckAll") : t("content.mergeCand.checkAll")}
             </button>
             <button
               class="candidate-accept-btn"
               disabled=${busy || checkedCount < 2}
               onClick=${() => handleMerge(cl)}
-              title="Unify the checked entities into one person"
-            >Merge ${checkedCount}</button>
+              title=${t("content.mergeCand.mergeTitle")}
+            >${t("content.mergeCand.mergeBtn", { count: checkedCount })}</button>
             <button
               class="candidate-reject-btn"
               disabled=${busy}
               onClick=${() => handleDismiss(cl)}
-              title="Mark these as not the same person. Won't be re-proposed."
-            >Dismiss</button>
+              title=${t("content.mergeCand.dismissTitle")}
+            >${t("content.mergeCand.dismissBtn")}</button>
           `}
-          <button class="mc-collapse-btn" aria-label=${isCollapsed ? "Expand" : "Collapse"} onClick=${() => toggleCollapse(cl.id)}>
+          <button class="mc-collapse-btn" aria-label=${isCollapsed ? t("content.mergeCand.expand") : t("content.mergeCand.collapse")} onClick=${() => toggleCollapse(cl.id)}>
             ${isCollapsed ? "▸" : "▾"}
           </button>
         </div>
@@ -343,9 +346,9 @@ export function MergeCandidatesView() {
           </div>
           ${clusterAdjudications(cl).map((adj) => html`
             <div class="mc-adjudication" key=${adj.key} title=${adj.reason}>
-              <span class="mc-adjudication-verdict">assistant: ${adj.label}</span>
+              <span class="mc-adjudication-verdict">${t("content.mergeCand.assistantVerdict", { label: adj.label })}</span>
               ${adj.needsOperator && html`
-                <span class="mc-adjudication-await" title="The assistant will not revisit this unless the evidence changes.">your call</span>
+                <span class="mc-adjudication-await" title=${t("content.mergeCand.yourCallTitle")}>${t("content.mergeCand.yourCall")}</span>
               `}
               <span class="mc-adjudication-reason">${adj.reason}</span>
             </div>
@@ -361,23 +364,20 @@ export function MergeCandidatesView() {
   const seg = (val, label) => html`
     <button class=${statusFilter === val ? "active" : ""} onClick=${() => setStatusFilter(val)}>${label}</button>
   `;
-  const empty = EMPTY_COPY[statusFilter];
+  const empty = emptyCopy(statusFilter);
 
   return html`
     <div style="max-width:100%;">
       <div style="margin-bottom:12px;">
-        <h2 style="margin:0 0 8px 0;">Candidates</h2>
+        <h2 style="margin:0 0 8px 0;">${t("content.mergeCand.heading")}</h2>
         ${page.meta && html`
           <div class="people-stats-bar">
-            <span><strong class="mc-count-pending">${page.meta.pending}</strong> pending</span>
-            <span>${page.meta.denied} denied</span>
+            <span><strong class="mc-count-pending">${page.meta.pending}</strong>${t("content.mergeCand.pendingCount")}</span>
+            <span>${t("content.mergeCand.deniedCount", { count: page.meta.denied })}</span>
           </div>
         `}
         <p class="mc-explainer">
-          Probable duplicates, grouped into clusters. Members are checked by default — untick anyone
-          who isn't the same person, then <strong>Merge</strong> to unify the rest (creates user
-          merge rules; applies within a few seconds). <strong>Dismiss</strong> never re-proposes the
-          grouping.
+          ${t("content.mergeCand.explainerPrefix")}<strong>${t("content.mergeCand.explainerMerge")}</strong>${t("content.mergeCand.explainerMiddle")}<strong>${t("content.mergeCand.explainerDismiss")}</strong>${t("content.mergeCand.explainerSuffix")}
         </p>
       </div>
 
@@ -385,13 +385,13 @@ export function MergeCandidatesView() {
         <input
           class="search-input mr-search"
           type="text"
-          placeholder="Search clusters or identifiers"
+          placeholder=${t("content.mergeCand.searchPlaceholder")}
           value=${query}
           onInput=${(e) => setQuery(e.target.value)}
         />
         <div class="segmented mr-trigger-seg">
-          ${seg("pending", "Pending")}
-          ${seg("denied", "Denied")}
+          ${seg("pending", t("content.mergeCand.filterPending"))}
+          ${seg("denied", t("content.mergeCand.filterDenied"))}
         </div>
       </div>
 
@@ -399,14 +399,14 @@ export function MergeCandidatesView() {
         <div class=${`mc-notice ${notice.kind === "ok" ? "ok" : "err"}`}>${notice.text}</div>
       `}
 
-      ${page.loading && html`<div class="loading"><span class="spinner"></span> Loading candidates...</div>`}
+      ${page.loading && html`<div class="loading"><span class="spinner"></span> ${t("content.mergeCand.loadingCandidates")}</div>`}
       ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
 
       ${page.loaded && clusters.length === 0 && html`
         <div class="pc-empty-state">
           <div class="pc-empty-state-icon">${empty.icon}</div>
-          <div class="pc-empty-state-title">${requestedQuery ? "No matching clusters" : empty.title}</div>
-          <div class="pc-empty-state-body">${requestedQuery ? "No clusters match your search." : empty.body}</div>
+          <div class="pc-empty-state-title">${requestedQuery ? t("content.mergeCand.noMatchTitle") : empty.title}</div>
+          <div class="pc-empty-state-body">${requestedQuery ? t("content.mergeCand.noMatchBody") : empty.body}</div>
         </div>
       `}
 
@@ -420,7 +420,7 @@ export function MergeCandidatesView() {
         loading=${page.loadingMore}
         error=${page.loadMoreError}
         onLoadMore=${page.loadMore}
-        label="Load more candidates"
+        label=${t("content.mergeCand.loadMore")}
       />
     </div>
   `;

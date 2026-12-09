@@ -22,8 +22,11 @@ import {
   memberUpdateOutcome,
   splitConfiguredAccounts,
   shouldValidateParam,
+  signInAccountsChoice,
   tileStateLabel,
   paramHint,
+  addTimeSettingFields,
+  splitAddTimeSettings,
   // @ts-expect-error — sibling .js modules, no .d.ts in the portal tree.
 } from "./add-source.js";
 
@@ -534,5 +537,82 @@ describe("the line under a settings input", () => {
 
   test("an ordinary field gets no line, rather than an empty one", () => {
     expect(paramHint({ type: "string" })).toBeNull();
+  });
+});
+
+describe("signInAccountsChoice", () => {
+  const row = (accountId: string) => ({ id: `chat-synth:${accountId}`, type: "chat-synth", accountId });
+
+  test("one account goes on as it always did", () => {
+    expect(signInAccountsChoice("chat-synth", ["north"], [])).toEqual({ add: ["north"] });
+    expect(signInAccountsChoice("chat-synth", ["north"], [row("north")])).toEqual({
+      add: ["north"],
+    });
+  });
+
+  test("several new accounts are offered as a choice, naming the ones already added", () => {
+    expect(
+      signInAccountsChoice("chat-synth", ["north", "south", "east"], [row("south")]),
+    ).toEqual({
+      choose: {
+        all: ["north", "south", "east"],
+        alreadyAdded: ["south"],
+        newAccounts: ["north", "east"],
+        fromSignIn: true,
+      },
+    });
+  });
+
+  test("one new account among existing ones is added without a question", () => {
+    expect(signInAccountsChoice("chat-synth", ["north", "south"], [row("north")])).toEqual({
+      add: ["south"],
+    });
+  });
+
+  test("nothing new goes on with the first account, which the add then settles", () => {
+    expect(
+      signInAccountsChoice("chat-synth", ["north", "south"], [row("north"), row("south")]),
+    ).toEqual({ add: ["north"] });
+  });
+});
+
+describe("settings an add can choose beyond its form", () => {
+  const descriptor = {
+    id: "notes-synth",
+    params: [{ name: "folder", label: "Folder", type: "path" }],
+    settings: [
+      { name: "folder", label: "Folder", kind: "path", change: "next-sync" },
+      { name: "pageSize", label: "Page size", kind: "number", advanced: true, change: "next-sync" },
+    ],
+    frameworkSettings: [
+      { name: "syncInterval", label: "Sync every", kind: "string", change: "next-sync" },
+      { name: "extractAttachments", label: "Read attachments", kind: "boolean", change: "resync" },
+    ],
+  };
+  const current = { id: "d1", capabilities: { sourceSettings: true } };
+
+  test("are the source's own the form leaves out, then Omnesis's, on a collector that applies them", () => {
+    expect(addTimeSettingFields(descriptor, current).map((f: { name: string; owner: string }) => [f.name, f.owner])).toEqual([
+      ["pageSize", "source"],
+      ["syncInterval", "omnesis"],
+      ["extractAttachments", "omnesis"],
+    ]);
+  });
+
+  test("are none on an older collector, or from a descriptor that declares none", () => {
+    expect(addTimeSettingFields(descriptor, { id: "d2", capabilities: {} })).toEqual([]);
+    expect(addTimeSettingFields(descriptor, undefined)).toEqual([]);
+    expect(addTimeSettingFields({ ...descriptor, settings: undefined }, current)).toEqual([]);
+  });
+
+  test("go with the params as text, or as the add's own settings, and blanks are not sent", () => {
+    const fields = addTimeSettingFields(descriptor, current);
+    expect(
+      splitAddTimeSettings(fields, { pageSize: "20", syncInterval: "2h", extractAttachments: false }),
+    ).toEqual({ params: { pageSize: "20" }, settings: { syncInterval: "2h", extractAttachments: false } });
+    expect(splitAddTimeSettings(fields, { pageSize: "", syncInterval: "" })).toEqual({
+      params: {},
+      settings: {},
+    });
   });
 });

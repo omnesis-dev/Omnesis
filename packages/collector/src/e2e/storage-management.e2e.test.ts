@@ -18,8 +18,14 @@ import {
   FsCognitionTranscriptStore,
   cognitionTranscriptsDir,
 } from "@omnesis/gateway/src/brain/transcripts.js";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 60_000 });
 
 const SOURCE = "notes-synth:storage-primary";
 const SIBLING = "notes-synth:storage-sibling";
@@ -275,7 +281,7 @@ describe("gateway storage admission and explicit retention", () => {
     expect((await admin<StorageSnapshot>("/admin/storage")).trimJobs).toContainEqual(
       expect.objectContaining({ id: job.id, state: "completed", deleted: 253 }),
     );
-  }, 150_000);
+  });
 
   test("rolling retention prunes stored old data and rejects reingestion while retaining contacts and recent data", async () => {
     await push([
@@ -324,7 +330,7 @@ describe("gateway storage admission and explicit retention", () => {
     expect(stored(ROLLING)).toContain("rolling-old");
     await push([document(SOURCE, "old")]);
     expect(stored(SOURCE)).not.toContain("old");
-  }, 90_000);
+  });
 
   test("the CLI measures storage and changes quota without disabling automatic disk protection", async () => {
     const initial = await storageCli<StorageSnapshot>(harness, []);
@@ -578,7 +584,7 @@ describe("independent storage accounting without an indexer", () => {
     const restored = restarted.logical?.sources.find((row) => row.sourceId === ACCOUNTING);
     expect(restored!.documents).toBe(2);
     expect(restored!.months.map((month) => month.month)).not.toContain("2001-01");
-  }, 90_000);
+  });
 });
 
 /** Exercise the production worker/routes on small invented files, without model inference. */
@@ -778,7 +784,7 @@ describe("manual storage history cleanup", () => {
       state: "completed",
       removed: 1,
     });
-  }, 90_000);
+  });
   test("recovers pending chat cleanup through the real corpus/index cascade without a model", async () => {
     expect((await completed(pendingConversationJobId)).removed).toBe(1);
     expect(existsSync(join(conversationsDir, "s_cleanup_old.json"))).toBe(false);

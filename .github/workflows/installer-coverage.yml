@@ -52,7 +52,9 @@ jobs:
       # install's node_modules and the gateway's changing database and logs,
       # starving the gateway's main thread for seconds at a time.
       - name: Turn off Spotlight indexing
-        run: sudo mdutil -a -i off
+        # Indexing off is only a speed-up: a volume macOS is still bringing up
+        # (kMDConfigSearchLevelTransitioning) must not fail the job.
+        run: sudo mdutil -a -i off || echo "::warning::Spotlight indexing could not be turned off on every volume"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha }}

@@ -35,6 +35,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled } from "./watch-create-helpers.js";
 import type { GatewayRequestError } from "./gateway-request.js";
 
 const EVENT = "omnesis.watch.fired";
@@ -168,6 +169,7 @@ interface WatchView {
 interface ApprovalDetail {
   id: string;
   subscriptionId: string;
+  integration: { clientName?: string | null; connectionName?: string | null };
   status: string;
   condition: { description: string };
   connection: { grantId: string } | null;
@@ -527,11 +529,14 @@ describe("a connection's watches under the privacy policy, and their firings", (
   }, 30_000);
 
   test("the policy allows a watch, which starts at once and says it has nowhere to go", async () => {
-    const created = await callTool(connection, "create_watch", {
-      condition: ALLOWED,
-      purpose: PURPOSE,
-      requestId: `fictional-allowed-${randomUUID()}`,
-    });
+    const created = await untilCompiled(
+      await callTool(connection, "create_watch", {
+        condition: ALLOWED,
+        purpose: PURPOSE,
+        requestId: `fictional-allowed-${randomUUID()}`,
+      }),
+      (watchId) => callTool(connection, "get_watch", { watchId }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const view = created.structuredContent as WatchView;
     allowedId = view.watchId;
@@ -584,6 +589,18 @@ describe("a connection's watches under the privacy policy, and their firings", (
       60_000,
     );
     expect(pending).toMatchObject({ status: "pending", resolvedBy: null });
+    // Named as the Audit names the connection: the app it signed in from and
+    // its installation, which a client draws the agent's logo from.
+    expect(pending.integration).toMatchObject({
+      clientName: "Omnesis MCP E2E client",
+      connectionName: "Fictional mail desktop",
+    });
+    const { approvals: listed } = await harness.gatewayJson<{
+      approvals: Array<{ id: string; integration: { clientName?: string | null } }>;
+    }>("/admin/privacy/subscription-approvals");
+    expect(listed.find((row) => row.id === pending.id)?.integration.clientName).toBe(
+      "Omnesis MCP E2E client",
+    );
     expect(pending.privacyReview?.findings).toEqual([
       expect.objectContaining({ category: "private correspondence", disposition: "approval" }),
     ]);
@@ -712,7 +729,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
       firingId,
     });
     expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
-    await waitFor(
+    const handled = await waitFor(
       "the firing recorded as handled",
       async () => {
         const firing = await firingView(allowedId, firingId);
@@ -720,15 +737,52 @@ describe("a connection's watches under the privacy policy, and their firings", (
       },
       60_000,
     );
+    // The firing's own page says the same: the app received it, its agent
+    // asked about it and what it asked, and which connection it was.
+    const { firing: page } = await harness.gatewayJson<{
+      firing: {
+        connectionDelivery?: Record<string, unknown>;
+        answerTasks: Array<{ question?: string }>;
+      };
+    }>(
+      `/admin/privacy/subscriptions/${encodeURIComponent(handled.subscriptionId)}/firings/${encodeURIComponent(firingId)}`,
+    );
+    expect(page.connectionDelivery).toMatchObject({
+      state: "handled",
+      route: "webhook",
+      deliveredAt: expect.any(Number),
+      handledAt: expect.any(Number),
+      streamOpen: null,
+      connection: { grantId: connection.grantId },
+    });
+    expect(page.answerTasks).toEqual([expect.objectContaining({ question: QUESTION })]);
 
+    // The feed shows the firing's delivery once. The agent asking about it is
+    // its Answer, which the Answer audit links to the firing, so the feed adds
+    // no second "handled" row for the same act.
     const { items } = await harness.gatewayJson<{
-      items: Array<{ kind: string; outcome?: string; watchId?: string }>;
+      items: Array<{ kind: string; outcome?: string; watchId?: string; firingId?: string }>;
     }>("/admin/watch/agents/activity?limit=50");
     expect(items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: "outcome", outcome: "handled", watchId: allowedId }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery", firingId })]),
     );
+    expect(items.filter((item) => item.kind === "outcome" && item.outcome === "handled")).toEqual(
+      [],
+    );
+
+    // Opened from the watch, the feed holds that watch's rows alone, and says
+    // it applied the filter.
+    const forWatch = await harness.gatewayJson<{
+      watchId?: string;
+      items: Array<{ kind: string; watchId?: string | null; subject?: { watchId?: string } }>;
+    }>(`/admin/watch/agents/activity?limit=50&watchId=${encodeURIComponent(allowedId)}`);
+    expect(forWatch.watchId).toBe(allowedId);
+    expect(forWatch.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery", firingId })]),
+    );
+    for (const item of forWatch.items) {
+      expect(item.kind === "call" ? item.subject?.watchId : item.watchId).toBe(allowedId);
+    }
   }, 300_000);
 
   test("a firing with nowhere to go is brought to the owner", async () => {

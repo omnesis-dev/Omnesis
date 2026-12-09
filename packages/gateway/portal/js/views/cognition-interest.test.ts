@@ -235,7 +235,7 @@ describe("InterestTab", () => {
     expect(text()).toContain("Interest ledger on");
     expect(text()).toContain("0 live · 0 superseded · 0 wanted · 0 not wanted · 0 statements");
     expect(text()).not.toContain("waiting for a vector");
-    expect(host.querySelector(".debug-empty").textContent).toBe(interest.EMPTY_LEDGER_TEXT);
+    expect(host.querySelector(".debug-empty").textContent).toBe(interest.emptyLedgerText());
     expect(host.querySelector("table")).toBeNull();
     expect(host.querySelector(".decision-list").textContent).toContain("No suggestion has been judged yet");
     expect(text()).toContain("Withheld suggestions (0)");
@@ -391,5 +391,39 @@ describe("InterestTab", () => {
     expect(examples[0]).toContain("Book the boiler engineer");
     expect(examples[0]).toContain("accepted a suggestion · 6d ago · similarity 0.71 by vector");
     expect(examples[1]).toContain("less about the boiler — “Enough” · less · today · similarity 0.40 by words");
+  });
+});
+
+
+describe("Interest work areas", () => {
+  test("starts with the ledger and opens distinct investigation panels without resetting their state", async () => {
+    mocks.getInterest.mockResolvedValue(SEEDED);
+    await mount();
+    const panel = (name) => host.querySelector(`section[aria-label="${name}"]`);
+    expect(panel("Interest signals").hasAttribute("hidden")).toBe(false);
+    expect(panel("Suggestion gate decisions").hasAttribute("hidden")).toBe(true);
+    const button = [...host.querySelectorAll(".brain-diagnostic-tabs button")].find((item) => item.textContent.startsWith("Test a lookup"));
+    await act(async () => button.dispatchEvent(new window.Event("click", { bubbles: true })));
+    expect(panel("Interest signals").hasAttribute("hidden")).toBe(true);
+    expect(panel("Test an interest lookup").hasAttribute("hidden")).toBe(false);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+  });
+  test("filters the loaded ledger by words and polarity without changing gateway totals", async () => {
+    mocks.getInterest.mockResolvedValue(SEEDED);
+    await mount();
+    const search = host.querySelector('input[type="search"]');
+    await act(async () => { search.value = "boiler"; search.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain("Book the boiler engineer");
+    expect(text()).toContain("1 of 4 loaded");
+    expect(text()).toContain("3 live · 1 superseded");
+    expect(mocks.getInterest).toHaveBeenCalledTimes(1);
+    const direction = host.querySelector('.brain-diagnostic-toolbar select');
+    await act(async () => { Object.defineProperty(direction, "value", { configurable: true, value: "negative" }); direction.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    expect(rows()).toHaveLength(0);
+    expect(text()).toContain("No loaded signals match these filters");
+    const clear = [...host.querySelectorAll('button')].find((item) => item.textContent === "Clear filters");
+    await act(async () => clear.dispatchEvent(new window.Event("click", { bubbles: true })));
+    expect(rows()).toHaveLength(4);
   });
 });

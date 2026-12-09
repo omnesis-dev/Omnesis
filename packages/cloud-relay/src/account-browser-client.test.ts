@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
 import { z } from "zod";
+import * as core from "@omnesis/core";
 import { tlsFiles, listen } from "../test/support.js";
 import { registeredPasskey, signInOnOperation } from "../test/operation-sign-in.js";
 import { openLaunch } from "../test/browser-launch.js";
@@ -458,6 +459,39 @@ test("unlink refuses failed control responses and expired capability probes refr
       : original(target, init),
   );
   await expect(f.client.unlink()).rejects.toThrow("refused");
+});
+
+test("starts a handoff when the gateway keeps its public TLS key encrypted at rest", async () => {
+  const f = await fixture();
+  const configDir = await mkdtemp(join(directory, "config-"));
+  vi.stubEnv("OMNESIS_SECRET_STORE", "file");
+  try {
+    await core.ensureInstallRootKey({ backend: "file", configDir });
+    await core.primeSecretFileKeyCache({ backend: "file", configDir });
+    const encryptedKey = join(configDir, "public.key");
+    await core.writeSecretTextFile(encryptedKey, await readFile(privateKeyFile, "utf8"), {
+      configDir,
+    });
+    f.env.OMNESIS_TLS_KEY = encryptedKey;
+    const handoff = (client: ManagedAccountBrowser) =>
+      client.begin({
+        purpose: "device-enrollment",
+        nonce: opaque(),
+        browserState: opaque(),
+        callbackUrl: "https://gateway.example.test/devices/account/callback",
+        signal: new AbortController().signal,
+      });
+    const withoutScope = new ManagedAccountBrowser(f.options);
+    await expect(handoff(withoutScope)).rejects.toThrow("requires its configuration directory");
+    withoutScope.cancel();
+    const client = new ManagedAccountBrowser({ ...f.options, configDir });
+    const pending = await handoff(client);
+    expect(new URL(pending.authorizeUrl).pathname).toBe("/_relay/v3/account-browser/begin");
+    client.cancel();
+  } finally {
+    vi.unstubAllEnvs();
+    core.clearSecretFileKeyCacheForTests();
+  }
 });
 
 test("a local owner-key rotation immediately after registration cannot authorize a stale handoff", async () => {

@@ -26,10 +26,11 @@ import { useEffect, useState } from "preact/hooks";
 import { getCognitionDecisionInput, getKnowledgeDecision } from "../api.js";
 import { internalKnowledgeHref } from "../views/knowledge-claim-markdown.js";
 import { DecisionSubject } from "../views/knowledge-decision-subject.js";
+import { t, tRich } from "../lib/i18n.js";
 
 /** Lucide "scale" (https://lucide.dev/icons/scale, ISC), the decision model's mark. */
 export function DecisionIcon() {
-  return html`<svg class="decision-icon" role="img" aria-label="Decision model" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /><path d="M7 21h10" /><path d="M12 3v18" /><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" /></svg>`;
+  return html`<svg class="decision-icon" role="img" aria-label=${t("agent.decision.iconLabel")} viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /><path d="M7 21h10" /><path d="M12 3v18" /><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" /></svg>`;
 }
 
 /** Every purpose the decision model is asked for, in the order the audit filter lists them. */
@@ -48,7 +49,7 @@ export const DECISION_PURPOSES = [
   ["merge-judge", "Merge judge"],
 ];
 const PURPOSE_LABELS = Object.fromEntries(DECISION_PURPOSES);
-export const decisionPurposeLabel = (purpose) => PURPOSE_LABELS[purpose] ?? purpose;
+export const decisionPurposeLabel = (purpose) => PURPOSE_LABELS[purpose] ? t(`agent.decision.purpose.${purpose}`) : purpose;
 
 const KNOWLEDGE_PURPOSES = new Set(["discovery", "impact", "review", "urgency"]);
 
@@ -135,7 +136,7 @@ const TONES = { pass: "pass", inspect: "pass", skip: "skip", unavailable: "warn"
 
 function ledgerOutcome(d) {
   if (d.reusedFrom)
-    return { label: d.verdict, tone: TONES[d.verdict] ?? "neutral", sentence: "Reused a prior judgement; no model call was made for this entry." };
+    return { label: d.verdict, tone: TONES[d.verdict] ?? "neutral", sentence: t("agent.decision.reusedSentence") };
   const table = LEDGER_OUTCOMES[`${d.purpose}:${d.lane}`] ?? LEDGER_OUTCOMES[d.purpose];
   const adopted = d.verdict === "pass" && table?.adopted && d.score >= adoptionCut(d);
   const key = adopted
@@ -145,15 +146,18 @@ function ledgerOutcome(d) {
   const entry = table?.[key] ?? table?.[d.verdict];
   if (!entry) return { label: d.verdict, tone: "neutral", sentence: null };
   const tone = entry[2] ?? (d.purpose === "find-route" && d.verdict === "pass" ? "neutral" : TONES[d.verdict] ?? "neutral");
-  return { label: entry[0], tone, sentence: entry[1] };
+  const prefix = `${d.purpose}:${d.lane}` in LEDGER_OUTCOMES ? `${d.purpose}:${d.lane}` : d.purpose;
+  const label = t(`agent.decision.outcome.${prefix}.${key}.label`);
+  const sentence = t(`agent.decision.outcome.${prefix}.${key}.sentence`);
+  return { label: label === `agent.decision.outcome.${prefix}.${key}.label` ? entry[0] : label, tone, sentence: sentence === `agent.decision.outcome.${prefix}.${key}.sentence` ? entry[1] : sentence };
 }
 
 const fixed = (value) => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : null);
 const recorded = (value, suffix = "") =>
-  typeof value === "number" && Number.isFinite(value) ? `${value.toLocaleString()}${suffix}` : "Not recorded";
+  typeof value === "number" && Number.isFinite(value) ? `${value.toLocaleString()}${suffix}` : t("agent.decision.notRecorded");
 const timestamp = (value) => {
   const date = new Date(value);
-  return value != null && Number.isFinite(date.getTime()) ? date.toLocaleString() : "Not recorded";
+  return value != null && Number.isFinite(date.getTime()) ? date.toLocaleString() : t("agent.decision.notRecorded");
 };
 
 /**
@@ -167,11 +171,11 @@ export function decisionView(d) {
   const threshold = fixed(d.threshold);
   let outcome;
   if (knowledge) {
-    const label = d.bypass ? "engine bypass" : RECOMMENDATIONS[d.recommendation] ?? null;
+    const label = d.bypass ? t("agent.decision.engineBypass") : RECOMMENDATIONS[d.recommendation] ? t(`agent.decision.rec.${d.recommendation}`) : null;
     outcome = {
       label,
       tone: d.bypass ? "neutral" : TONES[d.recommendation] ?? "neutral",
-      sentence: d.recommendation === "skip" || d.recommendation === "inspect" ? "Other work requirements can override this recommendation." : null,
+      sentence: d.recommendation === "skip" || d.recommendation === "inspect" ? t("agent.decision.knowledgeOverrideNote") : null,
     };
   } else outcome = ledgerOutcome(d);
   const response = d.response ?? (d.answers != null ? { answers: d.answers } : null);
@@ -221,10 +225,10 @@ function Verdict({ view }) {
 }
 
 function ScoreLine({ view }) {
-  if (view.bypass) return html`<span class="decision-card-score">No model call</span>`;
+  if (view.bypass) return html`<span class="decision-card-score">${t("agent.decision.noModelCall")}</span>`;
   if (view.choice) return null;
-  if (view.score === null) return html`<span class="decision-card-score">No score</span>`;
-  return html`<span class="decision-card-score">score <strong>${view.score}</strong>${view.threshold !== null ? html` ${view.comparison} threshold ${view.threshold}` : null}${view.scale ? ` · scale ${view.scale}` : ""}</span>`;
+  if (view.score === null) return html`<span class="decision-card-score">${t("agent.decision.noScore")}</span>`;
+  return html`<span class="decision-card-score">${t("agent.decision.scorePrefix")} <strong>${view.score}</strong>${view.threshold !== null ? html` ${view.comparison} ${t("agent.decision.thresholdPart")} ${view.threshold}` : null}${view.scale ? t("agent.decision.scalePart", { scale: view.scale }) : ""}</span>`;
 }
 
 function Header({ view, as: Tag = "div", when = false }) {
@@ -244,28 +248,28 @@ function Subject({ view }) {
   if (!id) return null;
   const link = html`<a href=${`/portal/doc/${encodeURIComponent(id)}`}>${view.subjectDoc?.title || id}</a>`;
   return view.inheritedFromParent
-    ? html`the document that contains it ${link}<span class="cognition-dim"> — this attachment inherits its email's judgement</span>`
+    ? html`${tRich("agent.decision.attachmentInherits", { link })}<span class="cognition-dim">${t("agent.decision.attachmentInheritsNote")}</span>`
     : link;
 }
 
 function RecordRef({ view }) {
   if (!view.recordId) return null;
   if (view.purpose === "task-check" || view.purpose === "task-propose")
-    return html`<a href=${internalKnowledgeHref(`loop:${view.recordId}`)}>Task <code>${view.recordId}</code></a>`;
-  if (view.purpose === "merge-judge") return html`Merge candidate <code>${view.recordId}</code>`;
+    return html`<a href=${internalKnowledgeHref(`loop:${view.recordId}`)}>${tRich("agent.decision.taskRef", { id: html`<code>${view.recordId}</code>` })}</a>`;
+  if (view.purpose === "merge-judge") return tRich("agent.decision.mergeCandidateRef", { id: html`<code>${view.recordId}</code>` });
   if (view.purpose === "observation-salience")
-    return html`<a href=${`/portal/debug/brain/observations/${encodeURIComponent(view.recordId)}`}>Observation <code>${view.recordId}</code></a>`;
+    return html`<a href=${`/portal/debug/brain/observations/${encodeURIComponent(view.recordId)}`}>${tRich("agent.decision.observationRef", { id: html`<code>${view.recordId}</code>` })}</a>`;
   return html`${view.recordText && html`<span class="cognition-decision-record">${view.recordText}</span> `}<code>${view.recordId}</code>`;
 }
 
 function RunRef({ view }) {
-  if (!view.runId) return view.knowledge ? null : html`Made outside any Brain run`;
-  if (view.runAvailable === false) return html`No longer retained`;
-  return html`<a href=${`/portal/debug/brain/runs/${encodeURIComponent(view.runId)}`}>View run</a>`;
+  if (!view.runId) return view.knowledge ? null : t("agent.decision.outsideBrainRun");
+  if (view.runAvailable === false) return t("agent.decision.noLongerRetained");
+  return html`<a href=${`/portal/debug/brain/runs/${encodeURIComponent(view.runId)}`}>${t("agent.decision.viewRun")}</a>`;
 }
 
 const delay = (milliseconds) => {
-  if (!Number.isFinite(milliseconds)) return "Not recorded";
+  if (!Number.isFinite(milliseconds)) return t("agent.decision.notRecorded");
   const [divisor, unit] = milliseconds >= 3_600_000 && milliseconds % 3_600_000 === 0 ? [3_600_000, "h"]
     : milliseconds >= 60_000 && milliseconds % 60_000 === 0 ? [60_000, "min"]
       : milliseconds >= 1000 && milliseconds % 1000 === 0 ? [1000, "s"] : [1, "ms"];
@@ -278,25 +282,25 @@ export function DecisionScheduling({ scheduling }) {
   const { applied, proposed, policy } = scheduling;
   const differs = proposed && (!applied || proposed.tier !== applied.tier || proposed.dueAt !== applied.dueAt);
   return html`<dl class="kn-facts">
-    <dt>Scheduling</dt><dd>${scheduling.status === "scheduled" ? "Scheduled at this attempt" : "No schedule applied at this attempt"}</dd>
-    ${policy && html`<dt>Recorded policy</dt><dd>Immediate ≥ ${fixed(policy.immediateThreshold)}; Soon ≥ ${fixed(policy.soonThreshold)}; otherwise Routine.</dd>
-      <dt>Configured delays</dt><dd>Soon: ${delay(policy.soonDelayMs)}; Routine: ${delay(policy.routineDelayMs)}</dd>`}
-    ${differs && html`<dt>Proposed schedule</dt><dd>${proposed.tier} · ${timestamp(proposed.dueAt)}</dd>`}
-    ${applied && html`<dt>Applied tier</dt><dd>${applied.tier}</dd><dt>Eligible from</dt><dd>${timestamp(applied.dueAt)}</dd>`}
-    ${differs && applied && html`<dt>Schedule adjustment</dt><dd>The applied schedule incorporates existing work obligations.</dd>`}
-    ${scheduling.awaitingVerdict && html`<dt>Fallback</dt><dd>Routine, without a usable urgency verdict; judged again when the decision model answers</dd>`}
-    ${scheduling.fallbackSoon && html`<dt>Fallback</dt><dd>Soon, without a usable urgency verdict</dd>`}
+    <dt>${t("agent.decision.scheduling.title")}</dt><dd>${scheduling.status === "scheduled" ? t("agent.decision.scheduling.scheduled") : t("agent.decision.scheduling.notScheduled")}</dd>
+    ${policy && html`<dt>${t("agent.decision.scheduling.recordedPolicy")}</dt><dd>${t("agent.decision.scheduling.policyText", { immediate: fixed(policy.immediateThreshold), soon: fixed(policy.soonThreshold) })}</dd>
+      <dt>${t("agent.decision.scheduling.configuredDelays")}</dt><dd>${t("agent.decision.scheduling.delaysText", { soon: delay(policy.soonDelayMs), routine: delay(policy.routineDelayMs) })}</dd>`}
+    ${differs && html`<dt>${t("agent.decision.scheduling.proposedSchedule")}</dt><dd>${proposed.tier} · ${timestamp(proposed.dueAt)}</dd>`}
+    ${applied && html`<dt>${t("agent.decision.scheduling.appliedTier")}</dt><dd>${applied.tier}</dd><dt>${t("agent.decision.scheduling.eligibleFrom")}</dt><dd>${timestamp(applied.dueAt)}</dd>`}
+    ${differs && applied && html`<dt>${t("agent.decision.scheduling.adjustment")}</dt><dd>${t("agent.decision.scheduling.adjustmentText")}</dd>`}
+    ${scheduling.awaitingVerdict && html`<dt>${t("agent.decision.scheduling.fallback")}</dt><dd>${t("agent.decision.scheduling.fallbackRoutine")}</dd>`}
+    ${scheduling.fallbackSoon && html`<dt>${t("agent.decision.scheduling.fallback")}</dt><dd>${t("agent.decision.scheduling.fallbackSoon")}</dd>`}
   </dl>`;
 }
 
 const bypassReason = (bypass) =>
-  bypass.reason === "request_budget_exceeded" ? "the complete decision input exceeds the application budget"
-    : bypass.reason === "empty_source" ? "the source is empty" : "the decision model is unavailable";
+  bypass.reason === "request_budget_exceeded" ? t("agent.decision.bypass.budget")
+    : bypass.reason === "empty_source" ? t("agent.decision.bypass.empty") : t("agent.decision.bypass.unavailable");
 
 const associationText = (view) =>
-  view.association === "historical-matched" ? "Historical match: associated using stored inputs and timing, not linked when recorded."
-    : view.association === "recorded" ? view.workId ? "Linked through scheduled work." : "Linked to this run when recorded."
-      : "Run association was not recorded.";
+  view.association === "historical-matched" ? t("agent.decision.assoc.historical")
+    : view.association === "recorded" ? (view.workId ? t("agent.decision.assoc.work") : t("agent.decision.assoc.recorded"))
+      : t("agent.decision.assoc.none");
 
 /** Instructions or criteria: prose as prose, a structured reference as JSON. */
 function prose(value) {
@@ -312,7 +316,7 @@ export function DecisionRequestView({ request }) {
   const fields = state && typeof state === "object" && !Array.isArray(state) ? Object.entries(state) : null;
   const questions = request?.questions && typeof request.questions === "object" && !Array.isArray(request.questions) ? Object.entries(request.questions) : [];
   return html`<div class="cognition-decision-request">
-    <div class="cognition-decision-sub">State</div>
+    <div class="cognition-decision-sub">${t("agent.decision.req.state")}</div>
     ${fields
       ? fields.map(([key, value]) => html`<div key=${key} class="cognition-decision-state">
           <span class="cognition-decision-state-key">${key}</span>
@@ -320,7 +324,7 @@ export function DecisionRequestView({ request }) {
         </div>`)
       : html`<pre class="cognition-decision-pre">${typeof state === "string" ? state : JSON.stringify(state, null, 2)}</pre>`}
     ${questions.map(([qid, q]) => html`<div key=${qid}>
-      <div class="cognition-decision-sub">Question <code>${qid}</code>${q?.type ? ` · ${q.type}` : ""}</div>
+      <div class="cognition-decision-sub">${tRich("agent.decision.req.question", { qid: html`<code>${qid}</code>`, typePart: q?.type ? ` · ${q.type}` : "" })}</div>
       <div class="cognition-decision-instructions">${prose(q?.instructions)}</div>
       ${Array.isArray(q?.criteria)
         ? html`<ol class="cognition-decision-criteria" start="0">${q.criteria.map((c, i) => html`<li key=${i}>${prose(c)}</li>`)}</ol>`
@@ -335,14 +339,14 @@ export function DecisionRequestView({ request }) {
 export function DecisionAnswerView({ response, request }) {
   const answers = response?.answers && typeof response.answers === "object" && !Array.isArray(response.answers) ? Object.entries(response.answers) : [];
   return html`<div class="cognition-decision-answer">
-    ${response?.model ? html`<div class="cognition-dim">answered by <code>${response.model}</code></div>` : null}
+    ${response?.model ? html`<div class="cognition-dim">${tRich("agent.decision.ans.answeredBy", { model: html`<code>${response.model}</code>` })}</div>` : null}
     ${answers.map(([qid, a]) => {
       const criteria = request?.questions?.[qid]?.criteria;
       const probabilities = Object.entries(a?.probabilities ?? {});
       return html`<div key=${qid}>
         <div class="cognition-decision-sub"><code>${qid}</code> ·
-          ${a?.type === "noul" ? html` yes ${percent(a.noul)}` : a?.type === "choice" ? html` ${a.choice}` : html` score ${fixed(a?.score) ?? "—"}`}
-          ${typeof a?.confidence === "number" ? html` · confidence ${percent(a.confidence)}` : null}
+          ${a?.type === "noul" ? html` ${t("agent.decision.ans.yes")} ${percent(a.noul)}` : a?.type === "choice" ? html` ${a.choice}` : html` ${t("agent.decision.ans.score")} ${fixed(a?.score) ?? "—"}`}
+          ${typeof a?.confidence === "number" ? html` · ${t("agent.decision.ans.confidence")} ${percent(a.confidence)}` : null}
         </div>
         ${typeof a?.explanation === "string" && html`<p>${a.explanation}</p>`}
         ${probabilities.length > 0 && html`<div class="cognition-decision-bars">
@@ -368,15 +372,15 @@ export function DecisionAnswerView({ response, request }) {
  * past the retention window, and redacted for older source context).
  */
 export function DecisionPayload({ request, response, error, fidelity = "exact", redacted = false }) {
-  return html`${fidelity === "retained" && html`<p class="cognition-dim">An exact snapshot is unavailable. This is the retained decision ledger.</p>`}
-    ${redacted && html`<p class="cognition-dim">Source context was redacted from the recorded request; it is not an exact replay of the model input.</p>`}
-    ${redacted && html`<p class="cognition-dim">Only the resulting score was retained, not the complete model answer.</p>`}
-    ${request != null && html`<h4>Request sent</h4><${DecisionRequestView} request=${request} />`}
-    ${response != null && html`<h4>Answer received</h4><${DecisionAnswerView} response=${response} request=${request} />`}
-    ${request == null && html`<p class="cognition-dim">No model request is retained for this judgement.</p>`}
-    ${response == null && html`<p class="cognition-dim">No model answer is retained for this judgement.</p>`}
-    ${error != null && html`<h4>Recorded failure</h4><pre class="cognition-decision-pre">${typeof error === "string" ? error : JSON.stringify(error, null, 2)}</pre>`}
-    <details class="cognition-decision-details"><summary>Raw request and answer</summary>
+  return html`${fidelity === "retained" && html`<p class="cognition-dim">${t("agent.decision.payload.retainedSnapshot")}</p>`}
+    ${redacted && html`<p class="cognition-dim">${t("agent.decision.payload.redactedContext")}</p>`}
+    ${redacted && html`<p class="cognition-dim">${t("agent.decision.payload.redactedScore")}</p>`}
+    ${request != null && html`<h4>${t("agent.decision.payload.requestSent")}</h4><${DecisionRequestView} request=${request} />`}
+    ${response != null && html`<h4>${t("agent.decision.payload.answerReceived")}</h4><${DecisionAnswerView} response=${response} request=${request} />`}
+    ${request == null && html`<p class="cognition-dim">${t("agent.decision.payload.noRequest")}</p>`}
+    ${response == null && html`<p class="cognition-dim">${t("agent.decision.payload.noAnswer")}</p>`}
+    ${error != null && html`<h4>${t("agent.decision.payload.recordedFailure")}</h4><pre class="cognition-decision-pre">${typeof error === "string" ? error : JSON.stringify(error, null, 2)}</pre>`}
+    <details class="cognition-decision-details"><summary>${t("agent.decision.payload.rawSummary")}</summary>
       <pre class="cognition-decision-pre">${JSON.stringify({ request: request ?? null, response: response ?? null }, null, 2)}</pre>
     </details>`;
 }
@@ -388,8 +392,8 @@ export function DecisionInspection({ data }) {
   const input = data?.input;
   if (!input || input.availability !== "available")
     return html`<p class="cognition-dim">${input?.availability === "oversized"
-      ? "The recorded request or result exceeds the inspection limit."
-      : "The exact request and result are unavailable; they have not been reconstructed."}</p>`;
+      ? t("agent.decision.payload.oversized")
+      : t("agent.decision.payload.unavailable")}</p>`;
   return html`<${DecisionPayload} request=${input.request} response=${input.response} error=${input.error} />`;
 }
 
@@ -408,9 +412,9 @@ export function DecisionPayloadLoader({ id, knowledge, load }) {
     return () => { alive = false; };
   }, [open, id, knowledge, load]);
   return html`<details class="cognition-decision-details" onToggle=${(event) => setOpen(event.currentTarget.open)}>
-    <summary>Request and answer</summary>
-    ${open && (state.loading ? html`<p role="status">Loading decision…</p>`
-      : state.error ? html`<p role="alert">Decision inspection could not be loaded. Close and reopen to retry.</p>`
+    <summary>${t("agent.decision.payload.summary")}</summary>
+    ${open && (state.loading ? html`<p role="status">${t("agent.decision.payload.loading")}</p>`
+      : state.error ? html`<p role="alert">${t("agent.decision.payload.loadError")}</p>`
         : html`<${DecisionInspection} data=${state.data} />`)}
   </details>`;
 }
@@ -424,10 +428,10 @@ function PayloadSection({ view, loadPayload }) {
   if (view.reusedFrom) return null;
   if (view.inspectable) return html`<${DecisionPayloadLoader} id=${view.id} knowledge=${view.knowledge} load=${loadPayload} />`;
   if (view.request || view.response)
-    return html`<details class="cognition-decision-details"><summary>Request and answer</summary>
+    return html`<details class="cognition-decision-details"><summary>${t("agent.decision.payload.summary")}</summary>
       <${DecisionPayload} request=${view.request} response=${view.response} fidelity="retained" redacted=${view.redacted} />
     </details>`;
-  return html`<p class="cognition-dim">No model request or answer is retained for this judgement.</p>`;
+  return html`<p class="cognition-dim">${t("agent.decision.payload.noneRetained")}</p>`;
 }
 
 function Body({ view, showSubject, loadPayload }) {
@@ -437,26 +441,26 @@ function Body({ view, showSubject, loadPayload }) {
   return html`${view.outcome.sentence && html`<p class="decision-card-sentence">${view.outcome.sentence}</p>`}
     ${view.error && html`<p class="decision-card-error">${view.error}</p>`}
     <dl class="kn-facts">
-      ${about && (view.subjectRef || view.subjectDoc || view.subjectDocumentId) && html`<dt>About</dt><dd>${about}</dd>`}
-      ${view.recordId && html`<dt>Record</dt><dd>${record}</dd>`}
-      ${view.reusedFrom && html`<dt>Reused</dt><dd>decision <code>${view.reusedFrom}</code><span class="cognition-dim"> — same content under the same rubric</span></dd>`}
-      <dt>Model</dt><dd>${view.modelId ? html`<code>${view.modelId}</code>` : "Not recorded"}</dd>
-      <dt>Decided</dt><dd>${timestamp(view.createdAt)}</dd>
-      ${(view.runId || !view.knowledge) && html`<dt>Run</dt><dd>${run}</dd>`}
-      ${view.batchId && html`<dt>Maintenance</dt><dd><a href=${`/portal/debug/brain/maintenance/${encodeURIComponent(view.batchId)}`}>View batch</a></dd>`}
+      ${about && (view.subjectRef || view.subjectDoc || view.subjectDocumentId) && html`<dt>${t("agent.decision.body.about")}</dt><dd>${about}</dd>`}
+      ${view.recordId && html`<dt>${t("agent.decision.body.record")}</dt><dd>${record}</dd>`}
+      ${view.reusedFrom && html`<dt>${t("agent.decision.body.reused")}</dt><dd>${tRich("agent.decision.body.reusedDecision", { id: html`<code>${view.reusedFrom}</code>` })}<span class="cognition-dim">${t("agent.decision.body.reusedSame")}</span></dd>`}
+      <dt>${t("agent.decision.body.model")}</dt><dd>${view.modelId ? html`<code>${view.modelId}</code>` : t("agent.decision.notRecorded")}</dd>
+      <dt>${t("agent.decision.body.decided")}</dt><dd>${timestamp(view.createdAt)}</dd>
+      ${(view.runId || !view.knowledge) && html`<dt>${t("agent.decision.body.run")}</dt><dd>${run}</dd>`}
+      ${view.batchId && html`<dt>${t("agent.decision.body.maintenance")}</dt><dd><a href=${`/portal/debug/brain/maintenance/${encodeURIComponent(view.batchId)}`}>${t("agent.decision.body.viewBatch")}</a></dd>`}
     </dl>
-    ${view.bypass && html`<p>No model call: ${bypassReason(view.bypass)}. Work was admitted for inspection. ${view.bypass.inputBytes} input bytes / ${view.bypass.budgetBytes} budget bytes.</p>`}
+    ${view.bypass && html`<p>${t("agent.decision.body.bypassLine", { reason: bypassReason(view.bypass), inputBytes: view.bypass.inputBytes, budgetBytes: view.bypass.budgetBytes })}</p>`}
     <${DecisionScheduling} scheduling=${view.scheduling} />
-    <details class="cognition-decision-details"><summary>Decision metadata</summary><dl class="kn-facts">
-      ${view.knowledge && html`<dt>Association</dt><dd>${associationText(view)}</dd>`}
-      ${view.lane && html`<dt>Lane</dt><dd><code>${view.lane}</code></dd>`}
-      <dt>Rubric</dt><dd><code>${view.rubricVersion || "Not recorded"}</code></dd>
-      <dt>Latency</dt><dd>${recorded(view.latencyMs, " ms")}</dd>
-      <dt>Input tokens</dt><dd>${recorded(view.inputTokens)}</dd>
-      ${(view.nodeId || view.subjectDocumentId) && html`<dt>Subject</dt><dd><code>${view.nodeId ?? view.subjectDocumentId}</code></dd>`}
-      ${view.batchId && html`<dt>Batch</dt><dd><code>${view.batchId}</code></dd>`}
-      ${view.workId && html`<dt>Work</dt><dd><code>${view.workId}</code></dd>`}
-      <dt>Decision ID</dt><dd><code>${view.id}</code></dd>
+    <details class="cognition-decision-details"><summary>${t("agent.decision.body.metadataSummary")}</summary><dl class="kn-facts">
+      ${view.knowledge && html`<dt>${t("agent.decision.body.association")}</dt><dd>${associationText(view)}</dd>`}
+      ${view.lane && html`<dt>${t("agent.decision.body.lane")}</dt><dd><code>${view.lane}</code></dd>`}
+      <dt>${t("agent.decision.body.rubric")}</dt><dd><code>${view.rubricVersion || t("agent.decision.notRecorded")}</code></dd>
+      <dt>${t("agent.decision.body.latency")}</dt><dd>${recorded(view.latencyMs, " ms")}</dd>
+      <dt>${t("agent.decision.body.inputTokens")}</dt><dd>${recorded(view.inputTokens)}</dd>
+      ${(view.nodeId || view.subjectDocumentId) && html`<dt>${t("agent.decision.body.subject")}</dt><dd><code>${view.nodeId ?? view.subjectDocumentId}</code></dd>`}
+      ${view.batchId && html`<dt>${t("agent.decision.body.batch")}</dt><dd><code>${view.batchId}</code></dd>`}
+      ${view.workId && html`<dt>${t("agent.decision.body.work")}</dt><dd><code>${view.workId}</code></dd>`}
+      <dt>${t("agent.decision.body.decisionId")}</dt><dd><code>${view.id}</code></dd>
     </dl></details>
     <${PayloadSection} view=${view} loadPayload=${loadPayload} />`;
 }
@@ -489,12 +493,12 @@ export function DecisionCard({ decision, layout = "full", showSubject = true, lo
  * a page's review history), each a compact card. An empty list says only that
  * nothing was recorded.
  */
-export function DecisionList({ decisions = [], audit, title, layout = "compact", showSubject = true, emptyText = "No recorded judgement for this context. This does not establish that a gate was bypassed." }) {
-  return html`<section class="decision-list" aria-label=${title ?? "Decisions"}>
+export function DecisionList({ decisions = [], audit, title, layout = "compact", showSubject = true, emptyText = t("agent.decision.list.emptyDefault") }) {
+  return html`<section class="decision-list" aria-label=${title ?? t("agent.decision.list.ariaLabel")}>
     ${title && html`<h3>${title}</h3>`}
     ${!decisions.length && html`<p class="cognition-dim">${emptyText}</p>`}
     ${decisions.map((decision) => html`<${DecisionCard} key=${decision.id} decision=${decision} layout=${layout} showSubject=${showSubject} />`)}
-    ${audit?.truncated && html`<p class="cognition-dim">Additional recorded checks are not shown.</p>`}
-    ${audit?.legacyIncomplete && html`<p class="cognition-dim">Historical associations are incomplete.</p>`}
+    ${audit?.truncated && html`<p class="cognition-dim">${t("agent.decision.list.truncated")}</p>`}
+    ${audit?.legacyIncomplete && html`<p class="cognition-dim">${t("agent.decision.list.legacyIncomplete")}</p>`}
   </section>`;
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { defineCommand } from "citty";
+import { ct } from "../i18n/index.js";
 import { c, CliError, EXIT_AUTH, EXIT_GATEWAY_ERROR, gw, isJSON, withSpinner } from "../utils.js";
 
 interface WhoAmI {
@@ -20,15 +21,12 @@ export const whoamiCommand = defineCommand({
     json: { type: "boolean", description: "Machine-readable JSON output" },
   },
   async run() {
-    const res = await withSpinner("Resolving identity", () => gw("/whoami"));
+    const res = await withSpinner(ct("cli.whoami.spinner"), () => gw("/whoami"));
     if (!res.ok) {
       if (res.status === 401) {
-        throw new CliError(
-          "Unauthorized — no valid token. Set OMNESIS_TOKEN or pair a device.",
-          EXIT_AUTH,
-        );
+        throw new CliError(ct("cli.whoami.unauthorized"), EXIT_AUTH);
       }
-      throw new CliError(`Gateway returned ${res.status}`, EXIT_GATEWAY_ERROR);
+      throw new CliError(ct("cli.whoami.gatewayError", { status: res.status }), EXIT_GATEWAY_ERROR);
     }
 
     const data = (await res.json()) as WhoAmI;
@@ -38,14 +36,16 @@ export const whoamiCommand = defineCommand({
       return;
     }
 
-    console.log(`\n${c.bold}Identity${c.reset}\n`);
+    console.log(`\n${c.bold}${ct("cli.whoami.title")}${c.reset}\n`);
     console.log(
-      `  ${c.dim}Device:${c.reset}   ${data.deviceName ?? `${c.dim}(portal session)${c.reset}`}`,
+      `  ${c.dim}${ct("cli.whoami.device")}${c.reset}   ${data.deviceName ?? `${c.dim}${ct("cli.whoami.portalSession")}${c.reset}`}`,
     );
-    if (data.deviceId) console.log(`  ${c.dim}Device ID:${c.reset} ${data.deviceId}`);
-    if (data.tokenId) console.log(`  ${c.dim}Token ID:${c.reset}  ${data.tokenId}`);
+    if (data.deviceId)
+      console.log(`  ${c.dim}${ct("cli.whoami.deviceId")}${c.reset} ${data.deviceId}`);
+    if (data.tokenId)
+      console.log(`  ${c.dim}${ct("cli.whoami.tokenId")}${c.reset}  ${data.tokenId}`);
     console.log(
-      `  ${c.dim}Scopes:${c.reset}    ${data.scopes.length ? data.scopes.join(", ") : `${c.dim}(none)${c.reset}`}`,
+      `  ${c.dim}${ct("cli.whoami.scopes")}${c.reset}    ${data.scopes.length ? data.scopes.join(", ") : `${c.dim}${ct("cli.whoami.none")}${c.reset}`}`,
     );
     console.log();
   },

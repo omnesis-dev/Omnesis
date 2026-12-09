@@ -3,97 +3,202 @@
 
 /**
  * Where a connected app's watch sends its firings, and what became of the
- * latest ones: sent, received, handled by an agent, or given up on. The owner
- * can send a test through the route from here, and give the watch a hook of
- * its own that takes its firings before any other route.
+ * latest ones: sent, received, handled by an agent, or given up on — the
+ * words Delivery settings and each firing's row use.
  *
- * Only a watch a connected app keeps has this section; the gateway sends
+ * Only a watch a connected app keeps has a delivery block; the gateway sends
  * `delivery: null` for every other watch.
  */
 
-import { html } from "htm/preact";
-
-import { formatPrivacyDate } from "../shared/privacy-vocabulary.js";
-import { WatchHookPanel } from "./watch-hook.js";
-import { WatchInstructionsPanel } from "./watch-instructions.js";
-import { WatchFiringEstimate } from "./firing-estimate.js";
+import { formatPrivacyTimeOfDay } from "../shared/privacy-vocabulary.js";
+import { t } from "../../lib/i18n.js";
 
 /** One sentence naming where a watch's firings go. */
 export function watchRouteText(route) {
   if (route?.kind === "watch_hook") {
-    const name = route.format === "claude_task" ? "this watch's Claude task" : `this watch's webhook at ${route.host}`;
+    const name = route.format === "claude_task"
+      ? t("content.watches.delivery.watchHookClaudeTask")
+      : t("content.watches.delivery.watchHookWebhook", { host: route.host });
     return route.suspended
-      ? `Firings go to ${name}. It is suspended after a day of failed deliveries, until you save it again below.`
-      : `Firings go to ${name}, before any other route.`;
+      ? t("content.watches.delivery.watchHookSuspended", { name })
+      : t("content.watches.delivery.watchHookActive", { name });
   }
   if (route?.kind === "webhook") {
     return route.suspended
-      ? `Firings go to the webhook at ${route.host}. It is suspended after a day of failed deliveries, until the app subscribes again.`
-      : `Firings go to the webhook at ${route.host}.`;
+      ? t("content.watches.delivery.webhookSuspended", { host: route.host })
+      : t("content.watches.delivery.webhookActive", { host: route.host });
   }
   if (route?.kind === "stream") {
     return route.open
-      ? "Firings go to the app's push stream, which is open now."
-      : "Firings go to the app's push stream. It is closed now, so firings wait until the app reconnects, and Omnesis tells you about one that waits 10 minutes.";
+      ? t("content.watches.delivery.streamOpen")
+      : t("content.watches.delivery.streamClosed");
   }
   if (route?.kind === "hook") {
     return route.suspended
-      ? `Firings go to the connection's hook at ${route.host}. It is suspended after a day of failed deliveries, until you save it again in Settings → Access.`
-      : `Firings go to the connection's hook at ${route.host}, set in Settings → Access.`;
+      ? t("content.watches.delivery.hookSuspended", { host: route.host })
+      : t("content.watches.delivery.hookActive", { host: route.host });
   }
-  return "Nothing receives this watch's firings. The app has not subscribed to them, so Omnesis tells you each time it fires.";
+  return t("content.watches.delivery.noRoute");
 }
 
-/** Compact route state for the activity header; configuration stays in Delivery settings. */
-export function watchRouteSummary(route) {
-  if (route?.suspended) return { label: "Delivery suspended", tone: "warning" };
+/**
+ * When a session of the app that reads a push stream was last connected, as
+ * the route the wording reads carries it; null when the gateway does not say.
+ */
+export function routeLastOpenAt(route) {
+  return Number.isFinite(route?.lastConnectedAt) ? route.lastConnectedAt : null;
+}
+
+/**
+ * A watch's route now, in the shape the wording reads. The gateway reports
+ * when a session of a push stream's app was last connected beside the route
+ * (`delivery.lastConnectedAt`), not on it, so it is carried onto the route
+ * here. Null for a watch without a delivery block.
+ */
+export function watchDeliveryRoute(delivery) {
+  const route = delivery?.route ?? null;
+  if (route?.kind !== "stream" || !Number.isFinite(delivery.lastConnectedAt)) return route;
+  return { ...route, lastConnectedAt: delivery.lastConnectedAt };
+}
+
+/**
+ * Compact route state for the watch page's header, in the app's own name when
+ * the page knows it ("Waiting for Claude Code"), so the header and each
+ * firing's row say the same thing.
+ */
+export function watchRouteSummary(route, app = null) {
+  const name = app ?? t("content.watches.delivery.theApp");
+  if (route?.suspended) return { label: t("content.watches.delivery.routeSuspended"), tone: "warning" };
   if (route?.kind === "stream") return route.open
-    ? { label: "App connected", tone: "success" }
-    : { label: "Waiting for app", tone: "warning" };
+    ? { label: t("content.watches.delivery.appConnected", { app: name }), tone: "success" }
+    : { label: t("content.watches.delivery.waitingFor", { app: name }), tone: "warning" };
   if (route?.kind === "watch_hook" || route?.kind === "webhook" || route?.kind === "hook") {
-    return { label: route.host ? `Delivers to ${route.host}` : "Delivery configured", tone: "muted" };
+    return {
+      label: route.host
+        ? t("content.watches.delivery.deliversTo", { host: route.host })
+        : t("content.watches.delivery.deliveryConfigured"),
+      tone: "muted",
+    };
   }
-  return { label: "No delivery route", tone: "warning" };
+  return { label: t("content.watches.delivery.noDeliveryRoute"), tone: "warning" };
 }
 
-const FIRING_STATES = {
-  sending: { label: "Sending", tone: "muted" },
-  delivered: { label: "Delivered", tone: "warning" },
-  handled: { label: "Handled", tone: "success" },
-  gave_up: { label: "Not delivered", tone: "error" },
-  no_route: { label: "Nowhere to go", tone: "error" },
-  untracked: { label: "Not tracked", tone: "muted" },
-};
-
-const UNKNOWN_STATE = { label: "Unknown", tone: "muted" };
-
-/** The chip for one firing's delivery state; a state this build does not know reads as unknown. */
-export function firingStateChip(state) {
-  return FIRING_STATES[state] ?? UNKNOWN_STATE;
-}
-
-/** What a firing's state means, said in full for the chip's title. */
-export function firingStateDetail(firing) {
-  switch (firing?.state) {
-    case "handled":
-      return `An agent asked Omnesis about it ${formatPrivacyDate(firing.handledAt)}.`;
+/**
+ * What became of one firing, in the words the watch page's rows, its header
+ * and the firing's own page all use.
+ *
+ * `delivery` is a firing's delivery record (`state`, `deliveredAt` — when the
+ * app received it — `handledAt`, `ownerToldAt`); `route` is where the watch's
+ * firings go now, which is what tells a firing still being sent to a closed
+ * push stream ("Waiting for Claude Code") from one in flight to a webhook.
+ * `app` names the connected app; without it the sentence says "the app".
+ *
+ * Returns `{ label, tone, detail }`: the short status, its tone, and one
+ * sentence saying what it means and what happens next.
+ */
+export function firingDeliveryStatus(delivery, { route = null, app = null } = {}) {
+  const name = app ?? t("content.watches.delivery.theApp");
+  switch (delivery?.state) {
+    case "sending": {
+      if (route?.kind === "stream" && !route.open) {
+        const since = routeLastOpenAt(route);
+        return {
+          label: t("content.watches.delivery.waitingFor", { app: name }),
+          tone: "warning",
+          detail: since !== null
+            ? t("content.watches.delivery.waitingSince", { app: name, time: formatPrivacyTimeOfDay(since) })
+            : t("content.watches.delivery.waitingNoSession", { app: name }),
+        };
+      }
+      return {
+        label: t("content.watches.delivery.sendingTo", { app: name }),
+        tone: "muted",
+        detail: t("content.watches.delivery.detailSending"),
+      };
+    }
     case "delivered":
-      return firing.ownerToldAt
-        ? "Received, but no agent asked Omnesis about it within 30 minutes, so you were told."
-        : "Received; no agent has asked Omnesis about it yet.";
+      return {
+        label: Number.isFinite(delivery.deliveredAt)
+          ? t("content.watches.delivery.receivedByAt", { app: name, time: formatPrivacyTimeOfDay(delivery.deliveredAt) })
+          : t("content.watches.delivery.receivedBy", { app: name }),
+        tone: "success",
+        detail: delivery.ownerToldAt
+          ? t("content.watches.delivery.detailDeliveredTold", { app: name })
+          : t("content.watches.delivery.detailDelivered", { app: name }),
+      };
+    case "handled":
+      return {
+        label: Number.isFinite(delivery.handledAt)
+          ? t("content.watches.delivery.handledByAt", { app: name, time: formatPrivacyTimeOfDay(delivery.handledAt) })
+          : t("content.watches.delivery.handledBy", { app: name }),
+        tone: "success",
+        detail: Number.isFinite(delivery.deliveredAt)
+          ? t("content.watches.delivery.detailHandled", { app: name, time: formatPrivacyTimeOfDay(delivery.deliveredAt) })
+          : null,
+      };
     case "gave_up":
-      return firing.ownerToldAt
-        ? "Every try to deliver it failed, so you were told."
-        : "Every try to deliver it failed.";
+      return {
+        label: Number.isFinite(delivery.gaveUpAt)
+          ? t("content.watches.delivery.gaveUpAt", { time: formatPrivacyTimeOfDay(delivery.gaveUpAt) })
+          : t("content.watches.delivery.gaveUp"),
+        tone: "error",
+        detail: delivery.ownerToldAt
+          ? t("content.watches.delivery.detailGaveUpTold")
+          : t("content.watches.delivery.detailGaveUp"),
+      };
     case "no_route":
-      return firing.ownerToldAt ? "Nothing received it, so you were told." : "Nothing received it.";
+      return {
+        label: t("content.watches.delivery.stateNoRoute"),
+        tone: "error",
+        detail: delivery.ownerToldAt ? t("content.watches.delivery.detailNoRouteTold") : t("content.watches.delivery.detailNoRoute"),
+      };
     case "untracked":
-      return "It fired before Omnesis recorded what became of firings.";
-    case "sending":
-      return "Omnesis is still trying to deliver it.";
+      return {
+        label: t("content.watches.delivery.stateUntracked"),
+        tone: "muted",
+        detail: t("content.watches.delivery.detailUntracked"),
+      };
     default:
-      return "This gateway reported a state this page can't read.";
+      return {
+        label: t("content.watches.delivery.stateUnknown"),
+        tone: "muted",
+        detail: t("content.watches.delivery.detailUnknown"),
+      };
   }
+}
+
+/**
+ * The route a firing's own delivery record names, in the shape the wording
+ * reads: a push stream (the app's plugin) with whether a session is connected
+ * and since when, or a webhook. Null when the record names no route.
+ */
+export function connectionDeliveryRoute(record) {
+  if (record?.route === "plugin") {
+    return {
+      kind: "stream",
+      open: record.streamOpen === true,
+      lastConnectedAt: Number.isFinite(record.lastConnectedAt) ? record.lastConnectedAt : null,
+    };
+  }
+  if (record?.route === "webhook") return { kind: "webhook" };
+  return null;
+}
+
+/**
+ * A runtime firing's receipt from the app it was sent to, as a delivery
+ * record, when the gateway reports one (`delivery.received` on a firing sent
+ * as an app event). Null otherwise: an older firing carries no receipt, and
+ * its `delivered` count only says it was handed over.
+ */
+export function runtimeFiringDeliveryRecord(firing) {
+  const received = firing?.delivery?.received;
+  if (!received || typeof received.state !== "string") return null;
+  return {
+    state: received.state,
+    deliveredAt: received.receivedAt ?? null,
+    handledAt: received.askedAt ?? null,
+    gaveUpAt: received.gaveUpAt ?? null,
+  };
 }
 
 /** What a Send test came back with, as one line. */
@@ -102,58 +207,22 @@ export function routeTestSummary(test) {
   const results = test.results ?? [];
   const routed = test.route?.kind === "webhook" || test.route?.kind === "hook";
   if (!routed || results.length === 0) {
-    return { tone: "error", text: "Nothing was sent: this watch has no working route." };
+    return { tone: "error", text: t("content.watches.delivery.testNoRoute") };
   }
   const failed = results.filter((result) => !result.delivered);
   if (failed.length === 0) {
+    const noun = test.route.kind === "hook" ? t("content.watches.delivery.nounHook") : t("content.watches.delivery.nounWebhook");
     return {
       tone: "success",
       text: results.length === 1
-        ? `${test.route.kind === "hook" ? "The hook" : "The webhook"} at ${results[0].host} accepted the test.`
-        : `All ${results.length} webhooks accepted the test.`,
+        ? t("content.watches.delivery.testAcceptedOne", { noun, host: results[0].host })
+        : t("content.watches.delivery.testAcceptedMany", { count: results.length }),
     };
   }
   return {
     tone: "error",
     text: failed
-      .map((result) => `${result.host} did not accept it${result.failure ? `: ${result.failure}` : ""}`)
+      .map((result) => t("content.watches.delivery.testRejected", { host: result.host, reason: result.failure ? `: ${result.failure}` : "" }))
       .join(" · "),
   };
-}
-
-export function WatchDeliverySection({
-  watchId = null,
-  delivery,
-  onTest = null,
-  testing = false,
-  showSettings = true,
-  test = null,
-  testError = null,
-  onHookChanged = () => {},
-}) {
-  if (!delivery) return null;
-  const summary = routeTestSummary(test);
-  // A watch's own hook has its Send test in its panel below, which also tries
-  // a suspended hook.
-  const canTest = onTest && (delivery.route?.kind === "webhook" || delivery.route?.kind === "hook");
-  return html`<section class="privacy-section watch-delivery">
-    <header class="privacy-section-head"><h2>Delivery</h2></header>
-    <p class="watch-settings-description">${watchRouteText(delivery.route)}</p>
-    <${WatchFiringEstimate} estimate=${delivery.firingEstimate} watchId=${watchId} />
-    ${canTest
-      ? html`<div class="watch-delivery-test">
-          <button type="button" class="btn-secondary" disabled=${testing} onClick=${onTest}>
-            ${testing ? "Sending test…" : "Send test"}
-          </button>
-          ${summary
-            ? html`<span class=${`privacy-item-status ${summary.tone}`} role="status">${summary.text}</span>`
-            : null}
-          ${testError ? html`<span class="privacy-item-status error" role="alert">${testError}</span>` : null}
-        </div>`
-      : null}
-    ${watchId && showSettings ? html`<div class="watch-delivery-settings">
-      <${WatchHookPanel} watchId=${watchId} onChanged=${onHookChanged} />
-      <${WatchInstructionsPanel} watchId=${watchId} />
-    </div>` : null}
-  </section>`;
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
+import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { createWatchCompileEstimatesTable } from "./migration-watch-lifecycle.js";
 import type { Db } from "./types.js";
 
@@ -379,5 +381,7 @@ export function createMcpEventTables(db: Db): void {
         ON access_audit_events(occurred_at, id)
         WHERE event_type = 'mcp-tool-invoked' AND json_extract(detail, '$.capability') = 'watches';
     `);
+    createWatchDecisionAuditIndex(db);
   }
+  createWatchActivityByWatchIndexes(db);
 }

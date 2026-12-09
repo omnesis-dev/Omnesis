@@ -54,6 +54,15 @@ export const GET_TICKET_TOOL = "get_watch_ticket";
 /** The same tool as Claude Code names it; the plugin hides it from the model. */
 export const HIDDEN_TICKET_TOOL = `${OMNESIS_TOOL_PREFIX}${GET_TICKET_TOOL}`;
 
+/**
+ * The tool that collects a held Answer. Once the session has read an answer
+ * with it, the owner's decision on that answer is no news to the session.
+ */
+export const ANSWER_STATUS_TOOL = `${OMNESIS_TOOL_PREFIX}get_answer_status`;
+
+/** How an answer the session collected is remembered among the announced ids. */
+const COLLECTED_ANSWER_PREFIX = "answer-task:";
+
 /** The event a watch's stream carries. */
 export const WATCH_EVENT = "omnesis.watch.fired";
 
@@ -96,13 +105,35 @@ export interface PendingFiring {
   refusalAnswerTaskId?: string;
   state?: "refused" | "denied";
   reason?: string;
+  /** The owner's decision on an Answer about one of the watch's firings that was held. */
+  answerTaskId?: string;
+  decision?: "approved" | "denied";
 }
 
+/** How long an ended watch's status stays on the status line. */
+export const TERMINAL_STATUS_MS = 10 * 60_000;
+
+/** How many watches the status line shows at most, most recently changed first. */
+export const STATUS_LINE_LIMIT = 3;
+
+/** States after which a watch has nothing more to say. */
+const TERMINAL_STATES = new Set(["refused", "denied", "ended"]);
+
+/** Where one of the session's watches stands, as its status line shows it. */
 export interface LifecycleStatus {
   state: string;
   label: string;
   reason?: string;
   approvalId?: string;
+  /** Where its instructions stand: a change waiting for the owner, or the owner's decision. */
+  instructions?: string;
+  /** The state before this one, when it changed; a paused watch approved again was resumed. */
+  previousState?: string;
+  /** How many firings reached this session, and when the latest did. */
+  firings?: number;
+  lastFiredAt?: number;
+  /** When this status last changed; absent in a record an older version wrote. */
+  updatedAt?: number;
 }
 
 export interface SessionDelivery {
@@ -162,6 +193,10 @@ export function parseSessionDelivery(value: unknown, now: number): SessionDelive
                 firingId: raw["firingId"],
                 watchId: raw["watchId"],
                 label: raw["label"],
+                ...(nonEmptyString(raw["answerTaskId"]) &&
+                (raw["decision"] === "approved" || raw["decision"] === "denied")
+                  ? { answerTaskId: raw["answerTaskId"], decision: raw["decision"] }
+                  : {}),
                 ...(raw["state"] === "refused" || raw["state"] === "denied"
                   ? {
                       state: raw["state"],
@@ -193,6 +228,21 @@ export function parseSessionDelivery(value: unknown, now: number): SessionDelive
                     ...(typeof status["reason"] === "string" ? { reason: status["reason"] } : {}),
                     ...(typeof status["approvalId"] === "string"
                       ? { approvalId: status["approvalId"] }
+                      : {}),
+                    ...(typeof status["instructions"] === "string"
+                      ? { instructions: status["instructions"] }
+                      : {}),
+                    ...(typeof status["previousState"] === "string"
+                      ? { previousState: status["previousState"] }
+                      : {}),
+                    ...(typeof status["firings"] === "number"
+                      ? { firings: status["firings"] }
+                      : {}),
+                    ...(typeof status["lastFiredAt"] === "number"
+                      ? { lastFiredAt: status["lastFiredAt"] }
+                      : {}),
+                    ...(typeof status["updatedAt"] === "number"
+                      ? { updatedAt: status["updatedAt"] }
                       : {}),
                   },
                 ],
@@ -354,6 +404,7 @@ export type HelperLine =
       reason?: string;
       approvalId?: string;
       refusalAnswerTaskId?: string;
+      instructions?: string;
       cursor: string;
     }
   | {
@@ -363,6 +414,14 @@ export type HelperLine =
       label: string;
       cursor: string;
       test: boolean;
+    }
+  | {
+      type: "answer";
+      watchId: string;
+      eventId: string;
+      taskId: string;
+      decision: "approved" | "denied";
+      cursor: string;
     }
   | { type: "cursor"; watchId: string; cursor: string | null }
   | { type: "stopped"; watchId: string; reason: string }
@@ -395,6 +454,9 @@ export function parseHelperLine(line: string): HelperLine | null {
               ? { refusalAnswerTaskId: value["refusalAnswerTaskId"] }
               : {}),
             ...(typeof value["reason"] === "string" ? { reason: value["reason"] } : {}),
+            ...(typeof value["instructions"] === "string"
+              ? { instructions: value["instructions"] }
+              : {}),
           }
         : null;
     case "event":
@@ -408,6 +470,21 @@ export function parseHelperLine(line: string): HelperLine | null {
             label: typeof value["label"] === "string" ? value["label"] : "",
             cursor: value["cursor"],
             test: value["test"] === true,
+          }
+        : null;
+    case "answer":
+      return nonEmptyString(value["watchId"]) &&
+        nonEmptyString(value["eventId"]) &&
+        nonEmptyString(value["taskId"]) &&
+        nonEmptyString(value["cursor"]) &&
+        (value["decision"] === "approved" || value["decision"] === "denied")
+        ? {
+            type: "answer",
+            watchId: value["watchId"],
+            eventId: value["eventId"],
+            taskId: value["taskId"],
+            decision: value["decision"],
+            cursor: value["cursor"],
           }
         : null;
     case "cursor":
@@ -458,13 +535,23 @@ export function applyHelperLine(
   switch (line.type) {
     case "lifecycle": {
       const next = withCursor(state, line.watchId, line.cursor);
+      const prior = next.statuses?.[line.watchId];
+      const previousState = prior?.state !== line.state ? prior?.state : prior?.previousState;
+      // A gateway may send a transition without a label, as older ones do for
+      // a watch the owner removed; the watch keeps the name it was shown by.
+      const label = line.label || prior?.label || "";
       const statuses = {
-        ...next.statuses,
+        ...withoutEndedStatuses(next.statuses, now),
         [line.watchId]: {
           state: line.state,
-          label: line.label,
+          label,
           ...(line.approvalId ? { approvalId: line.approvalId } : {}),
           ...(line.reason ? { reason: line.reason } : {}),
+          ...(line.instructions ? { instructions: line.instructions } : {}),
+          ...(previousState ? { previousState } : {}),
+          ...(prior?.firings ? { firings: prior.firings } : {}),
+          ...(prior?.lastFiredAt ? { lastFiredAt: prior.lastFiredAt } : {}),
+          updatedAt: now,
         },
       };
       const wake = line.state === "refused" || line.state === "denied";
@@ -482,7 +569,7 @@ export function applyHelperLine(
                 {
                   firingId: line.eventId,
                   watchId: line.watchId,
-                  label: line.label,
+                  label,
                   state: line.state as "refused" | "denied",
                   ...(line.refusalAnswerTaskId
                     ? { refusalAnswerTaskId: line.refusalAnswerTaskId }
@@ -499,15 +586,48 @@ export function applyHelperLine(
         next.announced.includes(line.firingId) ||
         next.pending.some((firing) => firing.firingId === line.firingId);
       if (!line.test && !known) {
+        const prior = next.statuses?.[line.watchId];
         next = {
           ...next,
           pending: [
             ...next.pending,
             { firingId: line.firingId, watchId: line.watchId, label: line.label },
           ].slice(-PENDING_LIMIT),
+          statuses: {
+            ...withoutEndedStatuses(next.statuses, now),
+            [line.watchId]: {
+              ...(prior ?? { state: "approved" }),
+              label: line.label || prior?.label || "",
+              firings: (prior?.firings ?? 0) + 1,
+              lastFiredAt: now,
+              updatedAt: now,
+            },
+          },
         };
       }
       return next === state ? state : { ...next, updatedAt: now };
+    }
+    case "answer": {
+      const next = withCursor(state, line.watchId, line.cursor);
+      const known =
+        next.announced.includes(line.eventId) ||
+        next.announced.includes(`${COLLECTED_ANSWER_PREFIX}${line.taskId}`) ||
+        next.pending.some((entry) => entry.firingId === line.eventId);
+      if (known) return next === state ? state : { ...next, updatedAt: now };
+      return {
+        ...next,
+        pending: [
+          ...next.pending,
+          {
+            firingId: line.eventId,
+            watchId: line.watchId,
+            label: next.statuses?.[line.watchId]?.label ?? "",
+            answerTaskId: line.taskId,
+            decision: line.decision,
+          },
+        ].slice(-PENDING_LIMIT),
+        updatedAt: now,
+      };
     }
     case "cursor": {
       const next = withCursor(state, line.watchId, line.cursor);
@@ -525,6 +645,162 @@ export function applyHelperLine(
     case "log":
       return state;
   }
+}
+
+/** Whether a status is of a watch that ended long enough ago to leave the status line. */
+function endedLongAgo(status: LifecycleStatus, now: number): boolean {
+  return TERMINAL_STATES.has(status.state) && (status.updatedAt ?? 0) <= now - TERMINAL_STATUS_MS;
+}
+
+/** The statuses without those of watches that ended long ago, which the session forgets. */
+function withoutEndedStatuses(
+  statuses: Record<string, LifecycleStatus> | undefined,
+  now: number,
+): Record<string, LifecycleStatus> {
+  return Object.fromEntries(
+    Object.entries(statuses ?? {}).filter(([, status]) => !endedLongAgo(status, now)),
+  );
+}
+
+/**
+ * The watches the status line shows: most recently changed first, at most
+ * {@link STATUS_LINE_LIMIT}. A watch that ended — refused, denied or removed —
+ * stays for {@link TERMINAL_STATUS_MS}, long enough to be seen.
+ */
+export function visibleStatuses(
+  state: SessionDelivery,
+  now: number,
+): Array<[string, LifecycleStatus]> {
+  return currentStatuses(state, now)
+    .sort(([, a], [, b]) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, STATUS_LINE_LIMIT);
+}
+
+function currentStatuses(state: SessionDelivery, now: number): Array<[string, LifecycleStatus]> {
+  return Object.entries(state.statuses ?? {}).filter(([, status]) => !endedLongAgo(status, now));
+}
+
+/**
+ * The line under the status lines that counts the watches they leave out, and
+ * where to see them all; null when every watch is shown.
+ */
+export function moreStatusesLine(
+  state: SessionDelivery,
+  now: number,
+  portalOrigin: string | null,
+): string | null {
+  const more = currentStatuses(state, now).length - STATUS_LINE_LIMIT;
+  if (more <= 0) return null;
+  const where = portalOrigin ? ` — Open ${portalOrigin}/portal/watches` : "";
+  return `Omnesis: +${more} more ${more === 1 ? "watch" : "watches"}${where}`;
+}
+
+/** The words for a watch's state; a paused watch approved again was resumed. */
+export function stateText(status: LifecycleStatus): string {
+  if (status.state === "approved" && status.previousState === "paused") return "resumed";
+  if (status.state === "approved") return "active";
+  if (status.state === "ended") return "removed";
+  return status.state.replaceAll("_", " ");
+}
+
+/**
+ * The sentences gateways put in a reason while a change of a watch's
+ * instructions waits for the owner. The status line says that in its own
+ * words, so they are left out of the reason it shows.
+ */
+const PENDING_CHANGE_SENTENCES = [
+  "A change of its instructions waits for the owner's approval.",
+  "Change awaiting your approval.",
+];
+
+/**
+ * A watch's state and reason as the owner reads them: its state, then
+ * "change awaiting your approval" while a change of its instructions waits,
+ * then whatever else the gateway said.
+ */
+export function statusSummary(status: LifecycleStatus): string {
+  const pending = status.instructions === "pending";
+  let reason = status.reason ?? "";
+  if (pending) {
+    for (const sentence of PENDING_CHANGE_SENTENCES) reason = reason.replace(sentence, "");
+    reason = reason.replace(/\s+/g, " ").trim();
+  }
+  const change = pending ? " · change awaiting your approval" : "";
+  return `${stateText(status)}${change}${reason ? ` — ${oneLine(reason, 200)}` : ""}`;
+}
+
+function oneLine(text: string, max: number): string {
+  return text.replace(/[\x00-\x1f]/g, " ").slice(0, max);
+}
+
+/**
+ * One watch's status line: its label, state, firings so far, the reason the
+ * gateway gave and, while it waits for approval, where the owner approves it.
+ * `timeOf` formats the latest firing's time.
+ */
+export function statusLine(
+  watchId: string,
+  status: LifecycleStatus,
+  portalOrigin: string | null,
+  timeOf: (at: number) => string,
+): string {
+  const label = oneLine(status.label || watchId, 120);
+  const firings =
+    status.firings && status.lastFiredAt
+      ? ` · fired ${status.firings === 1 ? "once" : `${status.firings} times`}, last at ${timeOf(status.lastFiredAt)}`
+      : "";
+  const link =
+    status.state === "awaiting_approval" && portalOrigin
+      ? ` — Open ${portalOrigin}/portal/watches${status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : ""}`
+      : "";
+  const [state, reason] = splitSummary(statusSummary(status));
+  return `Omnesis: ${label} · ${state}${firings}${reason}${link}`;
+}
+
+/** A summary's state and its reason, which the firings count goes between. */
+function splitSummary(summary: string): [string, string] {
+  const at = summary.indexOf(" — ");
+  return at < 0 ? [summary, ""] : [summary.slice(0, at), summary.slice(at)];
+}
+
+/**
+ * The Answer task a session's `get_answer_status` call collected: the task it
+ * named, when the call came back with the outcome rather than an error or
+ * word that it still waits for the owner. Null for any other call.
+ */
+export function collectedAnswerTask(
+  tool: string,
+  input: Record<string, unknown>,
+  result: unknown,
+  isError: boolean,
+): string | null {
+  if (tool !== ANSWER_STATUS_TOOL || isError) return null;
+  const taskId = input["taskId"];
+  if (!nonEmptyString(taskId)) return null;
+  const structured = isRecord(result) ? result["structuredContent"] : undefined;
+  if (isRecord(structured) && typeof structured["status"] === "string") {
+    return structured["status"] === "approval_required" ? null : taskId;
+  }
+  if (isRecord(result) && result["isError"] === true) return null;
+  const waiting = texts(result).some((text) => text.startsWith("Omnesis requires user approval"));
+  return waiting ? null : taskId;
+}
+
+/**
+ * The session collected an Answer itself: a queued notice that the owner
+ * decided it is dropped, and one that arrives later is not queued.
+ */
+export function markAnswerCollected(
+  state: SessionDelivery,
+  taskId: string,
+  now: number,
+): SessionDelivery {
+  const marker = `${COLLECTED_ANSWER_PREFIX}${taskId}`;
+  const queued = state.pending
+    .filter((entry) => entry.answerTaskId === taskId)
+    .map((entry) => entry.firingId);
+  if (queued.length === 0 && state.announced.includes(marker)) return state;
+  return markAnnounced(state, [...queued, marker], now);
 }
 
 /** Record firings as put to the session: out of the queue, into the announced ids. */
@@ -552,6 +828,8 @@ function labelText(firing: PendingFiring): string {
 }
 
 function firingLine(firing: PendingFiring): string {
+  if (firing.answerTaskId)
+    return `The owner ${firing.decision} the held Omnesis answer about watch ${labelText(firing)}; call get_answer_status taskId=${firing.answerTaskId} to read the outcome.`;
   if (firing.state)
     return `Watch ${labelText(firing)} was ${firing.state}.${firing.reason ? ` ${firing.reason}` : ""}${firing.refusalAnswerTaskId ? ` Read the explanation with get_answer_status taskId=${firing.refusalAnswerTaskId}.` : ""} Do not retry automatically or ask the user to report approval.`;
   return `Watch ${labelText(firing)} fired (firing ${firing.firingId}); ask Omnesis about it with ask_omnesis firingId=${firing.firingId}`;

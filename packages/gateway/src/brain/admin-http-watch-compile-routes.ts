@@ -48,6 +48,7 @@ export function mountWatchCompileRoutes(
         refusals: refusalCodes.map((code) => ({ code, sentence: refusalSentence(code) })),
         startedAt: iso(run.enqueuedAt),
         finishedAt: iso(run.completedAt),
+        model: await compileModel(query, transcripts.items[0]?.fileName),
       },
       transcripts: transcripts.items.map(transcriptRefDto),
     });
@@ -66,4 +67,21 @@ export function mountWatchCompileRoutes(
       throw err;
     }
   });
+}
+
+/**
+ * The model assignment a compile ran on, as its stored transcript names it;
+ * null when it has no transcript or one written before transcripts named it.
+ */
+async function compileModel(
+  query: CognitionAdminQueryService,
+  fileName: string | undefined,
+): Promise<string | null> {
+  if (fileName === undefined) return null;
+  try {
+    const model = (await query.loadTranscript(fileName)).model;
+    return typeof model === "string" && model.length > 0 ? model : null;
+  } catch {
+    return null;
+  }
 }

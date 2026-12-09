@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
+import { SLACK_CONVERSATION_FIELD } from "./conversation-list.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
+
+/**
+ * The Slack output revision. Every stored day already carries the id of its
+ * conversation, so the conversation filter reads records of any revision.
+ */
+export const SLACK_OUTPUT_REVISION = 2;
 export const slackDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant", "mentioned"],
@@ -70,7 +77,7 @@ export const slackDocumentProfile: DocumentEventProfile = {
       description: "Slack team id (T…) of the workspace. Opaque; what a connector posts into.",
     },
     {
-      path: "extra.channelId",
+      path: SLACK_CONVERSATION_FIELD,
       type: "string",
       description: "Slack conversation id (C…, G… or D…) a reply is posted to. Opaque.",
     },
@@ -94,11 +101,28 @@ export const slackDocumentProfile: DocumentEventProfile = {
   ],
 };
 
+/**
+ * The profile of one of the two Slack sources. The official one offers its
+ * conversation as a filter; the experimental session source does not.
+ */
 export function profileFor(session: boolean): DocumentEventProfile {
   return {
     ...slackDocumentProfile,
     metadataFields: [
-      ...(slackDocumentProfile.metadataFields ?? []),
+      ...(slackDocumentProfile.metadataFields ?? []).map((field) =>
+        field.path === SLACK_CONVERSATION_FIELD && !session
+          ? {
+              ...field,
+              filter: {
+                capability: "membership" as const,
+                minVersion: 0,
+                scope: "global" as const,
+                noun: { one: "conversation", many: "conversations" },
+                picker: "search" as const,
+              },
+            }
+          : field,
+      ),
       {
         path: "extra.connectionMode",
         type: "string",

@@ -27,7 +27,24 @@ import {
   submitAuthFlowCode,
   submitAuthFlowWidgetResult,
 } from "../api.js";
+import { t } from "../lib/i18n.js";
 import { getWidgetRenderer } from "./widget-renderers.js";
+
+/**
+ * Every account a completed flow resolved. `accountIds` is the full list (one
+ * sign-in can cover several, such as several Slack workspaces); an event
+ * without it, or with an empty one, falls back to the single `accountId`.
+ * `null` when neither names an account.
+ */
+export function completedAccountIds(payload) {
+  const listed = Array.isArray(payload?.accountIds)
+    ? payload.accountIds.filter((id) => typeof id === "string" && id.length > 0)
+    : [];
+  if (listed.length > 0) return [...new Set(listed)];
+  return typeof payload?.accountId === "string" && payload.accountId.length > 0
+    ? [payload.accountId]
+    : null;
+}
 
 /**
  * Pure reducer for SSE `auth` events. Splits the state update from the
@@ -37,7 +54,10 @@ import { getWidgetRenderer } from "./widget-renderers.js";
  *
  * Returns `{ next, sideEffect }` where `sideEffect` is one of:
  *   - `null`                                        — non-terminal event
- *   - `{ kind: "account", accountId }`              — flow completed OK
+ *   - `{ kind: "account", accountId, accountIds }`  — flow completed OK;
+ *                                                      `accountIds` lists
+ *                                                      every account,
+ *                                                      `accountId` the first
  *   - `{ kind: "missingCredentials", fileKey, providerName }`
  *                                                    — auth subprocess
  *                                                      needs creds wizard
@@ -93,12 +113,14 @@ export function reduceAuthEvent(prev, payload, flowId) {
     next.done = true;
     if (payload.ok === false) {
       next.error = isMissingCreds ? null : String(payload.error || "Authentication failed");
-    } else if (typeof payload.accountId === "string") {
-      next.accountId = payload.accountId;
+    } else if (completedAccountIds(payload)) {
+      const accountIds = completedAccountIds(payload);
+      next.accountId = accountIds[0];
+      next.accountIds = accountIds;
       // Some platforms say how long the grant lasts once, while it is being
       // established, and never again. Showing it here is the only moment the
       // operator learns it from the act that produced it.
-      const state = payload.accountStates?.[payload.accountId];
+      const state = payload.accountStates?.[next.accountId];
       if (typeof state?.expiresAt === "string") next.accountExpiresAt = state.expiresAt;
       // Things that went wrong without stopping it. Shown beside the success:
       // an operator told only "connected" has no reason to look again, and one
@@ -132,9 +154,10 @@ export function reduceAuthEvent(prev, payload, flowId) {
     } else if (
       payload.type === "complete" &&
       payload.ok !== false &&
-      typeof payload.accountId === "string"
+      completedAccountIds(payload)
     ) {
-      sideEffect = { kind: "account", accountId: payload.accountId };
+      const accountIds = completedAccountIds(payload);
+      sideEffect = { kind: "account", accountId: accountIds[0], accountIds };
     } else {
       const message =
         payload.type === "error"
@@ -153,7 +176,9 @@ export function reduceAuthEvent(prev, payload, flowId) {
  * cleanup runs on unmount and on cancel.
  *
  * Callbacks:
- *   - onAccount(accountId)  → flow completed with a resolved account
+ *   - onAccount(accountId, accountIds)
+ *                           → flow completed; `accountIds` lists every
+ *                              account it resolved, `accountId` the first
  *   - onError(message)      → flow failed (non-missing-creds)
  *   - onMissingCredentials({ fileKey, providerName })
  *                           → auth subprocess refused for missing
@@ -274,7 +299,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
             providerName: sideEffect.providerName,
           });
         } else if (sideEffect.kind === "account") {
-          cbRef.current.onAccount?.(sideEffect.accountId);
+          cbRef.current.onAccount?.(sideEffect.accountId, sideEffect.accountIds);
         } else if (sideEffect.kind === "error") {
           cbRef.current.onError?.(sideEffect.message);
         }
@@ -288,7 +313,7 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
       // `auth` handler is the source of truth for terminal state.
       if (es.readyState !== EventSource.CLOSED) return;
       if (receivedAuthEvent) return;
-      const message = "Lost connection to the gateway before the auth flow started";
+      const message = t("access.authFlow.lostConnection");
       setAuthState((prev) =>
         prev?.done ? prev : { ...(prev || {}), flowId, error: message, done: true },
       );
@@ -347,10 +372,10 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
  */
 function describeWait(ms) {
   const minutes = Math.ceil(ms / 60000);
-  if (minutes <= 1) return "a minute";
-  if (minutes < 60) return `about ${minutes} minutes`;
+  if (minutes <= 1) return t("access.authFlow.waitMinute");
+  if (minutes < 60) return t("access.authFlow.waitMinutes", { minutes });
   const hours = Math.round(minutes / 60);
-  return hours === 1 ? "about an hour" : `about ${hours} hours`;
+  return hours === 1 ? t("access.authFlow.waitHour") : t("access.authFlow.waitHours", { hours });
 }
 
 function formatDay(iso) {
@@ -411,7 +436,7 @@ export function copyToClipboard(text) {
 export function parseAuthCodeInput(input) {
   const trimmed = input.trim();
   if (!trimmed) {
-    throw new Error("Empty input — paste the full redirect URL or the authorization code.");
+    throw new Error(t("access.authFlow.emptyInput"));
   }
 
   if (/^https?:\/\//i.test(trimmed)) {
@@ -420,13 +445,13 @@ export function parseAuthCodeInput(input) {
       url = new URL(trimmed);
     } catch {
       throw new Error(
-        "That looks like a URL but could not be parsed — paste the full redirect URL including its query string.",
+        t("access.authFlow.invalidUrl"),
       );
     }
     const code = url.searchParams.get("code");
     if (!code) {
       throw new Error(
-        "No `code` query parameter in that URL — paste the full redirect URL including its query string.",
+        t("access.authFlow.noCodeParam"),
       );
     }
     return code;
@@ -434,7 +459,7 @@ export function parseAuthCodeInput(input) {
 
   if (/\s/.test(trimmed)) {
     throw new Error(
-      "That doesn't look like an authorization code — paste the full URL from the address bar, or just the code.",
+      t("access.authFlow.invalidCode"),
     );
   }
 
@@ -443,7 +468,7 @@ export function parseAuthCodeInput(input) {
       return decodeURIComponent(trimmed);
     } catch {
       throw new Error(
-        "Code looks percent-encoded but could not be decoded — paste the raw code or the full redirect URL.",
+        t("access.authFlow.decodeError"),
       );
     }
   }
@@ -494,13 +519,13 @@ function AuthCodePasteForm({ flowId }) {
     try {
       await submitAuthFlowCode(flowId, code);
       setPhase("submitted");
-      setNotice({ kind: "info", message: "Code submitted — finishing sign-in…" });
+      setNotice({ kind: "info", message: t("access.authFlow.codeSubmitted") });
     } catch (err) {
       if (err?.status === 409) {
         setPhase("submitted");
         setNotice({
           kind: "info",
-          message: "This flow already received a code or completed — no need to submit again.",
+          message: t("access.authFlow.codeAlreadyReceived"),
         });
       } else {
         setPhase("idle");
@@ -510,11 +535,11 @@ function AuthCodePasteForm({ flowId }) {
   }
 
   return html`
-    <div class="add-source-auth-label">Or paste the redirect URL / code:</div>
+    <div class="add-source-auth-label">${t("access.authFlow.pasteLabel")}</div>
     <form class="add-source-auth-code-form" onSubmit=${submit}>
       <input
         type="text"
-        placeholder="https://…?code=… — or just the code"
+        placeholder=${t("access.authFlow.pastePlaceholder")}
         value=${value}
         disabled=${phase !== "idle"}
         onInput=${(e) => {
@@ -523,7 +548,7 @@ function AuthCodePasteForm({ flowId }) {
         }}
       />
       <button class="btn-tiny" type="submit" disabled=${phase !== "idle" || !value.trim()}>
-        ${phase === "submitting" ? "Submitting…" : "Submit code"}
+        ${phase === "submitting" ? t("access.authFlow.submitting") : t("access.authFlow.submitCode")}
       </button>
     </form>
     ${notice && (notice.kind === "error"
@@ -611,10 +636,10 @@ export function WidgetStep({ flowId, widget, onCancel }) {
     return html`
       <div class="add-source-form">
         <div class="sources-banner-v2 error">
-          This client can't render the <code>${widget?.kind || "unknown"}</code> sign-in widget. Update Omnesis or use a client that supports it.
+          ${t("access.authFlow.unsupportedWidgetPrefix")}<code>${widget?.kind || t("access.authFlow.unsupportedWidgetUnknown")}</code>${t("access.authFlow.unsupportedWidgetSuffix")}
         </div>
         <div class="add-source-actions">
-          <button class="btn-tiny" onClick=${onCancel}>back</button>
+          <button class="btn-tiny" onClick=${onCancel}>${t("access.authFlow.back")}</button>
         </div>
       </div>
     `;
@@ -623,9 +648,9 @@ export function WidgetStep({ flowId, widget, onCancel }) {
   if (phase === "error") {
     return html`
       <div class="add-source-form">
-        <div class="sources-banner-v2 error">${error || "The sign-in widget failed."}</div>
+        <div class="sources-banner-v2 error">${error || t("access.authFlow.widgetFailed")}</div>
         <div class="add-source-actions">
-          <button class="btn-tiny" onClick=${onCancel}>back</button>
+          <button class="btn-tiny" onClick=${onCancel}>${t("access.authFlow.back")}</button>
         </div>
       </div>
     `;
@@ -635,11 +660,11 @@ export function WidgetStep({ flowId, widget, onCancel }) {
     <div class="add-source-form">
       <div class="add-source-loading">
         ${delivered > 0
-          ? `Connected ${delivered} institution${delivered === 1 ? "" : "s"}. Finishing…`
-          : "Complete sign-in in the widget…"}
+          ? (delivered === 1 ? t("access.authFlow.connectedOne") : t("access.authFlow.connectedMany", { count: delivered }))
+          : t("access.authFlow.completeInWidget")}
       </div>
       <div class="add-source-actions">
-        <button class="btn-tiny danger" onClick=${onCancel}>Cancel</button>
+        <button class="btn-tiny danger" onClick=${onCancel}>${t("access.authFlow.cancel")}</button>
       </div>
     </div>
   `;
@@ -684,19 +709,16 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
         ${challenge.kind === "redirect" && html`
           ${challenge.via === "loopback" && !isBrowserProbablyOnCollectorHost() && html`
             <div class="add-source-host-warning">
-              <strong>Complete sign-in on the collector's machine.</strong>
+              <strong>${t("access.authFlow.completeOnCollector")}</strong>
               <p>
-                This sign-in redirects to a listener on the machine running the
-                collector${collectorName ? html` (<code>${collectorName}</code>)` : ""}, which this
-                browser is probably not on. Open the URL there — or complete it here and paste the
-                address you land on below.
+                ${t("access.authFlow.redirectLoopbackPrefix")}${collectorName ? html` (<code>${collectorName}</code>)` : ""}${t("access.authFlow.redirectLoopbackSuffix")}
               </p>
             </div>
           `}
           <div class="add-source-auth-url-row">
             <a href=${challenge.url} target="_blank" rel="noreferrer">${challenge.url}</a>
-            <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.url)}>copy</button>
-            <button class="btn-tiny" onClick=${() => window.open(challenge.url, "_blank", "noreferrer")}>open</button>
+            <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.url)}>${t("access.authFlow.copy")}</button>
+            <button class="btn-tiny" onClick=${() => window.open(challenge.url, "_blank", "noreferrer")}>${t("access.authFlow.open")}</button>
           </div>
           ${challenge.expectsAnswer && html`<${AuthCodePasteForm} flowId=${flowId} />`}
         `}
@@ -704,9 +726,9 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
         ${challenge.kind === "qr" && html`
           <${QrCanvas} payload=${challenge.data} />
           <details class="add-source-qr-details">
-            <summary>Trouble scanning? Show raw payload</summary>
+            <summary>${t("access.authFlow.troubleScanning")}</summary>
             <pre class="add-source-qr-payload">${challenge.data}</pre>
-            <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.data)}>copy payload</button>
+            <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.data)}>${t("access.authFlow.copyPayload")}</button>
           </details>
         `}
 
@@ -721,7 +743,7 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
               class="btn-primary"
               disabled=${busy || !(values.code ?? "").trim()}
               onClick=${() => send({ code: (values.code ?? "").trim() })}
-            >submit</button>
+            >${t("access.authFlow.submit")}</button>
           </div>
         `}
 
@@ -735,7 +757,7 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
                       value=${values[f.name] ?? ""}
                       onChange=${(e) => setValues({ ...values, [f.name]: e.target.value })}
                     >
-                      <option value="" disabled>${f.placeholder || "Choose one"}</option>
+                      <option value="" disabled>${f.placeholder || t("access.authFlow.chooseOne")}</option>
                       ${f.options.map(
                         (o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`,
                       )}
@@ -752,7 +774,7 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
               ${f.help && html`<${SetupMarkdown} className="form-hint" text=${f.help} />`}
             </div>
           `)}
-          <button class="btn-primary" disabled=${busy} onClick=${() => send(values)}>continue</button>
+          <button class="btn-primary" disabled=${busy} onClick=${() => send(values)}>${t("access.authFlow.continue")}</button>
         `}
 
         ${status && html`<p class="add-source-qr-note">${status}</p>`}
@@ -760,7 +782,7 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
       </div>
 
       <div class="add-source-actions">
-        <button class="btn-tiny danger" onClick=${onCancel}>Cancel</button>
+        <button class="btn-tiny danger" onClick=${onCancel}>${t("access.authFlow.cancel")}</button>
       </div>
     </div>
   `;
@@ -768,7 +790,7 @@ export function ChallengeStep({ flowId, challenge, status, collectorName, onCanc
 
 export function AuthStep({ descriptor, state, collectorName, onCancel }) {
   if (!state || state.starting) {
-    return html`<div class="add-source-loading">Starting authentication flow…</div>`;
+    return html`<div class="add-source-loading">${t("access.authFlow.starting")}</div>`;
   }
   if (state.error) {
     return html`
@@ -777,19 +799,19 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
           ${state.error}
           ${state.remedy && html`<div class="form-hint">${state.remedy}</div>`}
           ${state.retryAfterMs &&
-          html`<div class="form-hint">Try again in ${describeWait(state.retryAfterMs)}.</div>`}
+          html`<div class="form-hint">${t("access.authFlow.tryAgainIn", { wait: describeWait(state.retryAfterMs) })}</div>`}
         </div>
         <div class="add-source-actions">
-          <button class="btn-tiny" onClick=${onCancel}>back</button>
+          <button class="btn-tiny" onClick=${onCancel}>${t("access.authFlow.back")}</button>
         </div>
       </div>
     `;
   }
   if (state.done && state.accountId) {
     return html`<div class="add-source-loading">
-      Authenticated as ${state.accountId}. Continuing…
+      ${t("access.authFlow.authenticatedAs", { accountId: state.accountId })}
       ${state.accountExpiresAt &&
-      html`<div class="form-hint">Access lasts until ${formatDay(state.accountExpiresAt)}.</div>`}
+      html`<div class="form-hint">${t("access.authFlow.accessLastsUntil", { day: formatDay(state.accountExpiresAt) })}</div>`}
       ${(state.notices ?? []).map(
         (n) => html`<div class="sources-banner-v2 warning" key=${n.title}>
           <strong>${n.title}</strong>${n.detail ? html` ${n.detail}` : null}
@@ -840,29 +862,26 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
     <div class="add-source-form">
       <p class="add-source-step-hint">
         ${descriptor.authType === "qr"
-          ? `Pair ${descriptor.name} — scan the code below with your phone.`
-          : `Complete ${descriptor.provider.name} sign-in to continue.`}
+          ? t("access.authFlow.pairQrHint", { name: descriptor.name })
+          : t("access.authFlow.completeProviderSignIn", { provider: descriptor.provider.name })}
       </p>
 
       ${showHostWarning && html`
         <div class="add-source-host-warning">
-          <strong>Complete sign-in on the collector's machine.</strong>
+          <strong>${t("access.authFlow.completeOnCollector")}</strong>
           <p>
-            After you approve, ${descriptor.provider.name} redirects to <code>localhost</code>,
-            which only reaches the machine running the collector${collectorName ? html` (<code>${collectorName}</code>)` : ""}.
-            You're fine if this browser is on that machine — just continue. If it isn't, the
-            redirect won't land: open the URL in a browser on the collector host instead.
+            ${t("access.authFlow.localhostRedirectBefore", { provider: descriptor.provider.name })}<code>localhost</code>${t("access.authFlow.localhostRedirectMiddle")}${collectorName ? html` (<code>${collectorName}</code>)` : ""}${t("access.authFlow.localhostRedirectAfter")}
           </p>
         </div>
       `}
 
       ${hasUrl && html`
         <div class="add-source-auth-card">
-          <div class="add-source-auth-label">Open this URL in your browser</div>
+          <div class="add-source-auth-label">${t("access.authFlow.openUrlInBrowser")}</div>
           <div class="add-source-auth-url-row">
             <a href=${state.url} target="_blank" rel="noreferrer">${state.url}</a>
-            <button class="btn-tiny" onClick=${() => copyToClipboard(state.url)}>copy</button>
-            <button class="btn-tiny" onClick=${() => window.open(state.url, "_blank", "noreferrer")}>open</button>
+            <button class="btn-tiny" onClick=${() => copyToClipboard(state.url)}>${t("access.authFlow.copy")}</button>
+            <button class="btn-tiny" onClick=${() => window.open(state.url, "_blank", "noreferrer")}>${t("access.authFlow.open")}</button>
           </div>
           ${offersAuthCodePaste(descriptor, state) && html`<${AuthCodePasteForm} flowId=${state.flowId} />`}
         </div>
@@ -870,21 +889,21 @@ export function AuthStep({ descriptor, state, collectorName, onCancel }) {
 
       ${hasQr && html`
         <div class="add-source-auth-card">
-          <div class="add-source-auth-label">Scan this code with ${descriptor.provider.name}</div>
+          <div class="add-source-auth-label">${t("access.authFlow.scanCodeWith", { provider: descriptor.provider.name })}</div>
           <p class="add-source-qr-note">
-            Open ${descriptor.provider.name} on your phone and use its linked-devices setting.
+            ${t("access.authFlow.openPhoneLinkedDevices", { provider: descriptor.provider.name })}
           </p>
           <${QrCanvas} payload=${state.qr} />
           <details class="add-source-qr-details">
-            <summary>Trouble scanning? Show raw payload</summary>
+            <summary>${t("access.authFlow.troubleScanning")}</summary>
             <pre class="add-source-qr-payload">${state.qr}</pre>
-            <button class="btn-tiny" onClick=${() => copyToClipboard(state.qr)}>copy payload</button>
+            <button class="btn-tiny" onClick=${() => copyToClipboard(state.qr)}>${t("access.authFlow.copyPayload")}</button>
           </details>
         </div>
       `}
 
       ${!hasUrl && !hasQr && html`
-        <div class="add-source-loading">Waiting for provider instructions…</div>
+        <div class="add-source-loading">${t("access.authFlow.waitingForProvider")}</div>
       `}
 
       <div class="add-source-actions">
@@ -930,7 +949,7 @@ export function QrCanvas({ payload }) {
   }, [payload]);
 
   if (err) {
-    return html`<div class="add-source-qr-error">Could not render QR: ${err}</div>`;
+    return html`<div class="add-source-qr-error">${t("access.authFlow.qrRenderError", { error: err })}</div>`;
   }
   return html`<canvas class="add-source-qr-canvas" ref=${canvasRef}></canvas>`;
 }

@@ -254,6 +254,9 @@ export class ConfigStore {
     };
   }
 
+  /** Listener runs still in progress, one per published change. */
+  private readonly notifying = new Set<Promise<void>>();
+
   onChange(listener: ConfigChangeListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -534,9 +537,21 @@ export class ConfigStore {
         log.warn(`Commit listener threw: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    this.notify(before, after, changedPaths).catch((err) => {
-      log.warn(`Change listener threw: ${err instanceof Error ? err.message : String(err)}`);
-    });
+    const notified = this.notify(before, after, changedPaths)
+      .catch((err) => {
+        log.warn(`Change listener threw: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => this.notifying.delete(notified));
+    this.notifying.add(notified);
+  }
+
+  /**
+   * Resolves once every `onChange` listener has run for each change made so
+   * far. A caller that acts on what those listeners propagate — a source's
+   * settings reaching its collector before it is read again — waits here.
+   */
+  async settled(): Promise<void> {
+    await Promise.all([...this.notifying]);
   }
 
   private async notify(

@@ -16,6 +16,7 @@ import { FileTypeIcon } from "../lib/file-type-icons.js";
 import { PreviewThumbnail } from "./document-preview.js";
 import { renderResolvedPersonMini, groupPeopleByPerson } from "../lib/person-card.js";
 import { cursorPageBoundaryState, LoadMore } from "./load-more.js";
+import { t } from "../lib/i18n.js";
 
 // Depth + fan-out for the Timeline tab's seed walk. Mirrors the Graph
 // debugger's defaults so the two views surface the same neighbourhood.
@@ -98,14 +99,14 @@ export function GraphTimelinePanel(props) {
   return html`
     <div class="meta-panel graph-card">
       <div class="meta-panel-title graph-card-title">
-        <span>Omnesis graph</span>
+        <span>${t("content.graphCard.panelTitle")}</span>
         <span class="graph-card-count">
-          ${totalEdges} edge${totalEdges === 1 ? "" : "s"}${hasMoreEdges ? " loaded" : ""}
+          ${t("content.graphCard.edgeCount", { count: totalEdges, noun: t(totalEdges === 1 ? "content.graphCard.edgeSingular" : "content.graphCard.edgePlural"), loaded: hasMoreEdges ? t("content.graphCard.loadedSuffix") : "" })}
         </span>
       </div>
 
       <div class="graph-card-tabs" role="tablist">
-        ${[["graph", "Graph"], ["timeline", "Timeline"]].map(([key, label]) => html`
+        ${[["graph", t("content.graphCard.tabGraph")], ["timeline", t("content.graphCard.tabTimeline")]].map(([key, label]) => html`
           <button
             key=${key}
             type="button"
@@ -181,7 +182,7 @@ function GraphTabBody({
   return html`
     <div class="graph-card-tab-body">
       ${boundRows && boundRows.length > 0 && html`
-        <${GraphSection} label="Same entity" count=${boundRows.length} hint="this doc ↔ its analytics row">
+        <${GraphSection} label=${t("content.graphCard.sectionSameEntity")} count=${boundRows.length} hint=${t("content.graphCard.hintSameEntity")}>
           <div class="graph-rowset">
             ${boundRows.map((v) => html`<${BoundRowRow} vertex=${v} />`)}
           </div>
@@ -189,7 +190,7 @@ function GraphTabBody({
       `}
 
       ${peopleRows.length > 0 && html`
-        <${GraphSection} label="People" count=${peopleRows.length} hint="connected by role">
+        <${GraphSection} label=${t("content.graphCard.sectionPeople")} count=${peopleRows.length} hint=${t("content.graphCard.hintPeople")}>
           <div class="pc-mini-card-list">
             ${peopleRows.map((p) => renderResolvedPersonMini(p, { role: p.role, roles: p.roles }))}
           </div>
@@ -197,7 +198,7 @@ function GraphTabBody({
       `}
 
       ${attachmentRows.length > 0 && html`
-        <${GraphSection} label="Contains" count=${attachmentRows.length} hint="attachments">
+        <${GraphSection} label=${t("content.graphCard.sectionContains")} count=${attachmentRows.length} hint=${t("content.graphCard.hintContains")}>
           <div class="graph-rowset">
             ${attachmentRows.map((row) => html`<${AttachmentRow} info=${row.info} child=${row.child} />`)}
           </div>
@@ -206,10 +207,10 @@ function GraphTabBody({
 
       ${outboundDocRows.length > 0 && html`
         <${GraphSection}
-          label="References"
+          label=${t("content.graphCard.sectionReferences")}
           count=${outboundDocRows.length}
           partial=${outboundPage?.isPartial}
-          hint="this doc \u2192 others"
+          hint=${t("content.graphCard.hintReferences")}
         >
           <div class="graph-rowset">
             ${outboundDocRows.map((link) => html`<${OutboundDocRow} link=${link} />`)}
@@ -219,10 +220,10 @@ function GraphTabBody({
 
       ${shouldRenderGraphPageSection(inboundDocRows, inboundPage) && html`
         <${GraphSection}
-          label="Referenced by"
+          label=${t("content.graphCard.sectionReferencedBy")}
           count=${inboundDocRows.length}
           partial=${inboundPage?.isPartial}
-          hint="others \u2192 this doc"
+          hint=${t("content.graphCard.hintReferencedBy")}
         >
           <div class="graph-rowset">
             ${inboundDocRows.map((link) => html`<${InboundDocRow} link=${link} />`)}
@@ -232,17 +233,17 @@ function GraphTabBody({
             loading=${inboundBoundary.loading}
             error=${inboundBoundary.error}
             onLoadMore=${inboundBoundary.onLoadMore}
-            label="Load more inbound references"
+            label=${t("content.graphCard.loadMoreInbound")}
           />
         </${GraphSection}>
       `}
 
       ${shouldRenderGraphPageSection(nearDupRows, nearDupPage) && html`
         <${GraphSection}
-          label="Similar"
+          label=${t("content.graphCard.sectionSimilar")}
           count=${nearDupRows.length}
           partial=${nearDupPage?.isPartial}
-          hint="near-duplicates"
+          hint=${t("content.graphCard.hintSimilar")}
         >
           <div class="graph-rowset">
             ${nearDupRows.map((edge) => html`<${SimilarDocRow} edge=${edge} />`)}
@@ -252,17 +253,17 @@ function GraphTabBody({
             loading=${nearDupBoundary.loading}
             error=${nearDupBoundary.error}
             onLoadMore=${nearDupBoundary.onLoadMore}
-            label="Load more similar documents"
+            label=${t("content.graphCard.loadMoreSimilar")}
           />
         </${GraphSection}>
       `}
 
       ${externalLinkRows.length > 0 && html`
         <${GraphSection}
-          label="External links"
+          label=${t("content.graphCard.sectionExternalLinks")}
           count=${externalLinkRows.length}
           partial=${outboundPage?.isPartial}
-          hint="targets not in your index"
+          hint=${t("content.graphCard.hintExternalLinks")}
         >
           <div class="graph-rowset">
             ${externalLinkRows.map((link) => html`<${ExternalLinkRow} link=${link} />`)}
@@ -274,7 +275,7 @@ function GraphTabBody({
         loading=${outboundBoundary.loading}
         error=${outboundBoundary.error}
         onLoadMore=${outboundBoundary.onLoadMore}
-        label="Load more outbound references"
+        label=${t("content.graphCard.loadMoreOutbound")}
       />
 
       ${documentId && html`
@@ -282,7 +283,7 @@ function GraphTabBody({
           class="graph-card-view-link"
           href=${`/portal/debug/graph?documentId=${encodeURIComponent(documentId)}`}
           onClick=${(e) => { e.preventDefault(); navigate(`/portal/debug/graph?documentId=${encodeURIComponent(documentId)}`); }}
-        >View graph →</a>
+        >${t("content.graphCard.viewGraphLink")}</a>
       `}
     </div>
   `;
@@ -316,10 +317,10 @@ function TimelineTabBody({ documentId }) {
   }, [documentId]);
 
   if (state.status === "loading") {
-    return html`<div class="graph-card-tab-body graph-card-timeline-msg">Loading timeline…</div>`;
+    return html`<div class="graph-card-tab-body graph-card-timeline-msg">${t("content.graphCard.loadingTimeline")}</div>`;
   }
   if (state.status === "error") {
-    return html`<div class="graph-card-tab-body graph-card-timeline-msg">Couldn't load timeline: ${state.error}</div>`;
+    return html`<div class="graph-card-tab-body graph-card-timeline-msg">${t("content.graphCard.errorTimeline", { error: state.error })}</div>`;
   }
   return html`
     <div class="graph-card-tab-body graph-card-timeline">
@@ -335,7 +336,7 @@ function GraphSection({ label, count, partial = false, hint, children }) {
     <div class="graph-section">
       <div class="graph-section-head">
         <span class="graph-section-label">${label}</span>
-        <span class="graph-section-count">${count}${partial ? " loaded" : ""}</span>
+        <span class="graph-section-count">${count}${partial ? t("content.graphCard.loadedSuffix") : ""}</span>
         ${hint && html`<span class="graph-section-hint">${hint}</span>`}
       </div>
       ${children}
@@ -449,7 +450,7 @@ function OutboundDocRow({ link }) {
 // ─── Same-entity rows (cross-store doc ↔ DuckDB analytics row) ──
 
 function BoundRowRow({ vertex }) {
-  const table = vertex.tableDisplayName || vertex.tableName || "analytics row";
+  const table = vertex.tableDisplayName || vertex.tableName || t("content.graphCard.analyticsRowFallback");
   const row = vertex.row || {};
   // A few headline fields; skip the id/key column — it's the join key, not info.
   const fields = Object.entries(row)
@@ -576,7 +577,7 @@ function ExternalLinkRow({ link }) {
       </div>
       <div class="graph-row-sub">
         <span class="graph-row-edge-type">${link.linkType || "url"}</span>
-        <span>${isUrl ? "(target cannot be opened)" : "(not yet indexed)"}</span>
+        <span>${isUrl ? t("content.graphCard.targetCannotBeOpened") : t("content.graphCard.notYetIndexed")}</span>
       </div>
     </div>
   `;
@@ -586,24 +587,24 @@ function ExternalLinkRow({ link }) {
 
 function AttachmentStatusPill({ info, hasChild }) {
   if (info.extracted) {
-    return html`<span class="att-status att-status-extracted">${hasChild ? "Indexed" : "Extracted"}</span>`;
+    return html`<span class="att-status att-status-extracted">${hasChild ? t("content.graphCard.statusIndexed") : t("content.graphCard.statusExtracted")}</span>`;
   }
   const reason = info.reason || "skipped";
   return html`<span class="att-status att-status-skipped" title=${reason}>${attachmentStatusLabel(reason)}</span>`;
 }
 
 export function attachmentStatusLabel(reason) {
-  const labels = {
-    "type-excluded": "Type not indexed",
-    "size-unknown": "Size unknown",
-    "too-large": "Too large",
-    "encrypted": "Encrypted",
-    "no-text": "No text found",
-    "extraction-failed": "Extraction failed",
-    "download-failed": "Download failed",
-    "reference-only": "External link",
+  const keys = {
+    "type-excluded": "content.graphCard.statusTypeExcluded",
+    "size-unknown": "content.graphCard.statusSizeUnknown",
+    "too-large": "content.graphCard.statusTooLarge",
+    "encrypted": "content.graphCard.statusEncrypted",
+    "no-text": "content.graphCard.statusNoText",
+    "extraction-failed": "content.graphCard.statusExtractionFailed",
+    "download-failed": "content.graphCard.statusDownloadFailed",
+    "reference-only": "content.graphCard.externalLinkFallback",
   };
-  return labels[reason] || reason;
+  return keys[reason] ? t(keys[reason]) : reason;
 }
 
 function formatSize(bytes) {

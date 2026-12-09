@@ -11,27 +11,33 @@
       <img class="brand-logo" src="icon-128.png" alt="" />
       <div>
         <div class="brand-title">Omnesis</div>
-        <div class="brand-sub">Safari capture</div>
+        <div class="brand-sub" data-i18n="safari.brandSub">Safari capture</div>
       </div>
     </header>
 
     <section class="card" aria-live="polite">
-      <div id="headline" class="headline">Checking…</div>
+      <div id="headline" class="headline" data-i18n="safari.checking">Checking…</div>
       <p id="detail" class="detail"></p>
     </section>
 
     <section id="site" class="card" hidden>
-      <div class="label">This site</div>
+      <div class="label" data-i18n="safari.thisSite">This site</div>
       <div id="site-domain" class="site-domain"></div>
       <button id="site-toggle" class="button" type="button"></button>
     </section>
 
     <section id="pause" class="card" hidden>
-      <div class="label">All sites</div>
+      <div class="label" data-i18n="safari.allSites">All sites</div>
       <div class="actions">
-        <button id="pause-hour" class="button" type="button">Pause for an hour</button>
-        <button id="pause-open" class="button" type="button">Pause until I resume</button>
-        <button id="resume" class="button primary" type="button">Resume capture</button>
+        <button id="pause-hour" class="button" type="button" data-i18n="safari.pauseHour">
+          Pause for an hour
+        </button>
+        <button id="pause-open" class="button" type="button" data-i18n="safari.pauseOpen">
+          Pause until I resume
+        </button>
+        <button id="resume" class="button primary" type="button" data-i18n="safari.resume">
+          Resume capture
+        </button>
       </div>
     </section>
 

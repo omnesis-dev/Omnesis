@@ -63,6 +63,7 @@ import { useVisiblePoll } from "../lib/use-visible-poll.js";
 import { ProviderIcon } from "../components/provider-icon.js";
 import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
+import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
 import { CAPABILITY_TO_CATALOG, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole } from "../lib/backend-options.js";
 import {
@@ -112,18 +113,15 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
       <div class="cap-card-top">
         <span class="cap-card-glyph"><${CapabilityIcon} icon=${cap.icon} /></span>
         ${warning
-          ? html`<${WarningTriangle} label="Repeated model failures" />`
+          ? html`<${WarningTriangle} label=${t("settings.models.repeatedFailures")} />`
           : enabled
-          ? html`<span class="cap-card-tick" title="Enabled" aria-label="Enabled">✓</span>`
+          ? html`<span class="cap-card-tick" title=${t("settings.models.enabled")} aria-label=${t("settings.models.enabled")}>✓</span>`
           : warn
-          ? html`<span class="cap-card-warn" title=${assignment.reason ?? "Configured but unavailable"} aria-label="Needs attention">!</span>`
+          ? html`<span class="cap-card-warn" title=${assignment.reason ?? t("settings.models.configuredUnavailable")} aria-label=${t("settings.models.needsAttention")}>!</span>`
           : null}
       </div>
       <div class="cap-card-title">
         ${cap.title}
-        ${cap.experimental
-          ? html`<span class="experimental-tag" title="Experimental feature">Experimental</span>`
-          : null}
       </div>
       <p class="cap-card-desc">${cap.description}</p>
       <div class="cap-card-foot">
@@ -137,8 +135,8 @@ function CapabilityCard({ cap, assignment, display, behaviorSummary, warning, on
               <span class="cap-card-provider">${display.providerLabel}</span>
             </span>`
           : warn
-          ? html`<span class="cap-card-state warn">Needs attention</span>`
-          : html`<span class="cap-card-state">Not configured</span>`}
+          ? html`<span class="cap-card-state warn">${t("settings.models.needsAttention")}</span>`
+          : html`<span class="cap-card-state">${t("settings.models.notConfigured")}</span>`}
         ${behaviorSummary ? html`<span class="cap-card-behavior">${behaviorSummary}</span>` : null}
       </div>
     </button>
@@ -175,7 +173,7 @@ export function CapabilityGrid({ overview, onConfigureBackends }) {
   return html`
     <div class="models-overview">
       <button class="btn-secondary models-configure-backends" onClick=${onConfigureBackends}>
-        Configure backends
+        ${t("settings.models.configureBackends")}
       </button>
       <div class="cap-grid">
         ${core.map(card)}
@@ -194,10 +192,10 @@ function backendStatusColor(status) {
 }
 
 function backendStatusLabel(status) {
-  if (status === "ok") return "Connected";
-  if (status === "probing") return "Probing…";
-  if (status === "reachable") return "No model list";
-  return "Unreachable";
+  if (status === "ok") return t("settings.models.status.connected");
+  if (status === "probing") return t("settings.models.status.probing");
+  if (status === "reachable") return t("settings.models.status.noModelList");
+  return t("settings.models.status.unreachable");
 }
 
 function codexRuntimeLabel(codex) {
@@ -205,9 +203,9 @@ function codexRuntimeLabel(codex) {
   if (!runtime) return null;
   const source =
     runtime.source === "managed"
-      ? `managed ${runtime.packageVersion ? `@openai/codex ${runtime.packageVersion}` : "@openai/codex"}`
-      : "override";
-  const version = runtime.version ? `CLI ${runtime.version}` : "CLI unknown";
+      ? t("settings.models.codex.managed", { pkg: runtime.packageVersion ? `@openai/codex ${runtime.packageVersion}` : "@openai/codex" })
+      : t("settings.models.codex.override");
+  const version = runtime.version ? t("settings.models.codex.cliVersion", { version: runtime.version }) : t("settings.models.codex.cliUnknown");
   return `${source}, ${version}${codex.discovery ? `, ${codex.discovery}` : ""}`;
 }
 
@@ -223,7 +221,7 @@ export function claudeCodeBackendRow(overview) {
   return signedIn || cliBackendAssignments(overview, "claude-code").length > 0 ? claudeCode : null;
 }
 
-const plural = (n, noun) => `${n} ${noun}${n !== 1 ? "s" : ""}`;
+const pluralModels = (n) => t("settings.models.modelsCount", { count: n });
 
 /**
  * Mirror the three chat-API probe outcomes: ok (listed models), reachable
@@ -281,11 +279,11 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
       <div class="backend-item-meta">
         <code>${status.url ?? decision?.url ?? "—"}</code>
         ${status.url ? html`<span style="color: ${backendStatusColor(status.status)}">${backendStatusLabel(status.status)}</span>` : null}
-        ${status.url && status.status === "reachable" ? html`<span title=${status.reason ?? ""}>reachable — assign a model id manually${status.reason ? html` (${status.reason})` : null}</span>` : null}
+        ${status.url && status.status === "reachable" ? html`<span title=${status.reason ?? ""}>${t("settings.models.reachableManual")}${status.reason ? html` (${status.reason})` : null}</span>` : null}
         ${!status.url && status.status === "unreachable" && status.reason && !keyError ? html`<span class="decision-note-danger">${status.reason}</span>` : null}
-        ${status.hasApiKey || decision?.hasApiKey ? html`<span class="backend-pill">Key set</span>` : null}
-        ${status.models && status.models.length > 0 ? html`<span>${plural(status.models.length, "model")}</span>` : null}
-        ${decisionModel ? html`<span>Decision model: ${decisionModel}</span>` : null}
+        ${status.hasApiKey || decision?.hasApiKey ? html`<span class="backend-pill">${t("settings.models.keySet")}</span>` : null}
+        ${status.models && status.models.length > 0 ? html`<span>${pluralModels(status.models.length)}</span>` : null}
+        ${decisionModel ? html`<span>${t("settings.models.decisionModel", { model: decisionModel })}</span>` : null}
         ${keyError ? html`<span class="decision-note-danger">${keyError}</span>` : null}
       </div>
       ${status.confidential ? html`<${ConfidentialEvidence} backendKey=${key} summary=${status.confidential} />` : null}
@@ -297,21 +295,21 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
       ${testButton}
       ${editingKey
         ? null
-        : html`<button class="btn-tiny" aria-label=${`Change key for ${key}`} onClick=${() => setEditingKey(true)}>Change key</button>`}
+        : html`<button class="btn-tiny" aria-label=${t("settings.models.changeKeyFor", { key })} onClick=${() => setEditingKey(true)}>${t("settings.models.changeKey")}</button>`}
       ${serves === "both"
-        ? html`<button class="btn-tiny" aria-label=${`Disable decisions on ${key}`} onClick=${() => onDisableDecisions(key)}>Disable decisions</button>`
+        ? html`<button class="btn-tiny" aria-label=${t("settings.models.disableDecisionsFor", { key })} onClick=${() => onDisableDecisions(key)}>${t("settings.models.disableDecisions")}</button>`
         : null}
-      <button class="btn-tiny danger" aria-label=${`Remove backend ${key}`} onClick=${() => onRemove(key)}>Remove</button>
+      <button class="btn-tiny danger" aria-label=${t("settings.models.removeBackendAria", { key })} onClick=${() => onRemove(key)}>${t("settings.models.remove")}</button>
     </div>
   </div>`;
 }
 
-const ATTESTATION_STEP_LABELS = {
-  fetchDigest: "Found the signed release of the enclave's code",
-  verifyCode: "Checked the release's signature and provenance",
-  verifyEnclave: "Checked the hardware's attestation report",
-  compareMeasurements: "The running code matches the release",
-  verifyCertificate: "The enclave's keys are the attested ones",
+const ATTESTATION_STEP_KEYS = {
+  fetchDigest: "settings.models.enclave.fetchDigest",
+  verifyCode: "settings.models.enclave.verifyCode",
+  verifyEnclave: "settings.models.enclave.verifyEnclave",
+  compareMeasurements: "settings.models.enclave.compareMeasurements",
+  verifyCertificate: "settings.models.enclave.verifyCertificate",
 };
 
 const shortHash = (value) => (value && value.length > 20 ? `${value.slice(0, 12)}…${value.slice(-8)}` : value);
@@ -330,10 +328,10 @@ export function ConfidentialEvidence({ backendKey, summary }) {
   const state = shown.state;
   const pill =
     state === "verified"
-      ? html`<span class="confidential-pill" data-state="verified">Verified enclave</span>`
+      ? html`<span class="confidential-pill" data-state="verified">${t("settings.models.enclave.verified")}</span>`
       : state === "failed"
-      ? html`<span class="confidential-pill" data-state="failed">Enclave not verified — nothing is sent</span>`
-      : html`<span class="confidential-pill" data-state="pending">Enclave not verified yet</span>`;
+      ? html`<span class="confidential-pill" data-state="failed">${t("settings.models.enclave.failed")}</span>`
+      : html`<span class="confidential-pill" data-state="pending">${t("settings.models.enclave.pending")}</span>`;
 
   const load = async (fresh) => {
     setBusy(true);
@@ -341,7 +339,7 @@ export function ConfidentialEvidence({ backendKey, summary }) {
     try {
       setReport(await getBackendAttestation(backendKey, { fresh }));
     } catch (e) {
-      setError(e?.message ?? "Could not read the verification.");
+      setError(e?.message ?? t("settings.models.enclave.readError"));
     } finally {
       setBusy(false);
     }
@@ -389,15 +387,15 @@ export function ConfidentialEvidence({ backendKey, summary }) {
             ? html`<ul class="confidential-steps">
                 ${Object.entries(shown.steps).map(([name, step]) => html`<li data-status=${step.status}>
                   <span class="confidential-step-mark" aria-hidden="true">${step.status === "success" ? "✓" : step.status === "failed" ? "✗" : "·"}</span>
-                  ${ATTESTATION_STEP_LABELS[name] ?? name}${step.error ? html` — <span class="decision-note-danger">${step.error}</span>` : null}
+                  ${ATTESTATION_STEP_KEYS[name] ? t(ATTESTATION_STEP_KEYS[name]) : name}${step.error ? html` — <span class="decision-note-danger">${step.error}</span>` : null}
                 </li>`)}
               </ul>`
             : null}
           ${shown.error && state !== "verified" ? html`<p class="decision-note-danger">${shown.error}</p>` : null}
           ${error ? html`<p class="decision-note-danger" role="alert">${error}</p>` : null}
           <div class="confidential-actions">
-            <button class="btn-tiny" disabled=${busy} onClick=${() => load(true)}>${busy ? "Verifying…" : "Verify again"}</button>
-            <button class="btn-tiny" disabled=${busy || state === "pending"} onClick=${downloadEvidence}>Download evidence</button>
+            <button class="btn-tiny" disabled=${busy} onClick=${() => load(true)}>${busy ? t("settings.models.enclave.verifying") : t("settings.models.enclave.verifyAgain")}</button>
+            <button class="btn-tiny" disabled=${busy || state === "pending"} onClick=${downloadEvidence}>${t("settings.models.enclave.downloadEvidence")}</button>
           </div>
         </div>`
       : null}
@@ -420,21 +418,21 @@ function BackendKeyForm({ backendKey, onSave, onDone }) {
     const res = await onSave(backendKey, apiKey.trim());
     setBusy(false);
     if (res?.ok) onDone();
-    else setError(res?.error ?? "Could not change the key.");
+    else setError(res?.error ?? t("settings.models.keyForm.error"));
   };
   return html`<form class="backend-key-form" onSubmit=${submit}>
     <input
       class="field-input"
       type="password"
       autocomplete="off"
-      aria-label=${`New API key for ${backendKey}`}
-      placeholder="New API key"
+      aria-label=${t("settings.models.keyForm.aria", { key: backendKey })}
+      placeholder=${t("settings.models.keyForm.placeholder")}
       value=${apiKey}
       onInput=${(e) => { setApiKey(e.target.value); setError(null); }}
       autofocus
     />
-    <button type="submit" class="btn-tiny" disabled=${!apiKey.trim() || busy}>${busy ? "Saving…" : "Save"}</button>
-    <button type="button" class="btn-tiny" disabled=${busy} onClick=${onDone}>Cancel</button>
+    <button type="submit" class="btn-tiny" disabled=${!apiKey.trim() || busy}>${busy ? t("settings.models.keyForm.saving") : t("settings.models.keyForm.save")}</button>
+    <button type="button" class="btn-tiny" disabled=${busy} onClick=${onDone}>${t("settings.models.keyForm.cancel")}</button>
     ${error ? html`<span class="field-error" role="alert">${error}</span>` : null}
   </form>`;
 }
@@ -451,12 +449,12 @@ function BackendsDetail({ overview, anthropicRefreshBusy, codexRefreshBusy, code
   const runtimePlan = codexRuntimeUpdate?.plan;
   const codexBusy = !!codex && (codexRefreshBusy || codex.status === "probing" || runtimeUpdate.active);
   const codexRefreshLabel = codexBusy
-    ? runtimeUpdate.active ? "Runtime updating…" : "Checking…"
+    ? runtimeUpdate.active ? t("settings.models.backends.runtimeUpdating") : t("settings.models.backends.checking")
     : codex?.loggedIn
-    ? "Refresh model list"
-    : "Check status";
+    ? t("settings.models.backends.refreshList")
+    : t("settings.models.backends.checkStatus");
   const codexCheckedAt = codex?.refreshedAt
-    ? `last checked ${new Date(codex.refreshedAt).toLocaleTimeString()}`
+    ? t("settings.models.backends.lastChecked", { time: new Date(codex.refreshedAt).toLocaleTimeString(getLocale()) })
     : null;
   const codexRuntime = codexRuntimeLabel(codex);
   const claudeCode = claudeCodeBackendRow(overview);
@@ -465,24 +463,24 @@ function BackendsDetail({ overview, anthropicRefreshBusy, codexRefreshBusy, code
 
   const testBtn = (key) => {
     const state = testStates[key] || "idle";
-    if (state === "testing") return html`<button class="btn-tiny" disabled>Testing…</button>`;
-    if (state === "ok") return html`<button class="btn-tiny" disabled style="color: var(--success); border-color: var(--success)">Connected ✓</button>`;
-    if (state === "reachable") return html`<button class="btn-tiny" disabled style="color: var(--warning); border-color: var(--warning)" title="Host reachable, but couldn't list models — assign a model id manually">Reachable ⚠</button>`;
-    if (state === "fail") return html`<button class="btn-tiny" disabled style="color: var(--danger); border-color: var(--danger)">Failed ✗</button>`;
-    return html`<button class="btn-tiny" onClick=${() => onTestBackend(key)}>Test</button>`;
+    if (state === "testing") return html`<button class="btn-tiny" disabled>${t("settings.models.backends.testing")}</button>`;
+    if (state === "ok") return html`<button class="btn-tiny" disabled style="color: var(--success); border-color: var(--success)">${t("settings.models.backends.connectedOk")}</button>`;
+    if (state === "reachable") return html`<button class="btn-tiny" disabled style="color: var(--warning); border-color: var(--warning)" title=${t("settings.models.backends.reachableTitle")}>${t("settings.models.backends.reachableWarn")}</button>`;
+    if (state === "fail") return html`<button class="btn-tiny" disabled style="color: var(--danger); border-color: var(--danger)">${t("settings.models.backends.failedX")}</button>`;
+    return html`<button class="btn-tiny" onClick=${() => onTestBackend(key)}>${t("settings.models.backends.test")}</button>`;
   };
 
   return html`
     <div class="backends-detail">
       <div class="detail-section">
         <div class="detail-section-head">
-          <h2>External backends</h2>
-          <button class="btn-primary" onClick=${onAddBackend}>+ Add backend</button>
+          <h2>${t("settings.models.backends.title")}</h2>
+          <button class="btn-primary" onClick=${onAddBackend}>${t("settings.models.backends.add")}</button>
         </div>
-        <p class="detail-sub">Cloud and self-hosted inference servers. Bundled local models are installed from each capability's own section.</p>
+        <p class="detail-sub">${t("settings.models.backends.sub")}</p>
 
         ${httpBackends.length === 0 && !hasAnthropic && !codex && !claudeCode
-          ? html`<p class="detail-empty">No external backends yet. Add an HTTP server or the Anthropic API to use cloud or self-hosted models.</p>`
+          ? html`<p class="detail-empty">${t("settings.models.backends.empty")}</p>`
           : null}
 
         ${httpBackends.map(([key, status]) => html`<${HttpBackendRow}
@@ -499,28 +497,28 @@ function BackendsDetail({ overview, anthropicRefreshBusy, codexRefreshBusy, code
         ${hasAnthropic
           ? html`<div class="backend-item">
               <div class="backend-item-main">
-                <div class="backend-item-title"><${ProviderIcon} providerId="anthropic" /> Anthropic API</div>
+                <div class="backend-item-title"><${ProviderIcon} providerId="anthropic" /> ${t("settings.models.backends.anthropic")}</div>
                 <div class="backend-item-meta">
-                  <span>API key ${anthropicConfigured ? "configured" : "not configured"}</span>
+                  <span>${t("settings.models.backends.apiKeyState", { state: t(anthropicConfigured ? "settings.models.backends.configured" : "settings.models.backends.notConfiguredLower") })}</span>
                   ${anthropic.credentialSource === "environment"
-                    ? html`<span class="backend-pill">Environment key</span>`
+                    ? html`<span class="backend-pill">${t("settings.models.backends.envKey")}</span>`
                     : null}
                   <span style="color: ${backendStatusColor(anthropic.status)}">${backendStatusLabel(anthropic.status)}</span>
-                  ${anthropic.models && anthropic.models.length > 0 ? html`<span>${anthropic.models.length} model${anthropic.models.length !== 1 ? "s" : ""}</span>` : null}
+                  ${anthropic.models && anthropic.models.length > 0 ? html`<span>${pluralModels(anthropic.models.length)}</span>` : null}
                   ${anthropic.reason ? html`<span title=${anthropic.reason}>${anthropic.reason}</span>` : null}
                 </div>
               </div>
               <div class="backend-item-actions">
-                <button class="btn-tiny" onClick=${onRefreshAnthropic} disabled=${anthropicBusy}>${anthropicBusy ? "Refreshing…" : "Refresh model list"}</button>
+                <button class="btn-tiny" onClick=${onRefreshAnthropic} disabled=${anthropicBusy}>${anthropicBusy ? t("settings.models.backends.refreshing") : t("settings.models.backends.refreshList")}</button>
                 ${anthropic.credentialSource === "environment"
                   ? html`<button
                       class="btn-tiny"
                       disabled
-                      title="The active key comes from OMNESIS_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY. Change the environment and restart the gateway to replace it."
+                      title=${t("settings.models.backends.envKeyTitle")}
                     >
-                      Environment key
+                      ${t("settings.models.backends.envKey")}
                     </button>`
-                  : html`<button class="btn-tiny" onClick=${onConfigureAnthropic}>${anthropicConfigured ? "Manage key" : "Configure key"}</button>`}
+                  : html`<button class="btn-tiny" onClick=${onConfigureAnthropic}>${t(anthropicConfigured ? "settings.models.backends.manageKey" : "settings.models.backends.configureKey")}</button>`}
               </div>
             </div>`
           : null}
@@ -528,29 +526,29 @@ function BackendsDetail({ overview, anthropicRefreshBusy, codexRefreshBusy, code
         ${codex
           ? html`<div class="backend-item">
               <div class="backend-item-main">
-                <div class="backend-item-title"><${ProviderIcon} providerId="codex" /> Codex</div>
+                <div class="backend-item-title"><${ProviderIcon} providerId="codex" /> ${t("settings.models.backends.codex")}</div>
                 <div class="backend-item-meta">
                   <span style="color: ${backendStatusColor(codex.status)}">${backendStatusLabel(codex.status)}</span>
-                  <span>${codex.loggedIn ? "ChatGPT login active" : "Not logged in"}</span>
+                  <span>${t(codex.loggedIn ? "settings.models.backends.codexLoggedIn" : "settings.models.backends.codexLoggedOut")}</span>
                   ${codexRuntime ? html`<span>${codexRuntime}</span>` : null}
                   ${codexRuntimeUpdate ? html`<span class="codex-runtime-state codex-runtime-state--${runtimeUpdate.tone}">${runtimeUpdate.label}</span>` : null}
                   ${runtimePlan?.targetVersion && runtimePlan.state !== "externally-managed"
-                    ? html`<span>Tested ${runtimePlan.targetVersion}</span>`
+                    ? html`<span>${t("settings.models.backends.testedVersion", { version: runtimePlan.targetVersion })}</span>`
                     : null}
                   ${codexCheckedAt ? html`<span>${codexCheckedAt}</span>` : null}
-                  ${codex.models && codex.models.length > 0 ? html`<span>${codex.models.length} model${codex.models.length !== 1 ? "s" : ""}</span>` : null}
+                  ${codex.models && codex.models.length > 0 ? html`<span>${pluralModels(codex.models.length)}</span>` : null}
                   ${codex.reason ? html`<span title=${codex.reason}>${codex.reason}</span>` : null}
                 </div>
               </div>
               <div class="backend-item-actions">
                 ${runtimeUpdate.action
-                  ? html`<button class="btn-tiny" disabled=${codexLoginPending} title=${codexLoginPending ? "Finish or cancel Codex login first" : null} onClick=${() => onUpdateCodexRuntime(runtimeUpdate.action)}>
-                      ${runtimeUpdate.action === "repair" ? "Repair runtime" : "Update runtime"}
+                  ? html`<button class="btn-tiny" disabled=${codexLoginPending} title=${codexLoginPending ? t("settings.models.backends.finishLoginFirst") : null} onClick=${() => onUpdateCodexRuntime(runtimeUpdate.action)}>
+                      ${t(runtimeUpdate.action === "repair" ? "settings.models.backends.repairRuntime" : "settings.models.backends.updateRuntime")}
                     </button>`
                   : null}
                 <button class="btn-tiny" onClick=${onRefreshCodex} disabled=${codexBusy}>${codexRefreshLabel}</button>
-                <button class="btn-tiny" onClick=${onConfigureCodex} disabled=${codexBusy}>${codex.loggedIn ? "Manage" : "Login"}</button>
-                <button class="btn-tiny danger" onClick=${onRemoveCodex} disabled=${codexBusy}>Remove</button>
+                <button class="btn-tiny" onClick=${onConfigureCodex} disabled=${codexBusy}>${t(codex.loggedIn ? "settings.models.backends.manage" : "settings.models.backends.login")}</button>
+                <button class="btn-tiny danger" onClick=${onRemoveCodex} disabled=${codexBusy}>${t("settings.models.remove")}</button>
               </div>
             </div>`
           : null}
@@ -558,19 +556,19 @@ function BackendsDetail({ overview, anthropicRefreshBusy, codexRefreshBusy, code
         ${claudeCode
           ? html`<div class="backend-item">
               <div class="backend-item-main">
-                <div class="backend-item-title"><${ProviderIcon} providerId="claude-code" /> Claude Code</div>
+                <div class="backend-item-title"><${ProviderIcon} providerId="claude-code" /> ${t("settings.models.backends.claudeCode")}</div>
                 <div class="backend-item-meta">
                   <span style="color: ${backendStatusColor(claudeCode.status)}">${backendStatusLabel(claudeCode.status)}</span>
-                  <span>${claudeCode.loggedIn ? `Signed in${claudeCodeAccount ? ` (${claudeCodeAccount})` : ""}` : "Not signed in"}</span>
-                  ${claudeCode.runtime?.version ? html`<span>CLI ${claudeCode.runtime.version}</span>` : null}
-                  ${claudeCode.refreshedAt ? html`<span>last checked ${new Date(claudeCode.refreshedAt).toLocaleTimeString()}</span>` : null}
-                  ${claudeCode.models?.length > 0 ? html`<span>${claudeCode.models.length} model${claudeCode.models.length !== 1 ? "s" : ""}</span>` : null}
+                  <span>${claudeCode.loggedIn ? (claudeCodeAccount ? t("settings.models.backends.signedInAs", { account: claudeCodeAccount }) : t("settings.models.backends.signedIn")) : t("settings.models.backends.notSignedIn")}</span>
+                  ${claudeCode.runtime?.version ? html`<span>${t("settings.models.codex.cliVersion", { version: claudeCode.runtime.version })}</span>` : null}
+                  ${claudeCode.refreshedAt ? html`<span>${t("settings.models.backends.lastChecked", { time: new Date(claudeCode.refreshedAt).toLocaleTimeString(getLocale()) })}</span>` : null}
+                  ${claudeCode.models?.length > 0 ? html`<span>${pluralModels(claudeCode.models.length)}</span>` : null}
                   ${claudeCode.status !== "ok" && claudeCode.reason ? html`<span title=${claudeCode.reason}>${claudeCode.reason}</span>` : null}
                 </div>
               </div>
               <div class="backend-item-actions">
-                <button class="btn-tiny" onClick=${onRefreshClaudeCode} disabled=${claudeCodeBusy}>${claudeCodeBusy ? "Checking…" : claudeCode.loggedIn ? "Refresh model list" : "Check status"}</button>
-                <button class="btn-tiny" onClick=${onConfigureClaudeCode} disabled=${claudeCodeBusy}>${claudeCode.loggedIn ? "Manage" : "Sign-in help"}</button>
+                <button class="btn-tiny" onClick=${onRefreshClaudeCode} disabled=${claudeCodeBusy}>${claudeCodeBusy ? t("settings.models.backends.checking") : claudeCode.loggedIn ? t("settings.models.backends.refreshList") : t("settings.models.backends.checkStatus")}</button>
+                <button class="btn-tiny" onClick=${onConfigureClaudeCode} disabled=${claudeCodeBusy}>${t(claudeCode.loggedIn ? "settings.models.backends.manage" : "settings.models.backends.signInHelp")}</button>
               </div>
             </div>`
           : null}
@@ -597,8 +595,8 @@ function DecisionActiveStatus({ assignment, checks, onVerify }) {
     <div class="decision-active-status">
       ${check
         ? html`<${DecisionCheckLine} check=${check} model=${assignment.model} />`
-        : html`<span class="decision-verify-hint">Send one test decision to check that it answers.</span>`}
-      <button class="btn-tiny" disabled=${check?.state === "checking"} onClick=${() => onVerify(key, assignment.model)}>Verify</button>
+        : html`<span class="decision-verify-hint">${t("settings.models.decision.verifyHint")}</span>`}
+      <button class="btn-tiny" disabled=${check?.state === "checking"} onClick=${() => onVerify(key, assignment.model)}>${t("settings.models.decision.verify")}</button>
     </div>
   `;
 }
@@ -635,7 +633,7 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
         ${enabled && display
           ? html`<div class=${`cap-detail-active${runtimeWarning ? " cap-detail-active--warning" : ""}`}>
               <div class="cap-detail-active-head">
-                ${runtimeWarning ? html`<${WarningTriangle} label="Repeated model failures" />` : html`<span class="cap-detail-tick">✓</span>`}
+                ${runtimeWarning ? html`<${WarningTriangle} label=${t("settings.models.repeatedFailures")} />` : html`<span class="cap-detail-tick">✓</span>`}
                 <div>
                   <div class="cap-detail-active-model">
                     ${assignment.kind === "decision"
@@ -652,33 +650,33 @@ export function CapabilityDetail({ role, overview, decisionChecks, onOpenPicker,
             </div>`
           : configured
           ? html`<div class="cap-detail-warn">
-              <strong>Configured, but unavailable.</strong>
-              ${assignment.reason ? html` ${assignment.reason}` : " The model or backend isn't reachable right now."}
+              <strong>${t("settings.models.cap.configuredUnavailable")}</strong>
+              ${assignment.reason ? html` ${assignment.reason}` : t("settings.models.cap.unreachableFallback")}
             </div>`
-          : html`<div class="cap-detail-off">Not configured. Choose a model to enable ${cap?.title ?? role}.</div>`}
+          : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}</div>`}
       </div>
 
       <div class="cap-detail-actions">
-        <button class="btn-primary" onClick=${onOpenPicker}>Choose model</button>
+        <button class="btn-primary" onClick=${onOpenPicker}>${t("settings.models.cap.chooseModel")}</button>
         ${isDecisionRole(role) && overview.inference.decisionChatModels !== true
           ? null
-          : html`<button class="btn-secondary" onClick=${onAddBackend}>Add backend</button>`}
-        ${configured && !inheritedCompiler ? html`<button class="btn-secondary" onClick=${onDisable}>${role === "watch-compiler" ? "Use Agent model" : "Disable"}</button>` : null}
+          : html`<button class="btn-secondary" onClick=${onAddBackend}>${t("settings.models.cap.addBackend")}</button>`}
+        ${configured && !inheritedCompiler ? html`<button class="btn-secondary" onClick=${onDisable}>${role === "watch-compiler" ? t("settings.models.cap.useAgentModel") : t("settings.models.cap.disable")}</button>` : null}
       </div>
 
       ${enabled && display ? null : behaviorEditor}
 
       ${role === "embedder"
-        ? html`<div class="cap-detail-hint">Switching the embedder rebuilds the vector index gracefully — search stays live on the current model and switches automatically when the new index is ready. A hard cutover (offered when switching) stops the old model immediately, leaving keyword-only search until the rebuild finishes.</div>`
+        ? html`<div class="cap-detail-hint">${t("settings.models.cap.embedderHint")}</div>`
         : null}
       ${role === "transcriber"
-        ? html`<div class="cap-detail-hint">A transcriber is a local Whisper model, or an HTTP backend that serves the OpenAI audio transcription API (<code>/v1/audio/transcriptions</code>): whisper.cpp's <code>whisper-server</code>, speaches, vLLM, llama-server or Ollama with a speech model such as Qwen3-ASR, or OpenAI. A chat or embedding model cannot transcribe, whatever server lists it; Omnesis checks a backend before assigning it.</div>
-            <div class="cap-detail-hint">Voice notes are transcribed as sources sync. Already-ingested voice notes are <strong>not</strong> re-transcribed automatically; resync a source to reprocess it.</div>
+        ? html`<div class="cap-detail-hint">${tRich("settings.models.cap.transcriberHint1", { endpoint: html`<code>/v1/audio/transcriptions</code>`, whisperServer: html`<code>whisper-server</code>` })}</div>
+            <div class="cap-detail-hint">${tRich("settings.models.cap.transcriberHint2", { not: html`<strong>${t("settings.models.cap.notWord")}</strong>` })}</div>
             <${GatewayDictationSetting} />`
         : null}
       ${role === "agent" ? html`<${NoteAgentSetting} statusRevision=${overview} />` : null}
       ${role === "ocr"
-        ? html`<div class="cap-detail-hint">Images and scanned PDFs are OCR'd as sources sync. Already-ingested attachments are <strong>not</strong> re-OCR'd automatically; resync a source to reprocess them.</div>`
+        ? html`<div class="cap-detail-hint">${tRich("settings.models.cap.ocrHint", { not: html`<strong>${t("settings.models.cap.notWord")}</strong>` })}</div>`
         : null}
       ${role === "entailment-verifier"
         ? html`<${EntailmentPromptStyle} />`
@@ -706,19 +704,19 @@ function EntailmentPromptStyle() {
     const res = await patchAdminConfig({ inference: { entailment: { promptStyle: next } } });
     if (!res.ok) {
       setStyle(prev);
-      setError(res.body?.error ?? "Failed to save the prompt style.");
+      setError(res.body?.error ?? t("settings.models.entailment.saveError"));
     }
   }
   return html`
     <div class="cap-detail-hint">
-      <strong>Prompt style.</strong> How the verifier is asked for its verdict:
+      <strong>${t("settings.models.entailment.title")}</strong> ${t("settings.models.entailment.intro")}
       <label class="cap-prompt-style-opt">
         <input type="radio" name="entailment-prompt-style" checked=${style === "judge"} disabled=${style === null} onChange=${() => pick("judge")} />
-        Generic judge — any chat-capable model
+        ${t("settings.models.entailment.judge")}
       </label>
       <label class="cap-prompt-style-opt">
         <input type="radio" name="entailment-prompt-style" checked=${style === "minicheck"} disabled=${style === null} onChange=${() => pick("minicheck")} />
-        MiniCheck convention — for MiniCheck-family fact checkers
+        ${t("settings.models.entailment.minicheck")}
       </label>
       ${error ? html`<div class="cap-detail-warn">${error}</div>` : null}
     </div>
@@ -752,10 +750,10 @@ export function GatewayDictationSetting() {
     setError(null);
     try {
       const res = await patchAdminConfig({ inference: { dictation: { transcribeOnGateway: next } } });
-      if (!res.ok) setError(res.body?.error ?? "Failed to save the setting.");
+      if (!res.ok) setError(res.body?.error ?? t("settings.models.saveSettingError"));
       await refresh();
     } catch {
-      setError("Failed to save the setting.");
+      setError(t("settings.models.saveSettingError"));
     } finally {
       setBusy(false);
     }
@@ -764,21 +762,21 @@ export function GatewayDictationSetting() {
   return html`
     <div class="detail-section cap-dictation">
       <div class="models-cloud-control">
-        <h2>Transcribe voice notes in the Gateway</h2>
+        <h2>${t("settings.models.dictation.title")}</h2>
         <button type="button" class="models-cloud-switch" role="switch"
           aria-checked=${dictation.enabled}
-          aria-label="Transcribe voice notes in the Gateway" disabled=${busy}
+          aria-label=${t("settings.models.dictation.title")} disabled=${busy}
           onClick=${toggle}>
           <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
         </button>
-        <span role="status">${busy ? "Saving…" : dictation.enabled ? "On" : "Off"}</span>
+        <span role="status">${busy ? t("settings.models.keyForm.saving") : dictation.enabled ? t("settings.models.dictation.on") : t("settings.models.dictation.off")}</span>
       </div>
       <p class="cap-detail-desc">
-        When enabled, the raw audio will be sent to your gateway to be transcribed. The watch/phone’s local audio transcription will still be sent as fallback.
+        ${t("settings.models.dictation.desc")}
       </p>
       ${dictation.enabled && !dictation.modelAssigned
         ? html`<div class="cap-detail-hint">
-            <strong>Not in use yet.</strong> ${dictation.reason ?? "No transcriber model can run."} Notes keep the phone's own transcript until a transcriber is available.
+            <strong>${t("settings.models.notInUseYet")}</strong> ${t("settings.models.dictation.fallback", { reason: dictation.reason ?? t("settings.models.dictation.noModel") })}
           </div>`
         : null}
       ${error ? html`<div class="cap-detail-warn" role="alert">${error}</div>` : null}
@@ -816,10 +814,10 @@ export function NoteAgentSetting({ statusRevision } = {}) {
     setError(null);
     try {
       const res = await patchAdminConfig(noteAgentSettingPatch(!noteAgent.enabled));
-      if (!res.ok) setError(res.body?.error ?? "Failed to save the setting.");
+      if (!res.ok) setError(res.body?.error ?? t("settings.models.saveSettingError"));
       await refresh();
     } catch {
-      setError("Failed to save the setting.");
+      setError(t("settings.models.saveSettingError"));
     } finally {
       setBusy(false);
     }
@@ -828,21 +826,21 @@ export function NoteAgentSetting({ statusRevision } = {}) {
   return html`
     <div class="detail-section cap-note-agent">
       <div class="models-cloud-control">
-        <h2>Act on Tell Omnesis notes</h2>
+        <h2>${t("settings.models.noteAgent.title")}</h2>
         <button type="button" class="models-cloud-switch" role="switch"
           aria-checked=${noteAgent.enabled}
-          aria-label="Act on Tell Omnesis notes" disabled=${busy}
+          aria-label=${t("settings.models.noteAgent.title")} disabled=${busy}
           onClick=${toggle}>
           <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
         </button>
-        <span role="status">${busy ? "Saving…" : noteAgent.enabled ? "On" : "Off"}</span>
+        <span role="status">${busy ? t("settings.models.keyForm.saving") : noteAgent.enabled ? t("settings.models.dictation.on") : t("settings.models.dictation.off")}</span>
       </div>
       <p class="cap-detail-desc">
-        When on, this model reads each note you tell Omnesis from the portal, the apps or the CLI, in one short turn per note, and acts on it: it adds, completes or moves your tasks, remembers facts you state and answers questions. Notes told while it is off are only saved, and are not read later.
+        ${t("settings.models.noteAgent.desc")}
       </p>
       ${noteAgent.enabled && !noteAgent.modelAssigned
         ? html`<div class="cap-detail-hint">
-            <strong>Not in use yet.</strong> The Agent model is missing or unavailable, so notes are saved but won’t create or update tasks.
+            <strong>${t("settings.models.notInUseYet")}</strong> ${t("settings.models.noteAgent.missing")}
           </div>`
         : null}
       ${error ? html`<div class="cap-detail-warn" role="alert">${error}</div>` : null}
@@ -1292,7 +1290,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     }
     try {
       const res = await activateModel(entry.id, catalogRole, role);
-      flashOk(res.willReindex ? `Activated ${entry.name} — reindex started.` : `Activated ${entry.name}.`);
+      flashOk(t(res.willReindex ? "settings.models.activatedReindex" : "settings.models.activated", { name: entry.name }));
       await refresh();
     } catch (e) {
       flashErr(e?.message ?? String(e));
@@ -1326,7 +1324,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     setCloudBusy(true);
     try {
       const res = await patchAdminConfig({ inference: { allowRemoteInference: enabled } });
-      if (!res.ok) throw new Error(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
+      if (!res.ok) throw new Error(res.body?.errors?.[0]?.message ?? res.body?.error ?? t("settings.models.updateConfigError"));
       await refresh();
       flashOk(`Cloud inference ${enabled ? "enabled" : "disabled"}.`);
     } catch (e) { flashErr(e?.message ?? String(e)); }
@@ -1614,10 +1612,10 @@ export function ModelsView({ section, onModelsRefresh }) {
   // ── Render ──────────────────────────────────────────────────────────────
 
   if (error && !overview) {
-    return html`<div class="config-view"><div class="config-banner error">Failed to load models: ${error}</div></div>`;
+    return html`<div class="config-view"><div class="config-banner error">${t("settings.models.loadError", { error })}</div></div>`;
   }
   if (!overview) {
-    return html`<div class="config-view"><p class="config-empty">Loading models…</p></div>`;
+    return html`<div class="config-view"><p class="config-empty">${t("settings.models.loading")}</p></div>`;
   }
 
   return html`
@@ -1625,12 +1623,12 @@ export function ModelsView({ section, onModelsRefresh }) {
       ${view !== "grid"
         ? html`<header class="config-header">
             <div>
-                <button class="models-back" onClick=${() => navigate("/portal/settings/models")}>← Models</button>
+                <button class="models-back" onClick=${() => navigate("/portal/settings/models")}>${t("settings.models.back")}</button>
                 ${
                   // A capability's detail opens with its own titled hero card,
                   // so only the backend list needs a heading of its own.
                   view === "backends"
-                    ? html`<h2 class="models-section-title">Backends</h2>`
+                    ? html`<h2 class="models-section-title">${t("settings.models.backendsHeading")}</h2>`
                     : null
                 }
             </div>
@@ -1641,22 +1639,22 @@ export function ModelsView({ section, onModelsRefresh }) {
       <${ModelHealthWarnings} overview=${overview} role=${view === "capability" ? role : null} />
       ${codexRuntimeError
         ? html`<div class="config-banner error" role="alert">
-            Codex runtime status unavailable: ${codexRuntimeError}
-            <button class="btn-tiny" onClick=${refreshCodexRuntimePlan}>Retry</button>
+            ${t("settings.models.codexStatusError", { error: codexRuntimeError })}
+            <button class="btn-tiny" onClick=${refreshCodexRuntimePlan}>${t("settings.models.retry")}</button>
           </div>`
         : null}
 
       ${view === "grid" ? html`<div class="detail-section models-cloud-inference">
         <div class="models-cloud-control">
-          <h2>Cloud inference</h2>
+          <h2>${t("settings.models.cloudTitle")}</h2>
           <button type="button" class="models-cloud-switch" role="switch"
             aria-checked=${overview.inference.allowRemoteInference === true}
-            aria-label="Allow cloud inference" disabled=${cloudBusy}
+            aria-label=${t("settings.models.cloudAria")} disabled=${cloudBusy}
             onClick=${() => setCloudPermission(overview.inference.allowRemoteInference !== true)}>
-            <span class="sr-only">${overview.inference.allowRemoteInference === true ? "Disable cloud inference" : "Enable cloud inference…"}</span>
+            <span class="sr-only">${t(overview.inference.allowRemoteInference === true ? "settings.models.cloudDisableSr" : "settings.models.cloudEnableSr")}</span>
             <span class="models-cloud-switch-thumb" aria-hidden="true"></span>
           </button>
-          <span role="status">${cloudBusy ? "Saving…" : overview.inference.allowRemoteInference === true ? "Enabled" : "Disabled"}</span>
+          <span role="status">${cloudBusy ? t("settings.models.keyForm.saving") : overview.inference.allowRemoteInference === true ? t("settings.models.enabled") : t("settings.models.disabled")}</span>
         </div>
       </div>` : null}
       <${CloudInferenceConsentModal}

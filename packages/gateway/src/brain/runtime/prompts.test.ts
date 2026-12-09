@@ -2938,3 +2938,13 @@ test("a log-shaped page's review steers a notification record to retirement", ()
     "retire it with knowledge_retire when it only records routine notifications",
   );
 });
+
+test("buildCognitionSystemPrompt includes a # Language section only for non-English locales", () => {
+  const base = buildCognitionSystemPrompt({ notesMaxBytes: 4096 });
+  expect(buildCognitionSystemPrompt({ notesMaxBytes: 4096, locale: "en" })).toBe(base);
+  expect(base).not.toContain("# Language");
+
+  const itPrompt = buildCognitionSystemPrompt({ notesMaxBytes: 4096, locale: "it" });
+  expect(itPrompt).toContain("# Language");
+  expect(itPrompt).toContain("Italian (`it`)");
+});

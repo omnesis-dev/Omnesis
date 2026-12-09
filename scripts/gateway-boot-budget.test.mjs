@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import * as ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { gatewayBootBudgetMs, gatewayBootBudgetSeconds } from "./lib/boot-budget.mjs";
@@ -208,5 +209,190 @@ describe("every consumer reads the shared budget", () => {
       }
     }
     expect(offenders, "these wait for a gateway on a budget of their own").toEqual([]);
+  });
+});
+
+/**
+ * The waits above bound each boot; the test around a boot has to outlast it.
+ * A test that starts or restarts a harness gateway in its own body spends up
+ * to one boot budget per boot before its first assertion can fail, so a fixed
+ * limit sized from a fast machine's boots expires on a slow runner while every
+ * boot is still healthy. That is how a scenario with four boots under a fixed
+ * 90 s limit timed out on Windows, where each boot took about 22 s.
+ *
+ * Every E2E test that boots in its body must therefore run under a limit
+ * larger than its boots at the shared budget. The limit is evaluated with the
+ * budget substituted, so `n * gatewayBootBudgetMs() + margin` passes for any
+ * budget and a literal passes only while it covers the boots.
+ *
+ * Boots are the calls the harnesses expose: `restartGateway()`, and `start()`
+ * on a harness constructed in the same test body. A boot inside a helper
+ * defined elsewhere is not seen.
+ */
+describe("every E2E test that boots a gateway in its body", () => {
+  const E2E_DIR = "packages/collector/src/e2e";
+  const HARNESSES = new Set(["E2EHarness", "MultiCollectorHarness", "SyntheticE2EHarness"]);
+  const budgetMs = gatewayBootBudgetMs();
+  const defaultTimeoutMs = Number(
+    /testTimeout:\s*([\d_]+)/
+      .exec(readFileSync(join(ROOT, "vitest.config.ts"), "utf8"))?.[1]
+      ?.replace(/_/g, ""),
+  );
+
+  /** The root identifier of a callee chain: `test` for `test.each([...])`. */
+  const calleeRoot = (expr) => {
+    while (ts.isCallExpression(expr) || ts.isPropertyAccessExpression(expr)) expr = expr.expression;
+    return ts.isIdentifier(expr) ? expr.text : undefined;
+  };
+
+  /** A test or describe call's timeout: the number after its body, or `timeout` in its options. */
+  const limitOf = (call, sf) => {
+    const fnIndex = call.arguments.findIndex(
+      (a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a),
+    );
+    if (fnIndex < 0) return undefined;
+    const limit =
+      call.arguments[fnIndex + 1] ??
+      call.arguments.slice(1, fnIndex).find(ts.isObjectLiteralExpression);
+    if (!limit || !ts.isObjectLiteralExpression(limit)) return limit;
+    const prop = limit.properties.find((p) => p.name?.getText(sf) === "timeout");
+    return prop && ts.isPropertyAssignment(prop) ? prop.initializer : undefined;
+  };
+
+  const timeoutsOf = (sf) => {
+    const consts = new Map();
+    let fileTimeout;
+    const scan = (node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        consts.set(node.name.text, node.initializer);
+      }
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.getText(sf) === "vi.setConfig" &&
+        node.arguments[0] &&
+        ts.isObjectLiteralExpression(node.arguments[0])
+      ) {
+        const prop = node.arguments[0].properties.find(
+          (p) => p.name?.getText(sf) === "testTimeout",
+        );
+        if (prop && ts.isPropertyAssignment(prop)) fileTimeout = prop.initializer;
+      }
+      ts.forEachChild(node, scan);
+    };
+    scan(sf);
+    return { consts, fileTimeout };
+  };
+
+  /** Milliseconds, with the shared budget substituted; undefined when not a plain sum or product. */
+  const evaluate = (expr, consts, seen = new Set()) => {
+    if (ts.isParenthesizedExpression(expr)) return evaluate(expr.expression, consts, seen);
+    if (ts.isNumericLiteral(expr)) return Number(expr.text);
+    if (ts.isCallExpression(expr) && expr.expression.getText() === "gatewayBootBudgetMs")
+      return budgetMs;
+    if (ts.isIdentifier(expr) && consts.has(expr.text) && !seen.has(expr.text)) {
+      return evaluate(consts.get(expr.text), consts, new Set([...seen, expr.text]));
+    }
+    if (ts.isBinaryExpression(expr)) {
+      const left = evaluate(expr.left, consts, seen);
+      const right = evaluate(expr.right, consts, seen);
+      if (left === undefined || right === undefined) return undefined;
+      if (expr.operatorToken.kind === ts.SyntaxKind.PlusToken) return left + right;
+      if (expr.operatorToken.kind === ts.SyntaxKind.AsteriskToken) return left * right;
+    }
+    return undefined;
+  };
+
+  const bootsIn = (body) => {
+    const harnesses = new Set();
+    const collect = (node) => {
+      const assigned =
+        ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)
+          ? [node.name.text, node.initializer]
+          : ts.isBinaryExpression(node) &&
+              node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+              ts.isIdentifier(node.left)
+            ? [node.left.text, node.right]
+            : undefined;
+      if (
+        assigned?.[1] &&
+        ts.isNewExpression(assigned[1]) &&
+        HARNESSES.has(assigned[1].expression.getText())
+      ) {
+        harnesses.add(assigned[0]);
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(body);
+    let boots = 0;
+    const count = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text;
+        const receiver = node.expression.expression;
+        if (method === "restartGateway") boots += 1;
+        if (method === "start" && ts.isIdentifier(receiver) && harnesses.has(receiver.text))
+          boots += 1;
+      }
+      ts.forEachChild(node, count);
+    };
+    count(body);
+    return boots;
+  };
+
+  it("runs under a limit larger than its boots at the shared budget", () => {
+    expect(defaultTimeoutMs).toBeGreaterThan(0);
+    const files = execFileSync("git", ["ls-files", "-z", "--", E2E_DIR], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter((file) => file.endsWith(".e2e.test.ts"));
+    expect(files.length).toBeGreaterThan(0);
+    const offenders = [];
+    let checked = 0;
+    for (const file of files) {
+      const sf = ts.createSourceFile(
+        file,
+        readFileSync(join(ROOT, file), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const { consts, fileTimeout } = timeoutsOf(sf);
+      const visit = (node) => {
+        if (ts.isCallExpression(node) && ["test", "it"].includes(calleeRoot(node.expression))) {
+          const fnIndex = node.arguments.findIndex(
+            (a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a),
+          );
+          const boots = fnIndex < 0 ? 0 : bootsIn(node.arguments[fnIndex].body);
+          if (boots > 0) {
+            checked += 1;
+            // The test's own limit, else the nearest enclosing describe's, else the file's.
+            let limit;
+            for (let at = node; at && limit === undefined; at = at.parent) {
+              if (
+                ts.isCallExpression(at) &&
+                (at === node || calleeRoot(at.expression) === "describe")
+              ) {
+                limit = limitOf(at, sf);
+              }
+            }
+            limit ??= fileTimeout;
+            const ms = limit === undefined ? defaultTimeoutMs : evaluate(limit, consts);
+            if (ms === undefined || ms <= boots * budgetMs) {
+              const title = node.arguments[0];
+              const name = ts.isStringLiteralLike(title) ? title.text : title.getText(sf);
+              offenders.push(`${file} > ${name}`);
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    // The scan has to be finding the tests it exists for, or it proves nothing.
+    expect(checked).toBeGreaterThan(50);
+    expect(
+      offenders,
+      "these boot a gateway in their body under a limit the boots alone can use up",
+    ).toEqual([]);
   });
 });

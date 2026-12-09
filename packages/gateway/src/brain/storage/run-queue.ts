@@ -610,15 +610,16 @@ export function pullForwardReadyCognitionRun(
   return res.changes > 0;
 }
 
+/** The retention index is also the global settlement-time order, across both statuses. */
+export const RECENT_SETTLED_COGNITION_RUNS_SQL = `SELECT * FROM cognition_runs INDEXED BY idx_cognition_runs_retention
+  WHERE status IN ('completed', 'failed') AND completed_at IS NOT NULL
+  ORDER BY completed_at DESC, id DESC
+  LIMIT ?`;
+
 /** Most recently completed or failed runs, ordered by settlement time. */
 export function listRecentSettledCognitionRuns(db: Db, limit: number = 10): CognitionRunRow[] {
   return db
-    .prepare<[number], CognitionRunDbRow>(
-      `SELECT * FROM cognition_runs
-        WHERE status IN ('completed', 'failed') AND completed_at IS NOT NULL
-        ORDER BY completed_at DESC, id DESC
-        LIMIT ?`,
-    )
+    .prepare<[number], CognitionRunDbRow>(RECENT_SETTLED_COGNITION_RUNS_SQL)
     .all(limit)
     .map(rowToRun);
 }

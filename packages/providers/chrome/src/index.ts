@@ -136,6 +136,7 @@ export default defineSource({
   authType: "local",
   unitName: "bookmarks",
   contract: {
+    outputRevision: 1,
     // The host resolves the stored cursor against this before `sync` runs,
     // so an unrecognised value is refused as unreadable rather than read as
     // "no bookmarks yet".
@@ -163,6 +164,7 @@ export default defineSource({
 
   config: configSchema.object({
     basePath: configSchema.path({
+      change: "next-sync",
       label: "Chrome user-data folder",
       // Member-scoped: it names a folder on one machine, and a second machine
       // hosting this source has Chrome's data in its own place.
@@ -174,6 +176,7 @@ export default defineSource({
       help: "Leave blank to use this machine's standard Chrome location",
     }),
     profileDir: configSchema.string({
+      change: "next-sync",
       label: "Profile folder",
       scope: "member",
       advanced: true,
