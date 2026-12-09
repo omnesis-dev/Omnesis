@@ -42,6 +42,10 @@ export interface StoredGrant {
   label?: string;
   /** Beeper's own id for the account (one connected network) this source reads. */
   beeper_account?: string;
+  /** The network as Beeper names it: "Instagram". */
+  network?: string;
+  /** Beeper's bridge type for the network, steadier than its name: "instagramgo". */
+  bridge_type?: string;
   /** Set when Beeper answered 401 to the token: the operator must sign in again. */
   rejected_at?: string;
 }
@@ -53,6 +57,8 @@ export function grantFromTokens(
     client_id?: string;
     label?: string;
     beeper_account?: string;
+    network?: string;
+    bridge_type?: string;
   },
 ): StoredGrant {
   return {
@@ -65,6 +71,8 @@ export function grantFromTokens(
     ...(tokens.scope ? { scope: tokens.scope } : {}),
     ...(base.label ? { label: base.label } : {}),
     ...(base.beeper_account ? { beeper_account: base.beeper_account } : {}),
+    ...(base.network ? { network: base.network } : {}),
+    ...(base.bridge_type ? { bridge_type: base.bridge_type } : {}),
   };
 }
 

@@ -134,6 +134,8 @@ describe("Beeper sign-in", () => {
       scope: "read",
       label: "LinkedIn via Beeper",
       beeper_account: "linkedin",
+      network: "LinkedIn",
+      bridge_type: "linkedin",
     });
     expect((await readGrant("matrix", dir))?.label).toBe("Beeper chats");
     expect((await readGrant("instagramgo", dir))?.label).toBe("Instagram via Beeper");
@@ -329,27 +331,45 @@ describe("sourcesFor", () => {
         ...toAccount(LINKEDIN_ACCOUNT),
         accountID: "instagramgo.1",
         network: "Instagram",
+        bridge: { type: "instagramgo" },
         user: { id: "@a:beeper.example", username: "first" },
       },
       {
         ...toAccount(LINKEDIN_ACCOUNT),
         accountID: "instagramgo.2",
         network: "Instagram",
+        bridge: { type: "instagramgo" },
         user: { id: "@b:beeper.example", username: "second" },
       },
     ];
     expect(sourcesFor(accounts)).toEqual([
-      { accountId: "matrix", beeperAccount: "matrix", label: "Beeper chats" },
-      { accountId: "linkedin", beeperAccount: "linkedin", label: "LinkedIn via Beeper" },
+      {
+        accountId: "matrix",
+        beeperAccount: "matrix",
+        label: "Beeper chats",
+        network: "Beeper",
+        bridgeType: "matrix",
+      },
+      {
+        accountId: "linkedin",
+        beeperAccount: "linkedin",
+        label: "LinkedIn via Beeper",
+        network: "LinkedIn",
+        bridgeType: "linkedin",
+      },
       {
         accountId: "instagramgo.1",
         beeperAccount: "instagramgo.1",
         label: "Instagram via Beeper (first)",
+        network: "Instagram",
+        bridgeType: "instagramgo",
       },
       {
         accountId: "instagramgo.2",
         beeperAccount: "instagramgo.2",
         label: "Instagram via Beeper (second)",
+        network: "Instagram",
+        bridgeType: "instagramgo",
       },
     ]);
     expect(accountKey("imessage_ab/c d")).toBe("imessage_ab-c-d");

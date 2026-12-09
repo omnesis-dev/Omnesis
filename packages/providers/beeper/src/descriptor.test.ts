@@ -9,7 +9,8 @@ import { resolveSourceState } from "@omnesis/source-sdk";
 import { fakeProviderHost } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { BeeperClient } from "./client.js";
-import { MemoryTokens } from "./credentials.js";
+import { MemoryTokens, writeGrant } from "./credentials.js";
+import { beeperIcon } from "./icons.js";
 import { BeeperSource } from "./source.js";
 import { beeperStateSpec } from "./state.js";
 import { FakeBeeper, JAMIE, LINKEDIN_ACCOUNT, MAYA, msg } from "./testing/fake-beeper.js";
@@ -154,6 +155,40 @@ describe("Beeper descriptor contract", () => {
     expect(b.accountId).toBe("juno-beeper.example");
     expect(a.client).not.toBe(b.client);
     expect(await provider.credentialState!(a)).toEqual({ status: "never-connected" });
+  });
+
+  test("each network's source shows that network's icon", async () => {
+    const configDir = join(tmpdir(), `omnesis-beeper-${randomUUID()}`);
+    const host = fakeProviderHost({ configDir });
+    const grant = { base_url: "http://localhost:23373", access_token: "fake-token" };
+    await writeGrant(
+      "instagramgo.1",
+      { ...grant, network: "Instagram", bridge_type: "instagramgo" },
+      configDir,
+    );
+    await writeGrant("matrix", { ...grant, network: "Beeper", bridge_type: "matrix" }, configDir);
+    // A grant that names neither: the account id still starts with the bridge type.
+    await writeGrant("twitter.48", grant, configDir);
+
+    const iconFor = async (accountId: string) => {
+      const ctx = await provider.createContext!({
+        accountId,
+        providerId: ProviderId(`beeper:${accountId}`),
+        host,
+      });
+      const instance = await entry.create(
+        {
+          providerId: ProviderId(`beeper:${accountId}`),
+          sourceId: SourceId(`beeper:${accountId}`),
+          config: {},
+        } as Parameters<typeof entry.create>[0],
+        ctx,
+      );
+      return instance.icon;
+    };
+    expect((await iconFor("instagramgo.1"))?.url).toContain("domain=instagram.com");
+    expect((await iconFor("twitter.48"))?.url).toContain("domain=x.com");
+    expect(await iconFor("matrix")).toBe(beeperIcon);
   });
 
   test("the history setting defaults to a year and is the only setting", () => {

@@ -183,6 +183,8 @@ export async function authenticateWith(
           client_id: clientId,
           label: source.label,
           beeper_account: source.beeperAccount,
+          ...(source.network ? { network: source.network } : {}),
+          ...(source.bridgeType ? { bridge_type: source.bridgeType } : {}),
         }),
         session.host.configDir,
       );
@@ -225,6 +227,10 @@ export interface BeeperSourceAccount {
   beeperAccount: string;
   /** "LinkedIn via Beeper". */
   label: string;
+  /** The network as Beeper names it: "LinkedIn". */
+  network?: string;
+  /** Beeper's bridge type for the network: "linkedin", "instagramgo". */
+  bridgeType?: string;
 }
 
 /** Beeper's account id as an Omnesis account id. */
@@ -252,7 +258,14 @@ export function sourcesFor(accounts: readonly BeeperAccount[]): BeeperSourceAcco
     // Two accounts on one network are told apart by the handle Beeper shows.
     const handle = account.user?.username?.trim();
     const label = (perNetwork.get(network) ?? 0) > 1 && handle ? `${base} (${handle})` : base;
-    sources.push({ accountId, beeperAccount: account.accountID, label });
+    const bridgeType = account.bridge?.type?.trim();
+    sources.push({
+      accountId,
+      beeperAccount: account.accountID,
+      label,
+      ...(account.network?.trim() ? { network: account.network.trim() } : {}),
+      ...(bridgeType ? { bridgeType } : {}),
+    });
   }
   return sources;
 }

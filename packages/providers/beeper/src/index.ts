@@ -4,7 +4,7 @@
 import { config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
 import { BeeperClient } from "./client.js";
 import { grantState, readGrant, StoredTokens } from "./credentials.js";
-import { beeperIcon } from "./icons.js";
+import { beeperIcon, networkIcon } from "./icons.js";
 import { authenticate, cleanupCredentials, discoverAccounts } from "./provider.js";
 import { BeeperSource } from "./source.js";
 import { beeperStateSpec, decodeBeeperCursor } from "./state.js";
@@ -29,6 +29,10 @@ export interface BeeperContext {
   beeperAccount: string;
   /** "LinkedIn via Beeper". */
   label?: string;
+  /** The network as Beeper names it, when the sign-in recorded it. */
+  network?: string;
+  /** Beeper's bridge type for the network, when the sign-in recorded it. */
+  bridgeType?: string;
 }
 
 const settings = config.object({
@@ -196,6 +200,8 @@ export default defineProvider<BeeperContext>({
       client,
       beeperAccount: grant?.beeper_account ?? id,
       ...(grant?.label ? { label: grant.label } : {}),
+      ...(grant?.network ? { network: grant.network } : {}),
+      ...(grant?.bridge_type ? { bridgeType: grant.bridge_type } : {}),
     };
   },
 
@@ -241,7 +247,10 @@ export default defineProvider<BeeperContext>({
           ...(host ? { now: () => host.now().getTime() } : {}),
         });
         return {
-          icon: beeperIcon,
+          // The network's own mark. Beeper's account ids start with the bridge
+          // type ("instagramgo.1234"), which names the network when the grant
+          // carries neither the bridge type nor the network.
+          icon: networkIcon(ctx.bridgeType, ctx.network, ctx.beeperAccount.split(".")[0]),
           ...(ctx.label ? { label: ctx.label } : {}),
           sync: (cursor, opts) => source.sync(decodeBeeperCursor(cursor), opts),
         };
