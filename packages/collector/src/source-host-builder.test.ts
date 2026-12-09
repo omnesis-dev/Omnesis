@@ -50,6 +50,28 @@ describe("the account state directory", () => {
 });
 
 describe("what a source is lent", () => {
+  it("reads only the bound source's state without allowing mutation of a shared snapshot", async () => {
+    const configDir = tempConfigDir();
+    const cursor = { position: "fictional-committed-page" };
+    const getSyncState = vi.fn().mockResolvedValue({ cursor });
+    try {
+      const host = buildSourceHost({
+        ...inputs(configDir),
+        sourceId: "acme-mail:person@example.com",
+        sourceType: "acme-mail",
+        declaresAnalytics: false,
+        gateway: { getSyncState } as unknown as GatewayClient,
+      });
+      const read = await host.readSyncState!();
+      expect(read).toEqual(cursor);
+      expect(getSyncState).toHaveBeenCalledExactlyOnceWith("acme-mail:person@example.com");
+      read!.position = "mutated";
+      expect(cursor.position).toBe("fictional-committed-page");
+    } finally {
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
   it("exposes a live vocabulary gate without giving a source the global config", () => {
     const configDir = tempConfigDir();
     try {

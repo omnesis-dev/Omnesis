@@ -142,6 +142,13 @@ export interface ProviderHost {
  * operation.
  */
 export interface SourceHost extends ProviderHost {
+  /**
+   * Read this device's last committed opaque source state before initialization.
+   * The value may be a state envelope. Never advances a checkpoint; optional on
+   * older hosts. A source may retain identity state before a later resync clears
+   * the gateway cursor.
+   */
+  readonly readSyncState?: () => Promise<Record<string, unknown> | null>;
   /** Captured before construction. Null means unlimited; absence means an older/unknown host. */
   readonly importPolicy?: Readonly<{ maxAge: string | null }>;
   /**

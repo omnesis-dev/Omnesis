@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -18,6 +19,7 @@ import {
   probeTreeReadAccess,
   syncPage,
   SnapshotEnumeration,
+  resolveSourceState,
   config as configSchema,
   FilterListNotReadyError,
   withFilterLists,
@@ -25,6 +27,7 @@ import {
   type SyncProgress,
 } from "@omnesis/source-sdk";
 import { type DocumentInput } from "@omnesis/types";
+import { FileIdentityStore } from "./identity-store.js";
 import {
   ALLOWED_EXTENSIONS,
   icloudPlaceholderTarget,
@@ -413,7 +416,7 @@ function changedOnDisk(prev: LocalFileState, file: LocalFileEntry): boolean {
  * it embeds the display path); a matching inode is a rename-plus-edit; a new
  * inode at a path whose old inode is gone from the scan is the same file saved
  * the way most editors save — a temporary file renamed over the original —
- * and keeps the identity the path had; otherwise a fresh `ino:<dev>:<ino>`.
+ * and keeps the identity the path had; otherwise a fresh opaque identity persisted independently of the cursor.
  */
 function resolveStableId(
   rawHash: string,
@@ -441,7 +444,7 @@ function resolveStableId(
     }
   }
   if (replaced) return replaced.stableId;
-  return `ino:${identity}`;
+  return `file:${randomUUID()}`;
 }
 
 export default defineSource({
@@ -561,6 +564,24 @@ export default defineSource({
     const isExcluded = (relPath: string): boolean =>
       excludeMatchers.some((m) => m(relPath.split(sep).join("/")));
     const extractAttachment = host?.extractAttachment;
+    const identities = new FileIdentityStore(host?.stateDir);
+    // Retain installed identities even when the source is paused and the
+    // owner's next action clears its cursor before another ordinary sync.
+    if (host?.readSyncState) {
+      const { fileMap, generation } = await identities.begin();
+      if (Object.keys(fileMap).length === 0) {
+        const previous = resolveSourceState(localFilesStateSpec, await host.readSyncState(), {
+          sourceId,
+        });
+        if (previous.kind === "resume" || previous.kind === "migrated") {
+          await identities.write(previous.state.fileMap, generation);
+        } else if (previous.kind === "refused" || previous.kind === "rebootstrap") {
+          throw new Error(
+            "Saved file identities could not be restored; restore source state before resyncing",
+          );
+        }
+      }
+    }
 
     const attachmentConfig: AttachmentExtractionConfig = resolveAttachmentConfig(
       sourceConfig as
@@ -683,8 +704,22 @@ export default defineSource({
 
       async sync(cursor) {
         const isV1Cursor = cursor?.version === CURSOR_VERSION;
-        const previousFileMap: Record<string, LocalFileState> =
-          isV1Cursor && cursor ? cursor.fileMap : {};
+        const { fileMap: stored, generation } = await identities.begin();
+        // Journal-only entries may come from an upload that never committed.
+        // Keep their identity, but force them back through the read/upload path.
+        const previousFileMap: Record<string, LocalFileState> = Object.fromEntries(
+          Object.entries(stored).map(([path, state]) => [
+            path,
+            {
+              ...state,
+              mtime: -1,
+              contentHash: "",
+              skipped: undefined,
+              skippedAt: undefined,
+            },
+          ]),
+        );
+        if (isV1Cursor && cursor) Object.assign(previousFileMap, cursor.fileMap);
         const isBootstrap = !cursor;
 
         const scan = scanRoots();
@@ -724,24 +759,6 @@ export default defineSource({
         // never deleted. Otherwise the snapshot machinery would eventually
         // delete every evicted document from the corpus.
         const newFileMap: Record<string, LocalFileState> = { ...previousFileMap };
-        // Terminal outcome: record the skip with the current mtime so the
-        // file leaves the queue instead of pinning it forever. Retried when
-        // the file changes or the skip ages out.
-        const recordSkip = (file: LocalFileEntry, reason: string): void => {
-          const prev = previousFileMap[file.absolutePath];
-          newFileMap[file.absolutePath] = {
-            mtime: file.mtime,
-            contentHash: "",
-            rawHash: "",
-            size: file.size,
-            inode: file.inode,
-            device: file.device,
-            ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
-            stableId: prev?.stableId ?? `ino:${fileIdentityKey(file)}`,
-            skipped: reason,
-            skippedAt: nowMs,
-          };
-        };
         const placeholderSet = new Set(scan.placeholders);
         // A refused alias does not make unrelated paths uncertain. Preserve
         // only known records under the exact file or directory it replaced.
@@ -758,7 +775,8 @@ export default defineSource({
         const disappearedByHash = new Map<string, LocalFileState[]>();
         const disappearedByInode = new Map<string, LocalFileState>();
         const disappearedPaths: string[] = [];
-        const currentSet = new Set(allFiles.map((f) => f.absolutePath));
+        const currentFiles = new Map(allFiles.map((file) => [file.absolutePath, file]));
+        const currentSet = new Set(currentFiles.keys());
         const currentInodes = new Set(allFiles.map(fileIdentityKey));
         /**
          * The file this path held before, when it has been replaced in place:
@@ -772,7 +790,18 @@ export default defineSource({
           return currentInodes.has(fileIdentityKey(prev)) ? undefined : prev;
         };
         for (const [path, stateOf] of Object.entries(previousFileMap)) {
-          if (currentSet.has(path)) continue;
+          if (currentSet.has(path)) {
+            // An occupied old path can still be a move: its original inode
+            // lives elsewhere and a new file now occupies the old name.
+            const atPath = currentFiles.get(path)!;
+            if (
+              fileIdentityKey(atPath) !== fileIdentityKey(stateOf) &&
+              currentInodes.has(fileIdentityKey(stateOf))
+            ) {
+              disappearedByInode.set(fileIdentityKey(stateOf), stateOf);
+            }
+            continue;
+          }
           if (placeholderSet.has(path)) continue;
           const root = rootOf(path);
           if (root !== null && hasUnsafeAncestor(path)) {
@@ -792,6 +821,7 @@ export default defineSource({
           }
           if (stateOf.inode > 0) disappearedByInode.set(fileIdentityKey(stateOf), stateOf);
         }
+        const disappearedRoots = new Set(disappearedPaths.map(rootOf));
         // Disappeared paths leave the cursor only where their deletions are
         // asserted below. Anything else forgets files an incomplete scan
         // refused to delete and leaks their documents forever.
@@ -804,6 +834,34 @@ export default defineSource({
         const documents: DocumentInput[] = [];
         /** Folders holding a file this cycle could not read. */
         const failedRoots = new Set<string>();
+
+        // Terminal outcome: record the skip with the current mtime so the
+        // file leaves the queue instead of pinning it forever. Retried when
+        // the file changes or the skip ages out.
+        const recordSkip = (file: LocalFileEntry, reason: string): void => {
+          const prev = previousFileMap[file.absolutePath];
+          const inherited = prev ?? disappearedByInode.get(fileIdentityKey(file));
+          if (!inherited) {
+            const root = rootOf(file.absolutePath);
+            if (root !== null && disappearedRoots.has(root)) {
+              // Without bytes, this may be a moved file whose device identity
+              // changed. Its prior document cannot be proved absent yet.
+              failedRoots.add(root);
+            }
+          }
+          newFileMap[file.absolutePath] = {
+            mtime: file.mtime,
+            contentHash: "",
+            rawHash: "",
+            size: file.size,
+            inode: file.inode,
+            device: file.device,
+            ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
+            stableId: inherited?.stableId ?? `file:${randomUUID()}`,
+            skipped: reason,
+            skippedAt: nowMs,
+          };
+        };
 
         for (const file of batch) {
           let text: string;
@@ -1050,6 +1108,8 @@ export default defineSource({
             ...Object.keys(newFileMap).map((path) => dirname(path)),
           ]),
         ];
+        // Persist before offering the page: even a lost upload must retry the same identities.
+        await identities.write(newFileMap, generation);
         const issue = !hasMore ? enumeration.withheldIssue() : undefined;
         return syncPage(documents, updatedCursor, {
           hasMore,
