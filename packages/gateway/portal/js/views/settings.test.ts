@@ -92,7 +92,10 @@ describe("Settings header actions", () => {
 
   test("marks the Models tab while another settings page is open and clears on recovery", async () => {
     await act(async () => {
-      render(h(SettingsView, { tab: "config", modelHealth: { warnings: [{ role: "agent" }] } }), host);
+      render(
+        h(SettingsView, { tab: "config", modelHealth: { warnings: [{ role: "agent" }] } }),
+        host,
+      );
     });
     const warning = host.querySelector('.config-tab [aria-label="Models need attention"]');
     expect(warning).not.toBeNull();
@@ -228,8 +231,7 @@ describe("Settings header actions", () => {
       render(h(SettingsView, { tab: "policies", policyId: "policy-a" }), host);
     });
 
-    const labels = [...host.querySelectorAll(".config-tab")]
-      .map((tab) => tab.textContent?.trim());
+    const labels = [...host.querySelectorAll(".config-tab")].map((tab) => tab.textContent?.trim());
     const access = labels.indexOf("Access");
     expect(access).toBeGreaterThan(-1);
     expect(labels[access + 1]).toBe("Policies");
@@ -241,6 +243,17 @@ describe("Settings header actions", () => {
       .find((button) => button.textContent?.trim() === "Policies") as HTMLAnchorElement;
     await act(async () => { policiesTab.click(); });
     expect(router.navigate).toHaveBeenCalledWith("/portal/settings/policies");
+  });
+
+  test("keeps new and existing access levels inside Settings with the Access tab selected", async () => {
+    for (const page of [{ accessLevelId: "level-1" }, { accessNewLevel: true }]) {
+      vi.clearAllMocks();
+      await act(async () => { render(h(SettingsView, { tab: "access", ...page }), host); });
+      expect(host.querySelector(".settings-view--access-task > .stub-settings-tab")).not.toBeNull();
+      expect(host.querySelector(".settings-header")).not.toBeNull();
+      expect(host.querySelector(".config-tab.active")?.textContent?.trim()).toBe("Access");
+      expect(router.navigate).not.toHaveBeenCalled();
+    }
   });
 
   test("walks back to the access inventory from every page the Access tab opens", async () => {

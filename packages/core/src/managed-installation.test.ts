@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MANAGED_INSTALLATION_FILE,
   ManagedInstallationReader,
@@ -204,6 +204,7 @@ describe("runsInManagedRuntime", () => {
     return d;
   };
   afterEach(() => {
+    vi.unstubAllEnvs();
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
   const launched = { OMNESIS_DESKTOP_MANAGED: "1" };
@@ -238,5 +239,22 @@ describe("runsInManagedRuntime", () => {
     expect(runsInManagedRuntime(launched, d)).toBe(false);
     writeFileSync(join(d, MANAGED_INSTALLATION_FILE), runtimeOnly);
     expect(runsInManagedRuntime(launched, d)).toBe(true);
+  });
+
+  it("keeps a process the manager launched inside its runtime whatever environment a caller names", () => {
+    vi.stubEnv("OMNESIS_DESKTOP_MANAGED", "1");
+    vi.stubEnv("OMNESIS_CONFIG_DIR", dir(runtimeOnly));
+    const undeclared = dir();
+    expect(runsInManagedRuntime()).toBe(true);
+    expect(runsInManagedRuntime({ ...launched, OMNESIS_CONFIG_DIR: undeclared })).toBe(true);
+    expect(runsInManagedRuntime({}, undeclared)).toBe(true);
+  });
+
+  it("lets a caller's environment add the managed policy to a process outside it, not remove it", () => {
+    vi.stubEnv("OMNESIS_DESKTOP_MANAGED", "");
+    vi.stubEnv("OMNESIS_CONFIG_DIR", dir());
+    expect(runsInManagedRuntime()).toBe(false);
+    expect(runsInManagedRuntime(launched, dir(runtimeOnly))).toBe(true);
+    expect(runsInManagedRuntime(launched, dir())).toBe(false);
   });
 });

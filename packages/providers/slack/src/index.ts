@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
-import { config, defineProvider } from "@omnesis/source-sdk";
+import { config, defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import { slackCredentialsSpec } from "./credentials-spec.js";
 import { slackIcon } from "./icons.js";
-import { profileFor } from "./profile.js";
+import { SLACK_OUTPUT_REVISION, profileFor } from "./profile.js";
+import { SLACK_CONVERSATION_FIELD } from "./conversation-list.js";
 import {
   authenticateOfficial,
   authenticateSession,
@@ -22,7 +23,7 @@ import { SlackSource } from "./source.js";
 import { slackStateSpec } from "./state.js";
 import { schemasFor } from "./schemas.js";
 import { accountKey } from "./types.js";
-import type { ProviderSourceEntry } from "@omnesis/source-sdk";
+import type { ProviderSourceEntry, SourceInstance } from "@omnesis/source-sdk";
 
 interface Context {
   accountId: string;
@@ -71,7 +72,7 @@ function entry(
     contentRetention: "best-effort",
     contract: {
       apiVersion: 2,
-      outputRevision: 1,
+      outputRevision: session ? 1 : SLACK_OUTPUT_REVISION,
       state: slackStateSpec,
       requires: [
         "state-envelope",
@@ -103,7 +104,7 @@ function entry(
             : loadOfficial(ctx.accountId, ctx.configDir),
       });
       const stored = await storedWorkspaceName(session, ctx.accountId, ctx.configDir);
-      return {
+      const instance: SourceInstance = {
         icon: slackIcon,
         get label() {
           return source.workspaceName ?? stored;
@@ -122,6 +123,11 @@ function entry(
               })
             : officialCredentialState(ctx.accountId, ctx.configDir),
       };
+      return session
+        ? instance
+        : withFilterLists(instance, {
+            [SLACK_CONVERSATION_FIELD]: () => source.listConversations(),
+          });
     },
   };
 }
@@ -155,4 +161,5 @@ export default defineProvider<Context>({
 });
 
 export { normalizeDay } from "./normalizer.js";
+export { SLACK_CONVERSATION_FIELD, slackConversationItems } from "./conversation-list.js";
 export { conversationSchema, messageSchema, userSchema } from "./types.js";

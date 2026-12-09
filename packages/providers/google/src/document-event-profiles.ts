@@ -6,7 +6,7 @@
  * counterpart of the analytics schemas' categorical vocabularies.
  *
  * Every entry below describes the wire contract of the normalizers in
- * `gmail.ts` / `calendar.ts`: the document types they emit, the person roles
+ * `gmail.ts` / `calendar.ts` / `drive.ts`: the document types they emit, the person roles
  * they really assert, and the metadata they really populate. A declaration
  * the normalizer does not honour would let a natural-language condition
  * compile into a predicate that can never match, so the values here are held
@@ -14,7 +14,40 @@
  * to the normalizers' actual output.
  */
 
+import { DRIVE_FOLDERS_FIELD } from "./drive-folders.js";
+import { GMAIL_LABELS_FIELD } from "./gmail-labels.js";
+import { MAX_PEOPLE_PER_MESSAGE } from "./gmail-message.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
+
+/**
+ * The output revision from which a Gmail record carries its label ids and
+ * every recipient of its message, `Bcc` included, in the normalized form a
+ * filter compares.
+ */
+export const GMAIL_OUTPUT_REVISION = 2;
+
+/**
+ * The output revision from which a Google Calendar event names its organizer
+ * and guests by lowercased address and says when Google left guests out.
+ * Every stored event already carries the id of its calendar, so the calendar
+ * filter reads records of any revision.
+ */
+export const GOOGLE_CALENDAR_OUTPUT_REVISION = 2;
+
+/** Profile path of the calendar a Google Calendar event belongs to. */
+export const GOOGLE_CALENDAR_FIELD = "extra.calendarId";
+
+/**
+ * The output revision from which a Google Contacts record lists its contact
+ * groups even when it is in none.
+ */
+export const GOOGLE_CONTACTS_OUTPUT_REVISION = 2;
+
+/** Profile path of the contact groups a contact belongs to. */
+export const GOOGLE_CONTACTS_GROUPS_FIELD = "extra.groupResourceNames";
+
+/** The output revision from which a Drive record carries its folder ids. */
+export const GOOGLE_DRIVE_OUTPUT_REVISION = 2;
 
 /**
  * Gmail's built-in labels. Gmail returns these labels with `name` equal to
@@ -66,6 +99,23 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
         CATEGORY_PROMOTIONS: ["promotions", "promotional", "marketing"],
         CATEGORY_UPDATES: ["updates", "updates tab", "notifications tab"],
         CATEGORY_FORUMS: ["forums", "forums tab", "mailing list"],
+      },
+    },
+    {
+      path: GMAIL_LABELS_FIELD,
+      type: "string-array",
+      description:
+        "Gmail's own ids for the labels on the message: user-created labels as an opaque id such as 'Label_12', and the built-in INBOX, SENT, DRAFT, STARRED, IMPORTANT, CHAT and CATEGORY_ labels as their uppercase identifier. Read state (UNREAD) and other built-in markers are not included. An id stays the same when its label is renamed. Empty when the message has none. Opaque: the names are in `tags`. Attachment documents carry none; an attachment is filed with its message.",
+      // Gmail nests a label inside another by its name, so the list is a
+      // tree; a message carries only the labels put on it, not the ones above.
+      filter: {
+        capability: "tree",
+        minVersion: GMAIL_OUTPUT_REVISION,
+        scope: "global",
+        noun: { one: "label", many: "labels" },
+        levels: [{ one: "label", many: "labels" }],
+        picker: "tree",
+        inside: { one: "label", many: "labels" },
       },
     },
     {
@@ -186,6 +236,16 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
         "True when the message came from a machine that expects no reply — a no-reply or notifications sender address, or an Auto-Submitted header. Distinct from bulk mail: this is transactional notification traffic. Absent, never false, on the rest.",
     },
   ],
+  // A message involves whoever sent it and whoever it was addressed to, each
+  // by address; nothing is read from the rest of its thread. Records written
+  // before this revision left out `Bcc` recipients and stored addresses as
+  // the header spelled them, so they cannot be compared.
+  personFilter: {
+    minVersion: GMAIL_OUTPUT_REVISION,
+    roles: ["sender", "recipient"],
+    identifiers: ["email", "domain"],
+    maxPeople: MAX_PEOPLE_PER_MESSAGE,
+  },
 };
 
 export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
@@ -272,6 +332,21 @@ export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
       allowedValues: ["default", "public", "private", "confidential"],
     },
     {
+      path: GOOGLE_CALENDAR_FIELD,
+      type: "string",
+      description:
+        "Google's own id for the calendar the event lives on: an address for a person's calendar, an opaque id for a secondary or subscribed one. An id stays the same when its calendar is renamed. The name is in `calendarName`.",
+      // A person's primary calendar has their address as its id.
+      identifiesPeople: true,
+      filter: {
+        capability: "membership",
+        minVersion: 0,
+        scope: "global",
+        noun: { one: "calendar", many: "calendars" },
+        picker: "search",
+      },
+    },
+    {
       path: "extra.calendarName",
       type: "string",
       // A primary calendar is named after its owner's address, and a calendar
@@ -288,6 +363,14 @@ export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
         "Location text exactly as entered on the event: a room, a street address, or a meeting link. Absent when the event has none.",
     },
   ],
+  // An event involves its organizer and its guests, each by address. When
+  // Google leaves guests out of an event, the record lists one attendee with
+  // no address, so a filter treats who the event involves as unknown.
+  personFilter: {
+    minVersion: GOOGLE_CALENDAR_OUTPUT_REVISION,
+    roles: ["author", "attendee"],
+    identifiers: ["email", "domain"],
+  },
 };
 
 /**
@@ -302,6 +385,21 @@ export const googleDriveDocumentEventProfile: DocumentEventProfile = {
   documentTypes: ["file"],
   personRoles: ["owner", "author", "recipient", "mentioned"],
   metadataFields: [
+    {
+      path: DRIVE_FOLDERS_FIELD,
+      type: "string-array",
+      description:
+        "Drive's own ids for the folders the file sits in directly, not the folders above them. An id stays the same when its folder is renamed or moved. Empty when the file sits in no folder the account can see, such as a file shared on its own. Opaque: never shown to a person.",
+      filter: {
+        capability: "tree",
+        minVersion: GOOGLE_DRIVE_OUTPUT_REVISION,
+        scope: "global",
+        noun: { one: "folder", many: "folders" },
+        levels: [{ one: "folder", many: "folders" }],
+        picker: "tree",
+        inside: { one: "folder", many: "folders" },
+      },
+    },
     {
       path: "extra.fileId",
       type: "string",
@@ -387,10 +485,17 @@ export const googleContactsDocumentEventProfile: DocumentEventProfile = {
       description: "Whether the contact is starred, that is a member of Google's starred group.",
     },
     {
-      path: "extra.groupResourceNames",
+      path: GOOGLE_CONTACTS_GROUPS_FIELD,
       type: "string-array",
       description:
-        "Resource names of the contact groups the contact belongs to, such as contactGroups/myContacts or contactGroups/starred, or contactGroups/ followed by an id for a user-created label. Absent when the contact is in none.",
+        "Resource names of the contact groups the contact belongs to, such as contactGroups/myContacts or contactGroups/starred, or contactGroups/ followed by an id for a user-created label. An id stays the same when its label is renamed. Empty when the contact is in none.",
+      filter: {
+        capability: "membership",
+        minVersion: GOOGLE_CONTACTS_OUTPUT_REVISION,
+        scope: "global",
+        noun: { one: "label", many: "labels" },
+        picker: "search",
+      },
     },
   ],
 };

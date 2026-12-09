@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { clearScopeLabels } from "./components/source-filter-labels.js";
+
 import { portalDeviceName, portalInstallId } from "./lib/storage.js";
 import { NOTES_HISTORY_PAGE_SIZE } from "./lib/notes.js";
 
@@ -173,6 +175,7 @@ export async function checkSession() {
   try {
     const res = await fetch("/portal/api/session", { credentials: "same-origin", signal: controller.signal });
     const data = await res.json();
+    if (!data.authenticated || _csrfToken !== (data.csrfToken ?? null)) clearScopeLabels();
     _authenticated = data.authenticated;
     _scope = data.scope ?? data.scopes ?? null;
     _csrfToken = data.authenticated ? (data.csrfToken ?? null) : null;
@@ -203,6 +206,7 @@ export async function login(token) {
   });
   const data = await res.json();
   if (data.ok) {
+    clearScopeLabels();
     _authenticated = true;
     _scope = data.scope ?? data.scopes ?? null;
     _csrfToken = data.csrfToken ?? null;
@@ -215,6 +219,7 @@ export async function login(token) {
  * Log out (clear session cookie).
  */
 export async function logout() {
+  clearScopeLabels();
   await fetch("/portal/api/logout", {
     method: "POST",
     credentials: "same-origin",
@@ -274,6 +279,7 @@ async function request(method, path, opts = {}) {
     method,
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.cache ? { cache: opts.cache } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
     headers:
       opts.body !== undefined || (opts.csrf && _csrfToken)
         ? {
@@ -311,6 +317,8 @@ async function request(method, path, opts = {}) {
       if (typeof envelope?.error === "string") err.serverMessage = envelope.error;
       // Structured validation diagnostics when a route refuses a definition.
       if (Array.isArray(envelope?.diagnostics)) err.diagnostics = envelope.diagnostics;
+      // A sentence that goes with that code, e.g. why a refused level save was refused.
+      if (typeof envelope?.message === "string") err.serverDetail = envelope.message;
     } catch {
       // Non-JSON error bodies still use the status/message contract above.
     }
@@ -1069,8 +1077,34 @@ export const revokeTokenById = (id) =>
 // --- Delegated MCP access (Portal owner surface) ---
 
 /** Every connection an agent holds on this gateway, with the access levels they can share. */
-export const getAccessOverview = () =>
-  request("GET", "/admin/access", { cache: "no-store" });
+export const getAccessOverview = (signal) =>
+  request("GET", "/admin/access", { cache: "no-store", signal });
+
+/**
+ * One account's filter editor: its devices, and per filterable field the
+ * nouns, the picker, whether a filter can use it yet and its counts.
+ */
+export const getSourceFilterEditor = (sourceId, signal) =>
+  request("GET", `/admin/access/source-filters/${encodeURIComponent(sourceId)}`, { signal, cache: "no-store" });
+
+/** One page of a field's items: `{ field, q?, parentId?, device?, cursor? }`. */
+export const getSourceFilterOptions = (sourceId, query, signal) =>
+  request("GET", `/admin/access/source-filters/${encodeURIComponent(sourceId)}/options`, { query, signal, cache: "no-store" });
+
+/** A typed phone number, email or domain: `{ identifier }` in the gateway's spelling, or the `{ error }` sentence to show. */
+export const checkFilterIdentifier = (type, value, signal) =>
+  request("POST", "/admin/access/source-filters/identifiers", { body: { type, value }, signal });
+
+/** The labels, folders, chats and people a filter would decide this document by, and the source version that wrote it. */
+export const getDocumentFilterDetails = (id, signal) =>
+  request("GET", `/admin/documents/${encodeURIComponent(id)}/filter-details`, { signal, cache: "no-store" });
+
+/** Every access level, its agents, and whether each can read this document through Answer and Direct, and why. */
+export const getDocumentAccess = (id, signal) =>
+  request("GET", `/admin/documents/${encodeURIComponent(id)}/access`, { signal, cache: "no-store" });
+
+export const previewSourceFilter = (sourceId, policy, signal) =>
+  request("POST", `/admin/access/source-filters/${encodeURIComponent(sourceId)}/preview`, { body: { policy }, signal });
 
 /** Only the agent access requests waiting for the owner, light enough to read from every page. */
 export const getPendingAccessRequests = () =>

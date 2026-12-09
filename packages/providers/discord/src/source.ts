@@ -28,7 +28,7 @@
  */
 
 import { createLogger } from "@omnesis/core";
-import { applyDataCutoff, syncPage } from "@omnesis/source-sdk";
+import { FilterListNotReadyError, applyDataCutoff, syncPage } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { PERMISSION_REMEDIATION } from "./client.js";
 import { normalizeChannelDay } from "./normalizer.js";
@@ -42,7 +42,13 @@ import {
   utcDay,
 } from "./types.js";
 import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
-import type { DocumentInput, ProviderId, SourceId, SyncRemediation } from "@omnesis/types";
+import type {
+  DocumentInput,
+  FilterListItem,
+  ProviderId,
+  SourceId,
+  SyncRemediation,
+} from "@omnesis/types";
 import type { DiscordClient } from "./client.js";
 import type {
   ChannelKind,
@@ -89,6 +95,12 @@ const FORUM_TYPES: ReadonlySet<number> = new Set([
   CHANNEL_TYPE.GUILD_FORUM,
   CHANNEL_TYPE.GUILD_MEDIA,
 ]);
+
+/**
+ * The list id of a server. Discord gave a server's first channel the server's
+ * own id, so servers are named apart from channels in the list.
+ */
+export const guildItemId = (guildId: string): string => `guild:${guildId}`;
 
 /**
  * Where the operator actually invites the bot. The link is generated from
@@ -180,6 +192,8 @@ export class DiscordSource {
   private readonly channelsPerCall: number;
   /** Start of the data cutoff's UTC day, so a cut day is either whole or absent. */
   private readonly cutoffDayStart: Date | undefined;
+  /** The servers and channels the last enumeration found, as the filter list holds them. */
+  private channelList: FilterListItem[] | undefined;
 
   constructor(opts: DiscordSourceOptions) {
     this.opts = opts;
@@ -439,6 +453,22 @@ export class DiscordSource {
     return dayStartAfter(snowflakeAt(this.cutoffDayStart.getTime()));
   }
 
+  /**
+   * The servers this source indexes, each with the channels a day can be
+   * filed under beneath it: text and announcement channels, and the forum
+   * and media channels posts are opened in. Threads are filed under their
+   * channel and are not listed.
+   *
+   * Built from the listing a cycle starts with, so it costs no request of its
+   * own. Until this process has enumerated once, nothing whole is known.
+   */
+  listChannels(): FilterListItem[] {
+    if (!this.channelList) {
+      throw new FilterListNotReadyError("Discord channels are listed when a cycle starts");
+    }
+    return this.channelList;
+  }
+
   /** Every channel the bot can read across the selected guilds. */
   private async enumerate(signal: AbortSignal | undefined): Promise<ChannelRef[]> {
     const guilds = await this.opts.client.listGuilds(signal);
@@ -466,11 +496,13 @@ export class DiscordSource {
     }
 
     const queue: ChannelRef[] = [];
+    const list: FilterListItem[] = [];
     let refused: SyncError | undefined;
     let refusedCount = 0;
     for (const guild of selected) {
+      list.push({ id: guildItemId(guild.id), label: guild.name });
       try {
-        queue.push(...(await this.enumerateGuild(guild.id, guild.name, signal)));
+        queue.push(...(await this.enumerateGuild(guild.id, guild.name, list, signal)));
       } catch (err) {
         if (err instanceof SyncError && err.kind === "permission") {
           log.warn(`Skipping guild ${guild.name} (${guild.id}): ${err.message}`);
@@ -488,18 +520,26 @@ export class DiscordSource {
         { remediation: PERMISSION_REMEDIATION },
       );
     }
+    this.channelList = list;
     return queue;
   }
 
+  /** The guild's channels to visit; the channels a day can be filed under go on `list`. */
   private async enumerateGuild(
     guildId: string,
     guildName: string,
+    list: FilterListItem[],
     signal: AbortSignal | undefined,
   ): Promise<ChannelRef[]> {
     const { client } = this.opts;
     const channels = await client.listGuildChannels(guildId, signal);
     const byId = new Map(channels.map((c) => [c.id, c]));
     const refs: ChannelRef[] = [];
+    const listed: FilterListItem[] = [];
+    for (const c of channels) {
+      if (!THREAD_PARENT_TYPES.has(c.type)) continue;
+      listed.push({ id: c.id, label: c.name ?? c.id, parentId: guildItemId(guildId) });
+    }
 
     for (const c of channels) {
       if (!TEXT_TYPES.has(c.type)) continue;
@@ -533,8 +573,10 @@ export class DiscordSource {
         name: t.name ?? t.id,
         kind: parent && FORUM_TYPES.has(parent.type) ? "forum-post" : "thread",
         parentName: parent?.name ?? undefined,
+        parentId: t.parent_id ?? undefined,
       });
     }
+    list.push(...listed);
     return refs;
   }
 }

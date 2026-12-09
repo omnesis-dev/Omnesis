@@ -39,6 +39,7 @@ import {
   type FailStorageTrimJob,
 } from "./storage/trim-job-store.js";
 import { initializeLabFlags, setLabFlag, type LabFeatureId, type LabFlags } from "./lab/store.js";
+import { reconcileSourceFilterIndexing } from "./access/filter-indexing.js";
 
 import {
   reserveNoteHandoff,
@@ -120,6 +121,7 @@ import type {
   AccountId,
   MultiDeviceMode,
   TokenId,
+  FilterListOutcome,
 } from "@omnesis/types";
 import {
   preparePendingSourcePage,
@@ -228,6 +230,7 @@ import type {
   McpToolInvocationAuditInput,
 } from "./access/types.js";
 
+import { completeFilterIndexQueue } from "./indexer/filter-copy.js";
 import {
   upsertDocuments,
   upsertWithCursor,
@@ -847,6 +850,19 @@ import {
   upsertSourceDocumentProfiles,
   type SourceDocumentProfileEntry,
 } from "./data/repositories/SourceDocumentProfileRepository.js";
+import {
+  deleteFilterLists,
+  stageFilterListPart,
+  sweepFilterListRows,
+  type FilterListKey,
+  type StageFilterListPartArgs,
+} from "./data/repositories/SourceFilterListRepository.js";
+import {
+  advanceFilterValuePasses,
+  applyFilterValueWork,
+  mergeFilterPostings,
+  type FilterValueWork,
+} from "./access/filter-values.js";
 import { buildSafeUrlCanonicalizerRegistry } from "./known-url-pattern-safety.js";
 import { getUrlCanonicalizers, getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
@@ -1889,6 +1905,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     sourceTypes: readonly string[],
   ): Promise<SourceId[]>;
   /**
+   * Forget queued version-only changes the indexer has copied into the
+   * search index. One batch of at most a few hundred ids.
+   */
+  completeFilterIndexQueue(documentIds: readonly string[]): Promise<void>;
+
+  /**
    * Replace the stored per-source-type document-event profiles with the
    * publishing collector's full declaration. See
    * `data/repositories/SourceDocumentProfileRepository.ts`.
@@ -1896,7 +1918,25 @@ export interface WriteGate extends KnowledgeWriteGate {
   upsertSourceDocumentProfiles(
     entries: readonly SourceDocumentProfileEntry[],
     publishedAt: number,
-  ): Promise<{ stored: number }>;
+  ): Promise<{ stored: number; skipped: number }>;
+  /**
+   * Apply one page of a published filter list, in bounded sub-batches. See
+   * `data/repositories/SourceFilterListRepository.ts`.
+   */
+  stageFilterListPart(args: Omit<StageFilterListPartArgs, "resume">): Promise<FilterListOutcome>;
+  /** Forget the filter lists of a source, or of one of its devices. Returns the lists dropped. */
+  deleteFilterLists(sourceId: string, deviceId?: string): Promise<number>;
+  /** Delete a bounded number of filter-list rows no read can reach, from `cursor` on. */
+  sweepFilterListRows(
+    cursor: FilterListKey | null,
+    limit: number,
+  ): Promise<{ deleted: number; cursor: FilterListKey | null }>;
+  /** Apply the filter rows a reader cut for queued records; see `access/filter-values.ts`. */
+  applyFilterValueWork(work: FilterValueWork[]): Promise<{ applied: number }>;
+  /** Queue the next records of an account whose filter rows must be cut again. */
+  advanceFilterValuePasses(limit: number): Promise<{ queued: number; changed: boolean }>;
+  /** Move the filter postings of a full level into the next. */
+  mergeFilterPostings(level: number): Promise<void>;
 
   // ── briefs (the Brain run queue) ─────────────────────────────
   /** Enqueue one Brain run (or fold into a pending row by dedupe key). */
@@ -3187,6 +3227,16 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
+    completeFilterIndexQueue: (documentIds) =>
+      call("documents.completeFilterIndexQueue", [[...documentIds]]),
+    stageFilterListPart: (args) => call("filterLists.stagePart", [args]),
+    deleteFilterLists: (sourceId, deviceId) => call("filterLists.delete", [sourceId, deviceId]),
+    sweepFilterListRows: (cursor, limit) => call("filterLists.sweep", [cursor, limit]),
+    applyFilterValueWork: (work) => call("filterValues.apply", [work]),
+    advanceFilterValuePasses: (limit) => call("filterValues.advancePasses", [limit]),
+    mergeFilterPostings: async (level) => {
+      await call("filterValues.mergePostings", [level]);
+    },
 
     enqueueCognitionRun: (input, now) => call("cognition.enqueue", [input, now]),
     claimDueCognitionRuns: (opts) => call("cognition.claimDue", [opts]),
@@ -3959,6 +4009,22 @@ export function directWriteGate(db: Db): WriteGate {
       clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
+    completeFilterIndexQueue: async (documentIds) => completeFilterIndexQueue(db, documentIds),
+    stageFilterListPart: async (args) => {
+      let resume: StageFilterListPartArgs["resume"];
+      for (;;) {
+        const result = stageFilterListPart(db, { ...args, resume });
+        if (result.kind === "done") return result.outcome;
+        resume = result.resume;
+      }
+    },
+    deleteFilterLists: async (sourceId, deviceId) => deleteFilterLists(db, sourceId, deviceId),
+    sweepFilterListRows: async (cursor, limit) => sweepFilterListRows(db, cursor, limit),
+    applyFilterValueWork: async (work) => ({ applied: applyFilterValueWork(db, work).applied }),
+    advanceFilterValuePasses: async (limit) => advanceFilterValuePasses(db, limit),
+    mergeFilterPostings: async (level) => {
+      mergeFilterPostings(db, level);
+    },
 
     enqueueCognitionRun: async (input, now) => enqueueCognitionRun(db, input, now),
     claimDueCognitionRuns: async (opts) => claimDueCognitionRuns(db, opts),
@@ -4067,8 +4133,14 @@ export function directWriteGate(db: Db): WriteGate {
     createDevAnnotation: async (input, now) => createDevAnnotation(db, input, now),
     resolveDevAnnotation: async (id, now, resolvedNote) =>
       resolveDevAnnotation(db, id, now, resolvedNote),
-    initializeLabFlags: async (flags) => initializeLabFlags(db, flags),
-    setLabFlag: async (id, enabled) => setLabFlag(db, id, enabled),
+    initializeLabFlags: async (flags) => {
+      initializeLabFlags(db, flags);
+      reconcileSourceFilterIndexing(db);
+    },
+    setLabFlag: async (id, enabled) => {
+      setLabFlag(db, id, enabled);
+      reconcileSourceFilterIndexing(db);
+    },
     deleteDevAnnotation: async (id) => deleteDevAnnotation(db, id),
     beginAnswerTask: async (input) => beginAnswerTask(db, input),
     completeAnswerTask: async (input) => completeAnswerTask(db, input),

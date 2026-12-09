@@ -32,6 +32,7 @@
 import { parentPort } from "node:worker_threads";
 
 import { assertNever } from "@omnesis/core";
+import { registerFilterSqlFunctions } from "../access/filter-people.js";
 import { ioHandlers } from "../scheduler/io-handlers.js";
 import { ioIndexHandlers } from "../scheduler/io-index-handlers.js";
 import { ioJournalHandlers } from "../scheduler/io-journal-handlers.js";
@@ -68,6 +69,9 @@ function openReadConn(
   // `gateway.readHandle.ioCacheSizeBytes`; defaults to 64 MiB.
   db.exec(`PRAGMA cache_size = -${workerCacheKib(cacheSizeBytes)}`);
   db.exec("PRAGMA temp_store = MEMORY");
+  // Source filter checks run here; a statement that uses them prepares only
+  // on a connection that has them.
+  registerFilterSqlFunctions(db);
   return db;
 }
 

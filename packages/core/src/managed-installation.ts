@@ -274,11 +274,27 @@ const warnedLaunchWithoutDeclaration = new Set<string>();
  * Both signals are required. The variable alone, set on an ordinary installation, changes
  * nothing; it is logged once and ignored. The declaration alone, read by a process the manager
  * did not launch (a terminal pointed at its configuration directory), does not either.
+ *
+ * A caller may describe another environment or directory (the environment it hands an SDK it
+ * starts). That can only add the managed policy, never remove it: a process the managing program
+ * launched stays inside its runtime whatever environment it is asked about, so code inside the
+ * runtime cannot step out of the policy by naming a directory without a declaration.
  */
 export function runsInManagedRuntime(
   env: NodeJS.ProcessEnv = process.env,
-  configDir: string = env.OMNESIS_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".config", "omnesis"),
+  configDir: string = defaultConfigDir(env),
 ): boolean {
+  return (
+    launchedInManagedRuntime(env, configDir) ||
+    launchedInManagedRuntime(process.env, defaultConfigDir(process.env))
+  );
+}
+
+function defaultConfigDir(env: NodeJS.ProcessEnv): string {
+  return env.OMNESIS_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".config", "omnesis");
+}
+
+function launchedInManagedRuntime(env: NodeJS.ProcessEnv, configDir: string): boolean {
   if (env[MANAGED_RUNTIME_LAUNCH_ENV] !== "1") return false;
   let reader = runtimeReaders.get(configDir);
   if (!reader) {

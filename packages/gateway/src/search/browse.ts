@@ -258,7 +258,12 @@ function inList(column: string, values: readonly string[]): string {
 }
 
 /** Rows matching `where` through `index`, counted no further than one past {@link DRIVE_MAX_ROWS}. */
-function countUpTo(db: Db, index: DriveIndex, where: string, params: readonly string[]): number {
+function countUpTo(
+  db: Db,
+  index: DriveIndex,
+  where: string,
+  params: readonly (string | number)[],
+): number {
   const row = db
     .prepare<(string | number)[], { n: number }>(
       `SELECT COUNT(*) AS n FROM (SELECT 1 FROM chunks c INDEXED BY ${index} WHERE ${where} LIMIT ?)`,

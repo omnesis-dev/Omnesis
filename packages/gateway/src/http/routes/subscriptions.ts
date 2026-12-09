@@ -36,6 +36,7 @@ import type { z } from "zod";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AuthorWatchRequest, AuthorWatchResult } from "../../watch/authoring.js";
 import type { AnswerService } from "../../privacy/answer-service.js";
+import type { DeviceAnswerScope } from "../../access/device-answer-scope.js";
 import type { AppEnv, RouteApp } from "./types.js";
 
 const log = createLogger("gateway:http").child("routes:subscriptions");
@@ -85,6 +86,12 @@ export interface SubscriptionRoutesDeps {
   /** Getter because model reconfiguration hot-swaps the live AnswerService. */
   getAnswerService?: () => AnswerService | undefined;
   /**
+   * What the calling device may be answered from over `/answer`. A firing
+   * answer researches the whole corpus, so it is refused for a device whose
+   * access level filters a source.
+   */
+  deviceAnswerScope?: (deviceId: string, tokenId: string) => DeviceAnswerScope;
+  /**
    * Turn an integration's request into a Watch V2 watch that wakes it back.
    *
    * The creation path once the first engine is retired. The record it produces
@@ -119,6 +126,30 @@ function caller(auth: {
 }): DeviceSubscriptionCaller {
   if (!auth.deviceId) throw new HttpError(403, "DEVICE_REQUIRED", "A paired device is required.");
   return { kind: "device", deviceId: auth.deviceId, tokenId: auth.tokenId };
+}
+
+/**
+ * A firing answer runs with every corpus tool and no source boundary, so a
+ * device whose access level filters one of its Answer sources gets no firing
+ * answer rather than one drawn from items the filter hides. A level that only
+ * lists whole sources does not bound a firing answer.
+ */
+function assertFiringAnswerUnrestricted(
+  deps: SubscriptionRoutesDeps,
+  authCaller: DeviceSubscriptionCaller,
+): void {
+  if (!deps.deviceAnswerScope) {
+    throw new ServiceUnavailableError("device answer access is not configured on this gateway");
+  }
+  if (!authCaller.tokenId) return;
+  const answerScope = deps.deviceAnswerScope(authCaller.deviceId, authCaller.tokenId);
+  if (answerScope.kind === "level" && answerScope.authorization.scopePolicies.length > 0) {
+    throw new HttpError(
+      403,
+      "ACCESS_LEVEL_RESTRICTED",
+      "This device's access level filters a source, so it cannot ask about a firing.",
+    );
+  }
 }
 
 function mapError(err: unknown): never {
@@ -444,8 +475,11 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
     scope.subscriptionsReceive(),
     async (c) => {
       try {
+        const authCaller = caller(c.get("auth"));
+        // A filter added while the answer waited for approval withholds it.
+        assertFiringAnswerUnrestricted(deps, authCaller);
         const result = await requireService().finalizeCompletionEgress(
-          caller(c.get("auth")),
+          authCaller,
           c.req.param("deliveryId"),
         );
         return exactJsonResponse(result.responseJson);
@@ -472,6 +506,7 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
         throw new ServiceUnavailableError("Agent harness not enabled on this gateway.");
       }
       const authCaller = caller(c.get("auth"));
+      assertFiringAnswerUnrestricted(deps, authCaller);
       const firingId = c.req.param("id");
       const body = c.req.valid("json");
       const includeCitations = parseAnswerCitationsQuery(c.req.query("citations"));
@@ -510,6 +545,8 @@ export function mountSubscriptionRoutes(app: RouteApp, deps: SubscriptionRoutesD
           // paid for the moment it starts, so cancelling saves nothing while
           // losing an answer that may already be through the reviewer.
         });
+        // A filter added to the device's level while the turn ran withholds it.
+        assertFiringAnswerUnrestricted(deps, authCaller);
         // Revalidation + exact task/firing binding + egress ledger commit are
         // one writer transaction, closing revocation races.
         const egress = await requireService().finalizeFiringAnswerEgress(authCaller, {

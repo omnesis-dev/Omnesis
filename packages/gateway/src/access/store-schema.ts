@@ -13,6 +13,7 @@ import { addCredentialApprovedAudience } from "../data/migration-183-credential-
 import { createHostAgentGrantTables } from "../data/migration-223-host-agent-grants.js";
 import { allowHostAgentDenials } from "../data/migration-225-host-agent-denials.js";
 import { addAnswerWatchesColumn } from "../data/migration-mcp-watch-events.js";
+import { createScopePolicyStore } from "./scope-policy-store.js";
 import type { Db } from "../data/types.js";
 
 /** Install the current access schema on a fresh database. */
@@ -38,5 +39,6 @@ export function createAccessTables(db: Db): void {
     createHostAgentGrantTables(db);
     allowHostAgentDenials(db);
     addAnswerWatchesColumn(db);
+    createScopePolicyStore(db);
   }
 }

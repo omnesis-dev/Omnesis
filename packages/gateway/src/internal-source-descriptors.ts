@@ -26,6 +26,7 @@ import openclawDefinition from "@omnesis/provider-openclaw";
 import webDefinition from "@omnesis/provider-web";
 import {
   memberScopedParamNames,
+  resolveOutputRevision,
   settingSpecsFor,
   serializeDescriptor,
   type SerializedDescriptor,
@@ -60,6 +61,7 @@ export function gatewayHostedDescriptors(): SerializedDescriptor[] {
     const serialized = serializeDescriptor({
       ...(def as unknown as SourceDescriptor),
       memberScopedParamNames: memberScopedParamNames(def),
+      outputRevision: resolveOutputRevision(def.contract),
       settings: settingSpecsFor(def),
     });
     if (!serialized.gatewayHosted) {

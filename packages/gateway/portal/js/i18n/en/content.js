@@ -1236,8 +1236,6 @@ export const content = {
   "content.importHistory.cancelImport": "Cancel import",
   "content.importHistory.close": "Close",
   "content.metadata.title": "Metadata",
-  "content.metadata.id": "ID",
-  "content.metadata.copyIdTitle": "Click to copy full ID",
   "content.metadata.source": "Source",
   "content.metadata.device": "Device",
   "content.metadata.type": "Type",
@@ -1246,7 +1244,6 @@ export const content = {
   "content.metadata.url": "URL",
   "content.metadata.relevance": "Relevance",
   "content.metadata.tags": "Tags",
-  "content.metadata.people": "People",
   "content.metadata.enrichedBy": "Enriched by Omnesis",
   "content.metadata.loadMoreObservations": "Load more observations",
   "content.metadata.modBefore": "before",
@@ -1320,4 +1317,16 @@ export const content = {
   "content.lazy.reload": "Reload",
   "content.lazy.loading": "Loading…",
   "content.app.handoffExpired": "That link expired or was already used. Go back to the page you came from and open it again, or sign in below.",
+
+  // components/metadata-panel.js, views/document.js
+  "content.metadata.sectionDocument": "Document",
+  "content.metadata.sectionTimestamps": "Timestamps",
+  "content.metadata.sectionIdentifiers": "Identifiers",
+  "content.metadata.sectionExtras": "Extras",
+  "content.metadata.documentId": "Document ID",
+  "content.metadata.copyTitle": "Click to copy",
+  "content.metadata.externalId": "External ID",
+  "content.metadata.timestamp": "{day}, {time}",
+  "content.document.whoCanReadTitle": "Which access levels can read this document, and why",
+  "content.document.whoCanRead": "Who can read this?",
 };

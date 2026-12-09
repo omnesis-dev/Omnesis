@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
@@ -123,6 +124,7 @@ class GatewayHttp(
                                 envelope?.message ?: body,
                                 envelope?.code,
                                 envelope?.detail,
+                                envelope?.userMessage,
                             )
                     }
                 }
@@ -131,8 +133,8 @@ class GatewayHttp(
     }
 }
 
-/** The parts of the gateway's error envelope that callers act on. */
-private class ErrorEnvelope(val message: String, val code: String?, val detail: JsonElement?)
+/** The parts of the gateway's error envelope that callers act on: `error`, `code`, `detail` and the optional `message` sentence. */
+private class ErrorEnvelope(val message: String, val code: String?, val detail: JsonElement?, val userMessage: String?)
 
 /**
  * Read `{ "error": …, "code": … }` out of an error response, or null when the
@@ -149,6 +151,7 @@ private fun parseErrorEnvelope(body: String): ErrorEnvelope? =
             message,
             obj["code"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
             obj["detail"]?.takeUnless { it is JsonNull },
+            (obj["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() },
         )
     }.getOrNull()
 

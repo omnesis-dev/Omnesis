@@ -1,13 +1,11 @@
 {
-  "total": 450,
+  "total": 438,
   "files": {
     "ios/Sources/Omnesis/ActivitySegments/MovementSetupVisuals.swift": 3,
     "ios/Sources/Omnesis/DevAnnotations/DevAnnotationCapture.swift": 1,
     "ios/Sources/Omnesis/Photos/PhotosSetupVisuals.swift": 1,
     "ios/Sources/Omnesis/Tasks/Widgets/TaskWidgetView.swift": 10,
-    "ios/Sources/Omnesis/UI/AccessAuthorizationComponents.swift": 9,
-    "ios/Sources/Omnesis/UI/AccessAuthorizationSections.swift": 4,
-    "ios/Sources/Omnesis/UI/AccessAuthorizationView.swift": 2,
+    "ios/Sources/Omnesis/UI/AccessAuthorizationComponents.swift": 3,
     "ios/Sources/Omnesis/UI/AccountCloudPairingView.swift": 7,
     "ios/Sources/Omnesis/UI/AccountPairingWaitingView.swift": 1,
     "ios/Sources/Omnesis/UI/Agent/AgentBubbleViews.swift": 1,
@@ -50,7 +48,6 @@
     "ios/Sources/Omnesis/UI/DocumentDetailView.swift": 4,
     "ios/Sources/Omnesis/UI/DocumentInspectorSheet.swift": 13,
     "ios/Sources/Omnesis/UI/DocumentPreviewViews.swift": 2,
-    "ios/Sources/Omnesis/UI/ExperimentalTag.swift": 1,
     "ios/Sources/Omnesis/UI/ForgetDeviceConfirmation.swift": 5,
     "ios/Sources/Omnesis/UI/LabView.swift": 3,
     "ios/Sources/Omnesis/UI/LucideIcons.swift": 3,

@@ -91,7 +91,12 @@ export default defineProvider<OmatelContext>({
       primaryCount: "analytics",
       icon: omatelMessagesIcon,
       conversational: true,
-      contract: { state: omatelStateSpec, apiVersion: 2, requires: ["state-envelope"] },
+      contract: {
+        outputRevision: 1,
+        state: omatelStateSpec,
+        apiVersion: 2,
+        requires: ["state-envelope"],
+      },
       documentEventProfile: omatelMessagesDocumentProfile,
       analyticsSchemas: [omatelMessagesSchema],
       config: omatelConfig,
@@ -125,7 +130,12 @@ export default defineProvider<OmatelContext>({
       // One analytics row per call; documents are days.
       primaryCount: "analytics",
       icon: omatelCallsIcon,
-      contract: { state: omatelStateSpec, apiVersion: 2, requires: ["state-envelope"] },
+      contract: {
+        outputRevision: 1,
+        state: omatelStateSpec,
+        apiVersion: 2,
+        requires: ["state-envelope"],
+      },
       documentEventProfile: omatelCallsDocumentProfile,
       analyticsSchemas: [omatelCallLogSchema],
       config: omatelConfig,
