@@ -39,9 +39,11 @@ function signOut(
     home: paths.current.home,
     legacyHome: codexPaths(paths.configDir).home,
     poolHome: paths.current.poolHomeBase,
-    cliArgsPrefix: [],
+    // Node with an empty script stands in for the Codex CLI: it exits cleanly whatever the
+    // logout arguments, on every platform the test runs on.
+    cliArgsPrefix: ["-e", ""],
     timeoutMs: 5_000,
-    command: async () => ({ source: "override", command: "/bin/true" }),
+    command: async () => ({ source: "override", command: process.execPath }),
     assertActive: () => {},
     assertCleanup: () => {},
     holdCleanup: () => {},
