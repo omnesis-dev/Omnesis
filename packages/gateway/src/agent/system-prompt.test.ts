@@ -550,8 +550,22 @@ describe("renderSourceRestrictedAnswerSection — a restricted Answer's groundin
     expect(section).toContain("stays attributed to the source it was read from");
   });
 
+  test.each([undefined, { hasSourceFilters: false }])(
+    "keeps source-only restrictions byte-identical without item filters (%j)",
+    (context) => {
+      const baseline = `# Source-restricted Answer
+
+This grant can access only selected source instances. Use only the supplied retrieval tools. A source filter may narrow this scope but can never widen it. Do not infer unavailable sources from omissions.
+
+Permitted source types: \`fictional-chat\`. ${outOfScope} Content a permitted source holds about another source — a forwarded email inside a chat, a screenshot of a calendar — stays attributed to the source it was read from.`;
+      expect(renderSourceRestrictedAnswerSection(["fictional-chat"], context)).toBe(baseline);
+    },
+  );
+
   test("treats missing evidence as limited visibility without disclosing hidden content", () => {
-    const section = renderSourceRestrictedAnswerSection(["fictional-chat"]);
+    const section = renderSourceRestrictedAnswerSection(["fictional-chat"], {
+      hasSourceFilters: true,
+    });
     expect(section).toContain("may withhold individual items even within a permitted source");
     expect(section).toContain('say "I can\'t see that in the content available to me"');
     expect(section).toContain("rather than claiming it does not exist, is not indexed");

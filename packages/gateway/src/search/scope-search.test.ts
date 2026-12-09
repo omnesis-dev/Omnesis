@@ -841,3 +841,143 @@ test("high-dimensional exact batches retain the vector byte budget for a small l
     exact.mockRestore();
   }
 });
+
+/** A raw small source, without a corpus preflight, surrounded by unrelated chunks. */
+function rawSmallSource() {
+  document("raw-hidden", ["L-secret"]);
+  document("raw-allowed-a");
+  document("raw-allowed-b");
+  upsertChunks(
+    index,
+    Array.from({ length: 258 + 4096 }, (_, i) => ({
+      id: `raw-scope-${i}`,
+      documentId: i < 258 ? "raw-allowed-a" : `unrelated-${i}`,
+      sourceId: i < 258 ? SOURCE : WHOLE,
+      documentType: "entry",
+      chunkIndex: i + 1,
+      content: "invented observatory",
+      title: "Invented scope fixture",
+      sourceCreatedAt: "2026-04-03T12:00:00Z",
+      embedding: vector,
+    })),
+  );
+  sync();
+}
+
+test("raw small sources score only their bounded header IDs without a query-wide snapshot or corpus scan", () => {
+  rawSmallSource();
+  const prepare = index.prepare.bind(index);
+  let globalHeadersRead = 0;
+  const scoringPages: number[] = [];
+  const spy = vi.spyOn(index, "prepare").mockImplementation(((sql: string) => {
+    const statement = prepare(sql);
+    if (sql === "SELECT rowid FROM chunks WHERE rowid > ? ORDER BY rowid LIMIT ?") {
+      const all = statement.all.bind(statement);
+      vi.spyOn(statement, "all").mockImplementation((...params: unknown[]) => {
+        const rows = all(...params);
+        globalHeadersRead += rows.length;
+        return rows;
+      });
+    }
+    if (sql.includes("c.embedding") && sql.includes("CROSS JOIN chunks")) {
+      const all = statement.all.bind(statement);
+      vi.spyOn(statement, "all").mockImplementation((...params: unknown[]) => {
+        scoringPages.push((JSON.parse(String(params[0])) as number[]).length);
+        return all(...params);
+      });
+    }
+    return statement;
+  }) as typeof index.prepare);
+  let checkpoints = 0;
+  try {
+    const result = withScopeSearchAuthorization(
+      index,
+      authorization(), // No materialized smallDocumentSet and no documentIds.
+      () => boundedExactVectorCandidates(index, vector, { sourceIds: [SOURCE] }, 5, 500),
+      () => {
+        expect(index.inTransaction).toBe(false);
+        checkpoints++;
+      },
+    );
+    expect(result?.map((hit) => hit.chunkRowid)).toEqual([2, 3, 4, 5, 6]);
+    expect(result?.every((hit) => hit.documentId.startsWith("raw-allowed"))).toBe(true);
+    expect(globalHeadersRead).toBe(0);
+    expect(scoringPages).toEqual([256, 5]);
+    expect(checkpoints).toBeGreaterThanOrEqual(scoringPages.length);
+    expect(index.inTransaction).toBe(false);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("raw bounded vector scopes cancel between scoring pages after releasing the read snapshot", () => {
+  rawSmallSource();
+  const reason = new Error("bounded scope deadline");
+  const exact = vi.spyOn(usearch, "exactSearch");
+  try {
+    expect(() =>
+      withScopeSearchAuthorization(
+        index,
+        authorization(),
+        () => boundedExactVectorCandidates(index, vector, { sourceIds: [SOURCE] }, 5, 500),
+        () => {
+          expect(index.inTransaction).toBe(false);
+          if (exact.mock.calls.length === 1) throw reason;
+        },
+      ),
+    ).toThrow(reason);
+    expect(exact).toHaveBeenCalledOnce();
+    expect(index.inTransaction).toBe(false);
+  } finally {
+    exact.mockRestore();
+  }
+});
+
+test.each(["model", "dimension", "version"] as const)(
+  "raw bounded vector scopes check the %s guard on every scoring page",
+  (change) => {
+    rawSmallSource();
+    index
+      .prepare(
+        "INSERT INTO index_versions(version,state,embed_model,embed_dim,created_at) VALUES(1,'active','old-model',4,'2026-01-01'),(2,'ready','old-model',4,'2026-01-01')",
+      )
+      .run();
+    setActiveIndexVersion(index, 1);
+    const exact = vi.spyOn(usearch, "exactSearch");
+    try {
+      expect(() =>
+        withScopeSearchAuthorization(
+          index,
+          authorization(),
+          () =>
+            boundedExactVectorCandidates(
+              index,
+              vector,
+              { sourceIds: [SOURCE] },
+              5,
+              500,
+              undefined,
+              "old-model",
+            ),
+          () => {
+            expect(index.inTransaction).toBe(false);
+            if (exact.mock.calls.length !== 1) return;
+            if (change === "version") setActiveIndexVersion(index, 2);
+            else
+              index
+                .prepare(
+                  change === "model"
+                    ? "UPDATE index_versions SET embed_model='new-model' WHERE version=1"
+                    : "UPDATE index_versions SET embed_dim=8 WHERE version=1",
+                )
+                .run();
+          },
+        ),
+      ).toThrow("different embedding generation");
+      expect(exact).toHaveBeenCalledOnce();
+      expect(index.inTransaction).toBe(false);
+    } finally {
+      exact.mockRestore();
+    }
+  },
+);

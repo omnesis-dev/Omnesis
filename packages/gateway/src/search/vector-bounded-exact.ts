@@ -89,23 +89,15 @@ export function boundedExactVectorCandidates(
       .all(...(ids?.length ? [JSON.stringify(ids)] : []), bound + 1);
     scopeSearchCheckpoint(db);
     if (headers.length > bound || headers.length * query.byteLength > MAX_VECTOR_BYTES) return null;
-    return db.transaction(() => {
-      const version = getActiveIndexVersion(db);
-      if (version !== null) {
-        const active = getIndexVersion(db, version);
-        if (
-          !active ||
-          active.embed_dim !== query.length ||
-          (expectedModelId != null && active.embed_model !== expectedModelId)
-        ) {
-          throw new Error("Exact vector snapshot belongs to a different embedding generation");
-        }
-      }
-      return scopedVectorCandidates(db, query, filters, limit, documentIds, {
-        sql: "c.rowid IN (SELECT value FROM json_each(?))",
-        params: [JSON.stringify(headers.map((row) => row.rowid))],
-      });
-    })();
+    return scopedVectorCandidates(
+      db,
+      query,
+      filters,
+      limit,
+      documentIds,
+      headers.map((row) => row.rowid),
+      expectedModelId,
+    );
   }
   const bound = Math.min(MAX_ROWS, Math.floor(candidateBudget));
   if (bound < 1 || query.byteLength > MAX_VECTOR_BYTES || !query.length) return null;

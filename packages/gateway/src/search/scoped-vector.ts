@@ -42,12 +42,13 @@ export function scopedVectorCandidates(
   filters: SearchFilters,
   limit: number,
   documentIds?: readonly string[],
-  extra?: { sql: string; params: Array<string | number> },
+  boundedRowids?: readonly number[],
   expectedModelId?: string | null,
 ): SearchCandidate[] {
   if (!query.length || !query.every(Number.isFinite) || limit < 1) return [];
   if (query.byteLength > MAX_BATCH_BYTES)
     throw new Error("Scoped vector exceeds the scoring buffer budget.");
+  const expectedVersion = getActiveIndexVersion(db);
   const batchRows = Math.max(1, Math.min(256, Math.floor(MAX_BATCH_BYTES / query.byteLength)));
   const metadata = buildMetadataFilter({ ...filters, tags: undefined });
   const tags = (filters.tags ?? []).map(
@@ -67,7 +68,7 @@ export function scopedVectorCandidates(
       c.source_url,c.source_created_at,c.author,c.tags,c.relevance_score,c.embedding
       FROM json_each(?) scope_rows CROSS JOIN chunks c ON c.rowid = scope_rows.value
       WHERE c.embedding IS NOT NULL AND ${visibleChunkClause("c")} AND ${metadata.clause}${clause}
-      ${tags.length ? `AND ${tags.join(" AND ")}` : ""} ${extra ? `AND (${extra.sql})` : ""}`);
+      ${tags.length ? `AND ${tags.join(" AND ")}` : ""}`);
     let head: SearchCandidate[] = [];
     let batch: Row[] = [];
     const flush = () => {
@@ -113,37 +114,52 @@ export function scopedVectorCandidates(
       head = head.slice(0, limit);
       batch = [];
     };
-    for (const documentId of documentIds ? [...new Set(documentIds)] : [undefined]) {
-      let after = 0;
-      while (true) {
-        scopeSearchCheckpoint(db);
-        const page = (
-          documentId === undefined
-            ? headerStatement.all(after, batchRows)
-            : documentHeaders.all(documentId, after, batchRows)
-        ).map((row) => row.rowid);
-        if (!page.length) break;
-        after = page.at(-1)!;
-        batch = db.transaction(() => {
-          const version = getActiveIndexVersion(db);
-          const active = version === null ? null : getIndexVersion(db, version);
-          if (
-            (version !== null && !active) ||
-            (active &&
-              (active.embed_dim !== query.length ||
-                (expectedModelId != null && active.embed_model !== expectedModelId)))
-          )
-            throw new Error("Exact vector snapshot belongs to a different embedding generation");
-          return statement.all(
-            JSON.stringify(page),
-            ...metadata.params,
-            ...params,
-            ...(filters.tags ?? []).map((tag) => tag.toLowerCase()),
-            ...(extra?.params ?? []),
-          );
-        })();
-        flush();
+    function* pages(): Generator<number[]> {
+      // A bounded indexed lookup already discovered the complete raw scope.
+      // Read only those primary keys; rediscovering them globally would turn a
+      // tiny source into a corpus scan despite the bounded scoring predicate.
+      if (boundedRowids !== undefined) {
+        for (let offset = 0; offset < boundedRowids.length; offset += batchRows) {
+          scopeSearchCheckpoint(db);
+          yield boundedRowids.slice(offset, offset + batchRows);
+        }
+        return;
       }
+      for (const documentId of documentIds ? [...new Set(documentIds)] : [undefined]) {
+        let after = 0;
+        while (true) {
+          scopeSearchCheckpoint(db);
+          const page = (
+            documentId === undefined
+              ? headerStatement.all(after, batchRows)
+              : documentHeaders.all(documentId, after, batchRows)
+          ).map((row) => row.rowid);
+          if (!page.length) break;
+          after = page.at(-1)!;
+          yield page;
+        }
+      }
+    }
+    for (const page of pages()) {
+      batch = db.transaction(() => {
+        const version = getActiveIndexVersion(db);
+        const active = version === null ? null : getIndexVersion(db, version);
+        if (
+          version !== expectedVersion ||
+          (version !== null && !active) ||
+          (active &&
+            (active.embed_dim !== query.length ||
+              (expectedModelId != null && active.embed_model !== expectedModelId)))
+        )
+          throw new Error("Exact vector snapshot belongs to a different embedding generation");
+        return statement.all(
+          JSON.stringify(page),
+          ...metadata.params,
+          ...params,
+          ...(filters.tags ?? []).map((tag) => tag.toLowerCase()),
+        );
+      })();
+      flush();
     }
     head.forEach((row, i) => {
       row.rank = i + 1;

@@ -335,7 +335,10 @@ ${callerZoneBlock}${input.locale && input.locale !== "en" ? `\n\n${renderLanguag
  * as theirs. Appended by the composition root only for restricted runs; an
  * unrestricted prompt never carries it.
  */
-export function renderSourceRestrictedAnswerSection(sourceTypes: readonly string[]): string {
+export function renderSourceRestrictedAnswerSection(
+  sourceTypes: readonly string[],
+  { hasSourceFilters = false }: { hasSourceFilters?: boolean } = {},
+): string {
   const permitted = [...new Set(sourceTypes)].sort();
   const permittedLine =
     permitted.length > 0
@@ -343,7 +346,7 @@ export function renderSourceRestrictedAnswerSection(sourceTypes: readonly string
       : "No source is currently reachable through this grant.";
   return `# Source-restricted Answer
 
-This grant can access only selected source instances. Use only the supplied retrieval tools. A source filter may narrow this scope but can never widen it. Do not infer unavailable sources from omissions. The owner's access policy may withhold individual items even within a permitted source. Retrieval results describe only what this grant can see, not the owner's full index. When evidence is absent, say "I can't see that in the content available to me" rather than claiming it does not exist, is not indexed, or is the only item indexed. Do not speculate about or reveal hidden items, people, groups, or filter rules.
+This grant can access only selected source instances. Use only the supplied retrieval tools. A source filter may narrow this scope but can never widen it. Do not infer unavailable sources from omissions.${hasSourceFilters ? ` The owner's access policy may withhold individual items even within a permitted source. Retrieval results describe only what this grant can see, not the owner's full index. When evidence is absent, say "I can't see that in the content available to me" rather than claiming it does not exist, is not indexed, or is the only item indexed. Do not speculate about or reveal hidden items, people, groups, or filter rules.` : ""}
 
 ${permittedLine} When the question asks about a source or kind of data outside this scope, say plainly that it is outside what this grant can see; never present evidence from a permitted source as if it came from the excluded one. Content a permitted source holds about another source — a forwarded email inside a chat, a screenshot of a calendar — stays attributed to the source it was read from.`;
 }
