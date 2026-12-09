@@ -325,6 +325,85 @@ extension PreviewMocks {
         return overview
     }
 
+    /// The canonical levels with connections that have signed in: Aurora Planner from ChatGPT two hours ago,
+    /// Northstar Assistant from Claude yesterday, Field notes from an app Omnesis does not recognise and never used,
+    /// and, on "Notes capture", Riverside capture from Codex, whose access expired three days ago.
+    static var accessConnectedAgentsOverview: AccessOverview {
+        let canonical = accessCanonicalOverview
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let hour: Int64 = 3_600_000
+        let research = canonical.levels[0]
+        let notes = canonical.levels[1]
+        func connection(
+            _ id: String,
+            _ name: String,
+            app: String,
+            lastUsedAt: Int64?,
+            level: AccessLevelSummary,
+            expiresAt: Int64? = nil
+        )
+            -> AccessPrincipalSummary {
+            AccessPrincipalSummary(
+                id: "principal-" + id,
+                name: name,
+                kind: "interactive",
+                grants: [AccessGrantSummary(
+                    id: "grant-" + id,
+                    name: name + " access",
+                    revision: 1,
+                    rules: level.rules,
+                    credentials: [.init(
+                        id: "credential-" + id,
+                        label: name,
+                        status: "active",
+                        revokedAt: nil,
+                        lastUsedAt: lastUsedAt,
+                        clientName: app
+                    )],
+                    expiresAt: expiresAt,
+                    revokedAt: nil,
+                    levelId: level.id
+                )],
+                revokedAt: nil
+            )
+        }
+        func counted(_ level: AccessLevelSummary, _ count: Int) -> AccessLevelSummary {
+            AccessLevelSummary(
+                id: level.id,
+                name: level.name,
+                revision: level.revision,
+                rules: level.rules,
+                connectionCount: count,
+                devices: level.devices,
+                createdAt: level.createdAt,
+                updatedAt: level.updatedAt
+            )
+        }
+        var overview = AccessOverview(
+            principals: [
+                connection("aurora", "Aurora Planner", app: "ChatGPT", lastUsedAt: now - 2 * hour, level: research),
+                connection("northstar", "Northstar Assistant", app: "Claude", lastUsedAt: now - 26 * hour, level: research),
+                connection("field-notes", "Field notes", app: "Studio Northstar Helper", lastUsedAt: nil, level: research),
+                connection(
+                    "riverside", "Riverside capture", app: "Codex", lastUsedAt: now - 80 * hour, level: notes, expiresAt: now - 72 * hour
+                ),
+            ],
+            sources: canonical.sources,
+            policyFamilies: canonical.policyFamilies,
+            defaultPolicyFamilyId: canonical.defaultPolicyFamilyId,
+            levels: [counted(research, 3), counted(notes, 0)]
+        )
+        overview.sourceFilters = canonical.sourceFilters
+        return overview
+    }
+
+    /// Stand-ins for the logos the gateway serves for ChatGPT, Claude and Codex, which previews cannot fetch.
+    /// "Studio Northstar Helper" has none: Omnesis does not recognise it, so its row draws the generic agent mark.
+    static var accessAgentLogos: [String: UIImage] {
+        ["ChatGPT": "bubble.left.fill", "Claude": "sparkle", "Codex": "chevron.left.forwardslash.chevron.right"]
+            .compactMapValues { UIImage(systemName: $0)?.withRenderingMode(.alwaysTemplate) }
+    }
+
     /// The same overview from a gateway that does not offer filter editing.
     static var scopeReadOnlyOverview: AccessOverview {
         var overview = accessCanonicalOverview

@@ -2921,6 +2921,16 @@
         }
       }
     },
+    "Signed in from %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso da %@"
+          }
+        }
+      }
+    },
     "Signing in again? Replace a connection": {
       "localizations": {
         "it": {

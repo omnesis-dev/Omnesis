@@ -17,9 +17,17 @@ struct AccessHomeView: View {
     @State private var editingLevelId: String?
     @State private var deletion: AccessLevelDeletionPrompt?
     @State private var deleting = false
+    /// Agent logos already in hand, by the app name they are drawn for, for previews and snapshots.
+    private var previewLogos: [String: UIImage] = [:]
 
     /// `previewDeleting` opens the delete dialog of that level: its confirmation, or why it is still in use.
-    init(previewOverview: AccessOverview? = nil, previewDeleting: AccessLevelSummary? = nil, previewMenuOpen: Bool = false) {
+    init(
+        previewOverview: AccessOverview? = nil,
+        previewDeleting: AccessLevelSummary? = nil,
+        previewMenuOpen: Bool = false,
+        previewLogos: [String: UIImage] = [:]
+    ) {
+        self.previewLogos = previewLogos
         _overview = State(initialValue: previewOverview)
         _menuOpen = State(initialValue: previewMenuOpen)
         _deletion = State(initialValue: previewOverview.flatMap { overview in
@@ -91,6 +99,7 @@ struct AccessHomeView: View {
 
     private func levelGroup(_ level: AccessLevelSummary, overview: AccessOverview) -> some View {
         let usage = AccessLevelUsage(level: level, overview: overview)
+        let connections = accessLevelConnections(level: level, overview: overview, nowMillis: Int64(Date().timeIntervalSince1970 * 1000))
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -103,9 +112,12 @@ struct AccessHomeView: View {
                     .foregroundStyle(AccessUI.muted)
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                AccessLevelUsageNames(usage: usage)
-                if usage.connections.isEmpty, usage.integrations.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(connections) { connection in
+                    AccessLevelConnectionRow(connection: connection, previewLogo: connection.clientName.flatMap { previewLogos[$0] })
+                }
+                AccessIntegrationNames(names: usage.integrations)
+                if connections.isEmpty, usage.integrations.isEmpty {
                     Text(AccessConnectionCopy.connectionCount(0)).accessText(.subtitle, color: AccessUI.muted)
                 }
             }
@@ -169,6 +181,57 @@ struct AccessHomeView: View {
     }
 }
 
+/// One connection under its access level: the logo of the app it signed in from, its name, and a line with a green
+/// dot while it is live, the app's name and when it was last used. The portal's Connected agents rows read the same.
+@available(iOS 17.0, *)
+struct AccessLevelConnectionRow: View {
+    let connection: AccessLevelConnection
+    /// The logo already in hand, for previews and snapshots; the row otherwise reads it from the gateway.
+    var previewLogo: UIImage?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            logo
+                .grayscale(connection.isActive ? 0 : 1)
+                .opacity(connection.isActive ? 1 : 0.6)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(connection.name)
+                    .accessText(.subtitle, color: connection.isActive ? Theme.textPrimary : AccessUI.muted)
+                    .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if connection.isActive {
+                        // Sits on the first line of the detail, a point above its baseline, when the line wraps.
+                        Circle()
+                            .fill(Theme.success)
+                            .frame(width: 7, height: 7)
+                            .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
+                            .accessibilityHidden(true)
+                    }
+                    Text(connection.detail)
+                        .accessText(.caption, color: AccessUI.muted)
+                        .fontWeight(.regular)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var logo: some View {
+        #if DEBUG
+        if let previewLogo {
+            AgentLogoMark(clientName: connection.clientName, previewImage: previewLogo, size: 22)
+        } else {
+            AgentLogoMark(clientName: connection.clientName, size: 22)
+        }
+        #else
+        AgentLogoMark(clientName: connection.clientName, size: 22)
+        #endif
+    }
+}
+
 /// What the delete dialog of an access level says: a confirmation, or why the level was kept.
 struct AccessLevelDeletionPrompt {
     let level: AccessLevelSummary
@@ -196,6 +259,27 @@ struct AccessLevelDeletionPrompt {
 #if DEBUG
 #Preview("Access") {
     NavigationStack { AccessHomeView(previewOverview: PreviewMocks.accessCanonicalOverview) }.environment(AppStore.preview())
+}
+
+#Preview("Access with connected agents") {
+    NavigationStack {
+        AccessHomeView(previewOverview: PreviewMocks.accessConnectedAgentsOverview, previewLogos: PreviewMocks.accessAgentLogos)
+    }
+    .environment(AppStore.preview())
+}
+
+#Preview("Connection rows") {
+    let overview = PreviewMocks.accessConnectedAgentsOverview
+    VStack(alignment: .leading, spacing: 16) {
+        ForEach(overview.levels) { level in
+            ForEach(accessLevelConnections(level: level, overview: overview, nowMillis: Int64(Date().timeIntervalSince1970 * 1000))) {
+                AccessLevelConnectionRow(connection: $0, previewLogo: $0.clientName.flatMap { PreviewMocks.accessAgentLogos[$0] })
+            }
+        }
+    }
+    .padding()
+    .background(Theme.bgPrimary)
+    .environment(AppStore.preview())
 }
 
 #Preview("Access menu") {
