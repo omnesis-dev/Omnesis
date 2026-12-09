@@ -348,31 +348,83 @@ describe("source URL recanonicalization", () => {
     expect(third.done).toBe(true);
   });
 
-  test("reports a declaration change at final commit as abandonment, not success", async () => {
-    const service = new SourceUrlRecanonicalizationService({
-      plan: async () => ({
-        cursor: {
-          fingerprint: "stale-generation",
-          expectedDeclarationRevision: 2,
-          cycleMaxRowid: 0,
-          afterRowid: 0,
-          scanned: 0,
+  test("retries declaration changes at final commit using the newest declarations", async () => {
+    const seen: string[] = [];
+    let finishes = 0;
+    let current = specs([{ match: "^unused$", replacement: "first" }]);
+    const service = new SourceUrlRecanonicalizationService(
+      {
+        plan: async (input) => {
+          seen.push(input[0]!.rules[0]!.replacement);
+          return {
+            cursor: {
+              fingerprint: "generation",
+              expectedDeclarationRevision: 2,
+              cycleMaxRowid: 0,
+              afterRowid: 0,
+              scanned: 0,
+            },
+            mutations: [],
+            done: true,
+            alreadyCurrent: false,
+            abandoned: false,
+          };
         },
-        mutations: [],
-        done: true,
-        alreadyCurrent: false,
-        abandoned: false,
-      }),
-      apply: async () => ({ touched: 0, abandoned: false }),
-      finish: async () => false,
-    });
-
-    await expect(service.recompute(specs([]))).rejects.toThrow(
-      "source URL recanonicalization abandoned after declarations changed",
+        apply: async () => ({ touched: 0, abandoned: false }),
+        finish: async () => {
+          current = specs([{ match: "^unused$", replacement: "latest" }]);
+          return ++finishes > 1;
+        },
+      },
+      () => current,
     );
+    await expect(service.recompute(current)).resolves.toEqual({ scanned: 0, touched: 0 });
+    expect(seen).toEqual(["first", "latest"]);
   });
 
-  test("serializes whole recomputes rather than interleaving declaration generations", async () => {
+  test("acknowledges pending work before the first page completes and joins it on shutdown", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let finished = false;
+    const service = new SourceUrlRecanonicalizationService({
+      plan: async () => {
+        await held;
+        return {
+          cursor: {
+            fingerprint: "generation",
+            expectedDeclarationRevision: 0,
+            cycleMaxRowid: 0,
+            afterRowid: 0,
+            scanned: 0,
+          },
+          mutations: [],
+          done: true,
+          alreadyCurrent: false,
+          abandoned: false,
+        };
+      },
+      apply: async () => ({ touched: 0, abandoned: false }),
+      finish: async () => {
+        finished = true;
+        return true;
+      },
+    });
+    expect(service.request(specs([]))).toEqual({ status: "pending" });
+    let closed = false;
+    const closing = service.close().then(() => {
+      closed = true;
+    });
+    await Promise.resolve();
+    expect(closed).toBe(false);
+    expect(service.request(specs([]))).toEqual({ status: "unavailable", retryable: true });
+    release();
+    await closing;
+    expect(finished).toBe(false);
+  });
+
+  test("coalesces concurrent collectors into one rerun with the latest declarations", async () => {
     const started: string[] = [];
     let releaseFirst!: () => void;
     let markFirstStarted!: () => void;
@@ -413,13 +465,15 @@ describe("source URL recanonicalization", () => {
     const first = service.recompute(generation("first"));
     await firstStarted;
     const second = service.recompute(generation("second"));
+    const third = service.recompute(generation("third"));
     await Promise.resolve();
     expect(started).toEqual(["first"]);
     releaseFirst();
-    await expect(Promise.all([first, second])).resolves.toEqual([
+    await expect(Promise.all([first, second, third])).resolves.toEqual([
+      { scanned: 0, touched: 0 },
       { scanned: 0, touched: 0 },
       { scanned: 0, touched: 0 },
     ]);
-    expect(started).toEqual(["first", "second"]);
+    expect(started).toEqual(["first", "third"]);
   });
 });

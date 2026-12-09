@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { normalizeUrl, type UrlCanonicalizerSpec } from "@omnesis/core";
+import { createLogger, normalizeUrl, type UrlCanonicalizerSpec } from "@omnesis/core";
 import {
   collectorRosterRevisionMatches,
   collectorRosterSnapshot,
@@ -236,44 +236,97 @@ export interface SourceUrlRecanonicalizationGates {
   finish(cursor: SourceUrlRecanonicalizationCursor): Promise<boolean>;
 }
 
-/** Serialize whole recomputes so an older collector generation cannot finish after a newer one. */
+type RecanonicalizationResult = { scanned: number; touched: number };
+const log = createLogger("gateway:url-recanonicalization");
+
+/** One bounded-page sweep, with a single rerun for the latest declarations. */
 export class SourceUrlRecanonicalizationService {
-  private queue: Promise<void> = Promise.resolve();
+  private running: Promise<RecanonicalizationResult> | undefined;
+  private latest: readonly UrlCanonicalizerSpec[] = [];
+  private closed = false;
 
-  constructor(private readonly gates: SourceUrlRecanonicalizationGates) {}
+  constructor(
+    private readonly gates: SourceUrlRecanonicalizationGates,
+    private readonly currentSpecs?: () => readonly UrlCanonicalizerSpec[],
+  ) {}
 
-  recompute(specs: readonly UrlCanonicalizerSpec[]): Promise<{ scanned: number; touched: number }> {
-    const result = this.queue.then(() => this.run(specs));
-    this.queue = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+  /** A reconnect starts background repair without holding its HTTP request. */
+  request(
+    specs: readonly UrlCanonicalizerSpec[],
+  ): { status: "pending" } | { status: "unavailable"; retryable: true } {
+    if (this.closed) return { status: "unavailable", retryable: true };
+    const wasRunning = this.running !== undefined;
+    const result = this.recompute(specs);
+    if (!wasRunning) {
+      void result.then(
+        ({ scanned, touched }) => log.info(`Recomputed source URLs: ${touched}/${scanned} rows`),
+        (error: unknown) => {
+          if (this.closed) log.debug(`Source URL repair stopped during shutdown`);
+          else
+            log.error(
+              `Source URL repair failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        },
+      );
+    }
+    return { status: "pending" };
+  }
+
+  recompute(specs: readonly UrlCanonicalizerSpec[]): Promise<RecanonicalizationResult> {
+    if (this.closed) return Promise.reject(new Error("source URL repair closed"));
+    this.latest = specs;
+    this.running ??= this.drain();
+    return this.running;
+  }
+
+  /** Stop between pages and join owned work before its database handles close. */
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.running?.catch(() => undefined);
+  }
+
+  private async drain(): Promise<RecanonicalizationResult> {
+    try {
+      while (!this.closed) {
+        const specs = this.currentSpecs?.() ?? this.latest;
+        const result = await this.run(specs);
+        const latest = this.currentSpecs?.() ?? this.latest;
+        if (
+          result &&
+          fingerprintCanonicalizerSpecs(specs) === fingerprintCanonicalizerSpecs(latest)
+        ) {
+          return result;
+        }
+        // A changed roster invalidates OCC even when canonicalizer specs are identical.
+        // Retry the current generation without exposing an expected race as an error.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      throw new Error("source URL repair closed");
+    } finally {
+      // Clear admission before settling the promise, so a request in the next
+      // microtask cannot accidentally join an already completed generation.
+      this.running = undefined;
+    }
   }
 
   private async run(
     specs: readonly UrlCanonicalizerSpec[],
-  ): Promise<{ scanned: number; touched: number }> {
+  ): Promise<RecanonicalizationResult | null> {
     let cursor: SourceUrlRecanonicalizationCursor | undefined;
     let touched = 0;
-    for (;;) {
+    while (!this.closed) {
       const plan = await this.gates.plan(specs, cursor);
       cursor = plan.cursor;
-      if (plan.abandoned) {
-        throw new Error("source URL recanonicalization abandoned after declarations changed");
-      }
+      if (plan.abandoned || this.closed) return null;
       if (plan.mutations.length > 0) {
         const applied = await this.gates.apply(cursor, plan.mutations);
-        if (applied.abandoned) {
-          throw new Error("source URL recanonicalization abandoned after declarations changed");
-        }
+        if (applied.abandoned) return null;
         touched += applied.touched;
       }
       if (!plan.done) continue;
-      if (!plan.alreadyCurrent && !(await this.gates.finish(cursor))) {
-        throw new Error("source URL recanonicalization abandoned after declarations changed");
-      }
+      if (!plan.alreadyCurrent && !(await this.gates.finish(cursor))) return null;
       return { scanned: cursor.scanned, touched };
     }
+    return null;
   }
 }

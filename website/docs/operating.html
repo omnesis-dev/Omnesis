@@ -244,7 +244,8 @@ collector    omnesis-collector.service                running        41283</pre>
         <p>
           During shutdown the gateway refuses new requests and disconnects WebSocket clients;
           requests already in flight get a short window to finish. Clients reconnect once it is
-          back.
+          back. When collectors reconnect, repair of stored source URLs runs in the background;
+          concurrent requests share a sweep using the latest source declarations.
         </p>
         <p>
           Collector shutdown refuses new source-management commands, cancels history imports, and

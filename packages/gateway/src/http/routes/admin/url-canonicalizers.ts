@@ -79,12 +79,7 @@ export function mountUrlCanonicalizerRoutes(app: RouteApp, deps: AdminRoutesDeps
     // registries attach RE2-backed `apply` functions, which cannot cross the
     // structured-clone boundary into a reader worker.
     const specs = getUrlCanonicalizerSpecs();
-    const start = Date.now();
-    const result = await deps.sourceUrlRecanonicalization.recompute(specs);
-    const durationMs = Date.now() - start;
-    log.info(
-      `recompute: re-normalized source_url for ${result.touched}/${result.scanned} rows in ${durationMs}ms`,
-    );
-    return c.json({ ...result, duration_ms: durationMs });
+    const result = deps.sourceUrlRecanonicalization.request(specs);
+    return c.json(result, result.status === "pending" ? 202 : 503);
   });
 }

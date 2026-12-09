@@ -6936,7 +6936,7 @@ describe("POST /documents/by-url", () => {
       method: "POST",
       body: "{}",
     });
-    expect(recompute.status).toBe(200);
+    expect(recompute.status).toBe(202);
 
     // Look up by THREE browser-flavor URLs of the same message — all
     // three should resolve to the one row.
