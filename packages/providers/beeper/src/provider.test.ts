@@ -85,7 +85,7 @@ function viaLoopback(fake: FakeBeeper) {
   };
 }
 
-/** Approve in the "browser" and hand the code back through the host, as the gateway does. */
+/** Approve in the "browser" and hand the code back through the host instead of the listener. */
 function viaHost(fake: FakeBeeper) {
   return (challenge: AskableChallenge) => {
     if (challenge.kind !== "redirect") throw new Error("expected a redirect");
@@ -149,22 +149,22 @@ describe("Beeper sign-in", () => {
     expect(new Set(fake.requests.map((r) => r.redirect))).toEqual(new Set(["error"]));
   });
 
-  test("gateway: the redirect goes to the public origin with the flow id as state", async () => {
+  test("a host with a public origin still redirects to the collector's loopback", async () => {
     const dir = await configDir();
     const fake = new FakeBeeper();
     fake.expiresIn = 3600;
     const { session, asked } = scriptedSession({
       configDir: dir,
-      answer: viaHost(fake),
+      answer: viaLoopback(fake),
       publicBaseUrl: "https://gateway.example/",
     });
     await authenticateWith(session, { fetchImpl: fake.fetch });
     const challenge = asked[0];
     if (challenge.kind !== "redirect") throw new Error("expected a redirect");
-    expect(challenge.via).toBe("gateway");
+    expect(challenge.via).toBe("loopback");
     const url = new URL(challenge.url);
-    expect(url.searchParams.get("redirect_uri")).toBe("https://gateway.example/oauth/callback");
-    expect(url.searchParams.get("state")).toBe("flow-1");
+    expect(url.searchParams.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
+    expect(url.searchParams.get("state")).not.toBe("flow-1");
     expect((await readGrant(ACCOUNT, dir))?.expires_at).toMatch(/^20\d\d-/);
   });
 
@@ -175,7 +175,6 @@ describe("Beeper sign-in", () => {
     const { session } = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
     });
     const result = await authenticateWith(session, { fetchImpl: fake.fetch });
     expect(result.accounts).toEqual(connected(ACCOUNTS));
@@ -217,8 +216,11 @@ describe("Beeper sign-in", () => {
     const fake = new FakeBeeper();
     const { session } = scriptedSession({
       configDir: dir,
-      publicBaseUrl: "https://gateway.example",
-      answer: () => Promise.resolve({ code: "made-up", state: "flow-1" }),
+      answer: (challenge) => {
+        if (challenge.kind !== "redirect") throw new Error("expected a redirect");
+        const state = new URL(challenge.url).searchParams.get("state")!;
+        return Promise.resolve({ code: "made-up", state });
+      },
     });
     const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
     expect(err.code).toBe("challenge-expired");
@@ -229,7 +231,6 @@ describe("Beeper sign-in", () => {
     const fake = new FakeBeeper();
     const { session } = scriptedSession({
       configDir: await configDir(),
-      publicBaseUrl: "https://gateway.example",
       answer: async (challenge) => ({ ...(await viaHost(fake)(challenge)), state: "other-flow" }),
     });
     const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
@@ -242,7 +243,6 @@ describe("Beeper sign-in", () => {
     const { session } = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
       accountId: "whatsapp",
     });
     const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
@@ -256,14 +256,12 @@ describe("Beeper sign-in", () => {
     const first = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
     });
     await authenticateWith(first.session, { fetchImpl: fake.fetch });
     const before = (await readGrant("instagramgo", dir))?.access_token;
     const again = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
       accountId: ACCOUNT,
     });
     await authenticateWith(again.session, { fetchImpl: fake.fetch });
@@ -278,14 +276,12 @@ describe("Beeper sign-in", () => {
     const first = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
     });
     await authenticateWith(first.session, { fetchImpl: fake.fetch });
     await cleanupCredentials("instagramgo", dir);
     const again = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
       accountId: ACCOUNT,
     });
     const result = await authenticateWith(again.session, { fetchImpl: fake.fetch });
@@ -299,7 +295,6 @@ describe("Beeper sign-in", () => {
     const { session } = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
     });
     await authenticateWith(session, { fetchImpl: fake.fetch });
     await cleanupCredentials(ACCOUNT, dir);
@@ -313,7 +308,6 @@ describe("Beeper sign-in", () => {
     const { session } = scriptedSession({
       configDir: dir,
       answer: viaHost(fake),
-      publicBaseUrl: "https://gateway.example",
     });
     const err = await failureFrom(authenticateWith(session, { fetchImpl: fake.fetch }));
     expect(err.message).toMatch(/no connected account/);
