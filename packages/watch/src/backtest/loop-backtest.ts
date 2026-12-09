@@ -53,6 +53,20 @@ export interface LoopBacktestFacts {
   readonly windowWasCapped?: boolean;
   /** How often the sink fired, judges excluded. */
   readonly firings: number;
+  /** Observed firing rate, or a conservative nomination ceiling when a judge is needed. */
+  readonly firingEstimate?: {
+    readonly perDay: number;
+    /** Actual observed span when shorter than the one-day rate denominator. */
+    readonly shortWindowDays?: number;
+    readonly unavailableRevisions?: number;
+    /**
+     * The rate had every unreadable revision matched, when the watch's shape
+     * bounds it. Absent with `unavailableRevisions` means the rate is unknown.
+     */
+    readonly ceilingPerDay?: number;
+    readonly basis: "firings" | "nominations";
+    readonly samples: readonly { readonly seq: number; readonly detail?: string }[];
+  };
   /** How often each node holding a judge would have asked one. */
   readonly reachByNode: Readonly<Record<string, number>>;
   readonly totalReaches: number;

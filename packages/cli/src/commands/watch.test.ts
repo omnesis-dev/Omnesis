@@ -33,6 +33,7 @@ import {
   renderDifferences,
   watchJudgeNeedsAttention,
   watchCommand,
+  withoutSpec,
 } from "./watch.js";
 
 function command(name: string) {
@@ -601,6 +602,36 @@ describe("reading a watch's spec", () => {
       });
   });
 
+  test("says a connected app's request is still compiling or was refused, rather than printing nothing", async () => {
+    const compiling = {
+      id: "w-2",
+      name: "When a fictional parcel ships",
+      status: "compiling",
+      addedAt: "2026-03-01T09:00:00Z",
+      compile: { runId: "run-1", startedAt: 1 },
+    };
+    answering({ watch: compiling });
+    // A script reading JSON gets the record as the gateway sent it.
+    const lines: string[] = [];
+    (console.log as unknown as Mock).mockImplementation((s: string) => lines.push(String(s)));
+    await command("show").run({ args: { id: "w-2" } });
+    expect(JSON.parse(lines.join("\n"))).toMatchObject({ status: "compiling" });
+    // There is nothing to compare a file against.
+    const refused = await command("show")
+      .run({ args: { id: "w-2", diff: writeLocal(STORED.dsl) } })
+      .then(
+        () => null,
+        (err: unknown) => err as { message: string; exitCode?: number },
+      );
+    expect(refused?.message).toMatch(/still compiling/);
+    expect(refused?.exitCode).toBe(EXIT_USER_ERROR);
+
+    expect(withoutSpec({ id: "w-2", status: "compiling" })).toMatch(/still compiling/);
+    expect(
+      withoutSpec({ id: "w-3", status: "refused", refusedReason: "No source holds parcels." }),
+    ).toMatch(/refused while compiling.*No source holds parcels\./);
+  });
+
   test("does not hint about experimental mode on a 404", async () => {
     // A 404 here means the id is wrong, not that the feature is off.
     answering({ error: "no such watch" }, 404);
@@ -1031,5 +1062,16 @@ describe("reading a window", () => {
     for (const bad of ["", "h", "24", "1w", "1.5h", "0d", "-1h"]) {
       expect(() => parseDuration(bad, "--since"), bad).toThrow(/--since/);
     }
+  });
+});
+
+describe("empty retained traces", () => {
+  test("does not claim the watch never ran when firing and judge evidence exists", async () => {
+    const { emptyTraceLines } = await import("./watch.js");
+    const text = emptyTraceLines("planning-memo", "w-1", true, true).join("\n");
+    expect(text).toContain("no retained trace records");
+    expect(text).toContain("omnesis watch firings w-1");
+    expect(text).toContain("omnesis watch judge w-1");
+    expect(text).not.toContain("done nothing");
   });
 });

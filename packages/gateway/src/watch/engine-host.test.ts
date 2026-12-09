@@ -1084,6 +1084,22 @@ describe("delivering a firing", () => {
     expect(SENT[0]?.body).toContain("alice-writes");
   });
 
+  it("dates a firing by when the journal saw the change, not by the document's own time", async () => {
+    // An update to a note written days ago: the document's semantic time is
+    // the day it was written, the journal saw the update today.
+    const updated = {
+      ...mail(1, "d1111111-0000-4000-8000-000000000001", "one"),
+      observedAt: at(4, 11),
+    };
+    journal.commit({ events: [updated] });
+    addWatch(await delivering(), 0);
+
+    await deliveringHost().evaluate();
+
+    expect(SENT).toHaveLength(1);
+    expect(SENT[0]?.firedAt).toBe(at(4, 11));
+  });
+
   it("tells a connected app through the wake port, carrying its label, never the push port", async () => {
     // A connection's event is reported into the watch's anchor exactly as an
     // agent wake is, so it shares that port and its allowance.

@@ -245,6 +245,8 @@ describe("a compile that produced a watch", () => {
 
     const [transcript] = storedTranscripts(dir);
     expect(transcript?.runId).toBe(row.runId);
+    // With no assignment to name, the transcript names the model it ran on.
+    expect(transcript?.model).toBe("scripted-model");
     expect(transcript?.events.map((e) => e.type)).toEqual([
       "agent.user.message",
       "agent.tool.start",
@@ -302,7 +304,7 @@ describe("a compile that produced a watch", () => {
 });
 
 describe("a compile that produced no watch", () => {
-  it("records a refusal as a failed run carrying its codes", async () => {
+  it("records admin-only refusal reasons with the request conversation", async () => {
     // The case an operator most needs to read: the transcript holds the words
     // the model refused in, and the row holds the closed-vocabulary codes.
     const gate = sink();
@@ -318,6 +320,7 @@ describe("a compile that produced no watch", () => {
       ontology,
       authoredBy: "integration",
       requester: { kind: "connection", grantId: "grant-a" },
+      conversationKey: "opaque-thread-a",
     });
 
     expect(outcome.status).toBe("refused");
@@ -331,6 +334,8 @@ describe("a compile that produced no watch", () => {
       // watch exists to carry the name.
       requester: { kind: "connection", grantId: "grant-a" },
       refusalCodes: ["unsupported_condition"],
+      refusalReasons: [expect.any(String)],
+      conversationKey: "opaque-thread-a",
     });
     expect(storedTranscripts(dir)[0]?.finalText).toContain("unsupported_condition");
   });

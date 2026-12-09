@@ -31,7 +31,12 @@ let app: ReturnType<typeof createServer>;
 let admin: string;
 let store: FsCognitionTranscriptStore;
 
-function settle(id: string, kind: "subscription_compile" | "data", payload: unknown) {
+function settle(
+  id: string,
+  kind: "subscription_compile" | "data",
+  payload: unknown,
+  model?: string,
+) {
   recordSettledCognitionRun(db, {
     runId: id,
     kind,
@@ -58,6 +63,7 @@ function settle(id: string, kind: "subscription_compile" | "data", payload: unkn
     events: [{ type: "text", payload: { text: "No person record for that organisation." } }],
     finalText: "Refused.",
     outcome: "failed",
+    ...(model ? { model } : {}),
   } as never);
 }
 
@@ -117,6 +123,22 @@ describe("watch compiles without the Brain", () => {
     expect(transcript.body.transcript.finalText).toBe("Refused.");
     // the Brain's own route stays closed.
     expect((await get("/admin/brain/runs/run_compile")).status).toBe(404);
+  });
+
+  test("name the model a compile ran on, and nothing for one that never said", async () => {
+    setLabFlag(db, "watches", true);
+    settle(
+      "run_named",
+      "subscription_compile",
+      { request: "A fictional parcel ships.", authoredBy: "integration", path: "session" },
+      "fictional-backend/fictional-model",
+    );
+    const named = await get("/admin/watch/compiles/run_named");
+    expect(named.body.compile.model).toBe("fictional-backend/fictional-model");
+    const fileName = named.body.transcripts[0].fileName as string;
+    const transcript = await get(`/admin/watch/compiles/run_named/transcripts/${fileName}`);
+    expect(transcript.body.transcript.model).toBe("fictional-backend/fictional-model");
+    expect((await get("/admin/watch/compiles/run_compile")).body.compile.model).toBeNull();
   });
 
   test("refuse any other kind of run, another run's transcript, and Watches off", async () => {

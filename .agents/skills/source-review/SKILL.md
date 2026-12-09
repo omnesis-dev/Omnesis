@@ -192,8 +192,10 @@ through the registry. Verify:
   plane.
 - `experimental: true` until the source has run against real data for long
   enough to trust; the collector then hides it from the add-source picker
-  unless `OMNESIS_EXPERIMENTAL=1`. An experimental source is documented only
-  on `website/docs/experimental.html`.
+  unless `OMNESIS_EXPERIMENTAL=1`. An experimental source is documented on
+  `website/docs/sources.html` like any other, with an Experimental pill on
+  its row and a first paragraph saying it is offered only in experimental
+  mode and may change between releases (the Kondo section is the pattern).
 - `supportedPlatforms` is set for a source that reads an OS-specific local
   store; omitted for a cross-platform one.
 - `singleInstance: true` only when a host genuinely admits one instance
@@ -220,7 +222,19 @@ through the registry. Verify:
   over `sourceConfig.params` is a setting no form can produce and no
   validator checks; it exists only in a hand-edited file.
 - A setting the operator cannot answer while adding the source is
-  `advanced: true` — declared, parsed and typed, but off the add form.
+  `advanced: true` — declared, parsed and typed, but under the add form's
+  optional settings.
+- Every setting declares `change`, and the choice is argued from what the
+  factory does with it: `fixed` only when another value would be another
+  source (an account, a workspace — the source's identity or cursor depends
+  on it); `resync` when a new value changes what a read produces from an item
+  already collected (a filter, an extraction choice); otherwise `next-sync`.
+  Calling a filter `next-sync` hides from the operator that existing items
+  keep the old value; calling a credential `fixed` makes a rotated key cost a
+  new source. The conformance check `settings.change` refuses a missing one.
+- A source does not declare what Omnesis gives every source (sync interval,
+  `maxAge`, attachment extraction, previews); those come from
+  `FRAMEWORK_SETTINGS` and are shown beside the source's own.
 - A path setting says what has to be true of it as data: `mustExist`,
   `mustContain` with `mustContainKind`, and `containsHint` for the one
   branch only the source can explain. It does not expand the path itself —
@@ -254,9 +268,15 @@ through the registry. Verify:
 - A missing capability refuses creation, reaches setup-failure reporting, and
   leaves supported siblings operational. Provider and entry requirements merge;
   a provider-level state decoder must never migrate a child's bookmark.
-- `outputRevision` describes output meaning, not cursor shape. It does not
-  schedule reprocessing; prove the explicit re-emission/backfill mechanism if
-  output changes must affect already indexed records.
+- `outputRevision` describes output meaning, not cursor shape. Every source
+  declares its own, starting at 1, and a change to what the source writes raises
+  it in the same change; it never goes down. The host sends it with every sync
+  page and the gateway stores it on each document. It does not schedule
+  reprocessing: records already stored keep their version until the account
+  is resynced. For a filterable field an ordinary resync in place is the only
+  remedy; no source adds a pass of its own for filters (§ 11.1). Prove any
+  other re-emission mechanism if an output change must reach records already
+  indexed.
 - `contract.state.decode` accepts every settled, pending, empty-store and legacy
   state the source can produce. Supply a complete major migration chain and
   classify bare installed cursors with `legacyVersion` where needed. Minor
@@ -497,6 +517,10 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
 includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   allow-list.
+- A source that reads attachments declares `readsAttachments: true`, and one
+  that does not leaves it out: Omnesis offers the attachment settings only
+  where it is declared. `reads-attachments-contract.test.ts` checks this per
+  provider package; which source of a package declares it is yours to check.
 - Attachment download limits count actual bytes, including base64 decoding,
   chunked responses and files that grow after a stat. Metadata size checks
   alone are insufficient. Use the SDK's bounded stream/response readers and
@@ -669,12 +693,78 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   agent's `count_messages` counts each document as one message.
 - Two sources must be distinguishable by profile alone (the catalog hides
   source names).
+- A field marked `filter`, or a `personFilter`, follows § 11.1.
 - `documentTemporalProjections` use only the closed field set
   (`$semanticTime`, `scheduledAt`, `dueAt`, `endsAt`, `timeZone`, `status`);
   `temporalProjection` on analytics tables anchors on `$semanticTime` and
   references declared columns of the right type.
 - `semanticallyIndexed` reflects reality; a semantic-match watch on an
   unindexed source is refused.
+
+### 11.1 Filterable fields (when declared)
+
+A field marked `filter` in the profile, and the profile's `personFilter`, are
+optional. They let an access level share or hide part of an account from
+external agents. The gateway checks every record on its own source version
+and its own details at each read, so a record that does not carry what a
+field promises is hidden, never guessed at. When a source declares either:
+
+- **Version.** The change that starts writing a field raises `outputRevision`
+  and sets the field's `minVersion` to the new value. `minVersion: 0` is only
+  for a field that records stored before versions were recorded already carry
+  in the same form; prove that against the stored form, not the new
+  normalizer. No earlier `outputRevision` of the source writes the field's
+  path, with any meaning. `packages/collector/src/output-revisions.test.ts`
+  refuses a change to a source's filterable fields at an unchanged revision;
+  update `output-revisions.json` beside it in the same change.
+- **None versus unknown.** A `string-array` field writes `[]` when the item
+  belongs to nothing and is absent when the source does not know. A `string`
+  field is used only where every record has a value, and is absent when it is
+  not known. Never write a placeholder for "unknown".
+- **Ids, not names.** The field holds the upstream's stable ids (a label id,
+  a folder id, a numeric repository id), never display names, so a rename
+  keeps a saved filter. A tree field holds the record's immediate container
+  only, never its path, and only ids that are in the published list; the list
+  names every parent up to a root, so a move is one changed list entry.
+- **People.** `personFilter.roles` lists only roles the profile declares,
+  never `mentioned`. Each person in those roles carries a readable email or an
+  international phone number of a declared identifier kind; someone the source
+  cannot identify carries no identifier rather than a guess. A source that
+  stops listing people at a cap declares it as `maxPeople`.
+- **Lists.** Every filterable field has a producer attached with
+  `withFilterLists`, keyed by the field's path. It lists everything that
+  exists in the account for the field, including what no record belongs to,
+  and nothing about individual records. It returns the whole list or throws,
+  never a part of it, and throws `FilterListNotReadyError` while a list built
+  from the cycle's own pages is not whole yet. Ids are unique; an item whose
+  parent the source cannot see is a root. `members` appear only where the
+  field declares `listsMembers`, and an item with a member the source cannot
+  name by a declared identifier, or whose roster it does not hold whole, sets
+  `membersIncomplete`. The list's cost grows with the number of labels or
+  folders, never with the number of records.
+- **Device scope.** `scope: "device"` is used exactly when an id only means
+  something on the device that produced it (a path on disk), and only on a
+  `partitioned` source; the definition refuses it otherwise.
+- **Change.** A record is emitted again whenever its filterable detail
+  changes upstream (a label added, an item moved), even when its text did
+  not. An attachment carries `extra.parentExternalId`, the external id of its
+  parent in the same stream, and is decided through it.
+- **Resync.** A sync that starts with no cursor emits every record the source
+  holds, unchanged ones included, so a resync in place stamps the current
+  version on each of them. `onResync()` prepares that full pass (§ 5).
+- **Staged history.** A source that imports its history over several cycles
+  returns `fullReadComplete: false` on the last page of a cycle that leaves
+  history for later and `true` on the one that finishes it; otherwise the
+  first cycle reads as a full read of the account.
+- **Resync cost.** The definition has a `resyncCost` sentence (one line, at
+  most 200 characters) saying what reading the account again takes, in the
+  user's terms: "This reads about 95,000 messages a day."
+- **Tests.** The parity test (§ 11) covers each filterable path. Normalizer
+  tests cover a record that belongs to nothing (`[]`), one whose detail is not
+  known (absent), and that ids, not names, are written. List tests cover a
+  rename, a move, a deletion, a failed listing and, for members, an incomplete
+  roster. A test proves an unchanged record is emitted again by a pass from an
+  empty cursor.
 
 ## 12. Multiple instances of the same source
 
@@ -752,25 +842,25 @@ by a collector has extra obligations on both sides of the wire:
 
 Most of these are silent when forgotten. Check each:
 
-| Touchpoint                                                                                                                                                | Why                                                                                         | If forgotten                                                              |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `packages/collector/package.json` dependency on `@omnesis/provider-<name>`                                                                                | the only registration step; the collector imports every `@omnesis/provider-*` it depends on | source never appears (silent)                                             |
-| `package-lock.json` entries for the package                                                                                                               | `npm ci` in CI                                                                              | install fails (loud)                                                      |
-| root `tsconfig.json` `references`                                                                                                                         | `tsc --build` coverage                                                                      | package never type-checked (silent)                                       |
-| package `tsconfig.json`; a `tsconfig.tests.json` only if the main one excludes `*.test.ts`                                                                | every suite must be in some typecheck program                                               | `scripts/typecheck-lanes.test.mjs` reddens when a suite is in none (loud) |
-| `package.json`: `@omnesis/provider-<name>`, `license: AGPL-3.0-or-later`, src-pointing `main`, declared runtime deps                                      | release transform, phantom-deps test                                                        | publish breaks (loud)                                                     |
-| SPDX header on every file (`scripts/add-license-header.mjs`)                                                                                              | license hygiene                                                                             | pre-commit hook (loud)                                                    |
-| `knip.json` collector `ignoreDependencies`                                                                                                                | dep-only registration reads as unused                                                       | knip reddens (loud)                                                       |
-| synth twin `packages/providers-synth/<name>/` (also in root tsconfig, knip, collector deps)                                                               | demo gateway, every synthetic e2e sweep                                                     | source missing from demos and e2e (silent)                                |
-| `evals/universes/default/` fixtures + `universe.json` seed; `e2e-minimal` fixtures and its build script                                                   | universes                                                                                   | seeded-without-fixture is loud; missing entirely is silent                |
-| golden corpus snapshot regenerated; `synth-pipeline.e2e.test.ts` non-one-to-one list if a fixture entry yields ≠ 1 document                               | e2e                                                                                         | snapshot diff / count assertion (loud)                                    |
-| `snapshot-emitters.json` row (§ 6)                                                                                                                        | snapshot discipline                                                                         | snapshot-contract test (loud)                                             |
-| `DEVICE_HOSTED_SOURCE_TYPES` (phone sources) / `packages/gateway/src/internal-source-descriptors.ts` (gateway-hosted)                                     | § 14                                                                                        | 403s / never advertised                                                   |
-| `privacy/pii-allowlist.json` path-scoped entries for invented fixture identities                                                                          | PII scan                                                                                    | commit hook (loud)                                                        |
-| `website/docs/sources.html` row (or `experimental.html` while experimental); `setup.html` / `apps.html` if setup steps exist; any per-app user cap stated | public docs                                                                                 | nothing checks it (silent)                                                |
-| `TRADEMARKS.md`, `THIRD_PARTY_NOTICES.md` (§ 10)                                                                                                          | marks                                                                                       | undocumented mark use                                                     |
-| source roadmap master issue: row moves to Implemented                                                                                                     | process                                                                                     | roadmap drifts                                                            |
-| `CHANGELOG.md`                                                                                                                                            | release notes                                                                               | none                                                                      |
+| Touchpoint                                                                                                                                                   | Why                                                                                         | If forgotten                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `packages/collector/package.json` dependency on `@omnesis/provider-<name>`                                                                                   | the only registration step; the collector imports every `@omnesis/provider-*` it depends on | source never appears (silent)                                             |
+| `package-lock.json` entries for the package                                                                                                                  | `npm ci` in CI                                                                              | install fails (loud)                                                      |
+| root `tsconfig.json` `references`                                                                                                                            | `tsc --build` coverage                                                                      | package never type-checked (silent)                                       |
+| package `tsconfig.json`; a `tsconfig.tests.json` only if the main one excludes `*.test.ts`                                                                   | every suite must be in some typecheck program                                               | `scripts/typecheck-lanes.test.mjs` reddens when a suite is in none (loud) |
+| `package.json`: `@omnesis/provider-<name>`, `license: AGPL-3.0-or-later`, src-pointing `main`, declared runtime deps                                         | release transform, phantom-deps test                                                        | publish breaks (loud)                                                     |
+| SPDX header on every file (`scripts/add-license-header.mjs`)                                                                                                 | license hygiene                                                                             | pre-commit hook (loud)                                                    |
+| `knip.json` collector `ignoreDependencies`                                                                                                                   | dep-only registration reads as unused                                                       | knip reddens (loud)                                                       |
+| synth twin `packages/providers-synth/<name>/` (also in root tsconfig, knip, collector deps)                                                                  | demo gateway, every synthetic e2e sweep                                                     | source missing from demos and e2e (silent)                                |
+| `evals/universes/default/` fixtures + `universe.json` seed; `e2e-minimal` fixtures and its build script                                                      | universes                                                                                   | seeded-without-fixture is loud; missing entirely is silent                |
+| golden corpus snapshot regenerated; `synth-pipeline.e2e.test.ts` non-one-to-one list if a fixture entry yields ≠ 1 document                                  | e2e                                                                                         | snapshot diff / count assertion (loud)                                    |
+| `snapshot-emitters.json` row (§ 6)                                                                                                                           | snapshot discipline                                                                         | snapshot-contract test (loud)                                             |
+| `DEVICE_HOSTED_SOURCE_TYPES` (phone sources) / `packages/gateway/src/internal-source-descriptors.ts` (gateway-hosted)                                        | § 14                                                                                        | 403s / never advertised                                                   |
+| `privacy/pii-allowlist.json` path-scoped entries for invented fixture identities                                                                             | PII scan                                                                                    | commit hook (loud)                                                        |
+| `website/docs/sources.html` row (with an Experimental pill while experimental); `setup.html` / `apps.html` if setup steps exist; any per-app user cap stated | public docs                                                                                 | nothing checks it (silent)                                                |
+| `TRADEMARKS.md`, `THIRD_PARTY_NOTICES.md` (§ 10)                                                                                                             | marks                                                                                       | undocumented mark use                                                     |
+| source roadmap master issue: row moves to Implemented                                                                                                        | process                                                                                     | roadmap drifts                                                            |
+| `CHANGELOG.md`                                                                                                                                               | release notes                                                                               | none                                                                      |
 
 ## 16. Tests
 

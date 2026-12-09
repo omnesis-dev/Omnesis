@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { t, tRich } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 
 const EMBEDDING_SETTINGS_PATH = "/portal/settings/models/embedder";
@@ -32,18 +33,15 @@ export function IndexerWarmingCard({ readiness }) {
   if (ix.status === "spawning" || ix.status === "loading-model") {
     const pct = typeof ix.progress === "number" ? Math.round(ix.progress * 100) : null;
     const stageLabels = {
-      "hnsw-backfill": "Loading search index",
-      "loading-model": "Loading model weights",
-      "warmup": "Warming up",
-      "initial-cycle": "Initial indexing",
+      "hnsw-backfill": t("content.indexerWarming.stageHnsw"),
+      "loading-model": t("content.indexerWarming.stageModel"),
+      "warmup": t("content.indexerWarming.stageWarmup"),
+      "initial-cycle": t("content.indexerWarming.stageInitial"),
     };
     const stageLabel = ix.stage ? stageLabels[ix.stage] || ix.stage : null;
-    title = "Embedder warming up";
+    title = t("content.indexerWarming.warmingTitle");
     body = html`
-      <p>
-        The indexer worker is still loading the embedding model. Vector search
-        isn't available yet, so results come from keyword matching alone for now.
-      </p>
+      <p>${t("content.indexerWarming.warmingBody")}</p>
       ${pct !== null && html`
         <div class="indexer-warming-progress-wrap">
           ${stageLabel && html`<span class="indexer-warming-stage">${stageLabel}</span>`}
@@ -57,14 +55,12 @@ export function IndexerWarmingCard({ readiness }) {
     `;
   } else if (ix.status === "failed") {
     tone = "error";
-    title = "Indexer worker failed to start";
+    title = t("content.indexerWarming.failedTitle");
     body = html`
-      <p>
-        Vector search is unavailable. Results come from keyword matching alone.
-      </p>
+      <p>${t("content.indexerWarming.failedBody")}</p>
       <pre class="indexer-warming-reason">${ix.reason}</pre>
       <p class="indexer-warming-note">
-        Restart the gateway. If the error repeats, check <code>~/.config/omnesis/</code> for the reported DB file.
+        ${tRich("content.indexerWarming.failedHint", { path: html`<code>~/.config/omnesis/</code>` })}
       </p>
     `;
   } else if (ix.status === "disabled") {
@@ -73,27 +69,29 @@ export function IndexerWarmingCard({ readiness }) {
     if (ix.keywordIndexingActive || missingModel) {
       const diagnostic = reason.replace(/; keyword indexing active$/, "");
       tone = "info";
-      title = ix.keywordIndexingActive ? "Keyword-only search" : "Embedding model missing";
+      title = ix.keywordIndexingActive ? t("content.indexerWarming.keywordOnlyTitle") : t("content.indexerWarming.missingModelTitle");
       body = html`
         <p>
-          <a href=${EMBEDDING_SETTINGS_PATH} onClick=${(event) => {
-            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            navigate(EMBEDDING_SETTINGS_PATH);
-          }}>Set up an embedding model</a> to search by meaning as well as by keyword.
+          ${tRich("content.indexerWarming.setupModelBody", {
+            link: html`<a href=${EMBEDDING_SETTINGS_PATH} onClick=${(event) => {
+              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              navigate(EMBEDDING_SETTINGS_PATH);
+            }}>${t("content.indexerWarming.setupModelLink")}</a>`,
+          })}
         </p>
         ${diagnostic && diagnostic !== "Embedder assignment disabled" && html`
           <details>
-            <summary class="indexer-warming-note">Technical details</summary>
+            <summary class="indexer-warming-note">${t("content.indexerWarming.technicalDetails")}</summary>
             <pre class="indexer-warming-reason">${diagnostic}</pre>
           </details>
         `}
       `;
     } else {
       tone = "error";
-      title = "Indexer disabled";
+      title = t("content.indexerWarming.disabledTitle");
       body = html`
-        <p>Indexing and vector search are unavailable.</p>
+        <p>${t("content.indexerWarming.disabledBody")}</p>
         <pre class="indexer-warming-reason">${ix.reason}</pre>
       `;
     }
@@ -105,7 +103,7 @@ export function IndexerWarmingCard({ readiness }) {
     <div class=${`indexer-warming-card indexer-warming-${tone}`}>
       <div class="indexer-warming-header">
         ${tone !== "info" && html`
-          <span class="indexer-warming-pill">${tone === "error" ? "INDEXER ERROR" : "WARMING UP"}</span>
+          <span class="indexer-warming-pill">${tone === "error" ? t("content.indexerWarming.pillError") : t("content.indexerWarming.pillWarming")}</span>
         `}
         <span class="indexer-warming-title">${title}</span>
       </div>

@@ -7,12 +7,13 @@ import { claimUsageGroups, useClaimUsage } from "./knowledge-claim-usage.js";
 import { KnowledgeIcon, knowledgeReferenceMetadata } from "../lib/knowledge-link-icons.js";
 
 import { bindClaimIndicatorTails } from "./knowledge-claim-layout.js";
+import { t } from "../lib/i18n.js";
 
 const EMPTY_REFERENCES = {};
 
 const label = (value) => String(value ?? "").replaceAll("_", " ");
 const verificationLabel = (value) => ({
-  verified: "Verified", unverified: "Not verified", rejected: "Not supported",
+  verified: t("content.knowledge.badgeVerified"), unverified: t("content.knowledge.badgeUnverified"), rejected: t("content.knowledge.badgeRejected"),
 })[value] ?? label(value);
 
 export function KnowledgeClaimReader({ node, references = EMPTY_REFERENCES, onClaim = () => {}, selectedClaim = null }) {
@@ -140,35 +141,35 @@ export function KnowledgeClaimReader({ node, references = EMPTY_REFERENCES, onCl
       onFocusOut=${leave}
       dangerouslySetInnerHTML=${{ __html: rendered.html }}
     />
-    ${claim && html`<aside ref=${popup} id=${tooltipId} role="dialog" aria-label="Claim details" class="kn-claim-popover"
+    ${claim && html`<aside ref=${popup} id=${tooltipId} role="dialog" aria-label=${t("content.knowledge.claimDetailsAria")} class="kn-claim-popover"
       onMouseEnter=${keepOpen} onMouseLeave=${leave} onFocusIn=${keepOpen} onFocusOut=${leave}>
-      <div class="kn-claim-popover-heading"><strong>Claim ${claim.id}</strong>
+      <div class="kn-claim-popover-heading"><strong>${t("content.knowledge.claimHeading", { id: claim.id })}</strong>
         <span class="kn-badge">${verificationLabel(claim.verification)}</span>
       </div>
-      ${node.validity === "stale" && html`<p class="kn-caption">Linked evidence changed; this page needs review.</p>`}
+      ${node.validity === "stale" && html`<p class="kn-caption">${t("content.knowledge.claimStaleNote")}</p>`}
       <p class="kn-claim-popover-text">${claim.text}</p>
       <dl class="kn-facts">
-        <dt>Type</dt><dd>${label(claim.modality ?? "observation")}</dd>
-        <dt>Assessment</dt><dd>${label(claim.epistemicStatus ?? "asserted")}</dd>
-        ${claim.attribution && html`<dt>Attributed to</dt><dd>${claim.attribution}</dd>`}
-        ${claim.parentId && html`<dt>Within claim</dt><dd>${claim.parentId}</dd>`}
+        <dt>${t("content.knowledge.claimFactType")}</dt><dd>${label(claim.modality ?? "observation")}</dd>
+        <dt>${t("content.knowledge.claimFactAssessment")}</dt><dd>${label(claim.epistemicStatus ?? "asserted")}</dd>
+        ${claim.attribution && html`<dt>${t("content.knowledge.claimFactAttributed")}</dt><dd>${claim.attribution}</dd>`}
+        ${claim.parentId && html`<dt>${t("content.knowledge.claimFactParent")}</dt><dd>${claim.parentId}</dd>`}
       </dl>
-      <strong>References from this claim (${claim.refs?.length ?? 0})</strong>
+      <strong>${t("content.knowledge.claimRefsHeading", { count: claim.refs?.length ?? 0 })}</strong>
       ${claim.refs?.length ? html`<ul class="kn-claim-popover-refs">${claim.refs.map((ref) => {
         const metadata = knowledgeReferenceMetadata(ref, references);
         const href = internalKnowledgeHref(ref);
         const title = html`<${KnowledgeIcon} reference=${ref} ...${metadata} />${metadata.title ?? ref}`;
         return html`<li key=${ref}>${href ? html`<a href=${href}>${title}</a>` : title}</li>`;
       })}</ul>`
-        : html`<p class="kn-caption">No references from this claim.</p>`}
+        : html`<p class="kn-caption">${t("content.knowledge.claimNoRefs")}</p>`}
       <div class="kn-claim-usage">
-        ${usage.loading && html`<p class="kn-caption">Loading where this claim is used…</p>`}
-        ${usage.error && html`<p class="kn-caption">Usage could not be loaded. Open Connections to try again.</p>`}
-        ${[["References to this claim", usedBy.claim], ["References to this page", usedBy.page]].map(([title, edges]) => edges.length > 0 && html`
+        ${usage.loading && html`<p class="kn-caption">${t("content.knowledge.claimUsageLoading")}</p>`}
+        ${usage.error && html`<p class="kn-caption">${t("content.knowledge.claimUsageError")}</p>`}
+        ${[[t("content.knowledge.claimRefsToClaim"), usedBy.claim], [t("content.knowledge.claimRefsToPage"), usedBy.page]].map(([title, edges]) => edges.length > 0 && html`
           <strong>${title}</strong>
-          <ul class="kn-claim-popover-refs">${edges.map((edge) => html`<li key=${edge.node.id}><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(edge.node.id)}${edge.claimId ? `?claim=${encodeURIComponent(edge.claimId)}` : ""}`}><${KnowledgeIcon} ...${edge.node} />${edge.node.title || "Untitled record"}</a></li>`)}</ul>
+          <ul class="kn-claim-popover-refs">${edges.map((edge) => html`<li key=${edge.node.id}><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(edge.node.id)}${edge.claimId ? `?claim=${encodeURIComponent(edge.claimId)}` : ""}`}><${KnowledgeIcon} ...${edge.node} />${edge.node.title || t("content.knowledge.untitledRecord")}</a></li>`)}</ul>
         `)}
-        ${usage.nextCursor && html`<p class="kn-caption">More connections are available in Connections.</p>`}
+        ${usage.nextCursor && html`<p class="kn-caption">${t("content.knowledge.moreConnectionsHint")}</p>`}
       </div>
     </aside>`}
   </div>`;

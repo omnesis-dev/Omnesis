@@ -539,6 +539,14 @@ export interface DeviceCapability {
   syncLease?: boolean;
   /** Accepts correlated collector-local health-check commands. */
   deviceDoctor?: true;
+  /**
+   * The collector speaks the source settings contract: its descriptors
+   * declare every setting with what changing it does, and it accepts
+   * Omnesis's own settings with `source.add`, applying them before the first
+   * sync. An older collector drops such settings unread, so a gateway sends
+   * them only where this is set.
+   */
+  sourceSettings?: true;
   /** First-party external-agent integration delivery contract. */
   agentIntegration?: {
     harness: "openclaw" | "hermes";
@@ -568,6 +576,8 @@ export interface DeviceCapability {
   pairingNotifications?: boolean;
   /** Shows and decides Tailscale join requests; absent on older phones. */
   tailscaleJoinNotifications?: boolean;
+  /** Opens owner watch approvals through the shared private notification flow. */
+  watchApprovalNotifications?: boolean;
   /** BCP 47 locale captured from the operating system. */
   locale?: string;
   /** ISO 3166-1 alpha-2 default region for national-format phone numbers. */

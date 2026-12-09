@@ -11,6 +11,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { frameworkSettingsFor, type FrameworkSettingsSubject } from "@omnesis/source-sdk";
 import { enforceWriteScopeForSourceType, scope } from "../../scope.js";
 import { validateJson } from "../../validate.js";
 import { PairingService } from "../../services/PairingService.js";
@@ -18,9 +19,11 @@ import {
   BadGatewayError,
   BadRequestError,
   ForbiddenError,
+  HttpError,
   NotFoundError,
   ServiceUnavailableError,
 } from "../../errors.js";
+import { getDevice } from "../../../data/repositories/DeviceRepository.js";
 import {
   bulkUpsertSourcesBody,
   bulkUpsertLegacySourcesBody,
@@ -37,6 +40,7 @@ import {
   sourceMemberConfigBody,
   sourceLegacyRowsBody,
   sourceResyncBody,
+  sourceSettingsChangeBody,
   syncNowBody,
 } from "../../schemas/index.js";
 import { normalizeIcon } from "../../../icon-normalizer.js";
@@ -83,6 +87,7 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     deviceService,
     wsServer,
     collectorDescriptors,
+    sourceSettings,
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,
     resolveCollectorDeviceIdForReauth,
@@ -207,6 +212,12 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         const entry = byDescriptorId.get(id);
         if (entry) {
           entry.devices.push({ id: dev.id, name: dev.name });
+          // Collectors on different versions can describe one source
+          // differently. The one that declares its settings says strictly
+          // more, so it is the one clients see.
+          if (!Array.isArray(entry.descriptor.settings) && Array.isArray(raw.settings)) {
+            entry.descriptor = raw;
+          }
         } else {
           byDescriptorId.set(id, {
             descriptor: raw,
@@ -219,7 +230,17 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     // url inside normalizeIcon, so re-rasterising across collectors that
     // advertise the same icon is free).
     const items = await Promise.all(
-      Array.from(byDescriptorId.values()).map(async ({ descriptor, devices }) => {
+      Array.from(byDescriptorId.values()).map(async ({ descriptor: declared, devices }) => {
+        // Omnesis's own settings for the source, beside the ones it declares,
+        // so an add form can offer both without knowing either. Only for a
+        // collector that declares its settings: that one applies them before
+        // the first sync.
+        const descriptor = Array.isArray(declared.settings)
+          ? {
+              ...declared,
+              frameworkSettings: frameworkSettingsFor(declared as FrameworkSettingsSubject),
+            }
+          : declared;
         const icon = (descriptor.icon ?? {}) as Record<string, unknown>;
         const url = typeof icon.url === "string" ? icon.url : undefined;
         const embedded = typeof icon.imageDataUri === "string" ? icon.imageDataUri : undefined;
@@ -353,17 +374,35 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       body.deviceId,
       (requested) => resolveCollectorDeviceIdForType(requested, body.descriptorId),
       wsServer,
-      (deviceId) =>
-        wsServer!.sendCommand(
+      (deviceId) => {
+        const settings =
+          body.settings && Object.keys(body.settings).length > 0 ? body.settings : undefined;
+        if (settings) {
+          // An older collector drops a field it does not know and adds the
+          // source with its defaults, which is the one thing choosing settings
+          // while adding exists to prevent. Say so instead.
+          const device = getDevice(deps.db, deviceId);
+          if (device?.capabilities?.sourceSettings !== true) {
+            throw new HttpError(
+              409,
+              "COLLECTOR_SETTINGS_UNSUPPORTED",
+              `${device?.name ?? deviceId} runs a collector too old to apply settings before its first sync. Update it, or add the source without them and change its settings afterwards.`,
+              { deviceId },
+            );
+          }
+        }
+        return wsServer!.sendCommand(
           deviceId,
           "source.add",
           {
             descriptorId: body.descriptorId,
             accountIds: body.accountIds,
             params: body.params,
+            ...(settings ? { settings } : {}),
           },
           60_000,
-        ),
+        );
+      },
     );
   });
 
@@ -398,7 +437,11 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     const raw = c.req.query("deviceId");
     const deviceId = raw === undefined ? undefined : tryDeviceId(raw);
     if (raw !== undefined && !deviceId) return c.json({ sources: [] });
-    const enriched = sourceService.listSourcesForAdmin({ deviceId: deviceId ?? undefined });
+    // `hasSettings` says whether an editor has anything to offer for the
+    // source; a client reading a gateway without it offers Settings anyway.
+    const enriched = sourceService
+      .listSourcesForAdmin({ deviceId: deviceId ?? undefined })
+      .map((source) => ({ ...source, hasSettings: sourceSettings?.hasSettings(source) ?? true }));
     // Sources being removed have no row left to enrich, so they ride alongside
     // the page rather than in it — a client that ignores the field sees exactly
     // what it saw before, and one that reads it can keep the source on screen
@@ -518,6 +561,37 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!updated) throw new NotFoundError("source not found");
     return c.json({ source: updated });
   });
+
+  /**
+   * One source's settings: every setting it has — Omnesis's own and the
+   * source's — with its value, where that value comes from, and what changing
+   * it does. See `SourceSettingsService`.
+   */
+  app.get("/admin/sources/:id/settings", scope.admin(), async (c) => {
+    if (!sourceSettings) throw new ServiceUnavailableError("source settings are unavailable");
+    const id = SourceId(c.req.param("id"));
+    assertMutableSource(id);
+    return c.json(await sourceSettings.read(id));
+  });
+
+  /**
+   * Change some of a source's settings. Only the named settings change; a
+   * `fixed` one is refused, a value a device must check is checked on that
+   * device first, and `resync: true` reads the source again in place once the
+   * change is saved.
+   */
+  app.patch(
+    "/admin/sources/:id/settings",
+    scope.admin(),
+    validateJson(sourceSettingsChangeBody),
+    async (c) => {
+      if (!sourceSettings) throw new ServiceUnavailableError("source settings are unavailable");
+      const id = SourceId(c.req.param("id"));
+      assertMutableSource(id);
+      const body = c.req.valid("json");
+      return c.json(await runGenerationFenced(() => sourceSettings.change(id, body)));
+    },
+  );
 
   app.post(
     "/admin/sources/:id/members",

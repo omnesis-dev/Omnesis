@@ -43,6 +43,7 @@ import { AgentIcon } from "./agent-brand.js";
 import { CONNECTIVITY_PAGE, OWN_ADDRESS_PAGE } from "../remote-access/manage.js";
 import { HOME_NETWORK_DOCS, HOME_NETWORK_WARNINGS } from "../remote-access/at-home.js";
 import { updateRemoteAccess } from "../../lib/remote-access-api.js";
+import { t } from "../../lib/i18n.js";
 import { errorMessage } from "./shared.js";
 
 /**
@@ -55,7 +56,7 @@ import { errorMessage } from "./shared.js";
  */
 function unusableCodeReason(request, now = Date.now()) {
   if (request.expiresAt <= now) {
-    return "That code expired. The client can request a new one.";
+    return t("access.connect.codeExpired");
   }
   return authorizationStatusNotice(request.status);
 }
@@ -97,20 +98,23 @@ function TrustedCertificateNotice({ agent, certificate }) {
   const offersMkcert = selfSigned && kinds.includes("mkcert");
   return html`<div class="access-agent-public is-warning" role="alert">
     <p>
-      <strong>This gateway's certificate is not publicly trusted.</strong>${" "}
+      <strong>${t("access.connect.certNotTrusted")}</strong>${" "}
       ${refusesSelfSigned
-        ? `${agent.name} cannot trust a self-signed certificate, so it cannot connect to this gateway until the gateway serves another one.`
-        : `${agent.needsTrustedCertificate}, so it cannot connect to this gateway with ${selfSigned ? "its self-signed certificate" : "the certificate it serves"}.`}
+        ? t("access.connect.cannotTrustSelfSigned", { name: agent.name })
+        : t("access.connect.needsTrustedCert", {
+            needsTrustedCertificate: agent.needsTrustedCertificate,
+            certKind: selfSigned ? t("access.connect.certKindSelfSigned") : t("access.connect.certKindServed"),
+          })}
     </p>
     <p>
-      <${ExternalLink} href=${PUBLISH_DOCS.certificates}>Give the gateway a Tailscale certificate<//>${offersMkcert ? ", " : " or "}<a
+      <${ExternalLink} href=${PUBLISH_DOCS.certificates}>${t("access.connect.giveTailscaleCert")}<//>${offersMkcert ? ", " : t("access.connect.orWord")}<a
         href=${OWN_ADDRESS_PAGE}
         onClick=${(event) => {
           event.preventDefault();
           navigate(OWN_ADDRESS_PAGE);
         }}
-      >use a domain of your own</a>${offersMkcert
-        ? html`, or <${ExternalLink} href=${PUBLISH_DOCS.certificates}>mint an mkcert certificate<//>, which ${agent.name} trusts with one setting`
+      >${t("access.connect.useOwnDomain")}</a>${offersMkcert
+        ? html`${t("access.connect.orComma")}<${ExternalLink} href=${PUBLISH_DOCS.certificates}>${t("access.connect.mintMkcertCert")}<//>${t("access.connect.trustsWithOneSetting", { name: agent.name })}`
         : ""}.
     </p>
   </div>`;
@@ -124,8 +128,8 @@ function TrustedCertificateNotice({ agent, certificate }) {
 function CertificatePendingNotice({ agent }) {
   return html`<div class="access-agent-public" role="status">
     <p>
-      <strong>This address is still getting its trusted certificate.</strong>${" "}
-      ${agent.name} can connect once the gateway has it, usually within a minute. This page checks again by itself.
+      <strong>${t("access.connect.certPendingTitle")}</strong>${" "}
+      ${t("access.connect.certPendingBody", { name: agent.name })}
     </p>
   </div>`;
 }
@@ -140,19 +144,18 @@ function CertificateTrustStep({ agent }) {
     ${step.download
       ? html`<span class="access-agent-trust-label">${step.label}</span>
           <p>
-            <a class="btn-secondary access-agent-download" href=${CERTIFICATE_DOWNLOAD} download=${step.download}>Download the certificate</a>
-            ${" "}Save it in your home folder as <code>${step.download}</code> on the computer ${agent.name} runs on, then:
+            <a class="btn-secondary access-agent-download" href=${CERTIFICATE_DOWNLOAD} download=${step.download}>${t("access.connect.downloadCert")}</a>
+            ${" "}${t("access.connect.saveHomePrefix")}<code>${step.download}</code>${t("access.connect.saveHomeSuffix", { name: agent.name })}
           </p>
           ${step.authority &&
           html`<p>
-            This is the mkcert authority of this gateway's computer: a computer that trusts it also trusts every other
-            certificate made with it there, so keep it to computers you own.
+            ${t("access.connect.mkcertAuthorityNote")}
           </p>`}
           <${AgentCommand} agent=${agent} command=${step} />`
       : html`<${AgentCommand} agent=${agent} command=${step} labelled />`}
     <p>
-      Ensure <code>${step.variable}</code> is set where ${agent.name} runs.${" "}
-      <${ExternalLink} href=${PUBLISH_DOCS.trust}>Trusting the gateway's certificate<//>.
+      ${t("access.connect.ensureEnvPrefix")}<code>${step.variable}</code>${t("access.connect.ensureEnvSuffix", { name: agent.name })}${" "}
+      <${ExternalLink} href=${PUBLISH_DOCS.trust}>${t("access.connect.trustingCertDocs")}<//>.
     </p>
   </div>`;
 }
@@ -168,27 +171,26 @@ function HomeTrustNotice({ agent, certificate, onLocation, machinePlain }) {
   const selfSigned = certificate?.kind === "self-signed";
   return html`<div class="access-agent-public is-warning" role="alert">
     <p>
-      <strong>${agent.name} can't connect over your home network.</strong>${" "}
+      <strong>${t("access.connect.homeCantConnect", { name: agent.name })}</strong>${" "}
       ${agent.certificateTrust?.gatewayComputerOnly
-        ? `Its setting for trusting another certificate may replace the authorities it already trusts and cut it off from its own service, so Omnesis doesn't offer it for another computer yet.`
+        ? t("access.connect.homeGatewayComputerOnly")
         : selfSigned && !kinds.includes("self-signed")
-          ? `It can't trust a self-signed certificate, which is what this gateway serves there.`
-          : `It trusts only a certificate from an authority it knows, and the one this gateway serves there isn't.`}
+          ? t("access.connect.homeNoSelfSigned")
+          : t("access.connect.homeUnknownAuthority")}
     </p>
     <p>
       ${machinePlain &&
-      html`If ${agent.name} can run on the computer this gateway runs on,${" "}
-        <button type="button" class="access-link-button" onClick=${() => onLocation("machine")}>choose On this computer</button>:
-        that address needs no certificate.${" "}`}${selfSigned && kinds.includes("mkcert") && !agent.certificateTrust?.gatewayComputerOnly
-        ? html`${machinePlain ? "Or " : ""}<${ExternalLink} href=${PUBLISH_DOCS.certificates}>give the gateway an mkcert certificate<//>, which ${agent.name} trusts with one setting.${" "}`
-        : ""}Otherwise reach this gateway from away, through an address set up in${" "}
+      html`${t("access.connect.homeIfCanRunOnMachine", { name: agent.name })}${" "}
+        <button type="button" class="access-link-button" onClick=${() => onLocation("machine")}>${t("access.connect.chooseOnThisComputer")}</button>${t("access.connect.thatAddressNeedsNoCert")}${" "}`}${selfSigned && kinds.includes("mkcert") && !agent.certificateTrust?.gatewayComputerOnly
+        ? html`${machinePlain ? t("access.connect.orPrefix") : ""}<${ExternalLink} href=${PUBLISH_DOCS.certificates}>${t("access.connect.giveMkcertCert")}<//>${t("access.connect.trustsWithOneSetting", { name: agent.name })}.${" "}`
+        : ""}${t("access.connect.otherwiseFromAway")}${" "}
       <a
         href=${CONNECTIVITY_PAGE}
         onClick=${(event) => {
           event.preventDefault();
           navigate(CONNECTIVITY_PAGE);
         }}
-      >Settings, Connectivity</a>.
+      >${t("access.connect.settingsConnectivity")}</a>.
     </p>
   </div>`;
 }
@@ -232,8 +234,8 @@ const ANOTHER_MACHINE = "another";
 
 /** A device's state, as the reconnect choice describes it. */
 function deviceState(device) {
-  if (device.revokedAt) return "revoked";
-  return device.online ? "connected now" : "offline";
+  if (device.revokedAt) return t("access.connect.stateRevoked");
+  return device.online ? t("access.connect.stateConnected") : t("access.connect.stateOffline");
 }
 
 /**
@@ -245,7 +247,7 @@ function deviceState(device) {
  */
 function ReconnectChoice({ agentName, devices, target, onTarget, disabled }) {
   return html`<fieldset class="access-agent-reconnect" disabled=${disabled}>
-    <legend>${agentName} is already connected to this gateway. What is this code for?</legend>
+    <legend>${t("access.connect.reconnectLegend", { agentName })}</legend>
     ${devices.map(
       (device) => html`<label key=${device.id} class="access-agent-reconnect-option">
         <input
@@ -256,8 +258,8 @@ function ReconnectChoice({ agentName, devices, target, onTarget, disabled }) {
           onChange=${() => onTarget(device.id)}
         />
         <span>
-          <span><strong>Reconnect ${device.name}</strong> <span class="access-agent-reconnect-state">(${deviceState(device)})</span></span>
-          <small>Same device, new credentials: its watches and history stay, and its old credentials stop working. Run the command on that machine, or on the machine replacing it.</small>
+          <span><strong>${t("access.connect.reconnectDevice", { name: device.name })}</strong> <span class="access-agent-reconnect-state">(${deviceState(device)})</span></span>
+          <small>${t("access.connect.reconnectHelp")}</small>
         </span>
       </label>`,
     )}
@@ -270,8 +272,8 @@ function ReconnectChoice({ agentName, devices, target, onTarget, disabled }) {
         onChange=${() => onTarget(ANOTHER_MACHINE)}
       />
       <span>
-        <strong>Connect another machine</strong>
-        <small>A separate agent device, for a machine that is not connected yet.</small>
+        <strong>${t("access.connect.connectAnotherMachine")}</strong>
+        <small>${t("access.connect.connectAnotherHelp")}</small>
       </span>
     </label>
   </fieldset>`;
@@ -305,7 +307,7 @@ function HarnessPairing({
   return html`<div class="access-agent-pairing">
     ${addresses.length > 1 &&
     html`<label class="form-group">
-      <span>Address the agent machine connects to</span>
+      <span>${t("access.connect.addressToConnect")}</span>
       <select
         id="access-agent-address"
         value=${addressIdx}
@@ -315,24 +317,24 @@ function HarnessPairing({
           (address, index) => html`<option key=${address.gatewayUrl} value=${index}>
             ${address.gatewayUrl} —${" "}
             ${address.direct
-              ? "direct to the gateway (recommended)"
-              : "public address through a proxy, for machines outside your network"}
+              ? t("access.connect.addressDirect")
+              : t("access.connect.addressProxy")}
           </option>`,
         )}
       </select>
-      <small>Use the direct address when that machine is on your network. Wherever the address presents the gateway's own certificate, the command checks it.</small>
+      <small>${t("access.connect.addressDirectHint")}</small>
     </label>`}
     ${devices.length > 0 &&
     html`<${ReconnectChoice} agentName=${agentName} devices=${devices} target=${target} onTarget=${onTarget} disabled=${pairing.busy} />`}
     ${pairing.code
       ? html`<p>
-          Pairing code <code>${pairing.code}</code> is in the commands below${reconnects ? html`${" "}and reconnects <strong>${reconnects.name}</strong>` : ""}. It works once and expires at ${expires}.
+          ${t("access.connect.pairingCodePrefix")}<code>${pairing.code}</code>${t("access.connect.pairingCodeInCommands")}${reconnects ? html`${" "}${t("access.connect.pairingCodeReconnects")}<strong>${reconnects.name}</strong>` : ""}${t("access.connect.pairingCodeExpires", { expires })}
         </p>`
       : html`<div class="access-agent-pair-action">
           <button type="button" class="btn-secondary" onClick=${onPair} disabled=${pairing.busy || !chosen}>
-            ${pairing.busy ? "Creating…" : choosing ? `Create a code for ${choosing.name}` : "Create a pairing code"}
+            ${pairing.busy ? t("access.connect.creatingCode") : choosing ? t("access.connect.createCodeFor", { name: choosing.name }) : t("access.connect.createPairingCode")}
           </button>
-          <span>${!devicesLoaded ? "Checking for connected devices…" : chosen ? "The command asks for one. Create it here and it is filled in." : "Choose what the code is for first."}</span>
+          <span>${!devicesLoaded ? t("access.connect.checkingDevices") : chosen ? t("access.connect.codeFilledHint") : t("access.connect.chooseCodeFirst")}</span>
         </div>`}
     ${pairing.error && html`<p class="access-error" role="alert">${pairing.error}</p>`}
   </div>`;
@@ -344,7 +346,7 @@ function AgentCommand({ agent, command, labelled }) {
     ${labelled && html`<span>${command.label}</span>`}
     <div class="access-mcp-resource">
       <code title=${command.value}>${command.value}</code>
-      <${CopyIconButton} text=${command.value} class="access-copy-button" title=${`Copy command for ${agent.name}`} />
+      <${CopyIconButton} text=${command.value} class="access-copy-button" title=${t("access.connect.copyCommandFor", { name: agent.name })} />
     </div>
   </div>`;
 }
@@ -431,13 +433,13 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
       if (generation !== mintGeneration.current) return;
       setPairing({
         ...EMPTY_PAIRING,
-        error: errorMessage(failure, "The pairing code could not be created."),
+        error: errorMessage(failure, t("access.connect.pairingCodeCreateError")),
       });
     }
   }
 
   return html`<div class="access-agent-setup">
-    ${location === "away" && html`<p class="access-agent-setup-label">Setup for common agents</p>`}
+    ${location === "away" && html`<p class="access-agent-setup-label">${t("access.connect.setupCommonAgents")}</p>`}
     <div class="backend-opt-grid access-agent-grid">
       ${agents.map(
         (agent) => html`<button
@@ -454,7 +456,7 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
         >
           <span class="backend-opt-icon"><${AgentIcon} icon=${agent.icon} /></span>
           ${agent.blocked &&
-          html`<span class="access-agent-warning" role="img" aria-label="Cannot connect to this gateway" title="Cannot connect to this gateway">${WARNING_GLYPH}</span>`}
+          html`<span class="access-agent-warning" role="img" aria-label=${t("access.connect.cannotConnectToGateway")} title=${t("access.connect.cannotConnectToGateway")}>${WARNING_GLYPH}</span>`}
           <span class="backend-opt-title">${agent.name}</span>
         </button>`,
       )}
@@ -488,7 +490,7 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
       />`}
       ${selected.alternatives
         ? html`<div class="access-agent-tabbed">
-            <div class="access-agent-tabs" role="tablist" aria-label=${`Ways to connect ${selected.name}`}>
+            <div class="access-agent-tabs" role="tablist" aria-label=${t("access.connect.waysToConnect", { name: selected.name })}>
               ${selected.commands.map(
                 (command, index) => html`<button
                   type="button"
@@ -510,12 +512,12 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
       ${selected.note.length > 0 && html`<p><${NoteText} parts=${selected.note} /></p>`}
       ${selected.headless &&
       html`<div class="access-agent-headless">
-        <p><strong>No browser on this machine?</strong> <${NoteText} parts=${selected.headless.note} /></p>
+        <p><strong>${t("access.connect.noBrowser")}</strong> <${NoteText} parts=${selected.headless.note} /></p>
         ${selected.headless.command &&
-        html`<${AgentCommand} agent=${selected} command=${{ label: "Sign in without a browser", value: selected.headless.command }} />`}
+        html`<${AgentCommand} agent=${selected} command=${{ label: t("access.connect.signInWithoutBrowser"), value: selected.headless.command }} />`}
       </div>`}
       <p class="access-agent-docs">
-        <${ExternalLink} href=${selected.docs}>${selected.name} setup in the docs<//>
+        <${ExternalLink} href=${selected.docs}>${t("access.connect.setupInDocs", { name: selected.name })}<//>
       </p>
     </div>`}
   </div>`;
@@ -533,36 +535,37 @@ function ConnectStep({ number, title, caption, children }) {
 }
 
 /** The address an agent copies, picked from a list where there is more than one. */
-function AddressField({ options, value, onPick, label = "MCP server address" }) {
+function AddressField({ options, value, onPick, label }) {
+  const resolvedLabel = label ?? t("access.connect.mcpAddressLabel");
   return html`<div class=${`access-mcp-resource${options.length > 1 ? " access-mcp-picker" : ""}`}>
     ${options.length > 1
-      ? html`<select id="access-mcp-address" aria-label=${label} value=${value} onChange=${(event) => onPick(event.currentTarget.value)}>
+      ? html`<select id="access-mcp-address" aria-label=${resolvedLabel} value=${value} onChange=${(event) => onPick(event.currentTarget.value)}>
           ${options.map(
             (option) => html`<option key=${option.resource} value=${option.resource} selected=${option.resource === value}>${option.resource}</option>`,
           )}
         </select>`
       : html`<code>${value}</code>`}
-    <${CopyIconButton} text=${value} class="access-copy-button" title="Copy MCP resource" />
+    <${CopyIconButton} text=${value} class="access-copy-button" title=${t("access.connect.copyMcpResource")} />
   </div>`;
 }
 
 /** What the address under the question is for, by where the agent runs. */
 function addressCaption(location, selectable) {
-  if (selectable) return "Pick the address the agent will use, then paste it into the client.";
+  if (selectable) return t("access.connect.captionPick");
   switch (location) {
     case "machine":
-      return "Paste it into Claude Code, Codex, or another agent on this computer.";
+      return t("access.connect.captionMachine");
     case "home":
-      return "Paste it into Claude Code, Codex, or another agent on that computer.";
+      return t("access.connect.captionHome");
     default:
-      return "Paste it into ChatGPT, Claude, Codex, or another OAuth-capable client.";
+      return t("access.connect.captionAway");
   }
 }
 
 /** Where the agent runs: three choices, side by side where there is room. */
 function LocationPicker({ location, onLocation }) {
   return html`<fieldset class="access-location-picker">
-    <legend>Where does the agent run?</legend>
+    <legend>${t("access.connect.whereAgentRuns")}</legend>
     ${AGENT_LOCATIONS.map(
       (id) => html`<label key=${id} class=${`access-location-option${location === id ? " is-on" : ""}`}>
         <input type="radio" name="access-agent-location" value=${id} checked=${location === id} onChange=${() => onLocation(id)} />
@@ -597,21 +600,21 @@ function AllowHomeNetwork({ onAllowed }) {
       await updateRemoteAccess({ mcp: { home: "on" } });
       await onAllowed();
     } catch (cause) {
-      setError((cause?.stepUp === true && cause.message) || cause?.serverMessage || "Couldn't change that. Try again.");
+      setError((cause?.stepUp === true && cause.message) || cause?.serverMessage || t("access.connect.allowHomeError"));
     } finally {
       setBusy(false);
     }
   };
   return html`<div class="access-home-allow">
-    <p><strong>Agents on your home network can't sign in yet.</strong> Before you allow it:</p>
+    <p><strong>${t("access.connect.homeNotAllowedTitle")}</strong>${t("access.connect.beforeYouAllow")}</p>
     <ul>
       ${HOME_NETWORK_WARNINGS.map((warning) => html`<li key=${warning}>${warning}</li>`)}
     </ul>
     <div class="access-home-allow-actions">
       <button type="button" class="btn-primary" disabled=${busy} onClick=${allow}>
-        ${busy ? "Allowing…" : "Allow agents on my home network"}
+        ${busy ? t("access.connect.allowing") : t("access.connect.allowHomeBtn")}
       </button>
-      <${ExternalLink} href=${HOME_NETWORK_DOCS}>Home network in the docs<//>
+      <${ExternalLink} href=${HOME_NETWORK_DOCS}>${t("access.connect.homeNetworkDocs")}<//>
     </div>
     ${error && html`<p class="access-error" role="alert">${error}</p>`}
   </div>`;
@@ -667,8 +670,8 @@ export function ConnectAgentDialog({ oauth: overviewOauth, relay = NO_RELAY, tai
       // it is worded here rather than by the shared helper every page reads.
       setError(
         failure?.status === 404
-          ? "No pending authorization matches that code. If the client has been waiting a while, its code may have expired — ask it for a new one."
-          : errorMessage(failure, failure?.message || "The authorization code could not be checked."),
+          ? t("access.connect.noMatchingPendingAuth")
+          : errorMessage(failure, failure?.message || t("access.connect.authCodeCheckError")),
       );
     } finally {
       setLookingUp(false);
@@ -686,35 +689,35 @@ export function ConnectAgentDialog({ oauth: overviewOauth, relay = NO_RELAY, tai
     if (location === "home" && !home.offered)
       return html`<${AddressNote}
         warning
-        parts=${["This gateway listens on this computer only, so other computers can't reach it. Run the agent on this computer, or reach the gateway from away."]}
+        parts=${[t("access.connect.localOnlyNote")]}
       />`;
     if (location === "home" && !home.allowed) return html`<${AllowHomeNetwork} onAllowed=${onRefresh} />`;
     if (location === "home" && options.length === 0)
       return html`<${AddressNote}
         warning
-        parts=${["This gateway found no address of its own on your home network. Check that this computer is connected to it."]}
+        parts=${[t("access.connect.noHomeAddressNote")]}
       />`;
     if (location === "away" && options.length === 0)
       return html`<${AddressNote}
         parts=${[
-          "This gateway has no address away from home yet. Set one up in ",
-          { route: CONNECTIVITY_PAGE, text: "Settings, Connectivity" },
+          t("access.connect.noAwayAddressPrefix"),
+          { route: CONNECTIVITY_PAGE, text: t("access.connect.settingsConnectivity") },
           ".",
         ]}
       />`;
-    if (!address) return html`<${AddressNote} warning parts=${["No address for this computer answers right now."]} />`;
+    if (!address) return html`<${AddressNote} warning parts=${[t("access.connect.noMachineAddressNote")]} />`;
     return html`<p class="access-address-caption">${addressCaption(location, options.length > 1)}</p>
       <${AddressField} options=${options} value=${address} onPick=${(value) => setPicked({ ...picked, [location]: value })} />
       ${location === "machine" &&
       (problem
         ? html`<${AddressNote} warning parts=${problem} />`
-        : html`<${AddressNote} parts=${["Only programs on this computer can use this address, and it needs no certificate step."]} />`)}
+        : html`<${AddressNote} parts=${[t("access.connect.machineOnlyPlainNote")]} />`)}
 `;
   })();
 
-  return html`<${Modal} open title="Connect an agent" onClose=${close}>
+  return html`<${Modal} open title=${t("access.connect.dialogTitle")} onClose=${close}>
     <div class="access-connect-dialog">
-      <${ConnectStep} number="1" title="Add this MCP server to the client">
+      <${ConnectStep} number="1" title=${t("access.connect.step1Title")}>
         <${LocationPicker} location=${location} onLocation=${setLocation} />
         ${addressBlock}
         ${oauth &&
@@ -733,12 +736,12 @@ export function ConnectAgentDialog({ oauth: overviewOauth, relay = NO_RELAY, tai
       ${oauth &&
       html`<${ConnectStep}
         number="2"
-        title="If the sign-in page shows a code, enter it here"
-        caption="When the agent's sign-in opens in a browser already signed in to this portal, you approve it there and can skip this step. Otherwise the sign-in page shows a short code: enter it here or on your phone."
+        title=${t("access.connect.step2Title")}
+        caption=${t("access.connect.step2Caption")}
       >
         <form onSubmit=${lookup} aria-busy=${lookingUp ? "true" : "false"}>
           <label class="form-group">
-            <span>Authorization code</span>
+            <span>${t("access.connect.authCodeLabel")}</span>
             <input
               class="access-code-input"
               autocomplete="one-time-code"
@@ -749,13 +752,13 @@ export function ConnectAgentDialog({ oauth: overviewOauth, relay = NO_RELAY, tai
               disabled=${lookingUp}
             />
           </label>
-          <button type="submit" class="btn-primary" disabled=${lookingUp || !code.trim()}>${lookingUp ? "Checking…" : "Review request"}</button>
+          <button type="submit" class="btn-primary" disabled=${lookingUp || !code.trim()}>${lookingUp ? t("access.connect.checking") : t("access.connect.reviewRequest")}</button>
         </form>
-        <p class="access-connect-status" role="status">${lookingUp ? "Checking the authorization code…" : ""}</p>
+        <p class="access-connect-status" role="status">${lookingUp ? t("access.connect.checkingStatus") : ""}</p>
         ${error && html`<p class="access-error" role="alert">${error}</p>`}
       <//>`}
       <div class="access-request-actions">
-        <button type="button" class="btn-secondary" onClick=${close}>Close</button>
+        <button type="button" class="btn-secondary" onClick=${close}>${t("access.connect.close")}</button>
       </div>
     </div>
   <//>`;

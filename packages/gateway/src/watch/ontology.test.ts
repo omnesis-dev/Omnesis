@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 describe("the sources a watch cannot name", () => {
-  it("names a source the corpus holds and no profile describes", async () => {
+  it("offers the common document contract for a source without a richer profile", async () => {
     // The real gap on a live install: connected, syncing, searchable — and
     // absent from the watch ontology, because nothing has said what one of its
     // events looks like.
@@ -112,11 +112,11 @@ describe("the sources a watch cannot name", () => {
 
     const snapshot = await buildOntologySnapshot(DEPS());
 
-    expect(snapshot.unwatchableSources).toEqual(["fictional-ledger"]);
+    expect(snapshot.unwatchableSources).toEqual([]);
     expect(
       (snapshot.sources as { sourceId: string }[]).map((s) => s.sourceId),
-      "a source with no profile was described as watchable",
-    ).toEqual(["gmail"]);
+      "all documents support body conditions",
+    ).toEqual(["fictional-ledger", "gmail"]);
   });
 
   it("does not name a source that publishes a profile", async () => {
@@ -126,13 +126,13 @@ describe("the sources a watch cannot name", () => {
     expect((await buildOntologySnapshot(DEPS())).unwatchableSources).toEqual([]);
   });
 
-  it("names a source that is connected and has synced nothing yet", async () => {
+  it("offers the common contract for a newly connected source", async () => {
     // The moment its owner is most likely to ask a watch about it, and the
     // corpus knows nothing about it — so a list derived from documents alone
     // would tell them to go and connect what they connected a minute ago.
     connectSource("fictional-ledger", "acct-1");
 
-    expect((await buildOntologySnapshot(DEPS())).unwatchableSources).toEqual(["fictional-ledger"]);
+    expect((await buildOntologySnapshot(DEPS())).unwatchableSources).toEqual([]);
   });
 
   it("names a source whose profile the ontology could not read", async () => {
@@ -158,7 +158,10 @@ describe("the sources a watch cannot name", () => {
     addDocument("11111111-2222-4333-8444-555555555561", "fictional", "ledger:someone@example.com");
     addDocument("11111111-2222-4333-8444-555555555562", "fictional", "ledger:other@example.org");
 
-    expect((await buildOntologySnapshot(DEPS())).unwatchableSources).toEqual(["ledger"]);
+    expect((await buildOntologySnapshot(DEPS())).unwatchableSources).toEqual([]);
+    expect((await buildOntologySnapshot(DEPS())).sources).toEqual(
+      expect.arrayContaining([expect.objectContaining({ sourceId: "ledger" })]),
+    );
   });
 
   it("survives a source id that is not a well-formed type", async () => {
@@ -173,7 +176,7 @@ describe("the sources a watch cannot name", () => {
     expect((snapshot.sources as { sourceId: string }[]).map((s) => s.sourceId)).toEqual(["gmail"]);
   });
 
-  it("does not move the fingerprint", async () => {
+  it("adds the common contract to the declared fingerprint", async () => {
     // The list grows whenever an operator connects anything at all, and no
     // watch was ever validated against it. In the fingerprint it would pause
     // the whole install on an ordinary setup step.
@@ -182,8 +185,8 @@ describe("the sources a watch cannot name", () => {
     addDocument("11111111-2222-4333-8444-555555555554", "fictional", "fictional-ledger");
     const after = await buildOntologySnapshot(DEPS());
 
-    expect(after.unwatchableSources).toEqual(["fictional-ledger"]);
-    expect(after.fingerprint).toBe(before);
+    expect(after.unwatchableSources).toEqual([]);
+    expect(after.fingerprint).not.toBe(before);
   });
 });
 
@@ -223,6 +226,52 @@ describe("the fingerprint", () => {
     const after = await buildOntologySnapshot(DEPS());
 
     expect(after.fingerprint, "a changed profile left the drift alarm quiet").not.toBe(before);
+  });
+
+  it("does not move when a source starts declaring how its records can be filtered", async () => {
+    // A filter declaration says how an access filter may match a record. No
+    // node of a watch reads it, so a source that gains one has changed nothing
+    // any approved watch means, and pausing them all for it would be noise.
+    const field = { path: "extra.labelIds", type: "string-array", description: "Label ids." };
+    const publish = (profile: Record<string, unknown>): void => {
+      db.prepare(
+        `INSERT INTO source_document_profiles (source_type, profile_json, published_at)
+         VALUES ('gmail', ?, 1000)
+           ON CONFLICT(source_type) DO UPDATE SET profile_json = excluded.profile_json`,
+      ).run(JSON.stringify(profile));
+    };
+    const profile = { documentTypes: ["email"], personRoles: ["sender"], metadataFields: [field] };
+    publish(profile);
+    const before = await buildOntologySnapshot(DEPS());
+
+    publish({
+      ...profile,
+      metadataFields: [
+        {
+          ...field,
+          filter: {
+            capability: "membership",
+            minVersion: 2,
+            scope: "global",
+            noun: { one: "label", many: "labels" },
+            picker: "search",
+          },
+        },
+      ],
+      personFilter: { minVersion: 0, roles: ["sender"], identifiers: ["email"] },
+    });
+    const after = await buildOntologySnapshot(DEPS());
+
+    expect(after.fingerprint, "a filter declaration moved the drift alarm").toBe(
+      before.fingerprint,
+    );
+    expect(after.sources).toHaveLength(before.sources.length);
+
+    publish({ ...profile, metadataFields: [{ ...field, description: "Ids of labels." }] });
+    expect(
+      (await buildOntologySnapshot(DEPS())).fingerprint,
+      "a field a watch can read changed and the drift alarm stayed quiet",
+    ).not.toBe(before.fingerprint);
   });
 });
 

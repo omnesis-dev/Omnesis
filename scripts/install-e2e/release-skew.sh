@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Adrien Conrath
 #
-# This branch's install.sh, run for real against the newest RELEASED CLI —
-# the combination omnesis.dev serves, since the site deploys main's installer
-# and the installer installs the newest release.
+# This branch's install.sh, run for real against the newest RELEASED CLI:
+# a compatibility check that an updated installer can still drive the
+# currently released product.
 #
 #   E2E_WORK=<scratch dir> scripts/install-e2e/release-skew.sh native
 #   E2E_WORK=<scratch dir> scripts/install-e2e/release-skew.sh docker
@@ -37,6 +37,11 @@ set -euo pipefail
 
 MODE="${1:?usage: release-skew.sh native|docker}"
 E2E_WORK="${E2E_WORK:?set E2E_WORK}"
+# Discard inherited installer settings before the shared helpers establish the
+# fixture's test identity, telemetry opt-out and config directory.
+while IFS='=' read -r name _; do
+  case "$name" in OMNESIS_*) unset "$name" ;; esac
+done < <(env)
 # shellcheck source=scripts/install-e2e/lib.sh
 . "$(dirname "$0")/lib.sh"
 
@@ -46,11 +51,6 @@ SKEW="$E2E_DIR/release-skew.mjs"
 skew() { node "$SKEW" "$@"; }
 GATEWAY_URL="https://localhost:7600"
 NPM_CACHE="$(npm config get cache)"
-# The installer reads a dozen OMNESIS_* variables; this lane sets exactly the
-# ones it means to.
-while IFS='=' read -r name _; do
-  case "$name" in OMNESIS_*) unset "$name" ;; esac
-done < <(env)
 export OMNESIS_GATEWAY_WAIT_SECONDS=240 OMNESIS_OAUTH_HOST_PORTS=ephemeral
 
 case "$MODE" in
@@ -94,6 +94,8 @@ native)
   export NODE_EXTRA_CA_CERTS="$CONFIG_DIR/tls/cert.pem"
   probe health --url "$GATEWAY_URL" --expect-version "${RELEASE#v}" --timeout 120 >/dev/null
   FINGERPRINT="$(skew fingerprint "$CONFIG_DIR/tls/cert.pem")"
+  mint_probe_token
+  assert_gateway_telemetry_off "$GATEWAY_URL"
   endgroup
 
   # Each collector is another machine: its own HOME, and its own host name,
@@ -155,6 +157,8 @@ native)
   status=${PIPESTATUS[0]}
   set -e
   [ "$status" -eq 0 ] || die "re-running install.sh on the gateway host failed (exit $status)"
+  probe health --url "$GATEWAY_URL" --timeout 120 >/dev/null
+  assert_gateway_telemetry_off "$GATEWAY_URL"
   endgroup
 
   group "Every CLI call the installer made, against $RELEASE's own command tree"
@@ -186,6 +190,7 @@ docker)
     # complete image release, which is what this lane then tests.
     printf '::notice::the newest complete image release is %s; the newest tag is %s\n' "$IMAGE_VERSION" "$RELEASE"
   fi
+  assert_container_telemetry_off "$CONFIG_DIR" "$IMAGE_VERSION"
   endgroup
 
   group "The launcher, against the v$IMAGE_VERSION images"
@@ -211,6 +216,7 @@ docker)
   [ "$status" -eq 0 ] || die "re-running install.sh --docker on a terminal failed (exit $status)"
   [ "$("$OMNESIS" --version </dev/null | tr -d '\r')" = "$IMAGE_VERSION" ] ||
     die "the launcher no longer reports v$IMAGE_VERSION after the re-run"
+  assert_container_telemetry_off "$CONFIG_DIR" "$IMAGE_VERSION"
   endgroup
 
   group "No refused CLI call in any output"

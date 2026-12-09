@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
+import { t } from "../lib/i18n.js";
 
 const MAX_CELL_LENGTH = 200;
 
@@ -70,7 +71,7 @@ function renderReferenceLink(reference, value) {
  */
 export function DataTable({ columns, rows, columnDefs }) {
   if (!columns || columns.length === 0) {
-    return html`<div class="empty-state">No columns</div>`;
+    return html`<div class="empty-state">${t("content.dataTable.noColumns")}</div>`;
   }
 
   const refByName = new Map();

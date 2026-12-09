@@ -32,7 +32,7 @@ struct OmnesisAccountView: View {
                 ToolbarItem(placement: .topBarLeading) { SettingsBackButton() }
             }
             .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
-            .refreshable { await model.load(client: client) }
+            .refreshable { await model.load(client: client, signup: true) }
             // Restarts when the app returns to the foreground, so the status is fresh
             // after a sign-in finished in the browser.
             .task(id: Poll(active: scenePhase == .active, interval: model.pollInterval)) { await poll() }
@@ -56,6 +56,7 @@ struct OmnesisAccountView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                     OmnesisAccountHero(
                         status: status,
+                        signup: model.signupAccess,
                         busy: model.busy,
                         onConnect: connect,
                         onOpenSignIn: { model.openSignIn() },
@@ -69,7 +70,7 @@ struct OmnesisAccountView: View {
             }
         } else if let error = model.loadError {
             GatewayErrorView(context: "load your Omnesis account", error: error) {
-                Task { await model.load(client: client) }
+                Task { await model.load(client: client, signup: true) }
             }
         } else {
             ProgressView()
@@ -113,7 +114,8 @@ struct OmnesisAccountView: View {
     private func poll() async {
         guard scenePhase == .active, client != nil else { return }
         while !Task.isCancelled {
-            await model.load(client: client)
+            // This screen offers to create an account, so the gateway may ask its relay whether it can.
+            await model.load(client: client, signup: true)
             do {
                 try await Task.sleep(for: model.pollInterval)
             } catch {
@@ -146,6 +148,7 @@ enum OmnesisAccountConfirmation: Equatable {
 @available(iOS 17.0, *)
 struct OmnesisAccountHero: View {
     let status: CloudRelayStatus
+    let signup: CloudRelaySignupAccess
     let busy: CloudRelayOperation?
     let onConnect: (CloudRelayConnectIntent) -> Void
     let onOpenSignIn: () -> Void
@@ -156,7 +159,7 @@ struct OmnesisAccountHero: View {
     }
 
     var body: some View {
-        let copy = CloudRelayPresentation.hero(status)
+        let copy = CloudRelayPresentation.hero(status, signup: signup)
         OmnesisCard(padding: Theme.Spacing.lg) {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 HStack(alignment: phase.inProgress ? .center : .firstTextBaseline, spacing: Theme.Spacing.sm) {
@@ -192,6 +195,8 @@ struct OmnesisAccountHero: View {
         switch phase {
         case .notConnected:
             EmptyView()
+        case .failed where status.choosingConnect:
+            EmptyView()
         case .waiting, .registering, .linking:
             ProgressView().controlSize(.small)
         case .failed:
@@ -216,15 +221,10 @@ struct OmnesisAccountHero: View {
     private var actions: some View {
         switch phase {
         case .notConnected:
-            primary("Create an Omnesis account", working: "Connecting…", action: .connect(.create)) { onConnect(.create) }
-                .accessibilityIdentifier("omnesisAccount.create")
-            Button { onConnect(.existing) } label: {
-                Text(isBusy(.connect(.existing)) ? "Connecting…" : "I already have one").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(busy != nil)
-            .accessibilityIdentifier("omnesisAccount.existing")
+            connectChoices
+        case .failed where status.choosingConnect:
+            // The relay refused to create the account: the ways to connect that are left.
+            connectChoices
         case .waiting:
             OmnesisAccountWaiting(connect: status.connect, busy: busy, onOpenSignIn: onOpenSignIn, perform: perform)
         case .failed:
@@ -242,6 +242,33 @@ struct OmnesisAccountHero: View {
             OmnesisAccountFootnote(text: CloudRelayPresentation.turnOnFootnote)
         case .connected, .reconnecting, .registering, .linking, .unavailable:
             EmptyView()
+        }
+    }
+
+    /// Both ways start the same sign-in; the relay's page opens on the matching form. Where the relay
+    /// creates no account, or needs an invite this app has no field for, only signing in is offered, with the reason.
+    @ViewBuilder
+    private var connectChoices: some View {
+        if signup.offersCreate {
+            primary("Create an Omnesis account", working: "Connecting…", action: .connect(.create)) { onConnect(.create) }
+                .accessibilityIdentifier("omnesisAccount.create")
+            Button { onConnect(.existing) } label: {
+                Text(isBusy(.connect(.existing)) ? "Connecting…" : "I already have one").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(busy != nil)
+            .accessibilityIdentifier("omnesisAccount.existing")
+        } else {
+            if let note = CloudRelaySignup.note(signup) {
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("omnesisAccount.signupNote")
+            }
+            primary("I already have one", working: "Connecting…", action: .connect(.existing)) { onConnect(.existing) }
+                .accessibilityIdentifier("omnesisAccount.existing")
         }
     }
 
@@ -391,6 +418,21 @@ private func omnesisAccountPreview(_ status: CloudRelayStatus?, failure: String?
 @available(iOS 17.0, *)
 #Preview("Omnesis account — not connected") {
     omnesisAccountPreview(PreviewMocks.cloudRelayNotConnected)
+}
+
+@available(iOS 17.0, *)
+#Preview("Omnesis account — invite-only sign-up") {
+    omnesisAccountPreview(PreviewMocks.cloudRelayInviteOnly)
+}
+
+@available(iOS 17.0, *)
+#Preview("Omnesis account — closed sign-up") {
+    omnesisAccountPreview(PreviewMocks.cloudRelayClosed)
+}
+
+@available(iOS 17.0, *)
+#Preview("Omnesis account — create refused, closed sign-up") {
+    omnesisAccountPreview(PreviewMocks.cloudRelayCreateRefused)
 }
 
 @available(iOS 17.0, *)

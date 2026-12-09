@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
+import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
+import { createWatchCompileEstimatesTable } from "./migration-watch-lifecycle.js";
 import type { Db } from "./types.js";
 
 /**
@@ -268,8 +271,8 @@ export function createSubscriptionOwnerIndexes(db: Db): void {
  *
  * - `mcp_events` is one connection's event log. Its sequence is the cursor
  *   webhook deliveries carry and a resubscribe replays from.
- *   One row per firing of a watch the connection owns; the payload holds
- *   identifiers and the watch's own label, never corpus content.
+ *   Firing and lifecycle receipts for watches the connection owns; payloads
+ *   hold identifiers and the watch's own words, never corpus content.
  * - `mcp_event_subscriptions` is a webhook a client registered with
  *   `events/subscribe`, keyed by the spec's (principal, url, name, arguments).
  * - `mcp_event_deliveries` is the webhook outbox: one row per event (or
@@ -282,18 +285,22 @@ export function createMcpEventTables(db: Db): void {
     !hasColumn(db, "subscriptions", "access_grant_id")
   )
     return;
+  createWatchCompileEstimatesTable(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS mcp_events (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       access_grant_id TEXT NOT NULL REFERENCES access_grants(id) ON DELETE CASCADE,
       event_name TEXT NOT NULL,
       event_id TEXT NOT NULL UNIQUE,
-      subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-      firing_id TEXT NOT NULL UNIQUE REFERENCES subscription_firings(id) ON DELETE CASCADE,
+      subscription_id TEXT REFERENCES subscriptions(id) ON DELETE CASCADE,
+      firing_id TEXT UNIQUE REFERENCES subscription_firings(id) ON DELETE CASCADE,
       watch_id TEXT NOT NULL,
       data_json TEXT NOT NULL,
       occurred_at INTEGER NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      host_issuer TEXT,
+      host_person TEXT,
+      host_agent TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_mcp_events_grant
       ON mcp_events(access_grant_id, sequence);
@@ -374,5 +381,7 @@ export function createMcpEventTables(db: Db): void {
         ON access_audit_events(occurred_at, id)
         WHERE event_type = 'mcp-tool-invoked' AND json_extract(detail, '$.capability') = 'watches';
     `);
+    createWatchDecisionAuditIndex(db);
   }
+  createWatchActivityByWatchIndexes(db);
 }

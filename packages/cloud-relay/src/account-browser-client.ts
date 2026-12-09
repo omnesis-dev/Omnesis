@@ -208,6 +208,8 @@ export class ManagedAccountBrowser implements AccountBrowserPort {
     private readonly options: {
       env(): NodeJS.ProcessEnv;
       accountId?(): string | undefined;
+      /** Decrypts the public TLS key when the gateway keeps it encrypted at rest. */
+      configDir?: string;
       callbackOrigins?(): GatewayBrowserCallbackOrigins;
       fetch?: typeof fetch;
       register?: typeof registerGatewayKey;
@@ -544,6 +546,7 @@ export class ManagedAccountBrowser implements AccountBrowserPort {
   }
   private session(env: NodeJS.ProcessEnv, signal: AbortSignal) {
     return (this.options.register ?? registerGatewayKey)({
+      configDir: this.options.configDir,
       relayUrl: this.origin(env),
       gatewayId: env.OMNESIS_CLOUD_RELAY_GATEWAY_ID!,
       sessionFile: env.OMNESIS_CLOUD_RELAY_SESSION_FILE!,

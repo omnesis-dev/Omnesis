@@ -156,6 +156,50 @@ final class GatewaySocketLivenessTests: XCTestCase {
         }
     }
 
+    func testHeartbeatCancelledByAForegroundProbeCannotProbeAgainAfterThePong() async throws {
+        let peer = try CloudPairingSOCKSPeer()
+        defer { peer.stop() }
+        let pin = PinnedSession(spkiFingerprint: peer.info.spkiFingerprint, host: "localhost")
+        let session = pin.session
+        defer { session.invalidateAndCancel() }
+        let clock = LivenessDeadlineClock()
+        let pongs = LivenessPongRecorder()
+        var policy = DeviceSocket.Liveness(helloTimeout: .seconds(11), pingInterval: .seconds(12), pongTimeout: .seconds(13))
+        policy.wait = { try await clock.wait($0) }
+        policy.ping = { pongs.record($0, $1) }
+        let socket = try DeviceSocket(
+            gatewayUrl: XCTUnwrap(URL(string: "https://localhost:\(peer.info.targetPort)")),
+            token: "device-test-token",
+            session: session,
+            liveness: policy
+        )
+        do {
+            await socket.start()
+            try await connected(socket)
+            let cancelledInterval = try await clock.ticket(.seconds(12), occurrence: 0)
+            await socket.appDidBecomeActive()
+            let deadline = try await clock.ticket(.seconds(13), occurrence: 0)
+            pongs.complete(0, error: nil)
+            let nextInterval = try await clock.ticket(.seconds(12), occurrence: 1)
+            // The foreground probe cancelled this sleep, which finishes only once the pong re-armed the heartbeat.
+            await clock.release(cancelledInterval)
+            await clock.release(deadline)
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(pongs.count, 1)
+            await clock.release(nextInterval)
+            _ = try await clock.ticket(.seconds(13), occurrence: 1)
+            XCTAssertEqual(pongs.count, 2)
+            try await connected(socket)
+            XCTAssertEqual(try count(peer), 1)
+            await socket.stop()
+            await clock.finish()
+        } catch {
+            await socket.stop()
+            await clock.finish()
+            throw error
+        }
+    }
+
     private func connected(_ socket: DeviceSocket) async throws {
         let connected = await socket.waitUntilConnected(timeout: .seconds(5))
         XCTAssertTrue(connected)

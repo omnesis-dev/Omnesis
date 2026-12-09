@@ -53,7 +53,39 @@ final class PrivacyWatchDecisionTests: XCTestCase {
         let detail = try decode(extra: "")
         XCTAssertNil(detail.privacyReview)
         XCTAssertNil(detail.resolvedBy)
+        XCTAssertNil(detail.firingEstimate)
         XCTAssertEqual(privacyWatchDecision(detail), .approved)
+    }
+
+    func testReplayRateAndPrivateSamplesReachOwnerApproval() throws {
+        let detail = try decode(
+            status: "pending",
+            extra: #"""
+            ,"firingEstimate":{"watchId":"watch-example","perDay":24,"basis":"firings",
+            "samples":[{"seq":7,"docId":"doc-example","title":"Fictional depot update"}],"requiresOwnerApproval":true}
+            """#
+        )
+        let estimate = try XCTUnwrap(detail.firingEstimate)
+        XCTAssertEqual(estimate.perDay, 24)
+        XCTAssertEqual(estimate.samples.first?.title, "Fictional depot update")
+        XCTAssertTrue(estimate.explanation.contains("firings per day"))
+        XCTAssertTrue(estimate.explanation.contains("Your confirmation is required"))
+    }
+
+    func testIncompleteReplayDoesNotReadAsZeroFirings() throws {
+        let detail = try decode(
+            status: "pending",
+            extra: #"""
+            ,"firingEstimate":{"watchId":"watch-example","perDay":null,"basis":"nominations","samples":[],
+            "unavailableRevisions":2,"shortWindowDays":0.2,"requiresOwnerApproval":true}
+            """#
+        )
+        let estimate = try XCTUnwrap(detail.firingEstimate)
+        XCTAssertNil(estimate.perDay)
+        XCTAssertTrue(estimate.explanation.contains("could not be estimated"))
+        XCTAssertTrue(estimate.explanation.contains("2 historical document revisions"))
+        XCTAssertTrue(estimate.explanation.contains("too short"))
+        XCTAssertFalse(estimate.explanation.contains("0.0"))
     }
 
     func testNullsAndAnUnknownDeciderReadAsNone() throws {

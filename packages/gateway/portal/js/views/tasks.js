@@ -63,6 +63,7 @@ import {
 import { publishTaskCounts } from "../lib/task-counts.js";
 
 import { noteAgentNotice } from "../lib/note-agent.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const TOAST_MS = 8000;
 
@@ -216,13 +217,13 @@ export function TasksView({ taskView = "today", focusTaskId = null, experimental
   return html`
     <div class="tasks-view">
       <header class="privacy-page-header tasks-header">
-        <div><h1>Tasks</h1></div>
+        <div><h1>${t("agent.tasks.title")}</h1></div>
         <span class="tasks-header-day">${shortDayLabel(today)} ${today.slice(0, 4)}</span>
       </header>
 
-      ${notice && html`<p class="tasks-add-hint" role="status">${notice} <a href="/portal/settings/models/agent">Open Agent settings</a></p>`}
+      ${notice && html`<p class="tasks-add-hint" role="status">${notice} <a href="/portal/settings/models/agent">${t("agent.tasks.openAgentSettings")}</a></p>`}
 
-      <nav class="tasks-tabs" aria-label="Task views">
+      <nav class="tasks-tabs" aria-label=${t("agent.tasks.viewsAria")}>
         ${visibleTaskViews(experimental).map((v) => {
           const active = v.key === view;
           const count = viewCount(counts, v.key);
@@ -243,35 +244,36 @@ ${countLabel(v.label, count)}</a>`;
       </nav>
 
       ${view === "today" && html`<p class="tasks-add-hint">
-        Use <a
-          href="/portal/capture"
-          onClick=${(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            navigate("/portal/capture");
-          }}
-        >Tell Omnesis</a>${notice ? " to save a note." : " to request a task or save a note."}
+        ${tRich(notice ? "agent.tasks.tellOmnesisNoteOnly" : "agent.tasks.tellOmnesisHint", {
+          link: html`<a
+            href="/portal/capture"
+            onClick=${(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              navigate("/portal/capture");
+            }}
+          >${t("agent.tasks.tellOmnesisLink")}</a>`,
+        })}
       </p>`}
 
       ${proposals > 0 && view !== "suggested" && html`
         <p class="tasks-proposals-note">
-          Omnesis proposed ${proposals === 1 ? "a change" : `${proposals} changes`} to your tasks. Each
-          stays as it is until you confirm.
+          ${proposals === 1 ? t("agent.tasks.proposalsOne") : t("agent.tasks.proposalsMany", { count: proposals })}
         </p>`}
 
       ${actionError && html`<div class="debug-error tasks-error" role="alert">
         <span>${actionError}</span>
-        <button type="button" class="capture-error-dismiss" aria-label="Dismiss" onClick=${() => setActionError(null)}>×</button>
+        <button type="button" class="capture-error-dismiss" aria-label=${t("agent.tasks.dismiss")} onClick=${() => setActionError(null)}>×</button>
       </div>`}
 
-      ${focusOutsideView && html`<section class="tasks-group tasks-focus-group" aria-label="Opened task">
+      ${focusOutsideView && html`<section class="tasks-group tasks-focus-group" aria-label=${t("agent.tasks.openedTaskAria")}>
         <ul class="tasks-list">${row(focusOutsideView)}</ul>
       </section>`}
 
       ${loading && !data
-        ? html`<${Loading} label="Loading tasks…" />`
+        ? html`<${Loading} label=${t("agent.tasks.loading")} />`
         : error
-          ? html`<${PageState} title="Couldn't load tasks" message="Check the connection to your gateway and try again." error=${error} onRetry=${load} />`
+          ? html`<${PageState} title=${t("agent.tasks.loadErrorTitle")} message=${t("agent.tasks.loadErrorMessage")} error=${error} onRetry=${load} />`
           : html`<div class="tasks-groups">
               ${groups.map((group) => html`
                 <section key=${group.key} class="tasks-group" aria-label=${group.label ?? TASK_VIEWS.find((v) => v.key === view)?.label}>
@@ -286,8 +288,8 @@ ${countLabel(v.label, count)}</a>`;
 
       ${toast && html`<div class="toast tasks-toast" role="status" aria-live="polite" key=${toast.id}>
         <span>${toast.text}</span>
-        ${toast.undoSeq != null && html`<button type="button" class="tasks-toast-undo" onClick=${() => undo(toast.undoSeq)}>Undo</button>`}
-        <button type="button" class="tasks-toast-close" aria-label="Dismiss" onClick=${() => setToast(null)}>×</button>
+        ${toast.undoSeq != null && html`<button type="button" class="tasks-toast-undo" onClick=${() => undo(toast.undoSeq)}>${t("agent.tasks.undo")}</button>`}
+        <button type="button" class="tasks-toast-close" aria-label=${t("agent.tasks.dismiss")} onClick=${() => setToast(null)}>×</button>
       </div>`}
     </div>
   `;
@@ -308,7 +310,7 @@ function TaskMeta({ task, view, today }) {
   if (items.length === 0) return null;
   return html`<div class="tasks-meta">
     ${items.map((item) => html`<span key=${item.icon ?? item.text} class=${`tasks-meta-item tasks-meta-${item.tone}`}>
-      ${item.icon && META_ICONS[item.icon]}${item.tone === "danger" ? html`<span class="sr-only">Overdue: </span>` : null}${item.text}
+      ${item.icon && META_ICONS[item.icon]}${item.tone === "danger" ? html`<span class="sr-only">${t("agent.tasks.overdueSr")}</span>` : null}${item.text}
     </span>`)}
   </div>`;
 }
@@ -340,10 +342,10 @@ function TaskRow({ task, view, today, experimental, chatAvailable = false, expan
   const proposal = experimental ? proposalText(task.proposedChange) : null;
   const detailId = `task-detail-${task.id}`;
   const bulletLabel = suggested
-    ? `Mark “${task.title}” as already done`
+    ? t("agent.tasks.bulletMarkDone", { title: task.title })
     : resolved
-      ? `Reopen “${task.title}”`
-      : `Complete “${task.title}”`;
+      ? t("agent.tasks.bulletReopen", { title: task.title })
+      : t("agent.tasks.bulletComplete", { title: task.title });
   return html`<li
     ref=${rowRef}
     class=${`tasks-row tasks-row-${bullet}${expanded ? " expanded" : ""}${focused ? " focused" : ""}${busy ? " pending" : ""}`}
@@ -354,7 +356,7 @@ function TaskRow({ task, view, today, experimental, chatAvailable = false, expan
         type="button"
         class=${`tasks-bullet tasks-bullet-${suggested && pending !== "complete" ? "suggested" : bullet}`}
         aria-label=${bulletLabel}
-        title=${busy ? "Saving…" : suggested ? "Already done" : resolved ? "Reopen" : "Complete"}
+        title=${busy ? t("agent.tasks.saving") : suggested ? t("agent.tasks.alreadyDone") : resolved ? t("agent.tasks.reopen") : t("agent.tasks.complete")}
         disabled=${busy}
         onClick=${() => act(resolved ? { action: "reopen" } : { action: "complete" })}
       ></button>
@@ -373,8 +375,8 @@ function TaskRow({ task, view, today, experimental, chatAvailable = false, expan
         ${proposal && !resolved && html`<div class="tasks-proposal">
           <span class="tasks-proposal-text">${proposal}</span>
           <span class="tasks-proposal-actions">
-            <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "confirm" })}>Confirm</button>
-            <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "keep" })}>Keep</button>
+            <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "confirm" })}>${t("agent.tasks.confirm")}</button>
+            <button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "keep" })}>${t("agent.tasks.keep")}</button>
           </span>
         </div>`}
         ${suggested && html`<${SuggestionActions} task=${task} today=${today} busy=${busy} act=${act} />`}
@@ -391,7 +393,7 @@ function TaskDocuments({ documents }) {
   const [showAll, setShowAll] = useState(false);
   const { shown, hidden } = taskDocumentsShown(documents, showAll);
   if (shown.length === 0) return null;
-  return html`<ul class="tasks-documents" aria-label="Documents">
+  return html`<ul class="tasks-documents" aria-label=${t("agent.tasks.documentsAria")}>
     ${shown.map((doc) => {
       const href = docHref({ documentId: doc.id });
       return html`<li key=${doc.id} class="tasks-document">
@@ -404,11 +406,11 @@ function TaskDocuments({ documents }) {
             e.preventDefault();
             navigate(href);
           }}
-        ><span class="tasks-document-icon" aria-hidden="true">${sourceIcon(doc.sourceId, { size: 14 })}</span><span class="tasks-document-title">${doc.title || "Untitled document"}</span></a>
+        ><span class="tasks-document-icon" aria-hidden="true">${sourceIcon(doc.sourceId, { size: 14 })}</span><span class="tasks-document-title">${doc.title || t("agent.tasks.untitledDoc")}</span></a>
       </li>`;
     })}
     ${hidden > 0 && html`<li class="tasks-document">
-      <button type="button" class="tasks-documents-more" onClick=${() => setShowAll(true)}>+${hidden} more</button>
+      <button type="button" class="tasks-documents-more" onClick=${() => setShowAll(true)}>${t("agent.tasks.moreDocs", { count: hidden })}</button>
     </li>`}
   </ul>`;
 }
@@ -429,29 +431,29 @@ function SuggestionActions({ task, today, busy, act }) {
   };
   return html`<div class="tasks-suggestion-actions">
     <label class="tasks-inline-label">
-      <span class="sr-only">When to do “${task.title}”</span>
+      <span class="sr-only">${t("agent.tasks.whenToDo", { title: task.title })}</span>
       <select class="tasks-select" value=${when} onChange=${(e) => setWhen(e.currentTarget.value)}>
         ${suggestionWhenOptions(today).map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
       </select>
     </label>
     ${note === null
       ? html`
-        <button type="button" class="btn-tiny tasks-accept" disabled=${busy} onClick=${accept}>Accept</button>
-        <button type="button" class="btn-tiny tasks-accept-note" disabled=${busy} onClick=${() => setNote("")}>Accept with note</button>
-        <button type="button" class="btn-tiny tasks-mark-done" disabled=${busy} onClick=${() => act({ action: "complete" })}>Mark as done</button>
-        <button type="button" class="btn-tiny tasks-ignore" disabled=${busy} title="Hide it from Tasks; Omnesis keeps track of it" onClick=${() => act({ action: "ignore" })}>Ignore</button>`
+        <button type="button" class="btn-tiny tasks-accept" disabled=${busy} onClick=${accept}>${t("agent.tasks.accept")}</button>
+        <button type="button" class="btn-tiny tasks-accept-note" disabled=${busy} onClick=${() => setNote("")}>${t("agent.tasks.acceptWithNote")}</button>
+        <button type="button" class="btn-tiny tasks-mark-done" disabled=${busy} onClick=${() => act({ action: "complete" })}>${t("agent.tasks.markAsDone")}</button>
+        <button type="button" class="btn-tiny tasks-ignore" disabled=${busy} title=${t("agent.tasks.ignoreTitle")} onClick=${() => act({ action: "ignore" })}>${t("agent.tasks.ignore")}</button>`
       : html`<form class="tasks-suggestion-note" onSubmit=${(e) => { e.preventDefault(); accept(); }}>
           <textarea
             class="tasks-note-input"
             rows="2"
             maxlength="8000"
-            aria-label=${`Note about “${task.title}”`}
-            placeholder="Add context for Omnesis"
+            aria-label=${t("agent.tasks.noteAboutAria", { title: task.title })}
+            placeholder=${t("agent.tasks.addContextPlaceholder")}
             value=${note}
             onInput=${(e) => setNote(e.currentTarget.value)}
           ></textarea>
-          <button type="submit" class="btn-tiny tasks-accept" disabled=${busy || !note.trim()}>Accept with note</button>
-          <button type="button" class="btn-tiny" onClick=${() => setNote(null)}>Cancel</button>
+          <button type="submit" class="btn-tiny tasks-accept" disabled=${busy || !note.trim()}>${t("agent.tasks.acceptWithNote")}</button>
+          <button type="button" class="btn-tiny" onClick=${() => setNote(null)}>${t("agent.tasks.cancel")}</button>
         </form>`}
   </div>`;
 }
@@ -468,10 +470,10 @@ function TaskDetail({ task, view, today, busy, chatAvailable = false, act, onUnd
     try {
       const result = await openTaskConversation(task.id);
       const id = result?.conversation?.id;
-      if (!id) throw new Error("The gateway did not return a conversation.");
+      if (!id) throw new Error(t("agent.tasks.noConversationError"));
       navigate(`/portal/agent/${encodeURIComponent(id)}`);
     } catch (err) {
-      setChat({ opening: false, error: `Couldn't open a chat: ${errorText(err)}` });
+      setChat({ opening: false, error: t("agent.tasks.openChatError", { error: errorText(err) }) });
     }
   }
   const resolved = isResolved(task);
@@ -491,22 +493,22 @@ function TaskDetail({ task, view, today, busy, chatAvailable = false, act, onUnd
             class="tasks-note-input"
             type="text"
             maxlength="500"
-            aria-label="Completion note (optional)"
-            placeholder="Note (optional)"
+            aria-label=${t("agent.tasks.completionNoteAria")}
+            placeholder=${t("agent.tasks.notePlaceholder")}
             value=${note}
             onInput=${(e) => setNote(e.currentTarget.value)}
           />
-          <button type="submit" class="btn-tiny tasks-done-btn" disabled=${busy}>Done</button>
+          <button type="submit" class="btn-tiny tasks-done-btn" disabled=${busy}>${t("agent.tasks.done")}</button>
         </form>`}
-        <div class="tasks-actions" role="group" aria-label="Task actions">
+        <div class="tasks-actions" role="group" aria-label=${t("agent.tasks.actionsAria")}>
           ${!resolved && !suggested && quickMoves(today).map((move) => html`
-            <button key=${move.key} type="button" class="btn-tiny" disabled=${busy} title=${`Move to ${move.to}`} onClick=${() => act({ action: "migrate", to: move.to })}>${move.label}</button>`)}
-          ${!resolved && !suggested && html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "strike" })}>Strike</button>`}
-          ${resolved && html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "reopen" })}>Reopen</button>`}
-          ${!suggested && html`<button type="button" class="btn-tiny" onClick=${() => setMode("edit")}>Edit</button>`}
-          <button type="button" class="btn-tiny" aria-expanded=${mode === "history"} onClick=${() => setMode(mode === "history" ? "actions" : "history")}>History</button>
+            <button key=${move.key} type="button" class="btn-tiny" disabled=${busy} title=${t("agent.tasks.moveToTitle", { to: move.to })} onClick=${() => act({ action: "migrate", to: move.to })}>${move.label}</button>`)}
+          ${!resolved && !suggested && html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "strike" })}>${t("agent.tasks.strike")}</button>`}
+          ${resolved && html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${() => act({ action: "reopen" })}>${t("agent.tasks.reopen")}</button>`}
+          ${!suggested && html`<button type="button" class="btn-tiny" onClick=${() => setMode("edit")}>${t("agent.tasks.edit")}</button>`}
+          <button type="button" class="btn-tiny" aria-expanded=${mode === "history"} onClick=${() => setMode(mode === "history" ? "actions" : "history")}>${t("agent.tasks.history")}</button>
           ${chatAvailable && html`<button type="button" class="btn-tiny tasks-chat-btn" disabled=${chat.opening} onClick=${chatAbout}>
-            ${CHAT_ICON}${chat.opening ? "Opening…" : "Chat about this"}
+            ${CHAT_ICON}${chat.opening ? t("agent.tasks.opening") : t("agent.tasks.chatAboutThis")}
           </button>`}
         </div>
         ${chat.error && html`<p class="tasks-chat-error" role="alert">${chat.error}</p>`}
@@ -541,40 +543,40 @@ function TaskEditor({ task, busy, act, onCancel }) {
   }
   return html`<form class="tasks-editor" onSubmit=${submit} onKeyDown=${(e) => { if (e.key === "Escape") onCancel(); }}>
     <label class="tasks-field">
-      <span>Title</span>
+      <span>${t("agent.tasks.fieldTitle")}</span>
       <input ref=${titleRef} type="text" maxlength="200" value=${form.title} onInput=${set("title")} />
     </label>
     <label class="tasks-field">
-      <span>Description</span>
+      <span>${t("agent.tasks.fieldDescription")}</span>
       <textarea rows="2" maxlength="2000" value=${form.description} onInput=${set("description")}></textarea>
     </label>
     <div class="tasks-field-row">
       <label class="tasks-field">
-        <span>Planned for</span>
+        <span>${t("agent.tasks.fieldPlannedFor")}</span>
         <select value=${form.scheduleMode} onChange=${(e) => setForm({ ...form, scheduleMode: e.currentTarget.value, scheduleValue: "" })}>
-          <option value="none">Not scheduled</option>
-          <option value="day">A day</option>
-          <option value="month">A month</option>
-          <option value="someday">Someday</option>
+          <option value="none">${t("agent.tasks.scheduleNone")}</option>
+          <option value="day">${t("agent.tasks.scheduleDay")}</option>
+          <option value="month">${t("agent.tasks.scheduleMonth")}</option>
+          <option value="someday">${t("agent.tasks.scheduleSomeday")}</option>
         </select>
       </label>
       ${form.scheduleMode === "day" && html`<label class="tasks-field">
-        <span>Day</span>
+        <span>${t("agent.tasks.fieldDay")}</span>
         <input type="date" value=${form.scheduleValue} onInput=${set("scheduleValue")} />
       </label>`}
       ${form.scheduleMode === "month" && html`<label class="tasks-field">
-        <span>Month</span>
+        <span>${t("agent.tasks.fieldMonth")}</span>
         <input type="month" value=${form.scheduleValue} onInput=${set("scheduleValue")} />
       </label>`}
       <label class="tasks-field">
-        <span>Deadline</span>
+        <span>${t("agent.tasks.fieldDeadline")}</span>
         <input type="date" value=${form.deadline} onInput=${set("deadline")} />
       </label>
     </div>
     ${error && html`<div class="tasks-editor-error" role="alert">${error}</div>`}
     <div class="tasks-editor-actions">
-      <button type="button" class="btn-secondary" onClick=${onCancel}>Cancel</button>
-      <button type="submit" class="btn-primary" disabled=${busy}>Save</button>
+      <button type="button" class="btn-secondary" onClick=${onCancel}>${t("agent.tasks.cancel")}</button>
+      <button type="submit" class="btn-primary" disabled=${busy}>${t("agent.tasks.save")}</button>
     </div>
   </form>`;
 }
@@ -590,20 +592,20 @@ function TaskHistory({ id, lastUpdate, onUndo }) {
     return () => { live = false; };
   }, [id, lastUpdate]);
   const undoable = autoAppliedUndoSeq(state.history, state.undoSeq);
-  if (state.loading) return html`<${Loading} label="Loading history…" />`;
+  if (state.loading) return html`<${Loading} label=${t("agent.tasks.loadingHistory")} />`;
   if (state.error) return html`<div class="debug-error">${state.error}</div>`;
-  if (state.history.length === 0) return html`<div class="tasks-history-empty">No history yet.</div>`;
-  return html`<ol class="tasks-history" aria-label="Task history">
+  if (state.history.length === 0) return html`<div class="tasks-history-empty">${t("agent.tasks.noHistory")}</div>`;
+  return html`<ol class="tasks-history" aria-label=${t("agent.tasks.historyAria")}>
     ${state.history.map((event) => html`<li key=${event.seq} class="tasks-history-entry">
       <time datetime=${event.at} class="tasks-history-at">${event.at ? new Date(event.at).toLocaleString() : ""}</time>
       <span class="tasks-history-kind">${historyEventLabel(event)}</span>
-      ${undoable === event.seq && onUndo && html`<button type="button" class="btn-tiny tasks-history-undo" onClick=${() => onUndo(event.seq)}>Undo</button>`}
+      ${undoable === event.seq && onUndo && html`<button type="button" class="btn-tiny tasks-history-undo" onClick=${() => onUndo(event.seq)}>${t("agent.tasks.undo")}</button>`}
       ${historyNote(event) && html`<span class="tasks-history-note">${historyNote(event)}</span>`}
       ${event.conversationId && html`<a
         class="tasks-history-link"
         href=${`/portal/agent/${encodeURIComponent(event.conversationId)}`}
         onClick=${(e) => { e.preventDefault(); navigate(`/portal/agent/${encodeURIComponent(event.conversationId)}`); }}
-      >Open conversation</a>`}
+      >${t("agent.tasks.openConversation")}</a>`}
     </li>`)}
   </ol>`;
 }

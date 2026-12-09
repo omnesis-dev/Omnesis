@@ -292,7 +292,15 @@ describe("a downgrade across migrations that leave cursors alone", () => {
    */
   test("keeps every cursor, shared and per member, byte for byte, with no epoch bumped", () => {
     const sourceId = "example-notes:shared";
-    setSyncState(db, "gmail:alice@example.com", { historyId: "981", page: 12 });
+    setSyncState(db, "gmail:alice@example.com", {
+      historyId: "981",
+      page: 12,
+      // Label refresh progress is additive; the ordinary body cursor keeps its meaning.
+      scopeLabelsStage: "scan",
+      scopeLabelsHistoryId: "981",
+      scopeLabelsPageToken: "fictional-label-page",
+      scopeLabelsCut: { epoch: "fictional-label-epoch", authority: "fictional-holder" },
+    });
     setSyncState(db, sourceId, { page: 1 });
     const memberEpoch = beginSyncAttempt(db, sourceId, "device-a");
     setSyncState(db, sourceId, { page: 4 }, undefined, undefined, false, memberEpoch, "device-a");

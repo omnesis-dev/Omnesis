@@ -327,6 +327,12 @@ export interface SubscriptionApprovalDestination {
   watchId: string;
   /** The task's trigger id, as Claude shows it. */
   triggerId: string;
+  /**
+   * The watch hook that is this task, which removing it names
+   * (`DELETE /admin/watch/watches/:id/hook?awaitingHookId=`) so a task
+   * confirmed meanwhile stays. Absent from gateways that predate it.
+   */
+  hookId?: string;
   /** Whether it still waits for the owner to confirm it. */
   awaitingOwner: boolean;
   /** The connection allowed to ask Omnesis about the watch's firings. */
@@ -347,6 +353,28 @@ export interface SubscriptionApprovalInstructions {
 
 /** Trusted approval detail. It still omits the private compiled plan. */
 export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary {
+  /**
+   * Replay forecast shown before deciding. An unknown rate, one above the
+   * automatic limit, or one that unreadable history could push above it
+   * requires an explicit decision by the owner, in the app or through the
+   * approval hook.
+   */
+  firingEstimate?: {
+    watchId: string;
+    perDay: number | null;
+    basis: "firings" | "nominations";
+    samples: readonly { seq: number; docId?: string; title?: string }[];
+    unavailableRevisions?: number;
+    /**
+     * The rate had every unreadable revision matched. Absent with
+     * `unavailableRevisions` when the watch's shape does not bound it.
+     */
+    ceilingPerDay?: number;
+    shortWindowDays?: number;
+    /** The rate up to which a watch is approved without asking its owner. */
+    autoApprovedPerDay?: number;
+    requiresOwnerApproval: boolean;
+  };
   condition: SubscriptionCondition;
   reaction: SubscriptionReaction;
   interpretation: SubscriptionInterpretation;

@@ -25,6 +25,7 @@
 import { html } from "htm/preact";
 import { useId, useRef } from "preact/hooks";
 import { dialogControls, useDialogFocus } from "./dialog-focus.js";
+import { t } from "../lib/i18n.js";
 
 /**
  * @param {object} props
@@ -34,15 +35,22 @@ import { dialogControls, useDialogFocus } from "./dialog-focus.js";
  * @param {string} [props.ariaLabel]      accessible name for a dialog without a header.
  * @param {string} [props.subtitle]       muted line under the title.
  * @param {string} [props.size="md"]      "sm" | "md" | "lg" → panel width.
+ * @param {() => HTMLElement | null} [props.initialFocus]  the element focused on open, in place of the
+ *                                        body's first control: one whose focus starts something.
  * @param {*} props.children              the modal body.
  */
-export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", children }) {
+export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", initialFocus, children }) {
   const panelRef = useRef(null);
   const bodyRef = useRef(null);
 
   const titleId = useId();
   const subtitleId = useId();
-  useDialogFocus({ open, panelRef, initialFocus: () => dialogControls(bodyRef.current)[0] ?? panelRef.current, onClose });
+  useDialogFocus({
+    open,
+    panelRef,
+    initialFocus: () => initialFocus?.() ?? dialogControls(bodyRef.current)[0] ?? panelRef.current,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -52,7 +60,7 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
         class="modal-panel modal-panel--${size}"
         role="dialog"
         aria-modal="true"
-        aria-label=${ariaLabel ?? title ?? "Dialog"}
+        aria-label=${ariaLabel ?? title ?? t("content.modal.defaultAria")}
         aria-labelledby=${title && !ariaLabel ? titleId : undefined}
         aria-describedby=${subtitle ? subtitleId : undefined}
         tabindex="-1"
@@ -65,7 +73,7 @@ export function Modal({ open, onClose, title, ariaLabel, subtitle, size = "md", 
                 <div id=${titleId} class="modal-title">${title}</div>
                 ${subtitle ? html`<div id=${subtitleId} class="modal-subtitle">${subtitle}</div>` : null}
               </div>
-              <button type="button" class="modal-close" aria-label="Close" onClick=${onClose}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+              <button type="button" class="modal-close" aria-label=${t("content.modal.closeAria")} onClick=${onClose}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
             </div>`
           : null}
         <div class="modal-body" ref=${bodyRef}>${children}</div>

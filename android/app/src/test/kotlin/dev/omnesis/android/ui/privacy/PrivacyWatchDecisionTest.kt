@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.privacy
 
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacyFinding
 import dev.omnesis.android.transport.dto.PrivacyInterpretedCondition
@@ -94,6 +95,27 @@ class PrivacyWatchDecisionTest {
     fun aCheckThatCouldNotRunShowsNoFindings() {
         assertEquals(1, reviewFindings(review()).size)
         assertEquals(emptyList<PrivacyFinding>(), reviewFindings(review().copy(fallbackCause = "request_failed")))
+    }
+
+    /**
+     * A request opened after it was decided — from a notification, after another device or the
+     * policy decided it — says what was decided; one still waiting, or with no known decider, adds
+     * nothing to the outcome chip.
+     */
+    @Test
+    fun aDecidedRequestSaysWhatWasDecided() {
+        val owner = PrivacySubscriptionResolver.OWNER
+        val policy = PrivacySubscriptionResolver.POLICY
+        fun line(status: String, by: PrivacySubscriptionResolver?) =
+            watchRequestDecidedLine(approval().copy(status = status, resolvedBy = by))
+        assertEquals(R.string.watch_request_you_approved, line("approved", owner))
+        assertEquals(R.string.watch_request_you_denied, line("denied", PrivacySubscriptionResolver.OPERATOR))
+        assertEquals(R.string.watch_request_policy_approved, line("approved", policy))
+        assertEquals(R.string.watch_request_policy_denied, line("denied", policy))
+        assertEquals(R.string.watch_request_expired, line("expired", null))
+        assertEquals(null, line("pending", null))
+        assertEquals(null, line("approved", null))
+        assertEquals(null, line("a-future-status", owner))
     }
 
     private fun decision(status: String, review: PrivacyReviewRecord?, resolvedBy: PrivacySubscriptionResolver?) =

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { DEBUG_TAB_KEYS, DEFAULT_DEBUG_TAB } from "./debug-tabs.js";
+import { watchFiringPageHref, watchPageHref, watchTechnicalHref } from "./watch-paths.js";
 import { NOTE_DAY_RE } from "./notes.js";
 import { TASK_VIEW_KEYS } from "./tasks-model.js";
 import {
@@ -30,52 +31,25 @@ const DEBUG_TAB_ALIASES = {
 /** Cognition section names that address the Calendar; they redirect to its own Debug tab. */
 const CALENDAR_COGNITION_SECTIONS = new Set(["calendar", "time-index", "temporal-annotations"]);
 
-// Optional unsaved-work guard for editors. The guard returns a message when
-// navigating now would discard edits, or null to allow it. Both in-app
-// navigations run it; a declined guard aborts before touching history.
-// A native dialog is deliberate: navigation is synchronous, so an async
-// modal promise cannot gate it. Last setter wins; editors clear on unmount.
-let routeLeaveGuard = null;
-export function setRouteLeaveGuard(guard) {
-  routeLeaveGuard = guard;
-}
-function allowRouteLeave() {
-  if (typeof routeLeaveGuard !== "function") return true;
-  const message = routeLeaveGuard();
-  return !message || window.confirm(message);
-}
-
-export function navigate(path) {
-  if (!allowRouteLeave()) return false;
-  history.pushState(null, "", path);
-  window.dispatchEvent(new CustomEvent("route-change"));
-  return true;
-}
-
-// Replace the current history entry and re-render from the new route. Use this
-// when the old URL represents state the user explicitly cleared: Browser Back
-// must not resurrect it.
-export function replaceRoute(path) {
-  if (!allowRouteLeave()) return false;
-  history.replaceState(null, "", path);
-  window.dispatchEvent(new CustomEvent("route-change"));
-  return true;
-}
-
-// Replace the current history entry without pushing a new one. Used when
-// the URL needs to mirror in-page state (e.g. the People search box's
-// `?q=` query) — pushState here would flood the back stack with one
-// entry per keystroke. No route-change event is fired since the in-page
-// state already changed and components don't need to re-derive from URL.
-export function replaceUrl(path) {
-  history.replaceState(null, "", path);
-}
+export {
+  setRouteLeaveGuard,
+  navigate,
+  replaceRoute,
+  replaceUrl,
+  onRouteChange,
+} from "./router-history.js";
 
 export function parseRoute() {
   const path = location.pathname;
 
   if (path === "/portal" || path === "/portal/") {
     return { view: "agent", convoId: null };
+  }
+
+  // A document's "Who can read this?" page sits under the document itself.
+  const docAccessMatch = path.match(/^\/portal\/doc\/(.+)\/access\/?$/);
+  if (docAccessMatch) {
+    return { view: "document-access", id: decodeURIComponent(docAccessMatch[1]) };
   }
 
   const docMatch = path.match(/^\/portal\/doc\/(.+)$/);
@@ -92,7 +66,12 @@ export function parseRoute() {
     return { view: "people", personId: decodeURIComponent(personMatch[1]) };
   }
 
-  if (path === "/portal/people" || path === "/portal/people/" || path === "/portal/people/rules" || path === "/portal/people/candidates") {
+  if (
+    path === "/portal/people" ||
+    path === "/portal/people/" ||
+    path === "/portal/people/rules" ||
+    path === "/portal/people/candidates"
+  ) {
     const params = new URLSearchParams(location.search);
     let tab;
     if (path === "/portal/people/rules") tab = "rules";
@@ -130,7 +109,10 @@ export function parseRoute() {
   }
 
   if (path === "/portal/browser-notes" || path === "/portal/browser-notes/") {
-    return { view: "browser-notes", requestId: new URLSearchParams(location.search).get("request") };
+    return {
+      view: "browser-notes",
+      requestId: new URLSearchParams(location.search).get("request"),
+    };
   }
 
   // /portal/tasks[/<view>] — the bullet-journal Tasks view; the optional
@@ -222,9 +204,7 @@ export function parseRoute() {
   // One privacy policy, open for editing on the Policies tab. The same policy
   // under the Access tab is an equivalent spelling and redirects, so the
   // address bar names the tab on screen.
-  const policyMatch = path.match(
-    /^\/portal\/settings\/(policies|access\/policies)\/([^/]+)\/?$/,
-  );
+  const policyMatch = path.match(/^\/portal\/settings\/(policies|access\/policies)\/([^/]+)\/?$/);
   if (policyMatch) {
     const policyId = decodePathSegment(policyMatch[2]);
     if (policyId === null) return { view: "search" };
@@ -275,20 +255,17 @@ export function parseRoute() {
     const canonicalPath = `/portal/settings/${tab}${modelsSection ? `/${modelsSection}` : ""}`;
     const normalized = path.replace(/\/$/, "");
     const isCanonical =
-      normalized === canonicalPath
-      || (tab === DEFAULT_SETTINGS_TAB && !modelsSection && normalized === "/portal/settings");
+      normalized === canonicalPath ||
+      (tab === DEFAULT_SETTINGS_TAB && !modelsSection && normalized === "/portal/settings");
     // `?pair=<kind>` on the Devices tab opens the pairing modal with that
     // device kind preselected, so a link can carry the user straight from
     // e.g. the Sources extension promo into pairing. The Devices view
     // validates the kind and ignores anything it doesn't recognise.
-    const pairRequest = tab === "devices"
-      ? new URLSearchParams(location.search).get("pair")
-      : null;
+    const pairRequest = tab === "devices" ? new URLSearchParams(location.search).get("pair") : null;
     // `?device=<id>` on the Devices tab opens that device's card and scrolls
     // to it, so a page that names a device can link straight to it.
-    const deviceRequest = tab === "devices"
-      ? new URLSearchParams(location.search).get("device")
-      : null;
+    const deviceRequest =
+      tab === "devices" ? new URLSearchParams(location.search).get("device") : null;
     return {
       view: "settings",
       tab,
@@ -366,31 +343,42 @@ export function parseRoute() {
     const watchId = decodePathSegment(watchFiringMatch[1]);
     const watchFiringId = decodePathSegment(watchFiringMatch[2]);
     if (watchId === null || watchFiringId === null) return { view: "search" };
-    const canonical =
-      `/portal/watches/${encodeURIComponent(watchId)}`
-      + `/firings/${encodeURIComponent(watchFiringId)}`;
+    const watchRecordId = new URLSearchParams(location.search).get("record") || null;
+    const canonical = watchFiringPageHref(watchId, watchFiringId, watchRecordId);
     return {
       view: "watches",
       watchApprovalId: null,
       watchId,
       watchFiringId,
+      ...(watchRecordId ? { watchRecordId } : {}),
       ...(path.startsWith("/portal/watches/") ? {} : { redirectTo: canonical }),
     };
   }
 
+  // /portal/watches/<id>[/<tab>] — one watch, on one of its tabs. Activity is
+  // the bare path; `/activity` is accepted and settles on it. Technical may
+  // name a journal event (`/technical/<seq>`), which lights the path that event
+  // took across the watch's graph. A sequence may be negative: the runtime
+  // journals its own timers counting down from -1.
   // "approvals" is excluded so the bare `/portal/watches/approvals` falls through
   // to the inbox instead of asking the gateway for a watch by that id.
-  const watchMatch = path.match(/^\/portal\/(?:watches|audit\/subscriptions)\/([^/]+)\/?$/);
-  if (watchMatch && watchMatch[1] !== "approvals") {
-    const watchId = decodePathSegment(watchMatch[1]);
+  const watchMatch = path.match(
+    /^\/portal\/(watches|audit\/subscriptions)\/([^/]+)(?:\/(activity|instructions|delivery|technical)(?:\/(-?\d+))?)?\/?$/,
+  );
+  if (watchMatch && watchMatch[2] !== "approvals" && (watchMatch[4] === undefined || watchMatch[3] === "technical")) {
+    const watchId = decodePathSegment(watchMatch[2]);
     if (watchId === null) return { view: "search" };
-    const canonical = `/portal/watches/${encodeURIComponent(watchId)}`;
+    const watchTab = watchMatch[3] && watchMatch[3] !== "activity" ? watchMatch[3] : "activity";
+    const watchSeq = watchMatch[4] === undefined ? null : Number(watchMatch[4]);
+    const canonical = watchPageHref(watchId, watchTab, watchSeq);
     return {
       view: "watches",
       watchApprovalId: null,
       watchId,
       watchFiringId: null,
-      ...(path.startsWith("/portal/watches/") ? {} : { redirectTo: canonical }),
+      watchTab,
+      watchSeq,
+      ...(watchMatch[1] === "watches" && watchMatch[3] !== "activity" ? {} : { redirectTo: canonical }),
     };
   }
 
@@ -476,7 +464,9 @@ export function parseRoute() {
   }
 
   // Watch activity by connected agents: the Audit page's Watches tab.
+  // `?watch=<id>` narrows it to one watch — the watch page's "See in Audit".
   if (/^\/portal\/audit\/watches\/?$/.test(path)) {
+    const auditWatchId = new URLSearchParams(location.search).get("watch");
     return {
       view: "privacy",
       approvalId: null,
@@ -485,6 +475,7 @@ export function parseRoute() {
       directTab: false,
       watchesTab: true,
       directSessionId: null,
+      auditWatchId: auditWatchId && auditWatchId.length > 0 ? auditWatchId : null,
     };
   }
 
@@ -492,9 +483,7 @@ export function parseRoute() {
   // resolve here so a refresh or bookmark lands where the operator left off.
   const privacyDirectMatch = path.match(/^\/portal\/audit\/direct(?:\/([^/]+))?\/?$/);
   if (privacyDirectMatch) {
-    const directSessionId = privacyDirectMatch[1]
-      ? decodePathSegment(privacyDirectMatch[1])
-      : null;
+    const directSessionId = privacyDirectMatch[1] ? decodePathSegment(privacyDirectMatch[1]) : null;
     if (privacyDirectMatch[1] && directSessionId === null) return { view: "search" };
     return {
       view: "privacy",
@@ -520,9 +509,7 @@ export function parseRoute() {
   // Privacy is one page: the exchange feed and whatever is waiting on a
   // decision. `activity`, `conversations` and `approvals` are alternative
   // spellings of it and redirect so the address bar names the page on screen.
-  const privacyMatch = path.match(
-    /^\/portal\/audit(?:\/(activity|conversations|approvals))?\/?$/,
-  );
+  const privacyMatch = path.match(/^\/portal\/audit(?:\/(activity|conversations|approvals))?\/?$/);
   if (privacyMatch) {
     return {
       view: "privacy",
@@ -571,8 +558,8 @@ export function parseRoute() {
     };
   }
   if (cognitionMatch && (!cognitionMatch[1] || cognitionMatch[1] === "overview")) {
-    return { view: "debug", tab: "brain", cognitionTab: "runs", cognitionId: null,
-      redirectTo: "/portal/debug/brain/runs" };
+    return { view: "debug", tab: "brain", cognitionTab: "overview", cognitionId: null,
+      ...(path !== "/portal/debug/brain/overview" ? { redirectTo: "/portal/debug/brain/overview" } : {}) };
   }
   if (cognitionMatch?.[1] === "loops") {
     const id = cognitionMatch[2] ? decodePathSegment(cognitionMatch[2]) : null;
@@ -589,31 +576,32 @@ export function parseRoute() {
     };
   }
 
-  // Watch debug sub-area (experimental): one watch's definition, drawn as the
-  // graph the runtime evaluates. `/portal/debug/watch[/<watchId>[/history/<seq>]]`
-  // — the bare path lists the installed watches, a watch id opens its canvas,
-  // and a sequence number lights the path that journal event took across it.
-  // The event lives in the URL rather than in the view's state so that a firing
-  // in the Watches ledger can link straight to the moment it happened. Like the
-  // cognition block above, it nests deeper than the other Debug tabs, so it
-  // needs its own matcher ahead of the single-segment `debugMatch` (which would
-  // otherwise never match it and drop the path through to search). A watch id
-  // is opaque, so the segment is decoded rather than constrained; a sequence
-  // number may be negative, because the runtime journals its own timers with
-  // sequences counting down from -1.
-  // The `/history` segment is matched with or without a sequence after it, so a
-  // link that lost its event still lands on the watch's canvas rather than
-  // falling past every Debug matcher to the search view.
+  // Watch debug: engine-wide state at the bare `/portal/debug/watch`.
+  // `/portal/debug/watch/<watchId>[/history[/<seq>]]` redirects to that
+  // watch's Technical tab, which draws its canvas and event trace, so a
+  // bookmark or a link in a notification lands there. A sequence number may be
+  // negative, because the runtime journals its own timers counting down from
+  // -1. Matched ahead of the single-segment `debugMatch`, which would otherwise
+  // drop a nested path through to search.
   const watchDebugMatch = path.match(
     /^\/portal\/debug\/watch(?:\/([^/]+)(?:\/history(?:\/(-?\d+))?)?)?\/?$/,
   );
   if (watchDebugMatch) {
-    const watchDebugId = watchDebugMatch[1] ? decodePathSegment(watchDebugMatch[1]) : null;
+    if (!watchDebugMatch[1]) return { view: "debug", tab: "watch" };
+    const watchId = decodePathSegment(watchDebugMatch[1]);
+    if (watchId === null) return { view: "debug", tab: "watch", redirectTo: "/portal/debug/watch" };
+    // One watch's canvas and trace live on that watch's Technical tab; an old
+    // per-watch Debug address (a bookmark, a notification) lands there.
+    const seq = watchDebugMatch[2] === undefined ? null : Number(watchDebugMatch[2]);
+    const redirectTo = watchTechnicalHref(watchId, seq);
     return {
-      view: "debug",
-      tab: "watch",
-      watchDebugId,
-      watchDebugSeq: watchDebugMatch[2] === undefined ? null : Number(watchDebugMatch[2]),
+      view: "watches",
+      watchApprovalId: null,
+      watchId,
+      watchFiringId: null,
+      watchTab: "technical",
+      watchSeq: seq,
+      redirectTo,
     };
   }
 
@@ -637,8 +625,8 @@ export function parseRoute() {
     // unrecognised segment — redirects onto the segment form.
     const normalized = path.replace(/\/$/, "");
     const isCanonical =
-      normalized === `/portal/debug/${tab}`
-      || (tab === DEFAULT_DEBUG_TAB && normalized === "/portal/debug");
+      normalized === `/portal/debug/${tab}` ||
+      (tab === DEFAULT_DEBUG_TAB && normalized === "/portal/debug");
     if (!isCanonical) {
       route.redirectTo = `/portal/debug/${tab}${location.search}`;
     }
@@ -692,13 +680,4 @@ function decodePathSegment(value) {
   } catch {
     return null;
   }
-}
-
-export function onRouteChange(callback) {
-  window.addEventListener("popstate", callback);
-  window.addEventListener("route-change", callback);
-  return () => {
-    window.removeEventListener("popstate", callback);
-    window.removeEventListener("route-change", callback);
-  };
 }

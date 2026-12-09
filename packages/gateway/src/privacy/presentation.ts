@@ -21,6 +21,7 @@ import type {
   PrivacyExchangeOutcome,
   PrivacyExchangePresentation,
   PrivacyExchangePresentationPage,
+  PrivacyExchangeWatchFiring,
   PrivacyExternalAgentIdentity,
   PrivacyReviewerFallbackCause,
   PrivacyReviewerHealth,
@@ -59,6 +60,7 @@ interface ExchangeRow {
   candidate_payload_json: string | null;
   failure_display_json: string | null;
   failure_payload_json: string | null;
+  subscription_firing_id: string | null;
 }
 
 /** A presented failure, before the stage it happened in is attributed. */
@@ -235,8 +237,9 @@ function presentExchangeRows(
       ? recordedAgentTraces(db, [includeAgentTracesTaskId])
       : new Map<string, PresentedAgentTraces>();
   const failures = presentedFailures(db, rows);
-  return rows.map((row) =>
-    toExchangePresentation(
+  const firings = watchFiringsAsked(db, rows);
+  return rows.map((row) => ({
+    ...toExchangePresentation(
       row,
       identities.get(row.owner_id) ?? fallbackExternalAgentIdentity(),
       sharedAtByTaskId.get(row.id) ?? null,
@@ -245,6 +248,50 @@ function presentExchangeRows(
       failures.get(row.id) ?? null,
       now,
     ),
+    watchFiring: row.subscription_firing_id
+      ? (firings.get(row.subscription_firing_id) ?? null)
+      : null,
+  }));
+}
+
+/**
+ * The watch firing each question on a page was about, in one read. A firing
+ * whose record is gone links nothing. A store without watches has none.
+ */
+function watchFiringsAsked(
+  db: PrivacyDb,
+  rows: readonly ExchangeRow[],
+): Map<string, PrivacyExchangeWatchFiring> {
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) => (row.subscription_firing_id ? [row.subscription_firing_id] : [])),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const tables = new Set(
+    db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('subscription_firings', 'mcp_events')",
+      )
+      .all()
+      .map((row) => row.name),
+  );
+  if (!tables.has("subscription_firings")) return new Map();
+  const watchId = tables.has("mcp_events")
+    ? "(SELECT ev.watch_id FROM mcp_events ev WHERE ev.firing_id = f.id)"
+    : "NULL";
+  const found = db
+    .prepare<string[], { id: string; subscription_id: string; watch_id: string | null }>(
+      `SELECT f.id, f.subscription_id, ${watchId} AS watch_id
+         FROM subscription_firings f
+        WHERE f.id IN (${ids.map(() => "?").join(", ")})`,
+    )
+    .all(...ids);
+  return new Map(
+    found.map((row) => [
+      row.id,
+      { firingId: row.id, subscriptionId: row.subscription_id, watchId: row.watch_id },
+    ]),
   );
 }
 
@@ -340,7 +387,7 @@ function readExchangeRows(
     .prepare<unknown[], ExchangeRow>(
       `SELECT t.id, t.workflow_id, t.conversation_id, t.owner_id, t.question,
               t.status, t.review_json, t.policy_revision, t.denial_reason,
-              t.created_at, t.resolved_at,
+              t.created_at, t.resolved_at, t.subscription_firing_id,
               w.name AS workflow_name, w.purpose AS workflow_purpose,
               t.release_id,
               t.reductions_json AS response_reductions_json,
@@ -760,6 +807,7 @@ function toExchangePresentation(
     question: row.question,
     status,
     outcome: toOutcome(status, externallyShared),
+    waitingOn: waitingOn(toOutcome(status, externallyShared)),
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
     sharedAt,
@@ -1425,6 +1473,13 @@ function toOutcome(
     default:
       return assertNever(status);
   }
+}
+
+/** Who an exchange in `outcome` waits on: the owner to decide, or the agent to collect it. */
+function waitingOn(outcome: PrivacyExchangeOutcome): "owner" | "agent" | null {
+  if (outcome === "needs_review") return "owner";
+  if (outcome === "ready") return "agent";
+  return null;
 }
 
 function encodeCursor(createdAt: number, id: string): string {

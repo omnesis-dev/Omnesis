@@ -16,6 +16,7 @@ const confirmBody = z.object({ id: z.string().uuid() }).strict();
 export interface ClaimSupport {
   pairingNotifications?: boolean;
   tailscaleJoinNotifications?: boolean;
+  watchApprovalNotifications?: boolean;
 }
 
 export interface NotificationRoutesDeps {
@@ -31,6 +32,8 @@ export function mountNotificationRoutes(app: RouteApp, deps: NotificationRoutesD
       support.pairingNotifications = true;
     if (c.req.header("X-Omnesis-Tailscale-Join-Notifications") === "1")
       support.tailscaleJoinNotifications = true;
+    if (c.req.header("X-Omnesis-Watch-Approval-Notifications") === "1")
+      support.watchApprovalNotifications = true;
     const claimed =
       Object.keys(support).length > 0
         ? await deps.claim(deviceId, support)

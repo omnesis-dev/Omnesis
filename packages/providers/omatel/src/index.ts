@@ -29,7 +29,6 @@ function dataDirOf(config: Record<string, unknown> | undefined): string {
 }
 
 interface OmatelContext {
-  dataCutoff?: string;
   phoneRegion?: string;
 }
 
@@ -39,6 +38,7 @@ interface OmatelContext {
  */
 const omatelConfig = configSchema.object({
   dataDir: configSchema.path({
+    change: "next-sync",
     label: "omatel data folder",
     scope: "member",
     // Not a setup question: omatel keeps its stores in one place.
@@ -68,8 +68,8 @@ export default defineProvider<OmatelContext>({
       : [];
   },
 
-  async createContext({ dataCutoff, host }) {
-    return { dataCutoff, phoneRegion: host?.ingestion?.phoneRegion };
+  async createContext({ host }) {
+    return { phoneRegion: host?.ingestion?.phoneRegion };
   },
 
   // A local store has no credential to renew; the sync path reports the
@@ -91,18 +91,25 @@ export default defineProvider<OmatelContext>({
       primaryCount: "analytics",
       icon: omatelMessagesIcon,
       conversational: true,
-      contract: { state: omatelStateSpec, apiVersion: 2, requires: ["state-envelope"] },
+      contract: {
+        outputRevision: 1,
+        state: omatelStateSpec,
+        apiVersion: 2,
+        requires: ["state-envelope"],
+      },
       documentEventProfile: omatelMessagesDocumentProfile,
       analyticsSchemas: [omatelMessagesSchema],
       config: omatelConfig,
-      async create({ sourceId, providerId, config }, ctx) {
+      async create({ sourceId, providerId, config, dataCutoff }, ctx) {
         const dataDir = dataDirOf(config);
         const dbPath = join(dataDir, MESSAGES_STORE.file);
         const options = {
           dataDir,
           sourceId,
           providerId,
-          dataCutoff: ctx.dataCutoff,
+          // The source's own cutoff: the account's context carries only the
+          // broadest one.
+          dataCutoff,
           phoneRegion: ctx.phoneRegion,
         };
         return {
@@ -123,18 +130,25 @@ export default defineProvider<OmatelContext>({
       // One analytics row per call; documents are days.
       primaryCount: "analytics",
       icon: omatelCallsIcon,
-      contract: { state: omatelStateSpec, apiVersion: 2, requires: ["state-envelope"] },
+      contract: {
+        outputRevision: 1,
+        state: omatelStateSpec,
+        apiVersion: 2,
+        requires: ["state-envelope"],
+      },
       documentEventProfile: omatelCallsDocumentProfile,
       analyticsSchemas: [omatelCallLogSchema],
       config: omatelConfig,
-      async create({ sourceId, providerId, config }, ctx) {
+      async create({ sourceId, providerId, config, dataCutoff }, ctx) {
         const dataDir = dataDirOf(config);
         const dbPath = join(dataDir, CALLS_STORE.file);
         const options = {
           dataDir,
           sourceId,
           providerId,
-          dataCutoff: ctx.dataCutoff,
+          // The source's own cutoff: the account's context carries only the
+          // broadest one.
+          dataCutoff,
           phoneRegion: ctx.phoneRegion,
         };
         return {

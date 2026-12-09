@@ -10,8 +10,10 @@ import { gatewayPasskeyStepUpBinding, type GatewayEnrollment } from "@omnesis/cl
 import { scope, strictRoute } from "./scope.js";
 import { HttpError, errorResponse } from "./errors.js";
 import {
+  APP_STEP_UP_HEADER,
   STEP_UP_TTL_MS,
   StepUps,
+  appWithoutStepUp,
   asksFirst,
   declines,
   mountStepUp,
@@ -573,4 +575,26 @@ test("only a phone's own push:claim token, asked for with a token that already c
     { ...phone, authMethod: "portal-session", credentialDeviceId: DEVICE, csrfToken: "x" },
   ] as Array<AuthContext | undefined>)
     expect(ownPushClaimToken(own, as(auth))).toBe(false);
+});
+
+test("only an app request that does not offer a passkey ceremony is an app without step-up", () => {
+  const as = (auth: AuthContext | undefined, headers: Record<string, string> = {}) =>
+    ({
+      get: (key: string) => (key === "auth" ? auth : undefined),
+      req: { header: (name: string) => headers[name] },
+    }) as unknown as Parameters<typeof appWithoutStepUp>[0];
+  // An app from before the guard sends no header, or a value it never meant.
+  expect(appWithoutStepUp(as(bearer))).toBe(true);
+  expect(appWithoutStepUp(as(bearer, { [APP_STEP_UP_HEADER]: "0" }))).toBe(true);
+  // An app that can run the ceremony is guarded like the portal.
+  expect(appWithoutStepUp(as(bearer, { [APP_STEP_UP_HEADER]: "1" }))).toBe(false);
+  // A portal session is never an app, header or not; nor is a request with no auth.
+  const portal = {
+    ...bearer,
+    authMethod: "portal-session",
+    credentialDeviceId: DEVICE,
+    csrfToken: "x",
+  } as unknown as AuthContext;
+  expect(appWithoutStepUp(as(portal))).toBe(false);
+  expect(appWithoutStepUp(as(undefined))).toBe(false);
 });

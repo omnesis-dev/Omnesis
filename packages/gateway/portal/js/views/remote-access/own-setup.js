@@ -13,6 +13,7 @@
 // it is saved.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../../lib/i18n.js";
 import { useEffect, useState } from "preact/hooks";
 import { patchAdminConfig } from "../../api.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
@@ -40,7 +41,7 @@ function problem(cause, fallback) {
 async function savePublicAddress(url, setRemote) {
   const saved = await patchAdminConfig({ gateway: { publicBaseUrl: url } });
   if (!saved.ok)
-    return typeof saved.body?.error === "string" ? saved.body.error : "Couldn't save the address. Try again.";
+    return typeof saved.body?.error === "string" ? saved.body.error : t("access.remote.ownSetup.saveAddrError");
   setRemote(await getRemoteAccess());
   return "";
 }
@@ -51,8 +52,7 @@ async function savePublicAddress(url, setRemote) {
  */
 function SetByEnvironment({ address }) {
   return html`<p class="remote-access-muted">
-    This gateway's public address, <code>${address}</code>, is set by <code>OMNESIS_PUBLIC_BASE_URL</code> in its
-    environment, so it can't be changed here.
+    ${tRich("access.remote.ownSetup.setByEnv", { address: html`<code>${address}</code>`, env: html`<code>OMNESIS_PUBLIC_BASE_URL</code>` })}
   </p>`;
 }
 
@@ -60,7 +60,7 @@ function SetByEnvironment({ address }) {
 export const TAILSCALE_DOWNLOAD = "https://tailscale.com/download";
 
 export function InstallTailscale() {
-  return html`<a href=${TAILSCALE_DOWNLOAD} target="_blank" rel="noopener noreferrer">Install Tailscale</a>`;
+  return html`<a href=${TAILSCALE_DOWNLOAD} target="_blank" rel="noopener noreferrer">${t("access.remote.ownSetup.installTailscale")}</a>`;
 }
 
 /**
@@ -89,7 +89,7 @@ function TakenPorts({ host, ports }) {
     ${ports.map(
       ({ port, target }) => html`<li key=${port}>
         <code>https://${host.dnsName}${port === 443 ? "" : `:${port}`}</code>
-        ${target ? html` goes to <code>${target}</code>` : " is in use"}
+        ${target ? tRich("access.remote.ownSetup.goesTo", { target: html`<code>${target}</code>` }) : t("access.remote.ownSetup.inUse")}
       </li>`,
     )}
   </ul>`;
@@ -105,8 +105,7 @@ function PortNote({ host }) {
   return html`<div class="remote-access-muted">
     ${taken.length > 0 &&
     html`<p>
-        Other apps already use ${taken.length > 1 ? "these addresses" : "this address"}, so this gateway uses port
-        ${" "}${host.port}:
+        ${t(taken.length > 1 ? "access.remote.ownSetup.otherAppsMany" : "access.remote.ownSetup.otherAppsOne", { port: host.port })}
       </p>
       <${TakenPorts} host=${host} ports=${taken} />`}
     <p><${PortCaveat} url=${host.url} /></p>
@@ -182,22 +181,22 @@ export function HostTailscale({ remote, setRemote, wanted = true, offerStop = fa
         return;
       }
       const missing = !wanted
-        ? found.servesGateway && "Tailscale on this computer still serves this gateway."
+        ? found.servesGateway && t("access.remote.ownSetup.missingStillServes")
         : !found.servesGateway
-          ? "Tailscale on this computer isn't serving this gateway yet."
+          ? t("access.remote.ownSetup.missingNotServing")
           : wantPublic && !found.publicGateway
-            ? "This gateway isn't reachable from the Internet yet."
-            : !wantPublic && found.publicGateway && "This gateway is still reachable from the Internet.";
+            ? t("access.remote.ownSetup.missingNotPublic")
+            : !wantPublic && found.publicGateway && t("access.remote.ownSetup.missingStillPublic");
       if (missing) {
         setHost(found);
-        return setNotYet(`${missing} Run the command above, then check again.`);
+        return setNotYet(t("access.remote.ownSetup.runAndCheck", { missing }));
       }
       // Stopped by the owner's own command: a public address that was this one goes with it.
       if (!wanted && before?.servesGateway) setError(await forgetAddress(before.url));
       setRefused(null);
       setHost(found);
     } catch (cause) {
-      setError(problem(cause, "Couldn't look for Tailscale on this computer. Try again."));
+      setError(problem(cause, t("access.remote.ownSetup.lookForTsError")));
     } finally {
       setWorking("");
     }
@@ -228,23 +227,23 @@ export function HostTailscale({ remote, setRemote, wanted = true, offerStop = fa
     }
   };
   const publish = () =>
-    change("publish", () => publishHostTailscale(wantPublic), "Couldn't set up Tailscale on this computer. Try again.");
+    change("publish", () => publishHostTailscale(wantPublic), t("access.remote.ownSetup.setupTsError"));
   const stop = () => {
     setConfirmingStop(false);
-    return change("stop", () => unpublishHostTailscale(), "Couldn't stop Tailscale on this computer serving this gateway. Try again.");
+    return change("stop", () => unpublishHostTailscale(), t("access.remote.ownSetup.stopTsError"));
   };
   if (!host)
     return html`${error
       ? html`<p class="remote-access-problem" role="alert">${error}</p>
-          <button type="button" class="btn-secondary" onClick=${() => read()}>Try again</button>`
-      : html`<p class="remote-access-muted" role="status">Looking for Tailscale on this computer…</p>`}`;
+          <button type="button" class="btn-secondary" onClick=${() => read()}>${t("access.remote.tryAgain")}</button>`
+      : html`<p class="remote-access-muted" role="status">${t("access.remote.ownSetup.lookingForTs")}</p>`}`;
   if (host.state !== "available")
     return html`<p class="remote-access-muted">
         ${host.reason}${host.state === "missing" && html`${" "}<${InstallTailscale} />`}
       </p>
       <div class="remote-access-buttons">
         <button type="button" class="btn-secondary" disabled=${Boolean(working)} onClick=${() => read("check")}>
-          ${working === "check" ? "Checking…" : "Check again"}
+          ${working === "check" ? t("access.remote.mcp.checking") : t("access.remote.ownSetup.checkAgain")}
         </button>
       </div>`;
   const busy = Boolean(working);
@@ -256,57 +255,56 @@ export function HostTailscale({ remote, setRemote, wanted = true, offerStop = fa
     disabled=${busy}
     onClick=${() => setConfirmingStop(true)}
   >
-    ${working === "stop" ? "Stopping…" : "Stop serving this gateway"}
+    ${working === "stop" ? t("access.remote.ownSetup.stopping") : t("access.remote.ownSetup.stopServingBtn")}
   </button>`;
   return html`<p class="remote-access-muted">
-      Found: this computer is on your Tailscale network as <code>${host.dnsName}</code>.
+      ${tRich("access.remote.ownSetup.foundDns", { dns: html`<code>${host.dnsName}</code>` })}
     </p>
     ${!wanted
       ? host.servesGateway
         ? html`<p class="remote-access-muted" role="status">
-              Tailscale on this computer still serves this gateway at <${AddressLink} url=${host.url} />${host.funnel
-                ? ", on your Tailscale network and to the Internet."
-                : ", on your Tailscale network."}${" "}
-              Stop serving it, or tick the option again.
+              ${tRich("access.remote.ownSetup.stillServes", {
+                link: html`<${AddressLink} url=${host.url} />`,
+                scope: host.funnel ? t("access.remote.ownSetup.scopeFunnel") : t("access.remote.ownSetup.scopeTailnet"),
+              })}
             </p>
             <div class="remote-access-buttons">${stopButton}</div>`
         : null
       : html`${host.servesGateway
             ? html`<p class="remote-access-ok" role="status">
-                <span aria-hidden="true">✓ </span>Serving this gateway at <${AddressLink} url=${host.url} />,
-                ${host.publicGateway
-                  ? " on your Tailscale network and to the Internet."
-                  : host.publicMcp
-                    ? " on your Tailscale network. Only its MCP server is on the Internet."
-                    : " to your Tailscale devices only."}
+                <span aria-hidden="true">✓ </span>${tRich("access.remote.ownSetup.servingAt", {
+                  link: html`<${AddressLink} url=${host.url} />`,
+                  scope: host.publicGateway
+                    ? t("access.remote.ownSetup.servingFunnel")
+                    : host.publicMcp
+                      ? t("access.remote.ownSetup.servingPublicMcp")
+                      : t("access.remote.ownSetup.servingTailnetOnly"),
+                })}
               </p>`
             : host.blocked
               ? html`<p class="remote-access-muted" role="status">${host.blocked}</p>`
               : html`<p class="remote-access-muted">
-                  Omnesis runs the Tailscale command for you when you press Set it up for me: it serves this
-                  gateway on your Tailscale network, and on the Internet too if you tick it.
+                  ${t("access.remote.ownSetup.setupHint")}
                 </p>`}
           ${host.blocked && (host.taken ?? []).length > 0 && html`<${TakenPorts} host=${host} ports=${host.taken} />`}
           ${typeof host.port === "number" && host.port !== 443 && html`<${PortNote} host=${host} />`}
           ${!host.blocked &&
           html`<label class="remote-access-check">
             <input type="checkbox" checked=${wantPublic} disabled=${busy} onChange=${(event) => setWantPublic(event.currentTarget.checked)} />
-            <span>Also reachable from the Internet, for the portal and devices without Tailscale (Tailscale Funnel)</span>
+            <span>${t("access.remote.ownSetup.funnelCheckLabel")}</span>
           </label>
           <p class="remote-access-muted">
-            Your MCP server has its own choice: agents such as ChatGPT can reach it from the Internet while
-            everything else stays on your Tailscale network.${" "}
-            ${onState ? "Choose it in the last step." : html`Choose it on the <${PageLink} href=${MCP_PAGE}>MCP server page<//>.`}
+            ${t("access.remote.ownSetup.mcpOwnChoice")}${" "}
+            ${onState ? t("access.remote.ownSetup.chooseLastStep") : tRich("access.remote.ownSetup.chooseOnMcpPage", { link: html`<${PageLink} href=${MCP_PAGE}>${t("access.remote.ownSetup.mcpServerPage")}<//>` })}
           </p>`}
           ${leaving &&
           html`<p class="remote-access-muted">
-            The portal and devices without Tailscale will no longer reach this gateway from the Internet. Your devices on
-            your Tailscale network still will.
+            ${t("access.remote.ownSetup.leavingPublic")}
           </p>`}
           ${host.blocked
             ? html`<div class="remote-access-buttons">
                 <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => read("check")}>
-                  ${working === "check" ? "Checking…" : "Check again"}
+                  ${working === "check" ? t("access.remote.mcp.checking") : t("access.remote.ownSetup.checkAgain")}
                 </button>
               </div>`
             : (!host.servesGateway || wantPublic !== host.publicGateway || (offerStop && host.servesGateway)) &&
@@ -315,11 +313,11 @@ export function HostTailscale({ remote, setRemote, wanted = true, offerStop = fa
                 html`<button type="button" class="btn-primary" disabled=${busy} onClick=${publish}>
                   ${leaving
                     ? working === "publish"
-                      ? "Taking it off…"
-                      : "Take it off the Internet"
+                      ? t("access.remote.ownSetup.takingOff")
+                      : t("access.remote.ownSetup.takeOffInternet")
                     : working === "publish"
-                      ? "Setting it up…"
-                      : "Set it up for me"}
+                      ? t("access.remote.ownSetup.settingUp")
+                      : t("access.remote.ownSetup.setItUpForMe")}
                 </button>`}
                 ${offerStop && host.servesGateway && stopButton}
               </div>`}`}
@@ -327,10 +325,10 @@ export function HostTailscale({ remote, setRemote, wanted = true, offerStop = fa
     html`<div class="remote-access-command">
       <p class="remote-access-problem" role="alert">${refused.reason}</p>
       ${refused.command &&
-      html`<${CopyBlock} text=${refused.command} title="Copy command" />
+      html`<${CopyBlock} text=${refused.command} title=${t("access.devices.pair.copyCommand")} />
         <div class="remote-access-buttons">
           <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => read("check")}>
-            ${working === "check" ? "Checking…" : "I've run it, check it"}
+            ${working === "check" ? t("access.remote.mcp.checking") : t("access.remote.mcp.iveRunIt")}
           </button>
         </div>`}
     </div>`}
@@ -338,22 +336,22 @@ export function HostTailscale({ remote, setRemote, wanted = true, offerStop = fa
     ${error && html`<p class="remote-access-problem" role="alert">${error}</p>`}
     <${ConfirmModal}
       open=${confirmingStop}
-      title="Stop serving this gateway?"
-      body=${`Tailscale on this computer stops serving ${host.url}. Your devices and agents that use it lose access${configured === host.url ? ", and it is no longer this gateway's public address" : ""}. You can set it up again here.`}
-      confirmLabel="Stop serving"
+      title=${t("access.remote.ownSetup.stopConfirmTitle")}
+      body=${t("access.remote.ownSetup.stopConfirmBody", { url: host.url, extra: configured === host.url ? t("access.remote.ownSetup.stopConfirmPublicExtra") : "" })}
+      confirmLabel=${t("access.remote.ownSetup.stopConfirmLabel")}
       destructive
       onConfirm=${stop}
       onCancel=${() => setConfirmingStop(false)}
     />`;
 }
 
-const STEP_NAMES = { resolves: "Name", certificate: "Certificate", answers: "This gateway" };
+const STEP_NAMES = { get resolves() { return t("access.remote.ownSetup.stepName"); }, get certificate() { return t("access.remote.ownSetup.stepCert"); }, get answers() { return t("access.remote.ownSetup.stepAnswers"); } };
 
 /** Whose address a public address that is not the owner's own domain is. */
 const WAY_ADDRESSES = {
-  relay: "the Omnesis relay's address",
-  tailnet: "the address of this gateway's own Tailscale device",
-  host: "the address of Tailscale on this computer",
+  get relay() { return t("access.remote.ownSetup.wayRelay"); },
+  get tailnet() { return t("access.remote.ownSetup.wayTailnet"); },
+  get host() { return t("access.remote.ownSetup.wayHost"); },
 };
 
 export function OwnAddress({ remote, setRemote, url, onUrl }) {
@@ -371,7 +369,7 @@ export function OwnAddress({ remote, setRemote, url, onUrl }) {
     try {
       setResult(await checkPublicAddress(value.trim()));
     } catch (cause) {
-      setError(problem(cause, "Couldn't check that address. Try again."));
+      setError(problem(cause, t("access.remote.ownSetup.checkAddrError")));
     } finally {
       setWorking("");
     }
@@ -383,7 +381,7 @@ export function OwnAddress({ remote, setRemote, url, onUrl }) {
       const failed = await savePublicAddress(result.url, setRemote);
       if (failed) setError(failed);
     } catch (cause) {
-      setError(problem(cause, "Couldn't save the address. Try again."));
+      setError(problem(cause, t("access.remote.ownSetup.saveAddrError")));
     } finally {
       setWorking("");
     }
@@ -393,12 +391,13 @@ export function OwnAddress({ remote, setRemote, url, onUrl }) {
     return html`<${SetByEnvironment} address=${remote.publicBaseUrl.configured} />`;
   return html`${way &&
     html`<p class="remote-access-muted">
-        This gateway's public address is <${AddressLink} url=${remote.publicBaseUrl.configured} />,${" "}
-        ${WAY_ADDRESSES[way] ?? "another way in's address"}. Save your own domain here to make it
-        the public address instead.
+        ${tRich("access.remote.ownSetup.publicIsOther", {
+          link: html`<${AddressLink} url=${remote.publicBaseUrl.configured} />`,
+          way: WAY_ADDRESSES[way] ?? t("access.remote.ownSetup.wayOther"),
+        })}
       </p>`}
     <form class="remote-access-address" onSubmit=${check}>
-      <label for="remote-access-own-url">The address you publish this gateway at</label>
+      <label for="remote-access-own-url">${t("access.remote.ownSetup.publishLabel")}</label>
       <div class="remote-access-address-row">
         <input
           id="remote-access-own-url"
@@ -414,12 +413,12 @@ export function OwnAddress({ remote, setRemote, url, onUrl }) {
           }}
         />
         <button type="submit" class="btn-secondary" disabled=${busy || !value.trim()}>
-          ${working === "check" ? "Checking…" : "Check it"}
+          ${working === "check" ? t("access.remote.mcp.checking") : t("access.remote.ownSetup.checkIt")}
         </button>
       </div>
     </form>
     ${result &&
-    html`<ul class="remote-access-checks" aria-label="Checks">
+    html`<ul class="remote-access-checks" aria-label=${t("access.remote.ownSetup.checksAria")}>
       ${result.steps.map(
         (step) => html`<li key=${step.id} class=${step.ok ? "is-ok" : "is-failed"}>
           <span class="remote-access-check-mark" aria-hidden="true">${step.ok ? "✓" : "✗"}</span>
@@ -429,17 +428,16 @@ export function OwnAddress({ remote, setRemote, url, onUrl }) {
       <li class="is-unknown">
         <span class="remote-access-check-mark" aria-hidden="true">?</span>
         <span>
-          <strong>From the Internet</strong> This check runs inside your network, so it can't tell
-          whether the address is reachable from outside. Try it from a phone on mobile data.
+          <strong>${t("access.remote.ownSetup.fromInternet")}</strong> ${t("access.remote.ownSetup.fromInternetDetail")}
         </span>
       </li>
     </ul>`}
     ${result?.ok &&
     (result.url === configured
-      ? html`<p class="remote-access-ok" role="status"><span aria-hidden="true">✓ </span>This gateway uses this address.</p>`
+      ? html`<p class="remote-access-ok" role="status"><span aria-hidden="true">✓ </span>${t("access.remote.ownSetup.usesThisAddress")}</p>`
       : html`<div class="remote-access-buttons">
           <button type="button" class="btn-primary" disabled=${busy} onClick=${save}>
-            ${working === "save" ? "Saving…" : "Use this address"}
+            ${working === "save" ? t("access.remote.ownSetup.saving") : t("access.remote.ownSetup.useThisAddress")}
           </button>
         </div>`)}
     ${error && html`<p class="remote-access-problem" role="alert">${error}</p>`}`;

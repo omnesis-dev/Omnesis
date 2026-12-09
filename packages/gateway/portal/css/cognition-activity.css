@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (c) 2026 Adrien Conrath */
+
+/* Activity catalogues share the flat Brain split workspace. */
+.observation-columns,
+.brain-workbench .observation-row {
+  display: grid;
+  grid-template-columns: minmax(230px, 2fr) 85px minmax(240px, 1.8fr) 100px;
+  gap: 16px;
+  align-items: center;
+  padding: 9px 0;
+}
+.observation-columns,
+.km-batch-columns {
+  color: var(--text-secondary);
+  font-size: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.brain-workbench .observation-row { min-height: 44px; font-size: 12px; }
+.observation-row-summary { min-width: 0; display: grid; gap: 3px; }
+.observation-row-summary strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.observation-row-summary > span { color: var(--text-secondary); font-size: 11px; }
+.observation-row-scores,
+.observation-row-time { color: var(--text-secondary); font-size: 11px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.observation-result-count { margin: 4px 0 8px; color: var(--text-secondary); font-size: 12px; }
+.cognition-observations.has-selection .observation-columns { display: none; }
+.brain-workbench .cognition-observations.has-selection .observation-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
+.cognition-observations.has-selection .observation-row-summary { grid-column: 1; }
+.cognition-observations.has-selection .observation-row-state { grid-column: 2; grid-row: 1; }
+.cognition-observations.has-selection .observation-row-scores,
+.cognition-observations.has-selection .observation-row-time { grid-column: 1 / -1; }
+.observation-inspector { position: relative; }
+.observation-inspector-tabs { margin: 12px 0 18px; }
+.observation-reason { margin-bottom: 16px; }
+.observation-reason h3 { font-size: 14px; margin: 0 0 8px; }
+.observation-reason p { font-size: 14px; line-height: 1.7; max-width: 72ch; margin: 0; }
+.brain-workbench .observation-inspector .cognition-field { padding: 10px 0; }
+.brain-workbench .observation-inspector .cognition-observation-scores { gap: 6px 14px; }
+.brain-workbench .cognition-observations .cognition-filters { padding: 6px 0; margin-bottom: 4px; }
+
+.brain-workbench .km-live-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 24px; padding: 10px 0; border-block: 1px solid var(--border); margin-bottom: 14px; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.km-live-summary strong { color: var(--text-primary); font-size: 14px; margin-right: 5px; }
+.km-live-summary .kn-button { margin-left: auto; }
+.km-queue-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--danger); font-size: 12px; margin: 12px 0; }
+.km-work-area-tabs { margin-bottom: 12px; }
+.brain-workbench .km-filter { align-items: end; gap: 12px; margin: 8px 0; padding: 0; }
+.brain-workbench .km-filter .debug-operations-kind { min-width: 150px; }
+.brain-workbench .km-filter :is(select, .segmented button) { height: 32px; min-height: 32px; padding-block: 5px; font-size: 12px; }
+.brain-workbench .km-filter .segmented button { padding-inline: 12px; }
+.km-results-caption { color: var(--text-secondary); font-size: 12px; margin: 10px 0; }
+.brain-workbench .km-batch-list { max-height: none; border: 0; border-radius: 0; background: transparent; }
+.km-batch-columns,
+.brain-workbench .km-batch-row { display: grid; grid-template-columns: minmax(130px, 1fr) 130px minmax(210px, 2fr) 160px; align-items: center; gap: 14px; padding: 9px 0; }
+.brain-workbench .km-batch-row { min-height: 44px; border-left: 0; background: transparent; }
+.brain-workbench .km-batch-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.brain-workbench .km-batch-row.is-selected { background: transparent; color: var(--accent); }
+.brain-workbench .km-batch-row time { margin: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.brain-workbench .km-batch-row .km-pills { margin: 0; }
+.brain-workbench .km-pills { display: inline-flex; flex-wrap: wrap; gap: 0; }
+.brain-workbench .km-badge { padding: 0; border-radius: 0; background: transparent; font-size: 11px; font-weight: 400; }
+.brain-workbench .km-pills .km-badge + .km-badge::before { content: "·"; margin-inline: 7px; color: var(--text-secondary); }
+.km-workspace.has-selection .km-batch-columns { display: none; }
+.brain-workbench .km-workspace.has-selection .km-batch-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
+.km-workspace.has-selection .km-batch-name { grid-column: 1; }
+.km-workspace.has-selection .km-batch-state { grid-column: 2; grid-row: 1; }
+.km-workspace.has-selection .km-batch-reasons,
+.km-workspace.has-selection .km-batch-row time { grid-column: 1 / -1; }
+.km-inspector { position: relative; min-width: 0; }
+.brain-workbench .km-detail { background: transparent; border: 0; border-radius: 0; }
+.brain-workbench .km-detail-header { padding: 0 0 16px; }
+.brain-workbench .km-detail-header h2 { margin: 0; font-size: 18px; }
+.km-detail-state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 8px; }
+.brain-workbench .km-detail-body { padding: 16px 0; }
+.brain-workbench .km-detail-date { margin: 8px 0; }
+.brain-workbench .km-section-heading h2 { font-size: 18px; }
+.brain-workbench .km-queue { background: transparent; border: 0; border-radius: 0; padding: 12px 0; }
+.brain-workbench .km-count { padding: 0; border-radius: 0; background: transparent; color: var(--text-secondary); font-weight: 400; }
+.brain-workbench .km-work-table { margin-top: 12px; }
+.brain-workbench .km-node-list li { padding: 9px 0; }
+.brain-workbench .km-node-list a { font-size: 13px; }
+@container (max-width: 900px) {
+  .observation-columns,
+  .brain-workbench .observation-row { grid-template-columns: minmax(160px, 1.7fr) 75px minmax(160px, 1.3fr); gap: 10px; }
+  .observation-columns > span:last-child,
+  .observation-row-time { display: none; }
+  .km-batch-columns,
+  .brain-workbench .km-batch-row { grid-template-columns: minmax(120px, 1fr) 110px minmax(180px, 1.6fr); gap: 10px; }
+  .km-batch-columns > span:last-child,
+  .brain-workbench .km-workspace:not(.has-selection) .km-batch-row time { display: none; }
+}
+@container (max-width: 560px) {
+  .observation-columns,
+  .km-batch-columns { display: none; }
+  .brain-workbench .observation-row,
+  .brain-workbench .km-batch-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
+  .observation-row-summary,
+  .km-batch-name { grid-column: 1; }
+  .observation-row-state,
+  .km-batch-state { grid-column: 2; grid-row: 1; }
+  .observation-row-scores,
+  .km-batch-reasons { grid-column: 1 / -1; }
+  .observation-row-time,
+  .brain-workbench .km-workspace:not(.has-selection) .km-batch-row time { display: block; grid-column: 1 / -1; }
+  .km-live-summary .kn-button { margin-left: 0; }
+  .brain-workbench .km-filter .debug-operations-kind { min-width: 0; flex: 1 1 130px; }
+}
+@container (max-width: 720px) {
+  .cognition-observations.has-selection > .cognition-filters,
+  .cognition-observations.has-selection > .observation-result-count { display: none; }
+  .km-page:has(.km-workspace.has-selection) :is(.km-live-summary, .km-work-area-tabs, .km-filter, .km-results-caption) { display: none; }
+}
+.km-flat-checks h4, .km-flat-work-item h4 { margin: 0 0 8px; font-size: 12px; font-weight: 500; }
+.km-flat-checks, .km-flat-work-item { padding: 10px 0; }
+.km-flat-work-item + .km-flat-work-item { border-top: 1px solid var(--border); }
+.km-flat-audit h2 { margin: 18px 0 16px; font-size: 18px; }

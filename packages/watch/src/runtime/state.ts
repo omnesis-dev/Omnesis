@@ -313,6 +313,7 @@ CREATE TABLE IF NOT EXISTS node_looks (
   -- The doc.event sequence the look was made against. Equal means the same
   -- document as last time; different means it moved.
   looked_on INTEGER NOT NULL,
+  matched INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (watch_id, node_id, doc_id)
 ) WITHOUT ROWID;
 
@@ -420,6 +421,7 @@ CREATE TABLE IF NOT EXISTS wake_counts (
 export const STATE_COLUMN_ADDITIONS: Readonly<Record<string, ColumnAdditions>> = {
   watch_firings: { noticed_at: "TEXT", document_ids: "TEXT", forced: "INTEGER" },
   watch_state: { failed_seq: "INTEGER", failed_node: "TEXT", failed_class: "TEXT" },
+  node_looks: { matched: "INTEGER NOT NULL DEFAULT 0" },
   pending_nominations: { observed_at: "TEXT", retry_at_ms: "INTEGER NOT NULL DEFAULT 0" },
   watch_deliveries: {
     degraded: "TEXT",
@@ -920,6 +922,21 @@ export class WatchStateStore {
   }
 
   /**
+   * When one recorded firing was noticed: its `noticedAt`, or its `firedAt`
+   * for a firing recorded before that was kept. Null for a firing the store
+   * does not hold. See {@link firings} for the two times.
+   */
+  firingNoticedAt(watchId: string, seq: number, nodeId: string, keyHash: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(noticed_at, fired_at) AS at FROM watch_firings
+          WHERE watch_id = ? AND seq = ? AND node_id = ? AND key_hash = ?`,
+      )
+      .get(watchId, seq, nodeId, keyHash) as { at: string } | undefined;
+    return row?.at ?? null;
+  }
+
+  /**
    * Every firing recorded for a watch, in order. Survives a restart.
    *
    * Two times, because they answer different questions and can be far apart.
@@ -1176,6 +1193,22 @@ export class WatchStateStore {
       .prepare("SELECT looked_on FROM node_looks WHERE watch_id = ? AND node_id = ? AND doc_id = ?")
       .get(watchId, nodeId, docId) as { looked_on: number } | undefined;
     return row?.looked_on ?? null;
+  }
+
+  /** Whether an exact lexical predicate already fired for this document. */
+  hasMatched(watchId: string, nodeId: string, docId: string): boolean {
+    const row = this.db
+      .prepare("SELECT matched FROM node_looks WHERE watch_id = ? AND node_id = ? AND doc_id = ?")
+      .get(watchId, nodeId, docId) as { matched: number } | undefined;
+    return row?.matched === 1;
+  }
+
+  recordMatch(watchId: string, nodeId: string, docId: string): void {
+    this.db
+      .prepare(
+        "UPDATE node_looks SET matched = 1 WHERE watch_id = ? AND node_id = ? AND doc_id = ?",
+      )
+      .run(watchId, nodeId, docId);
   }
 
   /** Record that this node has now looked at this document at this event. */

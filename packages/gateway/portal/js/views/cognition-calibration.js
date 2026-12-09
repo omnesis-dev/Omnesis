@@ -12,6 +12,8 @@
 // Self-contained module (own loader, own formatting) so its host,
 // cognition.js, carries only an import and a mount line.
 
+import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getCognitionCalibration } from "../api.js";
@@ -21,26 +23,26 @@ import { getCognitionCalibration } from "../api.js";
 /** Human label for a family key; unknown keys render as themselves. */
 export function familyDisplayName(family) {
   const names = {
-    "doc-annotation": "Document notes",
-    "person-annotation": "People notes",
+    "doc-annotation": t("brain.diagnostics.confidence.documentNotes"),
+    "person-annotation": t("brain.diagnostics.confidence.peopleNotes"),
   };
   return names[family] ?? family;
 }
 
 /** "0.6–0.7" for a bin's confidence range. */
 export function formatBinRange(bin) {
-  return `${bin.lo.toFixed(1)}–${bin.hi.toFixed(1)}`;
+  return `${formatNumber(bin.lo, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}–${formatNumber(bin.hi, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
 }
 
 /** Two-decimal number, or an em dash for null (empty bin / empty family). */
 export function fmt2(value) {
-  return typeof value === "number" ? value.toFixed(2) : "—";
+  return typeof value === "number" ? formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
 }
 
 /** Signed two-decimal gap ("+0.12" / "-0.30"), or an em dash for null. */
 export function formatGap(gap) {
   if (typeof gap !== "number") return "—";
-  return `${gap >= 0 ? "+" : ""}${gap.toFixed(2)}`;
+  return formatNumber(gap, { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "always" });
 }
 
 /** Only the bins that hold labeled artifacts — an all-zero table is noise. */
@@ -52,7 +54,7 @@ export function occupiedBins(family) {
 export function formatClassCounts(classCounts) {
   return Object.entries(classCounts ?? {})
     .sort(([, a], [, b]) => b - a)
-    .map(([cls, n]) => `${cls} ${n}`)
+    .map(([cls, n]) => `${["verified", "superseded", "unlabeled"].includes(cls) ? t(`brain.diagnostics.confidence.class.${cls}`) : cls} ${formatNumber(n)}`)
     .join(" · ");
 }
 
@@ -61,27 +63,25 @@ export function formatClassCounts(classCounts) {
 export function FamilyCard({ family }) {
   const bins = occupiedBins(family);
   return html`
-    <section>
-      <h3 class="cognition-section">
-        ${familyDisplayName(family.family)} · ${family.labeled} labeled of ${family.total} · ECE
-        ${" "}${fmt2(family.ece)}
-      </h3>
+    <section class="brain-confidence-family">
+      <header class="brain-family-heading"><h2>${familyDisplayName(family.family)}</h2><span>${t("brain.diagnostics.confidence.counts", { labeled: formatNumber(family.labeled), total: formatNumber(family.total) })}</span></header>
+      <dl class="brain-confidence-measures"><div><dt>${t("brain.diagnostics.confidence.expectedError")}</dt><dd>${fmt2(family.ece)}</dd></div><div><dt>${t("brain.diagnostics.confidence.bands")}</dt><dd>${formatNumber(bins.length)}</dd></div></dl>
       ${family.total > 0 &&
       html`<div class="debug-sub" style="margin: 0 0 8px;">
         ${formatClassCounts(family.classCounts)}
       </div>`}
       ${bins.length === 0
-        ? html`<div class="debug-empty">No labeled data yet.</div>`
+        ? html`<div class="debug-empty"><h4>${t("brain.diagnostics.confidence.noLabels")}</h4><p>${t("brain.diagnostics.confidence.noLabelsHelp")}</p></div>`
         : html`
-            <div class="portal-table-wrap" style="overflow-x:auto;">
+            <div class="portal-table-wrap brain-confidence-table" role="region" aria-label=${t("brain.diagnostics.confidence.measurements", { family: familyDisplayName(family.family) })} tabindex="0">
               <table class="debug-table">
                 <thead>
                   <tr>
-                    <th>Confidence</th>
-                    <th class="num">Samples</th>
-                    <th class="num">Mean stated</th>
-                    <th class="num">Observed outcome</th>
-                    <th class="num">Gap</th>
+                    <th>${t("brain.diagnostics.confidence.confidence")}</th>
+                    <th class="num">${t("brain.diagnostics.confidence.samples")}</th>
+                    <th class="num">${t("brain.diagnostics.confidence.meanStated")}</th>
+                    <th class="num">${t("brain.diagnostics.confidence.observed")}</th>
+                    <th class="num">${t("brain.diagnostics.confidence.gap")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -89,7 +89,7 @@ export function FamilyCard({ family }) {
                     (b) => html`
                       <tr key=${b.lo}>
                         <td>${formatBinRange(b)}</td>
-                        <td class="num">${b.n}</td>
+                        <td class="num">${formatNumber(b.n)}</td>
                         <td class="num">${fmt2(b.meanConfidence)}</td>
                         <td class="num">${fmt2(b.empiricalCorrectness)}</td>
                         <td class="num">${formatGap(b.gap)}</td>
@@ -109,6 +109,7 @@ export function CalibrationTab() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const [selectedFamily, setSelectedFamily] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,35 +135,29 @@ export function CalibrationTab() {
 
   if (error)
     return html`<div class="debug-error" role="alert">
-      Confidence and feedback could not be loaded. ${error}<button
+      ${t("brain.diagnostics.confidence.error", { error })}<button
         class="btn-secondary"
         onClick=${() => setRefresh((value) => value + 1)}
-      >
-        Retry
-      </button>
+      >${t("brain.diagnostics.retry")}</button>
     </div>`;
-  if (loading) return html`<div class="debug-loading">Loading confidence and feedback…</div>`;
+  if (loading) return html`<div class="debug-loading" role="status">${t("brain.diagnostics.confidence.loading")}</div>`;
 
   const families = report?.families ?? [];
+  const selected = families.find((family) => family.family === selectedFamily) ?? families[0];
   return html`
-    <div>
-      <p class="debug-sub" style="margin: 0 0 16px;">
-        This read-only report compares how confident the brain was with later verification and
-        feedback on annotations. It does not train the brain or change its decisions.
-        Verification and feedback are signals, not independent proof of correctness; wiki claims
-        are not included.
-      </p>
-      <p class="debug-sub">
-        ECE (expected calibration error) measures the average mismatch between confidence and
-        outcomes; lower means closer agreement. Gap is observed outcome minus stated confidence.
-        Small samples provide limited evidence.
-      </p>
-      <button class="btn-secondary" onClick=${() => setRefresh((value) => value + 1)}>
-        Refresh measurements
-      </button>
-      ${families.length === 0
-        ? html`<div class="debug-empty">No confidence or feedback data yet.</div>`
-        : families.map((f) => html`<${FamilyCard} key=${f.family} family=${f} />`)}
+    <div class="brain-confidence">
+      <div class="brain-diagnostic-toolbar"><p>${t("brain.diagnostics.confidence.description")}</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.diagnostics.confidence.refresh")}</button></div>
+      ${families.length === 0 ? html`<div class="debug-empty"><h3>${t("brain.diagnostics.confidence.empty")}</h3><p>${t("brain.diagnostics.confidence.emptyHelp")}</p></div>` : html`
+        <div class="brain-confidence-workspace">
+          <nav class="brain-family-list" aria-label=${t("brain.diagnostics.confidence.families")}>
+            ${families.map((family) => html`<button type="button" aria-pressed=${family.family === selected.family} onClick=${() => setSelectedFamily(family.family)}><strong>${familyDisplayName(family.family)}</strong><span>${t("brain.diagnostics.confidence.counts", { labeled: formatNumber(family.labeled), total: formatNumber(family.total) })}</span><span>${t("brain.diagnostics.confidence.errorValue", { value: fmt2(family.ece) })}</span></button>`)}
+          </nav>
+          <div class="brain-confidence-inspector"><${FamilyCard} family=${selected} /></div>
+        </div>`}
+      <section class="brain-diagnostic-help" aria-label=${t("brain.diagnostics.confidence.guide")}><h2>${t("brain.diagnostics.confidence.guide")}</h2>
+        <p>${t("brain.diagnostics.confidence.guideScope")}</p>
+        <p>${t("brain.diagnostics.confidence.guideMeaning")}</p>
+      </section>
     </div>
   `;
 }

@@ -16,6 +16,8 @@ import {
   type HostWatchAgent,
 } from "../../subscriptions/host-watch-agent.js";
 import { connectionWatchReceivers } from "../../subscriptions/watch-route.js";
+import { ANSWER_DECIDED_EVENT } from "./answer-decided.js";
+import { WATCH_LIFECYCLE_EVENT, watchLifecycleEventData } from "./lifecycle.js";
 import { EVENTS_ERROR, WATCH_FIRED_EVENT } from "./protocol.js";
 import { newWebhookMessageId } from "./webhook-signing.js";
 import type { Db } from "../../data/types.js";
@@ -118,7 +120,7 @@ export interface Position {
 export interface McpEventRow {
   sequence: number;
   eventId: string;
-  firingId: string;
+  firingId: string | null;
   name: string;
   watchId: string;
   occurredAt: number;
@@ -197,19 +199,21 @@ export function resolveStart(
 const EVENT_SELECT = `
   SELECT e.sequence, e.event_id, e.firing_id, e.event_name, e.watch_id, e.occurred_at, e.data_json
     FROM mcp_events e
-    JOIN subscription_firings f ON f.id = e.firing_id
+    LEFT JOIN subscription_firings f ON f.id = e.firing_id
     LEFT JOIN subscriptions s ON s.id = e.subscription_id
    WHERE e.access_grant_id = ?
-     AND e.event_name = ?
+     AND (e.event_name = ? OR (? = 1 AND e.event_name = '${WATCH_LIFECYCLE_EVENT}')
+       OR (? = 1 AND e.event_name = '${ANSWER_DECIDED_EVENT}'))
      AND e.sequence > ?
      AND (? IS NULL OR e.watch_id = ?)
-     AND ${hostWatchAgentSql("s")}
-     AND f.status <> 'blocked'`;
+     AND ((e.firing_id IS NOT NULL AND ${hostWatchAgentSql("s")})
+       OR (e.firing_id IS NULL AND ${hostWatchAgentSql("e")}))
+     AND (e.firing_id IS NULL OR f.status <> 'blocked')`;
 
 interface EventRow {
   sequence: number;
   event_id: string;
-  firing_id: string;
+  firing_id: string | null;
   event_name: string;
   watch_id: string;
   occurred_at: number;
@@ -217,6 +221,7 @@ interface EventRow {
 }
 
 function toEvent(row: EventRow): McpEventRow {
+  const data: unknown = JSON.parse(row.data_json);
   return {
     sequence: row.sequence,
     eventId: row.event_id,
@@ -224,7 +229,10 @@ function toEvent(row: EventRow): McpEventRow {
     name: row.event_name,
     watchId: row.watch_id,
     occurredAt: row.occurred_at,
-    data: JSON.parse(row.data_json) as Record<string, unknown>,
+    data:
+      row.event_name === WATCH_LIFECYCLE_EVENT
+        ? watchLifecycleEventData(data)
+        : (data as Record<string, unknown>),
   };
 }
 
@@ -241,6 +249,9 @@ export function keeperEventsAfter(
     watchId: string | null;
     after: number;
     limit: number;
+    includeLifecycle?: boolean;
+    /** Also the owner's decisions on Answers the keeper held about its firings. */
+    includeAnswers?: boolean;
   },
 ): McpEventRow[] {
   return db
@@ -248,9 +259,12 @@ export function keeperEventsAfter(
     .all(
       input.grantId,
       WATCH_FIRED_EVENT,
+      input.includeLifecycle ? 1 : 0,
+      input.includeAnswers ? 1 : 0,
       input.after,
       input.watchId,
       input.watchId,
+      ...hostWatchAgentColumns(input.agent),
       ...hostWatchAgentColumns(input.agent),
       input.limit,
     )
@@ -424,9 +438,12 @@ export function subscribeWebhook(db: Db, input: WebhookSubscribeInput): WebhookS
       .all(
         input.grantId,
         input.name,
+        0,
+        0,
         resolved.start,
         input.watchId,
         input.watchId,
+        ...hostWatchAgentColumns(input.agent),
         ...hostWatchAgentColumns(input.agent),
         MAX_REPLAY_EVENTS + 1,
       );
@@ -607,7 +624,7 @@ function eventKeeperLive(db: Db, grantId: string, sequence: number, now: number)
     >(
       `SELECT s.host_issuer, s.host_person, s.host_agent
         FROM mcp_events e JOIN subscriptions s ON s.id = e.subscription_id
-        JOIN subscription_firings f ON f.id = e.firing_id
+        LEFT JOIN subscription_firings f ON f.id = e.firing_id
        WHERE e.sequence = ? AND e.access_grant_id = ? AND s.access_grant_id = ?
          AND f.status <> 'blocked'`,
     )
@@ -668,7 +685,7 @@ export function claimWebhookDeliveries(
         WHERE status IN ('pending', 'claimed') AND kind = 'event'
           AND EXISTS (
             SELECT 1 FROM mcp_events e
-              JOIN subscription_firings f ON f.id = e.firing_id
+              LEFT JOIN subscription_firings f ON f.id = e.firing_id
              WHERE e.sequence = mcp_event_deliveries.event_sequence AND f.status = 'blocked')`,
     ).run(input.now);
     dropLongSuspended(db, input.now);

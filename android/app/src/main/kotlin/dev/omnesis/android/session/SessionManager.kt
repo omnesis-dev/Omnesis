@@ -255,6 +255,7 @@ class SessionManager @Inject constructor(
         val search: SearchClient,
         val admin: AdminClient,
         val privacySignals: dev.omnesis.android.transport.client.PrivacySignalEventSource,
+        val watchCompileEvents: dev.omnesis.android.transport.client.WatchCompileEventSource,
         val agent: AgentClient,
         val notes: NotesClient,
         val recordings: RecordingsClient,
@@ -371,6 +372,36 @@ class SessionManager @Inject constructor(
      */
     private val _tailscaleEmbed = MutableStateFlow(false)
     val tailscaleEmbed: StateFlow<Boolean> = _tailscaleEmbed.asStateFlow()
+
+    /**
+     * Whether approving a watch request should say this app runs the passkey step-up: the gateway
+     * guards watch approvals and lets this app confirm on its own page.
+     */
+    private val _watchApprovalStepUp = MutableStateFlow(false)
+    val watchApprovalStepUp: StateFlow<Boolean> = _watchApprovalStepUp.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it takes this app's decision on a change an agent asked for
+     * to a watch's instructions; null until a status has been read. A gateway without it takes
+     * that decision only in its portal, so the app shows the change read-only.
+     */
+    private val _watchInstructionsDecide = MutableStateFlow<Boolean?>(null)
+    val watchInstructionsDecide: StateFlow<Boolean?> = _watchInstructionsDecide.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it takes this app's confirmation or removal of a Claude
+     * task an agent supplied, once its watch request is settled. False until a status says so: a
+     * gateway without it confirms such a task only in its portal, and the app shows it read-only.
+     */
+    private val _watchTaskConfirm = MutableStateFlow(false)
+    val watchTaskConfirm: StateFlow<Boolean> = _watchTaskConfirm.asStateFlow()
+
+    /**
+     * Whether the gateway's status says it follows a compiling watch request live; null until a
+     * status has been read. Without it, a compiling request's page re-reads it until it settles.
+     */
+    private val _watchCompileTranscript = MutableStateFlow<Boolean?>(null)
+    val watchCompileTranscript: StateFlow<Boolean?> = _watchCompileTranscript.asStateFlow()
     @Volatile private var tailscaleJoinNotified = false
 
     /** A `tailscale-join` notification was opened: only a gateway with its own Tailscale device sends one. */
@@ -395,8 +426,18 @@ class SessionManager @Inject constructor(
     private val _taskNoteCaptureAvailable = MutableStateFlow(false)
     val taskNoteCaptureAvailable: StateFlow<Boolean> = _taskNoteCaptureAvailable.asStateFlow()
 
+    private val _accessLevelEditingAvailable = MutableStateFlow(false)
+    val accessLevelEditingAvailable: StateFlow<Boolean> = _accessLevelEditingAvailable.asStateFlow()
+
     private val _taskConversationsAvailable = MutableStateFlow(false)
     val taskConversationsAvailable: StateFlow<Boolean> = _taskConversationsAvailable.asStateFlow()
+
+    /**
+     * Whether the gateway serves a source's settings (`sourceSettings` on `/status`), from the
+     * same probe. Cleared on every rebuild so an older gateway is never offered the editor.
+     */
+    private val _sourceSettingsAvailable = MutableStateFlow(false)
+    val sourceSettingsAvailable: StateFlow<Boolean> = _sourceSettingsAvailable.asStateFlow()
 
     /** Independent note-processing verdict; null until known and reset on re-pair. */
     private val _noteAgent = MutableStateFlow<NoteAgentStatusDto?>(null)
@@ -425,6 +466,14 @@ class SessionManager @Inject constructor(
     val pushPlan: StateFlow<PushPlanState> = _pushPlan.asStateFlow()
     private val _pushRegistrationFailed = MutableStateFlow(false)
     val pushRegistrationFailed: StateFlow<Boolean> = _pushRegistrationFailed.asStateFlow()
+
+    /** Set when a re-pair lands on a new session, until the shell shows it or setup confirms instead. */
+    private val _reconnectedNotice = MutableStateFlow<ReconnectedNotice?>(null)
+    val reconnectedNotice: StateFlow<ReconnectedNotice?> = _reconnectedNotice.asStateFlow()
+
+    fun dismissReconnectedNotice() {
+        _reconnectedNotice.value = null
+    }
     private val relayConsentDeferral = RelayConsentDeferral()
     private val pushRegistrationMutex = Mutex()
     private val notificationDrainMutex = Mutex()
@@ -460,6 +509,8 @@ class SessionManager @Inject constructor(
      * if the process dies in between — settles the phone's local state for it.
      */
     private suspend fun pairAndBuild(exchange: suspend () -> Pairing): Pairing {
+        // Read before the session is built: settling the new pairing clears the repair mark.
+        val repairing = phoneSetupRecord.repairing
         pairingOperation(PairingStage.PREPARE_DEVICE) { phoneSetupRecord.beginPairing() }
         val pairing = try {
             exchange()
@@ -471,6 +522,7 @@ class SessionManager @Inject constructor(
             throw error
         }
         pairingOperation(PairingStage.ACTIVATE_SESSION) { rebuild() }
+        _reconnectedNotice.value = reconnectedNoticeAfterPairing(repairing, pairing)
         return pairing
     }
 
@@ -487,6 +539,7 @@ class SessionManager @Inject constructor(
     }
 
     fun unpair() {
+        _reconnectedNotice.value = null
         pairingService.stageUnpair()
         // The session goes first, so nothing it started — a first sync phone setup launched — outlives the pairing.
         rebuild()
@@ -542,6 +595,7 @@ class SessionManager @Inject constructor(
     fun beginRepair() {
         // The pairing that follows is this phone's own again: it keeps what the user turned on.
         phoneSetupRecord.beginRepair()
+        _reconnectedNotice.value = null
         pairingService.unpair()
         rebuild()
         resetPhoneSetupSteps()
@@ -594,9 +648,15 @@ class SessionManager @Inject constructor(
         _developerEnabled.value = false
         tailscaleJoinNotified = false
         _tailscaleEmbed.value = false
+        _watchApprovalStepUp.value = false
+        _watchInstructionsDecide.value = null
+        _watchTaskConfirm.value = false
+        _watchCompileTranscript.value = null
         _tasksAvailable.value = false
         _taskNoteCaptureAvailable.value = false
         _taskConversationsAvailable.value = false
+        _accessLevelEditingAvailable.value = false
+        _sourceSettingsAvailable.value = false
         _dictation.value = null
         _watchRelayStatus.value = null
         _noteAgent.value = null
@@ -686,6 +746,7 @@ class SessionManager @Inject constructor(
             search = SearchClient(http),
             admin = admin,
             privacySignals = dev.omnesis.android.transport.client.PrivacySignalEventSource(streaming, pairing.url, pairing.token),
+            watchCompileEvents = dev.omnesis.android.transport.client.WatchCompileEventSource(streaming, pairing.url, pairing.token),
             agent = agent,
             notes = NotesClient(http),
             recordings = RecordingsClient(http),
@@ -977,12 +1038,18 @@ class SessionManager @Inject constructor(
         }
         _developerEnabled.value = status.developer
         _tailscaleEmbed.value = status.tailscaleEmbed || tailscaleJoinNotified
+        _watchApprovalStepUp.value = status.watchApprovalStepUp
+        _watchInstructionsDecide.value = status.watchInstructionsDecide
+        _watchTaskConfirm.value = status.watchTaskConfirm
+        _watchCompileTranscript.value = status.watchCompileTranscript
         val tasksWereAvailable = _tasksAvailable.value
         _tasksAvailable.value = status.tasksAvailable
         if (!_tasksAvailable.value) TaskWidgetUpdates.tasksDisabled(applicationContext)
         else if (!tasksWereAvailable) TaskWidgetUpdates.refresh(applicationContext)
         _taskNoteCaptureAvailable.value = status.taskNoteCapture
         _taskConversationsAvailable.value = status.taskConversations
+        _accessLevelEditingAvailable.value = status.accessLevelEditing
+        _sourceSettingsAvailable.value = status.sourceSettings
         _dictation.value = status.dictation
         _watchRelayStatus.value =
             WatchRelayStatus(status.dictation, status.watchCapture ?: WatchCaptureStatusDto())

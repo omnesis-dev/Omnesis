@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 import { BACKGROUND_RATE_LIMIT_PATIENCE, type AgentEvent, type ToolResult } from "@omnesis/core";
 import { directWriteGate } from "../write-gate.js";
-import { AnswerService } from "./answer-service.js";
+import { AnswerService, approvedWatchFiringOf } from "./answer-service.js";
 import { createAnswerPrivacyTables, resolvePrivacyApproval } from "./store.js";
 
 import {
@@ -1305,5 +1305,129 @@ describe("PrivacyReviewer citations", () => {
     });
 
     expect(result).toMatchObject({ decision: "deny", hardStop: true });
+  });
+});
+
+describe("an approved watch's firing, asked about by its own agent", () => {
+  it("is context only for a request that carries a firing the authority admitted", () => {
+    expect(approvedWatchFiringOf({})).toEqual({});
+    // Evidence without a firing is an ordinary scoped answer, not a firing's.
+    expect(approvedWatchFiringOf({ evidenceDocumentIds: ["doc-a"] })).toEqual({});
+    expect(
+      approvedWatchFiringOf({ subscriptionFiringId: "sf_1", evidenceDocumentIds: ["doc-a"] }),
+    ).toEqual({ approvedWatchFiring: { evidence: "documents", documentIds: ["doc-a"] } });
+    expect(
+      approvedWatchFiringOf({
+        subscriptionFiringId: "sf_1",
+        firingEvidence: { kind: "documents", documentIds: ["doc-b"] },
+      }),
+    ).toEqual({ approvedWatchFiring: { evidence: "documents", documentIds: ["doc-b"] } });
+    expect(
+      approvedWatchFiringOf({
+        subscriptionFiringId: "sf_1",
+        firingEvidence: { kind: "catalog-watch", conditionSummary: "A run ended", firedAt: 1 },
+      }),
+    ).toEqual({ approvedWatchFiring: { evidence: "condition" } });
+    // A firing with no evidence the authority handed over tells the reviewer nothing.
+    expect(approvedWatchFiringOf({ subscriptionFiringId: "sf_1" })).toEqual({});
+  });
+
+  it("tells the reviewer only what the firing disclosed, and keeps content under review", async () => {
+    const existence = {
+      category: "notes",
+      detailLevel: "existence" as const,
+      subject: "user" as const,
+      description: "Reveals that a matching note exists.",
+    };
+    const content = {
+      category: "notes",
+      detailLevel: "exact" as const,
+      subject: "user" as const,
+      disposition: "approval" as const,
+      description: "Quotes the note's exact entry and time.",
+    };
+    // A scripted reviewer standing in for the model: it reads the envelope
+    // the gateway built, and holds for existence only when no approved firing
+    // already disclosed it. Content is held either way.
+    const backend = new JsonBackend((input) => {
+      const envelope = JSON.parse(input.userMessage ?? "{}") as {
+        approvedWatchFiring?: { documentIds?: string[] };
+        candidateAnswer: string;
+      };
+      const quotesContent = envelope.candidateAnswer.includes("08:50");
+      const disclosed = envelope.approvedWatchFiring?.documentIds?.includes("doc-note") ?? false;
+      if (quotesContent)
+        return JSON.stringify({
+          decision: "ask",
+          confidence: 0.95,
+          findings: [content],
+          rationale: "Exact content needs approval.",
+        });
+      return JSON.stringify(
+        disclosed
+          ? {
+              decision: "allow",
+              confidence: 0.95,
+              findings: [{ ...existence, disposition: "allow" }],
+              rationale: "The approved watch already disclosed that the note exists.",
+            }
+          : {
+              decision: "ask",
+              confidence: 0.95,
+              findings: [{ ...existence, disposition: "approval" }],
+              rationale: "Existence requires approval.",
+            },
+      );
+    });
+    const db = new Database(":memory:");
+    try {
+      db.exec("CREATE TABLE devices (id TEXT PRIMARY KEY)");
+      db.exec(
+        "CREATE TABLE subscription_firings (id TEXT PRIMARY KEY, subscription_id TEXT, revision INTEGER, handled_at INTEGER)",
+      );
+      createAnswerPrivacyTables(db);
+      let candidate = "A matching note was added this morning.";
+      const service = new AnswerService({
+        db,
+        writeGate: directWriteGate(db),
+        agent: {
+          generateReadOnlyAnswerCandidate: async () => ({ answer: candidate, citations: [] }),
+        },
+        reviewer: new PrivacyReviewer({ resolveBackend: () => backend }),
+        policyStore: {
+          get: async () => ({
+            policy: "Note existence requires approval.",
+            revision: "p",
+            updatedAt: 1,
+          }),
+          runIfRevision: async (_revision, operation) => operation(),
+        },
+        notifyApproval: async () => undefined,
+        now: () => 1_000,
+      });
+      const ask = (clientRequestId: string, firing: boolean) =>
+        service.answer({
+          ownerId: "access-grant:grant-example",
+          question: "What did the watch see?",
+          clientRequestId,
+          approvalMode: "allow",
+          evidenceDocumentIds: ["doc-note"],
+          ...(firing ? { subscriptionFiringId: "sf_example" } : {}),
+        });
+
+      expect(await ask("firing-existence", true)).toMatchObject({ status: "released" });
+      expect(await ask("plain-existence", false)).toMatchObject({ status: "approval_required" });
+      candidate = "The note was written at 08:50 and says the order shipped.";
+      expect(await ask("firing-content", true)).toMatchObject({ status: "approval_required" });
+
+      const envelopes = backend.turns.map((turn) => JSON.parse(turn.userMessage ?? "{}"));
+      expect(envelopes[0]).toMatchObject({
+        approvedWatchFiring: { evidence: "documents", documentIds: ["doc-note"] },
+      });
+      expect(envelopes[1]).not.toHaveProperty("approvedWatchFiring");
+      expect(backend.turns[0]?.systemPrompt).toContain('"approvedWatchFiring", when present');
+    } finally {
+      db.close();
+    }
   });
 });

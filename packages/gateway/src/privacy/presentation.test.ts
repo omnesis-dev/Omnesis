@@ -189,6 +189,34 @@ describe("privacy exchange presentation", () => {
     expect(statements.join("\n")).not.toContain("response_json");
   });
 
+  it("links a question about a watch firing to that firing, and nothing else to one", () => {
+    const plain = begin("When is the fictional planning review?");
+    const asked = begin("What did this watch firing see?");
+    db.prepare("UPDATE answer_tasks SET subscription_firing_id = ? WHERE id = ?").run(
+      "firing-1",
+      asked.taskId,
+    );
+    // A store without watches presents no firing, rather than failing the page.
+    expect(exchanges(asked.conversationId)[0]?.watchFiring).toBeNull();
+
+    db.exec(`
+      CREATE TABLE subscription_firings (id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL);
+      CREATE TABLE mcp_events (firing_id TEXT, watch_id TEXT NOT NULL);
+      INSERT INTO subscription_firings (id, subscription_id) VALUES ('firing-1', 'sub-1');
+      INSERT INTO mcp_events (firing_id, watch_id) VALUES ('firing-1', 'watch-1');
+    `);
+    expect(exchanges(asked.conversationId)[0]?.watchFiring).toEqual({
+      firingId: "firing-1",
+      subscriptionId: "sub-1",
+      watchId: "watch-1",
+    });
+    expect(exchanges(plain.conversationId)[0]?.watchFiring).toBeNull();
+    const feed = listPrivacyExchangeFeed(db, {}, FIXTURE_NOW).exchanges;
+    expect(feed.find((row) => row.taskId === asked.taskId)?.watchFiring).toMatchObject({
+      firingId: "firing-1",
+    });
+  });
+
   it("surfaces a safe failed-answer reason without exposing an audit payload", () => {
     const failed = begin("Can the fictional plan be summarized?");
     failAnswerTask(db, failed.taskId, "token:external-token", 150, {
@@ -860,6 +888,8 @@ describe("privacy exchange presentation", () => {
 
     expect(exchanges(reduced.conversationId)[0]).toMatchObject({
       outcome: "ready",
+      // Released, so nothing waits on the owner: the agent has yet to collect it.
+      waitingOn: "agent",
       sharedAnswer: null,
       sharedAt: null,
       pendingCandidate: null,
@@ -874,6 +904,7 @@ describe("privacy exchange presentation", () => {
     });
     expect(exchanges(reduced.conversationId)[0]).toMatchObject({
       outcome: "shared_with_reductions",
+      waitingOn: null,
       sharedAnswer: "Available later this week.",
       sharedAt: 260,
       pendingCandidate: null,
@@ -903,6 +934,7 @@ describe("privacy exchange presentation", () => {
 
     expect(exchanges(pending.conversationId)[0]).toMatchObject({
       outcome: "needs_review",
+      waitingOn: "owner",
       sharedAnswer: null,
       pendingCandidate: candidate,
       approval: { id: "approval-pending", status: "pending" },

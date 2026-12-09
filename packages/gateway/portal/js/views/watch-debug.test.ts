@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const {
   getWatchV2History,
   getWatchV2JudgeExchanges,
+  getWatchV2Report,
   getWatchV2Watch,
   getWatchV2WatchState,
   listWatchV2Watches,
@@ -25,6 +26,7 @@ const {
 } = vi.hoisted(() => ({
   getWatchV2History: vi.fn(),
   getWatchV2JudgeExchanges: vi.fn(),
+  getWatchV2Report: vi.fn(async () => null),
   getWatchV2Watch: vi.fn(),
   getWatchV2WatchState: vi.fn(),
   listWatchV2Watches: vi.fn(),
@@ -34,6 +36,7 @@ const {
 vi.mock("../api.js", () => ({
   getWatchV2History,
   getWatchV2JudgeExchanges,
+  getWatchV2Report,
   getWatchV2Watch,
   getWatchV2WatchState,
   listWatchV2Watches,
@@ -41,7 +44,7 @@ vi.mock("../api.js", () => ({
 vi.mock("../lib/router.js", () => ({ navigate }));
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { WatchDebugTab } from "./watch-debug.js";
+import { WatchDebugTab, WatchTechnicalView } from "./watch-debug.js";
 
 const FIXTURES = fileURLToPath(
   new URL("../../../../watch/universes/poc/watches/", import.meta.url),
@@ -345,6 +348,7 @@ describe("Watch definition canvas", () => {
 
   afterEach(async () => {
     await act(() => render(null, host));
+    vi.useRealTimers();
     if (originalDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
@@ -364,7 +368,7 @@ describe("Watch definition canvas", () => {
   ) {
     getWatchV2Watch.mockResolvedValue({ watch: storedWatch(dsl, overrides) });
     await act(async () => {
-      render(h(WatchDebugTab, { watchId: "watch-01", ...props }), host);
+      render(h(WatchTechnicalView, { watchId: "watch-01", ...props }), host);
     });
     await settle();
   }
@@ -384,6 +388,32 @@ describe("Watch definition canvas", () => {
       el.click();
     });
   }
+
+  test("refreshes live state and history while the page stays open", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    await open(DELIVERING_DSL);
+    const stateReads = getWatchV2WatchState.mock.calls.length;
+    const historyReads = getWatchV2History.mock.calls.length;
+
+    await act(async () => vi.advanceTimersByTime(5_000));
+    await settle();
+
+    expect(getWatchV2WatchState.mock.calls.length).toBeGreaterThan(stateReads);
+    expect(getWatchV2History.mock.calls.length).toBeGreaterThan(historyReads);
+  });
+
+  test("preserves a selected historical event instead of polling over it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    await open(DELIVERING_DSL, {}, { seq: 4 });
+    const stateReads = getWatchV2WatchState.mock.calls.length;
+    const historyReads = getWatchV2History.mock.calls.length;
+
+    await act(async () => vi.advanceTimersByTime(10_000));
+    await settle();
+
+    expect(getWatchV2WatchState).toHaveBeenCalledTimes(stateReads);
+    expect(getWatchV2History).toHaveBeenCalledTimes(historyReads);
+  });
 
   test("draws every node of the definition, with sources first and the sink last", async () => {
     await open(fixture("important-email-unanswered"));
@@ -681,7 +711,7 @@ describe("Watch definition canvas", () => {
       const bar = host.querySelector(".watch-state-asof-text")!.textContent!.replace(/\s+/g, " ");
       expect(bar).toContain("journal seq 412");
       // The producer is six events ahead, which is how far behind this watch is.
-      expect(bar).toContain("6 behind the journal head");
+      expect(bar).toContain("Catching up: 6 new items");
       expect(getWatchV2WatchState).toHaveBeenCalledTimes(1);
 
       await click(
@@ -856,7 +886,7 @@ describe("Watch definition canvas", () => {
       expect(host.querySelector(".watch-dag-count")).toBeNull();
       expect(host.querySelector(".watch-key-lens")).toBeNull();
       expect(host.querySelector(".watch-state-summary")!.textContent).toContain(
-        "Nothing live: no cell, no armed timer, no parked nomination.",
+        "Waiting for matching data. No keys or timers are active.",
       );
       // The definition is still fully drawn — nothing about it depends on the
       // runtime holding anything.
@@ -875,7 +905,7 @@ describe("Watch definition canvas", () => {
   test("a watch id nothing answers to reads as an empty install, not a crash", async () => {
     getWatchV2Watch.mockRejectedValue(Object.assign(new Error("nope"), { status: 404 }));
     await act(async () => {
-      render(h(WatchDebugTab, { watchId: "ghost" }), host);
+      render(h(WatchTechnicalView, { watchId: "ghost" }), host);
     });
     await settle();
     expect(host.querySelector(".debug-error")!.textContent).toContain(
@@ -901,14 +931,14 @@ describe("Watch definition canvas", () => {
     await settle();
     const rows = [...host.querySelectorAll(".watch-dag-picker a")];
     expect(rows.map((row) => row.getAttribute("href"))).toEqual([
-      "/portal/debug/watch/watch-01",
-      "/portal/debug/watch/watch-02",
+      "/portal/watches/watch-01/technical",
+      "/portal/watches/watch-02/technical",
     ]);
     expect(rows[0].textContent).toContain("Tell me when an invoice goes unpaid.");
     expect(rows[1].textContent).toContain("Paused");
 
     await click(rows[0] as unknown as HTMLElement);
-    expect(navigate).toHaveBeenCalledWith("/portal/debug/watch/watch-01");
+    expect(navigate).toHaveBeenCalledWith("/portal/watches/watch-01/technical");
   });
 
   test("the list says which watches are holding something, and which are resting", async () => {
@@ -982,7 +1012,7 @@ describe("Watch definition canvas", () => {
     expect(row(1)).toContain("○ nothing live");
     // Holding nothing *yet* is not the same as having nothing to hold, and it
     // is invisible from every other field on the row.
-    expect(row(2)).toContain("1500 behind");
+    expect(row(2)).toContain("Catching up: 1500 new items");
     expect(row(1)).not.toContain("behind");
 
     const marks = [...host.querySelectorAll(".watch-liveness-mark")];
@@ -1355,9 +1385,9 @@ describe("Watch definition canvas", () => {
     const rows = [...host.querySelectorAll(".watch-history-row")];
     // Newest first, and a deadline's negative sequence does not sort it last.
     expect(rows.map((row) => row.getAttribute("href"))).toEqual([
-      "/portal/debug/watch/watch-01/history/-2",
-      "/portal/debug/watch/watch-01/history/88",
-      "/portal/debug/watch/watch-01/history/4",
+      "/portal/watches/watch-01/technical/-2",
+      "/portal/watches/watch-01/technical/88",
+      "/portal/watches/watch-01/technical/4",
     ]);
     // "Why didn't it fire" is answered on the row, by the node that held.
     expect(texts(".watch-history-verdict")).toEqual([

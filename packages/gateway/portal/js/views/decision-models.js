@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { probeBackendDecisionModels, probeDecisionEndpoint } from "../api.js";
 import { BackendOptionCard, Monogram, ProviderLogo, LOCAL_GLYPH, TYPESAFE_GLYPH, ADD_GLYPH } from "../components/backend-option-card.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
+import { t } from "../lib/i18n.js";
 import { endpointConsent, inferenceAssignmentPatch, remoteAssignmentConsent } from "../lib/cloud-inference.js";
 import { backendDisplayName, backendPreset, enableDecisionPatch, fillDecisionUrl, presetLogoId } from "../lib/backend-setup.js";
 import {
@@ -44,7 +45,7 @@ export function PresetNote({ decision }) {
   if (!decision?.note && !decision?.docsUrl) return null;
   return html`<p class="field-note">
     ${decision.note ? html`<${NoteText} text=${decision.note} />` : null}
-    ${decision.docsUrl ? html` <a href=${decision.docsUrl} target="_blank" rel="noreferrer">Docs</a>` : null}
+    ${decision.docsUrl ? html` <a href=${decision.docsUrl} target="_blank" rel="noreferrer">${t("settings.decision.docs")}</a>` : null}
   </p>`;
 }
 
@@ -59,8 +60,8 @@ export function PresetMark({ preset, name }) {
 // ── Provider picker ─────────────────────────────────────────────────────────
 
 /**
- * The Decision model's picker. `chatGrid`, when given, is the experimental
- * chat-model grid shown under its own heading.
+ * The Decision model's picker. `chatGrid`, when given, is the grid of chat
+ * models the gateway allows for decisions, shown under its own heading.
  */
 export function DecisionProviderPicker({ overview, chatGrid, onPickBackend, onPickTypeSafe, onAddProvider }) {
   const { ready, enable } = decisionPickerGroups(overview);
@@ -78,23 +79,23 @@ export function DecisionProviderPicker({ overview, chatGrid, onPickBackend, onPi
     <div class="decision-provider-picker">
       ${ready.length || enable.length
         ? html`<section class="decision-provider-group">
-            <h3 class="decision-provider-heading">Your backends</h3>
+            <h3 class="decision-provider-heading">${t("settings.decision.yourBackends")}</h3>
             <div class="backend-opt-grid">
               ${ready.map((entry) => card(entry))}
-              ${enable.map((entry) => card(entry, entry.backend.hasApiKey ? "Uses your existing key" : "Needs a key"))}
+              ${enable.map((entry) => card(entry, t(entry.backend.hasApiKey ? "settings.decision.usesKey" : "settings.decision.needsKey")))}
             </div>
           </section>`
         : null}
       <section class="decision-provider-group">
-        <h3 class="decision-provider-heading">${ready.length || enable.length ? "Other providers" : "Providers"}</h3>
+        <h3 class="decision-provider-heading">${t(ready.length || enable.length ? "settings.decision.otherProviders" : "settings.decision.providers")}</h3>
         <div class="backend-opt-grid">
-          <${BackendOptionCard} compact fallbackGlyph=${TYPESAFE_GLYPH} title="TypeSafe" subtitle="Built in" onClick=${onPickTypeSafe} />
-          <${BackendOptionCard} compact fallbackGlyph=${ADD_GLYPH} title="Add a provider" subtitle="Hosted or your own server" onClick=${onAddProvider} />
+          <${BackendOptionCard} compact fallbackGlyph=${TYPESAFE_GLYPH} title=${t("settings.decision.typeSafe")} subtitle=${t("settings.decision.builtIn")} onClick=${onPickTypeSafe} />
+          <${BackendOptionCard} compact fallbackGlyph=${ADD_GLYPH} title=${t("settings.decision.addProvider")} subtitle=${t("settings.decision.addProviderSub")} onClick=${onAddProvider} />
         </div>
       </section>
       ${chatGrid
         ? html`<section class="decision-provider-group">
-            <h3 class="decision-provider-heading">Chat models <span class="experimental-tag">Experimental</span></h3>
+            <h3 class="decision-provider-heading">${t("settings.decision.chatModels")}</h3>
             ${chatGrid}
           </section>`
         : null}
@@ -110,7 +111,7 @@ export function DecisionCheckLine({ check, model }) {
   if (check.state === "checking") {
     return html`<div class="decision-check decision-check--busy" role="status">
       <span class="decision-check-spinner" aria-hidden="true"></span>
-      Checking that ${model ?? "the model"} answers…
+      ${t("settings.decision.checking", { model: model ?? t("settings.decision.theModel") })}
     </div>`;
   }
   const ok = check.state === "ok";
@@ -149,7 +150,7 @@ export function useDecisionModelProbe() {
 
 function ModelSuggestions({ options, value, onPick }) {
   if (!options.length) return null;
-  return html`<div class="decision-model-list" role="listbox" aria-label="Suggested models">
+  return html`<div class="decision-model-list" role="listbox" aria-label=${t("settings.decision.suggestedModels")}>
     ${options.map((option) => {
       const hint = decisionModelHint(option);
       const selected = option.id === value;
@@ -162,7 +163,7 @@ function ModelSuggestions({ options, value, onPick }) {
         onClick=${() => onPick(option.id)}
       >
         <span class="decision-model-id">${option.id}</span>
-        ${option.installed ? html`<span class="picker-tag good">On server</span>` : null}
+        ${option.installed ? html`<span class="picker-tag good">${t("settings.decision.onServer")}</span>` : null}
         ${hint ? html`<span class="decision-model-hint">${hint}</span>` : null}
       </button>`;
     })}
@@ -179,17 +180,17 @@ export function DecisionModelField({ preset, value, probe, quiet = false, onChan
   const options = decisionModelOptions(preset, probe?.ok ? probe.models : []);
   return html`<div class="field decision-model-field">
     <label class="field">
-      <span class="field-label">Model</span>
+      <span class="field-label">${t("settings.decision.modelLabel")}</span>
       <input
         class="field-input field-input--mono"
         type="text"
-        placeholder=${options.length ? "Pick one below, or type a model id" : "Model id"}
+        placeholder=${options.length ? t("settings.decision.pickOrType") : t("settings.decision.modelId")}
         value=${value}
         onInput=${(e) => onChange(e.target.value)}
       />
     </label>
-    ${probe?.state === "busy" ? html`<span class="field-note">Checking which models the server has…</span>` : null}
-    ${probe && probe.state !== "busy" && !probe.ok && probe.reason && !quiet ? html`<span class="field-note decision-note-warn">Could not list the server's models: ${probe.reason}</span>` : null}
+    ${probe?.state === "busy" ? html`<span class="field-note">${t("settings.decision.probingModels")}</span>` : null}
+    ${probe && probe.state !== "busy" && !probe.ok && probe.reason && !quiet ? html`<span class="field-note decision-note-warn">${t("settings.decision.listFailed", { reason: probe.reason })}</span>` : null}
     <${ModelSuggestions} options=${options} value=${value.trim()} onPick=${onChange} />
   </div>`;
 }
@@ -246,7 +247,7 @@ export function DecisionModelPane({ overview, backendKey, checks = {}, onVerify,
       ? null
       : inferenceAssignmentPatch("decision", assignment, enableRemote);
     const res = await onSave(patch, { key: backendKey, decisionModel: trimmed });
-    if (!res.ok) { setPhase("edit"); setError(res.error ?? "Could not save."); return; }
+    if (!res.ok) { setPhase("edit"); setError(res.error ?? t("settings.decision.couldNotSave")); return; }
     setPhase("saved");
   };
 
@@ -273,11 +274,11 @@ export function DecisionModelPane({ overview, backendKey, checks = {}, onVerify,
   return html`
     <form class="backend-form decision-form" onSubmit=${onSubmit}>
       <div class="picker-pane-head">
-        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>← Back</button>` : null}
+        ${onBack ? html`<button type="button" class="btn-back" onClick=${onBack}>${t("settings.decision.back")}</button>` : null}
         <div class="picker-pane-title">
           <${PresetMark} preset=${preset} name=${backendKey} />
           ${backendDisplayName(backendKey, preset)}
-          <span class="decision-form-sub">${asksKey ? "Needs a key" : enabling ? "Uses your existing key" : decisionWhere(backend?.decision)}</span>
+          <span class="decision-form-sub">${asksKey ? t("settings.decision.needsKey") : enabling ? t("settings.decision.usesKey") : decisionWhere(backend?.decision)}</span>
         </div>
       </div>
       ${enabling ? html`<${PresetNote} decision=${preset?.decision} />` : null}
@@ -295,20 +296,20 @@ export function DecisionModelPane({ overview, backendKey, checks = {}, onVerify,
       ${asksKey
         ? html`<label class="field">
             <span class="field-label decision-field-label">
-              <span>API key</span>
-              ${preset.decision.keyUrl ? html`<a href=${preset.decision.keyUrl} target="_blank" rel="noreferrer">Get a key</a>` : null}
+              <span>${t("settings.decision.apiKey")}</span>
+              ${preset.decision.keyUrl ? html`<a href=${preset.decision.keyUrl} target="_blank" rel="noreferrer">${t("settings.decision.getKey")}</a>` : null}
             </span>
             <input
               class="field-input"
               type="password"
               autocomplete="off"
-              aria-label="API key"
-              placeholder="Paste your key"
+              aria-label=${t("settings.decision.apiKey")}
+              placeholder=${t("settings.decision.pasteKey")}
               value=${apiKey}
               disabled=${phase === "saved"}
               onInput=${(e) => edit(setApiKey)(e.target.value)}
             />
-            <span class="field-note">It becomes this backend's key for its OpenAI-compatible and decision APIs.</span>
+            <span class="field-note">${t("settings.decision.keyNote")}</span>
           </label>`
         : null}
       <${DecisionModelField} preset=${preset} value=${model} probe=${probe} quiet=${check?.state === "fail"} onChange=${edit(setModel)} />
@@ -324,9 +325,9 @@ export function DecisionModelPane({ overview, backendKey, checks = {}, onVerify,
       <div class="modal-actions">
         ${enabling && phase !== "saved"
           ? null
-          : html`<button type="button" class="btn-secondary" disabled=${!trimmed || check?.state === "checking"} onClick=${() => onVerify?.(backendKey, trimmed)}>Verify</button>`}
+          : html`<button type="button" class="btn-secondary" disabled=${!trimmed || check?.state === "checking"} onClick=${() => onVerify?.(backendKey, trimmed)}>${t("settings.decision.verify")}</button>`}
         <button type="submit" class="btn-primary" disabled=${phase === "saved" ? false : !canSave}>
-          ${phase === "saving" ? "Saving…" : phase === "saved" ? "Done" : enabling ? "Save and use" : "Use"}
+          ${phase === "saving" ? t("settings.decision.saving") : phase === "saved" ? t("settings.decision.done") : enabling ? t("settings.decision.saveAndUse") : t("settings.decision.use")}
         </button>
       </div>
     </form>

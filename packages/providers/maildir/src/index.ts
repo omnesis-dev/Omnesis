@@ -36,8 +36,10 @@ export default defineSource({
   provider: { id: "maildir", name: "Maildir" },
   authType: "local",
   unitName: "emails",
+  readsAttachments: true,
   icon: maildirIcon,
   contract: {
+    outputRevision: 1,
     // The host resolves the stored cursor against this before `sync` runs.
     state: maildirStateSpec,
     apiVersion: 2,
@@ -103,6 +105,7 @@ export default defineSource({
   },
   config: configSchema.object({
     path: configSchema.path({
+      change: "next-sync",
       label: "Maildir folder",
       // A folder on one machine; another machine keeps its copy elsewhere.
       scope: "member",
@@ -112,6 +115,7 @@ export default defineSource({
       help: "The folder your mail tool writes one account's mail to. It, or a folder inside it such as INBOX, holds cur and new directories. For Thunderbird, the account's folder in the profile, such as `Mail/Local Folders` or `ImapMail/<server>`.",
     }),
     exclude: configSchema.list(configSchema.string({ label: "Folder pattern" }), {
+      change: "next-sync",
       label: "Exclude folders",
       help: "Folder names to leave out, one per line — for example [Gmail]/All Mail. * matches within a folder name and ** across folders. Leave empty to sync every folder except drafts, spam and trash.",
       // Not a setup question: which folders to leave out only becomes clear

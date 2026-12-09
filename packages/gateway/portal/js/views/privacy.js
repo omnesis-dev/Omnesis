@@ -1,41 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/**
- * Audit — what external agents asked of Omnesis, and what left this machine.
- *
- * Tabs over one record. Answer holds the privacy-reviewed releases
- * (including anything waiting on a decision); Direct holds the raw,
- * unreviewed reads; Watches, while that Lab feature is on, holds what
- * connected agents did with watches and what Omnesis sent their webhooks. The rules that govern a release — who may ask, over
- * what, under which policy — are configuration and live on Settings →
- * Access; this page is the record of what those rules actually did.
- *
- * The surfaces themselves live in `./privacy/`; this file only routes between
- * the feed, the two details that open on their own, and the Direct tab.
- */
+/** Audit combines privacy-reviewed answers, unreviewed Direct reads and watch activity. */
 
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 
 import { getPrivacyReviewerHealth } from "../api.js";
 import { AttentionIcon } from "../components/attention-icon.js";
-import { TabBar } from "../components/tab-bar.js";
 import { attentionText } from "../lib/attention.js";
-import { navigate } from "../lib/router.js";
-import { PrivacyActivityPane, PrivacyApprovalRoute } from "./audit/activity.js";
-import { DirectAuditPane, DirectSessionDetailRoute } from "./audit/direct.js";
-import { WatchAuditPane, WatchReviewRoute } from "./audit/watches.js";
+import { PrivacyApprovalRoute } from "./audit/activity.js";
+import { DirectSessionDetailRoute } from "./audit/direct.js";
+import { WatchReviewRoute } from "./audit/watches.js";
 import { PrivacyExchangeDetailRoute } from "./audit/exchange-detail.js";
 import { PrivacyHealthBanner } from "./audit/shared.js";
+import { AuditTimeline } from "./audit/timeline.js";
+import { t } from "../lib/i18n.js";
 
-const AUDIT_TAB_PATHS = {
-  answer: "/portal/audit",
-  direct: "/portal/audit/direct",
-  watches: "/portal/audit/watches",
-};
-
-function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswers }) {
+function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswers, auditWatchId = null }) {
   const [reviewerHealth, setReviewerHealth] = useState(null);
 
   useEffect(() => {
@@ -50,42 +32,18 @@ function AuditDashboard({ directTab, watchesTab, watchesAvailable, waitingAnswer
     return () => { cancelled = true; };
   }, []);
 
-  // Route links preserve the selected audit and normal browser history.
-  const tab = watchesTab && watchesAvailable ? "watches" : directTab ? "direct" : "answer";
-  const switchTab = (next) => {
-    if (next === tab) return;
-    navigate(AUDIT_TAB_PATHS[next] ?? "/portal/audit");
-  };
+  const initialKind = watchesTab && watchesAvailable ? "watches" : directTab ? "direct" : "all";
 
   return html`
     <div class="privacy-view">
       <header class="privacy-page-header">
-        <div><h1>Audit</h1></div>
+        <div><h1>${t("access.audit.title")} ${waitingAnswers > 0 ? html`<${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />` : null}</h1></div>
         <p class="privacy-page-lede">
-          What agents asked of Omnesis, and what left this machine.
+          ${t("access.audit.lede")}
         </p>
       </header>
       <${PrivacyHealthBanner} health=${reviewerHealth} />
-      <${TabBar}
-        tabs=${[
-          {
-            key: "answer",
-            href: "/portal/audit",
-            label: waitingAnswers > 0
-              ? html`Answer <${AttentionIcon} label=${attentionText("answers", waitingAnswers)} />`
-              : "Answer",
-          },
-          { key: "direct", label: "Direct", href: "/portal/audit/direct" },
-          ...(watchesAvailable ? [{ key: "watches", label: "Watches", href: "/portal/audit/watches" }] : []),
-        ]}
-        active=${tab}
-        onSelect=${switchTab}
-      />
-      ${tab === "answer"
-        ? html`<${PrivacyActivityPane} />`
-        : tab === "watches"
-          ? html`<${WatchAuditPane} />`
-          : html`<${DirectAuditPane} />`}
+      <${AuditTimeline} key=${`${initialKind}:${auditWatchId ?? ""}`} initialKind=${initialKind} watchesAvailable=${watchesAvailable} watchId=${watchesAvailable ? auditWatchId : null} />
     </div>
   `;
 }
@@ -95,14 +53,16 @@ export function PrivacyView({
   conversationId = null,
   taskId = null,
   directTab = false,
-  // The Watches tab exists only while the Watches Lab feature is on.
+  // Legacy Watches links select the Watches kind while its Lab feature is on.
   watchesTab = false,
   watchesAvailable = false,
   directSessionId = null,
   // One watch review, shown while the Watches Lab feature is on.
   watchReviewId = null,
-  // How many answers wait for review (`useAttention`), marked on the Answer tab.
+  // Pending answer attention stays visible alongside the shared timeline.
   waitingAnswers = 0,
+  // One watch the timeline is narrowed to (`/portal/audit/watches?watch=<id>`).
+  auditWatchId = null,
 }) {
   if (approvalId) return html`<${PrivacyApprovalRoute} key=${approvalId} approvalId=${approvalId} />`;
   if (conversationId) {
@@ -123,5 +83,6 @@ export function PrivacyView({
     watchesTab=${watchesTab}
     watchesAvailable=${watchesAvailable}
     waitingAnswers=${waitingAnswers}
+    auditWatchId=${auditWatchId}
   />`;
 }

@@ -68,6 +68,17 @@ class HomeScaffoldLaunchNavigationTest {
         compose.runOnIdle { assertNull(harness.launchBus.privacyApproval.value) }
     }
 
+    @Test
+    fun aWatchApprovalLaunchUsesTheSubscriptionReviewDestinationWithoutExperimentalMode() {
+        harness.composeShell()
+        harness.waitUntil { "/status" in harness.gateway.requestPaths }
+        harness.launchBus.postPrivacyApproval("approval-watch", dev.omnesis.android.notifications.NotificationApprovalKind.WATCH)
+        harness.waitUntil { harness.currentRoute == "privacy/subscription-approvals/{subscriptionApprovalId}" }
+        assertEquals("approval-watch", harness.nav.currentBackStackEntry?.arguments?.getString("subscriptionApprovalId"))
+        assertFalse(harness.session.experimentalEnabled.value)
+        compose.runOnIdle { assertNull(harness.launchBus.privacyApproval.value) }
+    }
+
     /**
      * ON_START arms the queue read; the launch arrives while the read is in flight; the read's
      * reply lands last. The reply must not stack a second decision on the one the operator

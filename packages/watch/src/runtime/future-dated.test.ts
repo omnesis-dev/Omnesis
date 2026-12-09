@@ -350,3 +350,85 @@ describe("the journal's own order, which the bound must not overrule", () => {
     }
   });
 });
+
+describe("the clock every later event starts from", () => {
+  /**
+   * A message dated a fortnight out, then an ordinary one an hour later.
+   *
+   * The forward-dated one cancels a wait nothing has armed, so it does nothing
+   * — except move the clock, which is the whole of what is being tested. The
+   * ordinary one arms the wait, and its deadline is a day after *it*.
+   */
+  const forwardDated = (seq: number): JournalEvent => chat(seq, instant(20, 10), instant(4, 10));
+  const afterAnEarlierEvent = (): JournalEvent[] => [
+    chat(1, instant(4, 9), instant(4, 9)),
+    forwardDated(2),
+    doc(3, instant(4, 11), instant(4, 11)),
+  ];
+  const asTheFirstEvent = (): JournalEvent[] => [
+    forwardDated(1),
+    doc(2, instant(4, 11), instant(4, 11)),
+  ];
+
+  async function runUnanswered(
+    store: WatchStateStore,
+    journal: JournalEvent[],
+    timeReachedMs: number,
+  ): Promise<WatchTrace> {
+    const analytics = await AnalyticsDatabase.materialize(ontology, analyticsDir(), "projections");
+    try {
+      return await new WatchEngine({
+        watch: watchDslSchema.parse(WAIT_UNLESS_REPLIED).watch,
+        watchId: "w-unanswered",
+        ontology,
+        journal,
+        analytics,
+        store,
+        timeReachedMs,
+        judge: new CountingJudge(),
+        recall: new ScriptedRecall([], 0),
+      }).run();
+    } finally {
+      analytics.close();
+    }
+  }
+
+  it("is not taken into the future by a forward-dated event", async () => {
+    // Taken to the 20th, the clock is where the next message's wait is armed
+    // from, and a one-day wait armed on the 4th comes due on the 21st.
+    const store = new WatchStateStore();
+    try {
+      await runUnanswered(store, afterAnEarlierEvent(), Date.parse(instant(4, 11)));
+      const timers = store.dueTimers("w-unanswered", Number.MAX_SAFE_INTEGER);
+      expect(timers, "the wait was never armed").toHaveLength(1);
+      expect(
+        new Date(timers[0]!.dueAtMs).toISOString(),
+        "the deadline was anchored to another event's future",
+      ).toBe(instant(5, 11));
+    } finally {
+      store.close();
+    }
+  });
+
+  it("lets a wait armed after one fire when its own day has passed", async () => {
+    const store = new WatchStateStore();
+    try {
+      const trace = await runUnanswered(store, afterAnEarlierEvent(), Date.parse(instant(5, 12)));
+      expect(trace.firings, "a deadline a day old had not fired").toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("starts where the journal saw its first event, not where that event is dated", async () => {
+    // A watch whose first event is the forward-dated one has no earlier clock
+    // to protect it: it would begin in the future and stay there.
+    const store = new WatchStateStore();
+    try {
+      const trace = await runUnanswered(store, asTheFirstEvent(), Date.parse(instant(5, 12)));
+      expect(trace.firings.map((f) => f.firedAt)).toEqual([instant(5, 11)]);
+    } finally {
+      store.close();
+    }
+  });
+});

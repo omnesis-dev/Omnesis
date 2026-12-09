@@ -12,6 +12,26 @@ extension PreviewMocks {
             + #""certificate":{"state":"unconfigured"},"can":{"configure":true,"enable":false,"disable":false}"#
     )
 
+    /// The relay creates accounts only from an invite, which is pasted in the portal.
+    static let cloudRelayInviteOnly = cloudRelayStatus(
+        #""enabled":false,"serviceConfigured":true,"enrollment":{"state":"unconfigured"},"tunnel":{"state":"disabled"},"#
+            + #""certificate":{"state":"unconfigured"},"signup":{"inviteOnly":true},"#
+            + #""can":{"configure":true,"enable":false,"disable":false}"#
+    )
+
+    /// The relay creates no accounts for now; existing ones still connect.
+    static let cloudRelayClosed = cloudRelayStatus(
+        #""enabled":false,"serviceConfigured":true,"enrollment":{"state":"unconfigured"},"tunnel":{"state":"disabled"},"#
+            + #""certificate":{"state":"unconfigured"},"signup":{"closed":true},"#
+            + #""can":{"configure":true,"enable":false,"disable":false}"#
+    )
+
+    /// A create the relay refused at sign-in because accounts closed meanwhile.
+    static let cloudRelayCreateRefused = cloudRelayStatus(
+        #""enabled":false,"serviceConfigured":true,"enrollment":{"state":"unconfigured"},"tunnel":{"state":"disabled"},"#
+            + #""connect":{"state":"failed","error":"signup-closed"}"#
+    )
+
     static let cloudRelayWaiting: CloudRelayStatus = {
         let expires = Int(Date().timeIntervalSince1970) + 540
         return cloudRelayStatus(

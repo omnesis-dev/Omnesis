@@ -56,6 +56,7 @@ describe("CAPABILITY_METADATA", () => {
       "background-agent",
       "decision",
       "entailment-verifier",
+      "watch-compiler",
       "watch-judge",
     ]);
     expect(bySection("core")).toEqual([

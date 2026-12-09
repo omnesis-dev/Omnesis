@@ -34,6 +34,13 @@
  * answers tells it the section contains answers.
  */
 
+import {
+  MAX_PATTERN_INSTRUCTIONS,
+  MAX_PATTERN_LENGTH,
+  MAX_PATTERN_SIZE,
+  MAX_PATTERN_TEXT,
+  MAX_PATTERNS_PER_ARM,
+} from "../runtime/pattern.js";
 import { ontologyDigest } from "./ontology-digest.js";
 import { MODEL_REFUSAL_CODES } from "./refusal.js";
 import { dslSchemaReference } from "./schema-reference.js";
@@ -263,8 +270,14 @@ were given) and \`ontology_fingerprint\`.
 
 # Source nodes — trip-wires the journal instantiates
 
-**source.document_event** — one document arriving. Filter on the source, the event ops,
-the document type, metadata predicates and role-based person predicates. There is no
+**source.document_event** — one document arriving, changing or being removed. Filter on
+the source, the event ops, the document type, metadata predicates and role-based person
+predicates. The ops are \`created\`, \`updated\` and \`deleted\`. A \`deleted\` event is the
+source reporting an item gone — a cancelled appointment, a withdrawn message — and it
+describes the document as it last stood: its title, metadata and people are still there to
+filter on, its body and its index are not, so match a deletion structurally and never
+with a semantic recall. A lexical term meets only a deletion's title, and an exact lexical
+recall cannot prove a deletion at all. There is no
 direction field on a document: *inbound* is a \`sender\` mention with \`isSelf: false\`,
 *outbound* is \`sender\` with \`isSelf: true\`. A person role the source does not declare
 is an error. The roles each source declares are listed under "The world you are compiling
@@ -284,47 +297,57 @@ say who sent something on a source that declares no \`sender\` — the refusal a
 A field's \`spoken as:\` list maps what a request says onto what you must write. A phrasing
 is not itself a value: write the value it means.
 
-Its optional \`recall\` block nominates documents for a mandatory \`judge\`. Nomination is
-never firing: whatever nominates a document, the judge is the only thing that turns it
-into a signal, and a \`recall\` without a \`judge\` is an error. Recall has two arms and you
-may use either or both — they are OR-composed, and a document nominated by either is
-judged once. Only available on a semantically indexed source: nomination happens on the
-same clock as indexing, so an unindexed source never nominates at all. Either way a
-nomination arrives seconds after ingest, never instantly.
+Its optional \`recall\` block has semantic and lexical arms. Semantic recall needs
+an indexed source. Lexical recall reads the full document body and title and works
+on every document source, including notes and growing daily conversations.
 
-\`semantic\` is a \`query\` plus a \`threshold\`, frozen into the plan — start from 0.35. It
-captures meaning, and it is blind exactly where meaning is not the point.
+\`semantic\` is a \`query\` plus a \`threshold\`, frozen into the plan — start from 0.35.
+Use it for meaning; literal identifiers belong in lexical recall.
 
-\`lexical\` is a list of \`terms\` matched literally against the document's title. Declare
-\`token\` for a single word and \`phrase\` for several in order — the validator holds you to
-that, and a term with a space in it declared as a token is an error. Reach for it when the request turns on something an embedding cannot
-retrieve: a reference code, an order number, a serial, a proper noun the corpus rarely
-uses. A token like that scores near zero against a topical floor on the very document
-that mentions it.
+\`lexical\` is a list of literal \`terms\`. Declare \`match: "token"\` for a single
+word and \`match: "phrase"\` for several adjacent words. Matching ignores case and
+punctuation, but never stems words or invents synonyms. Prefer distinctive terms
+when the request permits; terms may also be common. Do
+not refuse a request just because its literal term occurs frequently. The compile
+replay estimates firing frequency and a high rate requires the owner's confirmation.
 
-A lexical term carries an obligation: it must be **distinctive**. A rare term is nearly
-free — it almost never matches, so the judge almost never wakes. A common one nominates a
-large share of the corpus and puts every one of those documents in front of a model. Terms
-appearing in a fifth of documents are rejected and terms appearing in a twentieth are
-flagged, so choose the token the request actually turns on rather than a word around it:
-the code itself, not the word around it.
+Declare \`match: "regex"\` when the request is about a *shape* rather than one literal: "any
+invoice number like INV- and four to six digits", "a tracking code of two letters and nine
+digits", "an order number after #". Each entry of \`terms\` is then a regular expression
+(JavaScript syntax, written as a JSON string, so a backslash is doubled: \`"INV-\\\\d{4,6}"\`).
+Use regex only when no fixed list of terms can say it; a word or phrase belongs in
+\`token\` or \`phrase\`, which ignore punctuation the way people write it. A pattern
+matches anywhere in the title or body, always ignores case, and is not normalized: write
+the punctuation you expect. \`\\w\` and \`\\b\` count letters and digits of every script.
+Supported: literals, \`.\`, classes such as \`[A-Z0-9]\` and \`\\d \\w \\s \\p{L}\`, groups,
+\`|\`, \`? * + {n} {n,m}\` and \`\\b\`. Not supported: backreferences, lookahead or
+lookbehind, and the \`^\`/\`$\` anchors. A pattern is at most ${MAX_PATTERN_LENGTH} characters, and at most
+${MAX_PATTERN_SIZE} characters long once its counts are written out (so prefer \`+\` to \`{1,80}\`); an
+arm holds at most ${MAX_PATTERNS_PER_ARM} patterns; and a pattern that can match an empty string is refused,
+because it would match every document. Repeating something that reads no text (an empty
+group or a bare \`\\b\`) is refused, and so is a pattern whose alternatives and optional copies
+add up to more than ${MAX_PATTERN_INSTRUCTIONS} steps; keep alternations short. Only the first ${MAX_PATTERN_TEXT.toLocaleString("en-US")} characters of a text are searched.
 
-If a request needs neither meaning nor a distinctive token — if the only way to satisfy it
-is to find an undistinctive word somewhere in some text — refuse. And if the condition can
-be stated structurally instead, with a source, a document type, a declared metadata field
-or a person, state it that way: a filter fires deterministically and wakes no model.
+When the complete condition is just “a document contains this literal term”, set
+\`recall.lexical.exact: true\` and omit both semantic recall and the judge. The
+runtime proves the literal condition without calling a model. The same holds for a
+pattern: "a document mentions something shaped like INV-1234" is an exact regex arm.
+It fires only once per document, when the term first appears. Include both
+\`created\` and \`updated\` events so a growing day document or edited note can
+match later. Do not set exact when a term merely nominates documents for a richer
+condition or the output needs model extraction.
 
-**Write the \`proposition\` against what the judge is given, which is exactly this:**
+Other recall conditions require a \`judge\` describing the remaining claim. The
+judge receives the title, body, document type, semantic time and person roles.
+Write propositions against that evidence, including body conditions when needed.
+Missing or ambiguous evidence means no. Do not infer ownership or authorship from
+something merely being in the corpus.
 
-    { "docId": "<the document's id>", "title": "<the document's title>" }
-
-The host may attach structural fields and a revision-fenced body excerpt so the judge can
-spot a misleading title. Those are disambiguating context only: the proposition must still
-be proved by the title above, so the same plan remains valid on every Watch host. Not the
-body, not the sender, not a date — a judgement that needs any of those cannot be made. So
-state the claim in title terms. The judge is told that missing or ambiguous evidence means
-no. Do not infer ownership, authorship, tenancy, or relationships from the document merely
-being in the operator's corpus.
+Check the request for mutually contradictory constraints before compiling. Interpret
+source metadata using its declared values and meanings: if a source describes self-authored
+items as sent, “received from my own address” conflicts with that direction. Explain
+that conflict plainly and ask which meaning is intended rather than producing an
+impossible filter or treating a zero-match replay as proof that it works.
 
 In \`output_map\`, \`$e.<path>\` reads the event, \`$e.people[role=sender].personId\` reads a
 role, and \`$judge.<field>\` reads the judge's structured output.

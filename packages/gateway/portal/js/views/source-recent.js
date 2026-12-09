@@ -21,6 +21,7 @@ import { PreviewThumbnail, previewSrc } from "../components/document-preview.js"
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { LoadMore } from "../components/load-more.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
+import { t, tRich } from "../lib/i18n.js";
 
 const DEFAULT_LIMIT = 25;
 
@@ -131,18 +132,18 @@ export function SourceRecentView({ sourceId }) {
 
   return html`
     <div class="source-recent-view">
-      <a class="doc-back" href="/portal/sources" onClick=${goBack}>\u2190 Sources</a>
+      <a class="doc-back" href="/portal/sources" onClick=${goBack}>${t("sources.recent.back")}</a>
       <div class="source-recent-header">
         <span class="source-icon-wrap">${sourceIcon(sourceId)}</span>
         <div>
           <h1 class="source-recent-title">${sourceLabel(sourceId)}</h1>
           <div class="source-recent-subtitle">
-            Recent items · <code>${sourceId}</code>
+            ${tRich("sources.recent.subtitle", { id: html`<code>${sourceId}</code>` })}
           </div>
         </div>
       </div>
 
-      ${page.loading && html`<div class="loading"><span class="spinner"></span> Loading recent items…</div>`}
+      ${page.loading && html`<div class="loading"><span class="spinner"></span> ${t("sources.recent.loading")}</div>`}
       ${page.error && html`<div class="sources-banner-v2 error">${page.error.message ?? String(page.error)}</div>`}
       ${deleteError && html`<div class="sources-banner-v2 error">${deleteError}</div>`}
 
@@ -159,10 +160,10 @@ export function SourceRecentView({ sourceId }) {
         <section class="source-recent-section">
           <div class="source-recent-section-header">
             <div>
-              <h2>Recent rows <span class="muted">(from <code>${data.table}</code>)</span></h2>
-              <p class="muted">No documents for this source. Showing the newest rows from the analytics table it writes to.</p>
+              <h2>${tRich("sources.recent.rowsTitle", { from: html`<span class="muted">${tRich("sources.recent.rowsFrom", { table: html`<code>${data.table}</code>` })}</span>` })}</h2>
+              <p class="muted">${t("sources.recent.rowsHint")}</p>
             </div>
-            <button class="btn-primary" onClick=${openInSql}>Open in SQL</button>
+            <button class="btn-primary" onClick=${openInSql}>${t("sources.recent.openSql")}</button>
           </div>
           <${DataTable} columns=${data.columns} rows=${data.rows} columnDefs=${data.columnDefs} />
         </section>
@@ -170,11 +171,13 @@ export function SourceRecentView({ sourceId }) {
 
       ${!page.loading && !page.error && data && data.kind === "empty" && html`
         <div class="empty-state">
-          <h2>Nothing yet</h2>
+          <h2>${t("sources.recent.nothingYet")}</h2>
           <p class="muted">
             ${data?.internal === true
-              ? html`Nothing here yet — new items will appear as they are captured.`
-              : html`This source hasn\u2019t produced any documents or rows. Trigger a sync from <a href="/portal/sources" onClick=${(e) => { e.preventDefault(); navigate("/portal/sources"); }}>Sources</a> or check the collector\u2019s logs.`}
+              ? t("sources.recent.internalEmpty")
+              : tRich("sources.recent.externalEmpty", {
+                  sourcesLink: html`<a href="/portal/sources" onClick=${(e) => { e.preventDefault(); navigate("/portal/sources"); }}>${t("sources.recent.sourcesLink")}</a>`,
+                })}
           </p>
         </div>
       `}
@@ -185,13 +188,13 @@ export function SourceRecentView({ sourceId }) {
           loading=${page.loadingMore}
           error=${page.loadMoreError}
           onLoadMore=${page.loadMore}
-          label=${data?.kind === "analytics" ? "Load more rows" : "Load more documents"}
+          label=${data?.kind === "analytics" ? t("sources.recent.loadMoreRows") : t("sources.recent.loadMoreDocs")}
         />
       `}
 
       ${!isNotesSource && html`<${ConfirmModal}
         open=${!!confirmDoc}
-        title=${`Delete \u201c${confirmDoc?.title || "(untitled)"}\u201d?`}
+        title=${t("sources.recent.deleteTitle", { title: confirmDoc?.title || t("sources.recent.untitled") })}
         body=${deleteCopy.body}
         confirmLabel=${deleteCopy.confirmLabel}
         destructive
@@ -209,7 +212,7 @@ export function SourceRecentView({ sourceId }) {
 
 export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDayForDoc }) {
   if (!documents || documents.length === 0) {
-    return html`<div class="empty-state"><p class="muted">No recent documents.</p></div>`;
+    return html`<div class="empty-state"><p class="muted">${t("sources.recent.noDocs")}</p></div>`;
   }
   // When some rows have a thumbnail, the others keep an empty slot of its
   // size, so every title starts at the same edge.
@@ -234,7 +237,7 @@ export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDa
           >
             <${PreviewThumbnail} preview=${doc.preview} className="source-recent-item-thumb" fallback=${thumbSlot} />
             <div class="source-recent-item-main">
-              <span class="source-recent-item-title">${doc.title || "(untitled)"}</span>
+              <span class="source-recent-item-title">${doc.title || t("sources.recent.untitled")}</span>
               ${doc.contentPreview && html`<span class="source-recent-item-preview">${doc.contentPreview}</span>`}
             </div>
             <div class="source-recent-item-meta">
@@ -255,14 +258,14 @@ export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDa
                 ? html`<a
                     class="source-recent-item-manage"
                     href=${manageHref}
-                    title="Manage this day's original notes on Tell Omnesis"
+                    title=${t("sources.recent.manageNotesTitle")}
                     onClick=${(e) => { e.stopPropagation(); e.preventDefault(); navigate(manageHref); }}
-                  >Manage notes</a>`
+                  >${t("sources.recent.manageNotes")}</a>`
                 : (typeof manageDayForDoc !== "function"
                   ? html`<button
                 class="source-recent-item-delete"
-                title="Delete this document from the corpus"
-                aria-label="Delete document"
+                title=${t("sources.recent.deleteDocTitle")}
+                aria-label=${t("sources.recent.deleteDocLabel")}
                 onClick=${(e) => { e.stopPropagation(); e.preventDefault(); onRequestDelete?.(doc); }}
               >
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">

@@ -9,7 +9,7 @@
  * when the watch fires, asks Answer about that firing, and is told its webhook
  * is over once its access is revoked. Only two things are substituted:
  *
- * - the `background-agent` model that compiles the sentence, by a scripted
+ * - the `watch-compiler` model that compiles the sentence, by a scripted
  *   OpenAI-compatible server at the production inference seam (the same seam
  *   the Brain Bench uses), which answers the compile with a fixed Watch V2
  *   document; the gateway's real compile port, validator, backtest, authoring
@@ -34,9 +34,12 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, revokeAccess, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled } from "./watch-create-helpers.js";
 
 const CONDITION = "Tell me whenever a new email arrives in my Gmail inbox";
 const LABEL = "New mail";
+/** The mail the test pushes to make the watch fire. */
+const OWN_MAIL_TITLE = "Your Studio Northstar order has shipped";
 /** A second condition for the delete path; its scripted compile reuses the first graph under another name. */
 const SECOND_CONDITION = "Tell me when an email with an invoice attached arrives";
 const WATCH_TOOLS = ["create_watch", "delete_watch", "get_watch", "list_watches", "update_watch"];
@@ -365,7 +368,7 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
         backends: { "watch-compiler": { type: "http", url: compiler.url } },
         assignments: {
           "privacy-reviewer": "replay",
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       extraGatewayEnv: {
@@ -500,11 +503,10 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
 
   test("create_watch compiles through the background model and waits for approval", async () => {
     const requestId = `fictional-inbox-${randomUUID()}`;
-    const created = await callTool(owner, "create_watch", {
-      condition: CONDITION,
-      label: LABEL,
-      requestId,
-    });
+    const created = await untilCompiled(
+      await callTool(owner, "create_watch", { condition: CONDITION, label: LABEL, requestId }),
+      (id) => callTool(owner, "get_watch", { watchId: id }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const view = created.structuredContent as WatchView;
     expect(view).toMatchObject({ condition: CONDITION, label: LABEL, firingCount: 0 });
@@ -636,26 +638,56 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
 
   test("a firing reaches both webhooks signed", async () => {
     const sourceId = harness.getSourceIds().find((id) => id.startsWith("gmail:"))!;
-    const pushedAt = Date.now();
     await harness.pushDocument({
       externalId: `fictional-watch-mail-${randomUUID()}`,
       sourceId,
       providerId: "google",
       documentType: "email",
-      title: "Your Studio Northstar order has shipped",
+      title: OWN_MAIL_TITLE,
       content: "The Studio Northstar parcel left the warehouse this morning.",
     });
 
-    // The watch also fires on mail the corpus already holds, and those firings
-    // carry that mail's old dates; the test follows the one its own mail made,
-    // dated now, which the watch's detail lists first.
+    // The watch also fires on mail the corpus already holds. A connection's
+    // firing is stamped with when the watch noticed it, and that backlog can be
+    // noticed in the same pass as the pushed mail, so neither the time nor the
+    // event log's order tells the firings apart. The test follows the one whose
+    // evidence is its own mail: asking about another would hand the replay agent
+    // that mail's text, which can route it to an unrelated cassette.
+    const checked = new Set<string>();
     const ownFiringId = await waitFor(
       "the firing for the pushed mail",
       async () => {
         const { watch } = await harness.gatewayJson<{
-          watch: { delivery: { firings: Array<{ firingId: string; firedAt: number }> } | null };
+          watch: {
+            delivery: { firings: Array<{ firingId: string; subscriptionId: string }> } | null;
+          };
         }>(`/admin/watch/watches/${encodeURIComponent(watchId)}`);
-        return watch.delivery?.firings.find((firing) => firing.firedAt >= pushedAt)?.firingId;
+        const subscriptionId = watch.delivery?.firings[0]?.subscriptionId;
+        if (subscriptionId === undefined) return undefined;
+        // Every firing of this watch reaches its MCP webhook, so the receiver
+        // holds the ids of firings the watch's ten most recent no longer list.
+        const firingIds = new Set([
+          ...watch.delivery!.firings.map((firing) => firing.firingId),
+          ...receiver.posts.flatMap((post) => {
+            const data = post.json["data"] as { watchId?: string; firingId?: string } | undefined;
+            return post.path === mcpHook.path && data?.watchId === watchId && data.firingId
+              ? [data.firingId]
+              : [];
+          }),
+        ]);
+        for (const firingId of firingIds) {
+          if (checked.has(firingId)) continue;
+          const { firing } = await harness.gatewayJson<{
+            firing: { evidenceDocuments: Array<{ title: string }> };
+          }>(
+            `/admin/privacy/subscriptions/${encodeURIComponent(subscriptionId)}/firings/${encodeURIComponent(firingId)}`,
+          );
+          if (firing.evidenceDocuments.some((document) => document.title === OWN_MAIL_TITLE)) {
+            return firingId;
+          }
+          checked.add(firingId);
+        }
+        return undefined;
       },
       180_000,
     );
@@ -788,10 +820,13 @@ describe("MCP connection watches and MCP Events — spawned gateway", () => {
   }, 60_000);
 
   test("the owner deletes a watch, and it is gone for the operator too", async () => {
-    const created = await callTool(owner, "create_watch", {
-      condition: SECOND_CONDITION,
-      requestId: `fictional-invoice-${randomUUID()}`,
-    });
+    const created = await untilCompiled(
+      await callTool(owner, "create_watch", {
+        condition: SECOND_CONDITION,
+        requestId: `fictional-invoice-${randomUUID()}`,
+      }),
+      (id) => callTool(owner, "get_watch", { watchId: id }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const doomed = (created.structuredContent as WatchView).watchId;
     expect(doomed).not.toBe(watchId);

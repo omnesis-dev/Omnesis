@@ -23,9 +23,6 @@
 
 import { WATCH_SINK_ID, isPlainObject } from "./watch-dsl.js";
 
-/** The Watch debug tab, and one watch's canvas under it. */
-export const WATCH_DEBUG_PATH = "/portal/debug/watch";
-
 /**
  * How many events one read asks for.
  *
@@ -129,22 +126,6 @@ function readWatchPath(raw) {
 export function findWatchPath(paths, seq) {
   if (!Number.isFinite(seq)) return null;
   return paths.find((path) => path.seq === seq) ?? null;
-}
-
-// ── Addressing one ──────────────────────────────────────────────────────────
-
-/**
- * A watch's canvas, optionally with one event selected.
- *
- * The selection is in the path rather than in local state so that a firing in
- * the ledger can link straight to the moment it happened — which is the whole
- * reason this lens has a URL of its own.
- */
-export function watchDebugHref(watchId, seq = null) {
-  const canvas = `${WATCH_DEBUG_PATH}/${encodeURIComponent(watchId)}`;
-  return seq === null || seq === undefined || !Number.isFinite(seq)
-    ? canvas
-    : `${canvas}/history/${encodeURIComponent(String(seq))}`;
 }
 
 // ── The runtime's vocabulary ────────────────────────────────────────────────

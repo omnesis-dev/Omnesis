@@ -389,6 +389,13 @@ data class PrivacyExternalAgentIdentity(
     val integrationSlug: String? = null,
     /** Operator-assigned OAuth credential label, when the caller is a principal. */
     val connectionName: String? = null,
+    /**
+     * The app an OAuth caller signed in from, as its client registered itself: the only name an
+     * agent's logo is drawn from. Absent from a gateway that predates it and for token callers.
+     */
+    val clientName: String? = null,
+    /** The kind of the paired device that asked, when a device did. */
+    val deviceKind: String? = null,
 )
 
 @Serializable
@@ -485,7 +492,42 @@ data class PrivacyExchangePresentation(
     val agentTraces: List<PrivacyAnswerAgentTrace> = emptyList(),
     /** Stored attempts omitted because of projection size/count/shape limits. */
     val agentTraceOmittedAttempts: Int = 0,
+    /**
+     * The watch firing this question was about, when an agent asked Omnesis about one. Null for
+     * an ordinary question, from a gateway that predates the link, and for a link this build
+     * cannot read.
+     */
+    @Serializable(with = PrivacyExchangeWatchFiringSerializer::class)
+    val watchFiring: PrivacyExchangeWatchFiring? = null,
 )
+
+/** The watch firing an Answer exchange asked about. */
+@Serializable
+data class PrivacyExchangeWatchFiring(
+    val firingId: String = "",
+    val subscriptionId: String? = null,
+    val watchId: String? = null,
+)
+
+/** A link that is not an object naming a firing reads as no link rather than failing the exchange. */
+object PrivacyExchangeWatchFiringSerializer : KSerializer<PrivacyExchangeWatchFiring?> {
+    override val descriptor = PrivacyExchangeWatchFiring.serializer().descriptor.nullable
+
+    override fun deserialize(decoder: Decoder): PrivacyExchangeWatchFiring? {
+        val input = decoder as JsonDecoder
+        val value = input.decodeJsonElement() as? JsonObject ?: return null
+        return runCatching { input.json.decodeFromJsonElement(PrivacyExchangeWatchFiring.serializer(), value) }
+            .getOrNull()
+            ?.takeIf { it.firingId.isNotBlank() }
+    }
+
+    override fun serialize(encoder: Encoder, value: PrivacyExchangeWatchFiring?) {
+        val output = encoder as JsonEncoder
+        output.encodeJsonElement(
+            value?.let { output.json.encodeToJsonElement(PrivacyExchangeWatchFiring.serializer(), it) } ?: JsonNull,
+        )
+    }
+}
 
 /**
  * One bounded local-generation attempt behind an exchange. Mirrors
@@ -607,6 +649,37 @@ data class PrivacySubscriptionApprovalSummary(
 )
 
 @Serializable
+data class PrivacyWatchFiringEstimate(
+    val watchId: String,
+    val perDay: Double? = null,
+    val basis: String,
+    val samples: List<PrivacyWatchFiringSample> = emptyList(),
+    val unavailableRevisions: Int? = null,
+    val shortWindowDays: Double? = null,
+    val requiresOwnerApproval: Boolean,
+) {
+    val explanation: String
+        get() = buildList {
+            if (perDay != null) {
+                val unit = if (basis == "nominations") "possible matches" else "firings"
+                add("Replay estimates ${String.format(java.util.Locale.ROOT, "%.1f", perDay)} $unit per day.")
+            } else {
+                add("The firing rate could not be estimated from the available history.")
+            }
+            if ((unavailableRevisions ?: 0) > 0) {
+                add("$unavailableRevisions historical document revisions were unavailable.")
+            }
+            if (shortWindowDays != null) {
+                add("The replay window is too short to establish a reliable daily rate.")
+            }
+            if (requiresOwnerApproval) add("Your confirmation is required before this watch starts.")
+        }.joinToString(" ")
+}
+
+@Serializable
+data class PrivacyWatchFiringSample(val seq: Long, val docId: String? = null, val title: String? = null)
+
+@Serializable
 data class PrivacySubscriptionApprovalDetail(
     val id: String,
     val subscriptionId: String,
@@ -654,6 +727,12 @@ data class PrivacySubscriptionApprovalDetail(
      */
     @Serializable(with = PrivacyWatchInstructionsSerializer::class)
     val instructions: PrivacyWatchInstructions? = null,
+    val firingEstimate: PrivacyWatchFiringEstimate? = null,
+    /**
+     * Whether approving this watch will ask for the owner's passkey first, from the approval or its
+     * envelope. Null from a gateway that does not say; the approval may still be refused for one.
+     */
+    val stepUpRequired: Boolean? = null,
 )
 
 /**
@@ -688,11 +767,19 @@ data class PrivacySubscriptionApprovalsEnvelope(
     val approvals: List<PrivacySubscriptionApprovalSummary> = emptyList(),
     val nextCursor: String? = null,
     val totalCount: Int = approvals.size,
+    /**
+     * Whether approving a watch from this device will ask for the owner's passkey first, for the
+     * button to say so. A label only: the gateway still checks every approval on its own. Absent
+     * from a gateway that does not say.
+     */
+    val stepUpRequired: Boolean? = null,
 )
 
 @Serializable
 data class PrivacySubscriptionApprovalEnvelope(
     val approval: PrivacySubscriptionApprovalDetail,
+    /** As [PrivacySubscriptionApprovalsEnvelope.stepUpRequired]. */
+    val stepUpRequired: Boolean? = null,
 )
 
 @Serializable
@@ -774,6 +861,8 @@ data class DirectAuditSession(
     val createdAt: Long = 0,
     val lastEventAt: Long = 0,
     val eventCount: Int = 0,
+    /** The app the session's caller signed in from, its logo's name. Absent from older gateways. */
+    val clientName: String? = null,
 )
 
 @Serializable

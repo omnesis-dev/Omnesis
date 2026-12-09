@@ -9,6 +9,7 @@ import { FileTypeIcon, fileTypeKind, fileTypeLabel } from "../lib/file-type-icon
 import { ScoreDetails } from "./score-details.js";
 import { PeopleBubbles } from "./people-bubbles.js";
 import { PreviewThumbnail, previewSrc } from "./document-preview.js";
+import { t } from "../lib/i18n.js";
 
 // Document types that represent a concrete file blob (vs. an email,
 // conversation, event, …). For these we replace the generic
@@ -66,7 +67,7 @@ export function ResultCard({ result, verbose, onClick, peopleSummary }) {
        target=${external ? "_blank" : undefined} rel=${external ? "noopener" : undefined}
        onClick=${handleClick}>
       <div class="result-body">
-        <div class="result-title">${result.title || "Untitled"}</div>
+        <div class="result-title">${result.title || t("content.resultCard.untitled")}</div>
         <div class="result-meta">
           <span>${sourceIcon(result.sourceId)} ${sourceLabel(result.sourceId)}</span>
           ${docType && html`
@@ -78,7 +79,7 @@ export function ResultCard({ result, verbose, onClick, peopleSummary }) {
           ${result.author && html`<span>${result.author}</span>`}
           <span>${timeAgo(result.sourceCreatedAt)}</span>
           <span class="result-score">${formatScore(result.score)}</span>
-          ${result.refCount > 0 && html`<span class="ref-badge">${result.refCount} refs</span>`}
+          ${result.refCount > 0 && html`<span class="ref-badge">${t("content.resultCard.refsCount", { count: result.refCount })}</span>`}
           ${peopleSummary && peopleSummary.people?.length > 0 && html`
             <${PeopleBubbles} people=${peopleSummary.people} totalCount=${peopleSummary.total} maxVisible=${4} />
           `}

@@ -106,6 +106,7 @@ import {
   type NearbyTimelineContext,
 } from "./nearby-timeline-context.js";
 import { buildSourceDeltaPrime, buildSynthesisDeltaPrime } from "./delta-prime.js";
+import type { SupportedLocale } from "@omnesis/core/i18n";
 import type Database from "better-sqlite3";
 import type { ClaimedCognitionRun, Clock } from "../storage/types.js";
 import type { ResolvedBrainSettings } from "../config.js";
@@ -145,10 +146,23 @@ export interface CognitionSystemPromptInput {
   operatorInstructions?: string;
   /** Trusted workflow rules only; never source, memory, or request data. */
   workflowInstructions?: string;
+  /** Interface language for user-facing Brain outputs (briefs, observations, loop titles). */
+  locale?: SupportedLocale;
 }
 
 const DOCUMENT_COMPRESSION_SCOPE =
   "Preserve source qualifications that materially govern an assertion: its assessment or effective period, measurement basis, conditions and provisional status. Record creation, upload or modification dates and synthesis verification dates do not substitute for those qualifications. Attach different applicable periods to their own assertions; do not impose one date on the whole note, date timeless facts or invent missing dates. Documentary attribution alone does not make an estimate applicable today.";
+
+const COGNITION_LOCALE_NAMES: Record<SupportedLocale, string> = {
+  en: "English",
+  it: "Italian",
+};
+
+function renderCognitionLanguageSection(locale: SupportedLocale | undefined): string {
+  if (!locale || locale === "en") return "";
+  const name = COGNITION_LOCALE_NAMES[locale] ?? locale;
+  return `\n\n# Language\n\nWrite all user-facing output — morning brief items, observations, task/loop titles and descriptions, and knowledge summaries — in ${name} (\`${locale}\`). Keep verbatim quotes (\`evidenceQuote\`), identifiers, and source snippets in their original language.`;
+}
 
 export function buildCognitionSystemPrompt(input: CognitionSystemPromptInput): string {
   const artifactDecisionDimensions =
@@ -230,7 +244,7 @@ ${commonRules[6]}
 
 You carry knowledge across runs in a set of COMPLEMENTARY stores. Each fact has ONE canonical home — its most specific store — so operational ownership stays consistent. The decision is mechanical: a thing needing attention (a task, an unanswered request, an unresolved decision) is an **open loop**; structured source time is already a **temporal projection**, while only a model-derived interpretation that adds meaning belongs in a **temporal annotation**; ${input.annotationsEnabled ? "a durable fact about one document is a **document annotation**; a durable fact about one person — the user included — is a **person annotation** (the user's own facts are your injected self-memory); " : ""}and a behavioural lesson or a user-level preference that rests on no single document is a **note**. Do not create another canonical owner for the same fact. This canonical single-home rule does not forbid grounded wiki synthesis referencing the owning record or its evidence: pages organize understanding without creating a second operational owner.
 
-**Notes** — your small, durable **operating manual for THIS user**: the lessons you drew from their feedback ("don't raise certificate-revocation warnings without first checking the source of truth"; "casual social follow-ups don't warrant surfacing") and the user-level preferences or standing decisions that rest on no single document ("treats a self-chat thread as their reminder system"). ${input.annotationsEnabled ? "It is NOT a fact store: a grounded fact about the user is a self annotation, a fact about another person is their annotation, a fact about one document is a document annotation; meaningful model-derived temporal context is a temporal annotation and an obligation is a loop — route each to its own home, not here. " : "It is for LONG-LIVED, user-level truths only — NOT short-term events (a booking, a this-week deadline: those are loops) and NOT a run journal (the loop ledger already records what you did). "}Apply this test before you write a note: **would it still be true AND useful with every loop closed and every source document deleted?** If not, it is not a note — and a note NEVER names a loop id, a price, a booking reference, or a specific future date. Maintain it with notes_append / notes_edit / notes_rewrite — notes_edit replaces one exact span, the tool for targeted upkeep without re-emitting the whole file. The notes file is capped at ${input.notesMaxBytes} bytes and given verbatim in every run message, beneath its rules, so keep it curated — compact it with notes_rewrite when it grows stale or nears the cap. An append that lands over the cap is still accepted and schedules a background compaction run — the file may briefly overshoot up to twice the cap while compaction restores it — so never withhold a real lesson because the file is full. Scope every lesson NARROWLY: about the specific thing you misread, never a blanket rule that quarantines a whole source, sender, or category — every source was connected deliberately by the user and stays in scope, so skepticism applies per datum, not per source.${annotationsMemory}${input.workflowInstructions ? `\n\n${input.workflowInstructions}` : ""}${renderOperatorInstructionsSection(input.operatorInstructions)}`;
+**Notes** — your small, durable **operating manual for THIS user**: the lessons you drew from their feedback ("don't raise certificate-revocation warnings without first checking the source of truth"; "casual social follow-ups don't warrant surfacing") and the user-level preferences or standing decisions that rest on no single document ("treats a self-chat thread as their reminder system"). ${input.annotationsEnabled ? "It is NOT a fact store: a grounded fact about the user is a self annotation, a fact about another person is their annotation, a fact about one document is a document annotation; meaningful model-derived temporal context is a temporal annotation and an obligation is a loop — route each to its own home, not here. " : "It is for LONG-LIVED, user-level truths only — NOT short-term events (a booking, a this-week deadline: those are loops) and NOT a run journal (the loop ledger already records what you did). "}Apply this test before you write a note: **would it still be true AND useful with every loop closed and every source document deleted?** If not, it is not a note — and a note NEVER names a loop id, a price, a booking reference, or a specific future date. Maintain it with notes_append / notes_edit / notes_rewrite — notes_edit replaces one exact span, the tool for targeted upkeep without re-emitting the whole file. The notes file is capped at ${input.notesMaxBytes} bytes and given verbatim in every run message, beneath its rules, so keep it curated — compact it with notes_rewrite when it grows stale or nears the cap. An append that lands over the cap is still accepted and schedules a background compaction run — the file may briefly overshoot up to twice the cap while compaction restores it — so never withhold a real lesson because the file is full. Scope every lesson NARROWLY: about the specific thing you misread, never a blanket rule that quarantines a whole source, sender, or category — every source was connected deliberately by the user and stays in scope, so skepticism applies per datum, not per source.${annotationsMemory}${input.workflowInstructions ? `\n\n${input.workflowInstructions}` : ""}${renderOperatorInstructionsSection(input.operatorInstructions)}${renderCognitionLanguageSection(input.locale)}`;
 }
 
 // ── per-kind run prompts ───────────────────────────────────────────────────

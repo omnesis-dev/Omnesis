@@ -8,10 +8,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 
 import { gatewayJson, runAgentTurn, waitForAgentSearchReady } from "./agent-turn-helpers.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 const fakeClaudePath = join(
   import.meta.dirname,
@@ -141,7 +146,7 @@ describe("Claude Code agent backend — spawned gateway E2E", () => {
       restoreEnv();
       await harness.destroy();
     }
-  }, 60_000);
+  });
 });
 
 function applyClaudeCodeEnv(recordPath: string, scenario: string): () => void {

@@ -17,16 +17,40 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("../../api.js", () => ({
   deleteWatchV2Watch: vi.fn(),
   getWatchV2Watch: vi.fn(),
+  getWatchHook: vi.fn(async () => ({ hook: null, askConnections: [] })),
+  getStatus: vi.fn(async () => ({ capabilities: {} })),
+  listSubscriptionApprovals: vi.fn(async () => ({ approvals: [], nextCursor: null })),
+  getWatchInstructions: vi.fn(async () => ({ instructions: "", prefer: null, change: null })),
+  decideWatchInstructions: vi.fn(),
+  pauseWatchV2Watch: vi.fn(),
+  resumeWatchV2Watch: vi.fn(),
+  approveSubscriptionApproval: vi.fn(),
+  denySubscriptionApproval: vi.fn(),
+  getSubscriptionApproval: vi.fn(),
   listPrivacySubscriptionFirings: vi.fn(),
   listWatchV2Firings: vi.fn(),
   purgePrivacySubscription: vi.fn(),
   restampWatchV2Watch: vi.fn(),
   restampWatchV2Watches: vi.fn(),
   revokePrivacySubscription: vi.fn(),
+  listWatchAgentActivity: vi.fn(async () => ({ items: [], nextCursor: null })),
+}));
+vi.mock("../../lib/router.js", () => ({ navigate: vi.fn(), replaceRoute: vi.fn() }));
+vi.mock("../watch-debug.js", () => ({
+  WatchTechnicalView: ({ watchId, seq }: { watchId: string; seq: number | null }) =>
+    h("div", { class: "stub-technical", "data-watch-id": watchId, "data-seq": String(seq) }),
 }));
 
 import {
+  approveSubscriptionApproval,
+  decideWatchInstructions,
+  getStatus,
+  getSubscriptionApproval,
+  getWatchInstructions,
+  listSubscriptionApprovals,
   getWatchV2Watch,
+  pauseWatchV2Watch,
+  resumeWatchV2Watch,
   listPrivacySubscriptionFirings,
   listWatchV2Firings,
   restampWatchV2Watch,
@@ -34,6 +58,10 @@ import {
 } from "../../api.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { InstalledWatchRoute } from "./installed.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { navigate } from "../../lib/router.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { formatPrivacyTimeOfDay } from "../shared/privacy-vocabulary.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -124,11 +152,15 @@ describe("one watch's screen, mounted", () => {
     for (let flush = 0; flush < 5; flush += 1) await act(async () => {});
   }
 
-  async function mount(watch: unknown = WATCH) {
+  async function mount(watch: unknown = WATCH, tab = "activity", seq: number | null = null) {
     await act(async () => {
-      render(h(InstalledWatchRoute as any, { watch }), host);
+      render(h(InstalledWatchRoute as any, { watch, tab, seq }), host);
     });
     await settle();
+  }
+
+  async function openDeliverySettings(watch: unknown = WATCH) {
+    await mount(watch, "delivery");
   }
 
   /**
@@ -137,14 +169,34 @@ describe("one watch's screen, mounted", () => {
    * read it did not belong to would leave this screen waiting on a response it
    * had already thrown away, for as long as it stayed open.
    */
-  test("loads the expanded definition on arrival without a toggle", async () => {
+  test("four tabs, each its own address, under breadcrumbs that lead back to Watches", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
     await mount();
-    expect(getWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
-    expect(host.querySelector(".watch-dsl")?.hasAttribute("open")).toBe(true);
-    expect(host.querySelector(".watch-dsl-pre")?.textContent).toBe(JSON.stringify({ watch: { name: "shipment-delay" } }, null, 2));
-    expect(host.querySelector(".watch-dsl-pre .cm-tok-property")?.textContent).toBe('"watch"');
+    expect(getWatchV2Watch).not.toHaveBeenCalled();
+    expect(text()).toContain("Recent matches");
+    const crumbs = [...host.querySelectorAll(".watch-breadcrumbs li")].map((node) => node.textContent?.trim());
+    expect(crumbs).toEqual(["Watches", WATCH.request]);
+    expect(host.querySelector(".watch-breadcrumbs a")?.getAttribute("href")).toBe("/portal/watches");
+    expect(host.querySelector(".watch-breadcrumbs [aria-current='page']")?.textContent).toBe(WATCH.request);
+    const tabs = [...host.querySelectorAll(".config-tabs button, .config-tabs a")].map((node) => node.textContent?.trim());
+    expect(tabs).toEqual(["Activity", "Instructions & approvals", "Delivery", "Technical"]);
+    const technical = [...host.querySelectorAll(".config-tabs button, .config-tabs a")].find((node) => node.textContent?.trim() === "Technical") as HTMLElement;
+    await act(async () => technical.click());
+    expect(navigate).toHaveBeenCalledWith("/portal/watches/watch-shipment-example/technical");
+    // The header links to Audit, narrowed to this watch.
+    expect(host.querySelector("a[href='/portal/audit/watches?watch=watch-shipment-example']")?.textContent).toBe("See in Audit");
+  });
+
+  test("the Technical tab draws the watch's graph, at the journal event the address names", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    await mount(WATCH, "technical", -3);
+    for (let flush = 0; flush < 5; flush += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const stub = host.querySelector(".stub-technical");
+    expect(stub?.getAttribute("data-watch-id")).toBe(WATCH.id);
+    expect(stub?.getAttribute("data-seq")).toBe("-3");
+    expect(text()).not.toContain("Recent matches");
   });
 
   test("both reads settle whichever order they land in", async () => {
@@ -166,11 +218,10 @@ describe("one watch's screen, mounted", () => {
       }
 
       expect(text(), `egress first: ${egressFirst}`).not.toContain("Loading firings…");
-      // One firing, both halves: the runtime's own link and the egress record's.
+      // One firing, both halves, and one link: the firing's own page.
       expect(host.querySelectorAll(".privacy-subscription-firing-row")).toHaveLength(1);
-      const links = [...host.querySelectorAll("a")].map((node) => node.textContent?.trim());
-      expect(links).toContain("debug");
-      expect(links).toContain("audit");
+      expect(host.querySelector(".watch-match-open")?.getAttribute("href"))
+        .toBe("/portal/watches/watch-shipment-example/firings/sf-41?record=subscription-example");
 
       await act(() => render(null, host));
     }
@@ -214,7 +265,7 @@ describe("one watch's screen, mounted", () => {
     (listWatchV2Firings as any).mockResolvedValue({ firings: [] });
     (listPrivacySubscriptionFirings as any).mockResolvedValue({ firings: [] });
 
-    await mount({
+    await openDeliverySettings({
       ...WATCH,
       dsl: {
         watch: {
@@ -228,8 +279,7 @@ describe("one watch's screen, mounted", () => {
         },
       },
     });
-
-    expect(text()).toContain("What it tells an integration");
+    expect(text()).toContain("What it learns");
     expect(text()).toContain("conversation");
     expect(text()).toContain("thread-8821");
   });
@@ -300,7 +350,6 @@ describe("one watch's screen, mounted", () => {
     expect(restampWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
     expect(text()).toContain("Re-stamped and resumed against the current ontology.");
     expect(text()).not.toContain("Accept & resume");
-    expect(host.querySelector(".watch-dsl-pre")?.textContent).toContain("new-fingerprint");
   });
 
   test("surfaces validation diagnostics inline when re-stamping is refused", async () => {
@@ -345,6 +394,16 @@ describe("one watch's screen, mounted", () => {
     expect(host.querySelector(".privacy-banner.warning")).not.toBeNull();
   });
 
+  test("heads the page and the breadcrumb with the watch's short name, the request beneath", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    await mount({ ...WATCH, dsl: { watch: { delivery: { kind: "omnesis-notify", label: "Late shipments" } } } });
+    expect(host.querySelector("h1")?.textContent).toBe("Late shipments");
+    expect(host.querySelector(".watch-detail-request")?.textContent).toBe(WATCH.request);
+    expect(host.querySelector(".watch-breadcrumbs")?.textContent).toContain("Late shipments");
+    expect(host.querySelector(".watch-breadcrumbs")?.textContent).not.toContain(WATCH.request);
+  });
+
   test("does not offer re-stamp for a watch held by the operator", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     await mount({
@@ -360,5 +419,176 @@ describe("one watch's screen, mounted", () => {
     const buttons = [...host.querySelectorAll("button")].map((node) => node.textContent?.trim());
     expect(buttons).not.toContain("Accept & resume");
     expect(buttons).not.toContain("Re-stamp");
+  });
+  test("Activity prioritizes matched evidence once and keeps forecast, disclosure and management in settings", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [{ ...CAUGHT, delivery: undefined, documents: [{ id: "doc-release", title: "Fictional release update", sourceId: "files:example" }] }] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    await mount({ ...WATCH, delivery: { route: { kind: "stream", open: true }, firings: [], firingEstimate: { perDay: 14, basis: "firings", samples: [] } } });
+    expect(host.querySelector("h1")?.textContent).toBe(WATCH.request);
+    // Once on the page itself; the breadcrumb that also names it is navigation.
+    const crumbs = host.querySelector(".watch-breadcrumbs")?.textContent ?? "";
+    expect((host.textContent ?? "").replace(crumbs, "").split(WATCH.request)).toHaveLength(2);
+    expect(text()).toContain("Recent matches");
+    expect(text()).toContain("Fictional release update");
+    expect(text()).toContain("Fictional OpenClaw integration connected");
+    expect(text()).toContain("Delivery not confirmed");
+    expect(text()).toContain("No delivery receipt was found for this match.");
+    const recovery = host.querySelector(".watch-match-row button") as HTMLButtonElement;
+    expect(recovery.textContent).toBe("Check delivery settings");
+    expect(text()).not.toContain("seq 41");
+    expect(host.querySelector("table")).toBeNull();
+    expect(host.querySelector("details")).toBeNull();
+    expect(text()).not.toContain("How often");
+    expect(text()).not.toContain("What it learns");
+    // Managing the watch is in the header on every tab, behind one menu.
+    expect(host.querySelector("[aria-label='More actions for this watch']")).not.toBeNull();
+    await act(() => recovery.click());
+    expect(navigate).toHaveBeenCalledWith("/portal/watches/watch-shipment-example/delivery");
+    const estimated = { ...WATCH, delivery: { route: { kind: "stream", open: true }, firings: [], firingEstimate: { perDay: 14, basis: "firings", samples: [] } } };
+    await openDeliverySettings(estimated);
+    // Delivery says where firings go and what the agent learns; how often the
+    // watch fires is about the watch, on Instructions & approvals.
+    expect(text()).not.toContain("How often");
+    expect(text()).not.toContain("Your own address");
+    expect(text()).toContain("What it learns");
+    expect(text()).toContain("a firing waits until it reconnects");
+    await mount(estimated, "instructions");
+    expect(text()).toContain("How often");
+    expect(text()).toContain("About 14 a day");
+    // The watch's added time is an ISO string on the wire and reads as an age in the header.
+    expect(host.querySelector(".watch-detail-meta")?.textContent).toContain("Added");
+    expect(text()).not.toContain("Manage watch");
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Remove watch")).toBe(false);
+    expect(host.querySelector("[aria-label='More actions for this watch']")).not.toBeNull();
+    expect(host.querySelector("details")).toBeNull();
+  });
+
+  test("the match uses its recorded delivery outcome rather than the route's current connectivity", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [CAUGHT] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [SENT] });
+    await mount({ ...WATCH, delivery: { route: { kind: "stream", open: false }, firings: [{ firingId: SENT.id, state: "handled", handledAt: 1_777_000_060_000 } ] } });
+    const row = host.querySelector(".watch-match-row");
+    // The header says where firings go now, in the same words as a waiting row.
+    expect(host.querySelector(".watch-detail-meta")?.textContent).toContain("Waiting for Fictional OpenClaw integration");
+    expect(row?.textContent).toContain("Fictional OpenClaw integration asked Omnesis about it");
+    expect(row?.textContent).not.toContain("Delivery not confirmed");
+    expect(row?.querySelector(".watch-match-delivery-help")).toBeNull();
+    expect(row?.querySelector("button")).toBeNull();
+    expect(row?.classList.contains("is-link")).toBe(true);
+    expect(row?.querySelector(".watch-match-open")?.getAttribute("href")).toBe("/portal/watches/watch-shipment-example/firings/sf-41?record=subscription-example");
+    expect(row?.querySelector(".privacy-row-chevron")).not.toBeNull();
+  });
+
+  test("a match still waiting for the app says, on its row, since when no session was connected", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [CAUGHT] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [SENT] });
+    const lastConnectedAt = 1_777_000_030_000;
+    await mount({
+      ...WATCH,
+      delivery: { route: { kind: "stream", open: false }, lastConnectedAt, firings: [{ firingId: SENT.id, state: "sending" }] },
+    });
+    const row = host.querySelector(".watch-match-row");
+    expect(row?.textContent).toContain("Waiting for Fictional OpenClaw integration");
+    expect(row?.querySelector(".watch-match-delivery-help")?.textContent)
+      .toBe(`No session connected since ${formatPrivacyTimeOfDay(lastConnectedAt)}. Fictional OpenClaw integration gets it when a session starts.`);
+  });
+
+  test("the owner pauses and resumes from the header, and the page shows what the gateway answered", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    vi.mocked(pauseWatchV2Watch).mockResolvedValue({ watch: { ...WATCH, pausedBy: "owner", status: "paused" } });
+    vi.mocked(resumeWatchV2Watch).mockResolvedValue({ watch: { ...WATCH, pausedBy: null, status: "active" } });
+    vi.mocked(getStatus).mockResolvedValueOnce({ capabilities: { watchOwnerPause: { min: 1, max: 1 } } });
+    await mount({ ...WATCH, pausedBy: null });
+    const pause = () => host.querySelector(".watch-pause-button") as HTMLButtonElement;
+    expect(pause().textContent?.trim()).toBe("Pause");
+    await act(async () => pause().click());
+    await settle();
+    expect(pauseWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
+    expect(host.querySelector(".watch-detail-status")?.textContent).toContain("Paused");
+    expect(pause().textContent?.trim()).toBe("Resume");
+    await act(async () => pause().click());
+    await settle();
+    expect(resumeWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
+    expect(host.querySelector(".watch-detail-status")?.textContent).toContain("Active");
+  });
+
+  test("a gateway that does not offer owner pause shows no Pause control", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    // `pausedBy` alone is not the capability; `/status` is.
+    await mount({ ...WATCH, pausedBy: null });
+    expect(host.querySelector(".watch-pause-button")).toBeNull();
+  });
+
+  test("a pause route that answers 404 takes the control away instead of showing an error", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    vi.mocked(getStatus).mockResolvedValueOnce({ capabilities: { watchOwnerPause: { min: 1, max: 1 } } });
+    vi.mocked(pauseWatchV2Watch).mockRejectedValueOnce(Object.assign(new Error("POST → 404"), { status: 404 }));
+    await mount({ ...WATCH, pausedBy: null });
+    await act(async () => (host.querySelector(".watch-pause-button") as HTMLButtonElement).click());
+    await settle();
+    expect(host.querySelector(".watch-pause-button")).toBeNull();
+    expect(text()).not.toContain("404");
+  });
+
+  test("a watch awaiting approval says the passkey comes next, and approving announces it", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    vi.mocked(listSubscriptionApprovals).mockResolvedValueOnce({ approvals: [], nextCursor: null, stepUpRequired: true });
+    const approved = { id: "approval-1", subscriptionId: DISCLOSURE.subscriptionId, status: "approved", revision: 1 };
+    vi.mocked(approveSubscriptionApproval).mockResolvedValueOnce({ approval: approved });
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: approved });
+    vi.mocked(getWatchV2Watch).mockResolvedValue({ watch: WATCH });
+    await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval: { id: "approval-1", status: "pending" } } });
+    const approve = [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Approve with passkey");
+    expect(approve).toBeTruthy();
+    await act(async () => approve!.click());
+    await settle();
+    expect(approveSubscriptionApproval).toHaveBeenCalledWith("approval-1", undefined, { stepUpAnnounced: true });
+  });
+
+  test("an older gateway that does not say approving needs a passkey keeps the plain button", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval: { id: "approval-1", status: "pending" } } });
+    const labels = [...host.querySelectorAll("button")].map((node) => node.textContent?.trim());
+    expect(labels).toContain("Approve watch");
+    expect(labels).not.toContain("Approve with passkey");
+  });
+
+  test("an instruction change is decided from the top of the page and the watch is read again", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    const change = { id: "change-1", requestedAt: 1_777_000_000_000, instructions: "Draft a reply and wait.", prefer: null };
+    vi.mocked(getWatchInstructions).mockResolvedValue({ instructions: "Post a summary.", prefer: null, change });
+    vi.mocked(decideWatchInstructions).mockResolvedValue({ instructions: "Draft a reply and wait.", prefer: null, change: null });
+    vi.mocked(getWatchV2Watch).mockResolvedValue({ watch: WATCH });
+    await mount({ ...WATCH, instructionsChange: { id: "change-1", requestedAt: "2026-05-01T10:00:00.000Z" } });
+    // Shown on the activity tab, without opening Delivery settings.
+    expect(text()).toContain("wants to change what happens when this watch fires");
+    const approve = [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Approve change")!;
+    await act(async () => approve.click());
+    await settle();
+    expect(decideWatchInstructions).toHaveBeenCalledWith(WATCH.id, "change-1", "approve", { stepUpAnnounced: false });
+    expect(text()).not.toContain("wants to change what happens");
+    expect(getWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
+  });
+
+  test("an instruction change that needs the passkey says so on the button and announces the step-up", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    const change = { id: "change-2", requestedAt: 1_777_000_000_000, instructions: "Wait for me.", prefer: null, stepUpRequired: true };
+    vi.mocked(getWatchInstructions).mockResolvedValue({ instructions: "Post a summary.", prefer: null, change });
+    vi.mocked(decideWatchInstructions).mockResolvedValue({ instructions: "Wait for me.", prefer: null, change: null });
+    vi.mocked(getWatchV2Watch).mockResolvedValue({ watch: WATCH });
+    await mount(WATCH);
+    const approve = [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Approve with passkey")!;
+    expect(approve).toBeDefined();
+    await act(async () => approve.click());
+    await settle();
+    expect(decideWatchInstructions).toHaveBeenCalledWith(WATCH.id, "change-2", "approve", { stepUpAnnounced: true });
+    expect(text()).not.toContain("wants to change what happens");
   });
 });

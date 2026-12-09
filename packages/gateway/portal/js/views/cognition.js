@@ -5,6 +5,11 @@
 // synthesis and evidence; operational views expose runs, lifecycle and controls.
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
+import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
+import { Fragment } from "preact";
+import { BrainSplitView, InspectorClose, InspectorSections } from "./cognition-layout.js";
+import { BrainOverview, BrainStatus } from "./cognition-overview.js";
 import { JsonCode } from "../components/json-code.js";
 import { AssistantMarkdown } from "../components/agent/assistant-markdown.js";
 import { runUsageLabel, TranscriptUsage } from "./cognition-run-usage.js";
@@ -58,17 +63,7 @@ export function annotate(target) {
   return pageDevMode ? html`<${DevAnnotateButton} target=${target} developer=${true} />` : null;
 }
 
-const SECTIONS = [
-  { key: "runs", label: "Runs" },
-  { key: "notes", label: "Behavioral notes" },
-  { key: "knowledge", label: "Knowledge" },
-  { key: "observations", label: "Observations" },
-  { key: "interest", label: "Interest" },
-  { key: "maintenance", label: "Maintenance" },
-  { key: "calibration", label: "Confidence & feedback" },
-  { key: "bootstrap", label: "Bootstrap" },
-];
-const VALID_SECTIONS = new Set(SECTIONS.map((s) => s.key));
+const VALID_SECTIONS = new Set(["overview", "runs", "notes", "knowledge", "observations", "interest", "maintenance", "calibration", "bootstrap"]);
 
 /**
  * Resolve the routed sub-tab to a rail section. "scheduled" is the legacy
@@ -80,7 +75,7 @@ export function resolveSection(subTab) {
   if (subTab === "memory") return "notes";
   if (subTab === "loops") return "knowledge";
   if (subTab === "scheduled") return "runs";
-  return subTab && VALID_SECTIONS.has(subTab) ? subTab : "runs";
+  return subTab && VALID_SECTIONS.has(subTab) ? subTab : "overview";
 }
 
 export function cognitionPath(section, id) {
@@ -96,7 +91,7 @@ export function fmtTs(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString();
+  return t("brain.activity.time.dateTime", { date: formatDate(d, {year:"numeric",month:"numeric",day:"numeric"}), time: formatTime(d, {hour:"numeric",minute:"2-digit",second:"2-digit"}) });
 }
 
 /**
@@ -106,32 +101,34 @@ export function fmtTs(iso) {
  */
 export function fmtRel(iso, nowMs = Date.now()) {
   if (!iso) return "—";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return String(iso);
-  const diff = t - nowMs;
+  const atMs = new Date(iso).getTime();
+  if (Number.isNaN(atMs)) return String(iso);
+  const diff = atMs - nowMs;
   const abs = Math.abs(diff);
   const s = Math.floor(abs / 1000);
   const m = Math.floor(s / 60);
   const h = Math.floor(m / 60);
   const d = Math.floor(h / 24);
+  const unit = (name, value) => t(`brain.activity.time.${name}`, {value:formatNumber(value)});
+  const pair = (first, second) => t("brain.activity.time.twoUnits", {first,second});
   let span;
-  if (s < 60) span = `${s}s`;
-  else if (m < 60) span = s % 60 && m < 10 ? `${m}m ${s % 60}s` : `${m}m`;
-  else if (h < 24) span = m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
-  else span = h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
-  return diff < 0 ? `${span} ago` : `in ${span}`;
+  if (s < 60) span = unit("seconds",s);
+  else if (m < 60) span = s % 60 && m < 10 ? pair(unit("minutes",m),unit("seconds",s%60)) : unit("minutes",m);
+  else if (h < 24) span = m % 60 ? pair(unit("hours",h),unit("minutes",m%60)) : unit("hours",h);
+  else span = h % 24 ? pair(unit("days",d),unit("hours",h%24)) : unit("days",d);
+  return t(diff < 0 ? "brain.activity.time.ago" : "brain.activity.time.future", {span});
 }
 
 function fmt01(n) {
-  return typeof n === "number" ? n.toFixed(2) : "—";
+  return typeof n === "number" ? formatNumber(n, {minimumFractionDigits:2,maximumFractionDigits:2}) : "—";
 }
 
 function fmtTokens(n) {
   if (typeof n !== "number") return "—";
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 10_000) return `${Math.round(n / 1000)}k`;
-  if (n >= 1_000) return `${(n / 1000).toFixed(1)}k`;
-  return String(n);
+  if (n >= 1_000_000) return `${formatNumber(n/1_000_000,{minimumFractionDigits:1,maximumFractionDigits:1})}M`;
+  if (n >= 10_000) return `${formatNumber(Math.round(n/1000))}k`;
+  if (n >= 1_000) return `${formatNumber(n/1000,{minimumFractionDigits:1,maximumFractionDigits:1})}k`;
+  return formatNumber(n);
 }
 
 // " · 38% cached" when the day's prompt tokens include cache hits; "" before
@@ -139,11 +136,11 @@ function fmtTokens(n) {
 function cacheHitLabel(spendRow) {
   const read = spendRow.cacheReadTokens ?? 0;
   if (!read || !spendRow.promptTokens) return "";
-  return ` · ${Math.round((read / spendRow.promptTokens) * 100)}% cached`;
+  return t("brain.activity.cachedSuffix", {percent:formatNumber(Math.round((read/spendRow.promptTokens)*100))});
 }
 
 export function Pill({ color, children }) {
-  return html`<span class="debug-pill" style=${`background:${color}25; color:${color}`}>${children}</span>`;
+  return html`<span class="debug-pill" style=${`--pill-color:${color}`}>${children}</span>`;
 }
 
 function loopStateColor(state) {
@@ -186,6 +183,10 @@ const RUN_STATUS_COLOR = {
   failed: "#fca5a5",
 };
 
+function runStatusLabel(status) {
+  return Object.hasOwn(RUN_STATUS_COLOR,status) ? t(`brain.activity.status.${status}`) : status;
+}
+
 function runStatusColor(displayStatus) {
   return RUN_STATUS_COLOR[displayStatus] ?? "#94a3b8";
 }
@@ -198,21 +199,21 @@ function runStatusColor(displayStatus) {
 export function runTimeLabel(run, nowMs = Date.now()) {
   switch (runDisplayStatus(run, nowMs)) {
     case "running":
-      return { label: `started ${fmtRel(run.lastAttemptAt, nowMs)}`, iso: run.lastAttemptAt };
+      return { label: t("brain.activity.runs.started", {relative:fmtRel(run.lastAttemptAt, nowMs)}), iso: run.lastAttemptAt };
     case "scheduled":
-      return { label: `fires ${fmtRel(run.nextAttemptAt, nowMs)}`, iso: run.nextAttemptAt };
+      return { label: t("brain.activity.runs.fires", {relative:fmtRel(run.nextAttemptAt, nowMs)}), iso: run.nextAttemptAt };
     case "retrying":
-      return { label: `retries ${fmtRel(run.nextAttemptAt, nowMs)}`, iso: run.nextAttemptAt };
+      return { label: t("brain.activity.runs.retries", {relative:fmtRel(run.nextAttemptAt, nowMs)}), iso: run.nextAttemptAt };
     case "queued":
-      return { label: `queued ${fmtRel(run.enqueuedAt, nowMs)}`, iso: run.enqueuedAt };
+      return { label: t("brain.activity.runs.queued", {relative:fmtRel(run.enqueuedAt, nowMs)}), iso: run.enqueuedAt };
     case "failed": {
       const iso = run.completedAt ?? run.lastAttemptAt;
-      return { label: `failed ${fmtRel(iso, nowMs)}`, iso };
+      return { label: t("brain.activity.runs.failedTime", {relative:fmtRel(iso, nowMs)}), iso };
     }
     case "gated":
-      return { label: `gated ${fmtRel(run.completedAt, nowMs)}`, iso: run.completedAt };
+      return { label: t("brain.activity.runs.gated", {relative:fmtRel(run.completedAt, nowMs)}), iso: run.completedAt };
     default:
-      return { label: `completed ${fmtRel(run.completedAt, nowMs)}`, iso: run.completedAt };
+      return { label: t("brain.activity.runs.completedTime", {relative:fmtRel(run.completedAt, nowMs)}), iso: run.completedAt };
   }
 }
 
@@ -237,7 +238,10 @@ export function EntityId({ kind, id }) {
     class="cognition-id"
     href=${href}
     title=${`${kind}: ${id}`}
-    onClick=${(e) => { e.preventDefault(); navigate(href); }}
+    onClick=${(e) => {
+        if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault(); navigate(href);
+      }}
   >${["loop", "observation"].includes(kind) && html`<${KnowledgeIcon} kind=${kind} />`}${id}</a>`;
 }
 
@@ -253,7 +257,7 @@ function PersonChip({ person }) {
   if (!person.name) {
     return html`<span
       class="cognition-person-unresolved"
-      title="matches no person entity"
+      title=${t("debug.cognition.matchesNoPerson")}
     >${id}</span>`;
   }
   const href = entityHref("person", id);
@@ -261,7 +265,10 @@ function PersonChip({ person }) {
     class="cognition-person-chip"
     href=${href}
     title=${`person: ${id}`}
-    onClick=${(e) => { e.preventDefault(); navigate(href); }}
+    onClick=${(e) => {
+        if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault(); navigate(href);
+      }}
   >${person.name}</a>`;
 }
 
@@ -337,27 +344,24 @@ export function Field({ label, children }) {
 // The two-column master-detail frame shared by runs and observations.
 export function MasterDetail({ list, detail }) {
   return html`
-    <div class="cognition-master-detail">
+    <${BrainSplitView} selected=${!!detail} className="cognition-master-detail">
       <div class="cognition-list">${list}</div>
       <div class="cognition-detail">${detail}</div>
-    </div>
+    </${BrainSplitView}>
   `;
 }
 
-export function EmptyDetail({ noun }) {
-  return html`<div class="cognition-detail-empty debug-empty">
-    Select a ${noun} to read its details.
-  </div>`;
-}
-
-export function ListRow({ section, id, selected, children }) {
+export function ListRow({ section, id, selected, children, className = "" }) {
   const href = cognitionPath(section, id);
   return html`
     <a
-      class=${`cognition-row${selected ? " selected" : ""}`}
+      class=${`cognition-row${selected ? " selected" : ""} ${className}`.trim()}
       href=${href}
       aria-current=${selected ? "page" : undefined}
-      onClick=${(e) => { e.preventDefault(); navigate(href); }}
+      onClick=${(e) => {
+        if ((e.button != null && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault(); navigate(href);
+      }}
     >${children}</a>
   `;
 }
@@ -375,8 +379,10 @@ export function useLoader(fetcher, deps) {
   const [nonce, setNonce] = useState(0);
   const depsKey = JSON.stringify(deps);
   const lastDepsKey = useRef(depsKey);
+  const inFlight = useRef(false);
   useEffect(() => {
     let cancelled = false;
+    inFlight.current = true;
     const depsChanged = lastDepsKey.current !== depsKey;
     lastDepsKey.current = depsKey;
     if (depsChanged || nonce === 0) {
@@ -384,18 +390,23 @@ export function useLoader(fetcher, deps) {
       setLoading(true);
     }
     setError(null);
-    fetcher()
+    let request;
+    try { request = fetcher(); } catch (err) { request = Promise.reject(err); }
+    Promise.resolve(request)
       .then((d) => { if (!cancelled) { setData(d); setLoading(false); } })
       .catch((err) => {
         if (!cancelled) {
           setError(err?.message ?? String(err));
           setLoading(false);
         }
-      });
-    return () => { cancelled = true; };
+      })
+      // A polling tick must not abandon a request slower than the interval:
+      // otherwise every response can be discarded and the view never loads.
+      .finally(() => { if (!cancelled) inFlight.current = false; });
+    return () => { cancelled = true; inFlight.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depsKey, nonce]);
-  return { data, error, loading, reload: () => setNonce((n) => n + 1) };
+  return { data, error, loading, reload: () => { if (!inFlight.current) setNonce((n) => n + 1); } };
 }
 
 // Re-run `reload` every `ms` while the document is visible. The interval
@@ -403,10 +414,10 @@ export function useLoader(fetcher, deps) {
 // cheap and the next visible tick catches up.
 export function useAutoReload(reload, ms) {
   useEffect(() => {
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       if (!document.hidden) reload();
     }, ms);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ms]);
 }
@@ -418,12 +429,12 @@ export function useAutoReload(reload, ms) {
  * not running" teaches nothing the notice has not already said — it just makes
  * an expected state look broken.
  */
-export function LoadState({ loading, error, suppressed }) {
+export function LoadState({ loading, error, suppressed, onRetry }) {
   if (error && !suppressed) {
     const detail = error instanceof Error ? error.message : String(error);
-    return html`<div class="debug-error">⚠️ ${detail}</div>`;
+    return html`<div class="debug-error" role="alert"><p>${detail}</p>${onRetry && html`<button class="kn-button" onClick=${onRetry}>${t("brain.activity.retry")}</button>`}</div>`;
   }
-  if (loading) return html`<div class="debug-loading">Loading…</div>`;
+  if (loading) return html`<div class="debug-loading" role="status">${t("brain.activity.loading")}</div>`;
   return null;
 }
 
@@ -451,30 +462,11 @@ export function brainGateFromStatus(data) {
 // One shared poll of the gate verdict per mounted tab on the 60s gate
 // cadence, so a model removed mid-session flips the tab to the disabled
 // wording without a refresh.
-function useBrainGate() {
+export function useBrainGate() {
   const gate = useLoader(() => getStatus(), []);
   useAutoReload(gate.reload, 60_000);
   const { brainGate, brainBlocked } = brainGateFromStatus(gate.data);
   return { gate, brainGate, brainBlocked };
-}
-
-function BrainInactiveNotice({ gate }) {
-  return html`<div class="cognition-gate-notice">
-    <strong>Omnesis Brain is not running.</strong>
-    ${gate?.reason ?? "Showing stored history below — nothing is running."}
-    <a class="cognition-gate-action" href="/portal/settings/models">Open model settings →</a>
-  </div>`;
-}
-
-/**
- * Self-sufficient disabled-Brain banner: polls the gate itself and renders
- * the notice only while blocked, so list sections render it with no props
- * and no hook.
- */
-export function BrainInactiveBanner() {
-  const { brainGate, brainBlocked } = useBrainGate();
-  if (!brainBlocked) return null;
-  return html`<${BrainInactiveNotice} gate=${brainGate} />`;
 }
 
 // ── The pulse — one shared poll of the agent's live state ────────────
@@ -497,6 +489,7 @@ function useCognitionPulse() {
     upcoming: data?.upcomingRuns ?? [],
     recentSettled: data?.recentSettledRuns ?? [],
     queuedCount: counts.queuedRuns ?? 0,
+    bufferedWakeCount: counts.bufferedWakes ?? 0,
     upcomingCount: counts.upcomingRuns ?? 0,
     totalRunCount: counts.totalRuns ?? 0,
     openLoopCount: counts.openLoops ?? 0,
@@ -513,93 +506,93 @@ function triggerSummary(trigger) {
   switch (trigger.type) {
     case "data":
       return trigger.docId
-        ? `data · ${trigger.docId}${trigger.event ? ` (${trigger.event})` : ""}`
-        : "data · (thread)";
-    case "daily-source": return `daily · ${trigger.sourceId}`;
-    case "daily-mayday": return `may-day · ${trigger.date}`;
-    case "daily-digest": return `morning digest · ${trigger.date}`;
+        ? t("debug.cognition.triggerDataDoc", { docId: trigger.docId, event: trigger.event ? ` (${trigger.event})` : "" })
+        : t("debug.cognition.triggerDataThread");
+    case "daily-source": return t("debug.cognition.triggerDailySource", { sourceId: trigger.sourceId });
+    case "daily-mayday": return t("debug.cognition.triggerDailyMayday", { date: trigger.date });
+    case "daily-digest": return t("debug.cognition.triggerDailyDigest", { date: trigger.date });
     case "scheduled": return trigger.prompt;
-    case "decay-check": return `decay-check · ${trigger.loopId}`;
-    case "feedback": return "feedback";
-    case "provenance-recheck": return `provenance re-check · ${trigger.dependentKind} ${trigger.dependentId}`;
-    case "knowledge-maintenance": return "Knowledge maintenance";
-    case "synthesis-noticing": return `noticing · ${trigger.date ?? "?"}`;
-    case "synthesis-collision": return `collision judge · ${[...(trigger.loopIds ?? []), ...(trigger.temporalAnnotationIds ?? [])].length} member(s)`;
-    case "synthesis-annotation-contradiction": return `contradiction judge · ${(trigger.annotationIds ?? []).length} annotation(s)`;
-    case "sweep": return `sweep · ${trigger.sweepId}${trigger.date ? ` (${trigger.date})` : ""}`;
-    case "bootstrap": return trigger.docId ? `bootstrap · ${trigger.docId}` : "bootstrap";
-    case "verification": return `re-verify · ${(trigger.annotationIds ?? []).length} annotation(s)`;
-    case "merge-adjudication": return `merge candidate · ${trigger.candidateId}`;
-    case "notes-compaction": return trigger.reason ? `notes compaction · ${trigger.reason}` : "notes compaction";
-    case "subscription-compile": return `watch compile · ${trigger.request}`;
-    default: return "trigger unavailable";
+    case "decay-check": return t("debug.cognition.triggerDecayCheck", { loopId: trigger.loopId });
+    case "feedback": return t("debug.cognition.triggerFeedback");
+    case "provenance-recheck": return t("debug.cognition.triggerProvenanceRecheck", { kind: trigger.dependentKind, id: trigger.dependentId });
+    case "knowledge-maintenance": return t("debug.cognition.triggerKnowledgeMaintenance");
+    case "synthesis-noticing": return t("debug.cognition.triggerNoticing", { date: trigger.date ?? "?" });
+    case "synthesis-collision": return t("debug.cognition.triggerCollision", { count: [...(trigger.loopIds ?? []), ...(trigger.temporalAnnotationIds ?? [])].length });
+    case "synthesis-annotation-contradiction": return t("debug.cognition.triggerContradiction", { count: (trigger.annotationIds ?? []).length });
+    case "sweep": return t("debug.cognition.triggerSweep", { sweepId: trigger.sweepId, date: trigger.date ? ` (${trigger.date})` : "" });
+    case "bootstrap": return trigger.docId ? t("debug.cognition.triggerBootstrapDoc", { docId: trigger.docId }) : t("debug.cognition.triggerBootstrap");
+    case "verification": return t("debug.cognition.triggerReverify", { count: (trigger.annotationIds ?? []).length });
+    case "merge-adjudication": return t("debug.cognition.triggerMergeCandidate", { candidateId: trigger.candidateId });
+    case "notes-compaction": return trigger.reason ? t("debug.cognition.triggerNotesCompactionReason", { reason: trigger.reason }) : t("debug.cognition.triggerNotesCompaction");
+    case "subscription-compile": return t("debug.cognition.triggerWatchCompile", { request: trigger.request });
+    default: return t("debug.cognition.triggerUnavailable");
   }
 }
 
 function TriggerDetail({ trigger }) {
   if (!trigger || trigger.type === "unknown") {
-    return html`<span class="cognition-id-empty">unavailable (settled before trigger retention shipped)</span>`;
+    return html`<span class="cognition-id-empty">${t("debug.cognition.triggerDetailUnavailable")}</span>`;
   }
   switch (trigger.type) {
     case "data":
-      if (!trigger.docId) return html`thread datum (doc unknown)`;
+      if (!trigger.docId) return html`${t("debug.cognition.triggerDetailThreadUnknown")}`;
       // The detail endpoint enriches the doc to { id, title, sourceType }
       // (source icon + title chip); a bare id degrades to the id link.
-      return html`document <${DocChip} doc=${trigger.doc ?? trigger.docId} />${
+      return html`${t("debug.cognition.triggerDetailDocument")}<${DocChip} doc=${trigger.doc ?? trigger.docId} />${
         trigger.event ? html` · ${trigger.event}` : ""}${
-        trigger.diff ? html` · diff +${trigger.diff.added}/-${trigger.diff.removed}` : ""}`;
+        trigger.diff ? t("debug.cognition.triggerDetailDiff", { added: trigger.diff.added, removed: trigger.diff.removed }) : ""}`;
     case "daily-source":
-      return html`source <code>${trigger.sourceId}</code>${
+      return html`${t("debug.cognition.triggerDetailSource")}<code>${trigger.sourceId}</code>${
         trigger.dateFrom ? html` · ${trigger.dateFrom} → ${trigger.dateTo}` : ""}`;
     case "daily-mayday":
-      return html`may-day lookahead · ${trigger.date}`;
+      return html`${t("debug.cognition.triggerDetailMayday", { date: trigger.date })}`;
     case "daily-digest":
-      return html`morning digest · ${trigger.date}`;
+      return html`${t("debug.cognition.triggerDetailDigest", { date: trigger.date })}`;
     case "scheduled":
-      return html`scheduled prompt: <span style="white-space:pre-wrap;">${trigger.prompt}</span>`;
+      return html`${t("debug.cognition.triggerDetailScheduledPrompt")}<span style="white-space:pre-wrap;">${trigger.prompt}</span>`;
     case "decay-check":
-      return html`decay check on loop <${EntityId} kind="loop" id=${trigger.loopId} />`;
+      return html`${t("debug.cognition.triggerDetailDecayCheck")}<${EntityId} kind="loop" id=${trigger.loopId} />`;
     case "feedback":
-      return html`user feedback`;
+      return html`${t("debug.cognition.triggerDetailFeedback")}`;
     case "provenance-recheck":
-      return html`provenance re-check (a consumed prior died) on ${trigger.dependentKind} <${EntityId} kind=${trigger.dependentKind} id=${trigger.dependentId} />`;
+      return html`${t("debug.cognition.triggerDetailProvenanceRecheck", { kind: trigger.dependentKind })}<${EntityId} kind=${trigger.dependentKind} id=${trigger.dependentId} />`;
     case "knowledge-maintenance":
       return trigger.batchId
-        ? html`Knowledge maintenance · <a href=${cognitionPath("maintenance", trigger.batchId)}>Inspect batch ↗</a>`
-        : html`Knowledge maintenance`;
+        ? html`${t("debug.cognition.triggerKnowledgeMaintenance")} · <a href=${cognitionPath("maintenance", trigger.batchId)}>${t("debug.cognition.inspectBatch")}</a>`
+        : html`${t("debug.cognition.triggerKnowledgeMaintenance")}`;
     case "synthesis-noticing":
-      return html`synthesis noticing pass${trigger.date ? html` · ${trigger.date}` : ""}`;
+      return html`${t("debug.cognition.triggerDetailNoticing", { date: trigger.date ? ` · ${trigger.date}` : "" })}`;
     case "synthesis-collision":
-      return html`collision judge over ${
+      return html`${t("debug.cognition.triggerDetailCollisionOver")}${
         [...(trigger.loopIds ?? []), ...(trigger.temporalAnnotationIds ?? [])].map((id) => html`<${EntityId} kind=${(trigger.loopIds ?? []).includes(id) ? "loop" : "temporal-annotation"} id=${id} /> `)
       }`;
     case "synthesis-annotation-contradiction":
-      return html`annotation-contradiction judge${trigger.store ? html` (${trigger.store} store)` : ""} over ${
+      return html`${t("debug.cognition.triggerDetailContradiction")}${trigger.store ? t("debug.cognition.triggerDetailStore", { store: trigger.store }) : ""}${t("debug.cognition.triggerDetailOver")}${
         (trigger.annotationIds ?? []).map((id) => html`<code>${id}</code> `)
       }`;
     case "sweep":
-      return html`scheduled sweep <code>${trigger.sweepId}</code>${trigger.date ? html` · ${trigger.date}` : ""}`;
+      return html`${t("debug.cognition.triggerDetailSweep")}<code>${trigger.sweepId}</code>${trigger.date ? html` · ${trigger.date}` : ""}`;
     case "bootstrap":
       return trigger.docId
-        ? html`bootstrap over document <${DocChip} doc=${trigger.doc ?? trigger.docId} />`
-        : html`bootstrap pass`;
+        ? html`${t("debug.cognition.triggerDetailBootstrapDoc")}<${DocChip} doc=${trigger.doc ?? trigger.docId} />`
+        : html`${t("debug.cognition.triggerDetailBootstrapPass")}`;
     case "verification":
-      return html`re-verification${trigger.store ? html` (${trigger.store} store)` : ""} over ${
+      return html`${t("debug.cognition.triggerDetailReverification")}${trigger.store ? t("debug.cognition.triggerDetailStore", { store: trigger.store }) : ""}${t("debug.cognition.triggerDetailOver")}${
         (trigger.annotationIds ?? []).map((id) => html`<code>${id}</code> `)
       }`;
     case "notes-compaction":
-      return html`notes compaction${trigger.reason ? html` · ${trigger.reason}` : ""}`;
+      return html`${t("debug.cognition.triggerNotesCompaction")}${trigger.reason ? html` · ${trigger.reason}` : ""}`;
     case "subscription-compile":
-      return html`watch compilation asked for by the ${trigger.authoredBy}${
-        trigger.compileOnly ? ", a preview — nothing was installed" : ""}${
-        trigger.path === "single-shot" ? ", from one prompt (no tools)" : ""}${
-        trigger.attempts > 1 ? html` · ${trigger.attempts} attempts` : ""} ·
-        request: <span style="white-space:pre-wrap;">${trigger.request}</span>${
+      return html`${t("debug.cognition.triggerDetailSubCompileBy", { authoredBy: trigger.authoredBy })}${
+        trigger.compileOnly ? t("debug.cognition.triggerDetailSubCompilePreview") : ""}${
+        trigger.path === "single-shot" ? t("debug.cognition.triggerDetailSubCompileSingleShot") : ""}${
+        trigger.attempts > 1 ? t("debug.cognition.triggerDetailSubCompileAttempts", { attempts: trigger.attempts }) : ""}${
+        t("debug.cognition.triggerDetailSubCompileRequest")}<span style="white-space:pre-wrap;">${trigger.request}</span>${
         trigger.replaces
-          ? html` · rewrites watch <code>${trigger.replaces}</code>`
+          ? html`${t("debug.cognition.triggerDetailSubCompileRewrites")}<code>${trigger.replaces}</code>`
           : ""}${
         (trigger.refusalCodes ?? []).length > 0
-          ? html` · refused: ${(trigger.refusalCodes ?? []).join(", ")}`
+          ? t("debug.cognition.triggerDetailSubCompileRefused", { codes: (trigger.refusalCodes ?? []).join(", ") })
           : ""}`;
     default:
       return html`<code>${JSON.stringify(trigger)}</code>`;
@@ -641,40 +634,35 @@ export function aggregateSpendByMechanism(rows) {
 function RunHealthSummary({ pulse }) {
   const spend = useLoader(() => getCognitionSpend({ days: 1 }), []);
   const mechanismSpend = useLoader(() => getCognitionMechanismSpend({ days: 14 }), []);
-  const { gate, brainGate, brainBlocked } = useBrainGate();
-  useAutoReload(gate.reload, 60_000);
   useAutoReload(spend.reload, 60_000);
   useAutoReload(mechanismSpend.reload, 60_000);
   const spendToday = spend.data?.items?.[0] ?? null;
   const spendByMechanism = aggregateSpendByMechanism(mechanismSpend.data?.rows ?? []);
-  return html`<section aria-label="Agent health and spend">
+  return html`<section class="brain-run-health" aria-label=${t("brain.activity.runs.health")}>
     <${LoadState} loading=${!pulse.ready && pulse.loading} error=${pulse.error || spend.error} />
-    ${brainBlocked && html`<${BrainInactiveNotice} gate=${brainGate} />`}
-    <div class="cognition-cards">
-      <${StatCard} label="Agent" value=${brainBlocked ? "Inactive" : pulse.running.length ? "Running" : pulse.queuedCount ? "Waking" : "Idle"}
-        sub=${`${pulse.running.length} running`} tone=${pulse.running.length ? "live" : null} />
-      <${StatCard} label="Queue" value=${pulse.queuedCount + pulse.upcomingCount}
-        sub=${`${pulse.queuedCount} due · ${pulse.upcomingCount} scheduled`} />
-      <${StatCard} label="Failed (24h)" value=${pulse.failed24hCount} sub="Inspect failed runs below" />
-      <${StatCard} label="Tokens today" value=${spendToday ? fmtTokens(spendToday.promptTokens + spendToday.completionTokens) : "0"}
-        sub=${spendToday ? `${spendToday.runs} runs${cacheHitLabel(spendToday)} · ${spendToday.day}` : "No spend recorded"} />
-    </div>
-      <details class="debug-operations-advanced">
-        <summary>Token breakdown · last 14 recorded days</summary>
+    <dl class="brain-run-metrics" aria-label=${t("brain.activity.runs.queueUsage")}>
+      <div><dt>${t("brain.activity.running")}</dt><dd>${pulse.ready && !pulse.error ? formatNumber(pulse.running.length) : "—"}</dd></div>
+      <div><dt>${t("brain.activity.ready")}</dt><dd>${pulse.ready && !pulse.error ? formatNumber(pulse.queuedCount) : "—"}</dd></div>
+      <div><dt>${t("brain.activity.scheduled")}</dt><dd>${pulse.ready && !pulse.error ? formatNumber(pulse.upcomingCount) : "—"}</dd></div>
+      <div><dt>${t("brain.activity.failedDay")}</dt><dd>${pulse.ready && !pulse.error ? formatNumber(pulse.failed24hCount) : "—"}</dd></div>
+      <div><dt>${t("brain.activity.tokensToday")}</dt><dd title=${spendToday ? t("brain.activity.runs.spendTitle", {count:spendToday.runs,number:formatNumber(spendToday.runs),cache:cacheHitLabel(spendToday),day:spendToday.day}) : t("brain.activity.runs.noSpendTitle")}>${spendToday ? fmtTokens(spendToday.promptTokens + spendToday.completionTokens) : spend.loading || spend.error ? "—" : "0"}</dd></div>
+    </dl>
+      <section class="brain-usage-breakdown" aria-label=${t("brain.activity.runs.breakdown")}>
+        <h3>${t("brain.activity.runs.breakdown")} <span>${t("brain.activity.runs.recordedDays")}</span></h3>
         <${LoadState} loading=${mechanismSpend.loading} error=${mechanismSpend.error} />
         ${!mechanismSpend.loading && spendByMechanism.length === 0
-          ? html`<div class="debug-empty">No spend recorded.</div>`
+          ? html`<p class="brain-usage-empty">${t("brain.activity.runs.noSpend")}</p>`
           : html`
-            <div class="debug-table-scroll" role="region" aria-label="Brain diagnostics table" tabindex="0"><table class="debug-table">
+            <div class="debug-table-scroll" role="region" aria-label=${t("brain.activity.runs.table")} tabindex="0"><table class="debug-table">
               <thead>
-                <tr><th>Mechanism</th><th class="num">Runs</th><th class="num">Tokens</th></tr>
+                <tr><th>${t("brain.activity.runs.mechanism")}</th><th class="num">${t("brain.activity.runs")}</th><th class="num">${t("brain.activity.tokens")}</th></tr>
               </thead>
               <tbody>
                 ${spendByMechanism.map(
                   (m) => html`
                     <tr key=${m.mechanism}>
                       <td title=${m.mechanism}>${m.label}</td>
-                      <td class="num">${m.runs}</td>
+                      <td class="num">${formatNumber(m.runs)}</td>
                       <td class="num">${fmtTokens(m.tokens)}</td>
                     </tr>
                   `,
@@ -682,7 +670,7 @@ function RunHealthSummary({ pulse }) {
               </tbody>
             </table></div>
           `}
-      </details>
+      </section>
 
   </section>`;
 }
@@ -691,7 +679,7 @@ function RunHealthSummary({ pulse }) {
 
 function KnowledgeOwnerLink({ id }) {
   const page = useLoader(() => getKnowledgeNode(id), [id]);
-  return page.data && !page.error ? html`<p><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(id)}`}><${KnowledgeIcon} kind=${page.data.kind} /> Read synthesis and claim evidence</a></p>` : null;
+  return page.data && !page.error ? html`<p><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(id)}`}><${KnowledgeIcon} kind=${page.data.kind} /> ${t("debug.cognition.readSynthesisEvidence")}</a></p>` : null;
 }
 
 export function LoopDetail({ id, embedded = false, synthesisText = null }) {
@@ -723,8 +711,8 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
   return html`
     <div class="cognition-detail-body">
       <div class="cognition-detail-titlebar">
-        ${!embedded && html`<h2 class="cognition-detail-title">${loop.title || "(untitled)"}</h2>`}
-        ${annotate({ targetType: "open_loop", targetId: loop.id, label: loop.title || `Loop ${loop.id}` })}
+        ${!embedded && html`<h2 class="cognition-detail-title">${loop.title || t("debug.cognition.untitled")}</h2>`}
+        ${annotate({ targetType: "open_loop", targetId: loop.id, label: loop.title || t("debug.cognition.loopFallbackLabel", { id: loop.id }) })}
       </div>
       ${!embedded && html`<div style="margin-bottom:12px;"><${Pill} color=${loopStateColor(loop.state)}>${loop.state}</${Pill}></div>`}
       ${!embedded && html`<${KnowledgeOwnerLink} id=${loop.id} />`}
@@ -732,23 +720,23 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
       ${!embedded && html`<${Field} label="Deadline">${loopDeadlineLabel(loop.deadline)}</${Field}>`}
       <${Field} label="Created by run"><${EntityId} kind="run" id=${loop.createdByRun} /></${Field}>
       <${Field} label="Actors"><${PersonList} people=${loop.actors} /></${Field}>
-      <${Field} label="Why am I seeing this?"
+      <${Field} label=${t("brain.activity.observations.provenance")}
         ><${ArtifactProvenance} provenance=${provenance}
       /></${Field}>
       <${Field} label="Involved"><${PersonList} people=${loop.involved} /></${Field}>
       <${Field} label="Documents"><${DocList} docs=${loop.docs} /></${Field}>
       <${Field} label="Blocked by"><${IdList} kind="loop" ids=${loop.blockedBy} /></${Field}>
-      <${Field} label="Created">${fmtTs(loop.createdAt)}</${Field}>
+      <${Field} label=${t("brain.activity.created")}>${fmtTs(loop.createdAt)}</${Field}>
       <${Field} label="Last update">${fmtTs(loop.lastUpdate)}</${Field}>
 
-      <h3 class="cognition-section">Observations (${observations.length}${observationPage.isPartial ? " loaded" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.cognition.sectionObservations", { count: observations.length, loaded: observationPage.isPartial ? t("debug.cognition.loadedSuffix") : "" })}</h3>
       <${LoadState} loading=${observationPage.loading} error=${observationPage.error} />
       ${observationPage.loaded && observations.length === 0
-        ? html`<div class="debug-empty">No observations relate to this loop.</div>`
+        ? html`<div class="debug-empty">${t("debug.cognition.noLoopObservations")}</div>`
         : observations.map((o) => html`
           <div key=${o.id} class="cognition-inline-row">
             <${Pill} color=${observationStateColor(o.state)}>${o.state}</${Pill}>
-            <a href=${cognitionPath("observations", o.id)} onClick=${(e) => { e.preventDefault(); navigate(cognitionPath("observations", o.id)); }}>${o.summary || "Untitled observation"}</a>
+            <a href=${cognitionPath("observations", o.id)} onClick=${(e) => { e.preventDefault(); navigate(cognitionPath("observations", o.id)); }}>${o.summary || t("brain.activity.observations.untitled")}</a>
           </div>
         `)}
       <${LoadMore}
@@ -756,16 +744,16 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
         loading=${observationPage.loadingMore}
         error=${observationPage.loadMoreError}
         onLoadMore=${observationPage.loadMore}
-        label="Load more observations"
+        label=${t("brain.activity.loadObservations")}
       />
 
-      <h3 class="cognition-section">Scheduled checks (${scheduledRuns.length}${scheduledPage.isPartial ? " loaded" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.cognition.sectionScheduledChecks", { count: scheduledRuns.length, loaded: scheduledPage.isPartial ? t("debug.cognition.loadedSuffix") : "" })}</h3>
       <${LoadState} loading=${scheduledPage.loading} error=${scheduledPage.error} />
       ${scheduledPage.loaded && scheduledRuns.length === 0
-        ? html`<div class="debug-empty">None queued.</div>`
+        ? html`<div class="debug-empty">${t("debug.cognition.noneQueued")}</div>`
         : scheduledRuns.map((r) => html`
           <div key=${r.id} class="cognition-inline-row">
-            <span class="cognition-inline-row-sub" title=${fmtTs(r.fireAt)}>fires ${fmtRel(r.fireAt)}</span>
+            <span class="cognition-inline-row-sub" title=${fmtTs(r.fireAt)}>${t("debug.cognition.timeFires", { rel: fmtRel(r.fireAt) })}</span>
             <${EntityId} kind="run" id=${r.id} />
           </div>
         `)}
@@ -774,18 +762,18 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
         loading=${scheduledPage.loadingMore}
         error=${scheduledPage.loadMoreError}
         onLoadMore=${scheduledPage.loadMore}
-        label="Load more scheduled checks"
+        label=${t("debug.cognition.loadMoreScheduledChecks")}
       />
 
-      <h3 class="cognition-section">Ledger (${ledger.length}${ledgerPage.isPartial ? " loaded" : ""})</h3>
+      <h3 class="cognition-section">${t("debug.cognition.sectionLedger", { count: ledger.length, loaded: ledgerPage.isPartial ? t("debug.cognition.loadedSuffix") : "" })}</h3>
       <${LoadState} loading=${ledgerPage.loading} error=${ledgerPage.error} />
       ${ledgerPage.loaded && ledger.length === 0
-        ? html`<div class="debug-empty">No ledger entries.</div>`
+        ? html`<div class="debug-empty">${t("debug.cognition.noLedgerEntries")}</div>`
         : html`<div class="cognition-ledger">
           ${ledger.map((e) => html`
             <div key=${e.seq} class="cognition-ledger-entry">
               <div class="cognition-ledger-meta">
-                #${e.seq} · ${fmtTs(e.at)} · run <${EntityId} kind="run" id=${e.runId} />
+                #${e.seq} · ${fmtTs(e.at)} · ${t("debug.cognition.ledgerRun")}<${EntityId} kind="run" id=${e.runId} />
               </div>
               <div class="cognition-ledger-note">${e.note}</div>
             </div>
@@ -796,10 +784,10 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
         loading=${ledgerPage.loadingMore}
         error=${ledgerPage.loadMoreError}
         onLoadMore=${ledgerPage.loadMore}
-        label="Load more ledger entries"
+        label=${t("debug.cognition.loadMoreLedgerEntries")}
       />
       <section class="debug-operations-advanced"><h3 class="cognition-section">Advanced</h3>
-      <${Field} label="Id"><span class="cognition-mono">${loop.id}</span></${Field}>
+      <${Field} label=${t("brain.activity.id")}><span class="cognition-mono">${loop.id}</span></${Field}>
       <${Field} label="Confidence">${fmt01(loop.confidence)}</${Field}>
       ${!embedded && html`<${Field} label="Importance">${fmt01(loop.importance)}</${Field}>`}
       <${Field} label="Last decay check">${fmtTs(loop.lastDecayCheck)}</${Field}>
@@ -812,18 +800,18 @@ export function LoopDetail({ id, embedded = false, synthesisText = null }) {
 // ── Runs (the whole queue: running / queued / scheduled / history) ───
 
 export const runViewFilterOptions = (runningCount) => [
-  { value: "all", label: "All" },
-  { value: "running", label: `Running (${runningCount})` },
-  { value: "upcoming", label: "Upcoming" },
-  { value: "completed", label: "Completed" },
-  { value: "failed", label: "Failed" },
+  { value: "all", get label() { return t("brain.activity.all"); } },
+  { value: "running", label: t("brain.activity.runs.runningFilter", {number:formatNumber(runningCount)}) },
+  { value: "upcoming", get label() { return t("brain.activity.runs.upcoming"); } },
+  { value: "completed", get label() { return t("brain.activity.runs.completed"); } },
+  { value: "failed", get label() { return t("brain.activity.runs.failed"); } },
 ];
 /** Pulse rows are the complete live set, not a filtered historical page. */
 export function runningRunsForKind(running, kind) {
   return kind === "all" ? running : running.filter((run) => run.kind === kind);
 }
 
-const ALL_RUN_KINDS_FILTER = { value: "all", label: "All kinds" };
+const ALL_RUN_KINDS_FILTER = { value: "all", get label() { return t("brain.activity.runs.allKinds"); } };
 
 /**
  * A real filter change leaves run-detail mode and returns to the runs index.
@@ -849,16 +837,16 @@ export function applyRunFilterChange(selectedId, currentValue, nextValue, setVal
 /** Build the kind control directly from the canonical server descriptors. */
 export function runKindFilterOptions(definitions) {
   return [
-    ALL_RUN_KINDS_FILTER,
+    { ...ALL_RUN_KINDS_FILTER, label: t("debug.cognition.filterAllKinds") },
     ...definitions.map(({ kind: value, label }) => ({ value, label })),
   ];
 }
 
-/** Explanation shown only for a concrete queue kind, never for "All kinds". */
+/** Explanation shown only for a concrete queue kind, never for t("brain.activity.runs.allKinds"). */
 export function RunKindDescription({ definition }) {
   if (!definition) return null;
   return html`<p class="debug-sub cognition-run-kind-description" aria-live="polite">
-    <strong>${definition.label} runs.</strong> ${definition.description}
+    <strong>${t("brain.activity.runs.kindDescription", {kind:definition.label})}</strong> ${definition.description}
   </p>`;
 }
 
@@ -869,10 +857,10 @@ export function RunKindDescription({ definition }) {
  */
 export function GateMarker({ verdict }) {
   if (verdict === "pass") {
-    return html`<span class="cognition-gate-marker" title="The decision model judged this document worth a run">worth a run</span>`;
+    return html`<span class="cognition-gate-marker" title=${t("brain.activity.runs.worthTitle")}>${t("brain.activity.runs.worth")}</span>`;
   }
   if (verdict === "unavailable") {
-    return html`<span class="cognition-gate-marker cognition-gate-marker--warn" title="The decision model could not be reached, so the run went ahead unjudged">not judged</span>`;
+    return html`<span class="cognition-gate-marker cognition-gate-marker--warn" title=${t("brain.activity.runs.unjudgedTitle")}>${t("brain.activity.runs.unjudged")}</span>`;
   }
   return null;
 }
@@ -882,21 +870,11 @@ export function RunListRow({ run, selectedId, nowMs }) {
   const status = runDisplayStatus(run, nowMs);
   const time = runTimeLabel(run, nowMs);
   return html`
-    <${ListRow} section="runs" id=${run.id} selected=${run.id === selectedId}>
-      <div class="cognition-row-top">
-        <span class="cognition-row-pills">
-          ${status === "running" && html`<span class="cognition-live-dot" aria-hidden="true"></span>`}
-          <${Pill} color=${runStatusColor(status)}>${status}</${Pill}>
-          <span class="cognition-row-kind">${run.kind}</span>
-          <${GateMarker} verdict=${run.gateVerdict} />
-        </span>
-        <span class="cognition-row-time" title=${fmtTs(time.iso)}>${time.label}</span>
-      </div>
-      <div class="cognition-row-sub">${triggerSummary(run.trigger)}</div>
-      ${run.usage &&
-      html`<div class="cognition-row-tokens">
-        ${fmtTokens(run.usage.promptTokens + run.usage.completionTokens)} tok
-      </div>`}
+    <${ListRow} section="runs" id=${run.id} selected=${run.id === selectedId} className="brain-run-row">
+      <span class="brain-run-name">${run.kind.replaceAll("_", " ").replaceAll("-", " ")}<${GateMarker} verdict=${run.gateVerdict} /></span>
+      <span class="brain-run-trigger" title=${triggerSummary(run.trigger)}>${triggerSummary(run.trigger)}</span>
+      <span class="brain-run-state"><${Pill} color=${runStatusColor(status)}>${runStatusLabel(status)}</${Pill}></span>
+      <span class="brain-run-time" title=${fmtTs(time.iso)}>${time.label}</span>
     </${ListRow}>
   `;
 }
@@ -904,11 +882,11 @@ export function RunListRow({ run, selectedId, nowMs }) {
 function RunsTab({ selectedId, pulse }) {
   const [view, setView] = useState("all");
   const [kind, setKind] = useState("all");
-  // The disabled-Brain banner below polls the gate itself.
   const {
     data: kindData,
     error: kindError,
     loading: kindsLoading,
+    reload: reloadKinds,
   } = useLoader(getCognitionRunKinds, []);
   const kindDefinitions = kindData?.items ?? [];
   const kindFilters = runKindFilterOptions(kindDefinitions);
@@ -936,9 +914,10 @@ function RunsTab({ selectedId, pulse }) {
   const listError = view === "running" ? pulse.error : page.error;
 
   const list = html`
-    <div>
+    <div class="brain-run-results">
+      <div class="brain-run-columns" aria-hidden="true"><span>${t("brain.activity.runs.type")}</span><span>${t("brain.activity.runs.trigger")}</span><span>${t("brain.activity.state")}</span><span>${t("brain.activity.runs.time")}</span></div>
       ${runs.length === 0 && !listLoading && !listError
-        ? html`<div class="debug-empty" style="padding:16px;">No runs match these filters.</div>`
+        ? html`<div class="debug-empty"><h3>${t("brain.activity.runs.noMatches")}</h3><p>${t("brain.activity.runs.tryFilters")}</p>${(view !== "all" || kind !== "all") && html`<button class="btn-secondary" onClick=${() => { setView("all"); setKind("all"); if (selectedId) replaceRoute(cognitionPath("runs")); }}>${t("brain.activity.resetFilters")}</button>`}</div>`
         : runs.map(
             (r) => html`<${RunListRow} key=${r.id} run=${r} selectedId=${selectedId} nowMs=${nowMs} />`,
           )}
@@ -947,7 +926,7 @@ function RunsTab({ selectedId, pulse }) {
         loading=${view !== "running" && page.loadingMore}
         error=${view !== "running" && page.loadMoreError}
         onLoadMore=${page.loadMore}
-        label="Load more runs"
+        label=${t("brain.activity.runs.loadMore")}
       />
     </div>
   `;
@@ -961,80 +940,85 @@ function RunsTab({ selectedId, pulse }) {
           value=${view}
           onChange=${(nextView) => applyRunFilterChange(selectedId, view, nextView, setView)}
         />
-        <label class="debug-operations-kind">Run type
-          <select aria-label="Run type" value=${kind}
+        <label class="debug-operations-kind">${t("brain.activity.runs.type")}
+          <select aria-label=${t("brain.activity.runs.type")} value=${kind}
             onChange=${(event) => applyRunFilterChange(selectedId, kind, event.target.value, setKind)}>
             ${kindFilters.map((option) => html`<option value=${option.value}>${option.label}</option>`)}
           </select>
         </label>
       </div>
       <${RunKindDescription} definition=${selectedKind} />
-      <${LoadState} loading=${listLoading || kindsLoading} error=${listError || kindError} />
-      <p class="debug-operations-count">${runs.length} ${view === "running" ? "running" : "loaded"} ${runs.length === 1 ? "run" : "runs"}</p>
-      ${selectedId && html`<a class="debug-operations-back" href=${cognitionPath("runs")} onClick=${(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        navigate(cognitionPath("runs"));
-      }}>← Back to runs</a>`}
+      <${LoadState} loading=${listLoading || kindsLoading} error=${listError || kindError} onRetry=${() => { page.reload(); pulse.reload(); reloadKinds(); }} />
+      <p class="debug-operations-count">${t(view === "running" ? "brain.activity.runs.runningCount" : "brain.activity.runs.count", {count:runs.length,number:formatNumber(runs.length)})}</p>
       <${MasterDetail}
         list=${list}
-        detail=${selectedId ? html`<${RunDetail} id=${selectedId} />` : runs.length ? html`<${EmptyDetail} noun="run" />` : null}
+        detail=${selectedId ? html`<${RunDetail} key=${selectedId} id=${selectedId} />` : null}
       />
     </section>
   `;
 }
 
-function RunDetail({ id }) {
+export function RunDetail({ id }) {
+  const [tab, setTab] = useState("transcript");
   const { data, error, loading, reload } = useLoader(() => getCognitionRun(id), [id]);
   useAutoReload(reload, 10_000);
-  if (loading || error) return html`<div style="padding:8px;"><${LoadState} loading=${loading} error=${error} /></div>`;
+  if (loading || error) return html`<div class="cognition-detail-body"><div class="cognition-detail-titlebar"><${InspectorClose} href=${cognitionPath("runs")} label=${t("brain.activity.runs.close")} /></div><${LoadState} loading=${loading} error=${error} onRetry=${reload} /></div>`;
   const { run, transcripts } = data;
   const decisions = data.decisions ?? [];
   const status = run ? runDisplayStatus(run) : null;
   return html`
     <div class="cognition-detail-body">
       <div class="cognition-detail-titlebar">
-        <h2 class="cognition-detail-title">${run?.kind ? run.kind.replaceAll("_", " ") : "Agent"} run</h2>
+        <${InspectorClose} href=${cognitionPath("runs")} label=${t("brain.activity.runs.close")} />
+        <h2 class="cognition-detail-title">${t("brain.activity.runs.title", {kind:run?.kind ? run.kind.replaceAll("_", " ") : "Agent"})}</h2>
         ${annotate({ targetType: "agent_run", targetId: id, label: run ? `${run.kind} run ${id}` : `Run ${id}` })}
       </div>
       ${run
         ? html`
           <div style="margin-bottom:12px; display:flex; align-items:center; gap:8px;">
             ${status === "running" && html`<span class="cognition-live-dot" aria-hidden="true"></span>`}
-            <${Pill} color=${runStatusColor(status)}>${status}</${Pill}>
+            <${Pill} color=${runStatusColor(status)}>${runStatusLabel(status)}</${Pill}>
             <span style="color:var(--text-secondary);">${run.kind}</span>
           </div>
           ${run.status === "failed" && run.lastError
             ? html`<div class="debug-error" style="margin-bottom:12px;">
-                ⚠️ FAILED: ${run.lastError}
+                ${t("brain.activity.runs.failedError", {error:run.lastError})}
                 ${run.failureCode
                   ? html`<span class="agent-msg-error-codes"><code>${run.failureCode}</code></span>`
                   : null}
               </div>`
             : ""}
-          <${Field} label="Triggered by"><${TriggerDetail} trigger=${run.trigger} /></${Field}>
-          ${run.loopId && html`<${Field} label="Checks loop"><${EntityId} kind="loop" id=${run.loopId} /></${Field}>`}
-          <${Field} label="Tokens">${runUsageLabel(run, transcripts)}</${Field}>
-          <${Field} label="Enqueued">${fmtTs(run.enqueuedAt)}</${Field}>
-          ${status === "scheduled" || status === "retrying"
-            ? html`<${Field} label=${status === "retrying" ? "Retries at" : "Fires at"}>
-                ${fmtTs(run.nextAttemptAt)}
-                <span class="cognition-dim"> (${fmtRel(run.nextAttemptAt)})</span>
-              </${Field}>`
-            : ""}
-          <${Field} label="Last attempt">${fmtTs(run.lastAttemptAt)}</${Field}>
-          <${Field} label="Completed">${fmtTs(run.completedAt)}</${Field}>
-        `
-        : html`<div class="debug-empty" style="margin-bottom:12px;">The run row was pruned (retention window) — its transcript survives below.</div>`}
+          <${Field} label=${t("brain.activity.runs.triggeredBy")}><${TriggerDetail} trigger=${run.trigger} /></${Field}>
+        ` : html`<div class="debug-empty">${t("brain.activity.runs.pruned")}</div>`}
+      <div class="brain-inspector-tabs" aria-label=${t("brain.activity.runs.sections")}>
+        <${InspectorSections} options=${[
+          { value: "transcript", get label() { return t("brain.activity.runs.transcript"); }, count: transcripts.length },
+          { value: "decisions", get label() { return t("brain.activity.decisions"); }, count: decisions.length + (data.knowledgeDecisions?.length ?? 0) },
+          { value: "metadata", get label() { return t("brain.activity.runs.details"); } },
+        ]} value=${tab} onChange=${setTab} />
+      </div>
+      ${tab === "metadata" && html`<section aria-label=${t("brain.activity.runs.details")}>
+        ${run && html`
+          ${run.loopId && html`<${Field} label=${t("brain.activity.runs.checksLoop")}><${EntityId} kind="loop" id=${run.loopId} /></${Field}>`}
+          <${Field} label=${t("brain.activity.tokens")}>${runUsageLabel(run, transcripts)}</${Field}>
+          <${Field} label=${t("brain.activity.runs.enqueued")}>${fmtTs(run.enqueuedAt)}</${Field}>
+          ${["scheduled", "retrying"].includes(status) && html`<${Field} label=${status === "retrying" ? t("brain.activity.runs.retriesAt") : t("brain.activity.runs.firesAt")}>${fmtTs(run.nextAttemptAt)}</${Field}>`}
+          <${Field} label=${t("brain.activity.runs.lastAttempt")}>${fmtTs(run.lastAttemptAt)}</${Field}>
+          <${Field} label=${t("brain.activity.runs.completed")}>${fmtTs(run.completedAt)}</${Field}>
+        `}
 
-      <${Field} label="Run ID"><span class="cognition-mono">${id}</span></${Field}>
-        ${run && html`<${Field} label="Attempts">${run.attempts}</${Field}>
-          <${Field} label="Dedupe key">${run.dedupeKey ? html`<code>${run.dedupeKey}</code>` : "—"}</${Field}>`}
-      ${decisions.length > 0 && html`<details class="cognition-decision-details"><summary>Admission and record checks (${decisions.length})</summary><${DecisionSection} decisions=${decisions} /></details>`}
-      <${DecisionList} title="Synthesis checks" decisions=${data.knowledgeDecisions} audit=${data.knowledgeDecisionAudit} />
-
-      <h3 class="cognition-section">Transcript${transcripts.length > 1 ? "s" : ""} (${transcripts.length})</h3>
-      <${TranscriptSlot} id=${id} transcripts=${transcripts} gated=${status === "gated"} />
+      <${Field} label=${t("brain.activity.runs.runId")}><span class="cognition-mono">${id}</span></${Field}>
+        ${run && html`<${Field} label=${t("brain.activity.runs.attempts")}>${formatNumber(run.attempts)}</${Field}>
+          <${Field} label=${t("brain.activity.runs.dedupe")}>${run.dedupeKey ? html`<code>${run.dedupeKey}</code>` : "—"}</${Field}>`}
+      </section>`}
+      ${tab === "decisions" && html`<section aria-label=${t("brain.activity.runs.decisionSection")}>
+        <${DecisionSection} decisions=${decisions} />
+        <${DecisionList} title=${t("brain.activity.runs.synthesisChecks")} decisions=${data.knowledgeDecisions} audit=${data.knowledgeDecisionAudit} />
+        ${decisions.length === 0 && !(data.knowledgeDecisions?.length) && html`<p class="brain-empty">${t("brain.activity.runs.noChecks")}</p>`}
+      </section>`}
+      ${tab === "transcript" && html`<section aria-label=${t("brain.activity.runs.transcriptSection")}>
+        <${TranscriptSlot} id=${id} transcripts=${transcripts} gated=${status === "gated"} />
+      </section>`}
     </div>
   `;
 }
@@ -1049,10 +1033,10 @@ export function TranscriptSlot({ id, transcripts, gated }) {
   if (transcripts.length > 0) return html`<${TranscriptViewer} key=${id} refs=${transcripts} />`;
   if (gated) {
     return html`<div class="debug-empty">
-      The decision model skipped this document, so no agent turn ran and there is no transcript.
+      ${t("brain.activity.runs.skippedTranscript")}
     </div>`;
   }
-  return html`<div class="debug-empty">No transcript stored for this run.</div>`;
+  return html`<div class="debug-empty">${t("brain.activity.runs.noTranscript")}</div>`;
 }
 
 // ── Decision model ──
@@ -1061,7 +1045,7 @@ export function TranscriptSlot({ id, transcripts, gated }) {
 export function DecisionSection({ decisions }) {
   if (!decisions || decisions.length === 0) return null;
   return html`
-    <h3 class="cognition-section">Decision model${decisions.length > 1 ? ` (${decisions.length})` : ""}</h3>
+    <h3 class="cognition-section">${t("brain.activity.runs.decisionsCount", {countLabel:decisions.length > 1 ? ` (${formatNumber(decisions.length)})` : ""})}</h3>
     ${decisions.map((d) => html`<${DecisionCard} key=${d.id} decision=${d} />`)}
   `;
 }
@@ -1085,28 +1069,28 @@ export function TranscriptViewer({ refs, loadTranscript = getCognitionTranscript
     () => (fileName ? loadTranscript(fileName) : Promise.resolve({ transcript: null })),
     [fileName],
   );
-  const t = data?.transcript;
+  const transcript = data?.transcript;
   return html`
     <div>
       ${refs.length > 1 && html`
         <div style="margin-bottom:10px;">
           <${Segmented}
-            options=${refs.map((r) => ({ value: r.fileName, label: `attempt ${r.attempt}` }))}
+            options=${refs.map((r) => ({ value: r.fileName, label: t("brain.activity.transcript.attempt", {number:formatNumber(r.attempt)}) }))}
             value=${fileName}
             onChange=${setFileName}
           />
         </div>
       `}
       <${LoadState} loading=${loading} error=${error} />
-      ${t && html`
+      ${transcript && html`
         <div class="cognition-transcript-block">
           <div class="cognition-transcript-toolbar">
-            <span class="cognition-transcript-toolbar-label">Transcript</span>
+            <span class="cognition-transcript-toolbar-label">${t("brain.activity.runs.transcript")}</span>
             <${Segmented}
               className="cognition-transcript-mode"
               options=${[
-                { value: "formatted", label: "Formatted" },
-                { value: "raw", label: "Raw" },
+                { value: "formatted", get label() { return t("brain.activity.transcript.formatted"); } },
+                { value: "raw", get label() { return t("brain.activity.transcript.raw"); } },
               ]}
               value=${mode}
               onChange=${setMode}
@@ -1114,12 +1098,12 @@ export function TranscriptViewer({ refs, loadTranscript = getCognitionTranscript
           </div>
           <div class="cognition-transcript">
             <div class="cognition-transcript-meta">
-              attempt ${t.attempt} · ${t.kind} · ${fmtTs(new Date(t.startedAt).toISOString())} → ${fmtTs(new Date(t.finishedAt).toISOString())} · ${t.outcome}
+              ${t("brain.activity.transcript.receipt", {attempt:formatNumber(transcript.attempt),kind:transcript.kind,started:fmtTs(new Date(transcript.startedAt).toISOString()),finished:fmtTs(new Date(transcript.finishedAt).toISOString()),outcome:transcript.outcome})}
             </div>
-            <${TranscriptUsage} transcript=${t} />
+            <${TranscriptUsage} transcript=${transcript} />
             ${mode === "raw"
-              ? html`<${RawTranscriptBody} t=${t} />`
-              : html`<${FormattedTranscript} t=${t} />`}
+              ? html`<${RawTranscriptBody} t=${transcript} />`
+              : html`<${FormattedTranscript} t=${transcript} />`}
           </div>
         </div>
       `}
@@ -1129,31 +1113,31 @@ export function TranscriptViewer({ refs, loadTranscript = getCognitionTranscript
 
 // Raw view — the full-fidelity event dump: one line per event (its type +
 // JSON payload), then the assistant's final text. The debugging fallback.
-function RawTranscriptBody({ t }) {
+function RawTranscriptBody({ t: transcript }) {
   return html`
-    ${(t.events ?? []).length > 0 && html`
+    ${(transcript.events ?? []).length > 0 && html`
       <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:10px;">
-        ${t.events.map((ev, i) => html`
+        ${transcript.events.map((ev, i) => html`
           <div key=${i} class="cognition-transcript-raw-line">
             <span style="color:var(--accent);">${ev.type}</span> ${ev.payload ? html`<${JsonCode} text=${JSON.stringify(ev.payload)} />` : ""}
           </div>
         `)}
       </div>
     `}
-    <div class="cognition-transcript-final-label">Final text</div>
-    <${AssistantMarkdown} text=${t.finalText || "—"} />
+    <div class="cognition-transcript-final-label">${t("brain.activity.transcript.finalText")}</div>
+    <${AssistantMarkdown} text=${transcript.finalText || "—"} />
   `;
 }
 
-// A dimmed, collapsible reasoning block. The interactive view's `ThinkingBlock`
+// A dimmed reasoning section. The interactive view's `ThinkingBlock`
 // is a live-stream affordance that renders nothing once its turn has settled,
 // so a settled transcript needs its own always-showable rendering.
 function TranscriptThinking({ text }) {
   return html`
-    <details class="cognition-transcript-thinking" style="margin:4px 0;">
-      <summary style="cursor:pointer; color:var(--text-secondary); font-size:12px;">Thinking</summary>
+    <section class="cognition-transcript-thinking" style="margin:4px 0;" aria-label=${t("brain.activity.transcript.thinking")}>
+      <h4 style="color:var(--text-secondary); font-size:12px; font-weight:500; margin:0;">${t("brain.activity.transcript.thinking")}</h4>
       <div style="white-space:pre-wrap; color:var(--text-secondary); font-size:12px; margin-top:4px; padding-left:8px; border-left:2px solid var(--border-subtle,rgba(255,255,255,0.12));">${text}</div>
-    </details>
+    </section>
   `;
 }
 
@@ -1216,20 +1200,20 @@ function FormattedTurn({ turn }) {
 // produced no assistant text (e.g. a tool-only run, or a backend that emitted
 // only a final answer) the stored `finalText` is surfaced as a highlighted
 // final-answer block so the answer is never lost.
-function FormattedTranscript({ t }) {
-  const turns = transcriptEventsToTurns(t.events ?? []);
+function FormattedTranscript({ t: transcript }) {
+  const turns = transcriptEventsToTurns(transcript.events ?? []);
   const hasText = turns.some((turn) => turn.parts.some((p) => p.kind === "text"));
-  const finalText = t.finalText || "";
+  const finalText = transcript.finalText || "";
   const isEmpty = turns.length === 0 && !finalText;
   return html`
     <div class="cognition-transcript-formatted">
       ${isEmpty
-        ? html`<div class="debug-empty">This run produced no transcript events.</div>`
+        ? html`<div class="debug-empty">${t("brain.activity.transcript.empty")}</div>`
         : turns.map((turn, i) => html`<${FormattedTurn} key=${i} turn=${turn} />`)}
       ${!hasText && finalText
         ? html`
           <div class="cognition-transcript-final" style="margin-top:10px;">
-            <div class="cognition-transcript-final-label">Final answer</div>
+            <div class="cognition-transcript-final-label">${t("brain.activity.transcript.finalAnswer")}</div>
             <div class="agent-msg agent-msg-assistant">
               <div class="agent-msg-body">
                 <${AssistantMarkdown} text=${finalText} />
@@ -1243,7 +1227,7 @@ function FormattedTranscript({ t }) {
 
 // ── Provenance ───────────────────────────────────────────────────────
 
-// "Why am I seeing this?" — the procedure behind a durable artifact, named.
+// Artifact provenance — the procedure behind a durable artifact, named.
 // A run id alone answers nothing: it is opaque, and its queue row is pruned.
 // An artifact created before attribution existed reports that plainly rather
 // than showing a plausible-looking guess.
@@ -1252,7 +1236,7 @@ export function ArtifactProvenance({ provenance }) {
   const { workflow, modelId, settledAt, runId } = provenance;
   if (!workflow) {
     return html`<span class="cognition-id-empty"
-      >not recorded — this predates run attribution (${runId})</span
+      >${t("debug.cognition.provenanceNotRecorded", { runId })}</span
     >`;
   }
   return html`
@@ -1269,49 +1253,39 @@ export function ArtifactProvenance({ provenance }) {
 
 // ── Memory ───────────────────────────────────────────────────────────
 
-function BehavioralNotesTab() {
-  // The disabled-Brain banner below polls the gate itself.
+export function BehavioralNotesTab() {
+  const [mode, setMode] = useState("readable");
   const notes = useLoader(() => getCognitionNotes(), []);
   const notesText = notes.data?.content ?? "";
 
-  return html`
-    <div class="cognition-memory">
-      <${BrainInactiveBanner} />
-      <section style="margin-bottom:24px;">
-        <div class="cognition-detail-titlebar">
-          ${annotate({ targetType: "agent_notes", label: "Agent notes" })}
-        </div>
-        <p class="debug-sub" style="margin:0 0 10px;">
-          Standing preferences and lessons that guide how the agent works. Grounded subject knowledge belongs in the <a href="/portal/debug/brain/knowledge">Library</a>.
-        </p>
-        <${LoadState} loading=${notes.loading} error=${notes.error} />
-        ${!notes.loading && !notes.error && html`
-          <pre class="cognition-notes">${
-            notesText.length > 0 ? notesText : "(the notes file is empty)"}</pre>
-        `}
-      </section>
+  return html`<section class="cognition-memory" aria-label=${t("brain.activity.notes.title")}>
+    <div class="brain-notes-toolbar">
+      <${Segmented} options=${[{ value: "readable", get label() { return t("brain.activity.notes.readable"); } }, { value: "raw", get label() { return t("brain.activity.notes.raw"); } }]} value=${mode} onChange=${setMode} />
+      <span>${t("brain.activity.notes.characters", {count:notesText.length,number:formatNumber(notesText.length)})}</span>
+      <button class="kn-button" disabled=${notes.loading} onClick=${notes.reload}>${t("brain.activity.notes.refresh")}</button>
+      ${annotate({ targetType: "agent_notes", label: "Agent notes" })}
     </div>
-  `;
+    <p class="debug-sub">${t("brain.activity.notes.guidance")} <a href="/portal/debug/brain/knowledge">${t("brain.activity.notes.libraryGuidance")}</a></p>
+    <${LoadState} loading=${notes.loading} error=${notes.error} onRetry=${notes.reload} />
+    ${!notes.loading && !notes.error && (notesText.length > 0
+      ? mode === "raw" ? html`<pre class="cognition-notes">${notesText}</pre>` : html`<div class="brain-notes-reader"><${AssistantMarkdown} text=${notesText} /></div>`
+      : html`<div class="brain-notes-empty"><h2>${t("brain.activity.notes.emptyTitle")}</h2><p>${t("brain.activity.notes.emptyBody")}</p></div>`)}
+  </section>`;
 }
 
 // ── Rail + root ──────────────────────────────────────────────────────
 
 const SECTION_INTROS = {
-  runs: ["Agent runs", "Inspect decisions, scheduled work, transcripts, and costs."],
-  notes: ["Behavioral notes", "Standing preferences and lessons used by the agent."],
-  observations: [
-    "Observations",
-    "What agent runs noted for the morning brief, how the decision model scored each one, and whether it shipped, waits or closed.",
-  ],
-  interest: [
-    "Interest",
-    "What the owner told Omnesis they care about — tasks accepted or ignored, thumbs on brief items, statements in the brief — and how the suggestion gate used it.",
-  ],
-  calibration: ["Confidence & feedback", "Compare stated confidence with observed outcomes."],
-  bootstrap: ["Discovery", "Build knowledge from recent evidence and deliberately explore older history."],
+  overview: ["brain.activity.intro.overview.title", "brain.activity.intro.overview.description"],
+  runs: ["brain.activity.intro.runs.title", "brain.activity.intro.runs.description"],
+  notes: ["brain.activity.intro.notes.title", "brain.activity.intro.notes.description"],
+  observations: ["brain.activity.intro.observations.title", "brain.activity.intro.observations.description"],
+  interest: ["brain.activity.intro.interest.title", "brain.activity.intro.interest.description"],
+  calibration: ["brain.activity.intro.calibration.title", "brain.activity.intro.calibration.description"],
+  bootstrap: ["brain.activity.intro.bootstrap.title", "brain.activity.intro.bootstrap.description"],
 };
 
-export function CognitionView({ subTab, selectedId, developer = false } = {}) {
+export function CognitionView({ subTab, selectedId, developer = false, navigation } = {}) {
   // Mirror developer mode for the per-item annotate buttons rendered deep in
   // this page's detail panes (see `pageDevMode` / `annotate`). Synchronous,
   // before children render.
@@ -1320,9 +1294,12 @@ export function CognitionView({ subTab, selectedId, developer = false } = {}) {
   const pulse = useCognitionPulse();
 
   return html`
-    <div class="cognition-view">
-      ${SECTION_INTROS[section] && html`<header class="debug-section-heading"><h1>${SECTION_INTROS[section][0]}</h1><p>${SECTION_INTROS[section][1]}</p></header>`}
+    <${Fragment}>
+    ${navigation && navigation(html`<${BrainStatus} pulse=${pulse} />`)}
+    <div class=${`cognition-view brain-workbench brain-section-${section}`}>
+      ${SECTION_INTROS[section] && html`<header class="debug-section-heading"><h1>${t(SECTION_INTROS[section][0])}</h1><p>${t(SECTION_INTROS[section][1])}</p></header>`}
         <div class="cognition-content">
+          ${section === "overview" && html`<${BrainOverview} pulse=${pulse} />`}
           ${section === "knowledge" && html`<${KnowledgeTab} selectedId=${selectedId} developer=${developer} />`}
           ${section === "observations" && html`<${ObservationsTab} selectedId=${selectedId} />`}
           ${section === "maintenance" && html`<${KnowledgeMaintenanceTab} selectedId=${selectedId} />`}
@@ -1333,5 +1310,6 @@ export function CognitionView({ subTab, selectedId, developer = false } = {}) {
           ${section === "bootstrap" && html`<${BootstrapTab} />`}
         </div>
     </div>
+    </${Fragment}>
   `;
 }

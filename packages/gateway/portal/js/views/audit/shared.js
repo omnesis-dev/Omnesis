@@ -19,11 +19,14 @@
 
 import { html } from "htm/preact";
 import { ThinkingDots } from "../../components/thinking-dots.js";
+import { StatusMark } from "../shared/privacy-vocabulary.js";
 
 import { LoadMore } from "../../components/load-more.js";
 import { KindIcon } from "../../lib/device-kind-icon.js";
 import { AssistantMarkdown } from "../../components/agent/assistant-markdown.js";
 import { policyEditorPath } from "../../lib/policy-path.js";
+import { withReturnPath } from "../../lib/return-path.js";
+import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
 import { AgentIcon, agentIconForApp } from "../access/agent-brand.js";
 
@@ -68,63 +71,60 @@ const OUTCOME_TONE = {
   canceled: "kept",
 };
 
-const OUTCOME_LABELS = {
-  checking: "Checking",
-  needs_review: "Needs your review",
-  ready: "Approved, waiting for agent",
-  shared: "Shared with the agent",
-  shared_with_reductions: "Shared with details removed",
-  not_shared: "Not shared",
-  failed: "Nothing shared; check failed",
-  canceled: "Canceled",
-};
+function outcomeLabel(outcome) {
+  switch (outcome) {
+    case "checking": return t("access.audit.shared.outcomeChecking");
+    case "needs_review": return t("access.audit.shared.outcomeNeedsReview");
+    case "ready": return t("access.audit.shared.outcomeReady");
+    case "shared": return t("access.audit.shared.outcomeShared");
+    case "shared_with_reductions": return t("access.audit.shared.outcomeSharedReduced");
+    case "not_shared": return t("access.audit.shared.outcomeNotShared");
+    case "failed": return t("access.audit.shared.outcomeFailed");
+    case "canceled": return t("access.audit.shared.outcomeCanceled");
+    default: return null;
+  }
+}
+
+export function privacyOutcomeDisplay(outcome) {
+  const label = outcomeLabel(outcome);
+  if (!label) return { tone: "unknown", label: t("access.audit.shared.outcomeUnknown"), known: false };
+  return { tone: OUTCOME_TONE[outcome], label, known: true };
+}
 
 /**
- * How one exchange outcome presents: its chip tone, its label, and whether this
- * portal recognises it at all.
- *
- * A gateway ahead of the portal can name an outcome this build has never heard
- * of, so the unknown case is a real one rather than a defensive branch. It
- * never borrows the copy of a state it might not be — reading "Checking" for a
- * released answer, on the one screen whose job is reporting what left the
- * machine, is the worst reading available. It gets a neutral chip that says the
- * outcome could not be read, and `known` lets a caller that needs a truthful
- * phrase (a page title, say) choose something else entirely.
+ * A released answer the agent has not collected yet, said by who released it:
+ * "Approved" when the owner did, "Released" when the policy did. Either way it
+ * waits for the agent (`waitingOn: "agent"`), never for the owner.
  */
-export function privacyOutcomeDisplay(outcome) {
-  const label = OUTCOME_LABELS[outcome];
-  if (!label) return { tone: "unknown", label: "Outcome not recognised", known: false };
-  return { tone: OUTCOME_TONE[outcome], label, known: true };
+function readyLabel(exchange, recipient) {
+  return exchange?.userDecision === "approved"
+    ? t("access.audit.shared.readyFor", { recipient })
+    : t("access.audit.shared.releasedFor", { recipient });
 }
 
 export function privacyExchangeOutcomeDisplay(exchange) {
   const display = privacyOutcomeDisplay(exchange?.outcome);
   const recipient = externalAgentReference(exchange);
-  if (exchange?.outcome === "ready") return { ...display, label: `Approved, waiting for ${recipient}` };
-  if (exchange?.outcome === "shared") return { ...display, label: `Shared with ${recipient}` };
+  if (exchange?.outcome === "ready") return { ...display, label: readyLabel(exchange, recipient) };
+  if (exchange?.outcome === "shared") return { ...display, label: t("access.audit.shared.sharedWith", { recipient }) };
   if (exchange?.outcome === "shared_with_reductions") {
-    return { ...display, label: `Shared with ${recipient}, details removed` };
+    return { ...display, label: t("access.audit.shared.sharedWithReduced", { recipient }) };
   }
   if (exchange?.outcome !== "failed") return display;
   return {
     ...display,
     label: privacyAnswerGenerationFailed(exchange)
-      ? "Nothing shared; answer failed"
-      : "Nothing shared; privacy check failed",
+      ? t("access.audit.shared.failedAnswer")
+      : t("access.audit.shared.failedCheck"),
   };
 }
 
-/**
- * The status filter over the feed, as the four answers a reader is looking for
- * when they narrow it: what left, what did not, what broke, and what has not
- * finished. Every outcome belongs to exactly one of them.
- */
 export const PRIVACY_FEED_FILTERS = [
-  { value: "all", label: "All" },
-  { value: "shared", label: "Shared" },
-  { value: "not_shared", label: "Not shared" },
-  { value: "failed", label: "Failed" },
-  { value: "waiting", label: "Waiting" },
+  { value: "all", get label() { return t("access.audit.shared.filterAll"); } },
+  { value: "shared", get label() { return t("access.audit.shared.filterShared"); } },
+  { value: "not_shared", get label() { return t("access.audit.shared.filterNotShared"); } },
+  { value: "failed", get label() { return t("access.audit.shared.filterFailed"); } },
+  { value: "waiting", get label() { return t("access.audit.shared.filterWaiting"); } },
 ];
 
 const FEED_FILTER_BY_OUTCOME = {
@@ -159,46 +159,37 @@ export function privacyFeedFilterMatches(filter, exchange) {
  *
  * Every row opens with the caller's name — "Atlas Desk asked" — so an outcome
  * that names the recipient again spends the row's width restating the word
- * beside it. Only the three labels that interpolate a recipient are shortened;
- * every other outcome already says the one thing it has to say.
+ * beside it. The shared labels are shortened; a released answer keeps the
+ * recipient, because "waiting" alone does not say who it waits for, and a row
+ * that reads as waiting on the owner after the owner approved it misleads.
  */
-const FEED_OUTCOME_LABELS = {
-  ready: "Approved, waiting",
-  shared: "Shared",
-  shared_with_reductions: "Shared, details removed",
-};
-
-/**
- * Outcomes that have settled the way the operator expects them to.
- *
- * A page where nine rows in ten are a filled chip spends its loudest mark on
- * its most ordinary fact, and the one row that wants a decision has nothing
- * left to be louder than. These render as a mark in the outcome's colour
- * against the row's own text; the tones outside this set — a review still
- * owed, a failure, an outcome this build cannot read — keep the chip.
- */
-const QUIET_OUTCOME_TONES = new Set(["released", "reduced", "kept", "waiting"]);
+function feedOutcomeLabel(outcome) {
+  switch (outcome) {
+    case "shared": return t("access.audit.shared.feedShared");
+    case "shared_with_reductions": return t("access.audit.shared.feedSharedReduced");
+    default: return null;
+  }
+}
 
 export function privacyFeedOutcomeDisplay(exchange) {
   const display = privacyExchangeOutcomeDisplay(exchange);
-  const label = FEED_OUTCOME_LABELS[exchange?.outcome];
+  const label = feedOutcomeLabel(exchange?.outcome);
   return display.known && label ? { ...display, label } : display;
 }
 
 /**
- * One exchange's outcome, on a row in a list of them.
+ * One exchange's outcome, on a row in a list of them: a mark in the outcome's
+ * colour beside a muted label. A page where every row wears a filled chip
+ * spends its loudest mark on its most ordinary fact; the review a row still
+ * owes stands out by its label's colour and weight rather than by a badge.
  */
 export function PrivacyFeedOutcome({ exchange }) {
   const display = privacyFeedOutcomeDisplay(exchange);
-  if (!QUIET_OUTCOME_TONES.has(display.tone)) {
-    return html`<span class=${`privacy-chip privacy-chip--${display.tone}`}>${display.label}</span>`;
-  }
-  return html`<span class=${`privacy-status privacy-status--${display.tone}`}>
-    ${exchange?.status === "running"
-      ? html`<${ThinkingDots} />`
-      : html`<span class="privacy-status-dot" aria-hidden="true"></span>`}
-    ${display.label}
-  </span>`;
+  return html`<${StatusMark}
+    tone=${display.tone}
+    label=${display.label}
+    marker=${exchange?.status === "running" ? html`<${ThinkingDots} />` : null}
+  />`;
 }
 
 export function PrivacyOutcome({ outcome, exchange }) {
@@ -237,7 +228,7 @@ export function PrivacyAuditStatus({ status }) {
 }
 
 export function externalAgentName(value) {
-  return value?.externalAgent?.displayName || value?.displayName || "External agent";
+  return value?.externalAgent?.displayName || value?.displayName || t("access.audit.shared.externalAgent");
 }
 
 /**
@@ -263,7 +254,7 @@ export function externalAgentNarrativeName(value) {
 
 export function externalAgentReference(value) {
   const name = externalAgentNarrativeName(value);
-  return name === "External agent" ? "the external agent" : name;
+  return name === t("access.audit.shared.externalAgent") ? t("access.audit.shared.theExternalAgent") : name;
 }
 
 export function externalAgentConnectionName(value) {
@@ -297,8 +288,26 @@ export function ExternalAgentGlyph() {
   </svg>`;
 }
 
+/** The owner, deciding: a person. */
+export function OwnerGlyph() {
+  return html`<svg
+    class="privacy-glyph privacy-glyph--owner"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="12" cy="8.5" r="3.5" />
+    <path d="M5 19.5C5.9 16.3 8.7 14.5 12 14.5C15.3 14.5 18.1 16.3 19 19.5" />
+  </svg>`;
+}
+
 /** Omnesis itself, drafting inside the boundary. */
-function OmnesisGlyph() {
+export function OmnesisGlyph() {
   return html`<span class="privacy-glyph privacy-glyph--omnesis omnesis-mark" aria-hidden="true"></span>`;
 }
 
@@ -400,12 +409,12 @@ function titleCase(value) {
  */
 function privacyFindingLabel(finding) {
   if (finding?.subject === "other_person" || finding?.subject === "multiple_people") {
-    return "Another person";
+    return t("access.audit.shared.anotherPerson");
   }
   const raw = String(finding?.category ?? "").trim();
-  const category = titleCase(raw || "Sensitive information");
+  const category = titleCase(raw || t("access.audit.shared.sensitiveInfo"));
   return finding?.detailLevel === "exact" && !category.startsWith("Exact ")
-    ? `Exact ${category.toLowerCase()}`
+    ? t("access.audit.shared.exactCategory", { category: category.toLowerCase() })
     : category;
 }
 
@@ -425,19 +434,19 @@ const PRIVACY_REVIEW_FAILURES = new Set([
 export function privacyPauseCopy(review) {
   if (AUTOMATIC_CHECK_FALLBACKS.has(review?.fallbackCause)) {
     return {
-      title: "Automatic privacy check unavailable",
-      message: "Omnesis could not verify this answer automatically, so nothing was shared. Review the exact answer shown above.",
+      title: t("access.audit.shared.pauseUnavailableTitle"),
+      message: t("access.audit.shared.pauseUnavailableMessage"),
     };
   }
   if (review?.fallbackCause === "hard_stop") {
     return {
-      title: "This answer cannot be shared",
-      message: "Omnesis detected information that its privacy boundary does not allow to leave.",
+      title: t("access.audit.shared.pauseHardStopTitle"),
+      message: t("access.audit.shared.pauseHardStopMessage"),
     };
   }
   return {
-    title: "Your privacy policy asks you to decide",
-    message: review?.rationale || "Nothing will be shared unless you approve this exact answer.",
+    title: t("access.audit.shared.pausePolicyTitle"),
+    message: review?.rationale || t("access.audit.shared.pausePolicyFallback"),
   };
 }
 
@@ -539,51 +548,52 @@ export function exchangeDecisionCopy(exchange) {
   const recipient = externalAgentReference(exchange);
   if (isHardStop(exchange)) {
     return isPostApprovalHardStop(exchange)
-      ? "You approved this once, but Omnesis blocked it. Nothing was shared."
-      : "Omnesis blocked this answer automatically. Nothing was shared.";
+      ? t("access.audit.shared.decisionPostHardStop")
+      : t("access.audit.shared.decisionAutoHardStop");
   }
   if (exchange?.userDecision === "approved_but_blocked") {
-    return "You approved this once, but Omnesis blocked it. Nothing was shared.";
+    return t("access.audit.shared.decisionPostHardStop");
   }
   if (exchange?.userDecision === "approved") {
+    const waitingRecipient = recipient === t("access.audit.shared.theExternalAgent")
+      ? t("access.audit.shared.theExternalAgentCap")
+      : recipient;
     return exchange.outcome === "ready"
-      ? `You approved this once. ${recipient === "the external agent" ? "The external agent" : recipient} has not received it yet.`
-      : `You shared this once, and ${recipient} received it.`;
+      ? t("access.audit.shared.decisionApprovedWaiting", { recipient: waitingRecipient })
+      : t("access.audit.shared.decisionApprovedShared", { recipient });
   }
-  if (exchange?.userDecision === "denied") return "You chose not to share. Nothing was shared.";
-  if (exchange?.userDecision === "expired") return "The review expired. Nothing was shared.";
+  if (exchange?.userDecision === "denied") return t("access.audit.shared.decisionDenied");
+  if (exchange?.userDecision === "expired") return t("access.audit.shared.decisionExpired");
   if (exchange?.outcome === "shared") {
-    return `Your policy allowed this answer, and ${recipient} received it.`;
+    return t("access.audit.shared.decisionPolicyShared", { recipient });
   }
   if (exchange?.outcome === "shared_with_reductions") {
-    return `Omnesis removed details from this answer, then ${recipient} received the rest.`;
+    return t("access.audit.shared.decisionPolicyReduced", { recipient });
   }
   if (exchange?.outcome === "ready") {
-    return `Omnesis approved this answer, but ${recipient} has not received it yet.`;
+    return t("access.audit.shared.decisionAutoReady", { recipient });
   }
   if (exchange?.outcome === "needs_review") {
-    return "Omnesis is holding this answer until you decide. Nothing has been shared.";
+    return t("access.audit.shared.decisionNeedsReview");
   }
   if (exchange?.outcome === "checking") {
-    return "Omnesis is still checking this answer. Nothing has been shared.";
+    return t("access.audit.shared.decisionChecking");
   }
   if (exchange?.denialReason === "approval_not_available") {
-    return "The privacy check recommended approval, but this request has no approval flow."
-      + " Omnesis did not share the answer.";
+    return t("access.audit.shared.decisionNoApprovalFlow");
   }
   if (exchange?.outcome === "failed"
     && AUTOMATIC_CHECK_FALLBACKS.has(exchange?.review?.fallbackCause)) {
-    return "Omnesis could not verify this automatically. Nothing was shared.";
+    return t("access.audit.shared.decisionAutoCheckFallback");
   }
   if (exchange?.outcome === "failed") {
     return privacyAnswerGenerationFailed(exchange)
-      ? "The privacy check did not run because Omnesis produced no answer. Nothing was shared."
-      : "The privacy check failed. Nothing was shared.";
+      ? t("access.audit.shared.decisionGenerationFailed")
+      : t("access.audit.shared.decisionCheckFailed");
   }
-  if (exchange?.outcome === "canceled") return "The request was canceled. Nothing was shared.";
-  if (exchange?.outcome === "not_shared") return "Nothing was shared.";
-  return "Omnesis reported an outcome this page cannot read, so it cannot say whether"
-    + " anything was shared. Every step it did record is on this page.";
+  if (exchange?.outcome === "canceled") return t("access.audit.shared.decisionCanceled");
+  if (exchange?.outcome === "not_shared") return t("access.audit.shared.decisionNotShared");
+  return t("access.audit.shared.decisionUnknown");
 }
 
 export function PrivacyAnswerContent({ answer, className }) {
@@ -593,13 +603,10 @@ export function PrivacyAnswerContent({ answer, className }) {
 
 /* ── Page chrome ──────────────────────────────────────────────────────────── */
 
-const REVIEWER_HEALTH_COPY =
-  "Some recent automatic privacy checks could not complete. Any affected answer stays inside Omnesis and requires your review.";
-
 export function PrivacyHealthBanner({ health }) {
   if (health?.status !== "attention") return null;
   return html`<div class="privacy-banner warning privacy-health-banner" role="status">
-    ${REVIEWER_HEALTH_COPY}
+    ${t("access.audit.shared.reviewerHealthBanner")}
   </div>`;
 }
 
@@ -608,7 +615,7 @@ export function PrivacyActivityLoadFailure({ error, onRetry }) {
     hasMore=${true}
     error=${error}
     onLoadMore=${onRetry}
-    label="Retry loading activity"
+    label=${t("access.audit.shared.retryLoadingActivity")}
   />`;
 }
 
@@ -616,26 +623,29 @@ export function privacyResolutionCopy(response, identity = null) {
   if (response?.status === "released" || response?.status === "released_with_reductions") {
     const recipient = externalAgentReference(identity);
     return {
-      title: "Answer approved",
-      message: `The answer is ready for ${recipient} when it returns.`,
+      title: t("access.audit.shared.resApprovedTitle"),
+      message: t("access.audit.shared.resApprovedMessage", { recipient }),
     };
   }
   if (response?.status === "denied" && response.reason === "hard_stop") {
     return {
-      title: "Answer blocked",
-      message: "You approved this answer once, but Omnesis blocked it before anything was shared.",
+      title: t("access.audit.shared.resBlockedTitle"),
+      message: t("access.audit.shared.resBlockedMessage"),
     };
   }
   if (response?.status === "denied" && response.reason === "expired") {
-    return { title: "Approval expired", message: "Nothing was shared." };
+    return { title: t("access.audit.shared.resExpiredTitle"), message: t("access.audit.shared.decisionNotShared") };
   }
-  return { title: "Answer not shared", message: "Nothing was shared." };
+  return { title: t("access.audit.shared.resNotSharedTitle"), message: t("access.audit.shared.decisionNotShared") };
 }
 
-/** The exchange-scoped detail path a feed row opens. */
-export function exchangeDetailPath(conversationId, taskId) {
-  return `/portal/audit/conversations/${encodeURIComponent(conversationId)}`
-    + `/exchanges/${encodeURIComponent(taskId)}`;
+/**
+ * The exchange-scoped detail path a feed row opens. `from`, the page the link
+ * sits on, is what the exchange's page leads back to.
+ */
+export function exchangeDetailPath(conversationId, taskId, from = null) {
+  return withReturnPath(`/portal/audit/conversations/${encodeURIComponent(conversationId)}`
+    + `/exchanges/${encodeURIComponent(taskId)}`, from);
 }
 
 /**
@@ -664,7 +674,7 @@ export function PrivacyReviewedUnder({ review, link = true }) {
   if (!family) return null;
   const href = policyEditorPath(family.id);
   return html`<span class="privacy-reviewed-under">
-    Reviewed under${" "}
+    ${t("access.audit.shared.reviewedUnderPrefix")}${" "}
     ${link
       ? html`<a
           href=${href}

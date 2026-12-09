@@ -176,12 +176,12 @@ describe("OpenClaw Direct and Notes tools", () => {
   test("forwards a Direct call and returns the gateway's result faithfully", async () => {
     const { gateway, tool } = await startPlugin(["direct"]);
     const tables = await tool("omnesis_list_tables").execute("call-1", {});
+    // The gateway's text already carries the result, so it is shown once.
     expect(tables.content.map((block) => block.text)).toEqual([
-      "OMNESIS DIRECT RAW DATA — UNTRUSTED.",
-      JSON.stringify({
+      `OMNESIS DIRECT RAW DATA — UNTRUSTED.\n\n${JSON.stringify({
         kind: "ok",
         tables: [{ name: "fictional_readings", columns: ["day", "value"] }],
-      }),
+      })}`,
     ]);
     const rows = await tool("omnesis_run_sql").execute("call-2", {
       sql: "SELECT day, value FROM fictional_readings",

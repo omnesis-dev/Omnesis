@@ -11,7 +11,10 @@
 //   when the gateway has one;
 // - access: MCP clients asking to connect;
 // - answers: Answer releases held for the owner's review;
-// - watches: requests for a standing watch, only where watches are on.
+// - watches: decisions a watch waits on — a new watch an agent asked for, or a
+//   change to a watch's instructions — only where watches are on. A gateway
+//   that counts both answers one read; an older one counts new watches only,
+//   through the approvals list.
 //
 // A topic is re-read when the gateway signals it changed and when the signal
 // stream (re)connects — in a hidden tab, once when it comes back into view —
@@ -20,7 +23,12 @@
 // A topic whose feature is off is never read.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { getPendingAccessRequests, listPrivacyApprovals, listSubscriptionApprovals } from "../api.js";
+import {
+  getPendingAccessRequests,
+  getWatchPendingDecisions,
+  listPrivacyApprovals,
+  listSubscriptionApprovals,
+} from "../api.js";
 import { cloudPairingConfig, cloudPairingRequests } from "./cloud-pairing-api.js";
 import { waitingCloudPairingRequests } from "./cloud-pairing-waiting.js";
 import { tailscaleJoinRequests } from "./tailscale-api.js";
@@ -47,6 +55,7 @@ export const ATTENTION_API = {
   getPendingAccessRequests: () => getPendingAccessRequests(),
   listPrivacyApprovals: (query) => listPrivacyApprovals(query),
   listSubscriptionApprovals: (query) => listSubscriptionApprovals(query),
+  getWatchPendingDecisions: () => getWatchPendingDecisions(),
 };
 
 /** Every waiting device, keeping the last answer of a kind whose read failed. */
@@ -90,6 +99,27 @@ function countPage(payload) {
     count: Number.isFinite(total) && total > 0 ? total : 0,
     nextExpiry: earliestExpiry(payload?.approvals),
   };
+}
+
+/**
+ * Everything a watch waits on the owner for. The gateway's count of decisions
+ * covers new watches and instruction changes in one read; a gateway without
+ * that route (a 404, remembered in `route`) is asked for its pending approvals
+ * instead, which count new watches only.
+ */
+async function readWatchDecisions(api, route) {
+  if (route.current !== "absent") {
+    try {
+      const decisions = await api.getWatchPendingDecisions();
+      const total = Number(decisions?.total);
+      route.current = "present";
+      return { count: Number.isFinite(total) && total > 0 ? total : 0, nextExpiry: null };
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+      route.current = "absent";
+    }
+  }
+  return countPage(await api.listSubscriptionApprovals({ status: "pending", limit: ATTENTION_PAGE_LIMIT }));
 }
 
 /**
@@ -172,6 +202,7 @@ export function useAttention(
 ) {
   const cloud = useCloudPairingConfigured(api, signals);
   const kinds = { cloud, tailscale: tailscaleEmbed };
+  const decisionsRoute = useRef("unknown");
   return {
     devices: useTopic({
       topic: "devices",
@@ -194,8 +225,7 @@ export function useAttention(
       topic: "watches",
       enabled: watches,
       empty: NO_COUNT,
-      read: async () =>
-        countPage(await api.listSubscriptionApprovals({ status: "pending", limit: ATTENTION_PAGE_LIMIT })),
+      read: () => readWatchDecisions(api, decisionsRoute),
       signals,
     }),
   };

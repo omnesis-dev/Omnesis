@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { markWatchApprovalNotificationReady } from "./push/watch-approval-delivery.js";
 import {
   membershipInventoryContext,
   pruneMembershipInventories,
   type InventoryScope,
 } from "./data/repositories/MembershipInventoryRepository.js";
-import type { MembershipInventoryContext } from "@omnesis/source-sdk";
+import type {
+  MembershipInventoryContext,
+  AccountDescriptor,
+  SourceSyncMeta,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
@@ -33,6 +39,7 @@ import {
   type FailStorageTrimJob,
 } from "./storage/trim-job-store.js";
 import { initializeLabFlags, setLabFlag, type LabFeatureId, type LabFlags } from "./lab/store.js";
+import { reconcileSourceFilterIndexing } from "./access/filter-indexing.js";
 
 import {
   reserveNoteHandoff,
@@ -114,6 +121,7 @@ import type {
   AccountId,
   MultiDeviceMode,
   TokenId,
+  FilterListOutcome,
 } from "@omnesis/types";
 import {
   preparePendingSourcePage,
@@ -222,6 +230,7 @@ import type {
   McpToolInvocationAuditInput,
 } from "./access/types.js";
 
+import { completeFilterIndexQueue, type FilterCopyQueueEntry } from "./indexer/filter-copy.js";
 import {
   upsertDocuments,
   upsertWithCursor,
@@ -487,6 +496,7 @@ import {
   type DecideWatchInstructionsChangeResult,
   type RequestWatchInstructionsChangeResult,
 } from "./subscriptions/watch-instructions.js";
+import { removeWatchCompileEstimate, recordWatchLifecycle } from "./mcp/events/lifecycle.js";
 import {
   claimWebhookDeliveries,
   pruneMcpEvents,
@@ -839,6 +849,19 @@ import {
   upsertSourceDocumentProfiles,
   type SourceDocumentProfileEntry,
 } from "./data/repositories/SourceDocumentProfileRepository.js";
+import {
+  deleteFilterLists,
+  stageFilterListPart,
+  sweepFilterListRows,
+  type FilterListKey,
+  type StageFilterListPartArgs,
+} from "./data/repositories/SourceFilterListRepository.js";
+import {
+  advanceFilterValuePasses,
+  applyFilterValueWork,
+  mergeFilterPostings,
+  type FilterValueWork,
+} from "./access/filter-values.js";
 import { buildSafeUrlCanonicalizerRegistry } from "./known-url-pattern-safety.js";
 import { getUrlCanonicalizers, getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
@@ -1868,6 +1891,13 @@ export interface WriteGate extends KnowledgeWriteGate {
     sourceTypes: readonly string[],
   ): Promise<SourceId[]>;
   /**
+   * Forget queued version-only changes the indexer has copied into the
+   * search index, each only while its document keeps the version copied.
+   * One batch of at most a few hundred entries.
+   */
+  completeFilterIndexQueue(entries: readonly FilterCopyQueueEntry[]): Promise<void>;
+
+  /**
    * Replace the stored per-source-type document-event profiles with the
    * publishing collector's full declaration. See
    * `data/repositories/SourceDocumentProfileRepository.ts`.
@@ -1875,7 +1905,25 @@ export interface WriteGate extends KnowledgeWriteGate {
   upsertSourceDocumentProfiles(
     entries: readonly SourceDocumentProfileEntry[],
     publishedAt: number,
-  ): Promise<{ stored: number }>;
+  ): Promise<{ stored: number; skipped: number }>;
+  /**
+   * Apply one page of a published filter list, in bounded sub-batches. See
+   * `data/repositories/SourceFilterListRepository.ts`.
+   */
+  stageFilterListPart(args: Omit<StageFilterListPartArgs, "resume">): Promise<FilterListOutcome>;
+  /** Forget the filter lists of a source, or of one of its devices. Returns the lists dropped. */
+  deleteFilterLists(sourceId: string, deviceId?: string): Promise<number>;
+  /** Delete a bounded number of filter-list rows no read can reach, from `cursor` on. */
+  sweepFilterListRows(
+    cursor: FilterListKey | null,
+    limit: number,
+  ): Promise<{ deleted: number; cursor: FilterListKey | null }>;
+  /** Apply the filter rows a reader cut for queued records; see `access/filter-values.ts`. */
+  applyFilterValueWork(work: FilterValueWork[]): Promise<{ applied: number }>;
+  /** Queue the next records of an account whose filter rows must be cut again. */
+  advanceFilterValuePasses(limit: number): Promise<{ queued: number; changed: boolean }>;
+  /** Move the filter postings of a full level into the next. */
+  mergeFilterPostings(level: number): Promise<void>;
 
   // ── briefs (the Brain run queue) ─────────────────────────────
   /** Enqueue one Brain run (or fold into a pending row by dedupe key). */
@@ -2239,6 +2287,11 @@ export interface WriteGate extends KnowledgeWriteGate {
   /** Bounded retention for the MCP event log and webhook outbox. */
   pruneMcpEvents(input: { now: number; limit: number }): Promise<number>;
   /** A delivery ticket for one watch; the bearer is returned once and never stored. */
+  markWatchApprovalNotificationReady(
+    input: Parameters<typeof markWatchApprovalNotificationReady>[1],
+  ): Promise<void>;
+  removeWatchCompileEstimate(input: { watchId: string }): Promise<void>;
+  recordWatchLifecycle(input: Parameters<typeof recordWatchLifecycle>[1]): Promise<void>;
   issueMcpEventTicket(input: Parameters<typeof issueEventTicket>[1]): Promise<IssuedEventTicket>;
   revokeMcpEventTickets(input: Parameters<typeof revokeEventTickets>[1]): Promise<number>;
   /** Record a push stream a client opened, closed, or every stream closed at start. */
@@ -2699,7 +2752,6 @@ import type {
 } from "./brain/storage/types.js";
 import type { StoredHistoryCleanupJob } from "./storage/history-cleanup-types.js";
 import type { KnowledgeCanonicalFence } from "./brain/knowledge/canonical-fence.js";
-import type { AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 /**
  * Dispatch function signature — takes an op name + positional args and
@@ -3158,6 +3210,16 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
+    completeFilterIndexQueue: (entries) =>
+      call("documents.completeFilterIndexQueue", [[...entries]]),
+    stageFilterListPart: (args) => call("filterLists.stagePart", [args]),
+    deleteFilterLists: (sourceId, deviceId) => call("filterLists.delete", [sourceId, deviceId]),
+    sweepFilterListRows: (cursor, limit) => call("filterLists.sweep", [cursor, limit]),
+    applyFilterValueWork: (work) => call("filterValues.apply", [work]),
+    advanceFilterValuePasses: (limit) => call("filterValues.advancePasses", [limit]),
+    mergeFilterPostings: async (level) => {
+      await call("filterValues.mergePostings", [level]);
+    },
 
     enqueueCognitionRun: (input, now) => call("cognition.enqueue", [input, now]),
     claimDueCognitionRuns: (opts) => call("cognition.claimDue", [opts]),
@@ -3280,6 +3342,10 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     claimWebhookDeliveries: (input) => call("mcpEvents.claim", [input]),
     settleWebhookDelivery: (input) => call("mcpEvents.settle", [input]),
     pruneMcpEvents: (input) => call("mcpEvents.prune", [input]),
+    markWatchApprovalNotificationReady: (input) =>
+      call("subscriptions.markApprovalNotificationReady", [input]),
+    removeWatchCompileEstimate: (input) => call("mcpEvents.removeCompileEstimate", [input]),
+    recordWatchLifecycle: (input) => call("mcpEvents.watchLifecycle", [input]),
     issueMcpEventTicket: (input) => call("mcpEvents.issueTicket", [input]),
     revokeMcpEventTickets: (input) => call("mcpEvents.revokeTickets", [input]),
     openMcpEventStream: (input) => call("mcpEvents.openStream", [input]),
@@ -3923,6 +3989,22 @@ export function directWriteGate(db: Db): WriteGate {
       clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
+    completeFilterIndexQueue: async (entries) => completeFilterIndexQueue(db, entries),
+    stageFilterListPart: async (args) => {
+      let resume: StageFilterListPartArgs["resume"];
+      for (;;) {
+        const result = stageFilterListPart(db, { ...args, resume });
+        if (result.kind === "done") return result.outcome;
+        resume = result.resume;
+      }
+    },
+    deleteFilterLists: async (sourceId, deviceId) => deleteFilterLists(db, sourceId, deviceId),
+    sweepFilterListRows: async (cursor, limit) => sweepFilterListRows(db, cursor, limit),
+    applyFilterValueWork: async (work) => ({ applied: applyFilterValueWork(db, work).applied }),
+    advanceFilterValuePasses: async (limit) => advanceFilterValuePasses(db, limit),
+    mergeFilterPostings: async (level) => {
+      mergeFilterPostings(db, level);
+    },
 
     enqueueCognitionRun: async (input, now) => enqueueCognitionRun(db, input, now),
     claimDueCognitionRuns: async (opts) => claimDueCognitionRuns(db, opts),
@@ -4031,8 +4113,14 @@ export function directWriteGate(db: Db): WriteGate {
     createDevAnnotation: async (input, now) => createDevAnnotation(db, input, now),
     resolveDevAnnotation: async (id, now, resolvedNote) =>
       resolveDevAnnotation(db, id, now, resolvedNote),
-    initializeLabFlags: async (flags) => initializeLabFlags(db, flags),
-    setLabFlag: async (id, enabled) => setLabFlag(db, id, enabled),
+    initializeLabFlags: async (flags) => {
+      initializeLabFlags(db, flags);
+      reconcileSourceFilterIndexing(db);
+    },
+    setLabFlag: async (id, enabled) => {
+      setLabFlag(db, id, enabled);
+      reconcileSourceFilterIndexing(db);
+    },
     deleteDevAnnotation: async (id) => deleteDevAnnotation(db, id),
     beginAnswerTask: async (input) => beginAnswerTask(db, input),
     completeAnswerTask: async (input) => completeAnswerTask(db, input),
@@ -4102,6 +4190,10 @@ export function directWriteGate(db: Db): WriteGate {
     claimWebhookDeliveries: async (input) => claimWebhookDeliveries(db, input),
     settleWebhookDelivery: async (input) => settleWebhookDelivery(db, input),
     pruneMcpEvents: async (input) => pruneMcpEvents(db, input),
+    markWatchApprovalNotificationReady: async (input) =>
+      markWatchApprovalNotificationReady(db, input),
+    removeWatchCompileEstimate: async (input) => removeWatchCompileEstimate(db, input),
+    recordWatchLifecycle: async (input) => recordWatchLifecycle(db, input),
     issueMcpEventTicket: async (input) => issueEventTicket(db, input),
     revokeMcpEventTickets: async (input) => revokeEventTickets(db, input),
     openMcpEventStream: async (input) => openEventStream(db, input),

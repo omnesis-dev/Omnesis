@@ -615,6 +615,13 @@ export interface PrivacyExchangePresentation {
   question: string;
   status: AnswerTaskAuditStatus;
   outcome: PrivacyExchangeOutcome;
+  /**
+   * Who the exchange waits on now: `owner` while it is held for the owner's
+   * approval (`needs_review`); `agent` once it is released — by the policy or
+   * by the owner's approval — and the asking agent has not collected it yet
+   * (`ready`); null once nothing waits. Absent from gateways that predate it.
+   */
+  waitingOn?: "owner" | "agent" | null;
   createdAt: number;
   resolvedAt: number | null;
   /** The recorded external egress time; null until the caller receives the release. */
@@ -655,6 +662,21 @@ export interface PrivacyExchangePresentation {
   agentTraces: PrivacyAnswerAgentTrace[];
   /** Stored attempts omitted because of projection size/count/shape limits. */
   agentTraceOmittedAttempts: number;
+  /**
+   * The watch firing this question was about, when an agent asked about one:
+   * its firing page is `/portal/watches/<subscriptionId>/firings/<firingId>`.
+   * Absent from gateways that predate it.
+   */
+  watchFiring?: PrivacyExchangeWatchFiring | null;
+}
+
+/** The watch firing an Answer was asked about. */
+export interface PrivacyExchangeWatchFiring {
+  firingId: string;
+  /** The record the firing belongs to, which its page is addressed by. */
+  subscriptionId: string;
+  /** The connection's watch, when its event is still kept. */
+  watchId: string | null;
 }
 
 export interface PrivacyExchangePresentationPage {

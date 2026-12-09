@@ -47,6 +47,7 @@ struct PrivacySubscriptionApprovalRow: View {
 struct PrivacySubscriptionApprovalDetailView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     let approvalId: String
     let onResolved: () -> Void
@@ -55,7 +56,14 @@ struct PrivacySubscriptionApprovalDetailView: View {
     @State private var loadError: Error?
     @State private var actionError: Error?
     @State private var busy: String?
-    @State private var generation = 0
+    @State private var gate = PrivacyApprovalRequestGate()
+    @State private var loadedClient: PrivacyClient?
+    /// Approving will ask for the owner's passkey on the gateway's page.
+    @State private var stepUpRequired = false
+    /// An answer on the watch's Claude task on its way to the gateway.
+    @State private var taskBusy: PrivacyWatchTaskAction?
+    /// Why the last answer on the task did not go through.
+    @State private var taskMessage: String?
     private let isPreview: Bool
 
     init(approvalId: String, onResolved: @escaping () -> Void) {
@@ -69,9 +77,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
         previewDetail: PrivacySubscriptionApprovalDetail? = nil,
         previewLoading: Bool = false,
         previewLoadError: Error? = nil,
-        previewActionError: Error? = nil
+        previewActionError: Error? = nil,
+        previewStepUpRequired: Bool = false
     ) {
         self.approvalId = previewDetail?.id ?? "preview-subscription-approval"
+        self._stepUpRequired = State(initialValue: previewStepUpRequired)
         self.onResolved = {}
         self._detail = State(initialValue: previewDetail)
         self._loading = State(initialValue: previewLoading)
@@ -83,8 +93,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
 
     var body: some View {
         Group {
-            if loading {
+            // A re-read keeps the request on screen; only the first read, with
+            // nothing to show yet, is a loading screen.
+            if loading, detail == nil {
                 ProgressView("Loading watch request…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError, detail == nil {
                 GatewayErrorView(
                     context: "load the watch request",
@@ -97,9 +110,26 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         PrivacyWatchRequestHeader(detail: detail)
                         if detail.status == "pending" {
                             privacyBanner
+                        } else {
+                            decidedBanner(detail)
                         }
                         if let task = detail.deliverTo {
-                            PrivacyWatchTaskSection(task: task)
+                            PrivacyWatchTaskSection(
+                                task: task,
+                                requestPending: detail.status == "pending",
+                                actions: taskActions(detail),
+                                onAction: { action in Task { await answerTask(action, task: task) } }
+                            )
+                        }
+                        if let estimate = detail.firingEstimate {
+                            trustedTextSection(title: "Expected activity", text: estimate.explanation)
+                            let titles = estimate.samples.compactMap(\.title)
+                            if !titles.isEmpty {
+                                trustedTextSection(
+                                    title: "Examples from replay",
+                                    text: titles.joined(separator: "\n")
+                                )
+                            }
                         }
                         trustedTextSection(
                             title: "What to watch for",
@@ -130,7 +160,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         metadata(detail)
                         if let actionError {
                             Label(
-                                "Request failed: \(GatewayErrorView.classify(actionError).title)",
+                                subscriptionActionFailure(actionError),
                                 systemImage: "exclamationmark.triangle"
                             )
                             .scaledFont(size: 12)
@@ -157,11 +187,23 @@ struct PrivacySubscriptionApprovalDetailView: View {
                 : "Watch request"
         )
         .navigationBarTitleDisplayMode(.inline)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
         .background(Theme.bgPrimary.ignoresSafeArea())
-        .task {
+        .task(id: store.privacy.map(ObjectIdentifier.init)) {
             guard !isPreview else { return }
-            await load()
+            gate.invalidate()
+            busy = nil
+            // Another gateway's request is not this one: only a new client
+            // clears what is shown.
+            if loadedClient !== store.privacy { detail = nil }
+            await load(showsProgress: detail == nil)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refresh() }
+        }
+        .onChange(of: store.notificationRouter.approvalRevision) { _, _ in refresh() }
+        .onDisappear { gate.invalidate() }
     }
 
     /// The purpose the app gave when it asked, when it gave one.
@@ -210,6 +252,188 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
+    /// Approve and deny. A request showing a task waiting for the owner
+    /// approves the watch and the task together.
+    private func actionButtons(confirmsTask: Bool) -> some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            Button {
+                Task { await resolve(approve: true, confirmTask: confirmsTask) }
+            } label: {
+                Group {
+                    if busy == "approve" {
+                        ProgressView()
+                    } else {
+                        Text(watchApprovalButtonLabel(confirmsTask: confirmsTask, stepUpRequired: stepUpRequired))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(busy != nil)
+            if stepUpRequired {
+                Text("Approving opens your gateway's own page, where your passkey confirms it.")
+                    .scaledFont(size: 12)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Button("Don’t allow", role: .destructive) {
+                Task { await resolve(approve: false) }
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+            .disabled(busy != nil)
+        }
+    }
+
+    /// The answers on a task still waiting once the request is decided, where
+    /// the gateway takes them from this app.
+    private func taskActions(_ detail: PrivacySubscriptionApprovalDetail) -> PrivacyWatchTaskActionsState? {
+        guard watchTaskActionsOffered(
+            task: detail.deliverTo,
+            requestStatus: detail.status,
+            capabilities: store.statusSnapshot?.capabilities
+        ) else { return nil }
+        return PrivacyWatchTaskActionsState(busy: taskBusy, message: taskMessage)
+    }
+
+    /// Confirm or remove the watch's Claude task, then re-read the request so
+    /// the section shows what the gateway now holds: a re-read also settles a
+    /// lost response, and a task that no longer waits drops its answers.
+    private func answerTask(_ action: PrivacyWatchTaskAction, task: PrivacyWatchTaskDestination) async {
+        guard taskBusy == nil, busy == nil, let client = store.watches else { return }
+        taskBusy = action
+        taskMessage = nil
+        do {
+            switch action {
+            case .confirm:
+                try await client.confirmWatchTask(watchId: task.watchId, stepUp: StepUpSystemBrowser.confirm)
+            case .remove:
+                try await client.removeWatchTask(watchId: task.watchId, awaitingHookId: task.hookId)
+            }
+        } catch is CancellationError {
+            taskBusy = nil
+            return
+        } catch {
+            taskMessage = watchTaskActionFailure(error)
+        }
+        taskBusy = nil
+        await load(showsProgress: false)
+        await store.refreshPrivacyPendingCount()
+    }
+
+    /// Re-reads the request on returning to the app and on every signal,
+    /// keeping it on screen meanwhile: a reconnect must not blank a request
+    /// the owner is reading.
+    private func refresh() {
+        guard !isPreview, busy == nil, taskBusy == nil else { return }
+        Task { await load(showsProgress: detail == nil) }
+    }
+
+    /// `showsProgress` false keeps the page on screen while it is re-read.
+    private func load(showsProgress: Bool = true) async {
+        guard let request = gate.beginLoad(resolutionInFlight: busy != nil) else { return }
+        if showsProgress { loading = true }
+        loadError = nil
+        defer {
+            if gate.owns(request) {
+                gate.finishLoad(request)
+                loading = false
+            }
+        }
+        guard let client = store.privacy else {
+            loadError = URLError(.cannotConnectToHost)
+            return
+        }
+        do {
+            let loaded = try await client.getSubscriptionApproval(id: approvalId)
+            guard !Task.isCancelled, gate.owns(request), store.privacy === client else { return }
+            detail = loaded
+            loadedClient = client
+            loadError = nil
+            stepUpRequired = await watchApprovalStepUpRequired(
+                client,
+                supported: store.watchApprovalStepUpEnabled
+            )
+        } catch {
+            if gate.owns(request), store.privacy === client { loadError = error }
+        }
+    }
+
+    private func resolve(approve: Bool, confirmTask: Bool = false) async {
+        guard busy == nil, detail?.status == "pending" else { return }
+        guard let client = store.privacy else {
+            actionError = URLError(.cannotConnectToHost)
+            return
+        }
+        guard loadedClient === client else {
+            await load()
+            return
+        }
+        let request = gate.beginResolution()
+        busy = approve ? "approve" : "deny"
+        actionError = nil
+        defer { if gate.owns(request) { busy = nil } }
+        do {
+            let outcome = try await resolveSubscriptionApprovalAndReconcile(
+                resolve: {
+                    if approve {
+                        try await client.approveSubscription(
+                            id: approvalId,
+                            confirmTask: confirmTask,
+                            stepUp: store.watchApprovalStepUpEnabled ? StepUpSystemBrowser.confirm : nil
+                        )
+                    } else {
+                        try await client.denySubscription(id: approvalId)
+                    }
+                },
+                reload: {
+                    try await client.getSubscriptionApproval(id: approvalId)
+                }
+            )
+            guard gate.owns(request), store.privacy === client else { return }
+            switch outcome {
+            case .accepted:
+                onResolved()
+                dismiss()
+            case .reconciled(let latest):
+                detail = latest
+                onResolved()
+                dismiss()
+            case .failed(let error, let latest):
+                if let latest { detail = latest }
+                // Closing the passkey page is a choice, not a failure.
+                actionError = (error as? GatewayStepUpError) == .cancelled ? nil : error
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if gate.owns(request), store.privacy === client { actionError = error }
+        }
+    }
+}
+
+/// The parts of the request page that read only the request.
+@available(iOS 17.0, *)
+extension PrivacySubscriptionApprovalDetailView {
+    /// What was decided, once the request no longer waits.
+    @ViewBuilder
+    private func decidedBanner(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
+        if let sentence = watchApprovalDecidedSentence(detail) {
+            Label(sentence, systemImage: detail.status == "approved" ? "checkmark.circle" : "xmark.circle")
+                .scaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(Theme.textPrimary)
+                .padding(Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.bgSecondary)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+                .accessibilityIdentifier("watch-request-decided")
+        }
+    }
+
     private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
         FlatSection("Approval envelope") {
             metadataRow("Owner", detail.integration.displayName)
@@ -240,95 +464,21 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
         .scaledFont(size: 12)
     }
+}
 
-    /// Approve and deny. A request showing a task waiting for the owner
-    /// approves the watch and the task together.
-    private func actionButtons(confirmsTask: Bool) -> some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Button {
-                Task { await resolve(approve: true, confirmTask: confirmsTask) }
-            } label: {
-                Group {
-                    if busy == "approve" {
-                        ProgressView()
-                    } else {
-                        Text(confirmsTask ? "Approve watch and task" : "Approve watch")
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(busy != nil)
+/// Why a decision did not go through.
+func subscriptionActionFailure(_ error: Error) -> String {
+    subscriptionStepUpGuidance(error) ?? "Request failed: \(GatewayErrorView.classify(error).title)"
+}
 
-            Button("Don’t allow", role: .destructive) {
-                Task { await resolve(approve: false) }
-            }
-            .buttonStyle(.bordered)
-            .frame(maxWidth: .infinity)
-            .disabled(busy != nil)
-        }
-    }
-
-    private func load() async {
-        generation += 1
-        let request = generation
-        loading = true
-        loadError = nil
-        defer { if generation == request { loading = false } }
-        guard let client = store.privacy else {
-            loadError = URLError(.cannotConnectToHost)
-            return
-        }
-        do {
-            let loaded = try await client.getSubscriptionApproval(id: approvalId)
-            guard generation == request else { return }
-            detail = loaded
-            loadError = nil
-        } catch {
-            if generation == request { loadError = error }
-        }
-    }
-
-    private func resolve(approve: Bool, confirmTask: Bool = false) async {
-        guard busy == nil else { return }
-        guard let client = store.privacy else {
-            actionError = URLError(.cannotConnectToHost)
-            return
-        }
-        generation += 1
-        busy = approve ? "approve" : "deny"
-        actionError = nil
-        defer { busy = nil }
-        do {
-            let outcome = try await resolveSubscriptionApprovalAndReconcile(
-                resolve: {
-                    if approve {
-                        try await client.approveSubscription(id: approvalId, confirmTask: confirmTask)
-                    } else {
-                        try await client.denySubscription(id: approvalId)
-                    }
-                },
-                reload: {
-                    try await client.getSubscriptionApproval(id: approvalId)
-                }
-            )
-            switch outcome {
-            case .accepted:
-                onResolved()
-                dismiss()
-            case .reconciled(let latest):
-                detail = latest
-                onResolved()
-                dismiss()
-            case .failed(let error, let latest):
-                if let latest { detail = latest }
-                actionError = error
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            actionError = error
-        }
+@available(iOS 17.0, *)
+extension AppStore {
+    /// Whether approving a watch request should tell the gateway this app
+    /// runs the passkey step-up. False until `/status` has been read, and on
+    /// a gateway that does not guard watch approvals, which then sees exactly
+    /// the requests an older app sends.
+    var watchApprovalStepUpEnabled: Bool {
+        statusSnapshot?.capabilities.supportsWatchApprovalStepUp ?? false
     }
 }
 
@@ -337,9 +487,36 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
 }
 
 #if DEBUG
+#Preview("Watch approval — high activity") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalHighRateDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Watch approval — incomplete replay") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalIncompleteReplayDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
 #Preview("Subscription approval - pending") {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalDetail)
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - passkey") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalDetail,
+            previewStepUpRequired: true
+        )
     }
     .environment(AppStore.preview())
     .omnesisColorScheme()
@@ -399,6 +576,26 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task still waiting") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+        )
+    }
+    .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotWatchTaskConfirm))
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task, portal only") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
         )
     }
     .environment(AppStore.preview())

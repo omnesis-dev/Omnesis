@@ -27,6 +27,10 @@ private struct AccessAuthorizationPresentation: Identifiable {
 @available(iOS 17.0, *)
 struct PrivacyApprovalPresentation: Identifiable {
     let id: String
+    var approvalKind: NotificationApprovalKind = .answer
+    /// Set for a change an agent asked for to a watch's instructions: the
+    /// watch whose page opens on it.
+    var instructionChangeWatchId: String?
 }
 
 // MARK: - Deferred presentations
@@ -228,11 +232,11 @@ extension HomeView {
     private func routePendingTarget() -> Bool {
         guard let target = router.pendingTarget else { return false }
         menuOpen = false
-        if case .privacyApproval(let approvalId) = target {
+        if case .privacyApproval(let approvalId, let approvalKind) = target {
             _ = router.consume()
             privacyApprovalOffers.offered.insert(approvalId)
             pendingAutomaticApproval = nil
-            privacyApprovalPresentation = PrivacyApprovalPresentation(id: approvalId)
+            privacyApprovalPresentation = PrivacyApprovalPresentation(id: approvalId, approvalKind: approvalKind)
             return true
         } else if target.opensDevices {
             _ = router.consume()
@@ -493,11 +497,21 @@ struct HomeView: View {
             }
         )
         .sheet(item: $privacyApprovalPresentation, onDismiss: sheetDidDismiss) { presentation in
-            PrivacyApprovalSheet(approvalId: presentation.id) {
-                privacyApprovalPresentation = nil
-                store.phoneSetup.requestDeferredPresentation(.privacyApproval)
+            Group {
+                if let watchId = presentation.instructionChangeWatchId {
+                    WatchInstructionChangeSheet(watchId: watchId)
+                } else {
+                    PrivacyApprovalSheet(approvalId: presentation.id, approvalKind: presentation.approvalKind) {
+                        // The decided review is still leaving the screen. A
+                        // notification tapped meanwhile presents from its
+                        // dismissal, not over it, where it would be dropped.
+                        awaitingApprovalSheetDismissal = true
+                        privacyApprovalPresentation = nil
+                        store.phoneSetup.requestDeferredPresentation(.privacyApproval)
+                    }
+                }
             }
-            .id(presentation.id)
+            .id("\(presentation.approvalKind.rawValue):\(presentation.id)")
             .environment(store)
             .omnesisColorScheme()
             .onAppear {

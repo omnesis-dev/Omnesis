@@ -18,6 +18,7 @@ import dev.omnesis.android.transport.dto.PrivacyExchangeWorkflow
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacyFinding
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
@@ -280,60 +281,30 @@ class PrivacyVocabularyTest {
     }
 
     @Test
-    fun feedGroupsRowsByLocalDayAndKeepsUnknownDates() {
+    fun feedDayHeadingsAndTimesFollowTheLocale() {
         val zone = ZoneOffset.UTC
-        val now = Instant.parse("2026-09-03T12:00:00Z").toEpochMilli()
-        val today = exchange("shared").copy(
-            taskId = "today",
-            sharedAt = Instant.parse("2026-09-03T10:15:00Z").toEpochMilli(),
-        )
-        val todayAgain = today.copy(
-            taskId = "today-again",
-            sharedAt = Instant.parse("2026-09-03T09:00:00Z").toEpochMilli(),
-        )
-        val yesterday = today.copy(
-            taskId = "yesterday",
-            sharedAt = Instant.parse("2026-09-02T20:00:00Z").toEpochMilli(),
-        )
-        val older = today.copy(
-            taskId = "older",
-            sharedAt = Instant.parse("2026-08-31T20:00:00Z").toEpochMilli(),
-        )
-        val undated = exchange("failed").copy(taskId = "undated", createdAt = 0, resolvedAt = null)
+        val today = LocalDate.parse("2026-09-03")
+        val at = Instant.parse("2026-09-03T10:15:00Z").toEpochMilli()
 
-        val days = privacyFeedDays(
-            listOf(today, todayAgain, yesterday, older, undated),
-            nowMillis = now,
-            zoneId = zone,
-            locale = Locale.US,
-        )
-
-        assertEquals("Today", days[0].heading)
-        assertEquals("Yesterday", days[1].heading)
-        assertTrue(days[2].heading.contains("Aug"))
-        assertEquals("Date unknown", days[3].heading)
-        assertEquals(listOf("today", "today-again"), days.first().exchanges.map { it.taskId })
-        assertEquals("10:15", formatPrivacyFeedTime(today.sharedAt, zone, Locale.US, use24HourClock = true))
-        assertEquals("10:15 AM", formatPrivacyFeedTime(today.sharedAt, zone, Locale.US, use24HourClock = false))
+        assertEquals("Today", privacyDayHeading(today, today, Locale.US))
+        assertEquals("Yesterday", privacyDayHeading(today.minusDays(1), today, Locale.US))
+        assertTrue(privacyDayHeading(LocalDate.parse("2026-08-31"), today, Locale.US).contains("Aug"))
+        assertEquals("Date unknown", privacyDayHeading(null, today, Locale.US))
+        val french = privacyDayHeading(LocalDate.parse("2026-08-31"), today, Locale.FRANCE)
+        assertTrue(french.contains("août"))
+        assertFalse(french.contains("Aug"))
+        assertEquals("10:15", formatPrivacyFeedTime(at, zone, Locale.US, use24HourClock = true))
+        assertEquals("10:15 AM", formatPrivacyFeedTime(at, zone, Locale.US, use24HourClock = false))
         assertEquals("Unknown", formatPrivacyFeedTime(null, zone, Locale.US))
         assertEquals(
             "Thursday, September 3, 2026 at 10:15",
-            formatPrivacyFeedDateTime(today.sharedAt, zone, Locale.US, use24HourClock = true),
+            formatPrivacyFeedDateTime(at, zone, Locale.US, use24HourClock = true),
         )
         assertEquals(
             "Thursday, September 3, 2026 at 10:15 AM",
-            formatPrivacyFeedDateTime(today.sharedAt, zone, Locale.US, use24HourClock = false),
+            formatPrivacyFeedDateTime(at, zone, Locale.US, use24HourClock = false),
         )
         assertEquals("Unknown", formatPrivacyFeedDateTime(null, zone, Locale.US))
-
-        val frenchDays = privacyFeedDays(
-            listOf(older),
-            nowMillis = now,
-            zoneId = zone,
-            locale = Locale.FRANCE,
-        )
-        assertTrue(frenchDays.single().heading.contains("août"))
-        assertFalse(frenchDays.single().heading.contains("Aug"))
     }
 
     /* ── Audit status decode ── */

@@ -18,6 +18,7 @@ import { SourceRegistry } from "../source-registry.js";
 import { SyncScheduler } from "../sync-scheduler.js";
 import { FileWatcherManager } from "../file-watcher-manager.js";
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { RegisteredSource } from "../sync-engine-types.js";
 
 const ACCOUNT = "inventory@example.com";
@@ -32,6 +33,12 @@ const DAY = 86_400_000;
 const AGE_MS = 300;
 const SPACING_MS = Math.ceil(AGE_MS / 2) + 25;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// The test boots its gateway twice, once to start and once more to prove the
+// durable replay across a restart, so its budget is two gateway boots plus the
+// sync work around them. A Windows runner takes about 20 s for the first boot
+// and 18 s for the restart, so the default 30 s cannot hold both.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 60_000 });
 
 test("real Gmail confirms canonical draft versions and old omissions through staged HTTP, durable replay and restart", async () => {
   const harness = new MultiCollectorHarness({

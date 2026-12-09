@@ -5,6 +5,7 @@
 // device that signed in to join rather than pairing with a code or QR.
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 
 /**
  * How a device joined, or null when it was paired with a code or QR.
@@ -16,8 +17,8 @@ import { html } from "htm/preact";
  */
 export function deviceJoinedLabel(enrollment) {
   if (!enrollment || typeof enrollment !== "object") return null;
-  if (enrollment.method === "automatic") return "Joined with Omnesis account";
-  if (enrollment.method === "approved") return "Approved";
+  if (enrollment.method === "automatic") return t("access.enrollment.automatic");
+  if (enrollment.method === "approved") return t("access.enrollment.approved");
   return null;
 }
 
@@ -31,7 +32,7 @@ export function deviceSignIn(enrollment) {
   const { signIn, signInId } = enrollment;
   if ((signIn !== "google" && signIn !== "passkey") || typeof signInId !== "string" || !signInId)
     return null;
-  return { type: signIn, id: signInId, label: signIn === "passkey" ? "passkey" : "Google account" };
+  return { type: signIn, id: signInId, label: signIn === "passkey" ? t("access.enrollment.passkey") : t("access.enrollment.googleAccount") };
 }
 
 /** The device details line naming the sign-in a device joined with. */
@@ -39,8 +40,8 @@ export function DeviceSignIn({ enrollment }) {
   const signIn = deviceSignIn(enrollment);
   if (!signIn) return null;
   return html`<div class="devices-card-meta devices-card-sign-in">
-    <span>Joined by signing in with a ${signIn.label}</span>
-    <code class="devices-card-id" title="The id omnesis cloud trusted-sign-ins lists">${signIn.id}</code>
+    <span>${t("access.enrollment.joinedBy", { label: signIn.label })}</span>
+    <code class="devices-card-id" title=${t("access.enrollment.idTitle")}>${signIn.id}</code>
   </div>`;
 }
 
@@ -52,9 +53,9 @@ export function StopTrustingSignIn({ signIn, choice }) {
   return html`<label class="cloud-pairing-trust">
     <input type="checkbox" onChange=${(event) => (choice.stopTrusting = event.target.checked)} />
     <span
-      >Also stop trusting the ${signIn.label} it signed in with
+      >${t("access.enrollment.stopTrusting", { label: signIn.label })}
       <small
-        >${`New devices that sign in with this ${signIn.label} will wait for your approval. Other devices that joined with it stay paired.`}</small
+        >${t("access.enrollment.stopTrustingHint", { label: signIn.label })}</small
       >
     </span>
   </label>`;

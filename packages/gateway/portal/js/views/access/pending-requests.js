@@ -8,11 +8,11 @@
 // the connection before approving it, or denies it.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { t, tRich } from "../../lib/i18n.js";
 
 import { WaitingStrip } from "../../components/waiting-strip.js";
 import { navigate } from "../../lib/router.js";
-import { expiresInLabel } from "./shared.js";
+import { expiresInLabel, useExpiryClock } from "./shared.js";
 
 function authorizationReviewPath(id) {
   return `/portal/settings/access/authorizations/${encodeURIComponent(id)}`;
@@ -24,13 +24,8 @@ function authorizationReviewPath(id) {
  *   the overview's pending requests, newest first as the gateway lists them.
  */
 export function PendingRequests({ requests }) {
-  // The remaining time is what the owner acts on, and it runs out in minutes;
-  // half a minute is fine-grained enough for a label counted in whole minutes.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(tick);
-  }, []);
+  // The remaining time is what the owner acts on, and it runs out in minutes.
+  const now = useExpiryClock();
 
   // A request that lapsed since the overview answered is no longer waiting on
   // anyone; the next refresh drops it and the strip does not offer it meanwhile.
@@ -39,12 +34,12 @@ export function PendingRequests({ requests }) {
 
   return html`<${WaitingStrip}
     titleId="access-pending-title"
-    title=${waiting.length === 1 ? "1 access request waiting" : `${waiting.length} access requests waiting`}
+    title=${waiting.length === 1 ? t("access.pending.titleOne") : t("access.pending.titleMany", { count: waiting.length })}
     items=${waiting.map((request) => ({
       key: request.id,
-      text: html`<strong>${request.clientName}</strong> wants to connect`,
+      text: tRich("access.pending.wantsToConnect", { name: html`<strong>${request.clientName}</strong>` }),
       meta: expiresInLabel(request.expiresAt, now),
-      actionLabel: "Configure & Approve",
+      actionLabel: t("access.pending.configureApprove"),
       onAction: () => navigate(authorizationReviewPath(request.id)),
     }))}
   />`;

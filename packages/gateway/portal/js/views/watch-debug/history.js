@@ -27,11 +27,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { getWatchV2History, getWatchV2JudgeExchanges } from "../../api.js";
 import { navigate } from "../../lib/router.js";
+import { useVisiblePoll } from "../../lib/use-visible-poll.js";
 import {
   WATCH_HISTORY_PAGE,
   findWatchPath,
   readWatchHistory,
-  watchDebugHref,
   watchKeyDisplay,
   watchNodeVerdict,
   watchPathSummary,
@@ -39,18 +39,18 @@ import {
   watchPathVerdicts,
   watchTransition,
 } from "../../lib/watch-trace.js";
+import { watchTechnicalHref } from "../../lib/watch-paths.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { WATCH_SINK_ID } from "../../lib/watch-dsl.js";
 import { errorMessage, formatPrivacyDate } from "../shared/privacy-vocabulary.js";
 import { watchInstant } from "../watches/vocabulary.js";
 import { WatchRawJson } from "./pane.js";
+import { t } from "../../lib/i18n.js";
 
 /**
  * One watch's history, and whichever event the path names.
  *
- * Read once per watch rather than polled. Refresh-on-demand is the whole
- * page's contract — a canvas that re-drew itself under a reader would make the
- * lit path mean a different moment from the one they selected.
+ * Refresh while visible unless a historical event is selected.
  */
 export function useWatchHistoryLens(watchId, selectedSeq) {
   const empty = {
@@ -68,6 +68,8 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
   // reset per watch: it is a way of looking at one watch, not a preference.
   const [untouched, setUntouched] = useState(false);
   const generation = useRef(0);
+  const [refresh, setRefresh] = useState(0);
+  useVisiblePoll(() => setRefresh((count) => count + 1), 5_000, { enabled: selectedSeq === null });
 
   useEffect(() => {
     setUntouched(false);
@@ -75,7 +77,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
 
   useEffect(() => {
     const current = ++generation.current;
-    setState(empty);
+    if (refresh === 0) setState(empty);
     getWatchV2History(watchId, {
       limit: WATCH_HISTORY_PAGE,
       ...(untouched ? { untouched: "include" } : {}),
@@ -83,16 +85,16 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
       .then((payload) => {
         if (generation.current !== current) return;
         const { paths, retained, events, lineage, documents } = readWatchHistory(payload);
-        setState({
+        setState((previous) => ({
           paths,
           retained,
           events,
           lineage,
           documents,
-          exchanges: [],
+          exchanges: previous.exchanges,
           loading: false,
           error: null,
-        });
+        }));
       })
       .catch((err) => {
         if (generation.current !== current) return;
@@ -110,7 +112,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
     return () => {
       if (generation.current === current) generation.current += 1;
     };
-  }, [watchId, untouched]);
+  }, [watchId, untouched, refresh]);
 
   // Asked for separately, and allowed to fail on its own: a gateway that
   // predates the exchanges 404s here, and losing the history over that would
@@ -127,7 +129,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
         if (generation.current !== current) return;
         setState((prev) => ({ ...prev, exchanges: [] }));
       });
-  }, [watchId, untouched]);
+  }, [watchId, untouched, refresh]);
 
   const path = useMemo(
     () => findWatchPath(state.paths, selectedSeq),
@@ -154,7 +156,7 @@ export function useWatchHistoryLens(watchId, selectedSeq) {
  * trace has forgotten kept among them rather than dropped.
  */
 export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
-  if (lens.loading) return html`<div class="debug-loading">Loading what it has done…</div>`;
+  if (lens.loading) return html`<div class="debug-loading">${t("debug.watchHistory.loading")}</div>`;
   if (lens.error) {
     return html`<div class="debug-error" role="alert">${lens.error}</div>`;
   }
@@ -165,26 +167,19 @@ export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
     // to render here too — this branch is exactly where it matters most.
     const folded = lens.events !== null && lens.events.untouched > 0;
     return html`<div class="watch-history">
-      <h4>What it has done</h4>
+      <h4>${t("debug.watchHistory.heading")}</h4>
       <p class="privacy-empty">
-        ${folded
-          ? `Nothing took an event up yet. The runtime has looked at this watch, and every event it
-             looked at is held back below.`
-          : `Nothing yet. The runtime has evaluated no event for this watch — or every one it did
-             has aged out of the trace it keeps.`}
+        ${folded ? t("debug.watchHistory.emptyFolded") : t("debug.watchHistory.emptyNone")}
       </p>
       <${Untouched} lens=${lens} />
     </div>`;
   }
   return html`<div class="watch-history">
-    <h4>What it has done</h4>
-    <p class="watch-pane-note">
-      One row per journal event: what the runtime looked at, and what it decided. Pick one to light
-      the path it took.
-    </p>
+    <h4>${t("debug.watchHistory.heading")}</h4>
+    <p class="watch-pane-note">${t("debug.watchHistory.intro")}</p>
     <ul class="watch-history-list">
       ${lens.paths.map((path) => {
-        const href = watchDebugHref(lens.watchId, path.seq);
+        const href = watchTechnicalHref(lens.watchId, path.seq);
         const selected = path.seq === lens.selectedSeq;
         return html`<li key=${path.seq}>
           <a
@@ -208,10 +203,10 @@ export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
               </span>
               <span class="watch-history-meta">
                 ${path.timer
-                  ? html`<span class="watch-dag-note" title="A deadline elapsing, not an arrival."
-                      >deadline</span
+                  ? html`<span class="watch-dag-note" title=${t("debug.watchHistory.deadlineTitle")}
+                      >${t("debug.watchHistory.deadlineBadge")}</span
                     >`
-                  : html`<code>event ${path.seq}</code>`}
+                  : html`<code>${t("debug.watchHistory.eventSeq", { seq: path.seq })}</code>`}
                 ${path.keys.map(
                   (key) =>
                     html`<code key=${key} class="watch-dag-key">${watchKeyDisplay(key, names)}</code>`,
@@ -228,11 +223,10 @@ export function WatchHistoryList({ lens, names = null, onSelect = () => {} }) {
     ${lens.retained === null
       ? null
       : html`<p class="watch-pane-note">
-          ${lens.retained} trace records are still held for this watch.${" "}
+          ${t("debug.watchHistory.retainedCount", { count: lens.retained })}${" "}
           ${lens.paths.some((path) => !path.traceRetained)
-            ? `Older events roll off while their firings are kept, which is why some of the rows
-               above have no path left to draw.`
-            : "Older events roll off while their firings are kept."}
+            ? t("debug.watchHistory.retainedRollOffMissing")
+            : t("debug.watchHistory.retainedRollOff")}
         </p>`}
   </div>`;
 }
@@ -256,18 +250,20 @@ function Untouched({ lens }) {
   if (!events || events.untouched === 0) return null;
   const share = Math.round((events.untouched / Math.max(events.total, 1)) * 100);
   return html`<p class="watch-pane-note watch-history-untouched">
-    ${events.untouched} of ${events.total} events in the retained trace reached this watch and no
-    node took them up${share >= 90 ? " — nearly everything it looked at" : ""}: a document
-    arrived, and no recall arm nominated it.${events.declined > events.untouched
-      ? ` It has declined ${events.declined.toLocaleString()} in all; the runtime keeps a sample
-         of those rather than every one.`
-      : ""}${" "}
+    ${t("debug.watchHistory.untouchedSummary", {
+      untouched: events.untouched,
+      total: events.total,
+      share: share >= 90 ? t("debug.watchHistory.untouchedNearlyAll") : "",
+      declined: events.declined > events.untouched
+        ? t("debug.watchHistory.untouchedDeclined", { count: events.declined.toLocaleString() })
+        : "",
+    })}${" "}
     <button
       type="button"
       class="btn-tiny"
       onClick=${() => lens.showUntouched(!lens.untouchedShown)}
     >
-      ${lens.untouchedShown ? "hide them" : "show them anyway"}
+      ${lens.untouchedShown ? t("debug.watchHistory.hideUntouched") : t("debug.watchHistory.showUntouched")}
     </button>
   </p>`;
 }
@@ -292,33 +288,54 @@ export function WatchHistoryPane({
   return html`<div
     class="sources-drawer watch-dag-drawer"
     role="dialog"
-    aria-label=${`Watch history — event ${path.seq}`}
+    aria-label=${t("debug.watchHistory.paneAria", { seq: path.seq })}
   >
     <div class="sources-drawer-header">
-      <h3>${path.timer ? "Deadline" : "Event"} — <code>${path.seq}</code></h3>
-      <button type="button" class="btn-tiny" onClick=${onClose}>close</button>
+      <h3>${path.timer ? t("debug.watchHistory.typeDeadline") : t("debug.watchHistory.typeEvent")} — <code>${path.seq}</code></h3>
+      <button type="button" class="btn-tiny" onClick=${onClose}>${t("debug.watchPane.close")}</button>
     </div>
     <div class="sources-drawer-body">
-      <${Section} title="What happened">
+      <${WatchEventTrace} path=${path} names=${names} lineage=${lineage} documents=${documents}
+        exchanges=${exchanges} auditHref=${auditHref} />
+    </div>
+  </div>`;
+}
+
+/**
+ * One journal event's trace: what happened, the path it took node by node,
+ * what it said and where that went, and what the judge was asked. The body of
+ * the Technical tab's event pane, and the Technical section of a firing's page.
+ */
+export function WatchEventTrace({
+  path,
+  names = null,
+  lineage = {},
+  documents = {},
+  exchanges = [],
+  auditHref = null,
+}) {
+  if (!path) return null;
+  return html`
+      <${Section} title=${t("debug.watchHistory.sectionWhatHappened")}>
         <${Rows}
           rows=${[
-            ["When", pathInstant(path)],
-            ["Outcome", watchPathSummary(path)],
+            [t("debug.watchHistory.rowWhen"), pathInstant(path)],
+            [t("debug.watchHistory.rowOutcome"), watchPathSummary(path)],
             [
-              "Cause",
+              t("debug.watchHistory.rowCause"),
               // Three causes, not two. A firing an operator forced carries a
               // sequence from the same counter a deadline does, so anything
               // that reads only the sign of the sequence calls it a deadline —
               // and anything that reads only "not a deadline" calls it an
               // arrival. It is neither: nothing came in and nothing came due.
               path.forced
-                ? "An operator fired this watch by hand."
+                ? t("debug.watchHistory.causeForced")
                 : path.timer
-                  ? "A deadline this watch armed for itself elapsed."
-                  : "Something arrived on the journal.",
+                  ? t("debug.watchHistory.causeTimer")
+                  : t("debug.watchHistory.causeArrival"),
             ],
             [
-              "Keys",
+              t("debug.watchHistory.rowKeys"),
               // Each in its own chip rather than one joined string, so a key
               // here is marked as a key the same way it is everywhere else.
               path.keys.length > 0
@@ -335,17 +352,30 @@ export function WatchHistoryPane({
       <//>
       ${path.traceRetained
         ? html`<${PathSteps} path=${path} names=${names} />`
-        : html`<${Section} title="The path it took">
+        : html`<${Section} title=${t("debug.watchHistory.sectionPath")}>
             <p class="privacy-empty">
-              Trace no longer retained for this firing. The runtime keeps a bounded account of what
-              it did and an unbounded ledger of what it said, so a firing outlives the record of
-              how it was reached.
+              ${t("debug.watchHistory.traceGone")}
             </p>
           <//>`}
       <${Firings} path=${path} lineage=${lineage} documents=${documents} auditHref=${auditHref} />
       <${JudgeExchanges} path=${path} exchanges=${exchanges} />
       <${WatchRawJson} value=${path} />
-    </div>
+  `;
+}
+
+/**
+ * The trace of the journal event one firing happened on, for the firing's
+ * page. Says so plainly when that event is older than the history the runtime
+ * still serves, rather than showing a different one.
+ */
+export function WatchFiringTrace({ watchId, seq }) {
+  const lens = useWatchHistoryLens(watchId, seq);
+  if (lens.loading) return html`<p class="watch-pane-note">${t("debug.watchHistory.loading")}</p>`;
+  if (lens.error) return html`<div class="debug-error" role="alert">${lens.error}</div>`;
+  if (!lens.path) return html`<p class="watch-pane-note">${t("debug.watchHistory.firingNotOnPage")}</p>`;
+  return html`<div class="watch-firing-trace">
+    <${WatchEventTrace} path=${lens.path} lineage=${lens.lineage} documents=${lens.documents}
+      exchanges=${lens.exchanges} />
   </div>`;
 }
 
@@ -368,10 +398,9 @@ function JudgeExchanges({ path, exchanges }) {
   const touched = new Set(path.nodes.map((node) => node.nodeId));
   const mine = exchanges.filter((exchange) => touched.has(exchange.nodeId));
   if (mine.length === 0) return null;
-  return html`<${Section} title="What the judge was asked">
+  return html`<${Section} title=${t("debug.watchHistory.sectionJudgeAsked")}>
     <p class="watch-pane-note">
-      The most recent exchanges on the nodes this event touched, newest first. Each says what it
-      was about; they are not necessarily this event's.
+      ${t("debug.watchHistory.judgeAskedNote")}
     </p>
     <ul class="watch-history-exchanges">
       ${mine.map(
@@ -393,10 +422,10 @@ function JudgeExchanges({ path, exchanges }) {
             <span class="watch-pane-note">${exchange.ms}ms · ${exchange.at}</span>
           </span>
           <details class="watch-history-exchange">
-            <summary>view judge exchange</summary>
-            <p class="watch-pane-note">Asked</p>
+            <summary>${t("debug.watchHistory.viewJudgeExchange")}</summary>
+            <p class="watch-pane-note">${t("debug.watchHistory.askedLabel")}</p>
             <pre class="watch-pane-pre">${exchange.prompt}</pre>
-            <p class="watch-pane-note">Answered</p>
+            <p class="watch-pane-note">${t("debug.watchHistory.answeredLabel")}</p>
             <pre class="watch-pane-pre">${exchange.reply}</pre>
           </details>
         </li>`,
@@ -420,8 +449,8 @@ function lookedAndDeclined(node) {
 
 function PathSteps({ path, names = null }) {
   if (path.nodes.length === 0) {
-    return html`<${Section} title="The path it took">
-      <p class="privacy-empty">This event reached no node: nothing in the graph was listening.</p>
+    return html`<${Section} title=${t("debug.watchHistory.sectionPath")}>
+      <p class="privacy-empty">${t("debug.watchHistory.pathNoNodes")}</p>
     <//>`;
   }
   const acted = path.nodes.filter((node) => !lookedAndDeclined(node));
@@ -436,7 +465,7 @@ function PathSteps({ path, names = null }) {
    * the only thing the page had to say.
    */
   const fold = acted.length > 0 && declined.length > 0;
-  return html`<${Section} title="The path it took">
+  return html`<${Section} title=${t("debug.watchHistory.sectionPath")}>
     <ol class="watch-history-path">
       ${(fold ? acted : path.nodes).map((node, index) => {
         const verdict = watchNodeVerdict(node);
@@ -461,7 +490,7 @@ function PathSteps({ path, names = null }) {
             : null}
           ${earlier.length > 0
             ? html`<p class="watch-pane-note">
-                First ${earlier.map((step) => watchTransition(step.transition).label).join(", then ")}.
+                ${t("debug.watchHistory.firstThen", { steps: earlier.map((step) => watchTransition(step.transition).label).join(t("debug.watchHistory.thenJoiner")) })}
               </p>`
             : null}
         </li>`;
@@ -470,7 +499,7 @@ function PathSteps({ path, names = null }) {
     ${fold
       ? html`<details class="watch-history-declined">
           <summary>
-            ${declined.length} other arm${declined.length === 1 ? "" : "s"} looked and declined
+            ${t("debug.watchHistory.declinedSummary", { count: declined.length, noun: t(declined.length === 1 ? "debug.watchHistory.armSingular" : "debug.watchHistory.armPlural") })}
           </summary>
           <ol class="watch-history-path">
             ${declined.map((node, index) => {
@@ -549,9 +578,9 @@ function unnamed(firing, documentFields) {
 /** What the event said, what it was read out of, and where it went. */
 function Firings({ path, lineage = {}, documents = {}, auditHref = null }) {
   if (path.firings.length === 0) {
-    return html`<${Section} title="What it said">
+    return html`<${Section} title=${t("debug.watchHistory.sectionSaid")}>
       <p class="privacy-empty">
-        Nothing: this event was considered and the watch stayed quiet.
+        ${t("debug.watchHistory.saidNothing")}
       </p>
     <//>`;
   }
@@ -559,21 +588,21 @@ function Firings({ path, lineage = {}, documents = {}, auditHref = null }) {
     ${path.firings.map(
       (firing, index) => html`<${Section}
         key=${firing.keyHash || index}
-        title=${path.firings.length > 1 ? `What it said (${index + 1})` : "What it said"}
+        title=${path.firings.length > 1 ? t("debug.watchHistory.sectionSaidIndexed", { index: index + 1 }) : t("debug.watchHistory.sectionSaid")}
       >
         <${Rows}
           rows=${[
-            ["From", html`<code>${firing.nodeId}</code>`],
-            ["Fired", instant(firing.firedAt)],
+            [t("debug.watchPane.rowFrom"), html`<code>${firing.nodeId}</code>`],
+            [t("debug.watchHistory.rowFired"), instant(firing.firedAt)],
             [
-              "Noticed",
+              t("debug.watchHistory.rowNoticed"),
               firing.noticedAt && firing.noticedAt !== firing.firedAt
                 ? instant(firing.noticedAt)
                 : null,
             ],
             [
-              "By hand",
-              firing.forced ? "An operator fired this; nothing was evaluated." : null,
+              t("debug.watchHistory.rowByHand"),
+              firing.forced ? t("debug.watchHistory.byHandValue") : null,
             ],
             ...payloadRows(firing.payload, lineage[WATCH_SINK_ID] ?? [], documents),
           ]}
@@ -582,10 +611,7 @@ function Firings({ path, lineage = {}, documents = {}, auditHref = null }) {
           ? firing.documents.length > 0
             ? null
             : html`<p class="watch-pane-note">
-              ${firing.forced
-                ? "Nothing in the corpus is behind this one: nothing was evaluated to produce it."
-                : `Nothing in the corpus is behind this one — it came true on a clock, a row, or a
-                   deadline passing.`}
+              ${firing.forced ? t("debug.watchHistory.noCorpusForced") : t("debug.watchHistory.noCorpusClock")}
             </p>`
           : html`<div class="watch-firing-evidence">
               ${unnamed(firing, lineage[WATCH_SINK_ID] ?? []).map(
@@ -620,39 +646,35 @@ function Firings({ path, lineage = {}, documents = {}, auditHref = null }) {
 export function Delivery({ delivery, suppressed = false, auditHref = null }) {
   if (!delivery) {
     return html`<p class="watch-pane-note">
-      ${suppressed
-        ? `Recorded, and deliberately not delivered: the daily cap on how often this watch may
-           interrupt you was already spent.`
-        : `Recorded, with no delivery attempted against it. A watch with no delivery block tells
-           nobody; so does one whose channel is not wired.`}
+      ${suppressed ? t("debug.watchHistory.deliverySuppressed") : t("debug.watchHistory.deliveryNotAttempted")}
     </p>`;
   }
   const reached = delivery.delivered > 0;
   return html`
     <${Rows}
       rows=${[
-        ["Delivery", reached
+        [t("debug.watchPane.rowDelivery"), reached
           ? delivery.kind === "agent-wake"
             ? auditHref
-              ? html`<a class="watch-delivery-audit" href=${auditHref}>Woke an agent</a>`
-              : "Woke an agent"
+              ? html`<a class="watch-delivery-audit" href=${auditHref}>${t("debug.watchHistory.wokeAgent")}</a>`
+              : t("debug.watchHistory.wokeAgent")
             : delivery.kind === "mcp-event"
-              ? "Told a connected app"
-              : "Notified your devices"
-          : html`<span class="watch-delivery-failed">Not delivered</span>`],
-        ["Channel", html`<code>${delivery.kind}</code>`],
+              ? t("debug.watchHistory.toldApp")
+              : t("debug.watchHistory.notifiedDevices")
+          : html`<span class="watch-delivery-failed">${t("debug.watchHistory.notDelivered")}</span>`],
+        [t("debug.watchHistory.rowChannel"), html`<code>${delivery.kind}</code>`],
         [
-          "Reached",
+          t("debug.watchHistory.rowReached"),
           Number.isFinite(delivery.attempted)
-            ? `${delivery.delivered} of ${delivery.attempted}`
+            ? t("debug.watchHistory.reachedOf", { delivered: delivery.delivered, attempted: delivery.attempted })
             : String(delivery.delivered),
         ],
         // A transport's own words get a row rather than the status badge: an
         // error long enough to name five configuration keys is not a status,
         // and it is exactly the text an operator has to read carefully, since
         // it names the thing to fix.
-        ...(delivery.error ? [["Why not", delivery.error]] : []),
-        ["At", instant(delivery.at)],
+        ...(delivery.error ? [[t("debug.watchHistory.rowWhyNot"), delivery.error]] : []),
+        [t("debug.watchHistory.rowAt"), instant(delivery.at)],
       ]}
     />
   `;
@@ -688,7 +710,7 @@ function instant(value) {
 }
 
 function pathInstant(path) {
-  return instant(path.at) ?? "Unknown";
+  return instant(path.at) ?? t("debug.watchHistory.unknownInstant");
 }
 
 function isModifiedClick(event) {

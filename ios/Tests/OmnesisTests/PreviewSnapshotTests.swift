@@ -6,7 +6,54 @@ import Observation
 @testable import Omnesis
 import SwiftUI
 import UIKit
+import Vision
 import XCTest
+
+/// Holds the actual options requests so two mounted Retry operations can finish out of order.
+private actor ScopePickerRetrySession: URLSessionLike {
+    private var requests: [URLRequest] = []
+    private var held: [Int: CheckedContinuation<(Data, URLResponse), Error>] = [:]
+
+    var arrived: Int {
+        requests.count
+    }
+
+    var cursors: [String?] {
+        requests.map { request in
+            request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+                .queryItems?.first { $0.name == "cursor" }?.value
+        }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let index = requests.count
+        requests.append(request)
+        return try await withCheckedThrowingContinuation { held[index] = $0 }
+    }
+
+    func answer(_ index: Int, with page: ScopeOptions) throws {
+        let url = try XCTUnwrap(requests[index].url)
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]
+        ))
+        let data = try JSONEncoder().encode(page)
+        let continuation = try XCTUnwrap(held.removeValue(forKey: index))
+        continuation.resume(returning: (data, response))
+    }
+
+    func fail(_ index: Int) throws {
+        let continuation = try XCTUnwrap(held.removeValue(forKey: index))
+        continuation.resume(throwing: URLError(.timedOut))
+    }
+
+    func cancelHeld() {
+        let remaining = held.values
+        held.removeAll()
+        for continuation in remaining {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+}
 
 // This catalogue holds one test per screen state, and the app has hundreds of
 // them: its length is the point, and every view added to the app lengthens it.
@@ -205,6 +252,10 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "omnesis-account-not-connected-large",
             size: tall
         )
+        snapshot(screen(PreviewMocks.cloudRelayInviteOnly), name: "omnesis-account-invite-only")
+        snapshot(screen(PreviewMocks.cloudRelayClosed), name: "omnesis-account-closed")
+        snapshot(screen(PreviewMocks.cloudRelayClosed).dynamicTypeSize(.accessibility2), name: "omnesis-account-closed-large", size: tall)
+        snapshot(screen(PreviewMocks.cloudRelayCreateRefused), name: "omnesis-account-create-refused")
         snapshot(screen(PreviewMocks.cloudRelayWaiting), name: "omnesis-account-waiting")
         snapshot(screen(PreviewMocks.cloudRelayVerification), name: "omnesis-account-security-check")
         snapshot(
@@ -622,6 +673,47 @@ final class PreviewSnapshotTests: XCTestCase {
                 GatewayConnectionPill(path: .reconnecting)
             }.preferredColorScheme(dark ? .dark : .light), name: "chapter-two-paths-\(suffix)")
         }
+    }
+
+    /// Settings for a phone whose gateway moved: the address row offers
+    /// "Change address" for a system-trusted pairing, and a connection that has failed
+    /// for a while carries "Fix connection". Then the confirmation home shows
+    /// once re-pairing succeeds.
+    func testGatewayAddressRecovery() {
+        let states: [(String, DeviceSocket.ConnectionState)] = [
+            ("sustained", .reconnecting(.init(
+                network: .available,
+                lastError: "Could not connect to the server.",
+                failedAttemptsOnNetwork: GatewayConnectionStatus.sustainedFailureAttempts
+            ))),
+            ("certificate", .failed(.init(kind: .certificate, detail: "The certificate for this server is invalid."))),
+            ("offline", .reconnecting(.init(
+                network: .unavailable,
+                lastError: "The Internet connection appears to be offline.",
+                failedAttemptsOnNetwork: 0
+            ))),
+        ]
+        for (name, state) in states {
+            snapshot(
+                SettingsView(initialDestination: .root, previewData: true)
+                    .environment(AppStore.preview(
+                        pairedDeviceId: "preview-device",
+                        pairingTlsMode: name == "certificate" ? .pinnedLeaf : .system,
+                        wsState: state
+                    )),
+                name: "gateway-recovery-settings-\(name)"
+            )
+        }
+        snapshot(GatewayConnectionRowGallery(), name: "gateway-recovery-connection-rows")
+        snapshot(
+            ReconnectedBanner(
+                confirmation: ReconnectConfirmation(gatewayName: "Home gateway", address: "https://gateway.example.com"),
+                onDismiss: {}
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Theme.bgPrimary),
+            name: "gateway-recovery-reconnected-banner"
+        )
     }
 
     func testChapterTwoSettingsAndLegacyPairing() {
@@ -1697,14 +1789,16 @@ final class PreviewSnapshotTests: XCTestCase {
     /// `drawHierarchy` capture below silently yields a blank page rather than
     /// failing, so an oversized canvas reads as a passing test with an empty
     /// PNG. A view too tall for one canvas gets a narrower fixture instead.
-    private func snapshot(
+    func snapshot(
         _ view: some View,
         name: String,
         size: CGSize = canvasSize,
-        ignoresSafeArea: Bool = false
+        ignoresSafeArea: Bool = false,
+        standardRange: Bool = false
     ) {
-        render(view, name: name, size: size, scheme: .dark, ignoresSafeArea: ignoresSafeArea)
-        render(view, name: "\(name)-light", size: size, scheme: .light, ignoresSafeArea: ignoresSafeArea)
+        for (scheme, suffix) in [(ColorScheme.dark, ""), (.light, "-light")] {
+            render(view, name: name + suffix, size: size, scheme: scheme, ignoresSafeArea: ignoresSafeArea, standardRange: standardRange)
+        }
     }
 
     /// A system sheet is presented asynchronously and only after its host is
@@ -1726,13 +1820,16 @@ final class PreviewSnapshotTests: XCTestCase {
     /// `ignoresSafeArea` lays the view out with no safe-area inset. A hosting
     /// controller outside a window otherwise reserves one at the bottom, which
     /// hides the foot of a full-screen page that pins its actions there.
+    /// `standardRange` writes the PNG in sRGB, so a colour token reads back as its
+    /// own hex value; the device's wide-gamut default stores other numbers for it.
     @discardableResult
     private func render(
         _ view: some View,
         name: String,
         size: CGSize,
         scheme: ColorScheme,
-        ignoresSafeArea: Bool = false
+        ignoresSafeArea: Bool = false,
+        standardRange: Bool = false
     )
         -> UIImage {
         let isDark = scheme == .dark
@@ -1756,7 +1853,9 @@ final class PreviewSnapshotTests: XCTestCase {
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
 
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        if standardRange { format.preferredRange = .standard }
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let image = renderer.image { _ in
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
@@ -2110,6 +2209,101 @@ final class PreviewSnapshotTests: XCTestCase {
             indexStats: PreviewMocks.indexStats
         )
         snapshot(SourcesView(menuOpen: .constant(false)).environment(store), name: "02d-sources-internal-row")
+    }
+
+    /// The Settings row on a source's detail screen, offered because the
+    /// gateway advertises `capabilities.sourceSettings`.
+    func testSourceDetailSettingsOffered() {
+        let store = AppStore.preview(
+            sources: PreviewMocks.sources,
+            statusesBySource: PreviewMocks.syncStatuses,
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshotSourceSettings,
+            indexStats: PreviewMocks.indexStats
+        )
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceAppleNotes.id) }.environment(store),
+            name: "03b-source-detail-settings-offered"
+        )
+    }
+
+    /// A source's settings: its own, Omnesis's, then each hosting device's,
+    /// saved, edited with a resync offered, with advanced settings shown,
+    /// with no host connected, with values refused before and by a save,
+    /// and saved with a resync deferred on a source that cannot be resynced.
+    func testSourceSettings() {
+        let settings = PreviewMocks.sourceSettings
+        let tall = CGSize(width: 393, height: 1900)
+        snapshot(
+            NavigationStack { SourceSettingsScreen(sourceId: settings.sourceId, settings: settings) }
+                .environment(AppStore.preview()),
+            name: "03c-source-settings",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(sourceId: settings.sourceId, settings: settings, drafts: PreviewMocks.sourceSettingsDrafts)
+            }
+            .environment(AppStore.preview()),
+            name: "03d-source-settings-edited",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(sourceId: settings.sourceId, settings: settings, drafts: PreviewMocks.sourceSettingsDrafts)
+            }
+            .environment(AppStore.preview()),
+            name: "03e-source-settings-edited-viewport"
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    settings: settings,
+                    showAdvanced: true,
+                    banner: .info(SourceSettingsCopy.savedMessage(resyncStarted: false, suggestedLabels: ["Skip folders"]))
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03f-source-settings-advanced-saved",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: PreviewMocks.sourceSettingsUnavailable.sourceId,
+                    settings: PreviewMocks.sourceSettingsUnavailable
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03g-source-settings-unavailable"
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    settings: settings,
+                    drafts: PreviewMocks.sourceSettingsInvalidDrafts,
+                    refused: PreviewMocks.sourceSettingsRefused
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03h-source-settings-invalid",
+            size: tall
+        )
+        snapshot(
+            NavigationStack {
+                SourceSettingsScreen(
+                    sourceId: settings.sourceId,
+                    canResync: false,
+                    settings: settings,
+                    drafts: PreviewMocks.sourceSettingsDrafts,
+                    banner: .info(SourceSettingsCopy.saved, notice: SourceSettingsCopy.resyncPending)
+                )
+            }
+            .environment(AppStore.preview()),
+            name: "03i-source-settings-pending-no-resync"
+        )
     }
 
     func testSourceDetailHistorical() {
@@ -2718,7 +2912,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             NavigationStack {
                 WatchesListContent(
-                    watches: PreviewMocks.watches,
+                    sections: watchesListSections(watches: PreviewMocks.watches, pendingApprovals: [], requests: []),
                     loading: false,
                     loadError: nil,
                     onSelect: { _ in },
@@ -2737,7 +2931,7 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             NavigationStack {
                 WatchesListContent(
-                    watches: [],
+                    sections: WatchesListSections(),
                     loading: false,
                     loadError: nil,
                     onSelect: { _ in },
@@ -8063,6 +8257,22 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Answer privacy
 
+    func testPrivacySubscriptionApprovalHighRate() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalHighRateDetail)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111ts-replay-high-rate", size: CGSize(width: 393, height: 1800))
+    }
+
+    func testPrivacySubscriptionApprovalIncompleteReplay() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalIncompleteReplayDetail)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111ts-replay-incomplete", size: CGSize(width: 393, height: 1800))
+    }
+
     func testPrivacySubscriptionApprovalPending() {
         let view = NavigationStack {
             PrivacySubscriptionApprovalDetailView(
@@ -8073,6 +8283,23 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(
             view,
             name: "111ts-privacy-subscription-approval",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// A gateway that will ask for the passkey: the button says so before the
+    /// tap, with one line on where the confirmation happens.
+    func testPrivacySubscriptionApprovalWithPasskey() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalDetail,
+                previewStepUpRequired: true
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            view,
+            name: "111ts-privacy-subscription-approval-passkey",
             size: CGSize(width: 393, height: 1500)
         )
     }
@@ -8122,6 +8349,54 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "111tsfb-privacy-subscription-claude-task",
             size: CGSize(width: 393, height: 1900)
         )
+    }
+
+    /// Once the watch is approved, a Claude task still waiting offers the
+    /// owner's two answers where the gateway takes them from the app, and
+    /// sends the owner to the portal where it does not.
+    func testPrivacySubscriptionApprovalClaudeTaskStillWaiting() {
+        let answerable = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+            )
+        }
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotWatchTaskConfirm))
+        snapshot(
+            answerable,
+            name: "111tsfc-privacy-subscription-claude-task-waiting",
+            size: CGSize(width: 393, height: 1900)
+        )
+        let portalOnly = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(
+            portalOnly,
+            name: "111tsfd-privacy-subscription-claude-task-portal-only",
+            size: CGSize(width: 393, height: 1900)
+        )
+    }
+
+    /// The task section's answers: on their way, and refused.
+    func testPrivacyWatchTaskSectionAnswers() {
+        let states: [(String, PrivacyWatchTaskActionsState)] = [
+            ("confirming", PrivacyWatchTaskActionsState(busy: .confirm)),
+            ("failed", PreviewMocks.watchTaskActionFailed),
+        ]
+        for (name, actions) in states {
+            let view = ScrollView {
+                PrivacyWatchTaskSection(
+                    task: PreviewMocks.watchTaskAwaiting,
+                    requestPending: false,
+                    actions: actions
+                )
+                .padding(Theme.Spacing.lg)
+            }
+            .background(Theme.bgPrimary)
+            snapshot(view, name: "111tsfe-privacy-watch-task-\(name)", size: CGSize(width: 393, height: 520))
+        }
     }
 
     /// The privacy policy allowed the watch: its check, and no actions.
@@ -8209,10 +8484,12 @@ final class PreviewSnapshotTests: XCTestCase {
     func testPrivacyActivityWithPinnedReview() {
         let view = PrivacyView(
             menuOpen: .constant(false),
-            previewExchanges: PreviewMocks.privacyExchangeFeed,
-            previewNextCursor: "activity-next",
-            previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed],
-            previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention
+            previewReviewerHealth: PreviewMocks.privacyReviewerHealthAttention,
+            previewPane: PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed,
+                previewNextCursor: "activity-next",
+                previewSubscriptionApprovals: [PreviewMocks.subscriptionApproval, PreviewMocks.subscriptionApprovalReviewed]
+            )
         )
         .environment(AppStore.preview())
         .environment(NotificationRouter())
@@ -8220,10 +8497,56 @@ final class PreviewSnapshotTests: XCTestCase {
     }
 
     func testPrivacyActivityEmpty() {
-        let view = PrivacyView(menuOpen: .constant(false), previewExchanges: [])
+        let view = PrivacyView(menuOpen: .constant(false), previewPane: PrivacyActivityPane(previewExchanges: []))
             .environment(AppStore.preview())
             .environment(NotificationRouter())
         snapshot(view, name: "111q-privacy-activity-empty", size: CGSize(width: 393, height: 900))
+    }
+
+    // MARK: - Audit — one timeline across every ledger
+
+    /// Answers, Direct sessions, a watch review and every kind of watch
+    /// activity in one chronology, each row with its agent's mark and a quiet
+    /// status. The plugin's ticket call is not a row.
+    func testAuditTimelineAllActivity() {
+        let view = NavigationStack {
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewDirectSessions: PreviewMocks.directAuditSessions,
+                previewWatchActivity: PreviewMocks.auditWatchActivity,
+                previewWatchReviews: [PreviewMocks.subscriptionApprovalDeclined]
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "112a-audit-timeline-all", size: CGSize(width: 393, height: 2600))
+    }
+
+    /// Narrowed to Watches: the review and the activity, nothing else.
+    func testAuditTimelineWatchesKind() {
+        let view = NavigationStack {
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewKind: .watches,
+                previewDirectSessions: PreviewMocks.directAuditSessions,
+                previewWatchActivity: PreviewMocks.auditWatchActivity,
+                previewWatchReviews: [PreviewMocks.subscriptionApprovalDeclined]
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "112b-audit-timeline-watches", size: CGSize(width: 393, height: 1500))
+    }
+
+    /// A gateway from before Direct transcripts and Watches: no selector for
+    /// kinds it cannot show, and the answers render as they always did.
+    func testAuditTimelineOldGateway() {
+        let view = NavigationStack {
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewDirectUnavailable: true
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "112c-audit-timeline-old-gateway", size: CGSize(width: 393, height: 1200))
     }
 
     /// The review card on its own, so the held answer, the reason and both
@@ -10102,6 +10425,514 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
+    func testAccessScopeAuthoringDisabledEntries() {
+        let overview = PreviewMocks.scopeReadOnlyOverview
+        snapshot(
+            NavigationStack { AccessLevelEditorView(level: overview.levels[0], overview: overview, previewStep: .answerData) }
+                .environment(AppStore.preview()),
+            name: "scope-level-authoring-disabled",
+            size: CGSize(width: 393, height: 852),
+            ignoresSafeArea: true
+        )
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessAuthorizationRequest,
+                overview: overview,
+                mode: .sharedSources
+            ).environment(AppStore.preview()),
+            name: "scope-consent-authoring-disabled",
+            size: CGSize(width: 393, height: 1400)
+        )
+    }
+
+    func testScopePickerConsumesProvidedBookmarkAndStartsAnotherSearchAtTop() async throws {
+        let source = PreviewMocks.accessDrive
+        let (firstPage, secondPage) = scopePickerPageFixtures()
+        try assertProviderFixtureWireRefs(firstPage.items.map(\.ref) + secondPage.items.map(\.ref))
+        // Consume an explicit bookmark over two accumulated provider pages.
+        // Recording that bookmark from a real swipe is covered by the UI journey.
+        let options = try appendScopeOptions(secondPage, to: firstPage)
+        // A bookmark names the row leading the viewport, so a full viewport of rows follows it.
+        let leadingIndex = 45
+        let bookmarked = options.items[leadingIndex]
+        let leading = ScopePickerAnchor.item(.init(bookmarked.ref))
+        for scheme in [ColorScheme.light, .dark] {
+            let name = scheme == .dark ? "dark" : "light"
+            var saved = ScopePickerSession(field: PreviewMocks.accessFolderField, sourceId: source.id)
+            let location = saved.location(for: source.id)
+            saved.catalogues[location] = options
+            saved.positions[location] = .init(itemId: leading, index: leadingIndex)
+            var installedRestored: SourceFilterPickerView?
+            let restored = try mountScopePicker(
+                source: source, session: saved, scheme: scheme, mounted: { installedRestored = $0 }
+            )
+            defer {
+                restored.1.rootView = AnyView(EmptyView())
+                restored.0.isHidden = true
+                installedRestored = nil
+            }
+            try await awaitScopePickerLayout(
+                { installedRestored },
+                window: restored.0,
+                location: location,
+                name: "scope-picker-provided-readiness-failed-\(name)"
+            )
+            let scroll = try XCTUnwrap(scopePickerScroll(in: restored.1.view))
+            XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 2, "The fixture must require scrolling")
+            XCTAssertGreaterThan(scroll.contentOffset.y, 0, "A bookmark past the first viewport must not render at the top")
+            try await captureScopePicker(
+                restored.0,
+                name: "scope-picker-provided-bookmark-\(name)",
+                visibleLabel: bookmarked.label
+            )
+            restored.1.rootView = AnyView(EmptyView())
+            restored.0.isHidden = true
+
+            var anotherSearch = saved
+            anotherSearch.query = "folder"
+            // The same rows also match this query, so a leaked old anchor would still resolve.
+            anotherSearch.catalogues[anotherSearch.location(for: source.id)] = options
+            var installedFresh: SourceFilterPickerView?
+            let fresh = try mountScopePicker(
+                source: source, session: anotherSearch, scheme: scheme, mounted: { installedFresh = $0 }
+            )
+            defer {
+                fresh.1.rootView = AnyView(EmptyView())
+                fresh.0.isHidden = true
+                installedFresh = nil
+            }
+            let freshLocation = anotherSearch.location(for: source.id)
+            try await awaitScopePickerLayout(
+                { installedFresh },
+                window: fresh.0,
+                location: freshLocation,
+                target: .top,
+                name: "scope-picker-fresh-readiness-failed-\(name)"
+            )
+            let reset = try XCTUnwrap(scopePickerScroll(in: fresh.1.view))
+            XCTAssertGreaterThan(reset.contentSize.height, reset.bounds.height * 2, "The new query must still require scrolling")
+            // The top target is the search GroupBox inside the stack's padding,
+            // not the absolute content origin. Verify the current query's target
+            // and the actual first result pixels instead of an inset-only offset.
+            XCTAssertEqual(installedFresh?.pendingRestore?.location, freshLocation)
+            XCTAssertEqual(installedFresh?.pendingRestore?.target, .top)
+            try await captureScopePicker(
+                fresh.0,
+                name: "scope-picker-new-search-\(name)",
+                visibleLabel: XCTUnwrap(options.items.first).label
+            )
+        }
+    }
+
+    func testScopePickerObsoleteRetryCannotRestoreDuringNewerRetry() async throws {
+        let source = PreviewMocks.accessDrive
+        let (firstPage, secondPage) = scopePickerPageFixtures()
+        let options = try appendScopeOptions(secondPage, to: firstPage)
+        let transport = ScopePickerRetrySession()
+        defer { Task { await transport.cancelHeld() } }
+        let client = try AccessClient(
+            baseURL: XCTUnwrap(URL(string: "https://gateway.example.org")),
+            token: "invented-picker-retry-token",
+            session: transport
+        )
+        let store = AppStore.preview()
+        await store.awaitPairingRuntimeForTesting()
+        store.injectAccessClientForTesting(client)
+        var saved = ScopePickerSession(field: PreviewMocks.accessFolderField, sourceId: source.id)
+        let location = saved.location(for: source.id)
+        let leading = ScopePickerAnchor.item(.init(options.items[57].ref))
+        saved.catalogues[location] = options
+        saved.positions[location] = .init(itemId: leading, index: 57)
+        var installed: SourceFilterPickerView?
+        let mounted = try mountScopePicker(
+            source: source, session: saved, scheme: .light, store: store, mounted: { installed = $0 }
+        )
+        defer {
+            mounted.1.rootView = AnyView(EmptyView())
+            mounted.0.isHidden = true
+            installed = nil
+        }
+        try await awaitScopePicker("The mounted picker must start its initial options request") {
+            await transport.arrived == 1 && installed != nil
+        }
+        let picker = try XCTUnwrap(installed)
+        try await transport.fail(0)
+        try await awaitScopePicker("A transient initial error must leave the real Retry path available") {
+            picker.error != nil && !picker.loading
+        }
+
+        // These call the installed State's exact openLocation used by Retry.
+        // R1 has its first 50 rows, but its final 15 remain held by the transport.
+        let retry1 = Task { await picker.openLocation() }
+        defer { retry1.cancel() }
+        try await awaitScopePicker("R1 must request a fresh first page") { await transport.arrived == 2 }
+        try await transport.answer(1, with: firstPage)
+        try await awaitScopePicker("R1 must request the remaining cached rows") { await transport.arrived == 3 }
+        let retry2 = Task { await picker.openLocation() }
+        defer { retry2.cancel() }
+        try await awaitScopePicker("R2 must hold its own first page before R1 finishes") { await transport.arrived == 4 }
+        let cursors = await transport.cursors
+        XCTAssertEqual(cursors, [nil, nil, "second", nil])
+
+        try await transport.answer(2, with: secondPage)
+        await retry1.value
+        XCTAssertTrue(picker.loading, "R2 is still waiting for its first page")
+        XCTAssertNil(picker.pendingRestore, "An obsolete producer cannot publish restoration for the newer request")
+        XCTAssertEqual(picker.restoringLocation, location, "R1 cannot consume R2's restoration while R2 is suspended")
+        XCTAssertEqual(picker.session.positions[location]?.itemId, leading, "The observed leading bookmark must remain intact")
+
+        try await transport.answer(3, with: firstPage)
+        try await awaitScopePicker("R2 must restore its own complete catalogue") { await transport.arrived == 5 }
+        try await transport.answer(4, with: secondPage)
+        await retry2.value
+        try await awaitScopePicker("Only the completed current request may finish restoration") {
+            !picker.loading && picker.error == nil && picker.restoringLocation == nil
+                && picker.options?.items.count == 65 && picker.session.positions[location]?.itemId == leading
+        }
+        XCTAssertEqual(picker.session.positions[location]?.itemId, leading)
+        try await captureScopePicker(
+            mounted.0,
+            name: "scope-picker-current-retry-restored",
+            visibleLabel: XCTUnwrap(options.items.last).label
+        )
+    }
+
+    private func awaitScopePickerLayout(
+        _ installed: @escaping () -> SourceFilterPickerView?,
+        window: UIWindow,
+        location: ScopePickerLocation,
+        target: ScopePickerAnchor? = nil,
+        name: String
+    ) async throws {
+        try await awaitScopePicker(
+            "The mounted picker must issue its matching catalogue layout: \(name)",
+            diagnostic: { self.scopePickerReadinessDiagnostic(installed(), window: window, name: name) },
+            condition: {
+                guard let picker = installed(), let request = picker.pendingRestore,
+                      let scroll = self.scopePickerScroll(in: window) else { return false }
+                return (target == nil || request.target == target)
+                    && picker.issuedRestoreRevision == request.revision && picker.activeRestoreRevision == nil
+                    && picker.restoringLocation == nil && picker.optionsLocation == location
+                    && scroll.bounds.width > 0 && scroll.bounds.height > 0
+            }
+        )
+    }
+
+    private func awaitScopePicker(
+        _ message: String,
+        diagnostic: (() -> String)? = nil,
+        condition: () async -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if await condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail(message + (diagnostic.map { " | " + $0() } ?? ""))
+        throw CancellationError()
+    }
+
+    private func scopePickerReadinessDiagnostic(_ picker: SourceFilterPickerView?, window: UIWindow, name: String) -> String {
+        let scroll = scopePickerScroll(in: window)
+        let state = "pending=\(String(describing: picker?.pendingRestore)) "
+            + "issued=\(String(describing: picker?.issuedRestoreRevision)) active=\(String(describing: picker?.activeRestoreRevision)) "
+            + "restoring=\(String(describing: picker?.restoringLocation)) location=\(String(describing: picker?.location)) "
+            + "catalogueLocation=\(String(describing: picker?.optionsLocation)) "
+            + "offset=\(String(describing: scroll?.contentOffset)) inset=\(String(describing: scroll?.adjustedContentInset))"
+        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        do {
+            try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent(name + ".png"))
+            return state + " diagnosticFrame=\(name).png"
+        } catch {
+            return state + " diagnosticFrameError=\(error)"
+        }
+    }
+
+    private func scopePickerPageFixtures() -> (ScopeOptions, ScopeOptions) {
+        let source = PreviewMocks.accessDrive
+        let items = (0 ..< 65).map { index in
+            ScopeOption(
+                ref: .tree(field: PreviewMocks.accessFolderField, id: "example-folder-\(index)"),
+                label: index == 0 ? "First folder" : index == 64 ? "Last folder" : "Example folder \(index)",
+                count: index + 1
+            )
+        }
+        let firstPage = ScopeOptions(
+            sourceId: source.id, field: PreviewMocks.accessFolderField, items: Array(items.prefix(50)), nextCursor: "second"
+        )
+        let secondPage = ScopeOptions(sourceId: source.id, field: PreviewMocks.accessFolderField, items: Array(items.suffix(15)))
+        return (firstPage, secondPage)
+    }
+
+    private func mountScopePicker(
+        source: AccessSourceInstance, session: ScopePickerSession, scheme: ColorScheme,
+        store: AppStore? = nil, mounted: ((SourceFilterPickerView) -> Void)? = nil
+    ) throws
+        -> (UIWindow, UIHostingController<AnyView>) {
+        // The test host's scene is not always foreground-active when a test starts; any window scene lays the
+        // picker out, as for the other snapshots here.
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+        var picker = SourceFilterPickerView(
+            source: source,
+            editor: PreviewMocks.accessEditors[source.id],
+            session: session,
+            selected: { _ in }
+        )
+        picker.mountedForTesting = mounted
+        let view = NavigationStack {
+            picker
+        }.environment(store ?? AppStore.preview()).preferredColorScheme(scheme)
+        let host = UIHostingController(rootView: AnyView(view))
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        return (window, host)
+    }
+
+    private func scopePickerScroll(in view: UIView) -> UIScrollView? {
+        let nested = view.subviews.compactMap { scopePickerScroll(in: $0) }
+        return ([view as? UIScrollView].compactMap { $0 } + nested).max {
+            $0.contentSize.height < $1.contentSize.height
+        }
+    }
+
+    /// Captures the picker once its scroll has come to rest on `visibleLabel`. A lazy stack places a restored
+    /// offset from estimated row heights and corrects it as rows are laid out, so the first frames after the
+    /// scroll is issued can still show earlier rows.
+    private func captureScopePicker(_ window: UIWindow, name: String, visibleLabel: String) async throws {
+        func normalized(_ value: String) -> String {
+            String(value.lowercased().filter { $0.isLetter || $0.isNumber })
+        }
+        let deadline = Date().addingTimeInterval(5)
+        var recognized = ""
+        while true {
+            let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            // Recognize the actual captured pixels so a viewport showing other rows cannot pass. A row's
+            // checkbox can be read as a leading character, so the label is matched at the end of its line.
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage), options: [:]).perform([request])
+            let observations = request.results ?? []
+            let visible = observations.contains { observation in
+                CGRect(x: 0, y: 0, width: 1, height: 1).contains(observation.boundingBox)
+                    && observation.topCandidates(1).first.map { normalized($0.string).hasSuffix(normalized(visibleLabel)) } == true
+            }
+            recognized = observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+            if visible || Date() >= deadline {
+                try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent(name + ".png"))
+                XCTAssertTrue(visible, "The captured viewport must visibly contain \(visibleLabel): \(recognized)")
+                return
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    /// The gallery's example data, checked against what each provider's contract puts on the wire.
+    private func validatedAccessGalleryOverview() throws -> AccessOverview {
+        let overview = PreviewMocks.accessCanonicalOverview
+        XCTAssertEqual(overview.sources.map(\.sourceType), ["gmail", "google-drive", "whatsapp-messages"])
+        XCTAssertEqual(PreviewMocks.accessGmailEditor.fields.first?.identifiers, ["email", "domain"])
+        XCTAssertEqual(PreviewMocks.accessWhatsAppEditor.fields.last?.identifiers, ["phone"])
+        XCTAssertEqual(PreviewMocks.accessDriveEditor.fields.map(\.field), [PreviewMocks.accessFolderField])
+        let options = PreviewMocks.accessConversations + PreviewMocks.accessPeople + PreviewMocks.accessRootFolders
+            + PreviewMocks.accessProjectFolders + PreviewMocks.accessSessionDevices + PreviewMocks.accessHomeFolders
+            + PreviewMocks.accessOwnerRepositories
+        let saved = overview.levels.flatMap(\.rules).flatMap(\.scopePolicies) + [PreviewMocks.accessWhatsAppChangedPolicy]
+        try assertProviderFixtureWireRefs(options.map(\.ref) + saved.flatMap(\.rules).flatMap(\.match))
+        XCTAssertEqual(overview.levels.map(\.name), ["Research assistant", "Notes capture"])
+        XCTAssertEqual(Set(PreviewMocks.accessGalleryIcons.keys), Set(overview.sources.compactMap(\.sourceType)))
+        return overview
+    }
+
+    /// Every fixture entry names a field its account's editor declares, with that field's capability, and puts only
+    /// the keys of its kind of entry on the wire.
+    private func assertProviderFixtureWireRefs(_ refs: [ScopeRef]) throws {
+        let fields = PreviewMocks.accessEditors.values.flatMap(\.fields)
+        for ref in refs {
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ref)) as? [String: Any])
+            let declared = try XCTUnwrap(fields.first { $0.field == ref.editorField }, "No account declares \(ref.editorField)")
+            XCTAssertEqual(declared.capability, ref.capability)
+            if ref.isPerson {
+                XCTAssertEqual(Set(object.keys), ["capability", "label", "identifiers"])
+                XCTAssertFalse((ref.label ?? "").isEmpty)
+                XCTAssertFalse((ref.identifiers ?? []).isEmpty)
+                let types = Set((ref.identifiers ?? []).map(\.type))
+                XCTAssertTrue(
+                    fields.contains { $0.field == ref.editorField && types.isSubset(of: $0.identifiers ?? []) },
+                    "No account takes \(types.sorted()) for a person"
+                )
+            } else {
+                XCTAssertEqual(
+                    Set(object.keys),
+                    declared.perDevice ? ["capability", "field", "id", "device"] : ["capability", "field", "id"]
+                )
+                XCTAssertNotNil(ref.id)
+            }
+        }
+    }
+
+    /// Every screen of the Access page, the access-level and source-filter flows and the approval sheet,
+    /// one `gallery-<slug>` render each, all drawn from the same example data.
+    func testAccessGallery() throws {
+        try testAccessGalleryHome()
+        try testAccessGalleryDecisions()
+        testAccessGalleryFilters()
+        testAccessGalleryReviews()
+        testAccessGalleryApproval()
+    }
+
+    private func accessGalleryStore() -> AppStore {
+        AppStore.preview(sourceIconByType: PreviewMocks.accessGalleryIcons)
+    }
+
+    /// Draws one gallery screen in a 393 × 852 frame, or taller for a screen whose content needs more.
+    /// The screens draw their own bars, and a navigation stack would cap them at the display's height,
+    /// so they are rendered without one.
+    private func accessGallery(_ slug: String, height: CGFloat = 852, @ViewBuilder _ content: () -> some View) {
+        snapshot(
+            content().environment(accessGalleryStore()),
+            name: "gallery-\(slug)",
+            size: CGSize(width: 393, height: height),
+            ignoresSafeArea: true,
+            standardRange: true
+        )
+    }
+
+    private func accessGalleryEditor(
+        _ step: AccessFlowStep? = nil,
+        new: Bool = false,
+        conflict: Bool = false,
+        overview: AccessOverview = PreviewMocks.accessCanonicalOverview,
+        change: @escaping (inout AccessLevelDraft) -> Void = { _ in }
+    )
+        -> AccessLevelEditorView {
+        AccessLevelEditorView(
+            level: new ? nil : overview.levels[0],
+            overview: overview,
+            previewConflict: conflict,
+            previewStep: step,
+            previewChange: change,
+            previewLabels: PreviewMocks.accessCanonicalLabels,
+            previewTotals: PreviewMocks.accessCanonicalTotals
+        )
+    }
+
+    func testAccessGalleryHome() throws {
+        let overview = try validatedAccessGalleryOverview()
+        accessGallery("access-home") { AccessHomeView(previewOverview: overview) }
+        accessGallery("access-home-menu") { AccessHomeView(previewOverview: overview, previewMenuOpen: true) }
+        accessGallery("delete-confirm") { AccessHomeView(previewOverview: overview, previewDeleting: overview.levels[1]) }
+        accessGallery("delete-in-use") { AccessHomeView(previewOverview: overview, previewDeleting: overview.levels[0]) }
+        accessGallery("level-page") { accessGalleryEditor() }
+        accessGallery("level-changed-elsewhere") { accessGalleryEditor(conflict: true) }
+    }
+
+    func testAccessGalleryDecisions() throws {
+        _ = try validatedAccessGalleryOverview()
+        accessGallery("name") { accessGalleryEditor(.name) }
+        accessGallery("permissions") { accessGalleryEditor(.permissions) }
+        accessGallery("answer-data") { accessGalleryEditor(.answerData) }
+        accessGallery("direct-data") { accessGalleryEditor(.directData) }
+        accessGallery("direct-data-linked") { accessGalleryEditor(.directData, change: PreviewMocks.accessDirectLinked) }
+        accessGallery("new-sources") { accessGalleryEditor(.future) }
+        accessGallery("release") { accessGalleryEditor(.release) }
+        accessGallery("direct-choice") {
+            accessGalleryEditor(.directChoice, new: true, change: PreviewMocks.accessNewLevel)
+        }
+    }
+
+    func testAccessGalleryFilters() {
+        let whatsApp = PreviewMocks.accessWhatsApp
+        let saved = PreviewMocks.accessWhatsAppPolicy
+        accessGallery("filter-mode") { PreviewMocks.accessFilterEditor(whatsApp, policy: saved) }
+        accessGallery("filter-picker-folders") {
+            PreviewMocks.accessFilterEditor(
+                PreviewMocks.accessDrive,
+                policy: PreviewMocks.accessDrivePolicy,
+                step: .matches,
+                session: PreviewMocks.accessFolderSession
+            )
+        }
+        accessGallery("filter-picker-people") {
+            PreviewMocks.accessFilterEditor(whatsApp, policy: saved, step: .matches, session: PreviewMocks.accessPeopleSession)
+        }
+        accessGallery("filter-review") {
+            PreviewMocks.accessFilterEditor(whatsApp, policy: saved, preview: PreviewMocks.accessWhatsAppPreview, step: .review)
+        }
+        accessGallery("filter-review-counts") {
+            PreviewMocks.accessFilterEditor(
+                PreviewMocks.accessDrive, policy: PreviewMocks.accessDrivePolicy, preview: PreviewMocks.accessDrivePreview, step: .review
+            )
+        }
+        accessGallery("filter-needs-resync") {
+            PreviewMocks.accessFilterEditor(
+                PreviewMocks.accessGmail,
+                policy: PreviewMocks.accessSharingPolicy(PreviewMocks.accessGmail, []),
+                step: .matches,
+                session: PreviewMocks.accessLabelSession
+            )
+        }
+        accessGallery("filter-resyncing") {
+            PreviewMocks.accessFilterEditor(
+                PreviewMocks.accessDrive,
+                policy: PreviewMocks.accessSharingPolicy(PreviewMocks.accessDrive, []),
+                editor: PreviewMocks.accessDriveResyncingEditor,
+                step: .matches,
+                session: PreviewMocks.accessDriveFolderSession
+            )
+        }
+        accessGallery("filter-account-not-connected") {
+            PreviewMocks.accessFilterEditor(
+                PreviewMocks.accessDisconnectedWhatsApp,
+                policy: saved,
+                editor: PreviewMocks.accessDisconnectedWhatsAppEditor
+            )
+        }
+    }
+
+    func testAccessGalleryReviews() {
+        accessGallery("review-changes") { accessGalleryEditor(.review, change: PreviewMocks.accessNameChange) }
+        accessGallery("review-changed-filter", height: 1200) { accessGalleryEditor(.review, change: PreviewMocks.accessFilterChange) }
+        accessGallery("review-new-level") { accessGalleryEditor(.review, new: true, change: PreviewMocks.accessNewLevel) }
+        accessGallery("review-direct-removed", height: 1600) {
+            accessGalleryEditor(.review, overview: PreviewMocks.accessDirectAsAnswerOverview, change: PreviewMocks.accessDirectRemoved)
+        }
+    }
+
+    func testAccessGalleryApproval() {
+        accessGalleryApproval("approval-connection", mode: .requestedConnection, height: 950)
+        accessGalleryApproval("approval-permissions", mode: .requestedPermissions)
+        accessGalleryApproval("approval-sources", mode: .requestedSources)
+        accessGalleryApproval("approval-review", mode: .requestedReview, height: 915)
+        accessGalleryApproval("approval-review-existing", mode: .requestedExistingReview, height: 960)
+    }
+
+    private func accessGalleryApproval(_ slug: String, mode: AccessAuthorizationPreviewMode, height: CGFloat = 852) {
+        snapshot(
+            AccessAuthorizationSheet(
+                previewRequest: PreviewMocks.accessCanonicalRequest,
+                overview: PreviewMocks.accessCanonicalOverview,
+                mode: mode,
+                hostsNavigation: false
+            )
+            .environment(accessGalleryStore()),
+            name: "gallery-\(slug)",
+            size: CGSize(width: 393, height: height),
+            ignoresSafeArea: true,
+            standardRange: true
+        )
+    }
+
     func testAccessAuthorizationCodeGate() {
         snapshot(
             AccessAuthorizationSheet()
@@ -10719,12 +11550,16 @@ final class PreviewSnapshotTests: XCTestCase {
 
     // MARK: - Audit — the Direct transcript sessions
 
-    /// The Direct session list: a named agent on a conversation key, an
-    /// unnamed workflow session, a heuristic grouping marker, and a
+    /// The timeline narrowed to Direct: a named agent on a conversation key,
+    /// an unnamed workflow session, a heuristic grouping marker, and a
     /// newer-gateway key shown verbatim — each with its call count.
     func testDirectAuditSessions() {
         let view = NavigationStack {
-            DirectAuditPane(previewSessions: PreviewMocks.directAuditSessions)
+            PrivacyActivityPane(
+                previewExchanges: [],
+                previewKind: .direct,
+                previewDirectSessions: PreviewMocks.directAuditSessions
+            )
         }
         .environment(AppStore.preview())
         snapshot(view, name: "112i-direct-audit-sessions", size: CGSize(width: 393, height: 900))
@@ -10732,43 +11567,27 @@ final class PreviewSnapshotTests: XCTestCase {
 
     func testDirectAuditSessionsEmpty() {
         let view = NavigationStack {
-            DirectAuditPane(previewSessions: [])
+            PrivacyActivityPane(previewExchanges: [], previewKind: .direct)
         }
         .environment(AppStore.preview())
         snapshot(view, name: "112j-direct-audit-empty", size: CGSize(width: 393, height: 600))
     }
 
-    func testDirectAuditSessionsLoading() {
-        let view = NavigationStack {
-            DirectAuditPane(previewSessions: [], previewLoading: true)
-        }
-        .environment(AppStore.preview())
-        snapshot(view, name: "112k-direct-audit-loading", size: CGSize(width: 393, height: 400))
-    }
-
+    /// The Direct ledger failed: its banner and retry, while the answers it
+    /// shares the timeline with still render.
     func testDirectAuditSessionsError() {
         let view = NavigationStack {
-            DirectAuditPane(
-                previewSessions: [],
-                previewLoadError: URLError(.cannotConnectToHost)
+            PrivacyActivityPane(
+                previewExchanges: PreviewMocks.privacyExchangeFeed.filter { !privacyExchangeIsPendingReview($0) },
+                previewDirectError: URLError(.cannotConnectToHost)
             )
         }
         .environment(AppStore.preview())
         snapshot(
             view,
             name: "112l-direct-audit-error",
-            size: CGSize(width: 393, height: 700)
+            size: CGSize(width: 393, height: 1300)
         )
-    }
-
-    /// A gateway from before the Direct boundary: the tab names the remedy
-    /// instead of failing, and the Answer tab is unaffected.
-    func testDirectAuditSessionsUnsupportedGateway() {
-        let view = NavigationStack {
-            DirectAuditPane(previewSessions: [], previewUnsupported: true)
-        }
-        .environment(AppStore.preview())
-        snapshot(view, name: "112m-direct-audit-unsupported", size: CGSize(width: 393, height: 600))
     }
 
     /// The transcript as flat cards: a settled search batch with a failed
@@ -11788,6 +12607,230 @@ extension PreviewSnapshotTests {
         snapshot(
             NavigationStack { SourceDetailView(sourceId: PreviewMocks.sourceLocalPhotos.id) }.environment(store),
             name: "284-source-detail-phone-source-progress"
+        )
+    }
+}
+
+extension PreviewSnapshotTests {
+    /// An agent asked to change what its watch does when it fires: the
+    /// decision at the top of the watch's page, the current instructions
+    /// beside the proposed ones, and the owner's two answers.
+    func testWatchDetailInstructionChange() {
+        snapshot(
+            NavigationStack {
+                WatchDetailContent(
+                    watch: PreviewMocks.watchWithInstructionChange,
+                    firings: PreviewMocks.watchFirings,
+                    firingSeq: nil,
+                    loading: false,
+                    loadError: nil,
+                    onRetry: {},
+                    disclosure: PreviewMocks.watchDisclosure,
+                    disclosed: true,
+                    instructionChange: PreviewMocks.watchInstructionChange
+                )
+                .navigationTitle("invoice-due")
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "344-watch-detail-instruction-change",
+            size: CGSize(width: 393, height: 1500)
+        )
+    }
+
+    /// The same decision where approving asks for the owner's passkey, a
+    /// change that removes the instructions on a gateway that decides only in
+    /// its portal, and the line left once it is approved.
+    func testWatchInstructionChangeCardStates() {
+        var passkey = PreviewMocks.watchInstructionChange
+        passkey.stepUpRequired = true
+        var portalOnly = PreviewMocks.watchInstructionRemoval
+        portalOnly.decidable = false
+        portalOnly.portalURL = URL(string: "https://gateway.example.test:7942/portal/watches/w-invoice")
+        var approved = PreviewMocks.watchInstructionChange
+        approved.state = WatchInstructionsState(current: approved.state.change?.proposed, change: nil)
+        approved.decided = .approve
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: passkey)
+                WatchInstructionChangeCard(presentation: portalOnly)
+                WatchInstructionChangeCard(presentation: approved)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "345-watch-instruction-change-states", size: CGSize(width: 393, height: 1700))
+    }
+
+    /// A decision on its way, one that did not go through, a change the agent
+    /// replaced while the owner read it, and one decided elsewhere.
+    func testWatchInstructionChangeCardOutcomes() {
+        let view = ScrollView {
+            VStack(spacing: Theme.Spacing.lg) {
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeDeciding)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded)
+                WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided)
+            }
+            .padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+    }
+
+    /// Privacy's watch requests: a watch whose agent asked to change its
+    /// instructions waits beside a request for a new watch.
+    func testPrivacyWatchRequestsInstructionChange() {
+        let view = NavigationStack {
+            ScrollView {
+                PrivacyWatchRequestsSection(
+                    previewApprovals: [PreviewMocks.subscriptionApproval],
+                    previewInstructionChanges: [PreviewMocks.watchWithInstructionChange]
+                )
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.md)
+            }
+            .background(Theme.bgPrimary)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "346-privacy-watch-requests-instruction-change", size: CGSize(width: 393, height: 600))
+    }
+}
+
+extension PreviewSnapshotTests {
+    /// What waits for the owner first — two watch requests, a watch whose
+    /// request waits, a change to a running watch's instructions — then a
+    /// request still compiling, then the watches.
+    func testWatchesListWithDecisions() {
+        snapshot(
+            NavigationStack {
+                WatchesListContent(
+                    sections: PreviewMocks.watchesSectionsWithDecisions,
+                    loading: false,
+                    loadError: nil,
+                    onSelect: { _ in },
+                    onRetry: {},
+                    now: PreviewMocks.watchCompilingNow
+                )
+                .navigationTitle("Watches")
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70b-watches-list-decisions",
+            size: CGSize(width: 393, height: 1800)
+        )
+    }
+
+    /// A compile in progress, followed live.
+    func testWatchCompilingLive() {
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(
+                    request: PreviewMocks.watchCompilingRoute,
+                    transcript: PreviewMocks.watchCompileTranscript,
+                    mode: .live
+                )
+                .navigationTitle(PreviewMocks.watchCompilingRoute.title)
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70c-watch-compiling-live",
+            size: CGSize(width: 393, height: 1100)
+        )
+    }
+
+    /// A request waiting for a free compile slot, and one on a gateway that
+    /// serves no transcript.
+    func testWatchCompilingQueuedAndUnavailable() {
+        var queued = WatchCompileTranscript()
+        queued.queuedAhead = 2
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(request: PreviewMocks.watchCompilingRoute, transcript: queued, mode: .live)
+            },
+            name: "70d-watch-compiling-queued"
+        )
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(
+                    request: PreviewMocks.watchCompilingRoute,
+                    transcript: WatchCompileTranscript(),
+                    mode: .unavailable
+                )
+            },
+            name: "70e-watch-compiling-unavailable"
+        )
+    }
+
+    /// A compile that ended without a watch keeps its page and says so.
+    func testWatchCompilingRefused() {
+        var transcript = PreviewMocks.watchCompileTranscript
+        transcript.done = WatchCompileDone(outcome: "refused", watchStatus: nil)
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(request: PreviewMocks.watchCompilingRoute, transcript: transcript, mode: .live)
+            },
+            name: "70f-watch-compiling-refused",
+            size: CGSize(width: 393, height: 1100)
+        )
+    }
+
+    /// The page of a watch whose request still waits: the approval comes first.
+    func testWatchDetailPendingApproval() {
+        snapshot(
+            NavigationStack {
+                WatchDetailContent(
+                    watch: PreviewMocks.pendingWatch,
+                    firings: [],
+                    firingSeq: nil,
+                    loading: false,
+                    loadError: nil,
+                    onRetry: {},
+                    onReviewRequest: {}
+                )
+                .navigationTitle(watchDisplayTitle(PreviewMocks.pendingWatch))
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70g-watch-detail-pending-approval"
+        )
+    }
+
+    /// A watch request opened after it was decided: what was decided, and by
+    /// whom, instead of the buttons.
+    func testPrivacySubscriptionApprovalAlreadyDecided() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(previewDetail: PreviewMocks.subscriptionApprovalOwnerApprovedDetail)
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111tsf-privacy-subscription-already-decided", size: CGSize(width: 393, height: 1500))
+    }
+
+    /// Refreshing a loaded request keeps it on screen rather than blanking
+    /// it behind a spinner.
+    func testPrivacySubscriptionApprovalRefreshingKeepsContent() {
+        let view = NavigationStack {
+            PrivacySubscriptionApprovalDetailView(
+                previewDetail: PreviewMocks.subscriptionApprovalDetail,
+                previewLoading: true
+            )
+        }
+        .environment(AppStore.preview())
+        snapshot(view, name: "111tsg-privacy-subscription-refreshing")
+    }
+}
+
+extension PreviewSnapshotTests {
+    /// A request the compiler refused, opened from the list's last group:
+    /// what was asked, who asked, and why it is not a watch.
+    func testWatchNotCompiled() {
+        snapshot(
+            NavigationStack {
+                WatchCompilingContent(
+                    request: PreviewMocks.watchNotCompiledRoute,
+                    transcript: WatchCompileTranscript(done: WatchCompileDone(outcome: "refused")),
+                    mode: .unavailable
+                )
+                .navigationTitle(PreviewMocks.watchNotCompiledRoute.title)
+                .navigationBarTitleDisplayMode(.inline)
+            },
+            name: "70h-watch-not-compiled"
         )
     }
 }

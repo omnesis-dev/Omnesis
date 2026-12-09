@@ -8,9 +8,10 @@
  * when a file's strings move into the catalogs.
  */
 
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 // @ts-expect-error — portal JS module, untyped by design.
-import { countHardcodedText, measurePortal, readBaseline } from "./hardcoded-text.mjs";
+import { baselineKey, countHardcodedText, measurePortal, readBaseline } from "./hardcoded-text.mjs";
 
 describe("countHardcodedText", () => {
   test("counts text nodes and literal labels in html templates", () => {
@@ -33,6 +34,20 @@ describe("countHardcodedText", () => {
   test("reads templates nested inside expressions", () => {
     const source = "html`<ul>${items.map((i) => html`<li>Untitled</li>`)}</ul>`";
     expect(countHardcodedText(source)).toBe(1);
+  });
+});
+
+describe("baselineKey", () => {
+  test("uses forward slashes on Windows, matching the baseline's keys", () => {
+    const root = "C:\\repo\\portal\\js";
+    const file = "C:\\repo\\portal\\js\\components\\agent\\parts.js";
+    expect(baselineKey(file, root, path.win32)).toBe("components/agent/parts.js");
+  });
+
+  test("keeps POSIX paths as they are", () => {
+    expect(baselineKey("/repo/portal/js/components/agent/parts.js", "/repo/portal/js", path.posix)).toBe(
+      "components/agent/parts.js",
+    );
   });
 });
 

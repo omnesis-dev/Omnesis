@@ -97,6 +97,30 @@ export const ownPushClaimToken = (body: unknown, c: Context<AppEnv>): boolean =>
   );
 };
 
+/**
+ * The header an app sends on a watch approval it can confirm with a passkey: `1`.
+ *
+ * Approving a watch an agent asked for is guarded for the portal's session
+ * always, and for an app only when it says it can run the ceremony, because
+ * apps released before this guard approve watches with the same request and
+ * have no way to answer a 428; they would lose watch approvals on every
+ * relayed or automatically joined phone. The exemption covers that request
+ * in full, so approving a watch request with `confirmTask` confirms the
+ * agent's task under it too. Approving a change of a watch's instructions and
+ * confirming a task on its own (`POST /admin/watch/watches/:id/hook/confirm`)
+ * have no exemption: apps decide those only through the step-up ceremony.
+ * The header is the client's own word, so for app requests the guard binds
+ * honest apps, not a hostile device — the same standing as Answer approvals,
+ * which no app steps up for. Once those releases are out of use the exemption
+ * goes and every app request is guarded.
+ */
+export const APP_STEP_UP_HEADER = "X-Omnesis-App-Step-Up";
+
+/** An app's request that did not say it can confirm with a passkey ({@link APP_STEP_UP_HEADER}). */
+export function appWithoutStepUp(c: Context<AppEnv>): boolean {
+  return c.get("auth")?.authMethod === "bearer" && c.req.header(APP_STEP_UP_HEADER) !== "1";
+}
+
 const sha256Hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** Step-up ids this gateway handed out, each for one request, for one minute, used once. */

@@ -52,8 +52,11 @@ import {
   validateWatch,
   WatchEngine,
   type AnalyticsPort,
+  type DocumentTextReader,
+  type DocEvent,
   type JournalDocument,
   type JournalEvent,
+  type LexicalMatch,
   type Ontology,
   type RecallScorer,
   type TraceRecord,
@@ -163,6 +166,7 @@ export interface PreflightDeps {
   /** The analytics surface a row predicate is evaluated against. */
   readonly analytics: () => AnalyticsPort;
   /** The same scorer the runtime nominates on. */
+  readonly documentText?: DocumentTextReader;
   readonly recall: RecallScorer;
   /**
    * Whether recall can actually score.
@@ -248,6 +252,16 @@ export interface PreflightReport {
    * `wouldAsk` is where the rest of the answer would come from.
    */
   readonly firings: number;
+  /** Historical bodies no longer readable at their exact journal revision. */
+  readonly unavailableBodyRevisions?: number;
+  /**
+   * The most firings plus judge reaches the unreadable bodies could have
+   * added, had every one of them matched. Present only with
+   * `unavailableBodyRevisions`, and absent then when the watch carries state
+   * from one event to the next: one changed match could then change every
+   * later event, and there is no bound short of replaying it again.
+   */
+  readonly unavailableBodyCeiling?: number;
   /**
    * Nodes that broke, when any did.
    *
@@ -435,6 +449,8 @@ export async function preflight(
     );
   }
 
+  const unavailableBodies = new Set<string>();
+  let unavailableReads = 0;
   const judge = new CountingJudge();
   const engine = new WatchEngine({
     watch,
@@ -444,6 +460,22 @@ export async function preflight(
     ...(checked.types ? { valueTypes: checked.types } : {}),
     judge,
     recall: deps.recall,
+    ...(deps.documentText
+      ? {
+          documentText: async (
+            document: DocEvent,
+            terms: readonly string[],
+            match?: LexicalMatch,
+          ) => {
+            const text = await deps.documentText!(document, terms, match);
+            if (text === null) {
+              unavailableBodies.add(`${document.docId}:${document.contentHash ?? ""}`);
+              unavailableReads++;
+            }
+            return text;
+          },
+        }
+      : {}),
     // The same bounded lookup the host gives the engine, read ahead the same
     // way. Without it a `doc.indexed` event for a document written before the
     // window opened resolves to nothing, and the node decides on an absence
@@ -468,7 +500,7 @@ export async function preflight(
   // window would describe a watch's behaviour over a stretch it never saw.
   const ran = journal.slice(0, engine.eventsConsumed);
   const nodes = watch.nodes.map((node) =>
-    summariseNode(node, trace.records, reaches[node.id] ?? 0),
+    summariseNode(node, trace.records, reaches[node.id] ?? 0, deps.documentText !== undefined),
   );
   // A candidate that BROKE must never read as a candidate that caught nothing.
   // The engine contains a node failure and pauses rather than throwing, so
@@ -480,6 +512,7 @@ export async function preflight(
       failure: record.failure ?? "internal",
       ...(record.detail === undefined ? {} : { detail: record.detail }),
     }));
+  const readCeiling = perReadCeiling(watch);
   log.info(
     `preflight over ${journal.length} event(s) for a candidate: ${nodes.reduce((n, node) => n + node.matched, 0)} match(es), ${judge.total} model reach(es)`,
   );
@@ -506,10 +539,44 @@ export async function preflight(
       },
       nodes,
       firings: trace.firings.length,
+      ...(unavailableBodies.size > 0 ? { unavailableBodyRevisions: unavailableBodies.size } : {}),
+      ...(unavailableBodies.size > 0 && readCeiling !== null
+        ? { unavailableBodyCeiling: unavailableReads * readCeiling }
+        : {}),
       ...(failures.length > 0 ? { failed: failures } : {}),
       judgeGated: judge.total > 0 && trace.firings.length === 0,
     },
   };
+}
+
+/**
+ * Node types whose decision on one event never depends on an earlier event.
+ * An `llm` node is not one: its instances can outlive the event that made
+ * them, so a watch with one is treated as keeping state.
+ */
+const PER_EVENT_NODE_TYPES: ReadonlySet<WatchNode["type"]> = new Set([
+  "source.document_event",
+  "source.analytics_row",
+  "source.open_loop",
+  "source.time",
+  "stateless.or",
+  "stateless.transform",
+]);
+
+/**
+ * The most one unreadable body read can add to firings plus judge reaches,
+ * or null when that cannot be bounded.
+ *
+ * The engine reads a body once per document source node per event, and
+ * forgets it before the next event. In a watch with no state between events,
+ * the instance that read can pass each node at most once, so it can add at
+ * most one judge reach per node and one firing. A node that keeps state lets
+ * one changed match open or close later firings, so such a watch has no
+ * bound here.
+ */
+export function perReadCeiling(watch: WatchDefinition): number | null {
+  const perEvent = watch.nodes.every((node) => PER_EVENT_NODE_TYPES.has(node.type));
+  return perEvent ? watch.nodes.length + 1 : null;
 }
 
 /** Transitions that mean the node took the event up. */
@@ -532,6 +599,7 @@ function summariseNode(
   node: WatchNode,
   records: readonly TraceRecord[],
   wouldAsk: number,
+  hasBodyReader = false,
 ): PreflightNode {
   const mine = records.filter((record) => record.nodeId === node.id);
   const matched = mine.filter((record) => TOOK_IT_UP.has(record.transition)).length;
@@ -550,11 +618,10 @@ function summariseNode(
     );
   }
   if (node.type === "source.document_event" && node.recall?.lexical) {
-    // Worth saying every time: a lexical arm reads the journal event's title,
-    // and the journal carries no bodies. A zero here means the term is absent
-    // from titles, which is a much narrower claim than absent from the corpus.
     diagnostics.push(
-      "its lexical arm matches the event title only — the journal carries no bodies",
+      hasBodyReader
+        ? "its lexical arm matches the full body and title at the exact document revision; unavailable historical bodies are reported separately"
+        : "its lexical arm matches the event title only — the journal carries no bodies",
     );
   }
 

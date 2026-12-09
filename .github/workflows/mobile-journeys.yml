@@ -303,21 +303,42 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Gradle's distribution and dependencies, keyed as in android.yml so the
-      # entries main's Android lane saves serve this job too. Without them every
-      # run downloads Gradle itself and every dependency, and a slow
-      # services.gradle.org or Maven repository fails the build before it starts.
-      # Restored only, never saved: a saved entry is never replaced, and one this
-      # job saved first would lack every module's unit-test dependencies, which
-      # the Android lane would then download from Maven Central on every run.
+      # Gradle's distribution and dependencies, in an entry of this job's own.
+      # The Linux entry android.yml saves holds every module's build and
+      # unit-test dependencies but not the app's androidTest ones or what the
+      # connected run resolves, so with it alone this build still downloaded
+      # those from Maven Central on every run, and a miss or an HTTP 429 that
+      # outlasted Gradle's retries failed it (#1635).
+      #
+      # Only main saves it, after the journeys pass (see "Save the Gradle cache"
+      # below), as android.yml does for its entries: a pull request restores
+      # main's. A key with no entry yet restores this job's closest older one,
+      # else the Android lane's Linux entry, which holds most of what the build
+      # needs. The `gradle-journeys-` prefix keeps the Android lane's
+      # restore-keys from matching this entry.
+      #
+      # The key covers everything that decides what the job resolves: the build
+      # files, gradle.properties, the build command below and the connected
+      # run's in scripts/run-mobile-journeys.sh. So an exact entry was saved by
+      # a run that resolved everything this run needs, and it resolves offline.
       - name: Restore Gradle caches
+        id: gradle-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/android.yml') }}
-          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-
+          key: gradle-journeys-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/mobile-journeys.yml', 'scripts/run-mobile-journeys.sh') }}
+          restore-keys: |
+            gradle-journeys-${{ runner.os }}-${{ runner.arch }}-
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+
+      # Offline, Gradle neither downloads nor checks a cached result with the
+      # repositories, so Maven Central's rate limits cannot reach the build or
+      # the connected run (scripts/ci/gradlew.sh, scripts/run-mobile-journeys.sh).
+      - name: Resolve offline from an exact Gradle cache entry
+        if: steps.gradle-cache.outputs.cache-hit == 'true'
+        run: echo "OMNESIS_GRADLE_OFFLINE=true" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -377,6 +398,22 @@ jobs:
             /tmp/android-runner/
           if-no-files-found: ignore
           retention-days: 14
+
+      # Only main saves, after the journeys passed, and only a key it did not
+      # restore exactly (a saved entry is never replaced). Saved after the
+      # connected run, so the entry holds what it resolved too.
+      - name: Trim the Gradle cache to what avoids downloads
+        if: ${{ github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        run: $GITHUB_WORKSPACE/scripts/ci/gradle-cache-trim.sh
+
+      - name: Save the Gradle cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}

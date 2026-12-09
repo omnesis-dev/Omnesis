@@ -11,6 +11,7 @@
 import { html } from "htm/preact";
 import { navigate } from "../lib/router.js";
 import { PromoCard } from "./promo-card.js";
+import { t } from "../lib/i18n.js";
 import { sourceTypeOf } from "../lib/source-id.js";
 import { CHROME_WEB_STORE_URL, EXTENSION_PAIR_PATH, CHROME_LOGO_URL } from "../lib/extension-links.js";
 
@@ -64,15 +65,13 @@ export function ExtensionPromoCard() {
   return html`
     <${PromoCard}
       className="extension-promo"
-      label="Install the browser extension"
+      label=${t("settings.promo.extension.label")}
       logoUrl=${CHROME_LOGO_URL}
-      title="Install the Chrome extension"
-      tagline="Ingests and indexes the web pages you read."
+      title=${t("settings.promo.extension.title")}
+      tagline=${t("settings.promo.extension.tagline")}
     >
       <p>
-        The Omnesis Browser Capture extension ingests and indexes the web pages
-        you read, so they are searchable alongside the rest of your data.
-        Install it from the Chrome Web Store, then pair it with this gateway.
+        ${t("settings.promo.extension.body")}
       </p>
       <div class="promo-modal-actions">
         <a
@@ -80,7 +79,7 @@ export function ExtensionPromoCard() {
           href=${CHROME_WEB_STORE_URL}
           target="_blank"
           rel="noreferrer noopener"
-        >Install from the Chrome Web Store</a>
+        >${t("settings.promo.extension.install")}</a>
         <a
           class="ext-promo-pair"
           href=${EXTENSION_PAIR_PATH}
@@ -88,7 +87,7 @@ export function ExtensionPromoCard() {
             e.preventDefault();
             navigate(EXTENSION_PAIR_PATH);
           }}
-        >Already installed? Pair it</a>
+        >${t("settings.promo.extension.pair")}</a>
       </div>
     </${PromoCard}>
   `;

@@ -141,6 +141,7 @@ export interface SubscriptionServiceDeps {
    * that only the owner may confirm. Such a watch waits for the owner, never
    * the privacy policy.
    */
+  watchFiringEstimate?: (watchId: string) => SubscriptionApprovalDetail["firingEstimate"] | null;
   watchDestinationAwaitsOwner?: (watchId: string) => boolean;
   /** The destination an agent supplied for a watch, for its approval to show. */
   watchDestination?: (watchId: string) => SubscriptionApprovalDestination | null;
@@ -544,10 +545,22 @@ export class SubscriptionService {
     if (result.outcome === "created") {
       // Reported once the policy had its say: it may already have decided the request.
       const applied = await this.applyWatchPrivacyPolicy(owner, result.subscription, policy);
+      await this.markOwnerNotificationReady(applied);
       this.deps.onApprovalsChanged?.();
       return applied;
     }
     return mapWriteOutcome(result.outcome);
+  }
+
+  private async markOwnerNotificationReady(
+    subscription: Pick<SubscriptionDetail, "id" | "revision" | "status">,
+  ): Promise<void> {
+    if (subscription.status !== "pending_approval") return;
+    await this.deps.writeGate.markWatchApprovalNotificationReady?.({
+      subscriptionId: subscription.id,
+      revision: subscription.revision,
+      now: this.now(),
+    });
   }
 
   /** Apply the ordinary privacy policy to this watch's existence disclosure. */
@@ -587,6 +600,7 @@ export class SubscriptionService {
         condition: subscription.condition,
         interpretation: subscription.interpretation,
         ...(instructions ? { instructions } : {}),
+
         categories: subscription.categories,
         expiresAt: subscription.expiresAt,
         policy: policy.policy,
@@ -708,7 +722,14 @@ export class SubscriptionService {
              FROM subscription_approvals WHERE id = ?`,
         )
         .get(approval.id)?.policy_revision;
-      if (reviewedPolicy === policy.revision) continue;
+      if (reviewedPolicy === policy.revision) {
+        await this.markOwnerNotificationReady({
+          id: approval.subscriptionId,
+          revision: approval.revision,
+          status: "pending_approval",
+        });
+        continue;
+      }
       const owner: SubscriptionOwner | null = approval.integrationDevice
         ? { kind: "device", deviceId: approval.integrationDevice.id }
         : approval.connection
@@ -718,13 +739,19 @@ export class SubscriptionService {
               ...(approval.connection.agent ? { agent: approval.connection.agent } : {}),
             }
           : null;
-      if (owner === null || this.ownerApprovesConnectionWatch(owner)) continue;
+      if (owner === null) continue;
+      if (this.ownerApprovesConnectionWatch(owner)) {
+        await this.markOwnerNotificationReady(this.getForOwner(owner, approval.subscriptionId));
+        continue;
+      }
       if (!this.supportsPolicyDrivenWatches(owner)) {
+        await this.markOwnerNotificationReady(this.getForOwner(owner, approval.subscriptionId));
         waitingForCompatiblePlugin = true;
         continue;
       }
       const subscription = this.getForOwner(owner, approval.subscriptionId);
       const decided = await this.applyWatchPrivacyPolicy(owner, subscription, policy);
+      await this.markOwnerNotificationReady(decided);
       if (decided.status !== "pending_approval") resolved += 1;
     }
     this.watchPolicyRevision = waitingForCompatiblePlugin ? null : policy.revision;
@@ -1215,10 +1242,18 @@ export class SubscriptionService {
     }
     const deliverTo = this.destinationOf(approval);
     const instructions = this.instructionsOf(approval.subscriptionId, approval.revision);
+    const plan = getSubscriptionCompiledPlan(
+      this.deps.db,
+      approval.subscriptionId,
+      approval.revision,
+    );
+    const firingEstimate =
+      plan && isWatchV2Plan(plan) ? this.deps.watchFiringEstimate?.(plan.predicate.watchId) : null;
     return {
       ...approval,
       ...(deliverTo ? { deliverTo } : {}),
       ...(instructions ? { instructions } : {}),
+      ...(firingEstimate ? { firingEstimate } : {}),
     };
   }
 
@@ -1295,7 +1330,7 @@ export class SubscriptionService {
     };
   }
 
-  resolveApprovalFromHook(
+  async resolveApprovalFromHook(
     approvalId: string,
     decision: "approve" | "deny",
     snapshot: SubscriptionApprovalHookSnapshot,
@@ -1521,7 +1556,7 @@ export class SubscriptionService {
    */
   getFiring(subscriptionId: string, firingId: string): TrustedSubscriptionFiringDetail {
     this.getTrusted(subscriptionId);
-    const firing = getSubscriptionFiring(this.deps.db, subscriptionId, firingId);
+    const firing = getSubscriptionFiring(this.deps.db, subscriptionId, firingId, this.now());
     if (!firing) {
       throw new SubscriptionServiceError("not_found", "Subscription firing not found.");
     }

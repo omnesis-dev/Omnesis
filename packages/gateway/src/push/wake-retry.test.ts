@@ -4,14 +4,12 @@
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DeviceId, type DeviceRecord } from "@omnesis/types";
-import { createAnswerPrivacyTables } from "../privacy/store.js";
-import { createAccessTables } from "../access/store.js";
+import { runSchemaSetup } from "../data/schema.js";
 import { DEFAULT_PUSH_WAKE_RETRY_POLICY, PushBroadcaster } from "./broadcast.js";
 import {
   allWatchNotificationWakeOutcomes,
   claimNotification,
   confirmNotification,
-  createNotificationQueueTables,
   enqueueNotification,
   leaseNotificationWakes,
   settleNotificationWake,
@@ -27,11 +25,10 @@ function setupDb(): Database.Database {
   const db = new Database(":memory:");
   databases.push(db);
   db.pragma("foreign_keys = ON");
-  db.exec("CREATE TABLE devices (id TEXT PRIMARY KEY)");
-  db.prepare("INSERT INTO devices (id) VALUES (?)").run(deviceId);
-  createNotificationQueueTables(db);
-  createAnswerPrivacyTables(db);
-  createAccessTables(db);
+  runSchemaSetup(db);
+  db.prepare(
+    "INSERT INTO devices (id, name, kind, paired_at) VALUES (?, 'Fictional retry phone', 'ios', 1)",
+  ).run(deviceId);
   return db;
 }
 

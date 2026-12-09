@@ -10,9 +10,17 @@ export type LabFlags = Record<LabFeatureId, boolean>;
 
 export function createLabTable(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS lab_features (
-    id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling')),
+    id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling', 'sourceFilters')),
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
   )`);
+}
+
+export function addRealtimeCallingLabFeature(db: Database.Database): void {
+  addLabFeatureId(db, "realtimeCalling");
+}
+
+export function addSourceFiltersLabFeature(db: Database.Database): void {
+  addLabFeatureId(db, "sourceFilters");
 }
 
 /**
@@ -20,7 +28,7 @@ export function createLabTable(db: Database.Database): void {
  * writable columns and dependent objects preserves schema another keyed
  * migration may already have installed. No table references lab_features.
  */
-export function addRealtimeCallingLabFeature(db: Database.Database): void {
+function addLabFeatureId(db: Database.Database, id: LabFeatureId): void {
   const table = db
     .prepare<[], { sql: string }>(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lab_features'",
@@ -33,14 +41,14 @@ export function addRealtimeCallingLabFeature(db: Database.Database): void {
   const featureCheck = /CHECK\s*\(\s*(?:id|"id"|`id`|\[id\])\s+IN\s*\(([^)]*)\)\s*\)/i;
   const constraint = featureCheck.exec(table.sql);
   if (!constraint) throw new Error("Lab feature-id constraint is not recognized");
-  if (/(?:^|,)\s*'realtimeCalling'\s*(?:,|$)/.test(constraint[1]!)) return;
+  if (new RegExp(`(?:^|,)\\s*'${id}'\\s*(?:,|$)`).test(constraint[1]!)) return;
   const widened = table.sql.replace(featureCheck, (check, ids: string) =>
-    check.replace(ids, `${ids}, 'realtimeCalling'`),
+    check.replace(ids, `${ids}, '${id}'`),
   );
   const tableName =
     /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:lab_features|"lab_features"|`lab_features`|\[lab_features\])(?=\s|\()/i;
   if (!tableName.test(widened)) throw new Error("Lab table definition is not recognized");
-  const create = widened.replace(tableName, "CREATE TABLE lab_features_with_calling");
+  const create = widened.replace(tableName, "CREATE TABLE lab_features_widened");
   const objects = db
     .prepare<[], { sql: string }>(
       "SELECT sql FROM sqlite_master WHERE tbl_name = 'lab_features' AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name",
@@ -56,11 +64,9 @@ export function addRealtimeCallingLabFeature(db: Database.Database): void {
     .join(", ");
   db.transaction(() => {
     db.exec(create);
-    db.exec(
-      `INSERT INTO lab_features_with_calling (${columns}) SELECT ${columns} FROM lab_features`,
-    );
+    db.exec(`INSERT INTO lab_features_widened (${columns}) SELECT ${columns} FROM lab_features`);
     db.exec("DROP TABLE lab_features");
-    db.exec("ALTER TABLE lab_features_with_calling RENAME TO lab_features");
+    db.exec("ALTER TABLE lab_features_widened RENAME TO lab_features");
     for (const object of objects) db.exec(object.sql);
   })();
 }
@@ -114,6 +120,7 @@ export function labOptIns(db: Database.Database): LabFlags {
     watches: false,
     recordings: false,
     realtimeCalling: false,
+    sourceFilters: false,
   };
   for (const row of db
     .prepare<[], { id: LabFeatureId; enabled: number }>("SELECT id, enabled FROM lab_features")
@@ -141,5 +148,6 @@ export function labFlags(db: Database.Database): LabFlags {
     watches: enabled && flags.watches,
     recordings: enabled && flags.recordings,
     realtimeCalling: enabled && flags.realtimeCalling,
+    sourceFilters: enabled && flags.sourceFilters,
   };
 }

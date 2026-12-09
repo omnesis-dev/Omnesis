@@ -592,12 +592,12 @@ describe("GoogleContactsSource etag, resource name and groups", () => {
     expect(extra.groupResourceNames).toEqual(["contactGroups/myContacts"]);
   });
 
-  test("a contact with no memberships or etag omits groups and etag", async () => {
+  test("a contact with no memberships or etag lists no groups and omits the etag", async () => {
     const { doc } = await syncOne({ resourceName: "people/c44" });
     const extra = doc.metadata.extra as Record<string, unknown>;
     expect(extra.starred).toBe(false);
     expect(extra.resourceName).toBe("people/c44");
     expect(extra.etag).toBeUndefined();
-    expect(extra.groupResourceNames).toBeUndefined();
+    expect(extra.groupResourceNames).toEqual([]);
   });
 });

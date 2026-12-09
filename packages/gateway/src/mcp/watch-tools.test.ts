@@ -227,6 +227,64 @@ describe("get_watch_ticket", () => {
     expect(text).not.toContain("events/subscribe");
   });
 
+  it("tells such a client, while the watch waits for approval, that its firings will come to this session", async () => {
+    const { handlers } = tools({
+      create: async () => ({
+        status: "ready",
+        watch: { ...view, status: "pending_approval", approvalId: "approval-1" },
+      }),
+      issueTicket: async () => TICKET,
+    });
+    const answer = await handlers.get("create_watch")!(base);
+    // The push stream the plugin opens next is its route, not "none".
+    expect(answer["structuredContent"]).toMatchObject({
+      status: "pending_approval",
+      route: { kind: "stream" },
+    });
+    // Whether a stream is open says nothing about this session: it is not told.
+    expect((answer["structuredContent"] as { route: object }).route).not.toHaveProperty("open");
+    const text = JSON.stringify(answer["content"]);
+    expect(text).toContain("Once the user approves it, its firings are delivered to this session");
+  });
+
+  it("never tells the plugin's session that another session's stream is closed", async () => {
+    const earlier = {
+      ...view,
+      watchId: "watch-earlier",
+      route: { kind: "stream" as const, open: false },
+    };
+    const plugin = tools({ list: async () => [earlier], issueTicket: async () => TICKET });
+    const listed = await plugin.handlers.get("list_watches")!({});
+    const text = JSON.stringify(listed["content"]);
+    expect(text).not.toContain("closed");
+    expect(text).toContain("the session that created the watch");
+    expect(listed["structuredContent"]).toEqual({
+      watches: [expect.objectContaining({ route: { kind: "stream" } })],
+    });
+    // A client holding its own stream is still told whether it is open.
+    const own = tools({ list: async () => [earlier] });
+    const ownText = JSON.stringify((await own.handlers.get("list_watches")!({}))["content"]);
+    expect(ownText).toContain("which is closed now");
+    // A stream open now is reported open to the plugin as well.
+    const opened = tools({
+      get: async () => ({ ...earlier, route: { kind: "stream" as const, open: true } }),
+      issueTicket: async () => TICKET,
+    });
+    expect(
+      (await opened.handlers.get("get_watch")!({ watchId: "watch-earlier" }))["structuredContent"],
+    ).toMatchObject({ route: { kind: "stream", open: true } });
+  });
+
+  it("says who declined a watch", async () => {
+    const { handlers } = tools({
+      get: async () => ({ ...view, status: "denied", deniedBy: "user" }),
+    });
+    const text = JSON.stringify(
+      (await handlers.get("get_watch")!({ watchId: "watch-1" }))["content"],
+    );
+    expect(text).toContain("is declined by the user.");
+  });
+
   it("leaves another client's create_watch answer telling it to subscribe", async () => {
     const { handlers } = tools({ create: async () => ({ status: "ready", watch: view }) });
     const text = JSON.stringify((await handlers.get("create_watch")!(base))["content"]);
@@ -361,5 +419,253 @@ describe("a watch's instructions and prefer", () => {
     });
     const listed = await handlers.get("list_watches")!({});
     expect(listed["structuredContent"]).toEqual({ watches: [view] });
+  });
+});
+
+describe("watch metadata disclosure boundary", () => {
+  it.each(["pending_approval", "denied", "active"] as const)(
+    "omits owner replay evidence from every tool when the watch is %s",
+    async (status) => {
+      for (const plugin of [false, true]) {
+        const handlers = new Map<string, (args: unknown) => Promise<unknown>>();
+        const server = {
+          registerTool: (
+            name: string,
+            _config: unknown,
+            handler: (args: unknown) => Promise<unknown>,
+          ) => handlers.set(name, handler),
+        } as unknown as McpServer;
+        const view = {
+          watchId: "watch-private",
+          condition: base.condition,
+          label: null,
+          purpose: null,
+          status,
+          createdAt: new Date(0).toISOString(),
+          lastFiredAt: null,
+          firingCount: 0,
+          route: { kind: "none" as const },
+          deliverTo: null,
+          thread: null,
+          instructions: null,
+          prefer: null,
+          instructionsChange: null,
+          firingEstimate: { perDay: 37.625, basis: "nominations", samples: [{ seq: 724 }] },
+          corpusPayload: "Fictional replay evidence",
+        };
+        registerWatchMcpTools(server, {
+          create: async () => ({ status: "ready", watch: view }),
+          list: async () => [view],
+          get: async () => view,
+          setPaused: async () => view,
+          changeInstructions: async () => view,
+          delete: async () => {},
+          testRoute: async () => ({ route: { kind: "none" }, results: [] }),
+          ...(plugin
+            ? {
+                issueTicket: async () => ({
+                  watchId: view.watchId,
+                  ticket: `omtk_${"a".repeat(43)}`,
+                  cursor: "c1_5_abc",
+                  resource: "https://gateway.example.com/mcp",
+                }),
+              }
+            : {}),
+        });
+        const requests = [
+          ["create_watch", base],
+          ["get_watch", { watchId: view.watchId }],
+          ["list_watches", {}],
+          ["update_watch", { watchId: view.watchId, paused: true }],
+          [
+            "update_watch",
+            { watchId: view.watchId, instructions: "Summarize the approved firing." },
+          ],
+        ] as const;
+        for (const [tool, input] of requests) {
+          const result = await handlers.get(tool)!(input);
+          expect(result).not.toHaveProperty("isError", true);
+          expect(JSON.stringify(result)).not.toMatch(
+            /"firingEstimate"|"perDay"|"samples"|"corpusPayload"|Fictional replay evidence|Replay estimates|37\.6/,
+          );
+        }
+      }
+    },
+  );
+});
+
+describe("a watch still compiling", () => {
+  const TICKET = {
+    watchId: "watch-slow",
+    ticket: `omtk_${"b".repeat(43)}`,
+    cursor: "c1_5_abc",
+    resource: "https://gateway.example.com/mcp",
+  };
+  const compiling = {
+    status: "compiling" as const,
+    requestId: "request-0001",
+    watchId: "watch-slow",
+  };
+  const request = {
+    watchId: "watch-slow",
+    condition: base.condition,
+    label: null,
+    purpose: null,
+    createdAt: new Date(0).toISOString(),
+    lastFiredAt: null,
+    firingCount: 0,
+    route: { kind: "none" as const },
+    deliverTo: null,
+    thread: null,
+    instructions: null,
+    prefer: null,
+    instructionsChange: null,
+  };
+
+  function tools(client: Partial<McpWatchClient>) {
+    const handlers = new Map<string, (args: unknown) => Promise<Record<string, unknown>>>();
+    const configs = new Map<string, { description?: string }>();
+    const server = {
+      registerTool: (
+        name: string,
+        config: { description?: string },
+        handler: (args: unknown) => Promise<Record<string, unknown>>,
+      ) => {
+        handlers.set(name, handler);
+        configs.set(name, config);
+      },
+    } as unknown as McpServer;
+    registerWatchMcpTools(server, client as McpWatchClient);
+    return { handlers, configs };
+  }
+
+  const textOf = (answer: Record<string, unknown>) =>
+    (answer["content"] as Array<{ text: string }>).map((part) => part.text).join("\n");
+
+  it("is answered with its id, how long compiling takes, and to follow it with get_watch", async () => {
+    const { handlers } = tools({ create: async () => compiling });
+    const answer = await handlers.get("create_watch")!(base);
+    expect(answer["isError"]).toBeUndefined();
+    const text = textOf(answer);
+    // Clients that show only structured content get the same next step.
+    expect(answer["structuredContent"]).toEqual({
+      ...compiling,
+      next: text.slice("Watch watch-slow is compiling. ".length),
+    });
+    // The plugin reads the id from this opening, whichever client it is.
+    expect(text).toMatch(/^Watch watch-slow is compiling\./);
+    expect(text).toContain("one to several minutes");
+    expect(text).toContain("get_watch (watchId watch-slow) about once a minute");
+    expect(text).toContain("never with the condition in other words");
+    expect(text).not.toContain("plugin");
+  });
+
+  it("tells the plugin's session that its plugin follows it, and that it may create others", async () => {
+    const { handlers } = tools({ create: async () => compiling, issueTicket: async () => TICKET });
+    const answer = await handlers.get("create_watch")!(base);
+    const next =
+      "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.";
+    expect(textOf(answer)).toBe(`Watch watch-slow is compiling. ${next}`);
+    expect(answer["structuredContent"]).toMatchObject({ next });
+  });
+
+  it("says a request waits its turn, and how many wait ahead of it", async () => {
+    const { handlers } = tools({
+      create: async (input) => ({ ...compiling, requestId: input.requestId, queuedAhead: 2 }),
+    });
+    const answer = await handlers.get("create_watch")!({
+      condition: "A fictional invoice of any kind arrives.",
+      requestId: "request-0002",
+    });
+    expect(answer["structuredContent"]).toEqual({
+      ...compiling,
+      requestId: "request-0002",
+      queuedAhead: 2,
+      next: expect.stringContaining("It is queued, 2 ahead of it"),
+    });
+    const text = textOf(answer);
+    expect(text).toMatch(/^Watch watch-slow is compiling\./);
+    expect(text).toContain("starts by itself");
+    expect(text).toContain("You may create other, different watches meanwhile.");
+    // Nothing points the agent anywhere but these tools.
+    expect(text).not.toMatch(/\bomnesis watch/);
+  });
+
+  it("names the next request to start as next in line", async () => {
+    const { handlers } = tools({
+      get: async () => ({ ...request, status: "compiling" as const, queuedAhead: 0 }),
+    });
+    const answer = await handlers.get("get_watch")!({ watchId: "watch-slow" });
+    expect(answer["structuredContent"]).toMatchObject({ status: "compiling", queuedAhead: 0 });
+    expect(textOf(answer)).toContain("It is queued: it starts as soon as one of the compiles");
+  });
+
+  it("gets a request id when the client gave none, and returns it", async () => {
+    const asked: string[] = [];
+    const { handlers } = tools({
+      create: async (input) => {
+        asked.push(input.requestId);
+        return { ...compiling, requestId: input.requestId };
+      },
+    });
+    const answer = await handlers.get("create_watch")!({ condition: base.condition });
+    expect(asked[0]).toMatch(/^req-[0-9a-f-]{36}$/u);
+    expect(answer["structuredContent"]).toMatchObject({ requestId: asked[0] });
+    expect(createWatchInputSchema.safeParse({ condition: base.condition }).success).toBe(true);
+  });
+
+  it("is read by get_watch and list_watches as compiling, then refused with its reason", async () => {
+    const refused = {
+      ...request,
+      status: "refused" as const,
+      refusedReason: "Omnesis cannot read that kind of data.",
+      refusalAnswerTaskId: "task-refusal-1",
+    };
+    let current: typeof refused | (typeof request & { status: "compiling" }) = {
+      ...request,
+      status: "compiling",
+    };
+    const { handlers } = tools({ get: async () => current, list: async () => [current] });
+
+    const first = await handlers.get("get_watch")!({ watchId: "watch-slow" });
+    expect(first["isError"]).toBeUndefined();
+    expect(first["structuredContent"]).toMatchObject({ status: "compiling" });
+    expect(textOf(first)).toContain("is still compiling");
+    expect(textOf(first)).toContain("get_watch in about a minute");
+    const listed = await handlers.get("list_watches")!({});
+    expect(listed["structuredContent"]).toMatchObject({ watches: [{ status: "compiling" }] });
+
+    current = refused;
+    const later = await handlers.get("get_watch")!({ watchId: "watch-slow" });
+    expect(later["structuredContent"]).toMatchObject({
+      status: "refused",
+      refusedReason: "Omnesis cannot read that kind of data.",
+    });
+    expect(textOf(later)).toContain("Omnesis cannot read that kind of data.");
+    expect(textOf(later)).toContain("get_answer_status taskId=task-refusal-1");
+  });
+
+  it("answers with the watch it made even when describing it fails", async () => {
+    const { handlers } = tools({
+      create: async () => ({
+        status: "ready",
+        // A view the tool cannot describe stands for any failure after the watch exists.
+        watch: { ...request, status: "unknown" } as unknown as ConnectionWatchView,
+      }),
+    });
+    const answer = await handlers.get("create_watch")!(base);
+    expect(answer["isError"]).toBeUndefined();
+    expect(answer["structuredContent"]).toMatchObject({ watchId: "watch-slow" });
+    expect(textOf(answer)).toContain("Watch watch-slow was created");
+  });
+
+  it("describes compiling for every client, and following it with get_watch only for those without the plugin", () => {
+    const generic = tools({}).configs;
+    expect(generic.get("create_watch")?.description).toContain("one to several minutes");
+    expect(generic.get("create_watch")?.description).toContain("get_watch about once a minute");
+    expect(generic.get("get_watch")?.description).toContain("still compiling");
+    const plugin = tools({ issueTicket: async () => TICKET }).configs;
+    expect(plugin.get("create_watch")?.description).toContain("plugin follows compilation");
+    expect(plugin.get("create_watch")?.description).not.toContain("get_watch about once a minute");
   });
 });

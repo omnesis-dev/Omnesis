@@ -284,6 +284,7 @@ const EXPECTED_INVENTORY = [
   "/gateway/watch/idleIntervalMs [number]",
   "/gateway/watch/judge/dailyCap [number]",
   "/gateway/watch/judge/perWatchDailyCap [number]",
+  "/gateway/watch/maxAutoApprovedFiringsPerDay [number]",
   "/gateway/watch/promptPeople [number]",
   "/gateway/watch/queueCapacity [number]",
   "/gateway/watch/traceRetained [number]",
@@ -301,6 +302,7 @@ const EXPECTED_INVENTORY = [
   "/gateway/watchV2/idleIntervalMs [number]",
   "/gateway/watchV2/judge/dailyCap [number]",
   "/gateway/watchV2/judge/perWatchDailyCap [number]",
+  "/gateway/watchV2/maxAutoApprovedFiringsPerDay [number]",
   "/gateway/watchV2/promptPeople [number]",
   "/gateway/watchV2/queueCapacity [number]",
   "/gateway/watchV2/traceRetained [number]",
@@ -455,6 +457,20 @@ describe("describeConfigSchema", () => {
     }
   });
 
+  it("describes the firing approval default and the deprecated spelling's inheritance", () => {
+    const leaves = renderedLeaves(describeConfigSchema());
+    const canonicalPath = ["gateway", "watch", "maxAutoApprovedFiringsPerDay"];
+    const legacyPath = ["gateway", "watchV2", "maxAutoApprovedFiringsPerDay"];
+    const byPath = new Map(leaves.map((leaf) => [leaf.path.join("/"), leaf]));
+    expect(configDefaultAt(canonicalPath)).toBe(10);
+    expect(byPath.get(canonicalPath.join("/"))?.default).toBe(10);
+    expect(configDefaultAt(legacyPath)).toBeUndefined();
+    expect(byPath.get(legacyPath.join("/"))?.default).toBeUndefined();
+    expect(byPath.get(legacyPath.join("/"))?.unsetDescription).toBe(
+      "Uses the matching gateway.watch.maxAutoApprovedFiringsPerDay setting.",
+    );
+  });
+
   it("matches the config knob inventory (update when you add/remove/relocate a knob)", () => {
     const actual = flattenConfigNodes().map(inventoryLine).sort();
     expect(actual).toEqual(EXPECTED_INVENTORY);
@@ -594,7 +610,9 @@ describe("describeConfigSchema", () => {
     const sync = byPath.get("/sources/*/syncInterval")?.unsetDescription;
     const maxAge = byPath.get("/sources/*/maxAge")?.unsetDescription;
 
-    expect(sync).toContain("account setting, source-type setting, sources.default.syncInterval");
+    expect(sync).toContain(
+      "account setting, source-type setting, the source's own default interval, sources.default.syncInterval",
+    );
     expect(sync).toContain("OMNESIS_SYNC_INTERVAL");
     expect(sync).toContain("5 minutes");
     expect(sync).not.toMatch(/inherits sources\.default/i);

@@ -366,34 +366,6 @@ internal fun privacyFeedOutcomeDisplay(
     )
 }
 
-internal fun privacyFeedInstant(exchange: PrivacyExchangePresentation): Long? =
-    (exchange.sharedAt ?: exchange.resolvedAt ?: exchange.createdAt).takeIf { it > 0 }
-
-internal data class PrivacyFeedDay(
-    val key: String,
-    val heading: String,
-    val exchanges: List<PrivacyExchangePresentation>,
-)
-
-/** Group an already-newest-first feed by local calendar day without reordering it. */
-internal fun privacyFeedDays(
-    exchanges: List<PrivacyExchangePresentation>,
-    nowMillis: Long = System.currentTimeMillis(),
-    zoneId: ZoneId = ZoneId.systemDefault(),
-    locale: Locale = Locale.getDefault(),
-): List<PrivacyFeedDay> {
-    val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-    val grouped = linkedMapOf<String, Pair<String, MutableList<PrivacyExchangePresentation>>>()
-    exchanges.forEach { exchange ->
-        val instant = privacyFeedInstant(exchange)
-        val date = instant?.let { Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate() }
-        val key = date?.toString() ?: "unknown"
-        val heading = privacyDayHeading(date, today, locale)
-        grouped.getOrPut(key) { heading to mutableListOf() }.second += exchange
-    }
-    return grouped.map { (key, value) -> PrivacyFeedDay(key, value.first, value.second) }
-}
-
 /**
  * One calendar day's calls inside a transcript: "Today", "Yesterday", an
  * abbreviated weekday date, or "Date unknown" — the same wording as the

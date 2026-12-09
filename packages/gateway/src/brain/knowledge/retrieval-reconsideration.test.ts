@@ -140,3 +140,36 @@ it("excludes removed sources before the bounded release window and health counts
     reconsiderationDue: 0,
   });
 });
+
+it("counts only outstanding retrieval obligations, leaving ordinary considered coverage at zero", () => {
+  recordKnowledgeCoverage(
+    db,
+    {
+      subjectId: "source",
+      inputRevision: "v1",
+      phase: "organization",
+      policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+      status: "considered",
+    },
+    1,
+  );
+  expect(readRetrievalReconsiderationStatus(db)).toEqual({
+    awaitingPublication: 0,
+    reconsiderationDue: 0,
+  });
+  db.prepare("UPDATE knowledge_discovery_coverage SET retrieval_boundary=?").run(boundary);
+  expect(readRetrievalReconsiderationStatus(db)).toEqual({
+    awaitingPublication: 1,
+    reconsiderationDue: 0,
+  });
+  db.exec("UPDATE knowledge_discovery_coverage SET retrieval_reconsidered=1,reconsider_at=NULL");
+  expect(readRetrievalReconsiderationStatus(db)).toEqual({
+    awaitingPublication: 0,
+    reconsiderationDue: 0,
+  });
+  db.exec("UPDATE knowledge_discovery_coverage SET reconsider_at=3");
+  expect(readRetrievalReconsiderationStatus(db)).toEqual({
+    awaitingPublication: 0,
+    reconsiderationDue: 1,
+  });
+});

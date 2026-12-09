@@ -102,10 +102,10 @@ async function fixture(
     gatewayKeyIdentity({ gatewayId, ownerPublicKey }, Math.floor(Date.now() / 1000) + 3600),
   );
   // An account that already exists, however the relay's policy now creates new ones.
-  const required = accounts.identities.invitesRequired;
-  accounts.identities.invitesRequired = false;
+  const policy = accounts.identities.signupPolicy;
+  accounts.identities.signupPolicy = () => "open";
   const accountId = accounts.identities.signInFederated("google", "a".repeat(64));
-  accounts.identities.invitesRequired = required;
+  accounts.identities.signupPolicy = policy;
   const account = await sessions.issueAccountSession({ accountId, version: 1 }, "passkey", origin);
   accounts.identities.registerSession(
     account.accountId,

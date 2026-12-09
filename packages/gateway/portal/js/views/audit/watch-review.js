@@ -18,19 +18,13 @@
  */
 
 import { html } from "htm/preact";
-import { listSubscriptionApprovals } from "../../api.js";
-import { LoadMore } from "../../components/load-more.js";
-import { Loading } from "../../components/loading.js";
-import { navigate } from "../../lib/router.js";
-import { useCursorPage } from "../../lib/use-cursor-page.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import {
-  errorMessage,
   formatPrivacyDate,
-  formatPrivacyDayHeading,
   formatPrivacyRelativeDate,
   formatPrivacyTimeOfDay,
   privacyDateTimeAttribute,
-  privacyDayKey,
+  StatusMark,
 } from "../shared/privacy-vocabulary.js";
 import {
   subscriptionGrounding,
@@ -48,6 +42,7 @@ import {
 } from "./exchange-detail.js";
 import {
   CallerMark,
+  ExternalAgentGlyph,
   PRIVACY_PROSE_QUOTE_CLASS,
   PrivacyActor,
   PrivacyFindingChips,
@@ -56,6 +51,7 @@ import {
   privacyAutomaticCheckFellBack,
   reviewFindings,
 } from "./shared.js";
+import { t } from "../../lib/i18n.js";
 
 /** The path of one watch review in the Audit page. */
 export function watchReviewPath(approvalId) {
@@ -77,11 +73,11 @@ export function watchReviewAgentName(approval) {
  * Who a caller mark is drawn for: the connected app's logo when its identity
  * names a client, else the paired device's kind.
  */
-function watchReviewCaller(approval) {
+export function watchReviewCaller(approval) {
   return {
     externalAgent: {
-      clientName: approval?.integration?.clientName ?? null,
-      deviceKind: approval?.integrationDevice?.kind ?? null,
+      clientName: approval?.integration?.clientName ?? approval?.externalAgent?.clientName ?? null,
+      deviceKind: approval?.integrationDevice?.kind ?? approval?.integration?.deviceKind ?? null,
     },
   };
 }
@@ -104,50 +100,66 @@ export function watchReviewOutcome(approval) {
     case "pending":
       return reviewed
         ? {
-            label: "Your privacy policy asks you",
+            label: t("access.audit.watchReview.pendingPolicyLabel"),
             tone: "review",
-            sentence: "Your privacy policy asks you to decide. The watch does not run until you approve it.",
+            sentence: t("access.audit.watchReview.pendingPolicySentence"),
           }
         : {
-            label: "Waiting for you",
+            label: t("access.audit.watchReview.pendingDirectLabel"),
             tone: "review",
-            sentence: "Waiting for you to decide. The watch does not run until you approve it.",
+            sentence: t("access.audit.watchReview.pendingDirectSentence"),
           };
     case "approved":
       if (by === "policy") {
         return {
-          label: "Allowed by your privacy policy",
+          label: t("access.audit.watchReview.approvedPolicyLabel"),
           tone: "released",
-          sentence: "Your privacy policy allowed this watch without asking you.",
+          sentence: t("access.audit.watchReview.approvedPolicySentence"),
         };
       }
       if (by === "owner" || by === "operator") {
-        return { label: "You approved", tone: "released", sentence: "You approved this watch." };
+        return {
+          label: t("access.audit.watchReview.approvedOwnerLabel"),
+          tone: "released",
+          sentence: t("access.audit.watchReview.approvedOwnerSentence"),
+        };
       }
-      return { label: "Approved", tone: "released", sentence: "This watch was approved." };
+      return {
+        label: t("access.audit.watchReview.approvedLabel"),
+        tone: "released",
+        sentence: t("access.audit.watchReview.approvedSentence"),
+      };
     case "denied":
       if (by === "policy") {
         return {
-          label: "Refused by your privacy policy",
+          label: t("access.audit.watchReview.deniedPolicyLabel"),
           tone: "kept",
-          sentence: "Your privacy policy refused this watch. It does not run.",
+          sentence: t("access.audit.watchReview.deniedPolicySentence"),
         };
       }
       if (by === "owner" || by === "operator") {
-        return { label: "You declined", tone: "kept", sentence: "You declined this watch. It does not run." };
+        return {
+          label: t("access.audit.watchReview.deniedOwnerLabel"),
+          tone: "kept",
+          sentence: t("access.audit.watchReview.deniedOwnerSentence"),
+        };
       }
-      return { label: "Not allowed", tone: "kept", sentence: "This watch was not allowed. It does not run." };
+      return {
+        label: t("access.audit.watchReview.deniedLabel"),
+        tone: "kept",
+        sentence: t("access.audit.watchReview.deniedSentence"),
+      };
     case "expired":
       return {
-        label: "Expired without a decision",
+        label: t("access.audit.watchReview.expiredLabel"),
         tone: "unknown",
-        sentence: "Nobody decided before the request expired, so it does not run.",
+        sentence: t("access.audit.watchReview.expiredSentence"),
       };
     default:
       return {
-        label: "Status not recognised",
+        label: t("access.audit.watchReview.unknownLabel"),
         tone: "unknown",
-        sentence: "Omnesis reported a state this page cannot read, so it cannot say whether this watch runs.",
+        sentence: t("access.audit.watchReview.unknownSentence"),
       };
   }
 }
@@ -160,15 +172,15 @@ export function watchReviewCheckCopy(approval) {
   const review = approval?.privacyReview;
   if (!review) return null;
   if (privacyAutomaticCheckFellBack(review)) {
-    return "The automatic privacy check could not complete, so it left the decision to you.";
+    return t("access.audit.watchReview.checkFallback");
   }
   if (approval.resolvedBy === "policy") {
-    if (approval.status === "approved") return "Your privacy policy allows this watch.";
-    if (approval.status === "denied") return "Your privacy policy does not allow this watch.";
+    if (approval.status === "approved") return t("access.audit.watchReview.checkPolicyAllows");
+    if (approval.status === "denied") return t("access.audit.watchReview.checkPolicyDenies");
   }
   return approval.status === "pending"
-    ? "Your privacy policy asks you to decide."
-    : "Your privacy policy asked you to decide.";
+    ? t("access.audit.watchReview.checkPolicyAsksPending")
+    : t("access.audit.watchReview.checkPolicyAsksDone");
 }
 
 function reviewModel(review) {
@@ -180,7 +192,13 @@ function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** The outcome as a chip, for a list row or a page header. */
+/** The outcome as a quiet mark, for a row in the Audit list. */
+function WatchReviewOutcomeMark({ approval }) {
+  const outcome = watchReviewOutcome(approval);
+  return html`<${StatusMark} tone=${outcome.tone} label=${outcome.label} />`;
+}
+
+/** The outcome as a chip, for the decision card on the review page. */
 function WatchReviewOutcomeChip({ approval }) {
   const outcome = watchReviewOutcome(approval);
   return html`<span class=${`privacy-chip privacy-chip--${outcome.tone}`}>${outcome.label}</span>`;
@@ -228,7 +246,7 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
           <header class="privacy-card-head">
             <${PrivacyActor}
               kind="external"
-              label=${changing ? `${agentName} asked to change a watch` : `${agentName} asked for a watch`}
+              label=${changing ? t("access.audit.watchReview.askedToChange", { agent: agentName }) : t("access.audit.watchReview.askedForWatch", { agent: agentName })}
               caller=${watchReviewCaller(approval)}
             />
             <time datetime=${privacyDateTimeAttribute(approval.createdAt)}>
@@ -239,22 +257,22 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
             ${approval.condition?.description || subscriptionSummary(approval)}
           </p>
           <dl class="privacy-card-facts">
-            <div><dt>Caller</dt><dd>${subscriptionIntegrationName(approval)}</dd></div>
+            <div><dt>${t("access.audit.watchReview.factCaller")}</dt><dd>${subscriptionIntegrationName(approval)}</dd></div>
             ${approval.integrationDevice
-              ? html`<div><dt>Device</dt><dd>${approval.integrationDevice.name}</dd></div>`
+              ? html`<div><dt>${t("access.audit.watchReview.factDevice")}</dt><dd>${approval.integrationDevice.name}</dd></div>`
               : approval.connection
-                ? html`<div><dt>Connected app</dt><dd>${approval.connection.name}</dd></div>`
+                ? html`<div><dt>${t("access.audit.watchReview.factConnectedApp")}</dt><dd>${approval.connection.name}</dd></div>`
                 : null}
-            <div><dt>Workflow</dt><dd>${approval.workflow?.name || "Unnamed workflow"}</dd></div>
+            <div><dt>${t("access.audit.watchReview.factWorkflow")}</dt><dd>${approval.workflow?.name || t("access.audit.watchReview.unnamedWorkflow")}</dd></div>
             <div>
-              <dt>Stated purpose</dt>
+              <dt>${t("access.audit.watchReview.factPurpose")}</dt>
               <dd class=${nonEmpty(approval.workflow?.purpose) ? PRIVACY_PROSE_QUOTE_CLASS : null}>
-                ${approval.workflow?.purpose || "None supplied."}
+                ${approval.workflow?.purpose || t("access.audit.watchReview.noPurpose")}
               </dd>
             </div>
             ${approval.reaction
               ? html`<div>
-                  <dt>When it fires</dt>
+                  <dt>${t("access.audit.watchReview.factWhenFires")}</dt>
                   <dd class=${PRIVACY_PROSE_QUOTE_CLASS}>${subscriptionReactionText(approval.reaction)}</dd>
                 </div>`
               : null}
@@ -263,7 +281,7 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
       )}
     <//>
 
-    <${PrivacyBoundaryLine} label="your machine" />
+    <${PrivacyBoundaryLine} label=${t("access.audit.watchReview.boundaryMachine")} />
 
     <${PrivacyZone} band="inside">
       <div class="privacy-inside">
@@ -271,7 +289,7 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
           "read",
           html`<article class="privacy-card privacy-card--inside">
             <header class="privacy-card-head">
-              <${PrivacyActor} kind="omnesis" label="Omnesis read the watch as" />
+              <${PrivacyActor} kind="omnesis" label=${t("access.audit.watchReview.omnesisReadAs")} />
             </header>
             <p class="privacy-card-answer">${subscriptionSummary(approval)}</p>
             ${grounding
@@ -286,7 +304,7 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
               "check",
               html`<article class="privacy-card privacy-card--inside privacy-card--decision">
                 <header class="privacy-card-head">
-                  <${PrivacyActor} kind="check" label="Privacy check" />
+                  <${PrivacyActor} kind="check" label=${t("access.audit.watchReview.privacyCheckActor")} />
                 </header>
                 <p class="privacy-decision-sentence">
                   ${checkCopy}
@@ -296,7 +314,7 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
                   ? html`<p class=${`privacy-decision-reason ${PRIVACY_PROSE_QUOTE_CLASS}`}>${review.rationale}</p>`
                   : null}
                 <${PrivacyFindingChips} findings=${findings} />
-                ${model ? html`<p class="privacy-card-caveat">Checked by ${model}.</p>` : null}
+                ${model ? html`<p class="privacy-card-caveat">${t("access.audit.watchReview.checkedBy", { model })}</p>` : null}
               </article>`,
             )
           : null}
@@ -309,9 +327,7 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
             <p class="privacy-decision-sentence">${outcome.sentence}</p>
             ${pending
               ? html`<p class="privacy-card-note">
-                  If you approve, ${agentName} learns only that the condition occurred. Document
-                  identifiers, titles, content, people, source metadata and private evidence stay
-                  inside Omnesis.
+                  ${t("access.audit.watchReview.pendingPrivacyNote", { agent: agentName })}
                 </p>`
               : null}
             ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
@@ -323,13 +339,12 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
 
     ${approved
       ? html`
-          <${PrivacyBoundaryLine} label="left your machine" />
+          <${PrivacyBoundaryLine} label=${t("access.audit.watchReview.boundaryLeft")} />
           <${PrivacyZone} band="received">
             ${moment(
               "left",
               html`<p class="privacy-card-outside-note">
-                ${agentName} can now learn when this condition occurs, and only that it occurred.
-                What the watch matched stays on this machine.
+                ${t("access.audit.watchReview.approvedOutsideNote", { agent: agentName })}
               </p>`,
             )}
           <//>
@@ -338,46 +353,29 @@ export function WatchReviewSpine({ approval, actions = null, error = null }) {
   </div>`;
 }
 
-/* ── Audit → Watches: the list of reviews ─────────────────────────────────── */
-
-function reviewDays(approvals) {
-  const days = [];
-  for (const approval of approvals) {
-    const key = privacyDayKey(approval.createdAt);
-    let day = days.at(-1);
-    if (!day || day.key !== key) {
-      day = { key, heading: formatPrivacyDayHeading(approval.createdAt), approvals: [] };
-      days.push(day);
-    }
-    day.approvals.push(approval);
-  }
-  return days;
-}
-
 /** What a list row says the agent did. */
 export function watchReviewRowSentence(approval) {
-  const action = approval?.revision > 1 ? "asked to change a watch" : "asked for a watch";
+  const action = approval?.revision > 1
+    ? t("access.audit.watchReview.rowActionChange")
+    : t("access.audit.watchReview.rowActionNew");
   return `${watchReviewAgentName(approval)} ${action}`;
 }
 
-function WatchReviewRow({ approval }) {
+export function WatchReviewRow({ approval }) {
   const href = watchReviewPath(approval.id);
   return html`<a
     class="privacy-feed-row"
     href=${href}
-    onClick=${(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-      event.preventDefault();
-      navigate(href);
-    }}
+    onClick=${plainNavigation(href)}
   >
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">
         <strong class="privacy-feed-asker"
-          ><${CallerMark} caller=${approval.integration} size=${14} class="privacy-feed-device" />${watchReviewRowSentence(approval)}</strong
+          ><${CallerMark} caller=${watchReviewCaller(approval)} size=${14} class="privacy-feed-device"
+            fallback=${html`<span class="privacy-feed-device"><${ExternalAgentGlyph} /></span>`} />${watchReviewRowSentence(approval)}</strong
         >${" "}<span class="privacy-feed-quote">“${subscriptionSummary(approval)}”</span>
       </span>
-      <span class="privacy-feed-meta"><${WatchReviewOutcomeChip} approval=${approval} /></span>
+      <span class="privacy-feed-meta"><${WatchReviewOutcomeMark} approval=${approval} /></span>
     </span>
     <time
       class="privacy-feed-time"
@@ -386,38 +384,4 @@ function WatchReviewRow({ approval }) {
     >${formatPrivacyTimeOfDay(approval.createdAt)}</time>
     <span class="privacy-row-chevron" aria-hidden="true">›</span>
   </a>`;
-}
-
-/** Every watch request agents made, newest first, each opening its review. */
-export function WatchReviewList() {
-  const reviews = useCursorPage({
-    resetKey: "watch-reviews",
-    pageSize: 20,
-    // No status: decided and expired requests are as much the record as
-    // pending ones.
-    loadPage: ({ limit, cursor }) => listSubscriptionApprovals({ status: null, limit, cursor }),
-    itemKey: (approval) => approval.id,
-    selectItems: (payload) => payload?.approvals ?? [],
-  });
-  if (!reviews.loaded) return html`<${Loading} label="Loading watch reviews…" />`;
-  return html`<section class="watch-review-list">
-    <h2 class="privacy-watch-audit-heading">Watch reviews</h2>
-    ${reviews.error
-      ? html`<div class="privacy-banner error" role="alert">Failed to load watch reviews: ${errorMessage(reviews.error)}</div>`
-      : reviews.items.length === 0
-        ? html`<p class="privacy-empty">No agent has asked for a watch.</p>`
-        : reviewDays(reviews.items).map(
-            (day) => html`<section class="privacy-feed-day" key=${day.key}>
-              <h3 class="privacy-feed-day-heading">${day.heading}</h3>
-              ${day.approvals.map((approval) => html`<${WatchReviewRow} key=${approval.id} approval=${approval} />`)}
-            </section>`,
-          )}
-    <${LoadMore}
-      hasMore=${reviews.hasMore}
-      loading=${reviews.loadingMore}
-      error=${reviews.loadMoreError}
-      onLoadMore=${reviews.loadMore}
-      label="Load more watch reviews"
-    />
-  </section>`;
 }

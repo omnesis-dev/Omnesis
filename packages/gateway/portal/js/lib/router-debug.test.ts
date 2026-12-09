@@ -143,65 +143,60 @@ describe("The tab set the router validates against", () => {
 });
 
 describe("Watch sub-routes", () => {
-  test("resolve ahead of the single-segment tab matcher", () => {
-    expect(route("/portal/debug/watch")).toEqual({
-      view: "debug",
-      tab: "watch",
-      watchDebugId: null,
-      watchDebugSeq: null,
+  test("the Watch tab itself is engine-wide state and carries no watch", () => {
+    expect(route("/portal/debug/watch")).toEqual({ view: "debug", tab: "watch" });
+    expect(route("/portal/debug/watch/")).toEqual({ view: "debug", tab: "watch" });
+  });
+
+  test("an old per-watch address opens that watch's Technical tab, decoded", () => {
+    expect(route("/portal/debug/watch/watch-01")).toMatchObject({
+      view: "watches",
+      watchId: "watch-01",
+      watchTab: "technical",
+      watchSeq: null,
+      redirectTo: "/portal/watches/watch-01/technical",
     });
-    expect(route("/portal/debug/watch/")).toEqual({
-      view: "debug",
-      tab: "watch",
-      watchDebugId: null,
-      watchDebugSeq: null,
+    expect(route("/portal/debug/watch/a%2Fb")).toMatchObject({
+      watchId: "a/b",
+      redirectTo: "/portal/watches/a%2Fb/technical",
     });
   });
 
-  test("carry the watch id, decoded — an id is opaque and need not be path-safe", () => {
-    expect(route("/portal/debug/watch/watch-01")).toEqual({
-      view: "debug",
-      tab: "watch",
-      watchDebugId: "watch-01",
-      watchDebugSeq: null,
-    });
-    expect(route("/portal/debug/watch/a%2Fb")).toMatchObject({ watchDebugId: "a/b" });
-  });
-
-  test("carry the journal event a firing links to, negatives and all", () => {
-    // A deep link from the Watches ledger addresses the moment a firing
-    // happened, and the runtime journals its own timers with sequences
-    // counting down from -1 — so a deadline's event is a negative number.
+  test("an old link to a journal event keeps the event, negatives and all", () => {
+    // The runtime journals its own timers with sequences counting down from
+    // -1, so a deadline's event is a negative number.
     expect(route("/portal/debug/watch/watch-01/history/412")).toMatchObject({
-      tab: "watch",
-      watchDebugId: "watch-01",
-      watchDebugSeq: 412,
+      view: "watches",
+      watchId: "watch-01",
+      watchTab: "technical",
+      watchSeq: 412,
+      redirectTo: "/portal/watches/watch-01/technical/412",
     });
     expect(route("/portal/debug/watch/watch-01/history/-3")).toMatchObject({
-      watchDebugId: "watch-01",
-      watchDebugSeq: -3,
+      watchSeq: -3,
+      redirectTo: "/portal/watches/watch-01/technical/-3",
     });
-    // Not a sequence number: the whole path stops being a watch route rather
-    // than opening a canvas with a selection nothing can resolve.
-    expect(route("/portal/debug/watch/watch-01/history/nope").tab).not.toBe("watch");
-    // A link that lost its event still opens the watch, rather than falling
-    // past every Debug matcher to the search view.
+    // Not a sequence number: the path is not a watch route at all.
+    expect(route("/portal/debug/watch/watch-01/history/nope").view).not.toBe("watches");
+    // A link that lost its event still opens the watch.
     for (const path of [
       "/portal/debug/watch/watch-01/history",
       "/portal/debug/watch/watch-01/history/",
     ]) {
       expect(route(path), path).toMatchObject({
-        tab: "watch",
-        watchDebugId: "watch-01",
-        watchDebugSeq: null,
+        watchId: "watch-01",
+        watchTab: "technical",
+        watchSeq: null,
+        redirectTo: "/portal/watches/watch-01/technical",
       });
     }
   });
 
-  test("an undecodable id opens the list rather than asking for a watch by nonsense", () => {
-    expect(route("/portal/debug/watch/%E0%A4%A")).toMatchObject({
+  test("an undecodable id falls back to the engine page", () => {
+    expect(route("/portal/debug/watch/%E0%A4%A")).toEqual({
+      view: "debug",
       tab: "watch",
-      watchDebugId: null,
+      redirectTo: "/portal/debug/watch",
     });
   });
 });
@@ -211,9 +206,9 @@ describe("Cognition sub-routes", () => {
     expect(route("/portal/debug/brain")).toEqual({
       view: "debug",
       tab: "brain",
-      cognitionTab: "runs",
+      cognitionTab: "overview",
       cognitionId: null,
-      redirectTo: "/portal/debug/brain/runs",
+      redirectTo: "/portal/debug/brain/overview",
     });
     expect(route("/portal/debug/brain/runs/run-42")).toEqual({
       view: "debug",
@@ -276,4 +271,10 @@ test("legacy cognition links redirect to the matching Brain view", () => {
     view: "debug", tab: "brain", cognitionTab: "runs", cognitionId: "run-42",
     redirectTo: "/portal/debug/brain/runs/run-42?kind=chat",
   });
+});
+
+
+test("Brain overview is canonical and legacy root opens it", () => {
+  expect(route("/portal/debug/brain/overview")).toEqual({ view: "debug", tab: "brain", cognitionTab: "overview", cognitionId: null });
+  expect(route("/portal/debug/cognition").redirectTo).toBe("/portal/debug/brain/overview");
 });

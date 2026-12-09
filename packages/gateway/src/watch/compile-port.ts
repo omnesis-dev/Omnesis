@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { compile, examplesFor, NO_USAGE, validateWatch } from "@omnesis/watch";
 import { createLogger, type AgentEvent, type Logger } from "@omnesis/core";
 import { synthesizeSingleShotTurn } from "./compile-run.js";
+import type { CompileObserver, LiveCompileOutcome } from "./compile-live.js";
 import type {
   LoopBacktest,
   WatchDefinition,
@@ -66,6 +67,7 @@ export interface CompilePortRequest {
   readonly authoredBy: WatchV2Author;
   /** Which agent asked, when one did. Recorded on the run, never shown to the compiler. */
   readonly requester?: WatchCompileRequester;
+  readonly conversationKey?: string;
   /** The watch this compile rewrites, when it replaces one. */
   readonly replaces?: string;
   /**
@@ -90,6 +92,14 @@ export interface CompilePortRequest {
    * day is a control for the day as much as for the loop.
    */
   readonly withoutBacktest?: boolean;
+  /** Told the compile's run id, each of its agent events and how it ended, as they happen. */
+  readonly observe?: CompileObserver;
+  /**
+   * Aborted when whoever asked no longer wants the watch. The compile stops at
+   * once on the session path, and before its next model call on the
+   * single-shot path, which cannot cancel a call in flight.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export type CompileOutcome =
@@ -168,7 +178,12 @@ export type CompileOutcome =
    * and the same question may well work next time. Collapsing them tells
    * someone their request was unreasonable when nothing was ever decided.
    */
-  | { status: "timed-out"; compileRunId: string | null };
+  | { status: "timed-out"; compileRunId: string | null }
+  /**
+   * Its asker withdrew the request while it compiled. Nothing was decided
+   * about the condition, and nothing is handed back to install.
+   */
+  | { status: "withdrawn"; compileRunId: string | null };
 
 /**
  * The compiler's chat interface over a completion backend.
@@ -182,30 +197,53 @@ export type CompileOutcome =
 function chatModel(
   backend: CompletionBackend,
   sessionId: string,
-  recording: WatchCompileRecording | null,
+  record: (event: AgentEvent) => void,
+  signal: AbortSignal | undefined,
 ): ChatModel {
   let turn = 0;
   return {
-    name: backend.name ?? "background-agent",
+    name: backend.name ?? "watch-compiler",
     async complete(messages: readonly ChatMessage[]) {
+      // The backend takes no signal, so a withdrawal is honoured between calls.
+      signal?.throwIfAborted();
       const prompt = messages.map((m) => `<|${m.role}|>\n${m.content}`).join("\n\n");
-      const text = await backend.complete(prompt, { maxTokens: 8_000 });
       turn += 1;
       // There is no session behind this path and so no event stream, but the
       // ledger's transcript is one — so the turn is written down as the events
       // it would have produced. The first turn records the whole flattened
       // prompt, which is exactly what the backend was sent; a repair turn
       // records only its last message, because everything before it is a
-      // verbatim repeat of what the transcript already shows.
+      // verbatim repeat of what the transcript already shows. The prompt is
+      // told before the model answers and the reply after, as a session tells
+      // them, so a live view shows what the compiler is waiting on.
       const shown = turn === 1 ? prompt : (messages[messages.length - 1]?.content ?? prompt);
-      for (const event of synthesizeSingleShotTurn({
-        sessionId,
-        turn,
-        prompt: shown,
-        reply: text,
-      })) {
-        recording?.record(event);
+      const events = (reply: string) =>
+        synthesizeSingleShotTurn({ sessionId, turn, prompt: shown, reply });
+      for (const event of events("").slice(0, 2)) record(event);
+      let text: string;
+      try {
+        text = await backend.complete(prompt, { maxTokens: 8_000 });
+      } catch (error) {
+        // The message the transcript began is ended, as a session ends one
+        // that failed, so the stored and live transcripts never hold a reply
+        // that is still waiting.
+        const messageId = `${sessionId}-m${turn}`;
+        record({
+          type: "agent.error",
+          payload: {
+            sessionId,
+            messageId,
+            code: "internal_error",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        });
+        record({
+          type: "agent.message.end",
+          payload: { sessionId, messageId, stopReason: "error" },
+        });
+        throw error;
       }
+      for (const event of events(text).slice(2)) record(event);
       // The backend reports no usage through this interface; the compiler
       // sums what it is given, so zero is the honest contribution rather than
       // an invented one.
@@ -328,7 +366,7 @@ export interface CompilePortDeps {
    */
   readonly session: (
     sessionId: string,
-    opts: { timeoutMs: number; onEvent: (event: AgentEvent) => void },
+    opts: { timeoutMs: number; onEvent: (event: AgentEvent) => void; signal?: AbortSignal },
   ) => { model: ChatModel; toolNames: readonly string[] } | null;
   /**
    * Where a compile is written down.
@@ -340,6 +378,12 @@ export interface CompilePortDeps {
    * that answer is a fact somebody chose rather than a wire nobody ran.
    */
   readonly record: () => WatchCompileRecorder | null;
+  /**
+   * The model assignment that compiles, as `backend/model`, for the compile's
+   * live view and stored transcript to name. Read when a compile starts; when
+   * absent or null they name the model the compile ran on instead.
+   */
+  readonly modelLabel?: () => string | null;
 }
 
 /**
@@ -358,10 +402,14 @@ export function createCompilePort(
     ontology,
     authoredBy,
     requester,
+    conversationKey,
     replaces,
     compileOnly,
     withoutBacktest,
+    observe,
+    signal,
   }) => {
+    if (signal?.aborted) return { status: "withdrawn", compileRunId: null };
     // Begun before either path is chosen, so a compile is on the record from
     // the moment it starts rather than from the moment it succeeds.
     const recording =
@@ -369,6 +417,7 @@ export function createCompilePort(
         request,
         authoredBy,
         ...(requester === undefined ? {} : { requester }),
+        ...(conversationKey === undefined ? {} : { conversationKey }),
         ...(replaces === undefined ? {} : { replaces }),
         ...(compileOnly === undefined ? {} : { compileOnly }),
         ...(withoutBacktest === undefined ? {} : { withoutBacktest }),
@@ -377,9 +426,14 @@ export function createCompilePort(
     // here before it. Chosen per request rather than at construction, so an
     // install gains the tools the moment its agent runtime is wired.
     const sessionId = `watch-compile-${randomUUID()}`;
+    const record = (event: AgentEvent): void => {
+      recording?.record(event);
+      observe?.event(event);
+    };
     const looking = deps.session(sessionId, {
       timeoutMs: deps.timeoutMs(),
-      onEvent: (event) => recording?.record(event),
+      onEvent: record,
+      ...(signal ? { signal } : {}),
     });
     const backend = looking ? null : deps.backend();
     // Nothing is recorded for an install with no model assigned. No condition
@@ -395,8 +449,10 @@ export function createCompilePort(
         ? `compiling ${sessionId} with ${looking.toolNames.length} read tool(s)`
         : `compiling ${sessionId} from a single prompt — no chat runtime to look things up with`,
     );
-    const model = looking?.model ?? chatModel(backend!, sessionId, recording);
-    recording?.begins(looking ? "session" : "single-shot", model.name);
+    const model = looking?.model ?? chatModel(backend!, sessionId, record, signal);
+    const label = deps.modelLabel?.() ?? model.name;
+    observe?.begin(recording?.runId ?? null, label);
+    recording?.begins(looking ? "session" : "single-shot", model.name, label);
     let result: Awaited<ReturnType<typeof compile>>;
     try {
       result = await compile(
@@ -432,16 +488,24 @@ export function createCompilePort(
         },
       );
     } catch (error) {
+      // Read off the signal rather than the error: a withdrawal cancels a turn
+      // the way a deadline does, and only the signal says which it was.
+      if (signal?.aborted) return withdrawnOutcome(recording, observe);
       if (!isTimeout(error)) {
         // Settled before rethrowing: a compile that died on a backend fault is
         // the one an operator will come looking for, and an unrecorded throw
         // leaves the ledger claiming the compile never happened.
-        await settle(recording, { kind: "error", message: errorText(error) });
+        await settle(recording, { kind: "error", message: errorText(error) }, observe);
         throw error;
       }
       log.warn(`a compile ran out of time: ${errorText(error)}`);
-      return { status: "timed-out", compileRunId: await settle(recording, { kind: "timed-out" }) };
+      return {
+        status: "timed-out",
+        compileRunId: await settle(recording, { kind: "timed-out" }, observe),
+      };
     }
+    // A compile that finished as it was withdrawn hands back nothing to install.
+    if (signal?.aborted) return withdrawnOutcome(recording, observe);
     if (result.status === "compiled") {
       log.info(`compiled a watch from a request in ${result.attempts.length} attempt(s)`);
       return {
@@ -453,24 +517,28 @@ export function createCompilePort(
         // from the wrong turn would describe a watch nobody is installing.
         diagnostics: validateWatch(result.document, ontology).diagnostics,
         backtest: result.report,
-        compileRunId: await settle(recording, {
-          kind: "compiled",
-          attempts: result.attempts.length,
-          // Four numbers rather than the whole report: the ledger keeps what a
-          // reader needs to tell "this was measured and looked fine" from "this
-          // was never measured", and the per-node detail lives in the answer and
-          // in the probe an operator can re-run for themselves.
-          ...(result.report
-            ? {
-                backtest: {
-                  days: result.report.days,
-                  events: result.report.events,
-                  firings: result.report.firings,
-                  totalReaches: result.report.totalReaches,
-                },
-              }
-            : {}),
-        }),
+        compileRunId: await settle(
+          recording,
+          {
+            kind: "compiled",
+            attempts: result.attempts.length,
+            // Four numbers rather than the whole report: the ledger keeps what a
+            // reader needs to tell "this was measured and looked fine" from "this
+            // was never measured", and the per-node detail lives in the answer and
+            // in the probe an operator can re-run for themselves.
+            ...(result.report
+              ? {
+                  backtest: {
+                    days: result.report.days,
+                    events: result.report.events,
+                    firings: result.report.firings,
+                    totalReaches: result.report.totalReaches,
+                  },
+                }
+              : {}),
+          },
+          observe,
+        ),
       };
     }
     // Two ways to come back without a watch, and they mean different things to
@@ -489,12 +557,16 @@ export function createCompilePort(
         status: "refused",
         reasons: result.reasons,
         codes: result.codes,
-        compileRunId: await settle(recording, {
-          kind: "refused",
-          codes: result.codes,
-          reasons: result.reasons,
-          attempts: result.attempts.length,
-        }),
+        compileRunId: await settle(
+          recording,
+          {
+            kind: "refused",
+            codes: result.codes,
+            reasons: result.reasons,
+            attempts: result.attempts.length,
+          },
+          observe,
+        ),
       };
     }
     // A validator diagnostic quotes the watch the model wrote, and since the
@@ -518,13 +590,37 @@ export function createCompilePort(
       // about either; the ledger keeps the distinction, because "the compiler
       // declined" and "the model could not write valid syntax" send an
       // operator to two different places.
-      compileRunId: await settle(recording, {
-        kind: "failed",
-        reason: result.reason,
-        diagnostics,
-        attempts: result.attempts.length,
-      }),
+      compileRunId: await settle(
+        recording,
+        {
+          kind: "failed",
+          reason: result.reason,
+          diagnostics,
+          attempts: result.attempts.length,
+        },
+        observe,
+      ),
     };
+  };
+}
+
+const LIVE_OUTCOMES: Record<WatchCompileOutcome["kind"], LiveCompileOutcome> = {
+  compiled: "compiled",
+  refused: "refused",
+  failed: "failed",
+  "timed-out": "timed_out",
+  withdrawn: "withdrawn",
+  error: "error",
+};
+
+async function withdrawnOutcome(
+  recording: WatchCompileRecording | null,
+  observe: CompileObserver | undefined,
+): Promise<CompileOutcome> {
+  log.info("stopped a compile whose request was withdrawn");
+  return {
+    status: "withdrawn",
+    compileRunId: await settle(recording, { kind: "withdrawn" }, observe),
   };
 }
 
@@ -538,7 +634,9 @@ export function createCompilePort(
 async function settle(
   recording: WatchCompileRecording | null,
   outcome: WatchCompileOutcome,
+  observe?: CompileObserver,
 ): Promise<string | null> {
+  observe?.settled(LIVE_OUTCOMES[outcome.kind]);
   if (!recording) return null;
   return (await recording.settle(outcome)) ? recording.runId : null;
 }

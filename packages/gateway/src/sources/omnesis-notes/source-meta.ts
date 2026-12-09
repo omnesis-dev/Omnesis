@@ -5,7 +5,7 @@
  * Display identity (icon, label, colors) for the in-gateway omnesis-notes
  * source. Captured notes live in the `note_entries` ledger and are
  * projected into the document corpus by `upsert.ts`; this module only
- * deals with how the source surfaces in portal / iOS source lists.
+ * owns its display identity and its document-event declaration.
  *
  * This source has no `defineSource()` descriptor, no auth flow, no sync
  * engine — it's gateway-internal. The display fields live in
@@ -68,6 +68,19 @@ export async function omnesisBrandIcon(): Promise<string | undefined> {
  * start.
  */
 export async function seedOmnesisNotesSourceMeta(writeGate: WriteGate): Promise<void> {
+  await writeGate.upsertSourceDocumentProfiles(
+    [
+      {
+        sourceType: OMNESIS_NOTES_SOURCE_ID,
+        profile: {
+          documentTypes: ["note"],
+          personRoles: ["author", "recipient"],
+          metadataFields: [],
+        },
+      },
+    ],
+    Date.now(),
+  );
   const icon = await omnesisBrandIcon();
   await writeGate.setSourceMeta(OMNESIS_NOTES_SOURCE_ID, {
     icon,

@@ -38,6 +38,10 @@ vi.mock("../api.js", () => ({
   getPrivacyReviewerHealth: vi.fn(async () => null),
   listPrivacyAuditEvents: vi.fn(),
   listPrivacyExchangeFeed: vi.fn(),
+  listDirectAuditSessions: vi.fn(async () => ({ sessions: [] })),
+  listSubscriptionApprovals: vi.fn(async () => ({ approvals: [] })),
+  listWatchAgentActivity: vi.fn(async () => ({ items: [] })),
+  listWatchAgentWebhooks: vi.fn(async () => ({ webhooks: [] })),
   listPrivacyExchanges: vi.fn(),
 }));
 
@@ -52,7 +56,7 @@ import {
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { navigate } from "../lib/router.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { PrivacyActivityPane } from "./audit/activity.js";
+import { AuditTimeline } from "./audit/timeline.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { PrivacyView } from "./privacy.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -130,6 +134,7 @@ describe("Privacy panes, mounted", () => {
     win = parsed.window as unknown as Window;
     Object.assign(globalThis, { document: doc, window: win });
     host = doc.querySelector("#root") as unknown as HTMLElement;
+    parsed.window.HTMLElement.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 44, left: 0, right: 240, width: 240, height: 44, x: 0, y: 0, toJSON: () => ({}) });
   });
 
   afterEach(async () => {
@@ -149,7 +154,7 @@ describe("Privacy panes, mounted", () => {
     });
     (getPrivacyApproval as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("no detail"));
     await act(async () => {
-      render(h(PrivacyActivityPane, {}), host);
+      render(h(AuditTimeline, { initialKind: "answer" }), host);
     });
     await act(async () => {});
   }
@@ -215,12 +220,12 @@ describe("Privacy panes, mounted", () => {
     expect(host.querySelectorAll(".privacy-feed-row")).toHaveLength(1);
   });
 
-  test("the Answer tab carries the attention mark while answers wait, and nothing otherwise", async () => {
+  test("the Audit heading carries the attention mark while answers wait, and nothing otherwise", async () => {
     (listPrivacyExchangeFeed as ReturnType<typeof vi.fn>).mockResolvedValue({ exchanges: [], nextCursor: null });
     await act(async () => {
       render(h(PrivacyView, { waitingAnswers: 2 }), host);
     });
-    const tab = [...host.querySelectorAll(".config-tab")].find((button) => button.textContent?.includes("Answer"));
+    const tab = host.querySelector("h1");
     expect(tab?.querySelector(".attention-icon")?.getAttribute("aria-label")).toBe("2 answers are waiting for your review.");
     expect(host.querySelectorAll(".attention-icon")).toHaveLength(1);
     await act(async () => {
@@ -238,9 +243,10 @@ describe("Privacy panes, mounted", () => {
     const rows = [...host.querySelectorAll(".privacy-feed-row")];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain("week 6");
-    // It keeps the chip that says it still needs a decision.
-    expect(rows[0]?.querySelector(".privacy-chip")?.textContent?.trim())
+    // It still says it needs a decision, as a mark in the review colour.
+    expect(rows[0]?.querySelector(".privacy-status--review")?.textContent?.trim())
       .toBe("Needs your review");
+    expect(rows[0]?.querySelector(".privacy-chip")).toBeNull();
   });
 
   test("the status filter narrows the feed and never hides what is waiting on you", async () => {
@@ -254,14 +260,11 @@ describe("Privacy panes, mounted", () => {
     };
     await mountActivity([pendingExchange(1), sharedExchange(2), failed]);
 
-    const filter = host.querySelector(".privacy-feed-filter") as HTMLElement;
-    const buttons = [...filter.querySelectorAll("button")] as HTMLButtonElement[];
-    expect(buttons.map((button) => (button.textContent ?? "").replace(/\s+/g, " ").trim()))
-      .toEqual(["All 2", "Shared 1", "Not shared 0", "Failed 1", "Waiting 0"]);
-
-    await act(async () => {
-      buttons[3]!.click();
-    });
+    const filter = host.querySelector('button[aria-label^="Filter audit by outcome"]') as HTMLButtonElement;
+    await act(async () => filter.click());
+    const choices = [...host.querySelectorAll('[role="menuitemradio"]')] as HTMLButtonElement[];
+    expect(choices.map((choice) => choice.textContent?.trim())).toEqual(["All", "Shared", "Not shared", "Failed", "Waiting"]);
+    await act(async () => choices.find((choice) => choice.textContent === "Failed")!.click());
 
     const rows = [...host.querySelectorAll(".privacy-feed-row")];
     expect(rows).toHaveLength(1);
@@ -269,16 +272,16 @@ describe("Privacy panes, mounted", () => {
     // The pinned review is not part of the feed, so narrowing it leaves the
     // one thing that needs a decision on screen.
     expect(host.querySelectorAll(".privacy-review-card")).toHaveLength(1);
-    expect(buttons[3]?.getAttribute("aria-pressed")).toBe("true");
+    expect(filter.textContent).toContain("Failed");
   });
 
   test("a filter that matches nothing says the list is narrowed, not that nothing was shared", async () => {
     await mountActivity([sharedExchange(1)]);
 
-    const buttons = [...host.querySelectorAll(".privacy-feed-filter button")] as HTMLButtonElement[];
-    await act(async () => {
-      buttons[3]!.click();
-    });
+    const filter = host.querySelector('button[aria-label^="Filter audit by outcome"]') as HTMLButtonElement;
+    await act(async () => filter.click());
+    const failed = [...host.querySelectorAll('[role="menuitemradio"]')].find((button) => button.textContent === "Failed") as HTMLButtonElement;
+    await act(async () => failed.click());
 
     expect(host.querySelectorAll(".privacy-feed-row")).toHaveLength(0);
     expect(text()).toContain("No matching activity");
@@ -305,12 +308,14 @@ describe("Privacy panes, mounted", () => {
 
     const rows = [...host.querySelectorAll(".privacy-feed-row")];
     expect(rows).toHaveLength(2);
-    const line = rows[0]?.querySelector(".privacy-reviewed-under");
+    const reviewedRow = rows.find((row) => row.textContent?.includes("week 1"));
+    const plainRow = rows.find((row) => row.textContent?.includes("week 2"));
+    const line = reviewedRow?.querySelector(".privacy-reviewed-under");
     expect(line?.textContent?.replace(/\s+/g, " ").trim())
       .toBe("Reviewed under Fictional research policy");
     // The row is the link to the exchange; nothing inside it is another link.
-    expect(rows[0]?.querySelector("a")).toBeNull();
-    expect(rows[1]?.querySelector(".privacy-reviewed-under")).toBeNull();
+    expect(reviewedRow?.querySelector("a")).toBeNull();
+    expect(plainRow?.querySelector(".privacy-reviewed-under")).toBeNull();
   });
 
   test("the decision card links to the policy and the link stays in the portal", async () => {

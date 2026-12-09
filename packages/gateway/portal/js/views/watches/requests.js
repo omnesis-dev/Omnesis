@@ -7,17 +7,20 @@
  * An agent's request is compiled before anyone can approve it, and a compile
  * takes a minute or more; until it finishes the request existed nowhere on
  * this page. A request that could not be compiled never became anything at
- * all. Both are rows here: a compiling one says how long it has been going,
- * and one that was not compiled opens how it was compiled, transcript included.
+ * all. Both are rows here: a compiling one says how long it has been going and
+ * opens the watch's page, where the compile is followed as it happens; one
+ * that was not compiled opens how it was compiled, transcript included.
  * Once a request compiles it leaves this list and reappears as an approval or
  * a watch.
  */
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
 import { listWatchAgentRequests } from "../../api.js";
 import { navigate } from "../../lib/router.js";
+import { watchPageHref } from "../../lib/watch-paths.js";
 import { CallerMark, externalAgentNarrativeName } from "../audit/shared.js";
 import { errorMessage, privacyCollection } from "../shared/privacy-vocabulary.js";
 
@@ -47,7 +50,7 @@ export function agentWatchRequestDisplay(request, now = Date.now()) {
       : `${agent}'s watch request failed to compile`,
     chip: { label: "Not compiled", tone: "warning" },
     detail: refused
-      ? (request.refusals ?? []).map((refusal) => refusal.sentence).join(" ") || null
+      ? (request.reasons?.length ? request.reasons : (request.refusals ?? []).map((refusal) => refusal.sentence)).join(" ") || null
       : "The compiler did not produce a watch. Open it to see why.",
   };
 }
@@ -93,22 +96,47 @@ export function useAgentWatchRequests(onCompiled) {
   return { requests, error, reload: load };
 }
 
+/**
+ * Where one request row opens. A compiling request opens the page its watch
+ * will have — by the watch's id where the gateway names it, else by the
+ * request's own, which the page resolves from this list. A request that was
+ * not compiled opens its compile.
+ */
+export function agentWatchRequestHref(request) {
+  if (request?.status === "compiling") {
+    const id = request.watchId ?? request.id;
+    return typeof id === "string" && id.length > 0 ? watchPageHref(id) : null;
+  }
+  return request?.compileRunId
+    ? `/portal/watches/compiles/${encodeURIComponent(request.compileRunId)}`
+    : null;
+}
+
 export function AgentWatchRequestList({ requests, now = Date.now() }) {
-  if (requests.length === 0) return null;
+  const [dismissed, setDismissed] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem("dismissed-watch-requests") ?? "[]"); }
+    catch { return []; }
+  });
+  const visible = requests.filter((request) => !dismissed.includes(request.id));
+  function dismiss(id) {
+    const next = [...dismissed, id].slice(-100);
+    setDismissed(next);
+    try { sessionStorage.setItem("dismissed-watch-requests", JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
+  }
+  if (visible.length === 0) return null;
   return html`<ul class="privacy-approval-list privacy-subscription-approval-list">
-    ${requests.map((request) => {
+    ${visible.map((request) => {
       const { title, chip, detail } = agentWatchRequestDisplay(request, now);
       const body = html`<span class="privacy-approval-main">
           <strong class="watch-request-title"
             ><${CallerMark} caller=${request} size=${14} class="privacy-feed-device" />${title}</strong
           >
-          <span>${request.condition}</span>
+          ${request.label ? html`<span class="watch-row-name">${request.label}</span>` : null}
+          <span class=${request.label ? "watch-row-request" : null}>${request.condition}</span>
           ${detail ? html`<span class="watch-request-detail">${detail}</span>` : null}
         </span>
         <span class=${`privacy-item-status ${chip.tone}`}>${chip.label}</span>`;
-      const href = request.compileRunId
-        ? `/portal/watches/compiles/${encodeURIComponent(request.compileRunId)}`
-        : null;
+      const href = agentWatchRequestHref(request);
       return html`<li key=${`${request.status}:${request.id}`}>
         ${href
           ? html`<a
@@ -120,7 +148,9 @@ export function AgentWatchRequestList({ requests, now = Date.now() }) {
               }}
               >${body}</a
             >`
-          : html`<div class="privacy-approval-row watch-request-compiling" aria-busy="true">${body}</div>`}
+          : html`<div class="privacy-approval-row" aria-busy="true">${body}</div>`}
+        ${request.status !== "compiling" ? html`<button type="button" class="btn-tiny watch-request-dismiss"
+          onClick=${() => dismiss(request.id)}>${t("watches.requests.dismiss")}</button>` : null}
       </li>`;
     })}
   </ul>`;

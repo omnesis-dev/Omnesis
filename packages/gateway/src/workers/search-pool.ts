@@ -328,15 +328,17 @@ export class SearchWorkerPool {
   /**
    * Run candidate generation on the first worker that is free, so a fast query
    * never waits behind a slow one while another worker sits idle, and
-   * correlate the reply by id. Rejects if the pool is disposed, no worker is
-   * ready, or the worker fails — the caller (`SearchPipeline.candidateGen`)
-   * catches and falls back to the identical `runCandidateGen` on main — and
-   * with `signal`'s reason once it aborts.
+   * correlate the reply by id. A starting pool waits for its first ready
+   * worker. Rejects if the pool is disposed, no worker is ready, or the worker
+   * fails, and with `signal`'s reason once it aborts. Unfiltered callers
+   * (`SearchPipeline.candidateGen`) fall back to the identical
+   * `runCandidateGen` on main; filtered callers require worker execution.
    */
   async candidateGen(
     request: CandidateGenRequest,
     signal?: AbortSignal,
   ): Promise<CandidateGenResult> {
+    if (this.isStarting) await this.firstReady();
     return (await this.dispatch(
       "search-worker",
       (id, enqueueMs, cancelled) => ({ type: "call", id, request, enqueueMs, cancelled }),

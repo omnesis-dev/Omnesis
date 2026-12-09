@@ -43,6 +43,13 @@ describe("an agent's watch request on the Watches page", () => {
       "Open it to see why",
     );
   });
+  test("prefers the compiler's explanation on the admin surface", () => {
+    expect(agentWatchRequestDisplay({ status: "refused", externalAgent: agent,
+      reasons: ["A body condition needs a document source."],
+      refusals: [{ code: "ambiguous_request", sentence: "The request is ambiguous." }],
+    }).detail).toBe("A body condition needs a document source.");
+  });
+
 });
 
 describe("how a compile ended", () => {
@@ -52,6 +59,7 @@ describe("how a compile ended", () => {
       "Could not be compiled",
     );
     expect(watchCompileOutcome({ status: "failed", failureCode: "timed_out" }).label).toBe("Timed out");
+    expect(watchCompileOutcome({ status: "failed", failureCode: "withdrawn" }).label).toBe("Withdrawn");
     expect(watchCompileOutcome({ status: "failed", failureCode: "compiler_failed" }).label).toBe("Failed");
   });
 });

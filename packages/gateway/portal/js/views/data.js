@@ -32,6 +32,7 @@ import {
   SchemaRailEmpty,
 } from "../components/schema-rail.js";
 import { highlightSqlToHtml } from "../lib/sql-editor.js";
+import { t, tRich } from "../lib/i18n.js";
 
 function formatCount(n) {
   if (n == null) return "—";
@@ -59,7 +60,7 @@ function storePrefix(store) {
 
 function Sparkline({ points }) {
   if (!points || points.length === 0) {
-    return html`<div class="sparkline-empty">No activity data</div>`;
+    return html`<div class="sparkline-empty">${t("content.data.noActivityData")}</div>`;
   }
   const width = 240;
   const height = 40;
@@ -94,9 +95,9 @@ function Sparkline({ points }) {
         `)}
       </svg>
       <div class="sparkline-stats">
-        <span><strong>${total}</strong> rows in last ${points.length} active day${points.length === 1 ? "" : "s"}</span>
-        <span>peak ${peak.count} on ${peak.day}</span>
-        <span>latest ${last.count} on ${last.day}</span>
+        <span>${tRich("content.data.sparklineSummary", { total: html`<strong>${total}</strong>`, days: points.length, dayNoun: t(points.length === 1 ? "content.data.daySingular" : "content.data.dayPlural") })}</span>
+        <span>${t("content.data.sparklinePeak", { count: peak.count, day: peak.day })}</span>
+        <span>${t("content.data.sparklineLatest", { count: last.count, day: last.day })}</span>
       </div>
     </div>
   `;
@@ -116,7 +117,7 @@ function TableList({ tables, selected, onSelect, loading }) {
   if (loading) {
     return html`
       <${SchemaRail}>
-        <div class="loading"><span class="spinner"></span> Loading tables...</div>
+        <div class="loading"><span class="spinner"></span> ${t("content.data.loadingTables")}</div>
       </${SchemaRail}>
     `;
   }
@@ -126,7 +127,7 @@ function TableList({ tables, selected, onSelect, loading }) {
       ${["duckdb", "sqlite"].map((store) => html`
         <${SchemaRailGroup} key=${store} label=${storePrefix(store)} count=${groups[store].length}>
           ${groups[store].length === 0
-            ? html`<${SchemaRailEmpty}>No tables yet</${SchemaRailEmpty}>`
+            ? html`<${SchemaRailEmpty}>${t("content.data.noTablesYet")}</${SchemaRailEmpty}>`
             : groups[store].map((t) => html`
                 <${SchemaRailItem}
                   key=${store + ":" + t.tableName}
@@ -149,14 +150,14 @@ function SchemaTable({ columns, primaryKey }) {
   return html`
     <table class="schema-table">
       <thead>
-        <tr><th>Column</th><th>Type</th><th>Description</th></tr>
+        <tr><th>${t("content.data.colColumn")}</th><th>${t("content.data.colType")}</th><th>${t("content.data.colDescription")}</th></tr>
       </thead>
       <tbody>
         ${columns.map((col) => html`
           <tr key=${col.name}>
             <td>
               <code>${col.name}</code>
-              ${pk.has(col.name) ? html`<span class="schema-pk" title="Primary key">PK</span>` : null}
+              ${pk.has(col.name) ? html`<span class="schema-pk" title=${t("content.data.primaryKeyTitle")}>PK</span>` : null}
               ${col.nullable ? html`<span class="schema-nullable">?</span>` : null}
             </td>
             <td><span class="schema-type">${col.type}</span></td>
@@ -204,7 +205,7 @@ function DetailPanel({ store, table }) {
   }
 
   if (error) return html`<div class="data-detail error">${error}</div>`;
-  if (!info) return html`<div class="data-detail loading">Loading…</div>`;
+  if (!info) return html`<div class="data-detail loading">${t("content.data.loading")}</div>`;
 
   const cat = info.catalog;
 
@@ -218,41 +219,41 @@ function DetailPanel({ store, table }) {
           </div>
           <div class="data-detail-actions">
             <button class="btn-primary" onClick=${() => openInSql(`SELECT * FROM ${cat.tableName} LIMIT 100`)}>
-              Open in SQL
+              ${t("content.data.openInSql")}
             </button>
           </div>
         </div>
         <p class="data-detail-description">${cat.description}</p>
         <dl class="data-detail-meta">
-          <div><dt>Store</dt><dd>${storePrefix(store)}</dd></div>
-          <div><dt>Rows</dt><dd>${cat.recordCount.toLocaleString()}</dd></div>
-          <div><dt>Owner</dt><dd><code>${cat.sourceId}</code></dd></div>
-          <div><dt>Earliest</dt><dd>${formatDate(cat.earliestDate)}</dd></div>
-          <div><dt>Latest</dt><dd>${formatDate(cat.latestDate)}</dd></div>
-          <div><dt>PK</dt><dd>${(cat.primaryKey || []).map((k) => html`<code>${k}</code>`)}</dd></div>
+          <div><dt>${t("content.data.metaStore")}</dt><dd>${storePrefix(store)}</dd></div>
+          <div><dt>${t("content.data.metaRows")}</dt><dd>${cat.recordCount.toLocaleString()}</dd></div>
+          <div><dt>${t("content.data.metaOwner")}</dt><dd><code>${cat.sourceId}</code></dd></div>
+          <div><dt>${t("content.data.metaEarliest")}</dt><dd>${formatDate(cat.earliestDate)}</dd></div>
+          <div><dt>${t("content.data.metaLatest")}</dt><dd>${formatDate(cat.latestDate)}</dd></div>
+          <div><dt>${t("content.data.metaPk")}</dt><dd>${(cat.primaryKey || []).map((k) => html`<code>${k}</code>`)}</dd></div>
         </dl>
       </header>
 
       ${activity && activity.length > 0 && html`
         <section class="data-detail-section">
-          <h2>Ingest (last 14 days)</h2>
+          <h2>${t("content.data.sectionIngest")}</h2>
           <${Sparkline} points=${activity} />
         </section>
       `}
 
       <section class="data-detail-section">
-        <h2>Schema <span class="muted">(${cat.columns.length} columns)</span></h2>
+        <h2>${t("content.data.sectionSchema")} <span class="muted">${t("content.data.columnsCount", { count: cat.columns.length })}</span></h2>
         <${SchemaTable} columns=${cat.columns} primaryKey=${cat.primaryKey} />
       </section>
 
       ${cat.exampleQueries && cat.exampleQueries.length > 0 && html`
         <section class="data-detail-section">
-          <h2>Starter queries</h2>
+          <h2>${t("content.data.sectionStarterQueries")}</h2>
           <ul class="example-queries">
             ${cat.exampleQueries.map((q, i) => html`
               <li key=${i}>
                 <pre class="sql-static" dangerouslySetInnerHTML=${{ __html: highlightSqlToHtml(q) }}></pre>
-                <button class="btn-tiny" onClick=${() => openInSql(q)}>Run</button>
+                <button class="btn-tiny" onClick=${() => openInSql(q)}>${t("content.data.runQuery")}</button>
               </li>
             `)}
           </ul>
@@ -260,7 +261,7 @@ function DetailPanel({ store, table }) {
       `}
 
       <section class="data-detail-section">
-        <h2>Recent rows <span class="muted">(top ${info.sampleRows.length})</span></h2>
+        <h2>${t("content.data.sectionRecentRows")} <span class="muted">${t("content.data.topCount", { count: info.sampleRows.length })}</span></h2>
         <${DataTable} columns=${info.sampleColumns} rows=${info.sampleRows} columnDefs=${cat.columns} />
       </section>
     </section>
@@ -325,8 +326,8 @@ export function DataView({ store, table }) {
         ${selected
           ? html`<${DetailPanel} store=${selected.store} table=${selected.table} />`
           : loading
-            ? html`<section class="data-detail loading"><span class="spinner"></span> Loading…</section>`
-            : html`<section class="data-detail empty"><p class="muted">Pick a table from the list to see its schema and recent rows.</p></section>`
+            ? html`<section class="data-detail loading"><span class="spinner"></span> ${t("content.data.loading")}</section>`
+            : html`<section class="data-detail empty"><p class="muted">${t("content.data.pickTablePrompt")}</p></section>`
         }
       </div>
     </div>

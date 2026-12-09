@@ -5,7 +5,14 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runSchemaSetup } from "../../data/schema.js";
 import {
+  beginAnswerTask,
+  completeAnswerTask,
+  digestCandidate,
+  resolvePrivacyApproval,
+} from "../../privacy/store.js";
+import {
   claimWebhookDeliveries,
+  keeperEventsAfter,
   DELIVERY_RETRY_WINDOW_MS,
   DROP_SUSPENDED_AFTER_MS,
   MAX_WEBHOOKS_PER_CONNECTION,
@@ -24,6 +31,8 @@ import {
   type WebhookSubscribeInput,
 } from "./store.js";
 import { WATCH_FIRED_EVENT } from "./protocol.js";
+import { recordWatchLifecycle, watchFiringEstimate, WATCH_LIFECYCLE_EVENT } from "./lifecycle.js";
+import { ANSWER_DECIDED_EVENT, recordAnswerDecided } from "./answer-decided.js";
 import type { Db } from "../../data/types.js";
 
 const NOW = 1_800_000_000_000;
@@ -483,5 +492,268 @@ describe("the webhook outbox", () => {
       )
       .get();
     expect(queued).toEqual({ first: sequences[2], count: 500 });
+  });
+});
+
+describe("lifecycle replay evidence boundary", () => {
+  const estimate = {
+    perDay: 37.625,
+    basis: "nominations" as const,
+    samples: [{ seq: 724 }],
+    unavailableRevisions: 2,
+    shortWindowDays: 0.25,
+  };
+  it("persists owner evidence without putting it in a lifecycle event", () => {
+    recordWatchLifecycle(db, {
+      grantId: "grant-a",
+      agent: null,
+      watchId: "watch-private",
+      state: "compiled",
+      label: "Planning memos",
+      firingEstimate: estimate,
+      now: NOW,
+    });
+    expect(watchFiringEstimate(db, "watch-private")).toEqual(estimate);
+    const [raw] = db
+      .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ?")
+      .all("watch-private") as { data_json: string }[];
+    expect(JSON.parse(raw!.data_json)).toEqual({
+      watchId: "watch-private",
+      state: "compiled",
+      label: "Planning memos",
+    });
+  });
+  it("names a watch by its earlier label when a transition carries none", () => {
+    const record = (state: "approved" | "ended", label: string | null) =>
+      recordWatchLifecycle(db, {
+        grantId: "grant-a",
+        agent: null,
+        watchId: "watch-named",
+        state,
+        label,
+        now: NOW,
+      });
+    record("ended", null);
+    record("approved", "Planning memos");
+    record("ended", null);
+    record("ended", "");
+    const labels = (
+      db
+        .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ? ORDER BY sequence")
+        .all("watch-named") as { data_json: string }[]
+    ).map((row) => (JSON.parse(row.data_json) as { label: string | null }).label);
+    // The first knows no earlier label; the repeat of "ended" is one event.
+    expect(labels).toEqual([null, "Planning memos", "Planning memos"]);
+  });
+  it("projects legacy lifecycle rows before they reach a connection's replay", () => {
+    for (const state of ["compiled", "awaiting_approval", "denied", "approved"] as const) {
+      const data = {
+        watchId: "watch-private",
+        state,
+        label: "Planning memos",
+        approvalId: "approval-private",
+        firingEstimate: estimate,
+        corpusPayload: "Fictional replay evidence",
+      };
+      db.prepare(
+        `INSERT INTO mcp_events (access_grant_id, event_name, event_id, watch_id, data_json, occurred_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        "grant-a",
+        WATCH_LIFECYCLE_EVENT,
+        `event-${state}`,
+        "watch-private",
+        JSON.stringify(data),
+        NOW,
+        NOW,
+      );
+    }
+    const replayed = keeperEventsAfter(db, {
+      grantId: "grant-a",
+      agent: null,
+      watchId: "watch-private",
+      after: 0,
+      limit: 10,
+      includeLifecycle: true,
+    });
+    expect(replayed.map(({ data }) => data)).toEqual(
+      ["compiled", "awaiting_approval", "denied", "approved"].map((state) => ({
+        watchId: "watch-private",
+        state,
+        label: "Planning memos",
+        approvalId: "approval-private",
+      })),
+    );
+    expect(JSON.stringify(replayed)).not.toMatch(
+      /"firingEstimate"|"perDay"|"samples"|"corpusPayload"|Fictional replay evidence/,
+    );
+    const raw = db
+      .prepare("SELECT data_json FROM mcp_events WHERE watch_id = ? LIMIT 1")
+      .get("watch-private") as { data_json: string };
+    expect(JSON.parse(raw.data_json).firingEstimate).toEqual(estimate);
+  });
+});
+
+describe("an owner's decision on a held Answer", () => {
+  /** Plant an Answer task, held for approval, asked about `firingId` by `owner`. */
+  function heldAnswer(id: string, owner: string, firingId: string | null): void {
+    db.prepare(
+      `INSERT INTO answer_tasks
+         (id, workflow_id, conversation_id, owner_id, client_request_id, request_fingerprint,
+          question, status, created_at, subscription_firing_id)
+       VALUES (?, 'wf-answer', 'conv-answer', ?, ?, ?, 'A fictional question', 'approval_required', ?, ?)`,
+    ).run(id, owner, `req-${id}`, `fp-${id}`, NOW, firingId);
+  }
+
+  function decided(watchId: string, includeAnswers: boolean) {
+    return keeperEventsAfter(db, {
+      grantId: "grant-a",
+      agent: null,
+      watchId,
+      after: 0,
+      limit: 10,
+      includeAnswers,
+    }).filter((event) => event.name === ANSWER_DECIDED_EVENT);
+  }
+
+  it("is told on the firing's watch, only to a stream that asks for it", () => {
+    logEvent("grant-a", "watch-1");
+    heldAnswer("task-1", "access-grant:grant-a", "firing-1");
+    recordAnswerDecided(db, { taskId: "task-1", decision: "approved", now: NOW + 5 });
+
+    const seen = decided("watch-1", true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.data).toEqual({
+      taskId: "task-1",
+      firingId: "firing-1",
+      watchId: "watch-1",
+      decision: "approved",
+    });
+    expect(decided("watch-1", false)).toEqual([]);
+    // The event does not shift what a webhook replays.
+    subscribe({ cursor: { sequence: 0, issuedAt: NOW } });
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM mcp_event_deliveries WHERE event_subscription_id = 'sub_one'",
+        )
+        .get(),
+    ).toEqual({ n: 1 });
+  });
+
+  it("goes to the keeper agent of the watch", () => {
+    watchKeptBy("sub-planner", "instance:planner");
+    logEvent("grant-a", "watch-planner", NOW, false, "sub-planner");
+    heldAnswer("task-1", "access-grant:grant-a", "firing-1");
+    recordAnswerDecided(db, { taskId: "task-1", decision: "denied", now: NOW });
+
+    const keeper = (agent: string) =>
+      keeperEventsAfter(db, {
+        grantId: "grant-a",
+        agent: { issuer: "https://host.example.com", person: "person:maya", agent },
+        watchId: null,
+        after: 0,
+        limit: 10,
+        includeAnswers: true,
+      }).filter((event) => event.name === ANSWER_DECIDED_EVENT);
+    expect(keeper("instance:planner").map((event) => event.data)).toEqual([
+      expect.objectContaining({ decision: "denied", watchId: "watch-planner" }),
+    ]);
+    expect(keeper("instance:scribe")).toEqual([]);
+  });
+
+  it.each(["approve", "deny"] as const)(
+    "is recorded when the owner chooses %s on the held Answer",
+    (action) => {
+      logEvent("grant-a", "watch-1");
+      const owner = "access-grant:grant-a";
+      const task = beginAnswerTask(db, {
+        ownerId: owner,
+        clientRequestId: "request-1",
+        question: "Did the fictional flight change?",
+        subscriptionFiringId: "firing-1",
+        ids: { workflowId: "wf-1", conversationId: "conv-1", taskId: "task-1" },
+        now: NOW,
+        workflowExpiresAt: NOW + 60_000,
+      });
+      const candidate = "A held fictional answer.";
+      completeAnswerTask(db, {
+        taskId: task.taskId,
+        ownerId: owner,
+        review: {
+          recipeVersion: "privacy-reviewer-v1",
+          provider: "test",
+          model: "reviewer",
+          confidence: 0.7,
+          policyRevision: "policy-a",
+          findings: [],
+          rationale: "Needs the owner.",
+        },
+        now: NOW + 1,
+        outcome: {
+          kind: "approval",
+          approvalId: "approval-1",
+          candidateAnswer: candidate,
+          candidateCitations: [],
+          candidateDigest: digestCandidate(candidate),
+          releaseStatus: "released",
+          reductions: [],
+          expiresAt: NOW + 30_000,
+        },
+      });
+      expect(decided("watch-1", true)).toEqual([]);
+
+      resolvePrivacyApproval(db, {
+        approvalId: "approval-1",
+        action,
+        requestContext: { requestId: "request-admin", tokenId: "token-admin", deviceId: null },
+        releaseId: "release-1",
+        now: NOW + 2,
+      });
+      expect(decided("watch-1", true).map((event) => event.data)).toEqual([
+        {
+          taskId: "task-1",
+          firingId: "firing-1",
+          watchId: "watch-1",
+          decision: action === "approve" ? "approved" : "denied",
+        },
+      ]);
+    },
+  );
+
+  it("belongs to the watch's record, and records nothing once that record is gone", () => {
+    logEvent("grant-a", "watch-1");
+    heldAnswer("task-1", "access-grant:grant-a", "firing-1");
+    recordAnswerDecided(db, { taskId: "task-1", decision: "approved", now: NOW + 5 });
+    expect(
+      db
+        .prepare("SELECT subscription_id FROM mcp_events WHERE event_name = ?")
+        .get(ANSWER_DECIDED_EVENT),
+    ).toEqual({ subscription_id: "sub-anchor" });
+
+    // The record is gone: no keeper is left to tell, and nothing reaches the
+    // connection's own stream in its place.
+    db.prepare("DELETE FROM mcp_events WHERE event_name = ?").run(ANSWER_DECIDED_EVENT);
+    db.prepare("DELETE FROM subscriptions WHERE id = 'sub-anchor'").run();
+    recordAnswerDecided(db, { taskId: "task-1", decision: "approved", now: NOW + 6 });
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM mcp_events WHERE event_name = ?")
+        .get(ANSWER_DECIDED_EVENT),
+    ).toEqual({ n: 0 });
+  });
+
+  it("records nothing for an Answer that is not a connection's question about its firing", () => {
+    logEvent("grant-a", "watch-1");
+    heldAnswer("task-device", "device:phone-1", "firing-1");
+    heldAnswer("task-plain", "access-grant:grant-a", null);
+    heldAnswer("task-other", "access-grant:grant-b", "firing-1");
+    for (const taskId of ["task-device", "task-plain", "task-other", "task-missing"]) {
+      recordAnswerDecided(db, { taskId, decision: "approved", now: NOW });
+    }
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM mcp_events WHERE event_name = ?")
+        .get(ANSWER_DECIDED_EVENT),
+    ).toEqual({ n: 0 });
   });
 });

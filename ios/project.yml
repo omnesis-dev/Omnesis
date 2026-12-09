@@ -22,13 +22,17 @@ options:
     iOS: "17.0"
   xcodeVersion: "26.0"
   createIntermediateGroups: true
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - it
 
 settings:
   base:
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
     PRODUCT_BUNDLE_IDENTIFIER: $(OMNESIS_BUNDLE_ID)
-    MARKETING_VERSION: "0.8.1"
+    MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: "349"
     TARGETED_DEVICE_FAMILY: "1,2" # iPhone + iPad
     # Use one simulator architecture across apps, tests and embedded targets.
@@ -161,6 +165,7 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
+      - path: Resources/Localizable.xcstrings
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
       # Widget extension (iOS 18 Control Center / Lock Screen control) —
@@ -231,6 +236,7 @@ targets:
       - path: Resources/Assets.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
+      - path: Resources/Localizable.xcstrings
       - path: Resources/AppPrivacy/PrivacyInfo.xcprivacy
     dependencies:
       # Its own watch app and complications, paired with this app rather

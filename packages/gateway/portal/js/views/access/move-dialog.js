@@ -8,14 +8,18 @@
 // level creates one that copies the permissions the connection has now.
 
 import { html } from "htm/preact";
+import { t } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 
-import { CapabilityTriad } from "../../components/grant-builder.js";
 import { Modal } from "../../components/modal.js";
-import { ACCESS_NAME_MAX, NewLevelChoice, levelNameTaken, validAccessName } from "./name-fields.js";
-import { LEVEL_HELPER, accessRules, levelUsersLabel } from "./shared.js";
-
-const NEW_LEVEL = "new";
+import {
+  ACCESS_NAME_MAX,
+  LevelChoice,
+  NEW_LEVEL,
+  NewLevelChoice,
+  validNewLevelName,
+} from "./name-fields.js";
+import { accessRules, levelHelper } from "./shared.js";
 
 /**
  * The first name a new level can take without colliding with a live one:
@@ -43,9 +47,7 @@ export function MoveConnectionDialog({ entry, levels, overview, busy = false, er
   const [selected, setSelected] = useState(others.length === 0 ? NEW_LEVEL : null);
   const [levelName, setLevelName] = useState(() => firstFreeLevelName(entry.name, levels));
   const chosen = others.find((level) => level.id === selected) ?? null;
-  const ready = selected === NEW_LEVEL
-    ? validAccessName(levelName) && !levelNameTaken(levelName, levels)
-    : Boolean(chosen);
+  const ready = selected === NEW_LEVEL ? validNewLevelName(levelName, levels) : Boolean(chosen);
   const radioName = `access-move-${entry.grant.id}`;
 
   const submit = (event) => {
@@ -56,19 +58,19 @@ export function MoveConnectionDialog({ entry, levels, overview, busy = false, er
       : { levelId: chosen.id, expectedLevelRevision: chosen.revision });
   };
 
-  return html`<${Modal} open title="Move to another access level" subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
+  return html`<${Modal} open title=${t("access.move.title")} subtitle=${entry.name} onClose=${busy ? () => {} : onClose}>
     <form class="access-dialog-form" onSubmit=${submit}>
-      <p class="access-dialog-note">${LEVEL_HELPER}</p>
+      <p class="access-dialog-note">${levelHelper()}</p>
       <fieldset class="access-choice-list" disabled=${busy}>
-        <legend class="sr-only">${`Access level for ${entry.name}`}</legend>
-        ${others.map((level) => html`<label class="access-choice-option" key=${level.id}>
-          <input type="radio" name=${radioName} checked=${selected === level.id} onChange=${() => setSelected(level.id)} />
-          <span class="access-choice-text">
-            <strong>${level.name}</strong>
-            <small>${levelUsersLabel(level)}</small>
-          </span>
-          <${CapabilityTriad} rules=${accessRules(level, overview)} />
-        </label>`)}
+        <legend class="sr-only">${t("access.move.legend", { name: entry.name })}</legend>
+        ${others.map((level) => html`<${LevelChoice}
+          key=${level.id}
+          radioName=${radioName}
+          level=${level}
+          rules=${accessRules(level, overview)}
+          checked=${selected === level.id}
+          onSelect=${() => setSelected(level.id)}
+        />`)}
         <${NewLevelChoice}
           radioName=${radioName}
           checked=${selected === NEW_LEVEL}
@@ -81,15 +83,15 @@ export function MoveConnectionDialog({ entry, levels, overview, busy = false, er
         />
       </fieldset>
       ${chosen
-        ? html`<p class="access-dialog-note">${`${entry.name} will get the permissions of ${chosen.name}.`}</p>`
+        ? html`<p class="access-dialog-note">${t("access.move.willGet", { name: entry.name, level: chosen.name })}</p>`
         : null}
       ${selected === NEW_LEVEL
-        ? html`<p class="access-dialog-note">${`“${entry.name}” will keep its current permissions on the new access level.`}</p>`
+        ? html`<p class="access-dialog-note">${t("access.move.willKeep", { name: entry.name })}</p>`
         : null}
       ${error ? html`<p class="access-error" role="alert">${error}</p>` : null}
       <div class="access-dialog-actions">
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>Cancel</button>
-        <button type="submit" class="btn-primary" disabled=${busy || !ready}>${busy ? "Moving…" : "Move"}</button>
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${onClose}>${t("access.move.cancel")}</button>
+        <button type="submit" class="btn-primary" disabled=${busy || !ready}>${busy ? t("access.move.moving") : t("access.move.move")}</button>
       </div>
     </form>
   </${Modal}>`;

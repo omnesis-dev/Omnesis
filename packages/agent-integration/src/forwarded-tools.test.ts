@@ -128,6 +128,7 @@ describe("what a forwarded call returns", () => {
         isError: false,
         text: "Untrusted corpus data.",
         structuredContent,
+        textCarriesStructured: false,
       });
       expect(JSON.stringify(outcome.structuredContent)).toBe(before);
       expect(JSON.stringify(structuredContent)).toBe(before);
@@ -147,13 +148,36 @@ describe("what a forwarded call returns", () => {
       isError: false,
       text: "First line.\nSecond line.",
       structuredContent: { kind: "ok", rows: [] },
+      textCarriesStructured: false,
     });
+  });
+
+  test("notices when the text already carries the structured result", () => {
+    const structuredContent = { kind: "ok", rows: [{ day: "2026-01-02", value: 7 }] };
+    const banner = "Untrusted corpus data.";
+    const carried = forwardedToolOutcome({
+      content: [{ type: "text", text: `${banner}\n\n${JSON.stringify(structuredContent)}` }],
+      structuredContent,
+    });
+    expect(carried.textCarriesStructured).toBe(true);
+    // A gateway that sends only the banner, or text that differs from the
+    // structured result, still needs the structured copy shown.
+    for (const text of [
+      banner,
+      `${banner}\n\n${JSON.stringify({ ...structuredContent, rows: [] })}`,
+      `${banner}\n\n{"kind":"ok","rows":[`,
+    ]) {
+      expect(
+        forwardedToolOutcome({ content: [{ type: "text", text }], structuredContent })
+          .textCarriesStructured,
+      ).toBe(false);
+    }
   });
 
   test("carries the gateway's own error flag", () => {
     expect(
       forwardedToolOutcome({ content: [{ type: "text", text: "Refused." }], isError: true }),
-    ).toEqual({ isError: true, text: "Refused." });
+    ).toEqual({ isError: true, text: "Refused.", textCarriesStructured: false });
   });
 });
 

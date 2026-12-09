@@ -154,6 +154,7 @@ describe("AnswerService", () => {
     );
     const notify = vi.fn(async () => undefined);
     const held = vi.fn();
+    const egressed = vi.fn();
     const service = new AnswerService({
       db,
       writeGate: options.writeGate ?? directWriteGate(db),
@@ -166,13 +167,14 @@ describe("AnswerService", () => {
       },
       notifyApproval: notify,
       onApprovalHeld: held,
+      onEgressRecorded: egressed,
       now: options.now ?? (() => 1_000),
       idGen: (kind) => `${kind}-${++id}`,
       maxConcurrentPerOwner: options.maxConcurrentPerOwner,
       maxConcurrentTotal: options.maxConcurrentTotal,
       escalationCooldownMs: options.escalationCooldownMs,
     });
-    return { service, candidates, reviewer, notify, held };
+    return { service, candidates, reviewer, notify, held, egressed };
   }
 
   const request = {
@@ -203,6 +205,94 @@ describe("AnswerService", () => {
       ],
       "answer",
     )!;
+
+  describe("trusted precomputed candidates", () => {
+    const candidate = { answer: "The private shipment detail prevents this watch.", citations: [] };
+
+    it("reviews and audits the supplied explanation without another agent turn", async () => {
+      const { service, candidates, reviewer } = makeService([{ decision: "allow" }]);
+      const response = await service.answerCandidate(request, candidate);
+      expect(response).toMatchObject({ status: "released", answer: candidate.answer });
+      expect(candidates).not.toHaveBeenCalled();
+      expect(reviewer.mock.calls[0]?.[0]).toMatchObject({ candidateAnswer: candidate.answer });
+      const events = listPrivacyAuditEvents(db, response.conversationId, 20)?.events ?? [];
+      expect(events.some((event) => event.kind === "candidate_generated")).toBe(true);
+      expect(events.some((event) => event.kind === "privacy_review")).toBe(true);
+      const egress = await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egress?.response).toMatchObject({ status: "released", answer: candidate.answer });
+      const duplicate = await service.answerCandidate(request, candidate);
+      expect(duplicate).toEqual(response);
+      expect(reviewer).toHaveBeenCalledOnce();
+    });
+
+    it("tells the owner's surfaces once, when the answer first leaves", async () => {
+      const { service, egressed } = makeService([{ decision: "allow" }]);
+      const response = await service.answerCandidate(request, candidate);
+      expect(egressed).not.toHaveBeenCalled();
+      await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egressed).toHaveBeenCalledOnce();
+      await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egressed).toHaveBeenCalledOnce();
+    });
+
+    it("rechecks a reduced explanation and releases only the reduced text", async () => {
+      const safe = "This condition needs a supported document field.";
+      const { service, candidates, reviewer } = makeService([
+        { decision: "reduce", reducedAnswer: safe, reductions: ["Removed private detail"] },
+        { decision: "allow" },
+      ]);
+      const response = await service.answerCandidate(request, candidate);
+      expect(reviewer).toHaveBeenCalledTimes(2);
+      expect(reviewer.mock.calls[1]?.[0]).toMatchObject({ candidateAnswer: safe });
+      const egress = await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egress?.response).toMatchObject({ status: "released_with_reductions", answer: safe });
+      expect(egress?.responseJson).not.toContain(candidate.answer);
+      expect(candidates).not.toHaveBeenCalled();
+    });
+
+    it.each(["ask", "deny"] as const)(
+      "withholds the candidate when review decides %s",
+      async (decision) => {
+        const { service, candidates } = makeService([{ decision }]);
+        const response = await service.answerCandidate(request, candidate);
+        expect(response.status).toBe(decision === "ask" ? "approval_required" : "denied");
+        const egress = await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+        expect(egress?.response).not.toHaveProperty("answer");
+        expect(egress?.responseJson).not.toContain(candidate.answer);
+        expect(candidates).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fails closed when the grant-selected policy is unavailable", async () => {
+      const { service, candidates, reviewer } = makeService([], {
+        policyStore: {
+          get: async () => ({ policy: "Other policy", revision: "other", updatedAt: 1 }),
+          runIfRevision: async (_revision, operation) => operation(),
+          getFamily: async () => null,
+        },
+      });
+      await expect(
+        service.answerCandidate(
+          { ...request, corpusAuthorization: answerAuthorization("reviewed") },
+          candidate,
+        ),
+      ).rejects.toThrow("unavailable or changed");
+      expect(candidates).not.toHaveBeenCalled();
+      expect(reviewer).not.toHaveBeenCalled();
+    });
+
+    it("withholds an allowed explanation when the policy changes before commit", async () => {
+      const { service } = makeService([{ decision: "allow" }], { policyCurrent: false });
+      const response = await service.answerCandidate(
+        { ...request, approvalMode: "never" },
+        candidate,
+      );
+      expect(response.status).toBe("denied");
+      const egress = await service.recordEgress(response.taskId, request.ownerId, "/mcp");
+      expect(egress?.response).not.toHaveProperty("answer");
+      expect(egress?.responseJson).not.toContain(candidate.answer);
+    });
+  });
 
   it("explicit unreviewed release skips only the reviewer and keeps scoped generation", async () => {
     const { service, candidates, reviewer } = makeService([]);
@@ -464,7 +554,7 @@ describe("AnswerService", () => {
     expect(JSON.stringify(response)).not.toContain("Private candidate");
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("approval-"));
     expect(
-      JSON.stringify(loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)),
+      JSON.stringify(await loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)),
     ).not.toContain("Private candidate");
   });
 
@@ -528,7 +618,7 @@ describe("AnswerService", () => {
       count: 0,
     });
     expect(
-      JSON.stringify(loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)),
+      JSON.stringify(await loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)),
     ).not.toContain("Private candidate");
   });
 
@@ -800,7 +890,7 @@ describe("AnswerService", () => {
     expect(response).toMatchObject({ status: "denied", reason: "hard_stop" });
     expect(JSON.stringify(response)).not.toContain("Private candidate");
     expect(
-      JSON.stringify(loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)),
+      JSON.stringify(await loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)),
     ).not.toContain("Private candidate");
     const candidateEvent = listPrivacyAuditEvents(db, response.conversationId, 20)?.events.find(
       (event) => event.kind === "candidate_generated",
@@ -839,7 +929,9 @@ describe("AnswerService", () => {
 
     expect(response.status).toBe("approval_required");
     expect(notify).toHaveBeenCalledOnce();
-    expect(loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)).toEqual([]);
+    expect(await loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)).toEqual(
+      [],
+    );
   });
 
   it("holds an answer when a direct policy edit is detected at the release commit", async () => {
@@ -862,7 +954,9 @@ describe("AnswerService", () => {
 
     expect(response.status).toBe("approval_required");
     expect(notify).toHaveBeenCalledOnce();
-    expect(loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)).toEqual([]);
+    expect(await loadReleasedAnswerHistory(db, response.conversationId, request.ownerId)).toEqual(
+      [],
+    );
   });
 
   it("reviews again before release when another turn advances workflow disclosure", async () => {

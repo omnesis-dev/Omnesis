@@ -212,6 +212,7 @@ const ROLE_TO_CATALOG_ROLE = {
   transcriber: undefined,
   ocr: undefined,
   "background-agent": undefined,
+  "watch-compiler": undefined,
   "watch-judge": undefined,
   "entailment-verifier": undefined,
   decision: undefined,
@@ -325,6 +326,7 @@ const CLOUD_CAPABLE_ROLES = new Set<CapabilityRole>([
   "agent",
   "privacy-reviewer",
   "background-agent",
+  "watch-compiler",
   "watch-judge",
   "entailment-verifier",
 ]);
@@ -567,7 +569,9 @@ export class InferenceRegistry {
     this.modelSettings = { ...(config.inference?.modelSettings ?? {}) };
 
     for (const role of CAPABILITY_ROLES) {
-      const value = this.assignmentValues[role];
+      const settingsRole =
+        role === "watch-compiler" && this.assignmentValues[role] == null ? "agent" : role;
+      const value = this.assignmentValues[settingsRole];
       const assignment =
         typeof value === "string"
           ? value
@@ -592,7 +596,7 @@ export class InferenceRegistry {
               backendKey === "local" || !assignment.includes("/")
                 ? config.inference?.ocr
                 : undefined,
-            settings: this.modelSettings[role],
+            settings: this.modelSettings[settingsRole],
             allowRemoteInference: this.allowRemoteInference,
           }),
         )
@@ -627,6 +631,9 @@ export class InferenceRegistry {
    *   - bare string without `/`     → local GGUF (backward compat)
    */
   resolve(role: CapabilityRole): ResolvedAssignment {
+    if (role === "watch-compiler" && this.assignmentValues[role] == null) {
+      return { ...this.resolve("agent"), role };
+    }
     return this.resolveValue(role, this.assignmentValues[role]);
   }
 
@@ -1244,6 +1251,7 @@ export class InferenceRegistry {
         role === "agent" ||
         role === "privacy-reviewer" ||
         role === "background-agent" ||
+        role === "watch-compiler" ||
         role === "watch-judge" ||
         role === "entailment-verifier"
       ) {
@@ -1389,6 +1397,8 @@ export class InferenceRegistry {
   degradedAssignments(): DegradedRole[] {
     const degraded: DegradedRole[] = [];
     for (const role of CAPABILITY_ROLES) {
+      // The inherited compiler has no independent configuration to repair.
+      if (role === "watch-compiler" && this.assignmentValues[role] == null) continue;
       const resolved = this.resolve(role);
       if (resolved.kind === "unresolved") {
         degraded.push({ role, reason: resolved.reason });
@@ -1535,7 +1545,10 @@ export class InferenceRegistry {
         if (role === "ocr") return (input.has("image") || input.has("pdf")) && output.has("text");
         if (role === "embedder") return input.has("text") && output.has("text");
         if (!input.has("text") || !output.has("text")) return false;
-        if ((role === "agent" || role === "background-agent") && facts.toolCall === false)
+        if (
+          (role === "agent" || role === "background-agent" || role === "watch-compiler") &&
+          facts.toolCall === false
+        )
           return false;
         return true;
       });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { applyDocumentTranslations, et } from "../i18n/index.js";
 import {
   NOTES_STATE_KEY,
   renderedNoteLength,
@@ -22,6 +23,7 @@ export function initNotesPanel(
   api: PanelChrome,
   onAccepted?: () => Promise<void> | void,
 ): { show(view: NotesView): void; flush(): Promise<void> } {
+  applyDocumentTranslations(document);
   const element = <T extends HTMLElement>(id: string): T => {
     const value = document.getElementById(id);
     if (!value) throw new Error(`Missing #${id}`);
@@ -41,15 +43,15 @@ export function initNotesPanel(
     form.hidden =
       !view.enabled || !view.draft || element("notes-section").dataset.savedEdit === "true";
     status.textContent = !view.supported
-      ? "Tell Omnesis is unavailable on this gateway. Your draft is kept."
+      ? et("chrome.notes.unsupported")
       : !view.enabled
-        ? "Tell Omnesis is unavailable. Check the gateway connection and experimental mode. Your draft is kept."
+        ? et("chrome.notes.disabled")
         : (view.error ??
           (view.pending
-            ? `${view.pending} ${view.pending === 1 ? "note is" : "notes are"} waiting to sync. Kept safely in this browser.`
+            ? et("chrome.notes.pendingSync", { count: view.pending })
             : view.lastSavedId
-              ? "Saved to Omnesis."
-              : "Write a note about this page."));
+              ? et("chrome.notes.saved")
+              : et("chrome.notes.writePrompt")));
     const rejected = element("notes-rejected");
     rejected.replaceChildren();
     rejected.hidden = !view.enabled;
@@ -57,7 +59,9 @@ export function initNotesPanel(
       const button = document.createElement("button");
       button.type = "button";
       button.className = "secondary";
-      button.textContent = `Edit unsent note: ${note.title || "Page"}`;
+      button.textContent = et("chrome.notes.editUnsent", {
+        title: note.title || et("chrome.pageFallback"),
+      });
       button.disabled = !!view.draft;
       button.addEventListener("click", () => {
         void api.runtime
@@ -71,7 +75,7 @@ export function initNotesPanel(
           })
           .catch((error: unknown) => {
             status.textContent =
-              error instanceof Error ? error.message : "Your unsent note could not be reopened.";
+              error instanceof Error ? error.message : et("chrome.notes.reopenFailed");
           });
       });
       rejected.appendChild(button);
@@ -84,7 +88,7 @@ export function initNotesPanel(
       draft = view.draft;
       dirty = false;
       textarea.value = draft.text;
-      element("note-title").textContent = draft.title || "Page";
+      element("note-title").textContent = draft.title || et("chrome.pageFallback");
       const url = element<HTMLAnchorElement>("note-url");
       url.textContent = draft.url;
       url.href = draft.url;
@@ -105,7 +109,7 @@ export function initNotesPanel(
       });
       if (generation === request) render(view);
     } catch {
-      status.textContent = "The extension is unavailable. Reopen this panel to continue.";
+      status.textContent = et("chrome.notes.extensionUnavailable");
     }
   }
   function updateBudget(): void {
@@ -113,8 +117,8 @@ export function initNotesPanel(
     const remaining = MAX_NOTE_CHARS - renderedNoteLength({ ...draft, text: textarea.value });
     element("note-budget").textContent =
       remaining < 0
-        ? `${-remaining} characters over the limit. Shorten your note or quotation.`
-        : `${remaining} characters left, including page and quotation`;
+        ? et("chrome.notes.charsOver", { count: -remaining })
+        : et("chrome.notes.charsLeft", { count: remaining });
     send.disabled = submitting || remaining < 0 || !textarea.value.trim();
   }
   function saveDraft(): void {
@@ -137,8 +141,7 @@ export function initNotesPanel(
         }
       })
       .catch(() => {
-        element("note-draft-status").textContent =
-          "Draft could not be saved. Keep this panel open and try again.";
+        element("note-draft-status").textContent = et("chrome.notes.draftNotSaved");
         throw new Error("Draft not saved");
       });
     void updates.catch(() => undefined);
@@ -161,11 +164,10 @@ export function initNotesPanel(
         draft = null;
         dirty = false;
         render(view);
-        status.textContent =
-          "Draft discarded. Use the shortcut, page menu or popup to start a new note.";
+        status.textContent = et("chrome.notes.draftDiscarded");
       } catch (error) {
         status.textContent =
-          error instanceof Error ? error.message : "Your draft was not discarded.";
+          error instanceof Error ? error.message : et("chrome.notes.draftNotDiscarded");
       } finally {
         submitting = false;
         textarea.disabled = false;
@@ -189,14 +191,14 @@ export function initNotesPanel(
         });
         if (view?.ok === false) throw new Error(view.reason);
         if (!view?.enabled || view.draft !== null)
-          throw new Error("Your note was not saved. Your draft is kept.");
+          throw new Error(et("chrome.notes.notSavedDraftKept"));
         draft = null;
         dirty = false;
         render(view);
         await onAccepted?.();
       } catch (error) {
         status.textContent =
-          error instanceof Error ? error.message : "Your note was not sent. Your draft is kept.";
+          error instanceof Error ? error.message : et("chrome.notes.notSentDraftKept");
       } finally {
         submitting = false;
         textarea.disabled = false;

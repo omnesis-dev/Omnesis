@@ -50,6 +50,7 @@ const REFERENCE_TO_CATALOG_ROLE: Partial<Record<CapabilityRole, ModelRole>> = {
   "privacy-reviewer": "agent",
   transcriber: "transcribe",
   "background-agent": "agent",
+  "watch-compiler": "agent",
   "watch-judge": "agent",
 };
 

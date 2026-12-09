@@ -10,7 +10,9 @@
 import { describe, test, expect } from "vitest";
 import { makeCommand } from "@omnesis/core";
 import { AccountId, ProviderType, SourceType } from "@omnesis/types";
+import { config as configSchema, defineSource } from "@omnesis/source-sdk";
 import { createSourceWsHandlers, endedFlowOutcome } from "./source-ws-handlers.js";
+import { extractDescriptors } from "./source-descriptors.js";
 import type { SourceConfig } from "@omnesis/core";
 import type {
   GatewayClient,
@@ -245,6 +247,43 @@ describe("source-ws-handlers", () => {
     )) as { valid: boolean; error?: string };
     expect(result.valid).toBe(false);
     expect(result.error).toBe("must be absolute");
+  });
+
+  test("source.validate-param checks an advanced setting the setup form leaves out", async () => {
+    const definition = defineSource({
+      id: "test-archive",
+      name: "Test archive",
+      description: "Invented items read from a folder",
+      authType: "local",
+      config: configSchema.object({
+        archive: configSchema.path({
+          label: "Archive folder",
+          mustExist: "directory",
+          advanced: true,
+          change: "next-sync",
+        }),
+      }),
+      create: async () => ({
+        sync: async () => ({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),
+      }),
+    });
+    const descriptors = extractDescriptors(definition);
+    expect(descriptors[0]?.params?.some((p) => p.name === "archive")).toBe(false);
+    const handlers = createSourceWsHandlers({
+      sourceManager: fakeManager({ descriptors }) as never,
+      gateway: fakeGateway,
+      emitEvent: () => {},
+    });
+    const check = (value: string) =>
+      handlers.handle(
+        makeCommand("source.validate-param", {
+          descriptorId: "test-archive",
+          paramName: "archive",
+          value,
+        }),
+      ) as Promise<{ valid: boolean; error?: string }>;
+    expect((await check("/nonexistent/omnesis-archive-folder")).valid).toBe(false);
+    expect((await check(process.cwd())).valid).toBe(true);
   });
 
   test("source.validate-param accepts valid value", async () => {

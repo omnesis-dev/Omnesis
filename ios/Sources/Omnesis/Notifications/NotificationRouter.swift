@@ -78,14 +78,12 @@ public final class NotificationRouter {
 ///     (lightning chip in the transcript). The user taps the card and
 ///     lands on the watch itself, to read what it will do and stop it
 ///     if that is not what they meant.
-///   - `privacyApproval` - generic push for a held `/answer` response.
-///     Only the opaque approval id crosses APNs; trusted detail is fetched
-///     after the app opens the Privacy section.
+///   - `privacyApproval` — a held Answer or Watch request, fetched privately
+///     through notification claim before the app opens its trusted review.
 public enum PushTarget: Equatable, Sendable {
-    /// A generic answer-privacy escalation. The opaque id is the only private
-    /// request data allowed into the APNs payload; the app fetches detail after
-    /// the user opens the trusted Privacy screen.
-    case privacyApproval(approvalId: String)
+    /// A generic privacy escalation. APNs carries only a wake; the authenticated
+    /// claim supplies the opaque id and review kind.
+    case privacyApproval(approvalId: String, approvalKind: NotificationApprovalKind = .answer)
     /// A generic MCP authorization request. It carries no request identifier
     /// or code: tapping it may only open the trusted short-code entry sheet.
     case accessAuthorization
@@ -166,8 +164,8 @@ extension PushTarget {
         if let targetId = omnesis["targetId"] as? String, !targetId.isEmpty {
             switch kind {
             case "privacy-approval":
-                return validPrivacyApprovalId(targetId)
-                    ? .privacyApproval(approvalId: targetId) : nil
+                guard validPrivacyApprovalId(targetId), let approvalKind = privacyApprovalKind(omnesis) else { return nil }
+                return .privacyApproval(approvalId: targetId, approvalKind: approvalKind)
             case "agent-answer", "conversation":
                 return .agentAnswer(conversationId: targetId)
             case "watch": return .watch(watchId: targetId)
@@ -191,7 +189,8 @@ extension PushTarget {
             else {
                 return nil
             }
-            return .privacyApproval(approvalId: approvalId)
+            guard let approvalKind = privacyApprovalKind(omnesis) else { return nil }
+            return .privacyApproval(approvalId: approvalId, approvalKind: approvalKind)
         }
         if kind == "source-permission" {
             guard let sourceId = omnesis["sourceId"] as? String else { return nil }
@@ -321,4 +320,11 @@ extension PushTarget {
         guard let id = payload["requestId"] as? String, UUID(uuidString: id) != nil else { return nil }
         return id
     }
+}
+
+/// Absence is the Answer route used by older gateways; an unknown kind never opens another ledger.
+private func privacyApprovalKind(_ payload: [String: Any]) -> NotificationApprovalKind? {
+    guard let supplied = payload["approvalKind"] else { return .answer }
+    guard let raw = supplied as? String else { return nil }
+    return NotificationApprovalKind(rawValue: raw)
 }

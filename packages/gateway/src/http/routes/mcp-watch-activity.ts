@@ -11,7 +11,7 @@
  */
 
 import { buildPage, clampLimit } from "@omnesis/types";
-import { NotFoundError } from "../errors.js";
+import { BadRequestError, NotFoundError } from "../errors.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
 import { scope } from "../scope.js";
 import { listWatchAgentActivity, listWatchAgentWebhooks } from "../../mcp/events/activity.js";
@@ -28,7 +28,8 @@ export interface McpWatchActivityRoutesDeps {
   db: Db;
   isEnabled: () => boolean;
   /** The connection-watch service, which knows the requests still compiling. */
-  connectionWatches?: () => Pick<ConnectionWatchService, "compiling" | "describe"> | undefined;
+  connectionWatches?: () =>
+    Pick<ConnectionWatchService, "compiling" | "describe" | "ownerLifecycle"> | undefined;
   now?: () => number;
 }
 
@@ -47,6 +48,13 @@ export function mountMcpWatchActivityRoutes(app: RouteApp, deps: McpWatchActivit
     });
   });
 
+  app.get("/admin/watch/agents/requests/:id/status", noStore, scope.admin(), (c) => {
+    requireEnabled();
+    const lifecycle = deps.connectionWatches?.()?.ownerLifecycle(c.req.param("id"));
+    if (!lifecycle) throw new NotFoundError("No such watch request.");
+    return c.json(lifecycle);
+  });
+
   app.get("/admin/watch/agents/webhooks", noStore, scope.admin(), (c) => {
     requireEnabled();
     return c.json({ webhooks: listWatchAgentWebhooks(deps.db, WEBHOOK_LIST_LIMIT) });
@@ -55,7 +63,13 @@ export function mountMcpWatchActivityRoutes(app: RouteApp, deps: McpWatchActivit
   app.get("/admin/watch/agents/activity", noStore, scope.admin(), (c) => {
     requireEnabled();
     const limit = clampLimit(c.req.query("limit"), { default: 50, max: 200 });
-    const after = decodePageCursor(c.req.query("cursor"), ACTIVITY_CURSOR_SCOPE, (payload) => {
+    // One watch's rows only. A cursor is bound to the view it came from, so a
+    // filtered page's cursor never continues the unfiltered list.
+    const watchId = c.req.query("watchId")?.trim() || undefined;
+    if (watchId !== undefined && watchId.length > 200) throw new BadRequestError("Invalid watchId");
+    const cursorScope =
+      watchId === undefined ? ACTIVITY_CURSOR_SCOPE : `${ACTIVITY_CURSOR_SCOPE}:${watchId}`;
+    const after = decodePageCursor(c.req.query("cursor"), cursorScope, (payload) => {
       const candidate = payload as { at?: unknown; id?: unknown } | null;
       return typeof candidate?.at === "number" && typeof candidate.id === "string"
         ? { at: candidate.at, id: candidate.id }
@@ -65,14 +79,18 @@ export function mountMcpWatchActivityRoutes(app: RouteApp, deps: McpWatchActivit
     const page = listWatchAgentActivity(deps.db, {
       limit,
       ...(after ? { after } : {}),
+      ...(watchId !== undefined ? { watchId } : {}),
       ...(watches ? { describeWatch: (watchId: string) => watches.describe(watchId) } : {}),
     });
-    return c.json(
-      buildPage(page.items, {
+    // `watchId` echoes the filter, which tells a client this gateway applied
+    // it; one that ignores the parameter answers without it.
+    return c.json({
+      ...buildPage(page.items, {
         hasMore: page.next !== null,
         limit,
-        ...(page.next ? { nextCursor: encodePageCursor(ACTIVITY_CURSOR_SCOPE, page.next) } : {}),
+        ...(page.next ? { nextCursor: encodePageCursor(cursorScope, page.next) } : {}),
       }),
-    );
+      ...(watchId !== undefined ? { watchId } : {}),
+    });
   });
 }

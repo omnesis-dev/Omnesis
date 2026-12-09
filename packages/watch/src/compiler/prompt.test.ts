@@ -17,6 +17,11 @@
  */
 
 import { describe, expect, it } from "vitest";
+import {
+  compileWatchPattern,
+  MAX_PATTERN_LENGTH,
+  MAX_PATTERNS_PER_ARM,
+} from "../runtime/pattern.js";
 
 import { loadOntology } from "../universe/paths.js";
 import { examplesFor } from "./examples.js";
@@ -84,11 +89,22 @@ describe("the static prefix", () => {
 describe("the world the prefix describes", () => {
   const content = promptPrefix(context())[0]!.content;
 
-  it("keeps propositions portable while allowing hosted disambiguation", () => {
-    expect(content).toContain('{ "docId": "<the document\'s id>", "title"');
-    expect(content).toContain("disambiguating context only");
-    expect(content).toContain("same plan remains valid on every Watch host");
-    expect(content).toContain("Do not infer ownership, authorship, tenancy, or relationships");
+  it("supports body conditions, exact matches, and contradictory direction preflight", () => {
+    expect(content).toContain("full document body and title");
+    expect(content).toContain("recall.lexical.exact: true");
+    expect(content).toContain("mutually contradictory constraints");
+    expect(content).toContain("self-authored");
+    expect(content).toContain("Missing or ambiguous evidence means no");
+  });
+
+  it("explains regex recall, its dialect and its bounds, with an example that compiles", () => {
+    expect(content).toContain('match: "regex"');
+    expect(content).toContain('"INV-\\\\d{4,6}"');
+    expect(content).toContain("Not supported: backreferences, lookahead or");
+    expect(content).toContain(`at most ${MAX_PATTERN_LENGTH} characters`);
+    expect(content).toContain(`at most ${MAX_PATTERNS_PER_ARM} patterns`);
+    // The example, as the model would copy it once its JSON escaping is undone.
+    expect(compileWatchPattern(JSON.parse('"INV-\\\\d{4,6}"') as string).ok).toBe(true);
   });
 
   it("names every source, and says which can be matched semantically", () => {

@@ -210,6 +210,9 @@ capture day. Match it with `{ flavour: "note", promptContains: "…" }`.
 Resolve relative schedules inside a function plan using `context.detail`, rather
 than the bench startup date. Explicit capture timestamps at weekday and month
 boundaries keep these scenarios deterministic when a suite crosses midnight.
+A task the note agent completes or strikes is resolved at the gateway's clock when
+the turn runs, which can be a later day than the capture day: read the Today page
+for `localDay(resolvedAt)` (`local-calendar.ts`), never for the capture day.
 
 A conversation turn — a reply in the Morning brief thread or an ordinary conversation —
 runs on the interactive `agent` role. `BrainBench.start({ agent: { behaviors } })` starts the

@@ -245,7 +245,7 @@
                   >
                 </li>
               </ol>
-              <p class="lane-note">Every exchange is listed under Audit → Answer.</p>
+              <p class="lane-note">Every exchange is listed in Audit.</p>
             </section>
             <section class="lane">
               <p class="lane-title">Direct</p>
@@ -364,12 +364,23 @@
           Permissions and connection details are always visible within each access level card.
           <code>omnesis access levels</code> prints the same list from the CLI.
         </p>
+        <p>
+          In the portal and the iOS and Android apps, open <strong>Settings → Access</strong> to
+          view connections and create or edit access levels. Creation guides you through
+          permissions, source accounts, access to new sources and Answer's privacy policy, then asks
+          you to review and name the level. Questions that do not apply to the selected permissions
+          are skipped. The portal keeps the flow within Settings → Access, with its navigation
+          available throughout. The final review groups the selected permissions and sources;
+          editing a level shows only changed settings before saving. Changes apply to every
+          connection using that level.
+        </p>
         <ul>
           <li>
             <strong>Edit a level</strong>: the change applies to every connection and integration
-            that uses it, and the editor names them before you save. Old access tokens stop working
-            at once, and each client picks up the new rules on its next refresh without signing in
-            again.
+            that uses it. Open the setting you want to change, then review the differences and the
+            affected connections before saving. Your existing permissions stay in effect until you
+            save. Old access tokens stop working at once, and each client picks up the new rules on
+            its next refresh without signing in again.
           </li>
           <li>
             <strong>Create a level</strong> with <strong>New access level</strong>, before any agent
@@ -381,6 +392,20 @@
             every other connection working.
           </li>
         </ul>
+
+        <h3 id="who-can-read">Who can read a document</h3>
+        <p>
+          <strong>Who can read this?</strong> on a document's page in the portal, and in a
+          document's details in the iOS and Android apps, lists every access level, including levels
+          no agent uses yet, with the connections and integrations on each. For each level it gives
+          one verdict for Answer and one for Direct: whether the document is readable, and why, for
+          example that the permission is not granted on the level or that the document's account is
+          not shared. Each verdict comes from the same check an agent's read goes through, so the
+          page and a real read cannot disagree. For Answer, readable means the Omnesis agent may use
+          the document when answering that agent; whether an answer is then released is still the
+          privacy policy's review. The page is for you only and is never available to an external
+          agent.
+        </p>
 
         <h3 id="agent-hosts">Agent hosts that say who is calling</h3>
         <p>
@@ -593,8 +618,12 @@
         <p>
           Your service displays Omnesis's complete plain-text review, offers Approve and Decline,
           and returns the decision with opaque context. It does not need to interpret individual
-          approval types; future types can use the same integration. This also covers proposed
-          changes to Watch instructions.
+          approval types; future types can use the same integration. Every privacy approval an
+          external agent's request creates, and that the portal or the mobile apps show, is also
+          delivered to the service: held answers and, where
+          <a href="experimental">Watches</a> are enabled, watch requests (with their expected
+          activity and why they need your attention), changes to a watch's instructions and Claude
+          tasks an agent supplied for its watch.
         </p>
         <p>
           <strong
@@ -602,8 +631,9 @@
           >
           and can decide every pending privacy approval. Trust it with that data and authority.
           Callback authentication identifies the service; the service must show the complete
-          disclosure and authenticate the deciding person. Device enrollment and agent access
-          approvals are separate and are not delegated.
+          disclosure and authenticate the deciding person. Device approvals (enrollment, held
+          devices, gateway pairing and Tailscale join requests) and agent access approvals are
+          separate and are not delegated.
         </p>
         <p>
           Open <strong>Settings → Access</strong> in the portal, then choose
@@ -624,11 +654,12 @@
           and never reveal the credential again. Choose <strong>Edit configuration</strong> to
           change the URL, authentication mode or public key; <strong>Cancel</strong> discards the
           draft. The current configuration remains active until a replacement is confirmed and
-          saved. Use the same page to rotate a lost or exposed credential or disable the hook.
-          Rotation and replacement generate a new credential and invalidate the old credential and
-          event receipts. Disabling stops delivery and revokes callbacks; app approvals remain
-          available. These actions cannot undo data already sent or decisions already made.
-          Configuration takes effect without a restart.
+          saved. You can save the same URL and public key again to generate a new bearer credential.
+          Use the same page to rotate a lost or exposed credential or disable the hook. Rotation and
+          replacement generate a new credential and invalidate the old credential and event
+          receipts. Disabling stops delivery and revokes callbacks; app approvals remain available.
+          These actions cannot undo data already sent or decisions already made. Configuration takes
+          effect without a restart.
         </p>
         <p>
           The HTTPS API offers the same settings: configure with
@@ -652,22 +683,25 @@
           left your machine, and names the connection behind each request.
         </p>
         <p>
-          The <strong>Answer</strong> tab lists every exchange, newest first and grouped by day,
-          with its outcome: shared, shared with details removed, not shared, failed, or still in
-          progress. In the portal and mobile apps, three animated dots mark an answer being drafted
-          or checked, both in the list and in its detail view. An exchange reviewed under a named
-          policy says so and links to it. Anything waiting for your decision is pinned above the
-          list with the held answer and both choices. While decisions are waiting, the Audit entry
-          in the portal's sidebar and in the mobile apps' menu shows their count. A status filter
-          narrows the list to one outcome; it applies to the activity already loaded, so load older
-          activity to look further back.
+          A shared timeline combines Answer requests and Direct sessions, newest first and grouped
+          by day. Filters select a kind of activity and an agent name. Answer requests show their
+          outcome: shared, shared with details removed, not shared, failed, or still in progress. In
+          the portal and mobile apps, three animated dots mark an answer being drafted or checked,
+          both in the list and in its detail view. An exchange reviewed under a named policy says so
+          and links to it. Anything waiting for your decision is pinned above the list with the held
+          answer and both choices. While decisions are waiting, the Audit entry in the portal's
+          sidebar and in the mobile apps' menu shows their count. A status filter is available under
+          Answers and narrows the list to one outcome; filters apply to the activity already loaded,
+          so load older activity to look further back.
         </p>
         <p>
-          The <strong>Direct</strong> tab lists the raw reads made with Direct tools, grouped into
-          sessions: one per conversation or workflow ID the caller supplied, or per stretch of
-          activity with no gap longer than an hour. Opening a session lists each tool call with its
-          outcome, arguments, and results. These transcripts record what left your machine; nothing
-          in them passed the privacy reviewer.
+          Direct entries are marked <strong>unreviewed</strong> and group raw reads into sessions:
+          one per conversation or workflow ID the caller supplied, or per stretch of activity with
+          no gap longer than an hour. Opening a session lists each tool call with its outcome,
+          arguments, and results. These transcripts record what left your machine; nothing in them
+          passed the privacy reviewer. Direct history is limited to its 100 most recent sessions;
+          when this limit is reached, the combined timeline shows its time boundary. Select Answers
+          to read further back in the Answer ledger.
         </p>
         <p>
           Every approval, denial, permission change, removal, and tool call by a connection is also
@@ -1217,13 +1251,14 @@
         <ul>
           <li>
             <strong>An existing level</strong> goes straight to review. Connections on the same
-            level share its permissions.
+            level share its permissions, and the review says when other connections already use it.
           </li>
           <li>
-            <strong>New access level</strong> asks for a name, then Answer, Direct and Notes, the
-            sources and privacy policy, and a review of the resulting access. Answer and Direct must
-            be able to read at least one source. The review says when the chosen level is already
-            used by other connections.
+            <strong>New access level</strong> asks for a name, then the same questions as creating a
+            level from Settings → Access, one at a time: permissions, source accounts, access to new
+            sources and Answer's privacy policy. It ends with a review of the resulting access,
+            where each answer can still be changed. Answer and Direct must be able to read at least
+            one source.
           </li>
           <li>
             <strong>Replace a connection</strong>, for an agent signing in again, takes over that

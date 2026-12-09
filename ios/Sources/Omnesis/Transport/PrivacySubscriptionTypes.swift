@@ -44,6 +44,28 @@ func resolveSubscriptionApprovalAndReconcile(
     }
 }
 
+/// What a refused watch decision asks of the owner when the refusal is a
+/// passkey step-up: the plain "Request failed" would not say what to do.
+func subscriptionStepUpGuidance(_ error: Error) -> String? {
+    StepUpRefusal(error).map { "\($0.title). \($0.message)" }
+}
+
+/// The approve button's words: a passkey the gateway will ask for is named
+/// before the owner taps (the same words on Android).
+func watchApprovalButtonLabel(confirmsTask: Bool, stepUpRequired: Bool) -> String {
+    if stepUpRequired { return "Approve with passkey" }
+    return confirmsTask ? "Approve watch and task" : "Approve watch"
+}
+
+/// Whether approving will ask this app for the owner's passkey. Asked only of
+/// a gateway that guards watch approvals (`supported`); anything else, or a
+/// failed read, says no — the gateway's own 428 still asks when it must.
+func watchApprovalStepUpRequired(_ client: PrivacyClient, supported: Bool) async -> Bool {
+    guard supported else { return false }
+    let page = try? await client.listSubscriptionApprovals(status: "pending", limit: 1, appStepUp: true)
+    return page?.stepUpRequired ?? false
+}
+
 enum PrivacySubscriptionRevokeOutcome {
     case accepted(PrivacySubscriptionDetail)
     case reconciled(PrivacySubscriptionDetail)
@@ -180,6 +202,63 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
     }
 }
 
+/// Owner-only replay disclosure from SubscriptionApprovalDetail.firingEstimate.
+public struct PrivacyWatchFiringEstimate: Decodable, Equatable, Sendable {
+    public struct Sample: Decodable, Equatable, Sendable {
+        public let seq: Int64
+        public let docId: String?
+        public let title: String?
+
+        public init(seq: Int64, docId: String? = nil, title: String? = nil) {
+            self.seq = seq
+            self.docId = docId
+            self.title = title
+        }
+    }
+
+    public let watchId: String
+    public let perDay: Double?
+    public let basis: String
+    public let samples: [Sample]
+    public let unavailableRevisions: Int?
+    public let shortWindowDays: Double?
+    public let requiresOwnerApproval: Bool
+
+    public init(
+        watchId: String, perDay: Double?, basis: String, samples: [Sample] = [],
+        unavailableRevisions: Int? = nil, shortWindowDays: Double? = nil,
+        requiresOwnerApproval: Bool
+    ) {
+        self.watchId = watchId
+        self.perDay = perDay
+        self.basis = basis
+        self.samples = samples
+        self.unavailableRevisions = unavailableRevisions
+        self.shortWindowDays = shortWindowDays
+        self.requiresOwnerApproval = requiresOwnerApproval
+    }
+
+    public var explanation: String {
+        var parts: [String] = []
+        if let perDay {
+            let unit = basis == "nominations" ? "possible matches" : "firings"
+            parts.append("Replay estimates \(perDay.formatted(.number.precision(.fractionLength(1)))) \(unit) per day.")
+        } else {
+            parts.append("The firing rate could not be estimated from the available history.")
+        }
+        if let unavailableRevisions, unavailableRevisions > 0 {
+            parts.append("\(unavailableRevisions) historical document revisions were unavailable.")
+        }
+        if shortWindowDays != nil {
+            parts.append("The replay window is too short to establish a reliable daily rate.")
+        }
+        if requiresOwnerApproval {
+            parts.append("Your confirmation is required before this watch starts.")
+        }
+        return parts.joined(separator: " ")
+    }
+}
+
 public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let subscriptionId: String
@@ -218,6 +297,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
     /// What a connected app's watch says to do when it fires. Nil when its
     /// agent saved none, and from a gateway that predates them.
     public let instructions: PrivacyWatchInstructions?
+    public let firingEstimate: PrivacyWatchFiringEstimate?
 
     public init(
         id: String,
@@ -244,7 +324,8 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         privacyReview: PrivacyReviewRecord? = nil,
         resolvedBy: PrivacySubscriptionResolver? = nil,
         deliverTo: PrivacyWatchTaskDestination? = nil,
-        instructions: PrivacyWatchInstructions? = nil
+        instructions: PrivacyWatchInstructions? = nil,
+        firingEstimate: PrivacyWatchFiringEstimate? = nil
     ) {
         self.id = id
         self.subscriptionId = subscriptionId
@@ -271,6 +352,7 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
         self.resolvedBy = resolvedBy
         self.deliverTo = deliverTo
         self.instructions = instructions
+        self.firingEstimate = firingEstimate
     }
 }
 
@@ -333,19 +415,25 @@ public struct PrivacySubscriptionApprovalsEnvelope: Decodable, Equatable, Sendab
     public let approvals: [PrivacySubscriptionApprovalSummary]
     public let nextCursor: String?
     public let totalCount: Int
+    /// Approving will ask for the owner's passkey. The gateway says so only
+    /// to an app that asked with `X-Omnesis-App-Step-Up`; false from a
+    /// gateway that does not guard watch approvals.
+    public let stepUpRequired: Bool
 
     public init(
         approvals: [PrivacySubscriptionApprovalSummary],
         nextCursor: String?,
-        totalCount: Int
+        totalCount: Int,
+        stepUpRequired: Bool = false
     ) {
         self.approvals = approvals
         self.nextCursor = nextCursor
         self.totalCount = totalCount
+        self.stepUpRequired = stepUpRequired
     }
 
     private enum CodingKeys: String, CodingKey {
-        case approvals, nextCursor, totalCount
+        case approvals, nextCursor, totalCount, stepUpRequired
     }
 
     public init(from decoder: Decoder) throws {
@@ -357,6 +445,7 @@ public struct PrivacySubscriptionApprovalsEnvelope: Decodable, Equatable, Sendab
         nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
         totalCount = try container.decodeIfPresent(Int.self, forKey: .totalCount)
             ?? approvals.count
+        stepUpRequired = (try? container.decodeIfPresent(Bool.self, forKey: .stepUpRequired)) ?? false
     }
 }
 
@@ -557,6 +646,28 @@ func privacyWatchDecisionDisplay(_ decision: PrivacyWatchDecision) -> PrivacyOut
     case .waiting: PrivacyOutcomeDisplay(tone: .review, label: "Waiting for you")
     case .expired: PrivacyOutcomeDisplay(tone: .waiting, label: "Expired without a decision")
     case .unknown: PrivacyOutcomeDisplay(tone: .waiting, label: "Status not recognised")
+    }
+}
+
+/// What was decided on a watch request that no longer waits, in one
+/// sentence, so a request opened from an old notification says plainly that
+/// there is nothing left to do. Nil while it waits, and when the gateway does
+/// not say who decided: the decision chip already says what, and no decider is
+/// named that the record does not name.
+func watchApprovalDecidedSentence(_ detail: PrivacySubscriptionApprovalDetail) -> String? {
+    switch (detail.status, detail.resolvedBy) {
+    case ("expired", _):
+        String(localized: "This watch request expired before you decided.")
+    case ("approved", .owner?), ("approved", .operator?):
+        String(localized: "You approved this watch request.")
+    case ("denied", .owner?), ("denied", .operator?):
+        String(localized: "You denied this watch request.")
+    case ("approved", .policy?):
+        String(localized: "Your privacy policy approved this watch request.")
+    case ("denied", .policy?):
+        String(localized: "Your privacy policy denied this watch request.")
+    default:
+        nil
     }
 }
 

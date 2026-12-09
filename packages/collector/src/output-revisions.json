@@ -1,0 +1,251 @@
+{
+  "antigravity": {
+    "revision": 2,
+    "filters": {
+      "extra.projectFolder": 2
+    }
+  },
+  "apple-calendar": {
+    "revision": 1,
+    "filters": {}
+  },
+  "apple-call-log": {
+    "revision": 1,
+    "filters": {}
+  },
+  "apple-contacts": {
+    "revision": 1,
+    "filters": {}
+  },
+  "apple-imessage": {
+    "revision": 1,
+    "filters": {
+      "extra.chatIdentifier": 0,
+      "people": 0
+    }
+  },
+  "apple-notes": {
+    "revision": 1,
+    "filters": {}
+  },
+  "apple-reminders": {
+    "revision": 1,
+    "filters": {}
+  },
+  "apple-voicemail": {
+    "revision": 1,
+    "filters": {}
+  },
+  "browser-history": {
+    "revision": 1,
+    "filters": {}
+  },
+  "chrome-bookmarks": {
+    "revision": 1,
+    "filters": {}
+  },
+  "claude-code": {
+    "revision": 2,
+    "filters": {
+      "extra.projectFolder": 2
+    }
+  },
+  "codex": {
+    "revision": 2,
+    "filters": {
+      "extra.projectFolder": 2
+    }
+  },
+  "coinbase": {
+    "revision": 1,
+    "filters": {}
+  },
+  "discord": {
+    "revision": 2,
+    "filters": {
+      "extra.channelId": 2
+    }
+  },
+  "enable-banking-accounts": {
+    "revision": 1,
+    "filters": {}
+  },
+  "github": {
+    "revision": 2,
+    "filters": {
+      "extra.repositoryIds": 2
+    }
+  },
+  "github-commits": {
+    "revision": 2,
+    "filters": {
+      "extra.repositoryIds": 2
+    }
+  },
+  "gmail": {
+    "revision": 2,
+    "filters": {
+      "extra.labelIds": 2,
+      "people": 2
+    }
+  },
+  "google-calendar": {
+    "revision": 2,
+    "filters": {
+      "extra.calendarId": 0,
+      "people": 2
+    }
+  },
+  "google-contacts": {
+    "revision": 2,
+    "filters": {
+      "extra.groupResourceNames": 2
+    }
+  },
+  "google-drive": {
+    "revision": 2,
+    "filters": {
+      "extra.folderIds": 2
+    }
+  },
+  "granola-meetings": {
+    "revision": 1,
+    "filters": {}
+  },
+  "hermes": {
+    "revision": 1,
+    "filters": {}
+  },
+  "imap": {
+    "revision": 1,
+    "filters": {}
+  },
+  "immich": {
+    "revision": 1,
+    "filters": {}
+  },
+  "kondo": {
+    "revision": 1,
+    "filters": {}
+  },
+  "local-files": {
+    "revision": 2,
+    "filters": {
+      "extra.folder": 2
+    }
+  },
+  "lunchflow-accounts": {
+    "revision": 1,
+    "filters": {}
+  },
+  "maildir": {
+    "revision": 1,
+    "filters": {}
+  },
+  "notion-databases": {
+    "revision": 1,
+    "filters": {}
+  },
+  "notion-pages": {
+    "revision": 1,
+    "filters": {}
+  },
+  "obsidian-notes": {
+    "revision": 1,
+    "filters": {}
+  },
+  "omatel-calls": {
+    "revision": 1,
+    "filters": {}
+  },
+  "omatel-messages": {
+    "revision": 1,
+    "filters": {}
+  },
+  "onedrive": {
+    "revision": 1,
+    "filters": {}
+  },
+  "openclaw": {
+    "revision": 1,
+    "filters": {}
+  },
+  "outlook-calendar": {
+    "revision": 2,
+    "filters": {
+      "extra.calendarId": 0
+    }
+  },
+  "outlook-email": {
+    "revision": 2,
+    "filters": {
+      "extra.folderId": 2,
+      "people": 2
+    }
+  },
+  "paperless-documents": {
+    "revision": 1,
+    "filters": {}
+  },
+  "pi": {
+    "revision": 2,
+    "filters": {
+      "extra.projectFolder": 2
+    }
+  },
+  "plaid": {
+    "revision": 1,
+    "filters": {}
+  },
+  "plaud-recordings": {
+    "revision": 1,
+    "filters": {}
+  },
+  "quo-calls": {
+    "revision": 1,
+    "filters": {}
+  },
+  "quo-messages": {
+    "revision": 1,
+    "filters": {}
+  },
+  "screen-time": {
+    "revision": 1,
+    "filters": {}
+  },
+  "slack": {
+    "revision": 2,
+    "filters": {
+      "extra.channelId": 0
+    }
+  },
+  "slack-session": {
+    "revision": 1,
+    "filters": {}
+  },
+  "strava-activities": {
+    "revision": 1,
+    "filters": {}
+  },
+  "telegram-messages": {
+    "revision": 2,
+    "filters": {
+      "extra.chatId": 0
+    }
+  },
+  "things": {
+    "revision": 1,
+    "filters": {}
+  },
+  "web": {
+    "revision": 1,
+    "filters": {}
+  },
+  "whatsapp-messages": {
+    "revision": 1,
+    "filters": {
+      "extra.chatJid": 0,
+      "people": 0
+    }
+  }
+}

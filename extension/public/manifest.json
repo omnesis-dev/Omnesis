@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "minimum_chrome_version": "130",
   "name": "Omnesis",
-  "version": "0.8.1",
-  "description": "Pairs to your Omnesis gateway and captures the web pages you read into your private index.",
+  "version": "0.9.0",
+  "description": "__MSG_extDescription__",
   "incognito": "not_allowed",
   "permissions": [
     "storage",
@@ -52,10 +52,11 @@
         "default": "Alt+Shift+N",
         "mac": "MacCtrl+Command+T"
       },
-      "description": "Tell Omnesis about the current page or selection"
+      "description": "__MSG_commandTellOmnesis__"
     }
   },
   "omnibox": {
     "keyword": "om"
-  }
+  },
+  "default_locale": "en"
 }

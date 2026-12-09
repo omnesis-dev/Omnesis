@@ -24,6 +24,12 @@ import kotlinx.serialization.json.JsonElement
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * The most Direct sessions the gateway lists. Direct has no older page, so a full listing means
+ * the timeline cannot see past its oldest session.
+ */
+internal const val DIRECT_AUDIT_SESSION_LIMIT = 100
+
 /** Test seam over the four Direct transcript endpoints (mirrors BriefsGateway). */
 internal interface DirectAuditGateway {
     suspend fun sessions(): List<DirectAuditSession>
@@ -34,7 +40,7 @@ internal interface DirectAuditGateway {
 
 private class SessionDirectAuditGateway(private val session: SessionManager) : DirectAuditGateway {
     override suspend fun sessions(): List<DirectAuditSession> =
-        session.requireSession().admin.directAuditSessions()
+        session.requireSession().admin.directAuditSessions(DIRECT_AUDIT_SESSION_LIMIT)
 
     override suspend fun sessionEvents(sessionId: String): List<DirectAuditEvent> =
         session.requireSession().admin.directAuditSessionEvents(sessionId)
@@ -72,7 +78,7 @@ data class DirectAuditUiState(
     val error: Throwable? = null,
     /**
      * The gateway predates the Direct boundary (its routes 404). Version
-     * skew, not a failure: the tab names the remedy and Answer keeps working.
+     * skew, not a failure: the Audit timeline leaves out its Direct kind and keeps the rest.
      */
     val unavailable: Boolean = false,
 )

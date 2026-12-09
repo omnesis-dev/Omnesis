@@ -39,6 +39,7 @@ import {
 } from "@omnesis/watch";
 import { ANCHOR_UNMINTED_NOTE, holdUnarmed, isUnarmedNote } from "./health.js";
 import { wakesAnAgent, type WakeBindings, type WakeTarget } from "./anchors.js";
+import type { CompileObserver } from "./compile-live.js";
 import type { WatchCompileRequester } from "./compile-run.js";
 import type { InFlightRequests } from "./in-flight-requests.js";
 import type { StoredWatch, WatchDefinitionStore } from "./definitions.js";
@@ -63,11 +64,16 @@ export type CompileRequest = (input: {
   authoredBy: WatchV2Author;
   /** Which agent asked, when one did. Recorded on the run, never shown to the compiler. */
   requester?: WatchCompileRequester;
+  conversationKey?: string;
   replaces?: string;
   /** Whether the caller wants the document rather than a running watch. */
   compileOnly?: boolean;
   /** Whether to compile without replaying the candidate first. */
   withoutBacktest?: boolean;
+  /** Told the compile's progress as it happens. */
+  observe?: CompileObserver;
+  /** Aborted when the asker withdraws the request; the compile then stops. */
+  signal?: AbortSignal;
 }) => Promise<
   | {
       status: "compiled";
@@ -85,6 +91,7 @@ export type CompileRequest = (input: {
       compileRunId: string | null;
     }
   | { status: "timed-out"; compileRunId: string | null }
+  | { status: "withdrawn"; compileRunId: string | null }
   | { status: "no-model" }
 >;
 
@@ -338,7 +345,27 @@ export interface AuthorWatchRequest {
    * carrying the first's instruction to it. Whoever supplies this namespaces
    * it, the way the subscription store scopes its own idempotency by owner.
    */
+  readonly onFiringEstimate?: (
+    watchId: string,
+    estimate: NonNullable<LoopBacktest["firingEstimate"]> | null,
+  ) => Promise<void>;
+  readonly conversationKey?: string;
   readonly requestKey?: string;
+  /** Identity reserved by a connection before its asynchronous compile starts. */
+  readonly watchId?: string;
+  /**
+   * When the asker made the request, as an ISO time. A compile can take
+   * minutes, and the watch is dated by the request rather than by the moment
+   * its compile finished, so it reads the same while compiling and after.
+   */
+  readonly requestedAt?: string;
+  /** Told the compile's progress as it happens, for the owner's live view of it. */
+  readonly observeCompile?: CompileObserver;
+  /**
+   * Aborted when the asker withdraws the request. The compile stops, and
+   * nothing is installed once it has.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export type AuthorWatchResult =
@@ -352,6 +379,7 @@ export type AuthorWatchResult =
        * is whether anything will hear it fire.
        */
       readonly anchorSubscriptionId: string | null;
+      readonly firingEstimate?: NonNullable<LoopBacktest["firingEstimate"]>;
     }
   | {
       readonly status: "refused";
@@ -379,22 +407,29 @@ export type AuthorWatchResult =
    */
   | { readonly status: "unarmed"; readonly watch: StoredWatch }
   /**
-   * The request cannot be honoured as asked, and no retry of it will help.
-   *
-   * One request reaches this: a caller's key already names a watch, and the
-   * same call asks to rewrite a *different* one. Honouring the key would
+   * The request cannot be honoured as asked, and no unchanged retry of it
+   * will help. `reason` says which collision it was: `disabled` when Watches
+   * are off in Omnesis Lab (or were turned off while it compiled), and
+   * `request_key` when a caller's key already names a watch and the same call
+   * asks to rewrite a *different* one. Honouring the key would
    * silently arm the watch the key names and skip the rewrite entirely;
    * honouring the rewrite would move somebody else's key onto it. Only the
    * caller can say which watch they meant.
    *
-   * Unreachable from any caller today — no surface passes both a key and a
-   * `replaces` — and here because the alternative to a guard is that whichever
+   * The `request_key` collision is unreachable from any caller today — no
+   * surface passes both a key and a `replaces` — and here because the alternative to a guard is that whichever
    * surface grows that combination does the wrong half of it, silently, and
    * nothing in the request or the answer would say so.
    */
-  | { readonly status: "conflict"; readonly because: string }
+  | {
+      readonly status: "conflict";
+      readonly reason: "disabled" | "request_key";
+      readonly because: string;
+    }
   /** The model did not finish in time. Asking again may well work. */
   | { readonly status: "timed-out" }
+  /** The asker withdrew the request while it compiled; nothing was installed. */
+  | { readonly status: "withdrawn" }
   | { readonly status: "no-compiler" };
 
 /**
@@ -530,7 +565,11 @@ export async function previewWatch(
       ...(input.withoutBacktest === true ? { withoutBacktest: true } : {}),
     }),
   );
-  if (result.status === "timed-out") return { status: "timed-out" };
+  // A preview passes no signal, so it is never withdrawn; the arm is here for
+  // the type, and reads as what it would be: nothing decided.
+  if (result.status === "timed-out" || result.status === "withdrawn") {
+    return { status: "timed-out" };
+  }
   if (result.status === "no-model") return { status: "no-compiler" };
   if (result.status !== "compiled") {
     return {
@@ -568,7 +607,11 @@ export async function authorWatch(
   input: AuthorWatchRequest,
 ): Promise<AuthorWatchResult> {
   if (deps.enabled && !deps.enabled())
-    return { status: "conflict", because: "Watches are disabled in Omnesis Lab." };
+    return {
+      status: "conflict",
+      reason: "disabled",
+      because: "Watches are disabled in Omnesis Lab.",
+    };
   // Every compile goes through here, whether or not anything can share it: a
   // stop has to know what is running, and a count that saw only the shareable
   // ones would report zero while the operator's own compile ran.
@@ -618,6 +661,7 @@ async function authorOneWatch(
       );
       return {
         status: "conflict",
+        reason: "request_key",
         because: "this request key already belongs to a different watch",
       };
     }
@@ -630,9 +674,13 @@ async function authorOneWatch(
     ontology: await deps.ontology(),
     authoredBy: input.authoredBy,
     ...requesterOf(input.delivery),
+    ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
     ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
+    ...(input.observeCompile ? { observe: input.observeCompile } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   if (result.status === "timed-out") return { status: "timed-out" };
+  if (result.status === "withdrawn" || input.signal?.aborted) return { status: "withdrawn" };
   if (result.status === "no-model") return { status: "no-compiler" };
   if (result.status !== "compiled") {
     return {
@@ -650,17 +698,18 @@ async function authorOneWatch(
   const parsed = watchDslSchema.parse(document);
   const fromSeq = deps.journal.head();
   const stored: StoredWatch = {
-    id: input.replaces ?? randomUUID(),
+    id: input.replaces ?? input.watchId ?? randomUUID(),
     name: parsed.watch.name,
     status: "active",
     dsl: document,
-    addedAt: new Date().toISOString(),
+    addedAt: input.requestedAt ?? new Date().toISOString(),
     fromSeq,
     note: null,
     referenceDigest: null,
     compileRunId: result.compileRunId,
     requestKey: input.requestKey ?? null,
   };
+  await input.onFiringEstimate?.(stored.id, result.backtest?.firingEstimate ?? null);
   // Before the write, and it has to be: a rewrite reuses the watch's id, so
   // forgetting after would drop the runtime state of the watch just stored
   // rather than of the one it replaced.
@@ -674,6 +723,7 @@ async function authorOneWatch(
     if (!installed)
       return {
         status: "conflict",
+        reason: "disabled",
         because: "Watches were disabled in Omnesis Lab while compiling.",
       };
   } catch (error) {
@@ -700,7 +750,10 @@ async function authorOneWatch(
   log.info(
     `watch ${stored.name} ${input.replaces === undefined ? "compiled" : "recompiled"} from a request by the ${input.authoredBy}, watching from seq ${fromSeq}`,
   );
-  return armInstalled(deps, stored, input);
+  const armed = await armInstalled(deps, stored, input);
+  return armed.status === "installed" && result.backtest?.firingEstimate
+    ? { ...armed, firingEstimate: result.backtest.firingEstimate }
+    : armed;
 }
 
 /**

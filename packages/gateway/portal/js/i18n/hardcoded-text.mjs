@@ -12,7 +12,7 @@
 // `node packages/gateway/portal/js/i18n/hardcoded-text.mjs --write`.
 
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import path, { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -112,18 +112,27 @@ export function countHardcodedText(source) {
 
 function* portalSources(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* portalSources(path);
-    else if (entry.name.endsWith(".js") && !entry.name.endsWith(".test.js")) yield path;
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) yield* portalSources(file);
+    else if (entry.name.endsWith(".js") && !entry.name.endsWith(".test.js")) yield file;
   }
+}
+
+/**
+ * A portal file's baseline key: its path relative to `root` with forward
+ * slashes, so the baseline reads the same on every platform. `paths` is the
+ * platform's path module (`node:path`, or `path.win32` in a test).
+ */
+export function baselineKey(file, root = PORTAL_JS, paths = path) {
+  return paths.relative(root, file).split(paths.sep).join("/");
 }
 
 /** `{ relativePath: count }` for every portal module with hardcoded text, sorted by path. */
 export function measurePortal() {
   const counts = {};
-  for (const path of portalSources(PORTAL_JS)) {
-    const count = countHardcodedText(readFileSync(path, "utf8"));
-    if (count > 0) counts[relative(PORTAL_JS, path)] = count;
+  for (const file of portalSources(PORTAL_JS)) {
+    const count = countHardcodedText(readFileSync(file, "utf8"));
+    if (count > 0) counts[baselineKey(file)] = count;
   }
   return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
 }

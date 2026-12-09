@@ -1,6 +1,6 @@
 {
   "name": "@omnesis/collector",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/index.ts",
@@ -82,6 +82,7 @@
     "@omnesis/provider-coinbase-synth": "*",
     "@omnesis/provider-core-location-visits-synth": "*",
     "@omnesis/provider-enable-banking-synth": "*",
+    "@omnesis/provider-filing-synth": "*",
     "@omnesis/provider-github-synth": "*",
     "@omnesis/provider-google-synth": "*",
     "@omnesis/provider-granola-synth": "*",

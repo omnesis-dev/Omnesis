@@ -17,7 +17,7 @@ import { createLogger } from "@omnesis/core";
 import { z } from "zod";
 import { NotFoundError } from "../errors.js";
 import { scope } from "../scope.js";
-import { requireStepUp } from "../step-up.js";
+import { requireStepUp, stepUpRequired } from "../step-up.js";
 import { validateJson } from "../validate.js";
 import { noStore } from "./oauth-access-shared.js";
 import type { ConnectionWatchService } from "../../subscriptions/connection-watches.js";
@@ -36,11 +36,16 @@ export interface WatchInstructionsRoutesDeps {
   writer: Pick<WriteGate, "decideWatchInstructionsChange">;
   connectionWatches: () => ConnectionWatchService | undefined;
   isEnabled: () => boolean;
+  /** The owner decided a change: tell the owner's surfaces and the agent that keeps the watch. */
+  onDecided?: (watchId: string) => void;
   now?: () => number;
 }
 
-/** The state as the portal reads it: times as ISO strings. */
-function document(state: WatchInstructionsState) {
+/**
+ * The state as the portal and apps read it: times as ISO strings. A waiting
+ * change says whether approving it will ask this caller for a passkey.
+ */
+function document(state: WatchInstructionsState, approveNeedsStepUp = false) {
   return {
     instructions: state.current.instructions,
     prefer: state.current.prefer,
@@ -52,6 +57,7 @@ function document(state: WatchInstructionsState) {
             instructions: state.change.instructions,
             prefer: state.change.prefer,
             requestedAt: new Date(state.change.requestedAt).toISOString(),
+            stepUpRequired: approveNeedsStepUp,
           },
   };
 }
@@ -61,7 +67,14 @@ export function mountWatchInstructionsRoutes(
   deps: WatchInstructionsRoutesDeps,
 ): void {
   const now = deps.now ?? Date.now;
-  const stepUp = requireStepUp();
+  // Approving the agent's change loosens what a firing tells it to do;
+  // keeping the current instructions does not. Decided from the portal or a
+  // paired app with the admin scope, and an approval always passes the
+  // step-up guard: unlike watch approvals, no released app decides these
+  // without being able to confirm with a passkey, so none is exempt.
+  const stepUp = requireStepUp(
+    (body) => (body as { decision?: unknown } | null)?.decision === "keep",
+  );
 
   const stateOf = (watchId: string): WatchInstructionsState => {
     const service = deps.isEnabled() ? deps.connectionWatches() : undefined;
@@ -72,13 +85,13 @@ export function mountWatchInstructionsRoutes(
   };
 
   app.get("/admin/watch/watches/:id/instructions", noStore, scope.admin(), (c) =>
-    c.json(document(stateOf(c.req.param("id")))),
+    c.json(document(stateOf(c.req.param("id")), stepUpRequired(c))),
   );
 
   app.post(
     "/admin/watch/watches/:id/instructions/decide",
     noStore,
-    scope.portalAdmin(),
+    scope.admin(),
     stepUp,
     validateJson(decideBody),
     async (c) => {
@@ -100,6 +113,7 @@ export function mountWatchInstructionsRoutes(
       log.info(
         `Watch ${watchId} instructions change ${result.outcome === "approved" ? "approved" : "declined"} by the owner`,
       );
+      deps.onDecided?.(watchId);
       return c.json(document(result.state));
     },
   );

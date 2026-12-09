@@ -88,6 +88,12 @@ export interface CompilerSessionDeps {
    */
   readonly timeoutMs: number;
   /**
+   * Stops the compile when whoever asked for it no longer wants it: the turn
+   * running then is cancelled like one past its deadline, and no further turn
+   * starts.
+   */
+  readonly signal?: AbortSignal;
+  /**
    * How much a compile turn may reason before it has to answer.
    *
    * Absent, the backend decides, which on a model with adaptive thinking means
@@ -203,19 +209,24 @@ export function createCompilerSession(
       const next = turns[turns.length - 1];
       if (!next) throw new Error("a compile turn carried no request");
 
+      if (deps.signal?.aborted) throw withdrawnError();
       text = "";
       // One deadline per turn, and it cancels the turn rather than racing it.
       // A race would resolve the caller and leave the session running: tools
       // still reading the corpus, tokens still being billed, for a compile
-      // whose answer nobody is waiting for.
+      // whose answer nobody is waiting for. A withdrawal cancels it the same way.
       const deadline = new AbortController();
       const timer = setTimeout(() => deadline.abort(), deps.timeoutMs);
+      const signal = deps.signal
+        ? AbortSignal.any([deadline.signal, deps.signal])
+        : deadline.signal;
       let end;
       try {
-        end = await session.send(next.content, { signal: deadline.signal }).completion;
+        end = await session.send(next.content, { signal }).completion;
       } finally {
         clearTimeout(timer);
       }
+      if (deps.signal?.aborted) throw withdrawnError();
       // An abandoned turn resolves; it does not throw. **The signal is what
       // says so, not the stop reason.** A backend aborted between tool
       // iterations reports `canceled`, but one aborted mid-stream sees the
@@ -257,6 +268,13 @@ export function createCompilerSession(
     },
   };
   return { model, toolNames: tools.map((tool) => tool.name) };
+}
+
+/** A compile stopped because its request was withdrawn; the port reads its own signal to tell. */
+function withdrawnError(): Error {
+  const stopped = new Error("a compile turn was stopped because its request was withdrawn");
+  stopped.name = "AbortError";
+  return stopped;
 }
 
 /**

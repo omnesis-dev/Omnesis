@@ -8,6 +8,7 @@ const GENERATIVE_ROLES = [
   "agent",
   "privacy-reviewer",
   "background-agent",
+  "watch-compiler",
   "watch-judge",
   "entailment-verifier",
   "decision",

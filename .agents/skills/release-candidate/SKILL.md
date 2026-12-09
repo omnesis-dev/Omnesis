@@ -78,4 +78,13 @@ authorizes tagging or publication, carry out that scope with the conductor and e
 never move or overwrite a release tag. If authorization was already explicit,
 do not request it again. Record the released metadata on main with `sync-main`
 from a separate main-based worktree using current main tooling, and prepare
-its review branch; merge only with authorization. Keep subsequent patch releases on the same release lineage.
+its review branch; merge only with authorization. If the release preparation PR
+was squash-merged, retain and fetch its reviewed original head and use
+`sync-main <version> --prep-ref <preparation-commit>` (first with `--dry-run`).
+The ref must have exactly the published tag's Git tree and contain the base
+release. It supplies deletion history for changesets added and consumed inside
+the squash; no changelog-text inference is permitted. Check that unrelated or
+edited pending notes remain, new changelogs belong to matching packages on main,
+all product workspaces and their lock entries carry the version, and third-party
+locks and native build counters stay unchanged. Keep subsequent patch releases
+on the same release lineage.

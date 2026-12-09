@@ -14,7 +14,7 @@
  * as handled when the app asks Omnesis about it, and Audit lists the outcome.
  * A firing with no route is brought to the owner.
  *
- * Substituted, at the production inference seam: the `background-agent`
+ * Substituted, at the production inference seam: the `watch-compiler`
  * model that compiles each condition, by a scripted server answering a fixed
  * Watch V2 document, and the `privacy-reviewer`, by a scripted verdict server
  * that decides each watch by its condition (and allows every Answer). The
@@ -35,6 +35,7 @@ import {
 } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { untilCompiled } from "./watch-create-helpers.js";
 import type { GatewayRequestError } from "./gateway-request.js";
 
 const EVENT = "omnesis.watch.fired";
@@ -168,6 +169,7 @@ interface WatchView {
 interface ApprovalDetail {
   id: string;
   subscriptionId: string;
+  integration: { clientName?: string | null; connectionName?: string | null };
   status: string;
   condition: { description: string };
   connection: { grantId: string } | null;
@@ -176,6 +178,7 @@ interface ApprovalDetail {
     rationale: string;
   } | null;
   resolvedBy: "policy" | "owner" | "operator" | null;
+  firingEstimate?: { perDay: number | null; requiresOwnerApproval: boolean };
 }
 
 interface FiringDelivery {
@@ -430,7 +433,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
         },
         assignments: {
           "privacy-reviewer": `verdicts/${reviewer.modelId}`,
-          "background-agent": `watch-compiler/${compiler.modelId}`,
+          "watch-compiler": `watch-compiler/${compiler.modelId}`,
         },
       },
       // The watches also fire on mail the corpus already holds, in one burst.
@@ -438,7 +441,12 @@ describe("a connection's watches under the privacy policy, and their firings", (
       // spend it before the test's own mail arrives, and that firing is then
       // suppressed rather than delivered.
       extraGatewayConfig: {
-        gateway: { watch: { wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 } } },
+        gateway: {
+          watch: {
+            maxAutoApprovedFiringsPerDay: 10_000,
+            wake: { dailyCap: 10_000, perWatchDailyCap: 10_000 },
+          },
+        },
       },
       extraGatewayEnv: {
         OMNESIS_MCP_EVENTS_TRUSTED_CALLBACK_ORIGINS: receiver.origin,
@@ -453,6 +461,44 @@ describe("a connection's watches under the privacy policy, and their firings", (
     const gmail = harness.getSourceIds().filter((id) => id.startsWith("gmail:"));
     expect(gmail).not.toHaveLength(0);
     for (const id of gmail) await harness.triggerSyncAndWait(id, 60_000);
+
+    // A bootstrap batch can share one observation timestamp. Seed two distinct
+    // materialization turns so policy tests have a measured rate, not an
+    // unknown rate that correctly requires a separate owner decision.
+    async function replayHistory() {
+      try {
+        return await harness.gatewayJson<{ window: { events: number; observedMs: number } }>(
+          "/admin/watch/preflight",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              dsl: { watch: compiledWatch("fixture-history")["watch"] },
+              days: 90,
+            }),
+          },
+        );
+      } catch {
+        return undefined;
+      }
+    }
+    await pushMail("Fictional replay seed one");
+    await waitFor(
+      "the first replay seed to materialize",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.events > 0 ? report : undefined;
+      },
+      60_000,
+    );
+    await pushMail("Fictional replay seed two");
+    await waitFor(
+      "a measured replay observation span",
+      async () => {
+        const report = await replayHistory();
+        return report && report.window.observedMs > 0 ? report : undefined;
+      },
+      60_000,
+    );
     ({ authToken: phoneAuth } = await harness.registerFakeIosDevice("Fictional owner phone"));
 
     connection = await authorizeMcpClient(
@@ -483,17 +529,19 @@ describe("a connection's watches under the privacy policy, and their firings", (
   }, 30_000);
 
   test("the policy allows a watch, which starts at once and says it has nowhere to go", async () => {
-    const created = await callTool(connection, "create_watch", {
-      condition: ALLOWED,
-      purpose: PURPOSE,
-      requestId: `fictional-allowed-${randomUUID()}`,
-    });
+    const created = await untilCompiled(
+      await callTool(connection, "create_watch", {
+        condition: ALLOWED,
+        purpose: PURPOSE,
+        requestId: `fictional-allowed-${randomUUID()}`,
+      }),
+      (watchId) => callTool(connection, "get_watch", { watchId }),
+    );
     expect(created.isError, JSON.stringify(created)).not.toBe(true);
     const view = created.structuredContent as WatchView;
     allowedId = view.watchId;
     expect(view.route).toEqual({ kind: "none" });
     expect(textOf(created)).toContain("Nothing receives this watch's firings yet");
-    expect(reviewedConditions).toContain(ALLOWED);
 
     const active = await waitFor(
       "the allowed watch to start",
@@ -508,6 +556,10 @@ describe("a connection's watches under the privacy policy, and their firings", (
 
     const approval = await waitFor("its approval", () => approvalFor(ALLOWED), 30_000);
     expect(approval).toMatchObject({ status: "approved", resolvedBy: "policy" });
+    expect(reviewedConditions).toContain(ALLOWED);
+    expect(approval.firingEstimate?.perDay).toEqual(expect.any(Number));
+    expect(approval.firingEstimate?.perDay).toBeLessThanOrEqual(10_000);
+    expect(approval.firingEstimate?.requiresOwnerApproval).toBe(false);
     expect(approval.privacyReview?.findings).toEqual([
       expect.objectContaining({ category: "new mail", disposition: "allow" }),
     ]);
@@ -537,6 +589,18 @@ describe("a connection's watches under the privacy policy, and their firings", (
       60_000,
     );
     expect(pending).toMatchObject({ status: "pending", resolvedBy: null });
+    // Named as the Audit names the connection: the app it signed in from and
+    // its installation, which a client draws the agent's logo from.
+    expect(pending.integration).toMatchObject({
+      clientName: "Omnesis MCP E2E client",
+      connectionName: "Fictional mail desktop",
+    });
+    const { approvals: listed } = await harness.gatewayJson<{
+      approvals: Array<{ id: string; integration: { clientName?: string | null } }>;
+    }>("/admin/privacy/subscription-approvals");
+    expect(listed.find((row) => row.id === pending.id)?.integration.clientName).toBe(
+      "Omnesis MCP E2E client",
+    );
     expect(pending.privacyReview?.findings).toEqual([
       expect.objectContaining({ category: "private correspondence", disposition: "approval" }),
     ]);
@@ -665,7 +729,7 @@ describe("a connection's watches under the privacy policy, and their firings", (
       firingId,
     });
     expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
-    await waitFor(
+    const handled = await waitFor(
       "the firing recorded as handled",
       async () => {
         const firing = await firingView(allowedId, firingId);
@@ -673,15 +737,52 @@ describe("a connection's watches under the privacy policy, and their firings", (
       },
       60_000,
     );
+    // The firing's own page says the same: the app received it, its agent
+    // asked about it and what it asked, and which connection it was.
+    const { firing: page } = await harness.gatewayJson<{
+      firing: {
+        connectionDelivery?: Record<string, unknown>;
+        answerTasks: Array<{ question?: string }>;
+      };
+    }>(
+      `/admin/privacy/subscriptions/${encodeURIComponent(handled.subscriptionId)}/firings/${encodeURIComponent(firingId)}`,
+    );
+    expect(page.connectionDelivery).toMatchObject({
+      state: "handled",
+      route: "webhook",
+      deliveredAt: expect.any(Number),
+      handledAt: expect.any(Number),
+      streamOpen: null,
+      connection: { grantId: connection.grantId },
+    });
+    expect(page.answerTasks).toEqual([expect.objectContaining({ question: QUESTION })]);
 
+    // The feed shows the firing's delivery once. The agent asking about it is
+    // its Answer, which the Answer audit links to the firing, so the feed adds
+    // no second "handled" row for the same act.
     const { items } = await harness.gatewayJson<{
-      items: Array<{ kind: string; outcome?: string; watchId?: string }>;
+      items: Array<{ kind: string; outcome?: string; watchId?: string; firingId?: string }>;
     }>("/admin/watch/agents/activity?limit=50");
     expect(items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ kind: "outcome", outcome: "handled", watchId: allowedId }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery", firingId })]),
     );
+    expect(items.filter((item) => item.kind === "outcome" && item.outcome === "handled")).toEqual(
+      [],
+    );
+
+    // Opened from the watch, the feed holds that watch's rows alone, and says
+    // it applied the filter.
+    const forWatch = await harness.gatewayJson<{
+      watchId?: string;
+      items: Array<{ kind: string; watchId?: string | null; subject?: { watchId?: string } }>;
+    }>(`/admin/watch/agents/activity?limit=50&watchId=${encodeURIComponent(allowedId)}`);
+    expect(forWatch.watchId).toBe(allowedId);
+    expect(forWatch.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "delivery", firingId })]),
+    );
+    for (const item of forWatch.items) {
+      expect(item.kind === "call" ? item.subject?.watchId : item.watchId).toBe(allowedId);
+    }
   }, 300_000);
 
   test("a firing with nowhere to go is brought to the owner", async () => {

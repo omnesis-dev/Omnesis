@@ -26,8 +26,11 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.AnswerCitation
+import dev.omnesis.android.transport.dto.DirectAuditEvent
+import dev.omnesis.android.transport.dto.DirectAuditEventDisplay
+import dev.omnesis.android.transport.dto.DirectAuditSession
+import dev.omnesis.android.transport.dto.PrivacyAnswerAgentTrace
 import dev.omnesis.android.transport.dto.PrivacyAnswerComparisonWire
-import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.transport.dto.PrivacyAnswerDiffLineWire
 import dev.omnesis.android.transport.dto.PrivacyAnswerDiffSpanWire
 import dev.omnesis.android.transport.dto.PrivacyApprovalDetail
@@ -39,6 +42,7 @@ import dev.omnesis.android.transport.dto.PrivacyExchangeApproval
 import dev.omnesis.android.transport.dto.PrivacyExchangeFailure
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacyExchangeReview
+import dev.omnesis.android.transport.dto.PrivacyExchangeWatchFiring
 import dev.omnesis.android.transport.dto.PrivacyExchangeWorkflow
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacyFinding
@@ -48,51 +52,59 @@ import dev.omnesis.android.transport.dto.PrivacyReviewRecord
 import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
-import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionCondition
 import dev.omnesis.android.transport.dto.PrivacySubscriptionConnectionOwner
 import dev.omnesis.android.transport.dto.PrivacySubscriptionIntegrationDevice
 import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
+import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
+import dev.omnesis.android.transport.dto.PrivacyWatchFiringEstimate
+import dev.omnesis.android.transport.dto.PrivacyWatchFiringSample
 import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
+import dev.omnesis.android.transport.dto.WatchRecordDto
+import dev.omnesis.android.transport.dto.WatchInstructionsChangeRef
+import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.PrivacyWatchPrefer
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
+import dev.omnesis.android.transport.dto.SerializedDescriptor
+import dev.omnesis.android.transport.dto.WatchActivityCallSubject
+import dev.omnesis.android.transport.dto.WatchActivityConnection
+import dev.omnesis.android.transport.dto.WatchActivityWatch
+import dev.omnesis.android.transport.dto.WatchAgentActivity
 import dev.omnesis.android.ui.common.CursorPagingState
+import dev.omnesis.android.ui.privacy.AuditRawJsonSheet
+import dev.omnesis.android.ui.privacy.AuditKind
+import dev.omnesis.android.ui.privacy.DirectAuditDetailContent
+import dev.omnesis.android.ui.privacy.DirectAuditDetailUiState
+import dev.omnesis.android.ui.privacy.DirectAuditUiState
+import dev.omnesis.android.ui.privacy.LocalAgentLogos
 import dev.omnesis.android.ui.privacy.PRIVACY_CITATIONS_SHARED_HEADING
+import dev.omnesis.android.ui.privacy.PrivacyAgentTranscripts
 import dev.omnesis.android.ui.privacy.PrivacyAnswerBlock
-import dev.omnesis.android.ui.privacy.PrivacyCitationList
-import dev.omnesis.android.ui.privacy.PrivacyReviewCard
-import dev.omnesis.android.ui.privacy.privacyCitationRows
 import dev.omnesis.android.ui.privacy.PrivacyApprovalContent
 import dev.omnesis.android.ui.privacy.PrivacyApprovalUiState
+import dev.omnesis.android.ui.privacy.PrivacyCitationList
 import dev.omnesis.android.ui.privacy.PrivacyContent
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailContent
-import dev.omnesis.android.ui.privacy.PrivacyExchangeSpine
 import dev.omnesis.android.ui.privacy.PrivacyExchangeDetailUiState
+import dev.omnesis.android.ui.privacy.PrivacyExchangeSpine
 import dev.omnesis.android.ui.privacy.PrivacyFeedFilter
 import dev.omnesis.android.ui.privacy.PrivacyPolicyContent
 import dev.omnesis.android.ui.privacy.PrivacyPolicyUiState
 import dev.omnesis.android.ui.privacy.PrivacyQuote
+import dev.omnesis.android.ui.privacy.PrivacyReviewCard
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalContent
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionApprovalUiState
-import dev.omnesis.android.transport.dto.DirectAuditEvent
-import dev.omnesis.android.transport.dto.DirectAuditEventDisplay
-import dev.omnesis.android.transport.dto.DirectAuditSession
-import dev.omnesis.android.transport.dto.PrivacyAnswerAgentTrace
-import dev.omnesis.android.ui.privacy.AuditRawJsonSheet
-import dev.omnesis.android.ui.privacy.AuditTab
-import dev.omnesis.android.ui.privacy.auditRawJsonText
-import dev.omnesis.android.ui.privacy.DirectAuditDetailContent
-import dev.omnesis.android.ui.privacy.PrivacyAgentTranscripts
-import dev.omnesis.android.ui.privacy.DirectAuditDetailUiState
-import dev.omnesis.android.ui.privacy.DirectAuditUiState
 import dev.omnesis.android.ui.privacy.PrivacyUiState
+import dev.omnesis.android.ui.privacy.WatchTaskFailure
+import dev.omnesis.android.ui.privacy.auditRawJsonText
+import dev.omnesis.android.ui.privacy.privacyCitationRows
+import dev.omnesis.android.ui.privacy.privacyHeldAnswerTint
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import dev.omnesis.android.ui.privacy.privacyHeldAnswerTint
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -1016,6 +1028,40 @@ class PrivacyScreenshotTest {
     /* ── Watches ── */
 
     @Test
+    fun privacy_subscription_replay_high_light() = replayApproval(false, false)
+
+    @Test
+    fun privacy_subscription_replay_high_dark() = replayApproval(true, false)
+
+    @Test
+    fun privacy_subscription_replay_incomplete_light() = replayApproval(false, true)
+
+    @Test
+    fun privacy_subscription_replay_incomplete_dark() = replayApproval(true, true)
+
+    private fun replayApproval(dark: Boolean, incomplete: Boolean) =
+        capture("privacy_subscription_replay_${if (incomplete) "incomplete" else "high"}_${if (dark) "dark" else "light"}", dark) {
+            subscriptionApprovalContent(
+                PrivacySubscriptionApprovalUiState(
+                    loading = false,
+                    detail = subscriptionApprovalDetail.copy(
+                        firingEstimate = PrivacyWatchFiringEstimate(
+                            watchId = "watch-example",
+                            perDay = if (incomplete) null else 24.0,
+                            basis = "firings",
+                            samples = if (incomplete) emptyList() else listOf(
+                                PrivacyWatchFiringSample(7, "doc-example", "Fictional depot update"),
+                            ),
+                            unavailableRevisions = if (incomplete) 2 else null,
+                            shortWindowDays = if (incomplete) 0.2 else null,
+                            requiresOwnerApproval = true,
+                        ),
+                    ),
+                ),
+            )
+        }
+
+    @Test
     fun privacy_subscription_approval_light() = capture("privacy_subscription_approval_light", false) {
         subscriptionApprovalContent()
     }
@@ -1079,6 +1125,44 @@ class PrivacyScreenshotTest {
                 ),
             )
         }
+
+    /** An approved watch whose Claude task still waits: the task's own confirm and remove. */
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun privacy_subscription_claude_task_confirm_dark() =
+        capture("privacy_subscription_claude_task_confirm_dark", true) {
+            subscriptionApprovalContent(approvedWithWaitingTask())
+        }
+
+    /** The same task after a confirmation that could not be saved. */
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun privacy_subscription_claude_task_confirm_failed_light() =
+        capture("privacy_subscription_claude_task_confirm_failed_light", false) {
+            subscriptionApprovalContent(approvedWithWaitingTask().copy(taskFailure = WatchTaskFailure.Generic))
+        }
+
+    private fun approvedWithWaitingTask() = PrivacySubscriptionApprovalUiState(
+        loading = false,
+        watchTaskConfirm = true,
+        detail = subscriptionApprovalDetail.copy(
+            status = "approved",
+            resolvedAt = 1_782_000_040_000,
+            integrationDeviceId = null,
+            integrationDevice = null,
+            connection = PrivacySubscriptionConnectionOwner(
+                grantId = "grant-northstar-example",
+                name = "Northstar desktop assistant",
+            ),
+            deliverTo = PrivacyWatchTaskDestination(
+                watchId = "watch-northstar-updates",
+                triggerId = "trig_01ExampleUpdates",
+                awaitingOwner = true,
+                askGrantId = "grant-northstar-example",
+                askConnectionName = "Northstar desktop assistant",
+            ),
+        ),
+    )
 
     /** The privacy policy allowed the watch: its check, and no actions. */
     @Test
@@ -1174,17 +1258,19 @@ class PrivacyScreenshotTest {
         state: PrivacyUiState,
         filter: PrivacyFeedFilter = PrivacyFeedFilter.ALL,
         directState: DirectAuditUiState = DirectAuditUiState(loading = false),
-        tab: AuditTab = AuditTab.ANSWER,
+        kind: AuditKind = AuditKind.ALL,
     ) {
-        PrivacyContent(
-            state = state,
-            onOpenMenu = {},
-            onOpenExchange = { _, _ -> },
-            onRetry = {},
-            initialActivityFilter = filter,
-            directState = directState,
-            initialTab = tab,
-        )
+        CompositionLocalProvider(LocalAgentLogos provides agentLogos) {
+            PrivacyContent(
+                state = state,
+                onOpenMenu = {},
+                onOpenExchange = { _, _ -> },
+                onRetry = {},
+                initialActivityFilter = filter,
+                directState = directState,
+                initialKind = kind,
+            )
+        }
     }
 
     /** The landing screen as an operator meets it: one answer held, the rest a feed. */
@@ -1246,6 +1332,7 @@ class PrivacyScreenshotTest {
             exchanges = listOf(generationFailedExchange, sharedExchange, blockedExchange),
         ),
         filter = PrivacyFeedFilter.FAILED,
+        kind = AuditKind.ANSWERS,
     )
 
     @Composable
@@ -1255,6 +1342,7 @@ class PrivacyScreenshotTest {
             exchanges = listOf(sharedExchange),
         ),
         filter = PrivacyFeedFilter.FAILED,
+        kind = AuditKind.ANSWERS,
     )
 
     @Composable
@@ -1702,7 +1790,7 @@ class PrivacyScreenshotTest {
         privacy(
             state = PrivacyUiState(loading = false),
             directState = state,
-            tab = AuditTab.DIRECT,
+            kind = AuditKind.DIRECT,
         )
     }
 
@@ -1833,4 +1921,250 @@ class PrivacyScreenshotTest {
             ),
         )
     }
+
+    /* ── The unified Audit timeline (invented fixtures) ── */
+
+    /** Placeholder art standing in for a logo the gateway serves; never real brand art. */
+    private val agentLogos = mapOf(
+        "agent:claude.svg" to
+            """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" """ +
+            """fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>""",
+    )
+
+    private val clientAgent = PrivacyExternalAgentIdentity(
+        displayName = "Maya's assistant",
+        source = "oauth",
+        clientName = "claude-code",
+    )
+
+    private val cliAgent = PrivacyExternalAgentIdentity(
+        displayName = "Studio Northstar bot",
+        source = "token",
+        deviceKind = "cli",
+    )
+
+    private val timelineAt = 1_782_000_100_000L
+
+    private val watchName = WatchActivityWatch(
+        watchId = "watch-invoices",
+        condition = "An invoice from Studio Northstar arrives",
+        label = "Northstar invoices",
+    )
+
+    private val timelineActivity = listOf(
+        WatchAgentActivity(
+            id = "activity-create",
+            at = timelineAt - 60_000,
+            kind = "call",
+            connection = WatchActivityConnection(externalAgent = clientAgent),
+            method = "create_watch",
+            outcome = "ok",
+            subject = WatchActivityCallSubject(watchId = "watch-invoices"),
+            watch = watchName,
+        ),
+        WatchAgentActivity(
+            id = "activity-delivered",
+            at = timelineAt - 120_000,
+            kind = "delivery",
+            connection = WatchActivityConnection(externalAgent = clientAgent),
+            deliveryKind = "event",
+            channel = "stream",
+            status = "delivered",
+            attempts = 1,
+            watch = watchName,
+            watchId = "watch-invoices",
+        ),
+        WatchAgentActivity(
+            id = "activity-abandoned",
+            at = timelineAt - 180_000,
+            kind = "delivery",
+            connection = WatchActivityConnection(externalAgent = cliAgent),
+            deliveryKind = "event",
+            channel = "webhook",
+            status = "abandoned",
+            attempts = 5,
+            webhookHost = "hooks.example.com",
+            lastError = "HTTP 503",
+            watch = watchName,
+            watchId = "watch-invoices",
+        ),
+        WatchAgentActivity(
+            id = "activity-unsent",
+            at = timelineAt - 240_000,
+            kind = "unsent",
+            connection = WatchActivityConnection(externalAgent = cliAgent),
+            watch = watchName,
+            watchId = "watch-invoices",
+        ),
+        WatchAgentActivity(
+            id = "activity-followed-up",
+            at = timelineAt - 300_000,
+            kind = "outcome",
+            outcome = "followed_up",
+            reason = "unhandled",
+            connection = WatchActivityConnection(externalAgent = clientAgent),
+            watch = watchName,
+            watchId = "watch-invoices",
+        ),
+        WatchAgentActivity(
+            id = "activity-decision",
+            at = timelineAt - 360_000,
+            kind = "decision",
+            decision = "instructions_approved",
+            connection = WatchActivityConnection(externalAgent = clientAgent),
+            watch = watchName,
+            watchId = "watch-invoices",
+        ),
+    )
+
+    private val timelineReviews = listOf(
+        watchRequest.copy(integration = clientAgent, createdAt = timelineAt),
+        watchRequest.copy(
+            id = "subscription-approval-approved",
+            integration = clientAgent,
+            status = "approved",
+            resolvedBy = PrivacySubscriptionResolver.OWNER,
+            createdAt = timelineAt - 90_000,
+        ),
+        watchRequest.copy(
+            id = "subscription-approval-denied",
+            integration = cliAgent,
+            status = "denied",
+            resolvedBy = PrivacySubscriptionResolver.POLICY,
+            interpretedCondition = PrivacyInterpretedCondition(summary = "Any message from a family member"),
+            createdAt = timelineAt - 210_000,
+        ),
+    )
+
+    private val timelineState = PrivacyUiState(
+        loading = false,
+        exchanges = listOf(
+            sharedExchange.copy(
+                taskId = "task-firing",
+                externalAgent = clientAgent,
+                question = "Which invoice arrived from Studio Northstar?",
+                createdAt = timelineAt - 30_000,
+                watchFiring = PrivacyExchangeWatchFiring(firingId = "firing-example", watchId = "watch-invoices"),
+            ),
+            blockedExchange.copy(createdAt = timelineAt - 150_000),
+            sharedExchange,
+        ),
+        subscriptionApprovals = timelineReviews,
+        subscriptionApprovalsLoaded = true,
+        watchesEnabled = true,
+        watchActivity = timelineActivity,
+        watchActivityLoaded = true,
+    )
+
+    private val timelineDirect = DirectAuditUiState(
+        loading = false,
+        sessions = directSessions.map { it.copy(createdAt = it.createdAt + 100_000, lastEventAt = it.lastEventAt + 100_000) },
+    )
+
+    @Composable
+    private fun timeline(kind: AuditKind = AuditKind.ALL, state: PrivacyUiState = timelineState) =
+        privacy(state = state, directState = timelineDirect, kind = kind)
+
+    @Test
+    fun privacy_audit_timeline_light() = capture("privacy_audit_timeline_light", false) { timeline() }
+
+    @Test
+    fun privacy_audit_timeline_dark() = capture("privacy_audit_timeline_dark", true) { timeline() }
+
+    @Test
+    fun privacy_audit_timeline_watches_light() =
+        capture("privacy_audit_timeline_watches_light", false) { timeline(AuditKind.WATCHES) }
+
+    @Test
+    fun privacy_audit_timeline_watches_dark() =
+        capture("privacy_audit_timeline_watches_dark", true) { timeline(AuditKind.WATCHES) }
+
+    @Test
+    fun privacy_audit_timeline_answers_light() =
+        capture("privacy_audit_timeline_answers_light", false) { timeline(AuditKind.ANSWERS) }
+
+    @Test
+    fun privacy_audit_timeline_answers_dark() =
+        capture("privacy_audit_timeline_answers_dark", true) { timeline(AuditKind.ANSWERS) }
+
+    /** One ledger failed: its banner says which and offers a retry; the others still show. */
+    private val streamErrorState by lazy {
+        val refresh = CursorPagingState().beginRefresh()
+        timelineState.copy(
+            watchActivity = emptyList(),
+            watchActivityPaging = refresh.state.failRefresh(refresh.request, IllegalStateException("gateway timed out")),
+        )
+    }
+
+    @Test
+    fun privacy_audit_timeline_stream_error_light() =
+        capture("privacy_audit_timeline_stream_error_light", false) { timeline(state = streamErrorState) }
+
+    @Test
+    fun privacy_audit_timeline_stream_error_dark() =
+        capture("privacy_audit_timeline_stream_error_dark", true) { timeline(state = streamErrorState) }
+
+    /** A gateway without Watches or Direct transcripts: no kind selector, answers only. */
+    @Composable
+    private fun oldGatewayTimeline() = privacy(
+        state = PrivacyUiState(loading = false, exchanges = listOf(blockedExchange, sharedExchange)),
+        directState = DirectAuditUiState(loading = false, unavailable = true),
+    )
+
+    @Test
+    fun privacy_audit_timeline_old_gateway_light() =
+        capture("privacy_audit_timeline_old_gateway_light", false) { oldGatewayTimeline() }
+
+    @Test
+    fun privacy_audit_timeline_old_gateway_dark() =
+        capture("privacy_audit_timeline_old_gateway_dark", true) { oldGatewayTimeline() }
+
+    @Composable
+    private fun passkeyApproval() = subscriptionApprovalContent(
+        PrivacySubscriptionApprovalUiState(
+            loading = false,
+            detail = subscriptionApprovalDetail.copy(stepUpRequired = true),
+        ),
+    )
+
+    @Test
+    fun privacy_subscription_approval_passkey_light() =
+        capture("privacy_subscription_approval_passkey_light", false) { passkeyApproval() }
+
+    @Test
+    fun privacy_subscription_approval_passkey_dark() =
+        capture("privacy_subscription_approval_passkey_dark", true) { passkeyApproval() }
+
+    /**
+     * A watch whose agent asked to change what it does when it fires waits beside a request for a
+     * new watch; the card opens the watch's page, where the change is decided.
+     */
+    private val instructionChangeState by lazy {
+        timelineState.copy(
+            subscriptionApprovals = listOf(watchRequest),
+            instructionChanges = listOf(
+                WatchRecordDto(
+                    id = "watch-invoices",
+                    name = "invoice-due",
+                    status = "active",
+                    request = "Tell me when an invoice I have not paid reaches its due date.",
+                    disclosure = WatchDisclosureDto(
+                        authoredBy = "integration",
+                        subscriptionId = "subscription-example",
+                        status = "active",
+                        integrationName = "Hermes",
+                    ),
+                    instructionsChange = WatchInstructionsChangeRef("change-example", "2026-03-02T09:15:00.000Z"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun privacy_audit_instruction_change_dark() =
+        capture("privacy_audit_instruction_change_dark", true) { timeline(state = instructionChangeState) }
+
+    @Test
+    fun privacy_audit_instruction_change_light() =
+        capture("privacy_audit_instruction_change_light", false) { timeline(state = instructionChangeState) }
 }

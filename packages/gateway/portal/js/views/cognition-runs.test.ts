@@ -82,9 +82,9 @@ describe("resolveSection", () => {
     expect(cognition.resolveSection("memory")).toBe("notes");
     expect(cognition.resolveSection("observations")).toBe("observations");
     // The Calendar is a Debug tab of its own, not a Cognition section.
-    expect(cognition.resolveSection("calendar")).toBe("runs");
-    expect(cognition.resolveSection(undefined)).toBe("runs");
-    expect(cognition.resolveSection("bogus")).toBe("runs");
+    expect(cognition.resolveSection("calendar")).toBe("overview");
+    expect(cognition.resolveSection(undefined)).toBe("overview");
+    expect(cognition.resolveSection("bogus")).toBe("overview");
   });
 });
 
@@ -120,7 +120,7 @@ describe("applyRunFilterChange", () => {
 
     expect(cognition.applyRunFilterChange("run_1", "all", "sweep", setValue)).toBe(true);
     expect(setValue).toHaveBeenCalledWith("sweep");
-    expect(replaceState).toHaveBeenCalledWith(null, "", "/portal/debug/brain/runs");
+    expect(replaceState).toHaveBeenCalledWith({ __omnesisRouteIndex: 0 }, "", "/portal/debug/brain/runs");
     expect(dispatchEvent.mock.calls[0]?.[0]).toMatchObject({ type: "route-change" });
   });
 

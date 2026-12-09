@@ -752,8 +752,8 @@ public final class AdminClient: Sendable {
         }
     }
 
-    private func percentEncode(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s
+    func percentEncode(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
     }
 }
 
@@ -772,22 +772,6 @@ extension AdminClient {
         }
         let body = try encoder.encode(Body(assignment: assignment, values: values, expectedValues: expectedValues))
         _ = try await dispatch(method: "PATCH", path: "/admin/models/behavior/\(percentEncode(role))", body: body)
-    }
-
-    /// Fetch a validated SVG from the paired gateway cache.
-    public func modelProviderLogo(providerId: String) async throws -> Data {
-        guard providerId.range(of: "^[a-z0-9][a-z0-9-]*$", options: .regularExpression) != nil else {
-            throw GatewayClient.Error.invalidURL
-        }
-        let (data, response) = try await dispatch(
-            method: "GET",
-            path: "/model-logos/\(percentEncode(providerId)).svg",
-            body: nil
-        )
-        guard response.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("image/svg+xml") == true else {
-            throw GatewayClient.Error.invalidResponse
-        }
-        return data
     }
 }
 

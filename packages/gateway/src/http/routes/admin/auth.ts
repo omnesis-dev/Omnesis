@@ -11,6 +11,7 @@ import {
   ServiceUnavailableError,
 } from "../../errors.js";
 import { friendlyOauthError, renderOauthCallbackPage } from "../../oauth-callback.js";
+import { gt, resolveRequestLocale } from "../../../i18n/index.js";
 import {
   authAnswerBody,
   authCodeBody,
@@ -177,6 +178,16 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
             error: flow.errorMessage,
             ...flow.errorDetail,
           });
+        // A flow that already ended sends nothing more, so its stream ends
+        // with the replay, as a live flow's does with its terminal event.
+        if (flow.state === "completed" || flow.state === "error") {
+          try {
+            controller.close();
+          } catch {
+            /* already closed */
+          }
+          return;
+        }
 
         const unsubscribe = authFlows!.subscribe(id, (event) => {
           writeEvent("auth", event);
@@ -356,6 +367,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
   // ── /oauth/callback (public) ──
 
   app.get("/oauth/callback", scope.public(), async (c) => {
+    const locale = resolveRequestLocale(c.req.header("accept-language"));
     const flowId = c.req.query("state") || c.req.query("flowId");
     const code = c.req.query("code");
     const error = c.req.query("error");
@@ -364,7 +376,15 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     // what it asked for.
     const scope = c.req.query("scope");
     if (!flowId) {
-      return c.html(renderOauthCallbackPage("error", "Missing state/flowId in callback"), 400);
+      return c.html(
+        renderOauthCallbackPage(
+          "error",
+          gt(locale, "oauth.callback.missingState"),
+          undefined,
+          locale,
+        ),
+        400,
+      );
     }
     if (error) {
       // Never echo the user-supplied `error` query
@@ -377,7 +397,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       // flow. For a live awaiting flow, also send `auth.cancel` so the
       // collector reaps the parked auth subprocess instead of leaving
       // it waiting out its inactivity watchdog.
-      const safe = friendlyOauthError(error);
+      const safe = friendlyOauthError(error, locale);
       const flow = authFlows?.get(flowId);
       if (flow && isAwaitingCode(flow.state)) {
         authFlows?.ingestEvent(flowId, {
@@ -405,14 +425,20 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           }
         }
       }
-      return c.html(renderOauthCallbackPage("error", safe, flowId), 400);
+      return c.html(renderOauthCallbackPage("error", safe, flowId, locale), 400);
     }
     if (!code) {
-      return c.html(renderOauthCallbackPage("error", "Missing code", flowId), 400);
+      return c.html(
+        renderOauthCallbackPage("error", gt(locale, "oauth.callback.missingCode"), flowId, locale),
+        400,
+      );
     }
 
     if (!authFlows || !wsServer) {
-      return c.html(renderOauthCallbackPage("error", "Flow not found or expired", flowId), 404);
+      return c.html(
+        renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), flowId, locale),
+        404,
+      );
     }
 
     // Single-use latch (same contract as POST /admin/auth-flows/:id/code):
@@ -421,15 +447,27 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     const latch = authFlows.acceptCodeDelivery(flowId);
     if (!latch.ok) {
       if (latch.reason === "not-found") {
-        return c.html(renderOauthCallbackPage("error", "Flow not found or expired", flowId), 404);
+        return c.html(
+          renderOauthCallbackPage(
+            "error",
+            gt(locale, "oauth.callback.flowNotFound"),
+            flowId,
+            locale,
+          ),
+          404,
+        );
       }
       return c.html(
         renderOauthCallbackPage(
           "error",
-          latch.reason === "not-a-question"
-            ? "This sign-in is answered on the machine running the collector, not here."
-            : "This authorization was already used or the flow is no longer awaiting a code.",
+          gt(
+            locale,
+            latch.reason === "not-a-question"
+              ? "oauth.callback.answeredOnCollector"
+              : "oauth.callback.alreadyUsed",
+          ),
           flowId,
+          locale,
         ),
         409,
       );
@@ -443,11 +481,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         30_000,
       );
       return c.html(
-        renderOauthCallbackPage(
-          "success",
-          "Authorization received. You can close this window.",
-          flowId,
-        ),
+        renderOauthCallbackPage("success", gt(locale, "oauth.callback.success"), flowId, locale),
       );
     } catch (err) {
       // Don't echo the inner error — it can carry collector / WS
@@ -458,7 +492,12 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       log.warn(`OAuth callback delivery failed for flow=${flowId}: ${detail}`);
       authFlows?.update(flowId, { state: "error", errorMessage: detail });
       return c.html(
-        renderOauthCallbackPage("error", "Failed to deliver code to the collector", flowId),
+        renderOauthCallbackPage(
+          "error",
+          gt(locale, "oauth.callback.deliveryFailed"),
+          flowId,
+          locale,
+        ),
         502,
       );
     }

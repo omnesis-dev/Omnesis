@@ -15,6 +15,16 @@ import org.junit.Test
 
 class DeviceCapabilitiesTest {
     @Test
+    fun watchApprovalRoutingIsAdvertisedWithLegacyDecodingPreserved() {
+        val current = DeviceCapabilities.android(emptyList()).withPairingIdentity("Phone", "Phone", "install", null).withTlsMode("system")
+        assertTrue(current.watchApprovalNotifications)
+        val wire = OmnesisJson.encodeToJsonElement(DeviceCapabilities.serializer(), current).jsonObject
+        assertEquals("true", wire["watchApprovalNotifications"]!!.jsonPrimitive.content)
+        val legacy = kotlinx.serialization.json.JsonObject(wire.filterKeys { it != "watchApprovalNotifications" })
+        assertFalse(OmnesisJson.decodeFromJsonElement(DeviceCapabilities.serializer(), legacy).watchApprovalNotifications)
+    }
+
+    @Test
     fun pairingRemindersAreAdvertisedWhileOlderCapabilityPayloadsRemainSupported() {
         val current = DeviceCapabilities.android(emptyList())
         assertTrue(current.pairingNotifications)

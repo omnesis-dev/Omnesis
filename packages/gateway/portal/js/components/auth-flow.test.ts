@@ -3,6 +3,7 @@
 
 import { describe, test, expect } from "vitest";
 import {
+  completedAccountIds,
   offersAuthCodePaste,
   parseAuthCodeInput,
   reduceAuthEvent,
@@ -46,7 +47,11 @@ describe("reduceAuthEvent", () => {
     expect(next.done).toBe(true);
     expect(next.accountId).toBe("user@gmail.com");
     expect(next.error).toBeUndefined();
-    expect(sideEffect).toEqual({ kind: "account", accountId: "user@gmail.com" });
+    expect(sideEffect).toEqual({
+      kind: "account",
+      accountId: "user@gmail.com",
+      accountIds: ["user@gmail.com"],
+    });
   });
 
   test("complete ok=false (non-missing-creds) → error side effect", () => {
@@ -185,7 +190,7 @@ describe("reduceAuthEvent", () => {
     }, "F");
     // The accumulated widget config is preserved; completion drives the account.
     expect(next.widget).toEqual({ kind: "demo-widget", payload: { session_token: "wt" } });
-    expect(sideEffect).toEqual({ kind: "account", accountId: "item-1" });
+    expect(sideEffect).toEqual({ kind: "account", accountId: "item-1", accountIds: ["item-1"] });
   });
 
   test("unknown event type leaves state unchanged but tags the flowId", () => {
@@ -478,5 +483,37 @@ describe("a failure that says what to do about it", () => {
       remedy: "   ",
     }, "F");
     expect(next.remedy).toBeUndefined();
+  });
+});
+
+describe("a sign-in that resolves several accounts", () => {
+  test("the complete event's full list reaches the side effect, first account first", () => {
+    const { next, sideEffect } = reduceAuthEvent(
+      { flowId: "F" },
+      {
+        type: "complete",
+        ok: true,
+        accountId: "team-north",
+        accountIds: ["team-north", "team-south"],
+      },
+      "F",
+    );
+    expect(next.accountId).toBe("team-north");
+    expect(next.accountIds).toEqual(["team-north", "team-south"]);
+    expect(sideEffect).toEqual({
+      kind: "account",
+      accountId: "team-north",
+      accountIds: ["team-north", "team-south"],
+    });
+  });
+
+  test("completedAccountIds prefers the list and falls back to the single account", () => {
+    expect(completedAccountIds({ accountId: "a", accountIds: ["a", "b", "a", ""] })).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(completedAccountIds({ accountId: "a", accountIds: [] })).toEqual(["a"]);
+    expect(completedAccountIds({ accountId: "a" })).toEqual(["a"]);
+    expect(completedAccountIds({})).toBeNull();
   });
 });

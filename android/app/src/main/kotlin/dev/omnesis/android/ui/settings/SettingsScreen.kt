@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.AppVersionInfo
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
@@ -114,6 +117,7 @@ fun SettingsScreen(
     onOpenPolicies: () -> Unit = {},
     onOpenOmnesisAccount: () -> Unit = {},
     onOpenAccessAuthorization: () -> Unit = {},
+    onOpenAccessHome: () -> Unit = {},
     onOpenPhoneSetup: () -> Unit = {},
     onOpenPhoneSetupStep: (String) -> Unit = {},
     vm: SettingsViewModel = hiltViewModel(),
@@ -133,9 +137,14 @@ fun SettingsScreen(
     val voice by vm.voice.collectAsStateWithLifecycle()
     val modelHealth by vm.modelHealth.collectAsStateWithLifecycle()
     val omnesisAccountOffered by vm.omnesisAccountOffered.collectAsStateWithLifecycle()
+    val accessLevelEditing by vm.accessLevelEditing.collectAsStateWithLifecycle()
     val notificationIssue = notificationSetupIssue(vm.pushConfigured, pushPlan, notificationHealth, pushRegistrationFailed)
     val context = LocalContext.current
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPermissions() }
+    var languageMode by remember { mutableStateOf(AppLocaleManager.currentMode(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.refreshPermissions()
+        languageMode = AppLocaleManager.currentMode(context)
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         vm.onNotificationPermissionAnswered()
     }
@@ -149,6 +158,11 @@ fun SettingsScreen(
             gateway = gateway,
             connection = connection,
             mode = mode,
+            languageMode = languageMode,
+            onSetLanguage = { selected ->
+                languageMode = selected
+                AppLocaleManager.setMode(context, selected)
+            },
             appVersion = vm.appVersion,
             onClose = onClose,
             onSetAppearance = vm::setAppearance,
@@ -164,6 +178,7 @@ fun SettingsScreen(
             onOpenDevices = onOpenDevices,
             onOpenPolicies = onOpenPolicies,
             onOpenAccessAuthorization = onOpenAccessAuthorization,
+            onOpenAccessHome = onOpenAccessHome.takeIf { accessLevelEditing },
             onOpenPrivacyPolicy = { openMobilePrivacyPolicy(context) },
             voice = voice,
             onSetTranscribeOnGateway = vm::setTranscribeOnGateway,
@@ -174,7 +189,7 @@ fun SettingsScreen(
             // all — no heading over an empty card.
             deliveryBanner = {
                 if (notificationIssue != null) {
-                    SectionLabel("Notifications")
+                    SectionLabel(stringResource(R.string.settings_section_notifications))
                     if (notificationIssue == NotificationSetupIssue.PERMISSION) {
                         // Android's side of delivery: asks for the permission while Android still would, then opens its settings.
                         NotificationHealthBanner(
@@ -199,7 +214,7 @@ fun SettingsScreen(
                 }
                 val visiblePermissionHealth = permissionHealthForFocus(permissionHealth, focusedSourceId)
                 if (visiblePermissionHealth.any { it.actionable.isNotEmpty() }) {
-                    SectionLabel("Permissions")
+                    SectionLabel(stringResource(R.string.settings_section_permissions))
                     PermissionHealthBanner(
                         entries = visiblePermissionHealth,
                         labelForSourceId = vm::sourceLabel,
@@ -207,17 +222,17 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(OmSpacing.md))
                 } else if (focusedSourceId != null) {
-                    SectionLabel("Permissions")
+                    SectionLabel(stringResource(R.string.settings_section_permissions))
                     OmnesisCard(padding = OmSpacing.lg) {
                         Text(
-                            "This source no longer reports the permission problem that opened Settings.",
+                            stringResource(R.string.settings_permissions_resolved),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Spacer(Modifier.height(OmSpacing.md))
                 }
                 if (!PushHealth.isHealthy(pushHealth.snapshot)) {
-                    SectionLabel("Delivery")
+                    SectionLabel(stringResource(R.string.settings_section_delivery))
                     OmnesisCard(padding = OmSpacing.lg) {
                         PushHealthBanner(
                             snapshot = pushHealth.snapshot,
@@ -280,6 +295,8 @@ fun SettingsContent(
     onSetAppearance: (AppearanceMode) -> Unit,
     onSaveUrl: (String) -> String?,
     onUnpair: () -> Unit,
+    languageMode: AppLanguageMode? = null,
+    onSetLanguage: (AppLanguageMode) -> Unit = {},
     onRepair: () -> Unit = {},
     labAvailable: Boolean = false,
     onOpenLab: () -> Unit = {},
@@ -288,6 +305,8 @@ fun SettingsContent(
     onOpenDevices: () -> Unit = {},
     onOpenPolicies: () -> Unit = {},
     onOpenAccessAuthorization: () -> Unit = {},
+    /** Opens the access-level editor; null hides the row on a gateway that does not offer it to phones. */
+    onOpenAccessHome: (() -> Unit)? = {},
     onOpenPrivacyPolicy: () -> Unit = {},
     /** The gateway-dictation switch; null hides the Voice section. */
     voice: VoiceSettingsState? = null,
@@ -313,14 +332,16 @@ fun SettingsContent(
     val c = OmTheme.colors
     var showUnpairConfirm by remember { mutableStateOf(false) }
     var showRepairConfirm by remember { mutableStateOf(false) }
+    var showRecovery by remember { mutableStateOf(false) }
+    var editingUrl by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Settings", style = MaterialTheme.typography.titleMedium, color = c.textPrimary) },
+                title = { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleMedium, color = c.textPrimary) },
                 actions = {
                     TextButton(onClick = onClose) {
-                        Text("Done", style = MaterialTheme.typography.bodyLarge, color = c.accent)
+                        Text(stringResource(R.string.settings_done), style = MaterialTheme.typography.bodyLarge, color = c.accent)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.bgPrimary),
@@ -340,41 +361,52 @@ fun SettingsContent(
 
             if (gateway != null) {
                 Spacer(Modifier.height(OmSpacing.md))
-                SectionLabel("Gateway")
+                SectionLabel(stringResource(R.string.settings_section_gateway))
                 // All gateway rows live on one card with hairline separators, matching the iOS
                 // grouped Form section: identity and connection state, management drill-ins,
                 // then Re-pair / Unpair as compact actions (not standalone page links).
                 OmnesisCard(padding = OmSpacing.lg) {
-                    KeyValue("Name", gateway.name)
-                    UrlEditor(gateway.url, onSaveUrl)
+                    KeyValue(stringResource(R.string.settings_gateway_name), gateway.name)
+                    UrlEditor(
+                        currentUrl = gateway.url,
+                        editable = gatewayRecoveryCopy(gateway.tlsMode).offersAddressEdit,
+                        editing = editingUrl,
+                        onEditingChange = { editingUrl = it },
+                        onChange = { showRecovery = true },
+                        onSave = onSaveUrl,
+                    )
                     Spacer(Modifier.height(OmSpacing.sm))
-                    ConnectionRowLabel(connection, gateway?.usesDirectRouting == true)
+                    ConnectionRowLabel(connection, gateway.usesDirectRouting, onFix = { showRecovery = true })
                     RowDivider()
                     if (labAvailable) {
-                        NavigationRow("Omnesis Lab", onOpenLab)
+                        NavigationRow(stringResource(R.string.settings_nav_lab), onOpenLab)
                         HorizontalDivider(color = c.border)
                     }
-                    NavigationRow("Configure Models", onOpenModels, warning = modelsNeedAttention)
+                    NavigationRow(stringResource(R.string.settings_nav_models), onOpenModels, warning = modelsNeedAttention)
                     RowDivider()
-                    NavigationRow("Configure Devices", onOpenDevices)
+                    NavigationRow(stringResource(R.string.settings_nav_devices), onOpenDevices)
                     RowDivider()
                     // The rules an answer is judged by sit beside the grants that name them.
-                    NavigationRow("Policies", onOpenPolicies)
+                    NavigationRow(stringResource(R.string.settings_nav_policies), onOpenPolicies)
                     RowDivider()
                     if (omnesisAccountOffered) {
-                        NavigationRow("Omnesis account", onOpenOmnesisAccount)
+                        NavigationRow(stringResource(R.string.settings_nav_account), onOpenOmnesisAccount)
                         RowDivider()
                     }
-                    NavigationRow("Authorize an MCP connection", onOpenAccessAuthorization)
+                    if (onOpenAccessHome != null) {
+                        NavigationRow(stringResource(R.string.settings_nav_access), onOpenAccessHome)
+                        RowDivider()
+                    }
+                    NavigationRow(stringResource(R.string.settings_nav_mcp), onOpenAccessAuthorization)
                     RowDivider()
-                    ActionRow("Re-pair with gateway", c.accent) { showRepairConfirm = true }
+                    ActionRow(stringResource(R.string.settings_action_repair), c.accent) { showRepairConfirm = true }
                     RowDivider()
-                    ActionRow("Unpair", c.danger) { showUnpairConfirm = true }
+                    ActionRow(stringResource(R.string.settings_action_unpair), c.danger) { showUnpairConfirm = true }
                 }
 
             }
 
-            SectionLabel("Sources")
+            SectionLabel(stringResource(R.string.settings_section_sources))
             OmnesisCard(padding = OmSpacing.lg) {
                 healthSection()
                 distributionSection()
@@ -385,11 +417,16 @@ fun SettingsContent(
 
 
             Spacer(Modifier.height(OmSpacing.md))
-            SectionLabel("Appearance")
+            SectionLabel(stringResource(R.string.settings_section_appearance))
             OmnesisCard(padding = OmSpacing.lg) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     val modes = AppearanceMode.entries
                     modes.forEachIndexed { i, m ->
+                        val label = when (m) {
+                            AppearanceMode.SYSTEM -> stringResource(R.string.settings_appearance_system)
+                            AppearanceMode.LIGHT -> stringResource(R.string.settings_appearance_light)
+                            AppearanceMode.DARK -> stringResource(R.string.settings_appearance_dark)
+                        }
                         SegmentedButton(
                             selected = mode == m,
                             onClick = { onSetAppearance(m) },
@@ -409,16 +446,53 @@ fun SettingsContent(
                                 inactiveContentColor = c.textSecondary,
                                 inactiveBorderColor = c.border,
                             ),
-                        ) { Text(m.label) }
+                        ) { Text(label) }
                     }
                 }
             }
             Text(
-                "Light, Dark, or follow the system setting. Dark is the default.",
+                stringResource(R.string.settings_appearance_hint),
                 style = MaterialTheme.typography.labelMedium,
                 color = c.textSecondary,
                 modifier = Modifier.padding(top = OmSpacing.sm),
             )
+
+            if (languageMode != null) {
+                Spacer(Modifier.height(OmSpacing.md))
+                SectionLabel(stringResource(R.string.settings_section_language))
+                OmnesisCard(padding = OmSpacing.lg) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val languages = AppLanguageMode.entries
+                        languages.forEachIndexed { i, lang ->
+                            val label = if (lang == AppLanguageMode.AUTO) {
+                                stringResource(R.string.settings_language_auto)
+                            } else {
+                                lang.label
+                            }
+                            SegmentedButton(
+                                selected = languageMode == lang,
+                                onClick = { onSetLanguage(lang) },
+                                shape = SegmentedButtonDefaults.itemShape(i, languages.size),
+                                icon = {},
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = c.bgPrimary,
+                                    activeContentColor = c.textPrimary,
+                                    activeBorderColor = c.border,
+                                    inactiveContainerColor = Color.Transparent,
+                                    inactiveContentColor = c.textSecondary,
+                                    inactiveBorderColor = c.border,
+                                ),
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.settings_language_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(top = OmSpacing.sm),
+                )
+            }
 
             if (voice != null) {
                 Spacer(Modifier.height(OmSpacing.md))
@@ -438,20 +512,19 @@ fun SettingsContent(
         AlertDialog(
             onDismissRequest = { showUnpairConfirm = false },
             containerColor = c.bgSecondary,
-            title = { Text("Unpair this device?", color = c.textPrimary) },
+            title = { Text(stringResource(R.string.settings_unpair_title), color = c.textPrimary) },
             text = {
                 Text(
-                    "You'll need to re-scan the pairing code from the gateway to reconnect. " +
-                        "Indexed data on the gateway is untouched.",
+                    stringResource(R.string.settings_unpair_message),
                     color = c.textSecondary,
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showUnpairConfirm = false; onUnpair() }) {
-                    Text("Unpair", color = c.danger)
+                    Text(stringResource(R.string.settings_action_unpair), color = c.danger)
                 }
             },
-            dismissButton = { TextButton(onClick = { showUnpairConfirm = false }) { Text("Cancel", color = c.accent) } },
+            dismissButton = { TextButton(onClick = { showUnpairConfirm = false }) { Text(stringResource(R.string.settings_cancel), color = c.accent) } },
         )
     }
 
@@ -459,33 +532,77 @@ fun SettingsContent(
         AlertDialog(
             onDismissRequest = { showRepairConfirm = false },
             containerColor = c.bgSecondary,
-            title = { Text("Re-pair with gateway?", color = c.textPrimary) },
-            text = {
-                Text(
-                    "This wipes the current token and starts a fresh pairing. Indexed data on " +
-                        "the gateway is untouched.",
-                    color = c.textSecondary,
-                )
-            },
+            title = { Text(REPAIR_CONFIRM_TITLE, color = c.textPrimary) },
+            text = { Text(REPAIR_CONFIRM_BODY, color = c.textSecondary) },
             confirmButton = {
                 TextButton(onClick = { showRepairConfirm = false; onRepair() }) {
-                    Text("Re-pair", color = c.accent)
+                    Text(stringResource(R.string.settings_repair_confirm), color = c.accent)
                 }
             },
-            dismissButton = { TextButton(onClick = { showRepairConfirm = false }) { Text("Cancel", color = c.accent) } },
+            dismissButton = { TextButton(onClick = { showRepairConfirm = false }) { Text(stringResource(R.string.settings_cancel), color = c.accent) } },
+        )
+    }
+
+    if (showRecovery && gateway != null) {
+        GatewayRecoveryDialog(
+            copy = gatewayRecoveryCopy(gateway.tlsMode),
+            onEditAddress = { showRecovery = false; editingUrl = true },
+            // The dialog already explained what re-pairing does, so it starts without a second confirmation.
+            onRepair = { showRecovery = false; onRepair() },
+            onDismiss = { showRecovery = false },
         )
     }
 }
 
+/**
+ * One dialog for both ways into recovery: the address row's Change and the connection row's Fix
+ * connection. A pairing whose address may be edited offers the inline editor beside re-pairing.
+ */
 @Composable
-private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
+internal fun GatewayRecoveryDialog(
+    copy: GatewayRecoveryCopy,
+    onEditAddress: () -> Unit,
+    onRepair: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val c = OmTheme.colors
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember(currentUrl) { mutableStateOf(currentUrl) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.bgSecondary,
+        title = { Text(copy.title, color = c.textPrimary) },
+        text = { Text(copy.body, color = c.textSecondary) },
+        confirmButton = {
+            Row {
+                if (copy.offersAddressEdit) {
+                    TextButton(onClick = onEditAddress) { Text("Edit address", color = c.accent) }
+                }
+                TextButton(onClick = onRepair) { Text("Re-pair", color = c.accent) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.accent) } },
+    )
+}
+
+/**
+ * The gateway address. An [editable] address opens the inline editor; a system-trusted one offers
+ * Change, which [onChange] answers with the recovery dialog, because its credentials go only to
+ * the origin its certificate was verified for.
+ */
+@Composable
+private fun UrlEditor(
+    currentUrl: String,
+    editable: Boolean,
+    editing: Boolean,
+    onEditingChange: (Boolean) -> Unit,
+    onChange: () -> Unit,
+    onSave: (String) -> String?,
+) {
+    val c = OmTheme.colors
+    var draft by remember(currentUrl, editing) { mutableStateOf(currentUrl) }
     var error by remember { mutableStateOf<String?>(null) }
     if (!editing) {
         Row(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
-            Text("URL", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            Text(stringResource(R.string.settings_gateway_url), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
             Spacer(Modifier.width(OmSpacing.lg))
             Text(
                 currentUrl,
@@ -495,7 +612,11 @@ private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { draft = currentUrl; error = null; editing = true }) { Text("Edit", color = c.accent) }
+            if (editable) {
+                TextButton(onClick = { draft = currentUrl; error = null; onEditingChange(true) }) { Text(stringResource(R.string.settings_gateway_url_edit), color = c.accent) }
+            } else {
+                TextButton(onClick = onChange) { Text("Change address", color = c.accent) }
+            }
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(vertical = OmSpacing.xs)) {
@@ -504,7 +625,7 @@ private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
                 onValueChange = { draft = it },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                placeholder = { Text("https://gateway.local:7600") },
+                placeholder = { Text(stringResource(R.string.settings_gateway_url_placeholder)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -517,12 +638,12 @@ private fun UrlEditor(currentUrl: String, onSave: (String) -> String?) {
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { editing = false }) { Text("Cancel", color = c.accent) }
+                TextButton(onClick = { error = null; onEditingChange(false) }) { Text(stringResource(R.string.settings_cancel), color = c.accent) }
                 TextButton(onClick = {
                     error = onSave(draft)
-                    if (error == null) editing = false
+                    if (error == null) onEditingChange(false)
                 }, enabled = draft.isNotBlank()) {
-                    Text("Save", color = c.accent)
+                    Text(stringResource(R.string.settings_save), color = c.accent)
                 }
             }
         }
@@ -541,7 +662,7 @@ internal fun VoiceSection(
     onOpenModels: () -> Unit,
 ) {
     val c = OmTheme.colors
-    SectionLabel("Voice")
+    SectionLabel(stringResource(R.string.settings_section_voice))
     OmnesisCard(padding = OmSpacing.lg) {
         Row(
             Modifier
@@ -555,7 +676,7 @@ internal fun VoiceSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Transcribe voice notes in the Gateway",
+                stringResource(R.string.settings_voice_transcribe),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textPrimary,
@@ -583,14 +704,14 @@ internal fun VoiceSection(
                         color = c.textPrimary,
                     )
                     Text(
-                        "Tell Omnesis notes keep this phone's transcript until the gateway's transcriber can run.",
+                        stringResource(R.string.settings_voice_blocked_fallback),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textSecondary,
                     )
                 }
             }
             RowDivider()
-            NavigationRow("Configure Models", onOpenModels)
+            NavigationRow(stringResource(R.string.settings_nav_models), onOpenModels)
         }
         voice.notice?.let { notice ->
             RowDivider()
@@ -604,7 +725,7 @@ internal fun VoiceSection(
         voice.error?.let { error ->
             RowDivider()
             Text(
-                "Couldn't change the setting: $error",
+                stringResource(R.string.settings_voice_error, error),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.danger,
                 modifier = Modifier.padding(vertical = OmSpacing.xs),
@@ -613,8 +734,7 @@ internal fun VoiceSection(
     }
     Spacer(Modifier.height(OmSpacing.sm))
     Text(
-        "When enabled, the raw audio will be sent to your gateway to be transcribed. " +
-            "The watch/phone’s local audio transcription will still be sent as fallback.",
+        stringResource(R.string.settings_voice_hint),
         style = MaterialTheme.typography.labelMedium,
         color = c.textSecondary,
     )
@@ -632,15 +752,15 @@ internal fun VoiceSection(
  */
 @Composable
 internal fun AboutSection(appVersion: AppVersionInfo, onOpenPrivacyPolicy: () -> Unit = {}) {
-    SectionLabel("About")
+    SectionLabel(stringResource(R.string.settings_section_about))
     OmnesisCard(padding = OmSpacing.lg) {
-        KeyValue("Version", appVersion.version)
+        KeyValue(stringResource(R.string.settings_about_version), appVersion.version)
         RowDivider()
-        KeyValue("Build", appVersion.build)
+        KeyValue(stringResource(R.string.settings_about_build), appVersion.build)
         RowDivider()
-        KeyValue("Wire protocol", appVersion.wireProtocol.toString())
+        KeyValue(stringResource(R.string.settings_about_wire_protocol), appVersion.wireProtocol.toString())
         RowDivider()
-        NavigationRow("Privacy policy", onOpenPrivacyPolicy)
+        NavigationRow(stringResource(R.string.settings_about_privacy_policy), onOpenPrivacyPolicy)
     }
 }
 
@@ -716,7 +836,7 @@ private fun NavigationRow(label: String, onClick: () -> Unit, warning: Boolean =
             modifier = Modifier.weight(1f),
         )
         if (warning) {
-            Icon(Icons.Outlined.WarningAmber, contentDescription = "Model capabilities need attention",
+            Icon(Icons.Outlined.WarningAmber, contentDescription = stringResource(R.string.settings_models_attention_cd),
                 tint = c.warning, modifier = Modifier.size(20.dp))
         }
         Icon(
@@ -731,9 +851,10 @@ private fun NavigationRow(label: String, onClick: () -> Unit, warning: Boolean =
 /**
  * Live device-socket state as an icon + title, ported from the iOS `GatewayConnectionRow`. A
  * temporary state says recovery is automatic; the wording comes from [GatewayConnectionStatus].
+ * Where pairing again can help, Fix connection calls [onFix].
  */
 @Composable
-private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean) {
+private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean, onFix: () -> Unit) {
     val c = OmTheme.colors
     val status = GatewayConnectionStatus.of(connection)
     val titleColor = when (status.tone) {
@@ -772,6 +893,14 @@ private fun ConnectionRowLabel(connection: ConnectionState, routed: Boolean) {
         }
         status.diagnostic?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+        }
+        if (status.offersRecovery) {
+            TextButton(
+                onClick = onFix,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = OmSpacing.xs),
+            ) {
+                Text("Fix connection", style = MaterialTheme.typography.bodyMedium, color = c.accent)
+            }
         }
     }
 }

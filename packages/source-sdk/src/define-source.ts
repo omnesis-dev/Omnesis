@@ -37,11 +37,23 @@ import {
   validateTemporalProjectionContracts,
 } from "./structured-source.js";
 import { emptySync } from "./source.js";
-import { validateContractDeclaration, type SourceContractDeclaration } from "./source-contract.js";
-import { isDerivedFromSchema, toSourceParams } from "./config-schema.js";
+import {
+  mergeContractDeclarations,
+  resolveOutputRevision,
+  validateContractDeclaration,
+  type SourceContractDeclaration,
+} from "./source-contract.js";
+import {
+  fieldValidator,
+  isDerivedFromSchema,
+  toSettingSpecs,
+  toSourceParams,
+} from "./config-schema.js";
 import { nodePathProbe } from "./path-probe-node.js";
 import { executionModeOf, type ExecutionMode } from "./execution-mode.js";
+import { settingSpecsFromParams } from "./source-descriptor.js";
 import type { MembershipInventoryContext } from "./membership-inventory.js";
+import type { FilterListProducers } from "./filter-lists.js";
 import type { ConnectionState } from "./connection-state.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
 import type { AuthResult, AuthSession } from "./auth-session.js";
@@ -81,7 +93,13 @@ import type {
 import type { SourceState } from "./source-state.js";
 import type { ProviderBrokerSpec } from "./broker-spec.js";
 import type { ProviderHost, SourceHost } from "./source-host.js";
-import type { ConfigField, ConfigSchema, InferConfig } from "./config-schema.js";
+import type {
+  ConfigField,
+  ConfigSchema,
+  InferConfig,
+  SettingChange,
+  SettingSpec,
+} from "./config-schema.js";
 import type {
   ProviderCredentialsSpec,
   SourceConfig,
@@ -297,6 +315,13 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
    */
   label?: string;
 
+  /**
+   * One producer per filterable field of the source's profile, each listing
+   * what exists in the account for that field. Set with `withFilterLists`;
+   * the host runs them and publishes the lists as part of an ordinary sync.
+   */
+  filterLists?: FilterListProducers;
+
   /** Clean up resources (close DB connections, etc.) */
   dispose?(): Promise<void>;
 
@@ -420,6 +445,16 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
  * something", which is what {@link CreateOptionsFor} needs.
  */
 export type NoConfigFields = Record<never, never>;
+
+/**
+ * The fields a source's `config` may declare: any field, provided it says what
+ * changing it does once the source exists. See `SettingChange`.
+ *
+ * Required here rather than on the field itself because a field is also the
+ * element of a list and the question of an auth challenge, and neither is a
+ * setting anyone edits later.
+ */
+export type SettingFields = Record<string, ConfigField & { change: SettingChange }>;
 
 /**
  * The options a factory receives, with `config` required exactly when the
@@ -574,7 +609,7 @@ export type ProviderContextOptions = Omit<CreateOptions, "host" | "sourceId" | "
 export interface SourceDefinition<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 > {
   readonly type: "source";
 
@@ -763,6 +798,22 @@ export interface SourceDefinition<
    */
   documentPreviews?: boolean;
   /**
+   * Whether this source reads the text of attachments through
+   * `host.extractAttachment`, honouring the attachment settings
+   * (`extractAttachments`, `attachmentTypes` and the size limits). Omnesis
+   * offers those settings only for a source that declares it. Defaults to
+   * false.
+   */
+  readsAttachments?: boolean;
+  /**
+   * Whether the age limit (`maxAge`) can skip any of this source's items.
+   * The gateway applies it to every item it receives, so it does something
+   * for every source except one whose items it exempts — contacts, which
+   * stay relevant however old they are. Such a source sets this to false and
+   * Omnesis offers no age limit for it. Defaults to true.
+   */
+  maxAgeApplies?: boolean;
+  /**
    * Self-identity hook — declares how this source's account id maps to the
    * self LID alias its normalizer emits, so the gateway resolves the source's
    * self-authored PersonMentions to the canonical self person without
@@ -851,11 +902,17 @@ export interface SourceDefinition<
    */
   documentEventProfile?: DocumentEventProfile;
   /**
-   * Suggested sync interval when this source is added. Applied to the
-   * source's stored config on `addSources`. The user can override later
-   * by editing the source's config. Falls back to `defaultSyncInterval`
-   * then 5m if unset. Useful for rate-limited providers (e.g. Notion:
-   * "30m") where the global default is too aggressive.
+   * One plain sentence telling the user what reading this source again from
+   * the start costs, shown where a resync is offered: "This reads about
+   * 95,000 messages a day." Only the source knows its own rate limits and
+   * volumes, so only the source can say. At most 200 characters, on one line.
+   */
+  resyncCost?: string;
+  /**
+   * The interval this source syncs at unless one is set for it or its type.
+   * It outranks the interval set for all sources, which applies to sources
+   * that declare none, then 5m. Useful for rate-limited providers (e.g.
+   * Notion: "30m") where the global default is too aggressive.
    */
   defaultSyncInterval?: string;
   /**
@@ -954,7 +1011,7 @@ export interface ProviderSourceEntry<
   TContext = unknown,
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 > {
   id: string;
   name: string;
@@ -1004,6 +1061,10 @@ export interface ProviderSourceEntry<
   conversational?: boolean;
   /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
   documentPreviews?: boolean;
+  /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
+  readsAttachments?: boolean;
+  /** See `SourceDefinition.maxAgeApplies`. Set per-source within a provider. */
+  maxAgeApplies?: boolean;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */
   selfIdentity?: SelfIdentitySpec;
   /**
@@ -1039,6 +1100,8 @@ export interface ProviderSourceEntry<
   documentTemporalProjections?: DocumentTemporalProjectionSpec[];
   /** See `SourceDefinition.documentEventProfile`. */
   documentEventProfile?: DocumentEventProfile;
+  /** See `SourceDefinition.resyncCost`. */
+  resyncCost?: string;
   /** See SourceDefinition.defaultSyncInterval. */
   defaultSyncInterval?: string;
   /**
@@ -1280,6 +1343,34 @@ export function memberScopedParamNames(
   return all.filter((param) => param.scope === "member").map((param) => param.name);
 }
 
+/**
+ * Every setting a definition declares, as the data its descriptor carries.
+ * See `SourceDescriptor.settings`.
+ *
+ * Always a list, empty for a source with nothing to set: a descriptor that
+ * carries one is how a gateway knows its collector speaks this contract.
+ */
+export function settingSpecsFor(
+  def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
+): SettingSpec[] {
+  if (def.config) return toSettingSpecs(def.config);
+  return settingSpecsFromParams(def.params ?? []);
+}
+
+/**
+ * Check one value of `def`'s setting `name` on this host, through its
+ * declaration: advanced settings and lists included. A source declared with
+ * hand-written `params` checks through each param's own `validate`.
+ */
+export function settingValidatorFor(
+  def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
+): (name: string, value: string) => string | null {
+  return (name, value) => {
+    if (def.config) return fieldValidator(def.config, name, nodePathProbe)?.(value) ?? null;
+    return def.params?.find((p) => p.name === name)?.validate?.(value) ?? null;
+  };
+}
+
 function compileParams(
   def: Pick<SourceDefinition, "params" | "config"> | ProviderSourceEntry,
 ): SourceParam[] | undefined {
@@ -1307,6 +1398,24 @@ function validateLocalAvailabilityParams(
   }
 }
 
+/** Longest `resyncCost` sentence; it is shown inline beside a button. */
+export const RESYNC_COST_MAX_LENGTH = 200;
+
+function validateResyncCost(resyncCost: string | undefined, owner: string): void {
+  if (resyncCost === undefined) return;
+  if (
+    typeof resyncCost !== "string" ||
+    resyncCost.trim().length === 0 ||
+    resyncCost !== resyncCost.trim() ||
+    resyncCost.length > RESYNC_COST_MAX_LENGTH ||
+    /[\r\n]/.test(resyncCost)
+  ) {
+    throw new Error(
+      `${owner}: 'resyncCost' must be one sentence on one line, at most ${RESYNC_COST_MAX_LENGTH} characters, with no surrounding whitespace`,
+    );
+  }
+}
+
 /**
  * Define a single-source package.
  *
@@ -1316,7 +1425,7 @@ function validateLocalAvailabilityParams(
 export function defineSource<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 >(
   def: Omit<SourceDefinition<TCursor, TState, TFields>, "type">,
 ): SourceDefinition<TCursor, TState, TFields> {
@@ -1352,7 +1461,11 @@ export function defineSource<
     def.documentTemporalProjections,
     `defineSource('${def.id}')`,
   );
-  validateDocumentEventProfile(def.documentEventProfile, `defineSource('${def.id}')`);
+  validateDocumentEventProfile(def.documentEventProfile, `defineSource('${def.id}')`, {
+    outputRevision: resolveOutputRevision(def.contract),
+    partitioned: def.multiDevice?.mode === "partitioned",
+  });
+  validateResyncCost(def.resyncCost, `defineSource('${def.id}')`);
   validateContractDeclaration(def.contract, `defineSource('${def.id}')`);
   if (def.config && def.params && !isDerivedFromSchema(def.params)) {
     throw new Error(
@@ -1456,7 +1569,11 @@ export function defineProvider<TContext>(
       s.documentTemporalProjections,
       `defineProvider source '${s.id}'`,
     );
-    validateDocumentEventProfile(s.documentEventProfile, `defineProvider source '${s.id}'`);
+    validateDocumentEventProfile(s.documentEventProfile, `defineProvider source '${s.id}'`, {
+      outputRevision: resolveOutputRevision(mergeContractDeclarations(def.contract, s.contract)),
+      partitioned: (s.multiDevice ?? def.multiDevice)?.mode === "partitioned",
+    });
+    validateResyncCost(s.resyncCost, `defineProvider source '${s.id}'`);
   }
 
   return {
@@ -1486,7 +1603,7 @@ export function defineProvider<TContext>(
 export function defineStructuredSource<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
-  TFields extends Record<string, ConfigField> = NoConfigFields,
+  TFields extends SettingFields = NoConfigFields,
 >(
   def: Omit<SourceDefinition<TCursor, TState, TFields>, "type" | "analyticsSchemas" | "create"> & {
     analyticsSchemas: AnalyticsTableSchema[];
@@ -1548,7 +1665,11 @@ export function defineStructuredSource<
     def.documentTemporalProjections,
     `defineStructuredSource('${def.id}')`,
   );
-  validateDocumentEventProfile(def.documentEventProfile, `defineStructuredSource('${def.id}')`);
+  validateDocumentEventProfile(def.documentEventProfile, `defineStructuredSource('${def.id}')`, {
+    outputRevision: resolveOutputRevision(def.contract),
+    partitioned: def.multiDevice?.mode === "partitioned",
+  });
+  validateResyncCost(def.resyncCost, `defineStructuredSource('${def.id}')`);
   validateContractDeclaration(def.contract, `defineStructuredSource('${def.id}')`);
   if (executionModeOf(def) === "pull" && typeof def.create !== "function") {
     throw new Error(

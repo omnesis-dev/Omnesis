@@ -1,0 +1,3922 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ (new)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (nuovo)"
+          }
+        }
+      }
+    },
+    "%@ allowed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consentito: %@"
+          }
+        }
+      }
+    },
+    "%@ and %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ e %@"
+          }
+        }
+      }
+    },
+    "%@ and %lld more": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ e altri %lld"
+          }
+        }
+      }
+    },
+    "%@ asked for a watch": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ha chiesto un watch"
+          }
+        }
+      }
+    },
+    "%@ asked for this": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ l'ha chiesto"
+          }
+        }
+      }
+    },
+    "%@ can record at most %lld source selections.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ può registrare al massimo %lld selezioni di sorgenti."
+          }
+        }
+      }
+    },
+    "%@ filter": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtro %@"
+          }
+        }
+      }
+    },
+    "%@ not allowed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non consentito: %@"
+          }
+        }
+      }
+    },
+    "%@ shared · %@ hidden": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ condivisi · %@ nascosti"
+          }
+        }
+      }
+    },
+    "%@ uses this access level.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ usa questo livello di accesso."
+          }
+        }
+      }
+    },
+    "%@ wants to change what a watch does when it fires": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vuole cambiare cosa fa un watch quando si attiva"
+          }
+        }
+      }
+    },
+    "%@ wants to change what happens when this watch fires": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vuole cambiare cosa succede quando questo watch si attiva"
+          }
+        }
+      }
+    },
+    "%@'s watch request could not be compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile compilare la richiesta di watch di %@"
+          }
+        }
+      }
+    },
+    "%@'s watch request failed to compile": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La compilazione della richiesta di watch di %@ non è riuscita"
+          }
+        }
+      }
+    },
+    "%@: %@. %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@. %@"
+          }
+        }
+      }
+    },
+    "%lld accounts selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld account selezionati"
+          }
+        }
+      }
+    },
+    "%lld connections": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld connessioni"
+          }
+        }
+      }
+    },
+    "%lld filtered": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld filtrati"
+          }
+        }
+      }
+    },
+    "%lld firings": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld attivazioni"
+          }
+        }
+      }
+    },
+    "%lld items": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld elementi"
+          }
+        }
+      }
+    },
+    "%lld matching": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld corrispondenti"
+          }
+        }
+      }
+    },
+    "%lld of %lld allowed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld di %lld consentite"
+          }
+        }
+      }
+    },
+    "%lld selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selezionati"
+          }
+        }
+      }
+    },
+    "1 account selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 account selezionato"
+          }
+        }
+      }
+    },
+    "1 connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 connessione"
+          }
+        }
+      }
+    },
+    "1 filtered": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 filtrato"
+          }
+        }
+      }
+    },
+    "1 firing": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 attivazione"
+          }
+        }
+      }
+    },
+    "1 item": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 elemento"
+          }
+        }
+      }
+    },
+    "1 matching": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 corrispondente"
+          }
+        }
+      }
+    },
+    "1 selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 selezionato"
+          }
+        }
+      }
+    },
+    "A filter can include at most %lld items.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un filtro può includere al massimo %lld elementi."
+          }
+        }
+      }
+    },
+    "A privacy policy can review every answer before it is released.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una policy sulla privacy può revisionare ogni risposta prima che venga rilasciata."
+          }
+        }
+      }
+    },
+    "A saved account is no longer connected. Keep it as it was saved or choose a connected account.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un account salvato non è più connesso. Mantienilo com'era stato salvato o scegli un account connesso."
+          }
+        }
+      }
+    },
+    "A watch request": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una richiesta di watch"
+          }
+        }
+      }
+    },
+    "About": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informazioni"
+          }
+        }
+      }
+    },
+    "Access": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso"
+          }
+        }
+      }
+    },
+    "Access actions": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azioni di accesso"
+          }
+        }
+      }
+    },
+    "Access can be edited or revoked later from Settings → Access in the Omnesis Portal.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'accesso può essere modificato o revocato in seguito da Impostazioni → Accesso nel portale Omnesis."
+          }
+        }
+      }
+    },
+    "Access granted": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso concesso"
+          }
+        }
+      }
+    },
+    "Access level": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Livello di accesso"
+          }
+        }
+      }
+    },
+    "Access level name": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome livello di accesso"
+          }
+        }
+      }
+    },
+    "Access level: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Livello di accesso: %@"
+          }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi"
+          }
+        }
+      }
+    },
+    "Add a domain": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un dominio"
+          }
+        }
+      }
+    },
+    "Add a domain or phone number": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un dominio o un numero di telefono"
+          }
+        }
+      }
+    },
+    "Add a match": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi una corrispondenza"
+          }
+        }
+      }
+    },
+    "Add a phone number": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un numero di telefono"
+          }
+        }
+      }
+    },
+    "Add an email": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un'email"
+          }
+        }
+      }
+    },
+    "Add an email or domain": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un'email o un dominio"
+          }
+        }
+      }
+    },
+    "Add an email or phone number": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un'email o un numero di telefono"
+          }
+        }
+      }
+    },
+    "Add an email, domain or phone number": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi un'email, un dominio o un numero di telefono"
+          }
+        }
+      }
+    },
+    "Added": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiunto"
+          }
+        }
+      }
+    },
+    "Affected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interessati"
+          }
+        }
+      }
+    },
+    "After": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo"
+          }
+        }
+      }
+    },
+    "All %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti (%@)"
+          }
+        }
+      }
+    },
+    "All content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti i contenuti"
+          }
+        }
+      }
+    },
+    "Allow access": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti accesso"
+          }
+        }
+      }
+    },
+    "Allow all": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti tutte"
+          }
+        }
+      }
+    },
+    "Allow all content from this account.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti tutti i contenuti di questo account."
+          }
+        }
+      }
+    },
+    "Allow every source for Answer, without filters, and allow new sources automatically.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti ogni sorgente per Answer, senza filtri, e consenti automaticamente le nuove sorgenti."
+          }
+        }
+      }
+    },
+    "Allow new sources automatically": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti automaticamente le nuove sorgenti"
+          }
+        }
+      }
+    },
+    "Already connected on this device.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Già connesso su questo dispositivo."
+          }
+        }
+      }
+    },
+    "Also used by %lld other connections.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usato anche da altre %lld connessioni."
+          }
+        }
+      }
+    },
+    "Also used by 1 other connection.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usato anche da un'altra connessione."
+          }
+        }
+      }
+    },
+    "An access level already uses this name. Choose another.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un livello di accesso usa già questo nome. Scegline un altro."
+          }
+        }
+      }
+    },
+    "An agent can ask Omnesis to tell it when something happens.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un agente può chiedere a Omnesis di avvisarlo quando succede qualcosa."
+          }
+        }
+      }
+    },
+    "Answer and Direct": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answer e Direct"
+          }
+        }
+      }
+    },
+    "Answer data": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dati di Answer"
+          }
+        }
+      }
+    },
+    "Answer is required by this integration.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa integrazione richiede Answer."
+          }
+        }
+      }
+    },
+    "Answer release": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilascio delle risposte"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aspetto"
+          }
+        }
+      }
+    },
+    "Apply filter": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applica filtro"
+          }
+        }
+      }
+    },
+    "Approve change": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approva modifica"
+          }
+        }
+      }
+    },
+    "Approve with passkey": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approva con passkey"
+          }
+        }
+      }
+    },
+    "Approved. Firings now follow the new instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approvata. Le attivazioni ora seguono le nuove istruzioni."
+          }
+        }
+      }
+    },
+    "Approving opens your gateway's own page, where your passkey confirms it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per approvare si apre la pagina del tuo gateway, dove confermi con la tua passkey."
+          }
+        }
+      }
+    },
+    "Ask": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi"
+          }
+        }
+      }
+    },
+    "Ask Omnesis": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedi a Omnesis"
+          }
+        }
+      }
+    },
+    "Ask me for every watch": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiedimi per ogni Watch"
+          }
+        }
+      }
+    },
+    "Ask questions to the Omnesis agent using allowed sources.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fai domande all'agente Omnesis usando le sorgenti consentite."
+          }
+        }
+      }
+    },
+    "Asked %@. Until you approve, firings keep using the current instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesta %@. Finché non approvi, le attivazioni continuano a usare le istruzioni attuali."
+          }
+        }
+      }
+    },
+    "Asked by %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesto da %@"
+          }
+        }
+      }
+    },
+    "Authorize an MCP connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizza connessione MCP"
+          }
+        }
+      }
+    },
+    "Automatic": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatico"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indietro"
+          }
+        }
+      }
+    },
+    "Back to the list": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna all'elenco"
+          }
+        }
+      }
+    },
+    "Before": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima"
+          }
+        }
+      }
+    },
+    "Block all": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocca tutte"
+          }
+        }
+      }
+    },
+    "Blocked": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloccato"
+          }
+        }
+      }
+    },
+    "Browse inside %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfoglia %@"
+          }
+        }
+      }
+    },
+    "Build": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build"
+          }
+        }
+      }
+    },
+    "Can read": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Può leggere"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annulla"
+          }
+        }
+      }
+    },
+    "Can’t read": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non può leggere"
+          }
+        }
+      }
+    },
+    "Change": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica"
+          }
+        }
+      }
+    },
+    "Change %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica %@"
+          }
+        }
+      }
+    },
+    "Change %@ filter for %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica il filtro %@ per %@"
+          }
+        }
+      }
+    },
+    "Change needs approval": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica da approvare"
+          }
+        }
+      }
+    },
+    "Changes": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifiche"
+          }
+        }
+      }
+    },
+    "Changing this access level later changes all of them.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modificare questo livello di accesso in seguito le modifica tutte."
+          }
+        }
+      }
+    },
+    "Checker": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica"
+          }
+        }
+      }
+    },
+    "Checking each access level…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica di ogni livello di accesso…"
+          }
+        }
+      }
+    },
+    "Choose a policy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una policy"
+          }
+        }
+      }
+    },
+    "Choose a privacy policy for Answer, or explicitly choose unreviewed release.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una policy sulla privacy per Answer, oppure scegli esplicitamente il rilascio senza revisione."
+          }
+        }
+      }
+    },
+    "Choose at least one permission.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli almeno un permesso."
+          }
+        }
+      }
+    },
+    "Choose different sources": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli sorgenti diverse"
+          }
+        }
+      }
+    },
+    "Choose matching content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "Clear search": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancella ricerca"
+          }
+        }
+      }
+    },
+    "Client name, self-reported": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome del client, dichiarato dal client"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudi"
+          }
+        }
+      }
+    },
+    "Compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilato"
+          }
+        }
+      }
+    },
+    "Compiled by %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilato da %@"
+          }
+        }
+      }
+    },
+    "Compiler": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilatore"
+          }
+        }
+      }
+    },
+    "Compiling": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In compilazione"
+          }
+        }
+      }
+    },
+    "Compiling for %lld min %lld s": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazione da %lld min %lld s"
+          }
+        }
+      }
+    },
+    "Compiling for %lld s": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazione da %lld s"
+          }
+        }
+      }
+    },
+    "Compiling…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazione…"
+          }
+        }
+      }
+    },
+    "Configure Devices": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura dispositivi"
+          }
+        }
+      }
+    },
+    "Configure Models": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura modelli"
+          }
+        }
+      }
+    },
+    "Confirm task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma attività"
+          }
+        }
+      }
+    },
+    "Connect an agent": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collega un agente"
+          }
+        }
+      }
+    },
+    "Connect as a new connection instead": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collega invece come nuova connessione"
+          }
+        }
+      }
+    },
+    "Connected agents receive the new permissions when they refresh.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli agenti connessi ricevono i nuovi permessi al prossimo aggiornamento."
+          }
+        }
+      }
+    },
+    "Connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione"
+          }
+        }
+      }
+    },
+    "Connection name": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome connessione"
+          }
+        }
+      }
+    },
+    "Connections that use the same access level share its permissions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le connessioni che usano lo stesso livello di accesso ne condividono i permessi."
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua"
+          }
+        }
+      }
+    },
+    "Continue to select filters that define which content gets shared.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua per selezionare i filtri che definiscono quali contenuti vengono condivisi."
+          }
+        }
+      }
+    },
+    "Continue to select filters that define which content never gets shared.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua per selezionare i filtri che definiscono quali contenuti non vengono mai condivisi."
+          }
+        }
+      }
+    },
+    "Counting…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conteggio…"
+          }
+        }
+      }
+    },
+    "Counts could not be loaded.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare i conteggi."
+          }
+        }
+      }
+    },
+    "Create access level": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea livello di accesso"
+          }
+        }
+      }
+    },
+    "Creating…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creazione…"
+          }
+        }
+      }
+    },
+    "Current location: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posizione attuale: %@"
+          }
+        }
+      }
+    },
+    "Dark": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scuro"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina"
+          }
+        }
+      }
+    },
+    "Delete access level": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina livello di accesso"
+          }
+        }
+      }
+    },
+    "Delete “%@”?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare “%@”?"
+          }
+        }
+      }
+    },
+    "Delivery": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invio"
+          }
+        }
+      }
+    },
+    "Deny": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rifiuta"
+          }
+        }
+      }
+    },
+    "Departure pending": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimozione in sospeso"
+          }
+        }
+      }
+    },
+    "Direct allows the agent to read allowed original records directly without Answer’s privacy review.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct consente all'agente di leggere direttamente i record originali consentiti, senza la revisione della privacy di Answer."
+          }
+        }
+      }
+    },
+    "Direct data": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dati di Direct"
+          }
+        }
+      }
+    },
+    "Direct is not protected by a privacy policy.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct non è protetto da una policy sulla privacy."
+          }
+        }
+      }
+    },
+    "Discard changes": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarta modifiche"
+          }
+        }
+      }
+    },
+    "Discard draft and reload": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarta la bozza e ricarica"
+          }
+        }
+      }
+    },
+    "Discard filter changes?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scartare le modifiche al filtro?"
+          }
+        }
+      }
+    },
+    "Discard your changes?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scartare le modifiche?"
+          }
+        }
+      }
+    },
+    "Do you already have an Omnesis account?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai già un account Omnesis?"
+          }
+        }
+      }
+    },
+    "Domain": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dominio"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine"
+          }
+        }
+      }
+    },
+    "Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogni Watch viene revisionato come una risposta: la policy lo consente, lo rifiuta o lo chiede a te."
+          }
+        }
+      }
+    },
+    "Earlier steps are not shown.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I passaggi precedenti non sono mostrati."
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica"
+          }
+        }
+      }
+    },
+    "Edit access level": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica livello di accesso"
+          }
+        }
+      }
+    },
+    "Email address": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indirizzo email"
+          }
+        }
+      }
+    },
+    "Enter a name for this access level.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci un nome per questo livello di accesso."
+          }
+        }
+      }
+    },
+    "Enter a name for this connection.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci un nome per questa connessione."
+          }
+        }
+      }
+    },
+    "Error": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Errore"
+          }
+        }
+      }
+    },
+    "Everything except matching content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutto tranne i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "Filter details": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dettagli del filtro"
+          }
+        }
+      }
+    },
+    "Follow the privacy policy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segui la policy sulla privacy"
+          }
+        }
+      }
+    },
+    "Gateway": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway"
+          }
+        }
+      }
+    },
+    "Go up to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risali a %@"
+          }
+        }
+      }
+    },
+    "Going back leaves this request pending until it expires. You can enter the code again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tornando indietro, questa richiesta resta in sospeso fino alla scadenza. Puoi inserire di nuovo il codice."
+          }
+        }
+      }
+    },
+    "Hide matching content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "How it was compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come è stata compilata"
+          }
+        }
+      }
+    },
+    "How should answers be released?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come vanno rilasciate le risposte?"
+          }
+        }
+      }
+    },
+    "I will allow each new source when I am ready.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consentirò ogni nuova sorgente quando sarò pronto."
+          }
+        }
+      }
+    },
+    "INTEGRATION": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "INTEGRAZIONE"
+          }
+        }
+      }
+    },
+    "Integration": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integrazione"
+          }
+        }
+      }
+    },
+    "Integrations on this access level ask it for answers. Put them on another level before removing Answer.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le integrazioni su questo livello di accesso lo usano per le risposte. Spostale su un altro livello prima di rimuovere Answer."
+          }
+        }
+      }
+    },
+    "International phone number": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numero di telefono internazionale"
+          }
+        }
+      }
+    },
+    "Its old sign-in stops working.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il suo accesso precedente smette di funzionare."
+          }
+        }
+      }
+    },
+    "Keep current": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantieni le attuali"
+          }
+        }
+      }
+    },
+    "Keep draft": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantieni bozza"
+          }
+        }
+      }
+    },
+    "Keep editing": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua a modificare"
+          }
+        }
+      }
+    },
+    "Keep new sources blocked": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantieni bloccate le nuove sorgenti"
+          }
+        }
+      }
+    },
+    "Keeps watches you approve.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantiene i Watch che approvi."
+          }
+        }
+      }
+    },
+    "Keeps watches your privacy policy allows.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantiene i Watch consentiti dalla tua policy sulla privacy."
+          }
+        }
+      }
+    },
+    "Kept the current instructions. The agent's change was dropped.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Istruzioni attuali mantenute. La modifica dell'agente è stata scartata."
+          }
+        }
+      }
+    },
+    "Language": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingua"
+          }
+        }
+      }
+    },
+    "Last used %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo uso %@"
+          }
+        }
+      }
+    },
+    "Let agents keep watches": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti agli agenti di mantenere Watch"
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiaro"
+          }
+        }
+      }
+    },
+    "Load more": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica altro"
+          }
+        }
+      }
+    },
+    "Load the latest version and discard my changes": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carica la versione più recente e scarta le mie modifiche"
+          }
+        }
+      }
+    },
+    "Loading access…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caricamento accesso…"
+          }
+        }
+      }
+    },
+    "Loading…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caricamento…"
+          }
+        }
+      }
+    },
+    "Location": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posizione"
+          }
+        }
+      }
+    },
+    "Move its connections and integrations off it first.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta prima le sue connessioni e integrazioni."
+          }
+        }
+      }
+    },
+    "Move its integrations to another access level first.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta prima le sue integrazioni su un altro livello di accesso."
+          }
+        }
+      }
+    },
+    "Move or remove its connections first.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta o rimuovi prima le sue connessioni."
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "Name unavailable": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome non disponibile"
+          }
+        }
+      }
+    },
+    "Needs approval": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da approvare"
+          }
+        }
+      }
+    },
+    "Never used": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mai usata"
+          }
+        }
+      }
+    },
+    "New access level": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuovo livello di accesso"
+          }
+        }
+      }
+    },
+    "New access with filters is unavailable. Choose an existing level or change the allowed capabilities.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un nuovo accesso con filtri non è disponibile. Scegli un livello esistente o modifica le capacità consentite."
+          }
+        }
+      }
+    },
+    "New sources": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuove sorgenti"
+          }
+        }
+      }
+    },
+    "New sources will be included without another approval.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nuove sorgenti saranno incluse senza un'ulteriore approvazione."
+          }
+        }
+      }
+    },
+    "No %@ here.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun elemento (%@) qui."
+          }
+        }
+      }
+    },
+    "No %@ match this search.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun elemento (%@) corrisponde a questa ricerca."
+          }
+        }
+      }
+    },
+    "No access levels yet.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun livello di accesso."
+          }
+        }
+      }
+    },
+    "No accounts selected.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun account selezionato."
+          }
+        }
+      }
+    },
+    "No connected accounts are available. Connect a source before granting data access.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun account connesso disponibile. Connetti una sorgente prima di concedere l'accesso ai dati."
+          }
+        }
+      }
+    },
+    "No connections": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione"
+          }
+        }
+      }
+    },
+    "No connections use this access level yet.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione usa ancora questo livello di accesso."
+          }
+        }
+      }
+    },
+    "No filters selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun filtro selezionato"
+          }
+        }
+      }
+    },
+    "No instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna istruzione."
+          }
+        }
+      }
+    },
+    "No longer in this account": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non più presente in questo account"
+          }
+        }
+      }
+    },
+    "No privacy review": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna revisione della privacy"
+          }
+        }
+      }
+    },
+    "No sources match this search.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna sorgente corrisponde a questa ricerca."
+          }
+        }
+      }
+    },
+    "None": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuno"
+          }
+        }
+      }
+    },
+    "Not compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non compilato"
+          }
+        }
+      }
+    },
+    "Not granted": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non concesso"
+          }
+        }
+      }
+    },
+    "Not recorded": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non registrato"
+          }
+        }
+      }
+    },
+    "Not shared": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non condiviso"
+          }
+        }
+      }
+    },
+    "Nothing an agent creates starts watching until you approve it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun Watch creato da un agente parte finché non lo approvi."
+          }
+        }
+      }
+    },
+    "Nothing was recorded.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato registrato nulla."
+          }
+        }
+      }
+    },
+    "Notifications": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifiche"
+          }
+        }
+      }
+    },
+    "Now": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora"
+          }
+        }
+      }
+    },
+    "OK": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "Omnesis Lab": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis Lab"
+          }
+        }
+      }
+    },
+    "Omnesis account": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account Omnesis"
+          }
+        }
+      }
+    },
+    "Omnesis accounts are closed for now. Check omnesis.dev for news on when they'll reopen.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per ora le registrazioni di nuovi account Omnesis sono chiuse. Consulta omnesis.dev per sapere quando riapriranno."
+          }
+        }
+      }
+    },
+    "Omnesis accounts are invite-only for now: creating one needs an invite link. To create one with your invite, open the portal on your gateway.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli account Omnesis sono solo su invito per ora: per crearne uno serve un link di invito. Per crearlo con il tuo invito, apri il portale sul tuo gateway."
+          }
+        }
+      }
+    },
+    "Omnesis is turning the request into a watch. This page updates when it is done.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis sta trasformando la richiesta in un watch. Questa pagina si aggiorna quando ha finito."
+          }
+        }
+      }
+    },
+    "Only content that matches exactly what you enter is matched.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vengono considerati solo i contenuti che corrispondono esattamente a ciò che inserisci."
+          }
+        }
+      }
+    },
+    "Only matching content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "Open in the portal": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri nel portale"
+          }
+        }
+      }
+    },
+    "Opens the Omnesis mobile privacy policy in your browser": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apre l'informativa sulla privacy mobile di Omnesis nel browser"
+          }
+        }
+      }
+    },
+    "People": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persone"
+          }
+        }
+      }
+    },
+    "Permissions": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permessi"
+          }
+        }
+      }
+    },
+    "Phone number": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numero di telefono"
+          }
+        }
+      }
+    },
+    "Policies": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criteri"
+          }
+        }
+      }
+    },
+    "Privacy policy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informativa sulla privacy"
+          }
+        }
+      }
+    },
+    "Privacy review": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisione della privacy"
+          }
+        }
+      }
+    },
+    "Proposed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proposta"
+          }
+        }
+      }
+    },
+    "Queued · %lld ahead": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In coda · %lld davanti"
+          }
+        }
+      }
+    },
+    "Queued · next": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In coda · prossima"
+          }
+        }
+      }
+    },
+    "Re-pair": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riabbina"
+          }
+        }
+      }
+    },
+    "Re-pair with gateway": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riabbina al gateway"
+          }
+        }
+      }
+    },
+    "Read this policy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leggi questa policy"
+          }
+        }
+      }
+    },
+    "Ready to create this access level?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto a creare questo livello di accesso?"
+          }
+        }
+      }
+    },
+    "Release without privacy review": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilascia senza revisione della privacy"
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi"
+          }
+        }
+      }
+    },
+    "Remove task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi attività"
+          }
+        }
+      }
+    },
+    "Remove the instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi le istruzioni."
+          }
+        }
+      }
+    },
+    "Remove this Claude task?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere questa attività Claude?"
+          }
+        }
+      }
+    },
+    "Removed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimosso"
+          }
+        }
+      }
+    },
+    "Replace a connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sostituisci una connessione"
+          }
+        }
+      }
+    },
+    "Replace your draft with the latest version?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sostituire la bozza con la versione più recente?"
+          }
+        }
+      }
+    },
+    "Replaces": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sostituisce"
+          }
+        }
+      }
+    },
+    "Request": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesta"
+          }
+        }
+      }
+    },
+    "Request denied": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiesta rifiutata"
+          }
+        }
+      }
+    },
+    "Restore Answer access": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina l'accesso Answer"
+          }
+        }
+      }
+    },
+    "Result": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risultato"
+          }
+        }
+      }
+    },
+    "Resync %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risincronizza %@"
+          }
+        }
+      }
+    },
+    "Resyncing %@…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risincronizzazione di %@…"
+          }
+        }
+      }
+    },
+    "Return to access levels": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna ai livelli di accesso"
+          }
+        }
+      }
+    },
+    "Review access": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rivedi accesso"
+          }
+        }
+      }
+    },
+    "Review answers with a privacy policy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisiona le risposte con una policy sulla privacy"
+          }
+        }
+      }
+    },
+    "Review changes": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rivedi modifiche"
+          }
+        }
+      }
+    },
+    "Review filter": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rivedi filtro"
+          }
+        }
+      }
+    },
+    "Review request": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esamina la richiesta"
+          }
+        }
+      }
+    },
+    "Review this filter": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rivedi questo filtro"
+          }
+        }
+      }
+    },
+    "Review your changes": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rivedi le modifiche"
+          }
+        }
+      }
+    },
+    "Same sources and filters as Answer": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stesse sorgenti e filtri di Answer"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva"
+          }
+        }
+      }
+    },
+    "Save changes": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva modifiche"
+          }
+        }
+      }
+    },
+    "Save notes with Tell Omnesis. The agent’s name is recorded with each note.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva note con Racconta a Omnesis. Il nome dell'agente viene registrato con ogni nota."
+          }
+        }
+      }
+    },
+    "Saved %@ selection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selezione salvata (%@)"
+          }
+        }
+      }
+    },
+    "Saved filter": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtro salvato"
+          }
+        }
+      }
+    },
+    "Saved policy unavailable": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy salvata non disponibile"
+          }
+        }
+      }
+    },
+    "Saved source filter": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtro della sorgente salvato"
+          }
+        }
+      }
+    },
+    "Saving…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvataggio…"
+          }
+        }
+      }
+    },
+    "Search": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca"
+          }
+        }
+      }
+    },
+    "Search %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca %@"
+          }
+        }
+      }
+    },
+    "Search and read original matching records from allowed sources.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca e leggi i record originali corrispondenti dalle sorgenti consentite."
+          }
+        }
+      }
+    },
+    "Search matches": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca corrispondenze"
+          }
+        }
+      }
+    },
+    "Search people": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca persone"
+          }
+        }
+      }
+    },
+    "Search sources": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca sorgenti"
+          }
+        }
+      }
+    },
+    "Select %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona %@"
+          }
+        }
+      }
+    },
+    "Select at least one item.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona almeno un elemento."
+          }
+        }
+      }
+    },
+    "Select at least one source for %@.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona almeno una sorgente per %@."
+          }
+        }
+      }
+    },
+    "Select this %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleziona questo elemento (%@)"
+          }
+        }
+      }
+    },
+    "Selected filters": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtri selezionati"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni"
+          }
+        }
+      }
+    },
+    "Share %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condividi %@"
+          }
+        }
+      }
+    },
+    "Share matching content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condividi i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "Signing in again? Replace a connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stai accedendo di nuovo? Sostituisci una connessione"
+          }
+        }
+      }
+    },
+    "Source filter editing is turned off in Omnesis Lab. This saved filter stays in force and is shown here.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modifica dei filtri delle sorgenti è disattivata in Omnesis Lab. Questo filtro salvato resta in vigore ed è mostrato qui."
+          }
+        }
+      }
+    },
+    "Source version": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versione della sorgente"
+          }
+        }
+      }
+    },
+    "Sources": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorgenti"
+          }
+        }
+      }
+    },
+    "Starting the compiler…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvio del compilatore…"
+          }
+        }
+      }
+    },
+    "Step": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggio"
+          }
+        }
+      }
+    },
+    "Suggested": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggerito"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema"
+          }
+        }
+      }
+    },
+    "Tasks": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attività"
+          }
+        }
+      }
+    },
+    "Tell Omnesis": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Racconta a Omnesis"
+          }
+        }
+      }
+    },
+    "The access level could not be deleted.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile eliminare il livello di accesso."
+          }
+        }
+      }
+    },
+    "The agent": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'agente"
+          }
+        }
+      }
+    },
+    "The agent asked for another change since. This is what waits now.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nel frattempo l'agente ha chiesto un'altra modifica. Questa è quella in attesa ora."
+          }
+        }
+      }
+    },
+    "The agent can only see data from allowed records, but no privacy reviewer checks the answer.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'agente vede solo i dati dei record consentiti, ma nessun revisore della privacy controlla la risposta."
+          }
+        }
+      }
+    },
+    "The compiler did not produce a watch.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il compilatore non ha prodotto un watch."
+          }
+        }
+      }
+    },
+    "The compiler's transcript is no longer kept.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La trascrizione del compilatore non è più conservata."
+          }
+        }
+      }
+    },
+    "The current sign-in of %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'accesso attuale di %@"
+          }
+        }
+      }
+    },
+    "The gateway returned an unreadable response. Your changes are kept.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gateway ha restituito una risposta illeggibile. Le tue modifiche sono state mantenute."
+          }
+        }
+      }
+    },
+    "The latest access level could not be loaded. Your changes are kept.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare la versione più recente del livello di accesso. Le tue modifiche sono state mantenute."
+          }
+        }
+      }
+    },
+    "The new sign-in takes over the chosen connection's name and access level.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il nuovo accesso assume il nome e il livello di accesso della connessione scelta."
+          }
+        }
+      }
+    },
+    "The selected privacy policy reviews each answer before it is released.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La policy sulla privacy selezionata revisiona ogni risposta prima che venga rilasciata."
+          }
+        }
+      }
+    },
+    "The watch keeps running, but its firings no longer reach this task.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il Watch resta attivo, ma le sue attivazioni non raggiungono più questa attività."
+          }
+        }
+      }
+    },
+    "There are no access levels, so no agent can read this document.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ci sono livelli di accesso, quindi nessun agente può leggere questo documento."
+          }
+        }
+      }
+    },
+    "They do not need to reconnect.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non devono riconnettersi."
+          }
+        }
+      }
+    },
+    "Thinking": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ragionamento"
+          }
+        }
+      }
+    },
+    "This access level changed elsewhere. Your changes are kept. Load the latest version before saving.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo livello di accesso è cambiato altrove. Le tue modifiche sono state mantenute. Carica la versione più recente prima di salvare."
+          }
+        }
+      }
+    },
+    "This access level is still in use": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo livello di accesso è ancora in uso"
+          }
+        }
+      }
+    },
+    "This access level was deleted. This draft cannot be saved.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo livello di accesso è stato eliminato. Questa bozza non può essere salvata."
+          }
+        }
+      }
+    },
+    "This access level was not deleted": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo livello di accesso non è stato eliminato"
+          }
+        }
+      }
+    },
+    "This account is unavailable. Close this filter and return to data selection.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo account non è disponibile. Chiudi questo filtro e torna alla selezione dei dati."
+          }
+        }
+      }
+    },
+    "This agent needs Answer.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo agente richiede Answer."
+          }
+        }
+      }
+    },
+    "This authorization request expired. Start the connection again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa richiesta di autorizzazione è scaduta. Avvia di nuovo la connessione."
+          }
+        }
+      }
+    },
+    "This authorization request was already completed.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa richiesta di autorizzazione è già stata completata."
+          }
+        }
+      }
+    },
+    "This cannot be undone.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'operazione non può essere annullata."
+          }
+        }
+      }
+    },
+    "This change was already decided.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su questa modifica è già stata presa una decisione."
+          }
+        }
+      }
+    },
+    "This does not grant access to read existing notes.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non concede l'accesso alla lettura delle note esistenti."
+          }
+        }
+      }
+    },
+    "This filter uses settings this editor cannot change. It stays in force as saved.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo filtro usa impostazioni che questo editor non può modificare. Resta in vigore così com'è salvato."
+          }
+        }
+      }
+    },
+    "This phone does not have permission to authorize connections. Re-pair it from Settings.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo telefono non ha il permesso di autorizzare connessioni. Riabbinalo da Impostazioni."
+          }
+        }
+      }
+    },
+    "This phone is no longer authorized. Re-pair it from Settings.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo telefono non è più autorizzato. Riabbinalo da Impostazioni."
+          }
+        }
+      }
+    },
+    "This removes the saved filter for this account.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo rimuove il filtro salvato per questo account."
+          }
+        }
+      }
+    },
+    "This task no longer waits for you.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa attività non attende più la tua conferma."
+          }
+        }
+      }
+    },
+    "This watch is waiting for your approval.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo watch attende la tua approvazione."
+          }
+        }
+      }
+    },
+    "This watch request expired before you decided.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa richiesta di watch è scaduta prima della tua decisione."
+          }
+        }
+      }
+    },
+    "Tool": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strumento"
+          }
+        }
+      }
+    },
+    "Touch and hold an access level to delete it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca e tieni premuto un livello di accesso per eliminarlo."
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riprova"
+          }
+        }
+      }
+    },
+    "Try loading latest again": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riprova a caricare la versione più recente"
+          }
+        }
+      }
+    },
+    "Unchanged": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invariati"
+          }
+        }
+      }
+    },
+    "Unpair": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabbina"
+          }
+        }
+      }
+    },
+    "Until you approve, firings keep using the current instructions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché non approvi, le attivazioni continuano a usare le istruzioni attuali."
+          }
+        }
+      }
+    },
+    "Use at most %lld characters.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa al massimo %lld caratteri."
+          }
+        }
+      }
+    },
+    "Use same sources and filters as Answer": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa le stesse sorgenti e gli stessi filtri di Answer"
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versione"
+          }
+        }
+      }
+    },
+    "View selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra selezionati"
+          }
+        }
+      }
+    },
+    "Voice": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voce"
+          }
+        }
+      }
+    },
+    "Voice conversation": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversazione vocale"
+          }
+        }
+      }
+    },
+    "Waiting for a free compile slot · %lld ahead": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di uno slot di compilazione libero · %lld davanti"
+          }
+        }
+      }
+    },
+    "Waiting for a free compile slot · next": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa di uno slot di compilazione libero · prossima"
+          }
+        }
+      }
+    },
+    "Waiting for you": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ti aspetta"
+          }
+        }
+      }
+    },
+    "Waiting for you to confirm it in your gateway's web portal. Until then it receives nothing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa della tua conferma nel portale web del gateway. Fino ad allora non riceve nulla."
+          }
+        }
+      }
+    },
+    "Waiting for you to confirm it. Until then it receives nothing.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa della tua conferma. Fino ad allora non riceve nulla."
+          }
+        }
+      }
+    },
+    "Watch": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch"
+          }
+        }
+      }
+    },
+    "Watches": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch"
+          }
+        }
+      }
+    },
+    "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch richiede Answer su ogni sorgente: l'agente scopre cosa ha rilevato un Watch solo chiedendolo ad Answer."
+          }
+        }
+      }
+    },
+    "What about new sources?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E le nuove sorgenti?"
+          }
+        }
+      }
+    },
+    "What should be shared?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa vuoi condividere?"
+          }
+        }
+      }
+    },
+    "What should this access level be called?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come vuoi chiamare questo livello di accesso?"
+          }
+        }
+      }
+    },
+    "What should this connection be allowed to do?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa può fare questa connessione?"
+          }
+        }
+      }
+    },
+    "What was asked": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa è stato chiesto"
+          }
+        }
+      }
+    },
+    "What would you like to change?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa vuoi modificare?"
+          }
+        }
+      }
+    },
+    "Which sources can Answer use?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quali sorgenti può usare Answer?"
+          }
+        }
+      }
+    },
+    "Which sources can Direct read?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quali sorgenti può leggere Direct?"
+          }
+        }
+      }
+    },
+    "Who can read this?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi può leggerlo?"
+          }
+        }
+      }
+    },
+    "Why it could not be compiled": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perché non è stato possibile compilarlo"
+          }
+        }
+      }
+    },
+    "Wire protocol": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protocollo wire"
+          }
+        }
+      }
+    },
+    "Working…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In corso…"
+          }
+        }
+      }
+    },
+    "You approved this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai approvato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "You denied this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai rifiutato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "Your decision could not be saved. Refresh and try again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile salvare la tua decisione. Aggiorna e riprova."
+          }
+        }
+      }
+    },
+    "Your gateway connection changed. Check your connection, then close and reopen this filter.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connessione al gateway è cambiata. Controlla la connessione, poi chiudi e riapri questo filtro."
+          }
+        }
+      }
+    },
+    "Your gateway takes this decision only in its web portal. Open the watch there to decide.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo gateway accetta questa decisione solo nel suo portale web. Apri lì il watch per decidere."
+          }
+        }
+      }
+    },
+    "Your privacy policy approved this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy ha approvato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "Your privacy policy denied this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua policy sulla privacy ha rifiutato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "Your unsaved decisions will be discarded. Review the latest settings before making changes again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le scelte non salvate verranno scartate. Rivedi le impostazioni più recenti prima di apportare di nuovo modifiche."
+          }
+        }
+      }
+    },
+    "access.release.policyMenu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy policy"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Policy sulla privacy"
+          }
+        }
+      }
+    },
+    "all content": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tutti i contenuti"
+          }
+        }
+      }
+    },
+    "device": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dispositivo"
+          }
+        }
+      }
+    },
+    "devices": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dispositivi"
+          }
+        }
+      }
+    },
+    "finished": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "terminato"
+          }
+        }
+      }
+    },
+    "folder": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartella"
+          }
+        }
+      }
+    },
+    "folders": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cartelle"
+          }
+        }
+      }
+    },
+    "held": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in pausa"
+          }
+        }
+      }
+    },
+    "hidden": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nascosti"
+          }
+        }
+      }
+    },
+    "item": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "elemento"
+          }
+        }
+      }
+    },
+    "items": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "elementi"
+          }
+        }
+      }
+    },
+    "no longer connected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "non più connesso"
+          }
+        }
+      }
+    },
+    "person": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "persona"
+          }
+        }
+      }
+    },
+    "running": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "attivo"
+          }
+        }
+      }
+    },
+    "shared": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "condivisi"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

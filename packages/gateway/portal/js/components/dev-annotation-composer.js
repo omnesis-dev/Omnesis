@@ -9,6 +9,7 @@
 // `omnesis dev-annotations`, not by the Omnesis agent.
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { useDialogFocus } from "./dialog-focus.js";
 import { createDevAnnotation } from "../api.js";
@@ -57,7 +58,7 @@ export function DevAnnotationComposer() {
       });
       close();
     } catch (err) {
-      setError(err?.message || "Failed to file annotation.");
+      setError(err?.message || t("debug.devAnnotation.failed"));
       setBusy(false);
     }
   }
@@ -70,27 +71,27 @@ export function DevAnnotationComposer() {
       onClick=${(event) => { event.stopPropagation(); close(); }}
     >
       <div ref=${panelRef} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby=${titleId} class="confirm-modal" onClick=${(ev) => ev.stopPropagation()}>
-        <div id=${titleId} class="confirm-modal-title">Developer annotation</div>
+        <div id=${titleId} class="confirm-modal-title">${t("debug.devAnnotation.title")}</div>
         <div class="confirm-modal-body">
           <span class="dev-annotation-target">${target.label}</span>
         </div>
         <form onSubmit=${submit}>
-          <label for=${inputId}>What needs attention?</label>
+          <label for=${inputId}>${t("debug.devAnnotation.promptLabel")}</label>
           <textarea
             id=${inputId}
             required
             ref=${inputRef}
             class="dev-annotation-textarea"
-            placeholder="What's wrong or inconsistent here?"
+            placeholder=${t("debug.devAnnotation.placeholder")}
             value=${note}
             onInput=${(ev) => setNote(ev.target.value)}
             rows="4"
           ></textarea>
           ${error ? html`<div class="dev-annotation-error" role="alert">${error}</div>` : null}
           <div class="confirm-modal-actions">
-            <button type="button" class="btn-ghost" onClick=${close}>Cancel</button>
+            <button type="button" class="btn-ghost" onClick=${close}>${t("debug.devAnnotation.cancel")}</button>
             <button type="submit" class="btn-primary" disabled=${busy || !note.trim()}>
-              ${busy ? "Filing…" : "File note"}
+              ${busy ? t("debug.devAnnotation.filing") : t("debug.devAnnotation.submit")}
             </button>
           </div>
         </form>

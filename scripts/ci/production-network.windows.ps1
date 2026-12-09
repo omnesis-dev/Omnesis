@@ -23,7 +23,10 @@ if ($Action -eq 'verify') {
   if ($process.StartTime.ToUniversalTime().Ticks -ne $saved.start) { throw 'DNS proxy process identity changed' }
   if ((Count-Refusals) -ne $saved.refusals -or (Count-Drops) -ne $saved.drops) { throw 'DNS_ISOLATION_VIOLATION: a protected question or a direct DNS bypass was attempted' }
   if (@(Get-NetFirewallProfile | Where-Object { -not $_.Enabled -or $_.DefaultOutboundAction -ne 'Block' }).Count) { throw 'DNS bypass firewall policy changed' }
-  Write-Output 'No protected questions or direct DNS bypass attempts after baseline'
+  # A proxy that stopped answering leaves the runner unable to reach GitHub.
+  try { $null = Resolve-DnsName -Name github.com -Type A -Server 127.0.0.1 -DnsOnly -QuickTimeout -ErrorAction Stop }
+  catch { throw 'DNS proxy stopped answering unrelated names' }
+  Write-Output 'No protected questions or direct DNS bypass attempts after baseline; unrelated DNS still answered'
   exit 0
 }
 if ($Action -eq 'negative-control') {

@@ -31,6 +31,7 @@ import {
   sqlTypeHints,
   WatchStateStore,
   type AnalyticsPort,
+  type DocumentTextReader,
   type JudgeRequest,
   type WatchFailure,
   type WatchLiveState,
@@ -58,6 +59,7 @@ import {
 import { WATCH_JOURNAL_FILENAME } from "./journal-path.js";
 import { LiveRecall } from "./recall.js";
 import { WatchTraceStore } from "./traces.js";
+import { readWatchDocumentText } from "./document-text.js";
 import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
 import type { PeopleDirectoryReader } from "./people-directory.js";
@@ -136,6 +138,7 @@ export interface WatchV2EngineOptions {
    * thread. Absent, every lookup reads the journal store's connection.
    */
   readonly journalHistories?: JournalHistoryReader;
+  readonly documentText?: DocumentTextReader;
   /** The materializer's lease on this file, so the two writers take turns. */
   readonly writes: WriteLease;
   readonly analyticsDb: AnalyticsDb | null;
@@ -185,6 +188,7 @@ export function createJudgeEvidenceReader(
       WHERE id = ?`,
   );
   return (request) => {
+    if (typeof request.evidence["body"] === "string") return Promise.resolve(request.evidence);
     const documentId = request.documentIds[0];
     // Without a revision fence there is no safe live-body lookup. Portable
     // structural evidence is already complete for the proposition.
@@ -266,6 +270,8 @@ export interface WatchV2Engine {
   health(): WatchLayerHealth;
   /** Let a watch run again after it was held. */
   reactivate(watchId: string): void;
+  /** Resume from the journal's head, synchronously, inside the caller's write turn. */
+  skipToHead(watchId: string): void;
   /** Why the runtime stopped a watch, or null if it did not. */
   failure(watchId: string): WatchFailure | null;
   /** Today's notification allowance and how much of it has been spent. */
@@ -514,6 +520,10 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     writes: options.writes,
     analytics,
     judge,
+    documentText:
+      options.documentText ??
+      ((document, terms, match) =>
+        Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms, match))),
     recall: new LiveRecall({ indexDb: options.indexDb, embedder: options.getEmbedder }),
     ontology: {
       db: options.ontologyDb,
@@ -622,6 +632,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     pending: (watchId) => host.pending(watchId),
     forget: (watchId) => host.forget(watchId),
     reactivate: (watchId) => host.reactivate(watchId),
+    skipToHead: (watchId) => host.skipToHead(watchId),
     failure: (watchId) => host.failure(watchId),
     deliveryToday: () => host.deliveryToday(),
     attemptedToday: (watchId) => host.attemptedToday(watchId),

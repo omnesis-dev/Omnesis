@@ -68,6 +68,9 @@ export const bundles = {
       "task-conversation.e2e.test.ts",
       "replay-scenarios.e2e.test.ts",
       "mcp-*.e2e.test.ts",
+      // Source filters: what an external agent may read under a filter, and
+      // the per-account details and lists it is decided by.
+      "filter-*.e2e.test.ts",
       "watch-*.e2e.test.ts",
       "japan-trip-deep-research.e2e.test.ts",
     ],
@@ -117,6 +120,7 @@ export const bundles = {
     tests: [
       "answer-boundary.e2e.test.ts",
       "approval-hook.e2e.test.ts",
+      "approval-hook-watches.e2e.test.ts",
       "notification-queue.e2e.test.ts",
       "push-transport-selection.e2e.test.ts",
       "relay-push.e2e.test.ts",
@@ -151,6 +155,7 @@ export const bundles = {
       "collector-parent-shutdown.e2e.test.ts",
       "windows-process-snapshot.e2e.test.ts",
       "sources-add-cli.e2e.test.ts",
+      "sign-in-several-accounts.e2e.test.ts",
       "declared-edges.e2e.test.ts",
       "fleet-update.e2e.test.ts",
       "fleet-update-agent-restart.e2e.test.ts",

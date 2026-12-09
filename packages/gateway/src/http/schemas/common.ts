@@ -73,6 +73,7 @@ export const deviceCapabilitySchema = z
     pairingNotifications: z.boolean().optional(),
     // The client can show and decide Tailscale join requests.
     tailscaleJoinNotifications: z.boolean().optional(),
+    watchApprovalNotifications: z.boolean().optional(),
     pushAppId: z.string().trim().min(1).max(255).optional(),
     // Lenient on purpose: a mode a newer client reports must not fail its
     // hello or pairing; `deviceTlsTrustMode` narrows it when read.
@@ -108,3 +109,6 @@ export const stringParamsSchema = z.record(z.string(), z.string());
 
 /** RFC 5322-ish basic email shape: `local@domain.tld`. */
 export const emailLikeSchema = z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "invalid email");
+
+/** A source's output version on the wire: a whole number, 0 meaning "none". */
+export const sourceVersionShape = z.number().int().min(0).max(1_000_000);

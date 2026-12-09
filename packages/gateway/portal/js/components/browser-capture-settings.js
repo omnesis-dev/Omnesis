@@ -2,22 +2,28 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // The capture settings every browser that captures pages shares — the desktop
-// extensions and Safari on a paired iPhone or iPad. They belong to the Web
-// Pages source, the gateway-hosted source every capturing browser writes to,
-// so the portal shows them in that source's settings. The portal edits one of
-// them, the page-screenshot switch; exclusions and the pause are edited from
-// the extension.
+// extensions and Safari on a paired iPhone or iPad. They belong to the source
+// those browsers write to: the one whose descriptor says it is set up through
+// the browser extension. The portal shows them in that source's settings and
+// edits one of them, the page-screenshot switch; exclusions and the pause are
+// edited from the extension.
 
 import { html } from "htm/preact";
 import { useEffect, useState } from "preact/hooks";
 import { getWebCapturePolicy, setWebCaptureScreenshots } from "../api.js";
+import { t } from "../lib/i18n.js";
 
-/** The id of the gateway-hosted source every capturing browser writes to. */
-const WEB_CAPTURE_SOURCE_ID = "web";
+/** Whether a source descriptor is the one capturing browsers write to. */
+export function isBrowserCaptureDescriptor(descriptor) {
+  return descriptor?.setupGuide === "browser-extension";
+}
 
-/** Whether `source` is the Web Pages source the browser capture settings apply to. */
+/**
+ * Whether `source`, a Sources row, is the one the browser capture settings
+ * apply to: its row carries `browserCapture`, read from its descriptor.
+ */
 export function isWebCaptureSource(source) {
-  return source?.id === WEB_CAPTURE_SOURCE_ID;
+  return source?.browserCapture === true;
 }
 
 export function BrowserCaptureSettings() {
@@ -60,19 +66,14 @@ export function BrowserCaptureSettings() {
           disabled=${policy === null || saving || unavailable}
           onChange=${toggle}
         />
-        <span>Save a screenshot of each page</span>
+        <span>${t("sources.browserCapture.saveScreenshots")}</span>
       </label>
       <p class="source-setting-hint">
-        Every browser that captures pages, Safari on a paired iPhone or iPad included, also saves a
-        screenshot of the visible part of each page it captures, shown as the page's preview.
-        Screenshots are not redacted the way captured text is: whatever the page shows on screen is
-        in the image. Each is deleted with its page. Off unless you turn it on; turning it off keeps
-        the screenshots already saved.
+        ${t("sources.browserCapture.hint")}
       </p>
       ${unavailable &&
       html`<p class="source-setting-banner error" role="status">
-        The preview store could not be opened, so this gateway keeps no screenshots and browsers
-        take none. See the gateway log.
+        ${t("sources.browserCapture.unavailable")}
       </p>`}
       ${error && html`<p class="source-setting-banner error" role="alert">${error}</p>`}
     </section>

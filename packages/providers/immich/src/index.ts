@@ -140,6 +140,7 @@ export function buildImmichProvider(
         icon: immichIcon,
         defaultSyncInterval: "30m",
         contract: {
+          outputRevision: 1,
           state: immichStateSpec,
           apiVersion: 2,
           requires: ["state-envelope", "typed-config"],
@@ -148,6 +149,7 @@ export function buildImmichProvider(
         urlPatterns: [{ regex: ASSET_URL_PATTERN, idGroup: 1 }],
         config: config.object({
           pageSize: config.number({
+            change: "next-sync",
             label: "Assets per request",
             default: DEFAULT_PAGE_SIZE,
             min: 10,
@@ -157,6 +159,7 @@ export function buildImmichProvider(
             help: "How many assets one request reads. Lower it if the Immich server is small and slows down during the first sync.",
           }),
           linkAddress: config.string({
+            change: "resync",
             label: "Address for links",
             placeholder: "https://photos.example.com",
             pattern: "^https?://\\S+$",

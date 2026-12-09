@@ -17,6 +17,7 @@
  */
 
 import { html } from "htm/preact";
+import { t } from "../lib/i18n.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import {
@@ -29,12 +30,16 @@ import {
 } from "../api.js";
 import { LoadMore } from "../components/load-more.js";
 import { Loading } from "../components/loading.js";
+import { TabBar } from "../components/tab-bar.js";
 import { navigate, replaceRoute } from "../lib/router.js";
 import { usePortalSignal } from "../lib/portal-signals.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { errorMessage, privacyCollection } from "./shared/privacy-vocabulary.js";
 import { SubscriptionApprovalList, SubscriptionApprovalRoute } from "./watches/approval.js";
-import { PrivacySubscriptionFiringRoute } from "./watches/firing.js";
+import { WatchFiringRoute } from "./watches/firing.js";
+import { WatchBreadcrumbs } from "./watches/breadcrumbs.js";
+import { WATCHES_PATH, watchPageHref } from "../lib/watch-paths.js";
+import { CompilingWatchRoute, compilingWatchDocument, findCompilingRequest } from "./watches/compiling.js";
 import { InstalledWatchList, InstalledWatchRoute } from "./watches/installed.js";
 import {
   installedWatchDocument,
@@ -123,8 +128,8 @@ export function DriftedWatchesBanner({
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
               ${driftedCount === 1
-                ? "1 watch is paused because the ontology it reads changed."
-                : `${driftedCount} watches are paused because the ontology they read changed.`}
+                ? t("content.watches.driftPausedOne")
+                : t("content.watches.driftPausedMany", { count: driftedCount })}
             </p>
           </div>
           ${onRestampAll
@@ -135,7 +140,7 @@ export function DriftedWatchesBanner({
                   disabled=${busy}
                   onClick=${onRestampAll}
                 >
-                  ${busy ? "Re-stamping…" : "Re-stamp all"}
+                  ${busy ? t("content.watches.restamping") : t("content.watches.restampAll")}
                 </button>
               </div>`
             : null}
@@ -144,24 +149,24 @@ export function DriftedWatchesBanner({
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${hasOutcome && refused.length === 0
       ? html`<div class="privacy-banner success" role="status">
-          Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
-            ? ` (${resumed} resumed)`
-            : ""}.
+          ${restamped.length === 1
+            ? t("content.watches.restampedOne", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "" })
+            : t("content.watches.restampedMany", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "" })}
         </div>`
       : null}
     ${hasOutcome && refused.length > 0
       ? html`<div class="privacy-banner warning watch-drift-banner" role="alert">
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
-              Re-stamped ${restamped.length} watch${restamped.length === 1 ? "" : "es"}${resumed > 0
-                ? ` (${resumed} resumed)`
-                : ""}; ${refused.length} refused and left paused.
+              ${restamped.length === 1
+                ? t("content.watches.restampedRefusedOne", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "", refused: refused.length })
+                : t("content.watches.restampedRefusedMany", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "", refused: refused.length })}
             </p>
             <ul class="watch-drift-diagnostics">
               ${refused.map((entry, index) => {
                 const first = watchDiagnosticsList(entry?.diagnostics)[0];
                 return html`<li key=${`${entry?.id ?? entry?.name ?? index}`}>
-                  <strong>${entry?.name ?? "Watch"}</strong>${first
+                  <strong>${entry?.name ?? t("content.watches.watchFallback")}</strong>${first
                     ? html`: ${first.code ? html`<code>${first.code}</code>${" "}` : null}${first.message}`
                     : ""}
                 </li>`;
@@ -175,6 +180,7 @@ export function DriftedWatchesBanner({
 
 export function WatchesDashboard() {
   const installed = useInstalledWatches();
+  const [view, setView] = useState("current");
   const [restampingAll, setRestampingAll] = useState(false);
   const [bulkOutcome, setBulkOutcome] = useState(null);
   const [bulkError, setBulkError] = useState(null);
@@ -211,8 +217,17 @@ export function WatchesDashboard() {
   usePortalSignal("watches", () => {
     approvalPage.refresh();
     agentRequests.reload();
+    installed.refresh();
   });
 
+  const pendingSubscriptions = new Set(approvalPage.items.map((approval) => approval.subscriptionId));
+  const visibleWatches = installed.watches.filter((watch) =>
+    !pendingSubscriptions.has(watch?.disclosure?.subscriptionId));
+  const currentWatches = visibleWatches.filter((watch) =>
+    watch.status !== "retired" && !["denied", "revoked", "expired"].includes(watch?.disclosure?.status));
+  const endedWatches = visibleWatches.filter((watch) => !currentWatches.includes(watch));
+  const failedRequests = agentRequests.requests.filter((request) => request.status !== "compiling");
+  const compilingRequests = agentRequests.requests.filter((request) => request.status === "compiling");
   const driftedCount = installed.watches.filter(isDriftedWatch).length;
 
   async function restampAll() {
@@ -237,8 +252,7 @@ export function WatchesDashboard() {
     <div class="privacy-view">
       <header class="privacy-page-header">
         <div>
-          <h1>Watches</h1>
-          <span class="experimental-tag">Experimental</span>
+          <h1>${t("content.watches.title")}</h1>
         </div>
       </header>
       ${compilerNotice
@@ -247,17 +261,17 @@ export function WatchesDashboard() {
             ${" "}<a href="/portal/settings/models" onClick=${(event) => {
               event.preventDefault();
               navigate("/portal/settings/models");
-            }}>Assign one in Models</a>.
+            }}>${t("content.watches.assignInModels")}</a>.
           </div>`
         : null}
       ${approvalPage.error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load watch requests: ${errorMessage(approvalPage.error)}</div>`
+        ? html`<div class="privacy-banner error" role="alert">${t("content.watches.loadRequestsFailed", { error: errorMessage(approvalPage.error) })}</div>`
         : null}
       ${installed.error
-        ? html`<div class="privacy-banner error" role="alert">Failed to load watches: ${installed.error}</div>`
+        ? html`<div class="privacy-banner error" role="alert">${t("content.watches.loadWatchesFailed", { error: installed.error })}</div>`
         : null}
       ${approvalPage.loading || installed.loading
-        ? html`<${Loading} label="Loading watches…" />`
+        ? html`<${Loading} label=${t("content.watches.loadingWatches")} />`
         : html`<div class="watch-list">
             ${installed.error
               ? null
@@ -268,18 +282,24 @@ export function WatchesDashboard() {
                   outcome=${bulkOutcome}
                   error=${bulkError}
                 />`}
-            <${AgentWatchRequestList} requests=${agentRequests.requests} />
+            <${AgentWatchRequestList} requests=${compilingRequests} />
             <${SubscriptionApprovalList} approvals=${approvalPage.items} />
             <${LoadMore}
               hasMore=${approvalPage.hasMore}
               loading=${approvalPage.loadingMore}
               error=${approvalPage.loadMoreError}
               onLoadMore=${approvalPage.loadMore}
-              label="Load more watch requests"
+              label=${t("content.watches.loadMoreRequests")}
             />
-            ${installed.error
-              ? null
-              : html`<${InstalledWatchList} watches=${installed.watches} />`}
+            ${endedWatches.length + failedRequests.length > 0 ? html`<${TabBar}
+              tabs=${[{key:"current",label:`Current (${currentWatches.length})`},
+                {key:"past",label:`Past (${endedWatches.length + failedRequests.length})`}]}
+              active=${view} onSelect=${setView} label=${t("watches.history")} />` : null}
+            ${view === "past" ? html`
+              <${AgentWatchRequestList} requests=${failedRequests} />
+              <${InstalledWatchList} watches=${endedWatches} showEmpty=${false} />`
+              : installed.error ? null : html`<${InstalledWatchList} watches=${currentWatches}
+                  showEmpty=${approvalPage.items.length === 0 && compilingRequests.length === 0} />`}
           </div>`}
     </div>
   `;
@@ -304,8 +324,11 @@ export function WatchesDashboard() {
  */
 export async function resolveWatchDetail(watchId) {
   try {
-    const watch = installedWatchDocument(await getWatchV2Watch(watchId));
+    const payload = await getWatchV2Watch(watchId);
+    const watch = installedWatchDocument(payload);
     if (watch) return { kind: "installed", watch };
+    const compiling = compilingWatchDocument(payload);
+    if (compiling) return { kind: "compiling", watch: compiling };
   } catch {
     // Not the runtime's, or a runtime that could not say. Either way the
     // subscription store is the other place this id can live.
@@ -317,10 +340,18 @@ export async function resolveWatchDetail(watchId) {
   } catch {
     // Neither store claims it.
   }
+  // A request still compiling on a gateway that cannot read one back as a
+  // watch: its page is drawn from the list of requests.
+  try {
+    const compiling = await findCompilingRequest(watchId);
+    if (compiling) return { kind: "compiling", watch: compiling };
+  } catch {
+    // No list of requests to look in.
+  }
   return { kind: "unknown" };
 }
 
-function WatchDetailRoute({ watchId }) {
+function WatchDetailRoute({ watchId, tab = "activity", seq = null }) {
   // `null` while neither store has been asked yet.
   const [resolved, setResolved] = useState(null);
   const generation = useRef(0);
@@ -338,50 +369,55 @@ function WatchDetailRoute({ watchId }) {
 
   if (resolved === null) {
     return html`<div class="privacy-view">
-      <a class="doc-back" href="/portal/watches" onClick=${(event) => {
-        event.preventDefault();
-        navigate("/portal/watches");
-      }}>← Watches</a>
-      <${Loading} label="Loading watch…" />
+      <${WatchBreadcrumbs} trail=${[{ label: null }]} />
+      <${Loading} label=${t("content.watches.loadingWatch")} />
     </div>`;
   }
   if (resolved.kind === "installed") {
-    return html`<${InstalledWatchRoute} watch=${resolved.watch} />`;
+    return html`<${InstalledWatchRoute} watch=${resolved.watch} tab=${tab} seq=${seq} />`;
+  }
+  if (resolved.kind === "compiling") {
+    // The compile ends on this page: the watch it made replaces it in place.
+    return html`<${CompilingWatchRoute}
+      watch=${resolved.watch}
+      onSettled=${(watch) => setResolved({ kind: "installed", watch })}
+      onGone=${() => replaceRoute(WATCHES_PATH)}
+    />`;
   }
   if (resolved.kind === "owned-by") {
-    return html`<${WatchRedirect} watchId=${resolved.watchId} />`;
+    return html`<${WatchRedirect} href=${watchPageHref(resolved.watchId, tab, seq)} />`;
   }
   return html`<div class="privacy-view">
-    <a class="doc-back" href="/portal/watches" onClick=${(event) => {
-      event.preventDefault();
-      navigate("/portal/watches");
-    }}>← Watches</a>
+    <${WatchBreadcrumbs} trail=${[{ label: t("content.watches.noWatchTitle") }]} />
     <div class="privacy-empty-state">
-      <strong>No watch here</strong>
-      <span>Nothing on this install answers to that id.</span>
+      <strong>${t("content.watches.noWatchTitle")}</strong>
+      <span>${t("content.watches.noWatchBody")}</span>
     </div>
   </div>`;
 }
 
 /**
- * Send a subscription address to the watch it is about.
+ * Send a subscription address to the watch it is about, on the same tab.
  *
  * Replaces rather than pushes: the old address is not a place, so a reader who
  * goes back should land where they came from rather than bounce through here
  * again.
  */
-function WatchRedirect({ watchId }) {
+function WatchRedirect({ href }) {
   useEffect(() => {
-    replaceRoute(`/portal/watches/${encodeURIComponent(watchId)}`);
-  }, [watchId]);
-  return html`<div class="privacy-view"><${Loading} label="Opening the watch…" /></div>`;
+    replaceRoute(href);
+  }, [href]);
+  return html`<div class="privacy-view"><${Loading} label=${t("content.watches.openingWatch")} /></div>`;
 }
 
 export function WatchesView({
   watchApprovalId = null,
   watchId = null,
   watchFiringId = null,
+  watchRecordId = null,
   watchCompileId = null,
+  watchTab = "activity",
+  watchSeq = null,
 }) {
   if (watchCompileId) {
     return html`<${WatchCompileRoute} key=${watchCompileId} runId=${watchCompileId} />`;
@@ -390,14 +426,15 @@ export function WatchesView({
     return html`<${SubscriptionApprovalRoute} key=${watchApprovalId} approvalId=${watchApprovalId} />`;
   }
   if (watchId && watchFiringId) {
-    return html`<${PrivacySubscriptionFiringRoute}
+    return html`<${WatchFiringRoute}
       key=${`${watchId}:${watchFiringId}`}
-      subscriptionId=${watchId}
+      ownerId=${watchId}
       firingId=${watchFiringId}
+      recordId=${watchRecordId}
     />`;
   }
   if (watchId) {
-    return html`<${WatchDetailRoute} key=${watchId} watchId=${watchId} />`;
+    return html`<${WatchDetailRoute} key=${watchId} watchId=${watchId} tab=${watchTab} seq=${watchSeq} />`;
   }
   return html`<${WatchesDashboard} />`;
 }

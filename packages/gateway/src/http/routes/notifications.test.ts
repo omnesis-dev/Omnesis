@@ -174,6 +174,13 @@ test("the Tailscale join header counts on its own, alongside the pairing one", a
     expect(response.status).toBe(204);
     return claim;
   };
+  expect(await claimWith({ "X-Omnesis-Watch-Approval-Notifications": "1" })).toHaveBeenCalledWith(
+    DEVICE_ID,
+    { watchApprovalNotifications: true },
+  );
+  expect(
+    await claimWith({ "X-Omnesis-Watch-Approval-Notifications": "true" }),
+  ).toHaveBeenCalledWith(DEVICE_ID);
   const both = {
     "X-Omnesis-Pairing-Notifications": "1",
     "X-Omnesis-Tailscale-Join-Notifications": "1",

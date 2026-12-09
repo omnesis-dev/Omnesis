@@ -180,6 +180,20 @@ describe("ModelManager", () => {
       expect(roles).toContain("entailment-verifier");
     });
 
+    it("offers the compiler only while Watches is enabled, independently of Brain", () => {
+      process.env.OMNESIS_EXPERIMENTAL = "1";
+      let watchesEnabled = false;
+      const mgr = new ModelManager({ modelsDir: dir, watchesEnabled: () => watchesEnabled });
+      const compiler = () =>
+        mgr.getOverview(fakeInference).capabilities.find((c) => c.role === "watch-compiler");
+      expect(compiler()).toBeUndefined();
+      watchesEnabled = true;
+      expect(compiler()).toMatchObject({ title: "Watch compiler", section: "cognition" });
+      expect(compiler()?.description).toContain("Agent model");
+      watchesEnabled = false;
+      expect(compiler()).toBeUndefined();
+    });
+
     it("offers calling models only while the independent Lab choice is enabled", () => {
       process.env.OMNESIS_EXPERIMENTAL = "1";
       let enabled = false;

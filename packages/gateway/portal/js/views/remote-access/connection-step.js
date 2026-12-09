@@ -12,6 +12,7 @@
 // Each option links to the full page that manages it.
 
 import { html } from "htm/preact";
+import { t, tRich } from "../../lib/i18n.js";
 import { useState } from "preact/hooks";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { setTailscaleEnabled } from "../../lib/tailscale-api.js";
@@ -43,11 +44,11 @@ function TailscaleInline({ tailscale }) {
   if (!state) return null;
   return html`${error &&
     html`<p class="remote-access-problem" role="alert">
-      ${error.message} <button type="button" class="remote-access-link" onClick=${() => error.retry()}>Try again</button>
+      ${error.message} <button type="button" class="remote-access-link" onClick=${() => error.retry()}>${t("access.remote.tryAgain")}</button>
     </p>`}
     ${phase === "connected"
       ? html`<p class="remote-access-ok" role="status">
-          <span aria-hidden="true">✓ </span>Connected as <code>${state.node?.dnsName ?? state.deviceName}</code>${state.certificate?.source === "tailscale" ? ", with a trusted certificate." : "."}
+          <span aria-hidden="true">✓ </span>${tRich("access.remote.conn.connectedAs", { name: html`<code>${state.node?.dnsName ?? state.deviceName}</code>`, suffix: state.certificate?.source === "tailscale" ? t("access.remote.conn.withTrustedCert") : "." })}
         </p>`
       : phase !== "off" &&
         html`<div class="tailscale-view remote-access-tailscale" aria-live="polite">
@@ -55,31 +56,30 @@ function TailscaleInline({ tailscale }) {
         </div>`}`;
 }
 
-const RELAY_TEXT =
-  "Reaches this gateway from any network, with nothing to install. Your traffic stays encrypted to this gateway; the relay carries it without reading it.";
+const RELAY_TEXT = () => t("access.remote.conn.relayText");
 
 /** The relay's connection under its option, once it is on. */
 function RelayInline({ status, phase }) {
   if (phase === "connected")
     return html`<p class="remote-access-ok" role="status">
-      <span aria-hidden="true">✓ </span>Connected${status.hostname && html` as <code>${status.hostname}</code>`}.
+      <span aria-hidden="true">✓ </span>${status.hostname ? tRich("access.remote.conn.relayConnectedAs", { hostname: html`<code>${status.hostname}</code>` }) : t("access.remote.conn.relayConnected")}
     </p>`;
   if (phase === "off") return null;
   return html`<p class="remote-access-muted" role="status">
-    ${phase === "disconnected" ? "Disconnected. It reconnects by itself; Manage relay says more." : "Connecting to the relay…"}
+    ${phase === "disconnected" ? t("access.remote.conn.relayDisconnected") : t("access.remote.conn.relayConnecting")}
   </p>`;
 }
 
 const FIRST_CHOICES = [
   {
     value: "tailscale",
-    title: "Tailscale",
-    text: "A device that pairs gets the Tailscale address, which keeps its traffic on your Tailscale network.",
+    get title() { return t("access.remote.conn.first.tailscaleTitle"); },
+    get text() { return t("access.remote.conn.first.tailscaleText"); },
   },
   {
     value: "relay",
-    title: "Omnesis relay",
-    text: "A device that pairs gets the relay address, which works on every device with nothing to install.",
+    get title() { return t("access.remote.conn.first.relayTitle"); },
+    get text() { return t("access.remote.conn.first.relayText"); },
   },
 ];
 
@@ -98,7 +98,7 @@ export function FirstChoice({ remote, setRemote }) {
     try {
       setRemote(await updateRemoteAccess({ first }));
     } catch (cause) {
-      setError(cause?.serverMessage || "Couldn't save the order. Try again.");
+      setError(cause?.serverMessage || t("access.remote.conn.first.saveError"));
     } finally {
       setSaving("");
     }
@@ -107,7 +107,7 @@ export function FirstChoice({ remote, setRemote }) {
   return html`<div class="remote-access-first">
     <span class="remote-access-mark" aria-hidden="true">i</span>
     <div class="remote-access-first-controls" role="radiogroup" aria-labelledby="remote-access-first-label">
-      <span id="remote-access-first-label" class="remote-access-item-title">Network priority</span>
+      <span id="remote-access-first-label" class="remote-access-item-title">${t("access.remote.conn.first.label")}</span>
       ${FIRST_CHOICES.map(
         (choice) => html`<label key=${choice.value} class="remote-access-first-choice" title=${choice.text}>
           <input
@@ -185,14 +185,14 @@ export function ConnectionStep({
   };
 
   const relayText = relayReady
-    ? RELAY_TEXT
-    : html`Needs an Omnesis account.${" "}<button type="button" class="remote-access-link" onClick=${onGetAccount}>Set one up in step 1</button>; your choices here are kept.`;
+    ? RELAY_TEXT()
+    : html`${t("access.remote.conn.needsAccount")}${" "}<button type="button" class="remote-access-link" onClick=${onGetAccount}>${t("access.remote.conn.setUpStep1")}</button>${t("access.remote.conn.choicesKept")}`;
 
   return html`<${StepFrame}
     flow=${flow}
     steps=${steps}
-    heading="How should your devices reach this gateway when they are away from home?"
-    blurb="At home they always connect directly, over your home network. Choose any of these; they work side by side."
+    heading=${t("access.remote.conn.heading")}
+    blurb=${t("access.remote.conn.blurb")}
     headingRef=${headingRef}
     error=${error}
     onStep=${onStep}
@@ -204,8 +204,8 @@ export function ConnectionStep({
       ${tailscaleEmbed &&
       html`<${WayOption}
         id="remote-access-way-tailscale"
-        title="Give this gateway its own Tailscale device"
-        text="Your phone and laptop reach it through your Tailscale network. Each needs the Tailscale app."
+        title=${t("access.remote.conn.tailscaleTitle")}
+        text=${t("access.remote.conn.tailscaleText")}
         checked=${shown(tailscale.busy, tailscaleOn)}
         disabled=${!tailscale.state || tailscaleBusy}
         onChange=${chooseTailscale}
@@ -213,16 +213,16 @@ export function ConnectionStep({
         html`<${TailscaleInline} tailscale=${tailscale} />
           ${tailscaleOn &&
           html`<p class="remote-access-more">
-            <${ManageButton} href=${TAILSCALE_PAGE} label="Manage Tailscale device" />
+            <${ManageButton} href=${TAILSCALE_PAGE} label=${t("access.remote.conn.manageTailscale")} />
           </p>`}`}
       />`}
       ${host?.state !== "unsupported" &&
       html`<${WayOption}
         id="remote-access-way-host"
-        title="Tailscale on this computer"
+        title=${t("access.remote.conn.hostTitle")}
         text=${host?.state === "missing"
-          ? html`Install Tailscale on this computer to use this.${" "}<${InstallTailscale} />`
-          : "Serve this gateway from the Tailscale app already on this computer."}
+          ? html`${t("access.remote.conn.hostInstall")}${" "}<${InstallTailscale} />`
+          : t("access.remote.conn.hostText")}
         checked=${hostChosen}
         disabled=${host?.state === "missing"}
         onChange=${chooseHost}
@@ -232,7 +232,7 @@ export function ConnectionStep({
       ${relay &&
       html`<${WayOption}
         id="remote-access-way-relay"
-        title="Use the Omnesis relay"
+        title=${t("access.remote.conn.relayTitle")}
         text=${relayText}
         checked=${shown(relay.busy, relayOn)}
         disabled=${!relayReady || relayBusy || !(relayOn ? relayStatus.can?.disable : relayStatus.can?.enable)}
@@ -242,13 +242,13 @@ export function ConnectionStep({
           ${relay.error && html`<p class="remote-access-problem" role="alert">${relay.error}</p>`}
           ${relayReady &&
           html`<p class="remote-access-more">
-            <${ManageButton} href=${RELAY_PAGE} label="Manage relay" />
+            <${ManageButton} href=${RELAY_PAGE} label=${t("access.remote.conn.manageRelay")} />
           </p>`}`}
       />`}
       <${WayOption}
         id="remote-access-way-domain"
-        title="My own domain or reverse proxy"
-        text="An https address you run in front of this gateway. Omnesis checks that it works."
+        title=${t("access.remote.conn.domainTitle")}
+        text=${t("access.remote.conn.domainText")}
         checked=${flow.domain}
         onChange=${chooseDomain}
         body=${flow.domain &&

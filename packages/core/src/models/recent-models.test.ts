@@ -16,12 +16,18 @@ describe("siblingRolesForRecentModels", () => {
       "agent",
       "privacy-reviewer",
       "background-agent",
+      "watch-compiler",
       "watch-judge",
     ]);
   });
 
   it("is symmetric: every chat role sees the same group", () => {
-    for (const role of ["privacy-reviewer", "background-agent", "watch-judge"] as const) {
+    for (const role of [
+      "privacy-reviewer",
+      "background-agent",
+      "watch-compiler",
+      "watch-judge",
+    ] as const) {
       expect(siblingRolesForRecentModels(role)).toEqual(siblingRolesForRecentModels("agent"));
     }
   });

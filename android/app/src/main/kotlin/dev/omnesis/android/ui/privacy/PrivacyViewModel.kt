@@ -22,11 +22,15 @@ import dev.omnesis.android.transport.dto.PrivacyExchangeWorkflow
 import dev.omnesis.android.transport.dto.PrivacyReviewerHealth
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalsEnvelope
+import dev.omnesis.android.transport.dto.WatchAgentActivity
+import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.appendUnique
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.gatewayErrorDetail
 import dev.omnesis.android.ui.common.prependUnique
+import dev.omnesis.android.ui.watches.watchHasInstructionChange
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -95,11 +99,31 @@ data class PrivacyUiState(
     val approvalErrors: Map<String, String> = emptyMap(),
     val resolution: PrivacyResolutionCopy? = null,
 
-    // ── Watch requests: watches asked for and not yet decided. A watch that is already
-    // running is not here — it lives on the Watches screen with everything else it does.
+    // ── Watch reviews: every watch an agent asked for, decided or not, newest first. Those
+    // still waiting are pinned above the timeline; the rest are timeline rows. A watch that
+    // is already running is not here — it lives on the Watches screen.
     val subscriptionApprovals: List<PrivacySubscriptionApprovalSummary> = emptyList(),
     val subscriptionApprovalsTotalCount: Int = subscriptionApprovals.size,
     val subscriptionApprovalsPaging: CursorPagingState = CursorPagingState(),
+    /** The first read of the reviews has settled, whatever it found. */
+    val subscriptionApprovalsLoaded: Boolean = false,
+    /** The gateway has no watch reviews to list (its route answered 404). */
+    val subscriptionApprovalsUnavailable: Boolean = false,
+
+    // ── Watch activity: what connected agents did with watches, read only while the gateway
+    // has Watches on.
+    val watchesEnabled: Boolean = false,
+    val watchActivity: List<WatchAgentActivity> = emptyList(),
+    val watchActivityPaging: CursorPagingState = CursorPagingState(),
+    val watchActivityLoaded: Boolean = false,
+    /** The gateway has no activity ledger (404: an older gateway, or Watches off there). */
+    val watchActivityUnavailable: Boolean = false,
+    /**
+     * Watches whose agent asked to change what they do when they fire, waiting for the owner.
+     * Pinned beside the watch requests; each is decided on its watch's page. Empty on a gateway
+     * without them.
+     */
+    val instructionChanges: List<WatchRecordDto> = emptyList(),
 
     val reviewerHealth: PrivacyReviewerHealth? = null,
     val error: Throwable? = null,
@@ -108,12 +132,9 @@ data class PrivacyUiState(
     val pendingReviews: List<PrivacyExchangePresentation>
         get() = exchanges.filter(::isPendingPrivacyReview).take(MAX_PINNED_REVIEWS)
 
-    /** Everything the pinned cards do not already show. */
-    val feed: List<PrivacyExchangePresentation>
-        get() {
-            val pinned = pendingReviews.mapTo(hashSetOf()) { it.taskId }
-            return exchanges.filterNot { it.taskId in pinned }
-        }
+    /** Watch requests waiting for a decision, pinned above the timeline. */
+    val pendingWatchRequests: List<PrivacySubscriptionApprovalSummary>
+        get() = subscriptionApprovals.filter { it.status == "pending" }
 
     companion object {
         /**
@@ -158,6 +179,8 @@ internal fun mergePrivacySubscriptionApprovals(
 ): PrivacyUiState = current.copy(
     subscriptionApprovals = approvals.approvals,
     subscriptionApprovalsTotalCount = approvals.totalCount,
+    subscriptionApprovalsLoaded = true,
+    subscriptionApprovalsUnavailable = false,
 )
 
 internal data class PrivacyApprovalPageMerge<T>(
@@ -248,14 +271,36 @@ class PrivacyViewModel @Inject constructor(
     subscriptionResolutionBus: PrivacySubscriptionResolutionBus,
     /** The shared loaded catalog, so a held answer's citations name their sources. */
     val catalog: SourceCatalog,
+    private val agentLogos: AgentLogoStore,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(PrivacyUiState())
+    private val _state = MutableStateFlow(PrivacyUiState(watchesEnabled = session.lab.value.watches))
     val state = _state.asStateFlow()
     private val requestGate = PrivacyRequestGate()
     private var subscriptionsGeneration = 0L
+    private var activityGeneration = 0L
+    private var instructionChangesGeneration = 0L
+
+    /** Agent logos fetched from the paired gateway, by [AgentLogo.key]. */
+    val logos = agentLogos.logos
 
     init {
         load()
+        viewModelScope.launch {
+            session.lab.collect { lab ->
+                if (lab.watches == _state.value.watchesEnabled) return@collect
+                _state.value = _state.value.copy(watchesEnabled = lab.watches)
+                refreshWatchActivity()
+                refreshInstructionChanges()
+            }
+        }
+        viewModelScope.launch {
+            _state.collect { current ->
+                val clients = current.exchanges.map { it.externalAgent.clientName } +
+                    current.subscriptionApprovals.map { it.integration.clientName } +
+                    current.watchActivity.map { it.connection.externalAgent.clientName }
+                agentLogos.ensure(clients.mapNotNullTo(hashSetOf()) { agentLogoFor(it) })
+            }
+        }
         viewModelScope.launch {
             resolutionBus.resolved.collect {
                 refreshActivity()
@@ -268,7 +313,10 @@ class PrivacyViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            subscriptionResolutionBus.changed.collect { refreshSubscriptions() }
+            subscriptionResolutionBus.changed.collect {
+                refreshSubscriptions()
+                refreshInstructionChanges()
+            }
         }
     }
 
@@ -280,7 +328,36 @@ class PrivacyViewModel @Inject constructor(
      */
     fun load(showLoadingIndicator: Boolean = true) {
         refreshSubscriptions()
+        refreshWatchActivity()
+        refreshInstructionChanges()
         refreshActivity(showLoadingIndicator = showLoadingIndicator)
+    }
+
+    /**
+     * Read which watches have an instruction change waiting, from the listing every watch row
+     * comes from. Best effort: a gateway without Watches or without the marker has none, and any
+     * other failure keeps the last answer.
+     */
+    private fun refreshInstructionChanges() {
+        val generation = ++instructionChangesGeneration
+        if (!_state.value.watchesEnabled) {
+            _state.value = _state.value.copy(instructionChanges = emptyList())
+            return
+        }
+        viewModelScope.launch {
+            val watches = try {
+                session.requireSession().watches.list()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                if (generation == instructionChangesGeneration && error is GatewayException.NotFound) {
+                    _state.value = _state.value.copy(instructionChanges = emptyList())
+                }
+                return@launch
+            }
+            if (generation != instructionChangesGeneration) return@launch
+            _state.value = _state.value.copy(instructionChanges = watches.filter(::watchHasInstructionChange))
+        }
     }
 
     /**
@@ -433,7 +510,7 @@ class PrivacyViewModel @Inject constructor(
         val approvalRefresh = _state.value.subscriptionApprovalsPaging.beginRefresh()
         _state.value = _state.value.copy(subscriptionApprovalsPaging = approvalRefresh.state)
         viewModelScope.launch {
-            runCatching { session.requireSession().admin.privacySubscriptionApprovals() }.fold(
+            runCatching { session.requireSession().admin.privacySubscriptionApprovals(status = null) }.fold(
                 onSuccess = { approvals ->
                     if (generation != subscriptionsGeneration) return@fold
                     val latest = _state.value
@@ -455,6 +532,8 @@ class PrivacyViewModel @Inject constructor(
                         _state.value.copy(
                             subscriptionApprovals = emptyList(),
                             subscriptionApprovalsTotalCount = 0,
+                            subscriptionApprovalsLoaded = true,
+                            subscriptionApprovalsUnavailable = true,
                             subscriptionApprovalsPaging =
                                 _state.value.subscriptionApprovalsPaging.finishRefresh(
                                     approvalRefresh.request,
@@ -463,6 +542,7 @@ class PrivacyViewModel @Inject constructor(
                         )
                     } else {
                         _state.value.copy(
+                            subscriptionApprovalsLoaded = true,
                             subscriptionApprovalsPaging =
                                 _state.value.subscriptionApprovalsPaging.failRefresh(
                                     approvalRefresh.request,
@@ -486,6 +566,7 @@ class PrivacyViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 session.requireSession().admin.privacySubscriptionApprovals(
+                    status = null,
                     cursor = started.request.cursor,
                 )
             }.fold(
@@ -518,6 +599,105 @@ class PrivacyViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Read the newest page of watch activity, while the gateway has Watches on. A 404 is an older
+     * gateway, or Watches switched off there: no activity to show, never a failure.
+     */
+    private fun refreshWatchActivity() {
+        val generation = ++activityGeneration
+        if (!_state.value.watchesEnabled) {
+            _state.value = _state.value.copy(
+                watchActivity = emptyList(),
+                watchActivityPaging = CursorPagingState(),
+                watchActivityLoaded = true,
+                watchActivityUnavailable = true,
+            )
+            return
+        }
+        val refresh = _state.value.watchActivityPaging.beginRefresh()
+        _state.value = _state.value.copy(watchActivityPaging = refresh.state)
+        viewModelScope.launch {
+            runCatching { session.requireSession().watches.agentActivity() }.fold(
+                onSuccess = { page ->
+                    if (generation != activityGeneration) return@fold
+                    val latest = _state.value
+                    if (!latest.watchActivityPaging.owns(refresh.request)) return@fold
+                    _state.value = latest.copy(
+                        watchActivity = page.items.distinctBy { "${it.kind}:${it.id}" },
+                        watchActivityLoaded = true,
+                        watchActivityUnavailable = false,
+                        watchActivityPaging = latest.watchActivityPaging.finishRefresh(refresh.request, page.nextCursor),
+                    )
+                },
+                onFailure = { error ->
+                    if (generation != activityGeneration) return@fold
+                    val latest = _state.value
+                    _state.value = if (error is GatewayException.NotFound) {
+                        latest.copy(
+                            watchActivity = emptyList(),
+                            watchActivityLoaded = true,
+                            watchActivityUnavailable = true,
+                            watchActivityPaging = latest.watchActivityPaging.finishRefresh(refresh.request, null),
+                        )
+                    } else {
+                        latest.copy(
+                            watchActivityLoaded = true,
+                            watchActivityPaging = latest.watchActivityPaging.failRefresh(refresh.request, error),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun loadMoreWatchActivity() {
+        val current = _state.value
+        if (shouldRetryPrivacyApprovalRefresh(current.watchActivityPaging)) {
+            refreshWatchActivity()
+            return
+        }
+        val started = current.watchActivityPaging.beginLoadMore() ?: return
+        _state.value = current.copy(watchActivityPaging = started.state)
+        viewModelScope.launch {
+            runCatching {
+                session.requireSession().watches.agentActivity(cursor = started.request.cursor)
+            }.fold(
+                onSuccess = { page ->
+                    val latest = _state.value
+                    val merged = mergePrivacyApprovalPage(
+                        currentItems = latest.watchActivity,
+                        paging = latest.watchActivityPaging,
+                        request = started.request,
+                        incomingItems = page.items,
+                        nextCursor = page.nextCursor,
+                        totalCount = 0,
+                    ) { "${it.kind}:${it.id}" } ?: return@fold
+                    _state.value = latest.copy(watchActivity = merged.items, watchActivityPaging = merged.paging)
+                },
+                onFailure = { error ->
+                    _state.value = _state.value.copy(
+                        watchActivityPaging = _state.value.watchActivityPaging.failLoadMore(started.request, error),
+                    )
+                },
+            )
+        }
+    }
+
+    /** "Load older activity": the next page of every ledger whose page could move the timeline. */
+    fun loadOlder(sources: Collection<AuditSource>) {
+        if (AuditSource.ANSWER in sources) loadMoreExchanges()
+        if (AuditSource.REVIEWS in sources) loadMoreSubscriptionApprovals()
+        if (AuditSource.WATCHES in sources) loadMoreWatchActivity()
+    }
+
+    fun retry(source: AuditSource) {
+        when (source) {
+            AuditSource.ANSWER -> refreshActivity(showLoadingIndicator = false)
+            AuditSource.REVIEWS -> refreshSubscriptions()
+            AuditSource.WATCHES -> refreshWatchActivity()
+            AuditSource.DIRECT -> Unit
+        }
+    }
 }
 
 /** Prefer an actionable gateway detail, then use the shared transport vocabulary. */

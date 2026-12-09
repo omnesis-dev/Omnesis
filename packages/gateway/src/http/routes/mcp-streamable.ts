@@ -13,6 +13,7 @@ import { tryDeviceId, type DeviceId } from "@omnesis/types";
 import { bodyLimit } from "hono/body-limit";
 import { resolveRequestOAuthUrls } from "../oauth-request.js";
 
+import { watchRefusalAnswerProjection } from "../watch-refusal-answer.js";
 import { registerNotesMcpTool, NOTES_MCP_INSTRUCTIONS } from "../../mcp/notes-server.js";
 import { notesRateLimiter } from "../../rate-limit.js";
 import {
@@ -77,9 +78,11 @@ import {
   McpWatchToolError,
   registerWatchMcpTools,
   WATCHES_MCP_INSTRUCTIONS,
+  WATCHES_PLUGIN_MCP_INSTRUCTIONS,
 } from "../../mcp/watch-tools.js";
 import {
   ConnectionWatchError,
+  watchErrorSummary,
   connectionFiringAnswerRequestId,
   type ConnectionWatchService,
 } from "../../subscriptions/connection-watches.js";
@@ -380,7 +383,10 @@ function streamAccess(
   if (!eventTicketUnrevoked(events.db, scope.ticket.id)) return "held";
   const watches = deps.connectionWatches?.();
   if (!watches) return "held";
-  return watches.keepsStandingWatch(scope, scope.ticket.watchId) ? "receive" : "ended";
+  return (watches.keepsLifecycleWatch?.(scope, scope.ticket.watchId) ??
+    watches.keepsStandingWatch(scope, scope.ticket.watchId))
+    ? "receive"
+    : "ended";
 }
 
 /**
@@ -414,7 +420,11 @@ function createTicketStreamHandler(
         writer: events.writer,
         scope,
         access: () => streamAccess(deps, events, scope),
-        keepsWatch: (watchId) => watchId === ticket.watchId,
+        keepsWatch: (watchId) =>
+          deps
+            .connectionWatches?.()
+            ?.keepsStandingWatch({ grantId: ticket.grantId, agent: ticket.agent }, watchId) ??
+          false,
         shutdown,
         ...(events.streamTiming ? { timing: events.streamTiming } : {}),
       });
@@ -541,6 +551,7 @@ function createUnifiedHandler(
       const instructions = renderUnifiedInstructions({
         hasNotes: notesAvailable,
         hasWatches: watchesAvailable,
+        watchesForPlugin: deliveryTickets,
         hasAnswer: answerAvailable,
         hasDirect: directAvailable,
         directInstructions: manifest?.instructions,
@@ -776,6 +787,11 @@ function createUnifiedHandler(
                           : {}),
                       },
                     );
+                    if (answerAuthorization?.scopePolicies.length)
+                      answerService.assertTaskScopeCurrent(
+                        egress.response.taskId,
+                        answerAuthorization,
+                      );
                     return { response: egress.response, profile };
                   } catch (error) {
                     throw asAnswerHttpError(error);
@@ -824,6 +840,14 @@ function createUnifiedHandler(
                             : {}),
                       },
                     );
+                    // A firing's task is released through the firing's own
+                    // boundary; every other task is checked against this
+                    // connection's filters as they stand now.
+                    if (!firingTask && answerAuthorization?.scopePolicies.length)
+                      answerService.assertTaskScopeCurrent(
+                        egress.response.taskId,
+                        answerAuthorization,
+                      );
                     return egress.response;
                   } catch (error) {
                     throw asAnswerHttpError(error);
@@ -857,6 +881,7 @@ function createUnifiedHandler(
                 ...(grouping.conversationId ? { conversationId: grouping.conversationId } : {}),
                 ...(grouping.workflowId ? { workflowId: grouping.workflowId } : {}),
               };
+              const scopeCapture = deps.directBoundary!.captureScope(directAuthorization!);
               try {
                 const result = await auditedInvocation(
                   deps,
@@ -875,6 +900,7 @@ function createUnifiedHandler(
                       ...(options?.timeZone ? { timeZone: options.timeZone } : {}),
                       rateAlreadyCharged: false,
                       authorization: directAuthorization!,
+                      ...(scopeCapture ? { scopeReads: scopeCapture.observer } : {}),
                     }),
                   (result) => (result.kind === "error" ? "refused" : "ok"),
                 );
@@ -883,6 +909,7 @@ function createUnifiedHandler(
                   outcome: result.kind === "error" ? "refused" : "ok",
                   result,
                 });
+                scopeCapture?.assertCurrent();
                 return result;
               } catch (error) {
                 await recordDirectTranscript(deps, auth, {
@@ -897,34 +924,69 @@ function createUnifiedHandler(
         );
       }
       if (watchesAvailable && eventsDialect !== null && watchService && deps.mcpEvents) {
-        const watchCall = <T>(
+        /**
+         * One watch tool call, recorded on the access ledger.
+         *
+         * A watch call's result is the connection's own watch — its words,
+         * ids and status, nothing from the corpus — and the call has already
+         * acted by the time it is recorded: a create can take seconds, and
+         * the bearer that was live when it arrived may have expired since.
+         * So its row is recorded without re-checking that authority, and a
+         * row that cannot be written at all is logged without taking back an
+         * answer whose action already happened; an agent told that a create
+         * failed makes the watch again. The one exception is a delivery
+         * ticket, a credential, which is released only once its row is
+         * written by authority that still holds.
+         */
+        const watchCall = async <T>(
           tool: string,
           run: () => Promise<T>,
           subjectOf?: (result: T | undefined) => McpToolInvocationSubject | undefined,
-        ): Promise<T> =>
-          auditedInvocation(
-            deps,
-            auth,
-            "watches",
-            tool,
-            undefined,
-            async () => {
-              try {
-                return await run();
-              } catch (error) {
-                throw asWatchToolError(error);
-              }
-            },
-            () => "ok",
-            false,
-            subjectOf,
-          );
+          releasesCredential = false,
+        ): Promise<T> => {
+          let ran: { value: T } | undefined;
+          try {
+            return await auditedInvocation(
+              deps,
+              auth,
+              "watches",
+              tool,
+              undefined,
+              async () => {
+                try {
+                  const value = await run();
+                  ran = { value };
+                  return value;
+                } catch (error) {
+                  throw asWatchToolError(error);
+                }
+              },
+              () => "ok",
+              false,
+              subjectOf,
+              releasesCredential,
+            );
+          } catch (error) {
+            if (ran === undefined || releasesCredential) throw error;
+            log.warn(
+              `Watch tool ${tool} acted but its call was not recorded: ${watchErrorSummary(error)}`,
+            );
+            return ran.value;
+          }
+        };
         registerWatchMcpTools(server, {
           create: (input) =>
             watchCall(
               "create_watch",
               () =>
                 watchService.start(connectionCaller, {
+                  ...(answerService && answerAuthorization
+                    ? (watchRefusalAnswerProjection({
+                        service: answerService,
+                        ownerId,
+                        authorization: answerAuthorization,
+                      }) ?? {})
+                    : {}),
                   condition: input.condition,
                   ...(input.label ? { label: input.label } : {}),
                   ...(input.purpose ? { purpose: input.purpose } : {}),
@@ -939,14 +1001,14 @@ function createUnifiedHandler(
                 started?.status === "ready"
                   ? { watchId: started.watch.watchId }
                   : started?.status === "compiling"
-                    ? { compiling: true }
+                    ? { watchId: started.watchId, compiling: true }
                     : undefined,
             ),
-          list: () => watchCall("list_watches", async () => watchService.list(connectionCaller)),
+          list: () => watchCall("list_watches", async () => watchService.listAll(connectionCaller)),
           get: (watchId) =>
             watchCall(
               "get_watch",
-              async () => watchService.get(connectionCaller, watchId),
+              async () => watchService.read(connectionCaller, watchId),
               () => ({ watchId }),
             ),
           testRoute: (watchId) =>
@@ -982,6 +1044,7 @@ function createUnifiedHandler(
                     "get_watch_ticket",
                     () => watchService.issueTicket(connectionCaller, watchId),
                     () => ({ watchId }),
+                    true,
                   );
                   return { ...ticket, resource };
                 },
@@ -1205,6 +1268,12 @@ async function auditedInvocation<T>(
   auditAtEgress = false,
   /** What the call was about, from what it named or, on success, returned. */
   subjectOf?: (result: T | undefined) => McpToolInvocationSubject | undefined,
+  /**
+   * Whether a successful result is released only while the call's authority
+   * still holds. Every corpus result is; a call whose result carries nothing
+   * from the corpus may record its row without that check.
+   */
+  releaseNeedsAuthority = true,
 ): Promise<T> {
   const principalId = optionalStringExtra(auth, "principalId");
   if (!principalId) throw new ForbiddenError("Authenticated MCP principal identity is missing.");
@@ -1268,7 +1337,7 @@ async function auditedInvocation<T>(
     await deps.recordMcpToolInvocation({
       ...auditBase,
       outcome: signal?.aborted ? "cancelled" : classify(result),
-      requireActiveAuthority: true,
+      requireActiveAuthority: releaseNeedsAuthority,
       ...(subject ? { subject } : {}),
     });
   }
@@ -1400,6 +1469,8 @@ function invocationFailureOutcome(
 function renderUnifiedInstructions(input: {
   hasNotes?: boolean;
   hasWatches?: boolean;
+  /** The session is the Omnesis plugin's, which follows each watch itself. */
+  watchesForPlugin?: boolean;
   hasAnswer: boolean;
   hasDirect: boolean;
   directInstructions?: string;
@@ -1421,7 +1492,11 @@ function renderUnifiedInstructions(input: {
     answerInstructions,
     directInstructions,
     input.hasNotes ? NOTES_MCP_INSTRUCTIONS : null,
-    input.hasWatches ? WATCHES_MCP_INSTRUCTIONS : null,
+    input.hasWatches
+      ? input.watchesForPlugin
+        ? WATCHES_PLUGIN_MCP_INSTRUCTIONS
+        : WATCHES_MCP_INSTRUCTIONS
+      : null,
     unavailable,
   ]
     .filter((value): value is string => value !== null)
@@ -1513,20 +1588,30 @@ function asWatchToolError(error: unknown): unknown {
   switch (error.code) {
     case "unsupported_condition":
       return new McpWatchToolError(
-        ["That condition could not be turned into a watch.", ...error.reasons].join(" "),
+        [
+          "That condition could not be turned into a watch.",
+          ...error.reasons,
+          ...(error.refusalAnswerTaskId
+            ? [`Read its explanation with get_answer_status taskId=${error.refusalAnswerTaskId}.`]
+            : []),
+        ].join(" "),
       );
     case "no_compiler":
       return new McpWatchToolError(
-        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to the background agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
+        "Omnesis has no model assigned to compile watches. Ask the user to assign a model to Watch compiler or the interactive Agent in Omnesis (Settings, Models), then try again. Retrying before that will not help.",
       );
     case "busy":
       return new McpWatchToolError(
         "Omnesis could not compile the watch right now. Try again in a minute with the same requestId.",
       );
-    case "conflict":
+    case "request_conflict":
       return new McpWatchToolError(
         "This requestId already names a different watch. Use a new requestId.",
       );
+    case "conflict":
+      // The watch service's own fixed sentences, saying why the request cannot
+      // be honoured as asked.
+      return new McpWatchToolError(error.message);
     case "limit":
       return new McpWatchToolError(
         "This connection has reached its limit of watches. Delete one before creating another.",
@@ -1536,6 +1621,10 @@ function asWatchToolError(error: unknown): unknown {
       return new McpWatchToolError(error.message);
     case "not_found":
       return new McpWatchToolError("No watch with that id belongs to this connection.");
+    case "compiling":
+      return new McpWatchToolError(
+        "This watch is still compiling, which usually takes one to several minutes. Check it with get_watch about once a minute and try again once it is no longer compiling.",
+      );
     case "unavailable":
       return new McpWatchToolError("Watches are not available for this connection right now.");
   }

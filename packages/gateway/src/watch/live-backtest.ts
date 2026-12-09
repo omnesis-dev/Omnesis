@@ -67,6 +67,7 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
     if (node.wouldAsk > 0) reachByNode[node.nodeId] = node.wouldAsk;
   }
   const failed = report.failed?.[0];
+  const nominations = report.nodes.reduce((total, node) => total + node.wouldAsk, 0);
 
   return {
     watch: name,
@@ -77,6 +78,39 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
       : { daysRequested: report.window.daysRequested }),
     ...(report.window.truncated === true ? { windowWasCapped: true } : {}),
     firings: report.firings,
+    ...(!report.window.ended && !failed
+      ? {
+          firingEstimate: {
+            ...(report.unavailableBodyRevisions
+              ? { unavailableRevisions: report.unavailableBodyRevisions }
+              : {}),
+            ...(report.unavailableBodyRevisions && report.unavailableBodyCeiling !== undefined
+              ? {
+                  ceilingPerDay:
+                    (report.firings + nominations + report.unavailableBodyCeiling) /
+                    Math.max(1, days),
+                }
+              : {}),
+            // A startup ingest burst is not evidence of the same throughput
+            // continuing all day. Keep the measured span, but never amplify a
+            // sub-day sample into a millisecond-derived daily forecast.
+            perDay: (report.firings + nominations) / Math.max(1, days),
+            ...(days < 1 ? { shortWindowDays: days } : {}),
+            basis: nominations > 0 ? ("nominations" as const) : ("firings" as const),
+            samples: report.nodes
+              .flatMap((node) =>
+                node.samples.filter(
+                  (sample) => sample.transition === "fired" || sample.transition === "held",
+                ),
+              )
+              .slice(0, 5)
+              .map((sample) => ({
+                seq: sample.seq,
+                ...(sample.detail ? { detail: sample.detail } : {}),
+              })),
+          },
+        }
+      : {}),
     reachByNode,
     totalReaches: report.nodes.reduce((total, node) => total + node.wouldAsk, 0),
     ...(report.window.ended === undefined ? {} : { endedEarly: report.window.ended }),

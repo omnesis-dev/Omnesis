@@ -247,12 +247,28 @@ const NODE_FAILED_NOTE_PREFIX = "node '";
 /**
  * The note a watch carries when the operator stopped it themselves.
  *
- * The one paused note that is a decision rather than a fault, and the only one
- * that reads as `held`. Here with the others so `stoppedCause` and every writer
+ * One of the two paused notes that are a decision rather than a fault — the
+ * other is {@link PAUSED_BY_AGENT} — and both read as `held`. Here with the others so `stoppedCause` and every writer
  * take the same string, and so `health.test.ts` can hold the whole set against
  * the classification in one place.
  */
 export const HELD_BY_OPERATOR = "held by an operator";
+
+/** The note a watch carries when the agent that keeps it paused it. */
+export const PAUSED_BY_AGENT = "paused by the agent that keeps it";
+
+/**
+ * Whether a watch is paused because somebody chose to pause it: its owner or
+ * the agent that keeps it. Never a fault, so never an alarm.
+ */
+export function pausedOnPurpose(watch: {
+  readonly status: WatchStatus;
+  readonly note: string | null;
+}): boolean {
+  return (
+    watch.status === "paused" && (watch.note === HELD_BY_OPERATOR || watch.note === PAUSED_BY_AGENT)
+  );
+}
 
 /**
  * What stopped this watch, or null while it is running.
@@ -318,6 +334,12 @@ export interface WatchLayerLiveness {
 
 export interface WatchLayerHealth {
   readonly active: number;
+  /**
+   * Watches somebody paused on purpose — the owner or the agent that keeps
+   * them. Counted apart from `stopped`, which holds what stopped by itself or
+   * for a fault, because a pause somebody chose is not something wrong.
+   */
+  readonly paused: number;
   readonly stopped: { readonly total: number } & Readonly<Record<StoppedCause, number>>;
   readonly liveness: WatchLayerLiveness;
   /**
@@ -377,7 +399,12 @@ export function layerHealth(input: LayerHealthInput): WatchLayerHealth {
     retired: 0,
   };
   let active = 0;
+  let paused = 0;
   for (const watch of input.watches) {
+    if (pausedOnPurpose(watch) && !watch.hasNodeFailure) {
+      paused += 1;
+      continue;
+    }
     const cause = stoppedCause(watch, watch.hasNodeFailure);
     if (cause === null) active += 1;
     else stopped[cause] += 1;
@@ -414,9 +441,10 @@ export function layerHealth(input: LayerHealthInput): WatchLayerHealth {
 
   return {
     active,
+    paused,
     stopped: { total, ...stopped },
     liveness,
-    alarm: layerAlarm({ active, stopped: { total, ...stopped }, liveness }),
+    alarm: layerAlarm({ active, paused, stopped: { total, ...stopped }, liveness }),
   };
 }
 

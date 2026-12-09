@@ -20,14 +20,24 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-/** Content-free invalidations: ready closes the initial read/subscribe race on every reconnect. */
-internal fun privacySignalRequiresRefresh(frame: SSEFrame): Boolean = when (frame.event) {
-    "ready" -> true
+/**
+ * What a content-free invalidation asks the app to re-read, or null for a frame that asks
+ * nothing. `ready` closes the initial read/subscribe race on every reconnect, so it re-reads
+ * everything; a `changed` frame names its topic — held answers, or watch requests and watches.
+ */
+enum class PrivacySignal { READY, ANSWERS, WATCHES }
+
+internal fun privacySignalOf(frame: SSEFrame): PrivacySignal? = when (frame.event) {
+    "ready" -> PrivacySignal.READY
     "changed" -> runCatching {
         val payload = OmnesisJson.parseToJsonElement(frame.data) as? JsonObject
-        payload?.get("topic")?.jsonPrimitive?.content == "answers"
-    }.getOrDefault(false)
-    else -> false
+        when (payload?.get("topic")?.jsonPrimitive?.content) {
+            "answers" -> PrivacySignal.ANSWERS
+            "watches" -> PrivacySignal.WATCHES
+            else -> null
+        }
+    }.getOrNull()
+    else -> null
 }
 
 /** One foreground-owned, cancellable connection, using the pairing's pinned streaming client. */
@@ -36,7 +46,7 @@ class PrivacySignalEventSource(client: OkHttpClient, private val gatewayUrl: Str
     // half-open connection silently preventing approval discovery after a network handoff.
     private val client = client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
 
-    fun changes(): Flow<Unit> = callbackFlow {
+    fun changes(): Flow<PrivacySignal> = callbackFlow {
         val url = gatewayUrl.toHttpUrl().newBuilder().addPathSegments("portal/api/signals").build()
         val call = client.newCall(Request.Builder().url(url)
             .header("Authorization", "Bearer $token")
@@ -52,7 +62,7 @@ class PrivacySignalEventSource(client: OkHttpClient, private val gatewayUrl: Str
                     val parser = SSEFrameParser()
                     while (isActive && !source.exhausted()) {
                         val frame = parser.consume(source.readByte().toInt() and 0xff)
-                        if (frame != null && privacySignalRequiresRefresh(frame)) send(Unit)
+                        frame?.let(::privacySignalOf)?.let { send(it) }
                     }
                     close()
                 }

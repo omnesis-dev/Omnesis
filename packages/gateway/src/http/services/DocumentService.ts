@@ -1,20 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { pendingSourcePageIsCommitted } from "../../data/repositories/PendingSourcePageRepository.js";
-import {
-  snapshotParamsMatch,
-  snapshotReceiptMatches,
-  type SnapshotParamsBinding,
-} from "../../absence/snapshot-binding.js";
-import { MembershipInventoryService } from "./MembershipInventoryService.js";
-import type { MembershipInventoryPage, MembershipInventoryContext } from "@omnesis/source-sdk";
-import {
-  captureAbsenceImportPolicy,
-  type AbsenceImportPolicy,
-} from "../../absence/import-window.js";
-import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
-import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -24,11 +10,25 @@ import {
   validateDocumentTemporalProjectionContracts,
 } from "@omnesis/core";
 import { SourceId, sourceTypeOf, type DocumentInput, type Scope } from "@omnesis/types";
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
+import {
+  captureAbsenceImportPolicy,
+  type AbsenceImportPolicy,
+} from "../../absence/import-window.js";
+import {
+  snapshotParamsMatch,
+  snapshotReceiptMatches,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
+import { pendingSourcePageIsCommitted } from "../../data/repositories/PendingSourcePageRepository.js";
 import { readBoundStorageRetentionPolicies } from "../../storage/retention-bindings.js";
 import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
 import { isBeforeRetentionCutoff, retentionCutoff } from "../../storage/retention-policy.js";
 import { getInitialSourceInventory } from "../../data/repositories/SourceInventoryRepository.js";
-import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
+import {
+  isKnowledgeDocumentReadable,
+  matchReadableDocumentIdPrefix,
+} from "../../brain/knowledge/retrieval-fence.js";
 import {
   fetchDocumentProjections,
   getDocumentCount,
@@ -85,15 +85,21 @@ import {
   type AnalyticsRecentCursor,
 } from "../../analytics-db.js";
 import { epochScope, type SourceWriteEpochFence } from "../../source-write-epoch-fence.js";
-import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
 import { settleIndexCleanup, type IndexWriteGate } from "../../indexer/index-write-gate.js";
 import { partitionCapturableDocuments, redactWebDocuments } from "../../sources/web/ingest.js";
+import { MembershipInventoryService } from "./MembershipInventoryService.js";
 import { SourceSyncStateService } from "./SourceSyncStateService.js";
+import type { RestorerSnapshot } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
+import type {
+  MembershipInventoryPage,
+  MembershipInventoryContext,
+  SourceSyncMeta,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import type { WebCapturePolicy } from "@omnesis/provider-web/capture-policy";
 import type { SourceDataRemovalService } from "./SourceDataRemovalService.js";
 import type { SourcePageWriteAuthority } from "../../sync-lease.js";
 import type { OmnesisConfig } from "@omnesis/config";
-import type { SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 import type { DocumentProjection } from "../../events.js";
 import type { WriteGate } from "../../write-gate.js";
@@ -243,6 +249,9 @@ interface CursorUpsertRequest {
     consentExpiresAt?: string | null;
     watermark?: UpsertWithCursorArgs["watermark"];
     meta?: UpsertWithCursorArgs["meta"];
+    /** The source version the host sent with the page; absent from a host that sends none. */
+    sourceVersion?: number;
+    fullReadComplete?: boolean;
   };
 }
 
@@ -1160,6 +1169,8 @@ export class DocumentService {
         edges: body.edges,
         hasMore: body.hasMore,
         initialInventory: body.initialInventory,
+        sourceVersion: body.sourceVersion ?? 0,
+        fullReadComplete: body.fullReadComplete,
         cursor: body.cursor as UpsertWithCursorArgs["cursor"],
         cursorDeviceId: args.cursorDeviceId,
         streamId: args.streamId,
@@ -1784,9 +1795,7 @@ export class DocumentService {
   }
 
   resolveIdPrefix(idPrefix: string): string[] {
-    return matchDocumentIdPrefix(this.deps.db, idPrefix).filter((id) =>
-      isKnowledgeDocumentReadable(this.deps.db, id),
-    );
+    return matchReadableDocumentIdPrefix(this.deps.db, idPrefix);
   }
 
   listAnnotations(

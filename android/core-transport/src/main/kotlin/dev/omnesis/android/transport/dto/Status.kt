@@ -91,6 +91,10 @@ data class StatusSnapshot(
     val taskNoteCapture: Boolean
         get() = speaks("taskNoteCapture", 1)
 
+    /** The gateway lets a paired phone create and change access levels. */
+    val accessLevelEditing: Boolean
+        get() = speaks("accessLevelEditing", 1)
+
     /**
      * The gateway takes a conversation recorded on the phone in chunks
      * (`/recordings`, experimental): advertised only in experimental mode with
@@ -105,6 +109,52 @@ data class StatusSnapshot(
      */
     val supportsDeviceKeyBinding: Boolean
         get() = speaks(DEVICE_KEY_BINDING, DEVICE_KEY_BINDING_VERSION)
+
+    /**
+     * The gateway can confirm a request it refused with 428 `STEP_UP_REQUIRED` on its own page,
+     * opened from the app (`POST /admin/step-up/page`, see `GatewayStepUp`).
+     */
+    val appStepUp: Boolean
+        get() = speaks("appStepUp", 1)
+
+    /**
+     * Approving a watch request should tell the gateway this app runs the passkey step-up
+     * (`X-Omnesis-App-Step-Up`): the gateway guards watch approvals and this app can confirm on its
+     * page. Absent on gateways that predate the guard, which then see an older app's requests.
+     */
+    val watchApprovalStepUp: Boolean
+        get() = appStepUp && speaks("watchApprovalStepUp", 1)
+
+    /**
+     * The gateway takes an app's decision on a change an agent asked for to a watch's instructions
+     * (`POST /admin/watch/watches/:id/instructions/decide`). Absent where only its portal decides.
+     */
+    val watchInstructionsDecide: Boolean
+        get() = speaks("watchInstructionsDecide", 1)
+
+    /**
+     * The gateway takes this app's confirmation, or removal, of a Claude task an agent supplied as
+     * its watch's destination once the watch request is settled
+     * (`POST /admin/watch/watches/:id/hook/confirm`, `DELETE /admin/watch/watches/:id/hook`).
+     * Absent where only its portal does, which leaves the task read-only in the app.
+     */
+    val watchTaskConfirm: Boolean
+        get() = speaks("watchTaskConfirm", 1)
+
+    /**
+     * The gateway follows a connected app's watch request while it compiles
+     * (`GET /admin/watch/watches/:id/compile` and its `/events` feed). Without it, a compiling
+     * request is shown from the request alone and re-read until it settles.
+     */
+    val watchCompileTranscript: Boolean
+        get() = speaks("watchCompileTranscript", 1)
+
+    /**
+     * The gateway serves one source's settings at `GET`/`PATCH /admin/sources/:id/settings`.
+     * An older gateway lacks the routes, so the Settings action is offered only here.
+     */
+    val sourceSettings: Boolean
+        get() = speaks(SOURCE_SETTINGS, SOURCE_SETTINGS_VERSION)
 
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
@@ -133,6 +183,11 @@ data class StatusSnapshot(
         const val TASK_CONVERSATIONS_VERSION = 1
 
         const val DEVICE_KEY_BINDING = "deviceKeyBinding"
+
+        const val SOURCE_SETTINGS = "sourceSettings"
+
+        /** The `sourceSettings` protocol version this build speaks. */
+        const val SOURCE_SETTINGS_VERSION = 1
 
         /** The `deviceKeyBinding` protocol version this build speaks. */
         const val DEVICE_KEY_BINDING_VERSION = 1

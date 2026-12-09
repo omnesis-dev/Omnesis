@@ -25,14 +25,7 @@ public final class PrivacyClient: Sendable {
     /// The caller owns cancellation and fences callbacks against its current pairing.
     @MainActor
     func observeApprovalChanges(onChange: @MainActor () -> Void) async {
-        let streamingSession: URLSession
-        if let routed = session as? RouteHealingSession {
-            streamingSession = routed.session
-        } else if let owned = session as? GatewayOwnedSession {
-            streamingSession = owned.session
-        } else if let concrete = session as? URLSession {
-            streamingSession = concrete
-        } else { return }
+        guard let streamingSession = gatewayStreamingSession(session) else { return }
         var retrySeconds = 1
         while !Task.isCancelled {
             do {
@@ -41,15 +34,7 @@ public final class PrivacyClient: Sendable {
                 request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.timeoutInterval = 60
-                let bytes: URLSession.AsyncBytes
-                let response: URLResponse
-                do {
-                    (bytes, response) = try await streamingSession.bytes(for: request)
-                } catch let error as URLError where error.code == .cannotConnectToHost {
-                    guard let routing = streamingSession.delegate as? any GatewaySocketRouting,
-                          await routing.verifyRouting() else { throw error }
-                    (bytes, response) = try await streamingSession.bytes(for: request)
-                }
+                let (bytes, response) = try await openGatewayEventStream(streamingSession, request: request)
                 guard let http = response as? HTTPURLResponse else { return }
                 if [401, 403, 404].contains(http.statusCode) { return }
                 guard http.statusCode == 200 else {
@@ -127,17 +112,30 @@ public final class PrivacyClient: Sendable {
         return try decodeOrThrow(PrivacyApprovalResolution.self, from: data)
     }
 
+    /// Watch requests, newest first. A nil `status` lists every status.
+    /// `appStepUp` tells the gateway this app runs the passkey step-up, so
+    /// `stepUpRequired` says whether approving will ask for it; send it only
+    /// where the gateway advertises `watchApprovalStepUp`.
     public func listSubscriptionApprovals(
-        status: String = "pending",
+        status: String? = "pending",
         limit: Int = 50,
-        cursor: String? = nil
+        cursor: String? = nil,
+        appStepUp: Bool = false
     ) async throws
         -> PrivacySubscriptionApprovalsEnvelope {
-        var path = "/admin/privacy/subscription-approvals?status=\(queryEncode(status))&limit=\(limit)"
+        var path = "/admin/privacy/subscription-approvals?limit=\(limit)"
+        if let status {
+            path += "&status=\(queryEncode(status))"
+        }
         if let cursor {
             path += "&cursor=\(queryEncode(cursor))"
         }
-        let (data, _) = try await dispatch(method: "GET", path: path, body: nil)
+        let (data, _) = try await dispatch(
+            method: "GET",
+            path: path,
+            body: nil,
+            headers: appStepUp ? Self.appStepUpHeaders : [:]
+        )
         return try decodeOrThrow(PrivacySubscriptionApprovalsEnvelope.self, from: data)
     }
 
@@ -156,8 +154,19 @@ public final class PrivacyClient: Sendable {
     /// agent supplied in the same decision, with the connection the request
     /// names as the one allowed to ask; send it only for a request that shows
     /// a task waiting, which only a gateway that understands it shows.
-    public func approveSubscription(id: String, confirmTask: Bool = false) async throws {
-        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask)
+    ///
+    /// Approving lets an agent watch the owner's data, so a gateway with a
+    /// confirmed passkey asks for it first (428 `STEP_UP_REQUIRED`) — of an
+    /// app only when the app says it can confirm (`X-Omnesis-App-Step-Up`).
+    /// `stepUp` sends that and runs the confirmation on the gateway's page,
+    /// then sends the decision again; pass it only where the gateway
+    /// advertises `watchApprovalStepUp`. Declining never asks.
+    public func approveSubscription(
+        id: String,
+        confirmTask: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
+    ) async throws {
+        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask, stepUp: stepUp)
     }
 
     public func denySubscription(id: String) async throws {
@@ -299,7 +308,8 @@ public final class PrivacyClient: Sendable {
     private func resolveSubscriptionApproval(
         id: String,
         decision: String,
-        confirmTask: Bool = false
+        confirmTask: Bool = false,
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws {
         struct TaskConfirmation: Encodable {}
         struct Body: Encodable {
@@ -310,13 +320,25 @@ public final class PrivacyClient: Sendable {
         let body = try encoder.encode(
             Body(decision: decision, confirmTask: confirmTask ? TaskConfirmation() : nil)
         )
-        _ = try await dispatch(method: "POST", path: path, body: body)
+        _ = try await dispatch(
+            method: "POST",
+            path: path,
+            body: body,
+            headers: stepUp == nil ? [:] : Self.appStepUpHeaders,
+            stepUp: stepUp
+        )
     }
+
+    /// Says this app runs the passkey step-up, which is what lets the gateway
+    /// guard a watch approval from it.
+    static let appStepUpHeaders = ["X-Omnesis-App-Step-Up": "1"]
 
     private func dispatch(
         method: String,
         path: String,
-        body: Data?
+        body: Data?,
+        headers: [String: String] = [:],
+        stepUp: GatewayStepUp.Confirm? = nil
     ) async throws
         -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
@@ -332,14 +354,22 @@ public final class PrivacyClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (data, response) = if let stepUp {
+            try await GatewayStepUp(request: { [session] in try await session.data(for: $0) }, confirm: stepUp)
+                .send(request)
+        } else {
+            try await session.data(for: request)
+        }
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }
         switch http.statusCode {
         case 200 ... 299: return (data, http)
         case 401: throw GatewayClient.Error.unauthorized
-        case 403: throw GatewayClient.Error.forbidden
+        case 403: throw StepUpRefusal.forbidden(data)
         case 404: throw GatewayClient.Error.notFound
         default:
             throw GatewayClient.Error.serverError(
@@ -435,8 +465,13 @@ extension String {
     }
 }
 
-/// Only answer invalidations trigger approval discovery; ready closes connection/reconnect races.
+/// Answer and watch invalidations trigger approval discovery: a held answer,
+/// a watch request, or a change to one, created or decided. `ready` closes
+/// connection/reconnect races. Every other topic is ignored.
 struct PrivacyApprovalSignalParser {
+    /// The signal topics that can mean a decision now waits, or no longer does.
+    static let approvalTopics: Set<String> = ["answers", "watches"]
+
     private var event = ""
     private var data = ""
     private var lineBytes: [UInt8] = []
@@ -464,7 +499,7 @@ struct PrivacyApprovalSignalParser {
             if event == "ready" { return true }
             guard event == "changed", let raw = data.data(using: .utf8),
                   let payload = try? JSONDecoder().decode(Payload.self, from: raw) else { return false }
-            return payload.topic == "answers"
+            return Self.approvalTopics.contains(payload.topic)
         }
         if line.hasPrefix("event:") {
             event = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
