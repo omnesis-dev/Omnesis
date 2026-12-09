@@ -13,6 +13,26 @@ describe("networkIcon", () => {
     expect(networkIcon("discordgo").url).toContain("domain=discord.com");
     expect(networkIcon("whatsapp").url).toContain("static.whatsapp.net");
     expect(networkIcon("gmessages").url).toContain("messages_48dp");
+    expect(networkIcon("chatgpt-dots").url).toContain("domain=chatgpt.com");
+    expect(networkIcon("linego").url).toContain("domain=line.me");
+    expect(networkIcon("groupme").url).toContain("domain=web.groupme.com");
+  });
+
+  test("covers the other networks Beeper connects by name", () => {
+    const domains: Record<string, string> = {
+      "chatgpt-dots": "chatgpt.com",
+      "claude-duet": "claude.ai",
+      "grok-bot": "grok.com",
+      tumblr: "tumblr.com",
+      viber: "viber.com",
+      snapchat: "snapchat.com",
+      wechat: "wechat.com",
+      reddit: "reddit.com",
+      threads: "threads.com",
+    };
+    for (const [name, domain] of Object.entries(domains)) {
+      expect(networkIcon(undefined, name).url).toContain(`domain=${domain}`);
+    }
   });
 
   test("recognizes a network by its display name", () => {
@@ -32,7 +52,9 @@ describe("networkIcon", () => {
     expect(networkIcon("signal", "Signal")).toBe(beeperIcon);
     expect(networkIcon("telegram", "Telegram")).toBe(beeperIcon);
     expect(networkIcon("linkedin", "LinkedIn")).toBe(beeperIcon);
-    expect(networkIcon("chatgpt-dots")).toBe(beeperIcon);
+    expect(networkIcon("imessagego", "imessage")).toBe(beeperIcon);
+    expect(networkIcon(undefined, "kakaotalk")).toBe(beeperIcon);
+    expect(networkIcon(undefined, "muse")).toBe(beeperIcon);
     expect(networkIcon()).toBe(beeperIcon);
     expect(networkIcon("", "  ")).toBe(beeperIcon);
     expect(networkIcon("constructor", "toString")).toBe(beeperIcon);

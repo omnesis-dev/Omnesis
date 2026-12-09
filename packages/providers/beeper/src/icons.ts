@@ -79,18 +79,61 @@ const googleVoice: NetworkBrand = {
   bgColor: "#10241A",
 };
 
+const line: NetworkBrand = { url: faviconUrl("line.me"), color: "#06C755", bgColor: "#0F2618" };
+const tumblr: NetworkBrand = {
+  url: faviconUrl("tumblr.com"),
+  color: "#001935",
+  bgColor: "#0E1726",
+};
+const viber: NetworkBrand = { url: faviconUrl("viber.com"), color: "#7360F2", bgColor: "#1C1833" };
+const snapchat: NetworkBrand = {
+  url: faviconUrl("snapchat.com"),
+  color: "#FFFC00",
+  bgColor: "#2A2A10",
+};
+const groupme: NetworkBrand = {
+  url: faviconUrl("web.groupme.com"),
+  color: "#00AFF0",
+  bgColor: "#0E2330",
+};
+const wechat: NetworkBrand = {
+  url: faviconUrl("wechat.com"),
+  color: "#07C160",
+  bgColor: "#10261A",
+};
+const reddit: NetworkBrand = {
+  url: faviconUrl("reddit.com"),
+  color: "#FF4500",
+  bgColor: "#2E1A12",
+};
+const threads: NetworkBrand = {
+  url: faviconUrl("threads.com"),
+  color: "#000000",
+  bgColor: "#26262A",
+};
+const chatgpt: NetworkBrand = {
+  url: faviconUrl("chatgpt.com"),
+  color: "#10A37F",
+  bgColor: "#10261F",
+};
+const claude: NetworkBrand = { url: faviconUrl("claude.ai"), color: "#D97757", bgColor: "#2E1C16" };
+const grok: NetworkBrand = { url: faviconUrl("grok.com"), color: "#000000", bgColor: "#26262A" };
+
 /**
  * The networks whose own mark a Beeper source shows, keyed by a normalized
  * bridge type or network name (lowercase letters and digits). Beeper's Go
  * bridges carry a `go` suffix (`instagramgo`), which `brandFor` strips.
  *
  * Each URL was checked to return that network's mark at a size the gateway's
- * normalizer renders cleanly. Three networks are absent on purpose. Signal's
+ * normalizer renders cleanly. Some networks are absent on purpose. Signal's
  * hosted marks are white on transparent and vanish on a light background.
- * Telegram's terms forbid its logo in third-party apps, and the LinkedIn
- * messages source already avoids LinkedIn's mark; both follow the native
- * sources' choices in `TRADEMARKS.md`. A network not listed here, Beeper's
- * own chats among them, keeps `beeperIcon`.
+ * Telegram's terms forbid its logo in third-party apps, the LinkedIn messages
+ * source already avoids LinkedIn's mark, and Apple's guidelines forbid its app
+ * icons in other software, so iMessage keeps the glyph as Apple Messages does;
+ * these follow the native sources' choices in `TRADEMARKS.md`. KakaoTalk has no
+ * hosted mark of its own (Kakao's favicon is the company's), and Muse's
+ * publisher is not identified. A network not listed here, Beeper's own chats
+ * among them, keeps `beeperIcon`.
  */
 const NETWORKS: Readonly<Record<string, NetworkBrand>> = {
   instagram,
@@ -108,6 +151,20 @@ const NETWORKS: Readonly<Record<string, NetworkBrand>> = {
   googlechat: googleChat,
   gvoice: googleVoice,
   googlevoice: googleVoice,
+  line,
+  tumblr,
+  viber,
+  snapchat,
+  groupme,
+  wechat,
+  reddit,
+  threads,
+  chatgpt,
+  chatgptdots: chatgpt,
+  claude,
+  claudeduet: claude,
+  grok,
+  grokbot: grok,
 };
 
 function brandFor(raw: string | undefined): NetworkBrand | undefined {
