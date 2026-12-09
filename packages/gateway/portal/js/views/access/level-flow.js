@@ -75,7 +75,7 @@ export function LevelFlow({
   offerWatches = false,
 }) {
   const memory = useLevelDecisionMemory();
-  const walk = useNewLevelWalk({ step, onStep, rules, linkDirect });
+  const walk = useNewLevelWalk({ step, onStep, rules, linkDirect, offerWatches });
   const current = isNew ? walk.current : step;
   const page = pageTitle(current);
   const { attempted, headingRef: heading, alertRef: alert, pass } = useDecisionStep(current);
@@ -136,7 +136,7 @@ export function LevelFlow({
             notice=${notice}
             headingRef=${heading}
             alertRef=${alert}
-            offerWatches=${offerWatches}
+            onOpenDecision=${(key) => (isNew ? walk.open(key) : move(key))}
           />`
         : html`<header class="guided-question">
               <h3 ref=${heading} tabindex="-1">${page}</h3>
@@ -168,7 +168,7 @@ export function LevelFlow({
                     </section>`
                   : null
               }
-              ${levelDecisions(rules).map((key) => {
+              ${levelDecisions([rules], { offerWatches }).map((key) => {
                 const data = dataDecisionCapability(key);
                 const follows = key === "direct-data" && linked;
                 return html`<section
@@ -205,7 +205,7 @@ export function LevelFlow({
             </div>`
           : null
       }
-      ${current === "review" || current === "changes" ? html`${review}<${LevelReview} rules=${rules} initial=${initial ?? rules} sources=${sources} policies=${policies} isNew=${isNew} linked=${linked} disabled=${disabled} onChange=${changeFromReview} name=${name ? { before: name.initial, after: name.value } : null} />${impact}` : null}
+      ${current === "review" || current === "changes" ? html`${review}<${LevelReview} rules=${rules} initial=${initial ?? rules} sources=${sources} policies=${policies} isNew=${isNew} linked=${linked} disabled=${disabled} onChange=${changeFromReview} name=${name ? { before: name.initial, after: name.value } : null} offerWatches=${offerWatches} />${impact}` : null}
             </div>`
     }
     <footer class="guided-task-footer">

@@ -1691,8 +1691,7 @@ a:hover { text-decoration: underline; }
   letter-spacing: 0.12em;
 }
 .qr-canvas-error { margin: 0; color: var(--danger); font-size: 12px; }
-.grant-builder-release,
-.grant-builder-watches {
+.grant-builder-release {
   min-width: 0;
   margin: 0;
   padding: 16px;
@@ -1700,25 +1699,9 @@ a:hover { text-decoration: underline; }
   border-radius: 10px;
   background: var(--bg-secondary);
 }
-.grant-builder-release legend,
-.grant-builder-watches legend { padding: 0 5px; color: var(--text-primary); font-size: 13px; font-weight: 700; }
+.grant-builder-release legend { padding: 0 5px; color: var(--text-primary); font-size: 13px; font-weight: 700; }
 .grant-builder-release-choice input { accent-color: var(--accent); }
 .grant-builder-release-choice span { display: grid; gap: 2px; min-width: 0; }
-/* Who approves a connection's watches, once watches are on. */
-.grant-builder-watch-approval { display: grid; gap: 7px; margin: 10px 0 0 26px; }
-.grant-builder-watch-approval label {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: 6px;
-}
-.grant-builder-watch-approval label:has(input:checked) { background: var(--bg-tertiary); }
-.grant-builder-watch-approval input { margin-top: 2px; accent-color: var(--accent); }
-.grant-builder-watch-approval span { display: grid; gap: 2px; }
-.grant-builder-watch-approval strong { color: var(--text-primary); font-size: 12px; }
-.grant-builder-watch-approval small { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
 .grant-builder-release { display: flex; flex-direction: column; gap: 9px; }
 .grant-builder-release-choice {
   display: grid;
@@ -1731,7 +1714,6 @@ a:hover { text-decoration: underline; }
   color: var(--text-primary);
 }
 .grant-builder-release-choice input { width: 14px; height: 14px; margin: 2px 0 0; }
-.grant-builder-watches .grant-builder-release-choice:has(input:disabled) { color: var(--text-muted); }
 .grant-builder-release-choice small { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
 /* The reviewed choice names a policy, so the radio and the policy it names sit
    on one row. The select is a sibling of the label, not inside it: nested, a
@@ -17944,6 +17926,15 @@ details[open] > .agent-tool-error-summary .agent-tool-error-chevron { transform:
     opacity 0.15s ease,
     color 0.15s ease,
     border-color 0.15s ease;
+}
+
+/* On a narrow screen the button sits over the right edge of the content, where
+   a step's footer keeps its primary action: the footer leaves that column to
+   the button, wherever the footer is on screen. */
+@media (max-width: 720px) {
+  :root:has(.dev-annotation-fab) .guided-task-footer {
+    padding-right: 56px;
+  }
 }
 
 .dev-annotation-fab:hover {

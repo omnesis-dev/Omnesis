@@ -2362,12 +2362,13 @@ describe("AccessView", () => {
       await mount({ levelId: "level-research" });
       const notice =
         "Their watches are held while watches are off, and resume once you turn watches back on for this access level.";
-      const release = [...host.querySelectorAll(".guided-overview-decision")]
-        .find((candidate) => candidate.querySelector("h4")?.textContent === "Answer release")!;
-      await act(async () => release.querySelector<HTMLButtonElement>("button")!.click());
-      const box = host.querySelector<HTMLInputElement>("#level-watches")!;
-      expect(Object.hasOwn(box, "checked") ? box.checked : box.hasAttribute("checked")).toBe(true);
-      await check(box, false);
+      const watches = [...host.querySelectorAll(".guided-overview-decision")]
+        .find((candidate) => candidate.querySelector("h4")?.textContent === "Watches")!;
+      expect(watches.textContent).toContain("Keeps watches you approve");
+      await act(async () => watches.querySelector<HTMLButtonElement>("button")!.click());
+      const [noWatches, , ask] = [...host.querySelectorAll<HTMLInputElement>(".guided-watches input")];
+      expect(Object.hasOwn(ask!, "checked") ? ask!.checked : ask!.hasAttribute("checked")).toBe(true);
+      await check(noWatches!, true);
       await reviewEdits();
       expect(host.querySelector(".access-impact-watches")?.textContent?.replace(/\s+/g, " ").trim()).toBe(notice);
     });
