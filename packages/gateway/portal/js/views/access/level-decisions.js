@@ -29,9 +29,9 @@ import {
   answerReadsEverySource,
   keepsWatches,
   ruleWatches,
+  sharedScopePolicies,
   watchesError,
   withWatches,
-  watchesNeedAnswerMessage,
 } from "../../components/grant-builder-state.js";
 import { copyRuleFilters } from "../../components/source-filter-state.js";
 import { LevelDataDecision } from "./level-data-decision.js";
@@ -41,6 +41,7 @@ import {
   directFollowsAnswer,
   directMirrorsAnswer,
   levelDecisionPath,
+  levelSourceInventory,
 } from "./level-flow-state.js";
 
 /** Each decision's question and, where it has one, the line under it. */
@@ -57,6 +58,8 @@ function levelDecisionQuestion(step) {
       return [t("access.flow.question.future"), ""];
     case "release":
       return [t("access.flow.question.release"), ""];
+    case "watches":
+      return [t("access.flow.question.watches"), t("access.grant.watchesHelp")];
   }
 }
 function InfoTip({ id, label, children }) {
@@ -171,66 +174,65 @@ function AnswerRelease({ rule, policies, disabled, onChange }) {
 }
 /**
  * Whether Answer's connections may keep watches: ask Omnesis to tell them when
- * something happens. Turned on, each watch an agent creates is decided by the
- * privacy policy, or brought to the owner when they ask to approve every one
- * themselves. Watches need Answer over every source with no filter, so the box
- * is disabled, with the reason, while Answer is narrower.
+ * something happens, each watch decided by the privacy policy or by the owner.
+ * A connection learns what a watch saw only by asking Answer, so watches need
+ * Answer over every source; while Answer is narrower the step says so, keeps
+ * the choices that turn watches on unavailable, and offers Answer's sources
+ * through `onOpenDecision` when the page can open them.
  */
-function AnswerWatches({ rule, everySource, disabled, onChange }) {
-  const on = keepsWatches({ answer: rule });
-  const mode = ruleWatches(rule);
-  const blocked = !everySource && !on;
-  return html`<fieldset class="grant-builder-watches" disabled=${disabled}>
-    <legend>${t("access.grant.watchesLegend")}</legend>
-    <label class="grant-builder-release-choice" for="level-watches">
-      <input
-        id="level-watches"
-        type="checkbox"
-        checked=${on}
-        disabled=${blocked}
-        aria-describedby="level-watches-help"
-        onChange=${(event) => onChange(withWatches(rule, event.currentTarget.checked ? "policy" : "off"))}
-      /><span
-        ><strong>${t("access.grant.letAgentsKeepWatches")}</strong
-        ><small id="level-watches-help"
-          >${blocked
-            ? t("access.flow.watches.blockedHelp", { reason: watchesNeedAnswerMessage() })
-            : t("access.grant.watchesHelp")}</small
-        ></span
-      >
-    </label>
-    ${on &&
-    html`<div class="grant-builder-watch-approval" role="radiogroup" aria-label=${t("access.grant.whoApprovesWatch")}>
-      <label>
-        <input
-          type="radio"
-          name="level-watch-approval"
-          checked=${mode === "policy"}
-          onChange=${() => onChange(withWatches(rule, "policy"))}
-        /><span
-          ><strong>${t("access.grant.followPrivacyPolicy")}</strong
-          ><small>${t("access.grant.followPrivacyPolicyHelp")}</small></span
-        >
-      </label>
-      <label>
-        <input
-          type="radio"
-          name="level-watch-approval"
-          checked=${mode === "ask"}
-          onChange=${() => onChange(withWatches(rule, "ask"))}
-        /><span
-          ><strong>${t("access.grant.askEveryWatch")}</strong
-          ><small>${t("access.grant.askEveryWatchHelp")}</small></span
-        >
-      </label>
-    </div>`}
-  </fieldset>`;
+function WatchesDecision({ rules, disabled, onChange, onOpenDecision }) {
+  const mode = ruleWatches(rules.answer);
+  const blocked = !answerReadsEverySource(rules);
+  const filtered = sharedScopePolicies(rules.answer).length > 0;
+  return html`<div class="guided-watches">
+    <div class="guided-choices" role="radiogroup" aria-label=${t("access.flow.question.watches")}>
+      ${[
+        ["off", t("access.flow.watches.off"), ""],
+        ["policy", t("access.flow.watches.policy"), t("access.grant.followPrivacyPolicyHelp")],
+        ["ask", t("access.flow.watches.ask"), t("access.grant.askEveryWatchHelp")],
+      ].map(
+        ([value, label, detail]) => html`<label
+          class=${`guided-choice${mode === value ? " is-selected" : ""}`}
+          ><input
+            type="radio"
+            name="level-watches"
+            value=${value}
+            checked=${mode === value}
+            disabled=${disabled || (blocked && value !== "off" && mode !== value)}
+            onChange=${() => onChange(withWatches(rules.answer, value))}
+          /><span
+            ><strong>${label}</strong>${detail ? html`<small>${detail}</small>` : null}</span
+          ></label
+        >`,
+      )}
+    </div>
+    ${
+      blocked
+        ? html`<div class="guided-watches-blocked">
+            <p>${t(filtered ? "access.flow.watches.needsUnfiltered" : "access.flow.watches.needsEverySource")}</p>
+            ${
+              onOpenDecision
+                ? html`<button
+                    type="button"
+                    class="btn-secondary"
+                    disabled=${disabled}
+                    onClick=${() => onOpenDecision("answer-data")}
+                  >
+                    ${t("access.flow.watches.changeAnswer")}
+                  </button>`
+                : null
+            }
+          </div>`
+        : null
+    }
+  </div>`;
 }
 
 /** What stops one decision from being left as it stands; empty when nothing does. */
 function levelDecisionError(step, rules, sources) {
   if (step === "permissions") return hasCapability(rules) ? "" : noCapabilityMessage();
-  if (step === "release") return watchesError(rules) || releaseError(rules) || "";
+  if (step === "release") return releaseError(rules) || "";
+  if (step === "watches") return watchesError(rules) || "";
   const capability = dataDecisionCapability(step);
   return capability
     ? sourceBoundaryError(rules[capability], capabilityName(capability), sources) || ""
@@ -291,9 +293,13 @@ export function useLevelDecisionMemory() {
  * one that was not on the path before, or new sources once a reading
  * permission was added.
  */
-export function useNewLevelWalk({ step, onStep, rules, linkDirect }) {
+export function useNewLevelWalk({ step, onStep, rules, linkDirect, offerWatches = false }) {
   const correction = useRef(null);
-  const path = levelDecisionPath(rules, !linkDirect);
+  // Watches stay on the path once offered, so turning them off on a gateway
+  // whose Lab feature has since gone off does not take the open step away.
+  const watchesOffered = useRef(false);
+  if (rules.answer && (offerWatches || keepsWatches(rules))) watchesOffered.current = true;
+  const path = levelDecisionPath(rules, !linkDirect, { offerWatches: watchesOffered.current });
   const current = path.includes(step) ? step : path[0];
   const position = path.indexOf(current);
   return {
@@ -339,6 +345,10 @@ export function useNewLevelWalk({ step, onStep, rules, linkDirect }) {
         onStep("review");
       } else if (position > 0) onStep(path[position - 1]);
     },
+    /** Opens an earlier decision from the one in view; continuing walks on from there. */
+    open(target) {
+      onStep(target);
+    },
     /** Forgets a change opened from the review, for a page that leaves the walk. */
     reset() {
       correction.current = null;
@@ -372,13 +382,9 @@ export function LevelDecision({
   notice = null,
   headingRef,
   alertRef,
-  offerWatches = false,
+  onOpenDecision = null,
 }) {
   const [question, detail] = levelDecisionQuestion(step);
-  // Watches stay on offer once shown, so turning them off on a gateway whose
-  // Lab feature has since gone off does not make the box vanish under the cursor.
-  const watchesShown = useRef(false);
-  if (rules.answer && (offerWatches || keepsWatches(rules))) watchesShown.current = true;
   const validation = levelDecisionError(step, rules, sources);
   const locked = () => disabled || isLocked?.() === true;
   const linked = directFollowsAnswer(rules, linkDirect);
@@ -502,9 +508,9 @@ export function LevelDecision({
                               ><input
                                 type="radio"
                                 name=${`future-${capability}`}
-                                disabled=${sourceBoundaryBlocksSavedFilter(setFutureSourcesAllowed(rules[capability], allowed, sources.map(sourceId)), sourceFiltersEnabled)}
+                                disabled=${sourceBoundaryBlocksSavedFilter(setFutureSourcesAllowed(rules[capability], allowed, levelSourceInventory(sources, rules[capability]).map(sourceId)), sourceFiltersEnabled)}
                                 checked=${blocksNewSources(rules[capability]) !== allowed}
-                                onChange=${() => update(capability, setFutureSourcesAllowed(rules[capability], allowed, sources.map(sourceId)))}
+                                onChange=${() => update(capability, setFutureSourcesAllowed(rules[capability], allowed, levelSourceInventory(sources, rules[capability]).map(sourceId)))}
                               /><span><strong>${label}</strong></span></label
                             ><${InfoTip}
                               id=${`future-${capability}-${allowed}-info`}
@@ -520,12 +526,12 @@ export function LevelDecision({
           : null
       }
       ${step === "release" ? html`<${AnswerRelease} rule=${rules.answer} policies=${policies} disabled=${disabled} onChange=${(value) => update("answer", value)} />` : null}
-      ${step === "release" && watchesShown.current
-        ? html`<${AnswerWatches}
-            rule=${rules.answer}
-            everySource=${answerReadsEverySource(rules)}
+      ${step === "watches" && rules.answer
+        ? html`<${WatchesDecision}
+            rules=${rules}
             disabled=${disabled}
             onChange=${(value) => update("answer", value)}
+            onOpenDecision=${onOpenDecision}
           />`
         : null}
     </div>`;

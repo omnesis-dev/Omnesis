@@ -22,6 +22,7 @@ import type { EmbedderEncoding } from "../indexer/embedder-prefixes.js";
 import type { WalCheckpointRun } from "./wal-checkpoint.js";
 import type { SemanticSearchStatus } from "@omnesis/source-sdk";
 import type { MemoryBudget } from "../memory-budget.js";
+import type { FilterCopyQueueEntry } from "../indexer/filter-copy.js";
 import type { ConfidentialInferenceConfig } from "@omnesis/core";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
@@ -273,7 +274,7 @@ export type IndexerJobUpdate = {
 
 export type IndexerToMain =
   /** Queued version-only changes whose copy rows are written; the gateway forgets them. */
-  | { type: "filterCopyQueued"; documentIds: string[] }
+  | { type: "filterCopyQueued"; entries: FilterCopyQueueEntry[] }
   | { type: "embeddingStarted"; id: number }
   | {
       type: "embeddingSettled";

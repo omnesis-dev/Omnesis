@@ -5,6 +5,8 @@ import { sameGrantIntent, scopePolicyIntent } from "../../components/grant-inten
 import {
   blocksNewSources,
   isSourceAllowed,
+  keepsWatches,
+  ruleWatches,
   rulesShareSources,
   sharedScopePolicies,
   sourceId,
@@ -22,15 +24,21 @@ import { t } from "../../lib/i18n.js";
  * The decisions a level is made of, in the order every page lists them: the
  * ones any of `drafts` calls for, so a review of a change lists a decision
  * that either side has.
+ *
+ * Whether agents keep watches is a decision of a level with Answer while the
+ * gateway offers watches (`offerWatches`), and of one that keeps them
+ * whatever the gateway offers, so they can be turned off.
  */
-export function levelDecisions(...drafts) {
+export function levelDecisions(drafts, { offerWatches = false } = {}) {
   const held = (capability) => drafts.some((rules) => rules?.[capability]);
+  const watches = held("answer") && (offerWatches || drafts.some((rules) => keepsWatches(rules)));
   return [
     "permissions",
     ...(held("answer") ? ["answer-data"] : []),
     ...(held("direct") ? ["direct-data"] : []),
     ...(held("answer") || held("direct") ? ["future"] : []),
     ...(held("answer") ? ["release"] : []),
+    ...(watches ? ["watches"] : []),
   ];
 }
 
@@ -49,10 +57,10 @@ export function directFollowsAnswer(rules, linkDirect) {
  * with both reading capabilities is asked whether Direct follows Answer
  * before — or, when it does, instead of — choosing Direct's own sources.
  */
-export function levelDecisionPath(rules, separateDirect = false) {
+export function levelDecisionPath(rules, separateDirect = false, { offerWatches = false } = {}) {
   const both = rules.answer && rules.direct;
   return [
-    ...levelDecisions(rules).flatMap((decision) =>
+    ...levelDecisions([rules], { offerWatches }).flatMap((decision) =>
       decision === "direct-data" && both
         ? ["direct-choice", ...(separateDirect ? [decision] : [])]
         : [decision],
@@ -60,25 +68,33 @@ export function levelDecisionPath(rules, separateDirect = false) {
     "review",
   ];
 }
-/** Every account a rule names, including the ones that are no longer connected. */
+/**
+ * The accounts a level can be shown and changed over: every connected account,
+ * plus the ones the given rules still name that are no longer connected.
+ *
+ * The overview also lists an account that is gone when some other connection
+ * still names it. It is left out here unless these rules name it: a level
+ * cannot grant an account that no longer exists, and naming it in a level's
+ * list of accounts kept out is refused when the level is saved.
+ */
 export function levelSourceInventory(sources, ...rules) {
   // An account that is gone is named for its source type: the overview knows it only by id.
   const gone = (id) => ({ id, displayName: sourceTypeLabel(id), available: false });
-  const result = new Map(
-    sources.map((source) => [
-      sourceId(source),
-      source.available === false ? { ...source, ...gone(sourceId(source)) } : source,
-    ]),
-  );
-  for (const rule of rules) {
-    const retained = [
+  const named = new Set(
+    rules.flatMap((rule) => [
       ...(rule?.sources?.sourceIds ?? []),
       ...(rule?.scopePolicies ?? []).map((policy) => policy.sourceId),
-    ];
-    for (const id of retained)
-      if (!result.has(id))
-        result.set(id, gone(id));
-  }
+    ]),
+  );
+  const result = new Map(
+    sources
+      .filter((source) => source.available !== false || named.has(sourceId(source)))
+      .map((source) => [
+        sourceId(source),
+        source.available === false ? { ...source, ...gone(sourceId(source)) } : source,
+      ]),
+  );
+  for (const id of named) if (!result.has(id)) result.set(id, gone(id));
   return [...result.values()];
 }
 export function sourceBoundarySummary(rule, source) {
@@ -141,5 +157,6 @@ export function changedLevelDecisions(before, after, sources) {
   )
     changes.push("future");
   if (!sameDecision(before.answer?.release, after.answer?.release)) changes.push("release");
+  if (ruleWatches(before.answer) !== ruleWatches(after.answer)) changes.push("watches");
   return changes;
 }

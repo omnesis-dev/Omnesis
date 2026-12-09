@@ -159,6 +159,17 @@ export interface FilterCopyBatch {
   rows: FilterCopyRow[];
   /** Documents that are gone, or whose source declares nothing a filter reads. */
   absent: string[];
+  /** The version each document of the batch had when it was read; a gone document has none. */
+  versions: Map<string, number>;
+}
+
+/**
+ * A queue entry the copy has handled: the document, and the version its copy
+ * was written from (`null` when the document was gone).
+ */
+export interface FilterCopyQueueEntry {
+  documentId: string;
+  sourceVersion: number | null;
 }
 
 type ReadyField = Extract<FilterField, { state: "ready" }>;
@@ -252,7 +263,7 @@ export function buildFilterCopyBatch(
   documentIds: readonly string[],
   declarations: Map<string, Declaration> = new Map(),
 ): FilterCopyBatch {
-  const batch: FilterCopyBatch = { rows: [], absent: [] };
+  const batch: FilterCopyBatch = { rows: [], absent: [], versions: new Map() };
   if (documentIds.length === 0) return batch;
   const found = new Map(
     corpusDb
@@ -273,6 +284,7 @@ export function buildFilterCopyBatch(
       batch.absent.push(documentId);
       continue;
     }
+    batch.versions.set(documentId, row.source_version);
     const sourceType = sourceTypeOf(row.source_id);
     let declaration = declarations.get(sourceType);
     if (!declaration) {
@@ -399,14 +411,30 @@ export function readFilterIndexQueue(corpusDb: Db, limit: number): string[] {
     .map((row) => row.document_id);
 }
 
-/** Forget queue entries whose rows have been written. A corpus write; keep `documentIds` to one batch. */
-export function completeFilterIndexQueue(corpusDb: Db, documentIds: readonly string[]): void {
-  if (documentIds.length === 0) return;
+/**
+ * Forget queue entries whose rows have been written. A corpus write; keep
+ * `entries` to one batch.
+ *
+ * An entry is forgotten only while its document still has the version the
+ * copy was written from. The copy is written on the index writer and the
+ * entry forgotten later on the corpus writer; a page that raises the version
+ * in between finds the document already queued, so the entry must stay for
+ * the next pass to copy the new version.
+ */
+export function completeFilterIndexQueue(
+  corpusDb: Db,
+  entries: readonly FilterCopyQueueEntry[],
+): void {
+  if (entries.length === 0) return;
   corpusDb
     .prepare(
-      "DELETE FROM document_filter_index_queue WHERE document_id IN (SELECT value FROM json_each(?))",
+      `DELETE FROM document_filter_index_queue WHERE document_id IN (
+         SELECT json_extract(e.value, '$.documentId') FROM json_each(?) e
+          WHERE json_extract(e.value, '$.sourceVersion') IS (
+            SELECT d.source_version FROM documents d
+             WHERE d.id = json_extract(e.value, '$.documentId')))`,
     )
-    .run(JSON.stringify(documentIds));
+    .run(JSON.stringify(entries));
 }
 
 /**
@@ -422,12 +450,17 @@ export function drainFilterIndexQueue(deps: {
   corpusDb: Db;
   indexDb: Db;
   limit?: number;
-  corpusWrite?: (documentIds: readonly string[]) => void;
+  corpusWrite?: (entries: readonly FilterCopyQueueEntry[]) => void;
 }): number {
   const ids = readFilterIndexQueue(deps.corpusDb, deps.limit ?? 500);
   if (ids.length === 0) return 0;
-  writeFilterCopyBatch(deps.indexDb, buildFilterCopyBatch(deps.corpusDb, ids));
-  (deps.corpusWrite ?? ((done) => completeFilterIndexQueue(deps.corpusDb, done)))(ids);
+  const batch = buildFilterCopyBatch(deps.corpusDb, ids);
+  writeFilterCopyBatch(deps.indexDb, batch);
+  const entries = ids.map((documentId) => ({
+    documentId,
+    sourceVersion: batch.versions.get(documentId) ?? null,
+  }));
+  (deps.corpusWrite ?? ((done) => completeFilterIndexQueue(deps.corpusDb, done)))(entries);
   return ids.length;
 }
 

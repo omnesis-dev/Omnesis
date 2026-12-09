@@ -188,8 +188,9 @@ export class RemindersDbHelper implements AppleDbLifecycle {
 
   /**
    * Discover Reminders stores with their owning account emails.
-   * Each store's ZACCOUNTID blob is matched against MobileMeAccounts
-   * UUIDs via the supplied resolver. Returns only non-empty stores
+   * Each store's ZACCOUNTID blob is matched against the account UUIDs the
+   * supplied resolver knows from MobileMeAccounts or the macOS accounts
+   * database. Returns only non-empty stores
    * (stores with at least one reminder, including trashed).
    */
   getStoresWithAccounts(resolver: AppleAccountResolver): RemindersStoreInfo[] {

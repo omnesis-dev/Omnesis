@@ -39,6 +39,7 @@ export const accessFlow = {
     "Direct consente all’agente di leggere direttamente i record originali consentiti, senza la revisione della privacy di Answer.",
   "access.flow.question.future": "E le nuove sorgenti?",
   "access.flow.question.release": "Come devono essere rilasciate le risposte?",
+  "access.flow.question.watches": "Gli agenti possono mantenere watch?",
   "access.flow.direct.sameAsAnswer": "Usa le stesse sorgenti e gli stessi filtri di Answer",
   "access.flow.direct.ownSources": "Scegli sorgenti diverse",
   "access.flow.info.about": "Informazioni: {topic}",
@@ -51,8 +52,15 @@ export const accessFlow = {
   "access.flow.release.unreviewedTopic": "rilascio automatico",
   "access.flow.release.unreviewedInfo":
     "L’agente vede solo i dati dei record consentiti, ma nessun revisore della privacy controlla la risposta.",
-  "access.flow.watches.blockedHelp":
-    "{reason} Consenti ad Answer tutte le sorgenti, senza filtri, e consenti automaticamente le nuove sorgenti.",
+  "access.flow.watches.off": "Nessun watch",
+  "access.flow.watches.policy": "Sì, la policy sulla privacy decide ogni watch",
+  "access.flow.watches.ask": "Sì, e approvo io ogni watch",
+  "access.flow.watches.needsEverySource":
+    "Gli agenti scoprono cosa ha rilevato un watch solo chiedendolo ad Answer, quindi i watch richiedono che Answer usi tutte le sorgenti, comprese le nuove.",
+  "access.flow.watches.needsUnfiltered":
+    "Gli agenti scoprono cosa ha rilevato un watch solo chiedendolo ad Answer, quindi i watch richiedono che Answer usi tutte le sorgenti, comprese le nuove, senza filtri.",
+  "access.flow.watches.changeAnswer": "Modifica le sorgenti di Answer",
+  "access.flow.watches.none": "Nessun watch",
   "access.flow.future.answerAndDirect": "Answer e Direct",
   "access.flow.future.keepBlocked": "Mantieni bloccate le nuove sorgenti",
   "access.flow.future.keepBlockedDetail": "Consentirò ogni nuova sorgente quando lo deciderò.",
@@ -79,6 +87,7 @@ export const accessFlow = {
   "access.flow.decision.directData": "Dati di Direct",
   "access.flow.decision.future": "Nuove sorgenti",
   "access.flow.decision.release": "Rilascio di Answer",
+  "access.flow.decision.watches": "Watch",
   "access.flow.boundary.otherShared": "Altri contenuti: condivisi",
   "access.flow.boundary.otherHidden": "Altri contenuti: nascosti",
   "access.flow.boundary.retained": "Filtro salvato avanzato · mantenuto",

@@ -1403,13 +1403,8 @@ export const access = {
   "access.grant.blockAll": "Blocca tutto",
   "access.grant.privacyForAnswer": "Privacy per Answer",
   "access.grant.choosePolicy": "Scegli una policy",
-  "access.grant.watchesLegend": "Watches",
-  "access.grant.letAgentsKeepWatches": "Consenti agli agenti di mantenere Watch",
   "access.grant.watchesHelp": "Un agente può chiedere a Omnesis di avvisarlo quando succede qualcosa.",
-  "access.grant.whoApprovesWatch": "Chi approva ogni Watch",
-  "access.grant.followPrivacyPolicy": "Segui la policy sulla privacy",
   "access.grant.followPrivacyPolicyHelp": "Ogni Watch viene esaminato come una risposta: la policy lo consente, lo rifiuta o chiede a te.",
-  "access.grant.askEveryWatch": "Chiedimi per ogni Watch",
   "access.grant.askEveryWatchHelp": "Nulla di ciò che crea un agente inizia a osservare finché non lo approvi.",
   "access.grant.capAnswerDetail": "Fai domande all’agente Omnesis usando le sorgenti consentite. Una policy sulla privacy può esaminare ogni risposta prima che venga rilasciata.",
   "access.grant.capDirectDetail": "Cerca e leggi i record originali corrispondenti nelle sorgenti consentite.",
@@ -1743,7 +1738,7 @@ export const access = {
 
   // views/access/level-editor.js
   "access.levelEditor.changedElsewhere": "Questo livello di accesso è stato modificato altrove. Le tue modifiche sono state mantenute. Carica la versione più recente prima di salvare.",
-  "access.levelEditor.invalidSelection": "Questi permessi non possono essere salvati così. Un filtro salvato deve restare su una sorgente consentita da questo livello di accesso.",
+  "access.levelEditor.invalidSelection": "Questi permessi non possono essere salvati così. Rivedi ogni decisione e riprova.",
   "access.levelEditor.reloadErrorKept": "Non è stato possibile caricare la versione più recente del livello di accesso. Le tue modifiche sono state mantenute.",
   "access.levelEditor.affected": "Interessati",
   "access.levelEditor.integrationPill": "Integrazione",

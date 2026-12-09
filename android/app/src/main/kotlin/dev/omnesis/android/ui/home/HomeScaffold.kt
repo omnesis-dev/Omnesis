@@ -821,9 +821,9 @@ fun HomeScaffold(
             composable(OMNESIS_ACCOUNT_ROUTE) {
                 CloudAccountScreen(onBack = { nav.returnToSettings() })
             }
-            composable("access-home") {
+            composable(ACCESS_HOME_ROUTE) {
                 dev.omnesis.android.ui.access.AccessHomeScreen(
-                    onClose = { nav.popBackStack() },
+                    onClose = { nav.returnToSettings() },
                     onConnect = { openSettingsChild(ACCESS_AUTHORIZATION_ROUTE) },
                 )
             }
@@ -1231,7 +1231,7 @@ fun HomeScaffold(
                     },
                     onOpenPolicies = { openSettingsChild(POLICIES_ROUTE) },
                     onOpenOmnesisAccount = { openSettingsChild(OMNESIS_ACCOUNT_ROUTE) },
-                    onOpenAccessHome = { openSettingsChild("access-home") },
+                    onOpenAccessHome = { openSettingsChild(ACCESS_HOME_ROUTE) },
                     onOpenAccessAuthorization = {
                         openSettingsChild(ACCESS_AUTHORIZATION_ROUTE)
                     },

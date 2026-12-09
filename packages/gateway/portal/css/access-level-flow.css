@@ -721,3 +721,32 @@
 .guided-level-flow > .guided-task-error {
   margin-bottom: 16px;
 }
+/* Whether agents keep watches: plain choices, and, while Answer is narrower
+   than watches need, why the choices that turn them on are unavailable. */
+.guided-watches {
+  display: grid;
+  gap: 16px;
+}
+.guided-watches-blocked {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+.guided-watches-blocked p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.guided-choice:has(input:disabled) {
+  cursor: default;
+  color: var(--text-muted);
+}
+.guided-choice:has(input:disabled) strong,
+.guided-choice:has(input:disabled) small {
+  color: var(--text-muted);
+}
