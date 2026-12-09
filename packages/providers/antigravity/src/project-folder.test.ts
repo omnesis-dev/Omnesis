@@ -10,9 +10,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import { collectFilterList } from "@omnesis/source-sdk";
+import { collectFilterList, directoryFilterId } from "@omnesis/source-sdk";
 import { ProviderId, SourceId } from "@omnesis/types";
 import source from "./index.js";
 
@@ -21,6 +21,14 @@ const PROVIDER_ID = ProviderId("antigravity:local");
 const FIELD = "extra.projectFolder";
 const CONVERSATION = "conv-garden-1";
 const AT = new Date(2026, 2, 4, 10, 0).toISOString();
+
+/**
+ * The folder id of a POSIX fixture path once it has gone through a `file:`
+ * URL on this platform: unchanged on POSIX, and on Windows the same path on
+ * the current drive, which a folder id spells in lower case.
+ */
+const folderId = (posixPath: string): string | null =>
+  directoryFilterId(fileURLToPath(pathToFileURL(posixPath)));
 
 describe("Antigravity project folder", () => {
   let home: string | undefined;
@@ -109,8 +117,15 @@ describe("Antigravity project folder", () => {
       pathToFileURL("/srv/personal/garden-notes").href,
       pathToFileURL("/srv/personal/recipes").href,
     ]);
-    expect(conversation.folder).toBe("/srv/personal/garden-notes");
-    expect(conversation.ids).toEqual(["/srv", "/srv/personal", "/srv/personal/garden-notes"]);
+    expect(conversation.folder).toBe(folderId("/srv/personal/garden-notes"));
+    expect(conversation.ids).toEqual(
+      ["/srv", "/srv/personal", "/srv/personal/garden-notes"].map(folderId),
+    );
+    expect(conversation.folder).toMatch(
+      process.platform === "win32"
+        ? /^[a-z]:\/srv\/personal\/garden-notes$/
+        : /^\/srv\/personal\/garden-notes$/,
+    );
   });
 
   test.each([
