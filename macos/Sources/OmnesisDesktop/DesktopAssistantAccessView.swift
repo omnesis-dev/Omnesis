@@ -260,7 +260,14 @@ struct DesktopAssistantPermissionsEditor: View {
                 if both {
                     Toggle("Choose sources separately for asking and reading", isOn: $model.separateSources)
                         .toggleStyle(.checkbox)
+                        .disabled(model.separateSources && !draft.filtersMatch)
                         .accessibilityIdentifier("assistant-access-separate-sources")
+                }
+                if draft.hasFilters {
+                    Text("Some sources are filtered. Filters are changed in the portal and kept when you save here.")
+                        .font(DesktopDesignTokens.Typography.secondary)
+                        .foregroundStyle(DesktopTheme.secondary)
+                        .accessibilityIdentifier("assistant-access-filters-note")
                 }
                 if !both || !model.separateSources {
                     picker(answer: draft.answer != nil, identifier: "assistant-access-sources")

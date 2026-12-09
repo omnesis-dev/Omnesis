@@ -51,6 +51,83 @@ final class DesktopGrantDraftTests: XCTestCase {
         XCTAssertEqual(DesktopGrantDraft(rules: rules, fallbackPolicyFamilyId: "p0").rules, rules)
     }
 
+    private func filter(_ sourceId: String, capability: String) throws -> ScopePolicy {
+        let json = """
+        {"sourceId":"\(sourceId)","audience":{"accessLevel":"level-1","capability":"\(capability)"},
+         "rules":[{"match":[{"capability":"membership","id":"team"}],"action":"share"}],"otherwise":"hide"}
+        """
+        return try JSONDecoder().decode(ScopePolicy.self, from: Data(json.utf8))
+    }
+
+    func testSavingKeepsFiltersSetInThePortal() throws {
+        let rules: [AccessGrantRule] = try [
+            .answer(
+                sources: AccessSourceBoundary(mode: .allowlist, sourceIds: ["mail:a", "notes:b"]),
+                release: .reviewed(policyFamilyId: "p1"),
+                filterRevision: 3,
+                scopePolicies: [filter("mail:a", capability: "answer")]
+            ),
+            .direct(
+                sources: AccessSourceBoundary(mode: .allowlist, sourceIds: ["mail:a"]),
+                filterRevision: 3,
+                scopePolicies: [filter("mail:a", capability: "direct")]
+            ),
+        ]
+        let draft = DesktopGrantDraft(rules: rules, fallbackPolicyFamilyId: "p0")
+        XCTAssertEqual(draft.rules, rules, "An edit that touches no filter sends every filter back with its revision")
+        XCTAssertTrue(draft.hasFilters)
+        XCTAssertTrue(draft.filtersMatch, "The same filter written for each capability is one filter")
+    }
+
+    func testAnAccountNoLongerSharedSendsNoFilter() throws {
+        var draft = try DesktopGrantDraft(
+            rules: [.answer(
+                sources: AccessSourceBoundary(mode: .allowlist, sourceIds: ["mail:a", "notes:b"]),
+                release: .unreviewed,
+                filterRevision: 2,
+                scopePolicies: [filter("mail:a", capability: "answer")]
+            )],
+            fallbackPolicyFamilyId: "p0"
+        )
+        draft.updateSources(answer: true, together: false) { $0.allowing("mail:a", false) }
+        guard case .answer(_, _, _, let revision, let policies) = draft.rules.first else { return XCTFail("Answer is kept") }
+        XCTAssertEqual(revision, 2)
+        XCTAssertEqual(policies, [])
+        XCTAssertFalse(draft.hasFilters)
+        draft.updateSources(answer: true, together: false) { $0.allowing("mail:a", true) }
+        XCTAssertTrue(draft.hasFilters, "Sharing the account again while editing brings its filter back")
+    }
+
+    func testWatchesNeedAnswerWithoutFilters() throws {
+        var draft = try DesktopGrantDraft(
+            rules: [.answer(
+                sources: AccessSourceBoundary(mode: .all, sourceIds: []),
+                release: .unreviewed,
+                watches: .ask,
+                scopePolicies: [filter("mail:a", capability: "answer")]
+            )],
+            fallbackPolicyFamilyId: "p0"
+        )
+        XCTAssertEqual(draft.problem(known: known), DesktopGrantDraft.watchesNeedAnswerMessage)
+        draft.answer?.watches = .off
+        XCTAssertNil(draft.problem(known: known))
+    }
+
+    func testDifferentFiltersKeepAskingAndReadingApart() throws {
+        let both = AccessSourceBoundary(mode: .allowlist, sourceIds: ["mail:a"])
+        var draft = try DesktopGrantDraft(
+            rules: [
+                .answer(sources: both, release: .unreviewed, scopePolicies: [filter("mail:a", capability: "answer")]),
+                .direct(sources: both),
+            ],
+            fallbackPolicyFamilyId: "p0"
+        )
+        XCTAssertFalse(draft.sharesSources, "One list cannot stand for two different filters")
+        draft.direct = AccessSourceBoundary(mode: .allowlist, sourceIds: ["notes:b"])
+        draft.shareSources()
+        XCTAssertEqual(draft.direct, AccessSourceBoundary(mode: .allowlist, sourceIds: ["notes:b"]), "Nothing is merged")
+    }
+
     func testValidationMirrorsThePortal() {
         XCTAssertEqual(DesktopGrantDraft().problem(known: known), DesktopGrantDraft.noCapabilityMessage)
         XCTAssertNil(DesktopGrantDraft(notes: true).problem(known: known))
