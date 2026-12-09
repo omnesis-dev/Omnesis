@@ -395,7 +395,9 @@ export class FsCognitionTranscriptStore {
         // a delayed discovery flush cannot resurrect the dead ref.
         await this.withIndexOperation(async () => {
           await this.advanceIndexBatch();
-          this.removeIndexedRefs([fileName]);
+          // The failed read can predate a successful publication. Missing-file
+          // cleanup neither removes that version nor cancels an admitted save.
+          if (!existsSync(join(this.dir, fileName))) this.removeIndexedRefs([fileName], false);
         });
       }
       throw err;
@@ -784,10 +786,11 @@ export class FsCognitionTranscriptStore {
     })();
   }
 
-  private removeIndexedRefs(fileNames: readonly string[]): void {
+  private removeIndexedRefs(fileNames: readonly string[], invalidatePending = true): void {
     if (fileNames.length === 0) return;
     const db = this.index();
-    for (const name of fileNames) PENDING_PUBLICATIONS.delete(resolve(this.dir, name));
+    if (invalidatePending)
+      for (const name of fileNames) PENDING_PUBLICATIONS.delete(resolve(this.dir, name));
     const remove = db.prepare("DELETE FROM transcript_refs WHERE file_name = ?");
     db.transaction((names: readonly string[]) => {
       for (const fileName of names) remove.run(fileName);

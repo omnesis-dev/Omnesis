@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Sqlite from "better-sqlite3";
@@ -127,6 +128,57 @@ describe("FsCognitionTranscriptStore", () => {
     } finally {
       proceed.resolve();
       paused.mockRestore();
+    }
+  });
+
+  test("a delayed missing-file read cannot erase a newly published transcript ref", async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const delayedRead = vi.spyOn(fsPromises, "readFile").mockImplementationOnce(async () => {
+      entered.resolve();
+      await proceed.promise;
+      throw Object.assign(new Error("Missing fixture"), { code: "ENOENT" });
+    });
+    try {
+      const missing = store.loadAsync("2000-run_1-a1.json");
+      const rejected = expect(missing).rejects.toMatchObject({ code: "ENOENT" });
+      await entered.promise;
+      await store.saveAsync(transcript({ finalText: "Newly published result" }));
+      proceed.resolve();
+      await rejected;
+      expect(await store.listForRun("run_1")).toHaveLength(1);
+      expect(store.load("2000-run_1-a1.json").finalText).toBe("Newly published result");
+    } finally {
+      proceed.resolve();
+      delayedRead.mockRestore();
+    }
+  });
+
+  test("missing-file cleanup cannot cancel an asynchronous publication queued after it", async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const serial = store as unknown as { withIndexOperation<T>(fn: () => Promise<T>): Promise<T> };
+    const holding = serial.withIndexOperation(async () => {
+      entered.resolve();
+      await proceed.promise;
+    });
+    await entered.promise;
+    const missingRead = vi
+      .spyOn(fsPromises, "readFile")
+      .mockRejectedValueOnce(Object.assign(new Error("Missing fixture"), { code: "ENOENT" }));
+    try {
+      const missing = expect(store.loadAsync("2000-run_1-a1.json")).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await Promise.resolve();
+      const saving = store.saveAsync(transcript({ finalText: "New result after read miss" }));
+      proceed.resolve();
+      await Promise.all([holding, missing, saving]);
+      expect(await store.listForRun("run_1")).toHaveLength(1);
+      expect(store.load("2000-run_1-a1.json").finalText).toBe("New result after read miss");
+    } finally {
+      proceed.resolve();
+      missingRead.mockRestore();
     }
   });
 
