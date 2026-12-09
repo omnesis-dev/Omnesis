@@ -27,7 +27,6 @@ import {
   paramHint,
   addTimeSettingFields,
   splitAddTimeSettings,
-  compareCatalogDescriptors,
   // @ts-expect-error — sibling .js modules, no .d.ts in the portal tree.
 } from "./add-source.js";
 
@@ -615,22 +614,5 @@ describe("settings an add can choose beyond its form", () => {
       params: {},
       settings: {},
     });
-  });
-});
-
-describe("catalogue order", () => {
-  test("ranked sources come first by rank, unranked follow by name, and a malformed rank is unranked", () => {
-    const sorted = [
-      { name: "Zeta journal" },
-      { name: "Alpha notes" },
-      { name: "Mail", catalogRank: 5 },
-      { name: "Calendar", catalogRank: 2 },
-      { name: "Beta", catalogRank: 0 },
-      { name: "Gamma", catalogRank: 1.5 },
-      { name: "Delta", catalogRank: "1" },
-    ]
-      .sort(compareCatalogDescriptors)
-      .map((d) => d.name);
-    expect(sorted).toEqual(["Calendar", "Mail", "Alpha notes", "Beta", "Delta", "Gamma", "Zeta journal"]);
   });
 });

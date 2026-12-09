@@ -36,7 +36,6 @@ import { webIcon } from "./icon.js";
 export default defineStructuredSource<SyncCursor>({
   id: "web",
   name: "Web Pages",
-  catalogRank: 13,
   description: "Web pages captured by the Omnesis browser extension",
   provider: { id: "web", name: "Web" },
   permissionRequirements: [],

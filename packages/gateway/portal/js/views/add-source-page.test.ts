@@ -251,16 +251,14 @@ describe("each address gets its own flow", () => {
     expect(nav.onSelectType).not.toHaveBeenCalled();
   });
 
-  test("the catalogue lists ranked sources first, by rank, then the rest by name", async () => {
-    api.getSourceDescriptorsUnion.mockResolvedValue({
-      items: [{ ...notes, catalogRank: 2 }, journal, { ...mail, catalogRank: 1 }],
-    });
+  test("the catalogue sorts descriptors by name regardless of discovery order", async () => {
+    api.getSourceDescriptorsUnion.mockResolvedValue({ items: [notes, mail, journal] });
     await flow(null);
     const tiles = [...host.querySelectorAll(".add-source-tile")];
-    expect(tiles.map((t) => t.querySelector(".add-source-tile-name")?.textContent)).toEqual([
+    expect(tiles.map((tile) => tile.querySelector(".add-source-tile-name")?.textContent)).toEqual([
+      "Synthetic journal",
       "Synthetic mail",
       "Synthetic notes",
-      "Synthetic journal",
     ]);
   });
 
