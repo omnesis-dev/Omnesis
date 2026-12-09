@@ -10,8 +10,9 @@ import {
   ownedProcessCleanupReceipt,
   resolveAttachmentConfig,
 } from "@omnesis/core";
-import { defineProvider } from "@omnesis/source-sdk";
+import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import { appleStorePermissions } from "./permissions.js";
+import { IMESSAGE_CHAT_FIELD } from "./imessage-chat-list.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
 import { AppleProvider } from "./provider.js";
@@ -99,6 +100,7 @@ export { AppleProvider } from "./provider.js";
 export { AppleNotesSource } from "./notes.js";
 export { AppleRemindersSource } from "./reminders.js";
 export { AppleIMessageSource } from "./imessage.js";
+export { IMESSAGE_CHAT_FIELD } from "./imessage-chat-list.js";
 export { AppleContactsSource } from "./contacts.js";
 export { AppleCalendarSource } from "./calendar.js";
 export { AppleCallLogSource } from "./call-log.js";
@@ -249,6 +251,7 @@ export default defineProvider<AppleContext>({
       description: "Notes from Apple Notes app",
       unitName: "notes",
       contract: {
+        outputRevision: 1,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.
@@ -286,6 +289,7 @@ export default defineProvider<AppleContext>({
       description: "Tasks and reminders from Apple Reminders",
       unitName: "reminders",
       contract: {
+        outputRevision: 1,
         state: appleRemindersStateSpec,
       },
       icon: {
@@ -385,6 +389,7 @@ export default defineProvider<AppleContext>({
       // source's `documentPreviews` setting switches them off.
       documentPreviews: true,
       contract: {
+        outputRevision: 1,
         state: appleImessageStateSpec,
         requires: ["state-envelope"],
       },
@@ -395,6 +400,8 @@ export default defineProvider<AppleContext>({
         imageDataUri: appleIMessageIconDataUri,
       },
       documentEventProfile: appleIMessageDocumentProfile,
+      resyncCost:
+        "Reads the Messages database and its attachments on this Mac again; nothing is downloaded, and voice clips already transcribed are not transcribed again.",
       async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const probeReadAccess = appleFileReadAccess(ctx.provider.imessageDbFilePath);
         const probeLocalStores = async ({ signal }: { signal: AbortSignal }) => [
@@ -430,13 +437,16 @@ export default defineProvider<AppleContext>({
           thumbnailsSwitchedOff: sourceConfig?.documentPreviews === false,
         });
 
-        return {
-          probeReadAccess,
-          probeLocalStores,
-          sync: (cursor) => source.sync(cursor),
-          watchPaths: source.watchPaths,
-          dispose: async () => source.dispose(),
-        };
+        return withFilterLists(
+          {
+            probeReadAccess,
+            probeLocalStores,
+            sync: (cursor) => source.sync(cursor),
+            watchPaths: source.watchPaths,
+            dispose: async () => source.dispose(),
+          },
+          { [IMESSAGE_CHAT_FIELD]: () => source.listChats() },
+        );
       },
     },
     {
@@ -455,6 +465,7 @@ export default defineProvider<AppleContext>({
       // Contacts are kept however old they are, so an age limit skips none.
       maxAgeApplies: false,
       contract: {
+        outputRevision: 1,
         state: appleContactsStateSpec,
         apiVersion: 2,
         requires: ["snapshot-sessions"],
@@ -500,6 +511,7 @@ export default defineProvider<AppleContext>({
       description: "Events from Apple Calendar app",
       unitName: "events",
       contract: {
+        outputRevision: 1,
         state: appleCalendarStateSpec,
       },
       icon: {
@@ -543,6 +555,7 @@ export default defineProvider<AppleContext>({
       description: "Phone and FaceTime calls (macOS iCloud call-history sync)",
       unitName: "calls",
       contract: {
+        outputRevision: 1,
         state: appleCallLogStateSpec,
         requires: ["state-envelope"],
       },
@@ -588,6 +601,7 @@ export default defineProvider<AppleContext>({
       description: "Carrier voicemail transcripts synchronized by macOS Phone",
       unitName: "voicemails",
       contract: {
+        outputRevision: 1,
         state: appleVoicemailStateSpec,
         requires: ["state-envelope"],
       },

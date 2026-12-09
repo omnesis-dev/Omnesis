@@ -22,6 +22,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// says it can run the step-up (`X-Omnesis-App-Step-Up`). Present while
     /// Watches is on.
     public let watchApprovalStepUp: GatewayCapabilityRange?
+    /// Creating and changing access levels from a paired phone.
+    public let accessLevelEditing: GatewayCapabilityRange?
     /// The gateway takes an app's decision on a change an agent asked for to
     /// a watch's instructions. Absent where only its portal decides.
     public let watchInstructionsDecide: GatewayCapabilityRange?
@@ -46,6 +48,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         deviceKeyBinding: GatewayCapabilityRange? = nil,
         appStepUp: GatewayCapabilityRange? = nil,
         watchApprovalStepUp: GatewayCapabilityRange? = nil,
+        accessLevelEditing: GatewayCapabilityRange? = nil,
         watchInstructionsDecide: GatewayCapabilityRange? = nil,
         watchTaskConfirm: GatewayCapabilityRange? = nil,
         watchCompileTranscript: GatewayCapabilityRange? = nil,
@@ -57,6 +60,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.deviceKeyBinding = deviceKeyBinding
         self.appStepUp = appStepUp
         self.watchApprovalStepUp = watchApprovalStepUp
+        self.accessLevelEditing = accessLevelEditing
         self.watchInstructionsDecide = watchInstructionsDecide
         self.watchTaskConfirm = watchTaskConfirm
         self.watchCompileTranscript = watchCompileTranscript
@@ -65,6 +69,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
+        case accessLevelEditing
         case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript
         case sourceSettings
     }
@@ -78,6 +83,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         deviceKeyBinding = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .deviceKeyBinding)
         appStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .appStepUp)
         watchApprovalStepUp = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchApprovalStepUp)
+        accessLevelEditing = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .accessLevelEditing)
         watchInstructionsDecide = try? container.decodeIfPresent(
             GatewayCapabilityRange.self,
             forKey: .watchInstructionsDecide
@@ -88,6 +94,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
             forKey: .watchCompileTranscript
         )
         sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
+    }
+
+    /// Whether this gateway lets the app create and change access levels.
+    public var supportsAccessLevelEditing: Bool {
+        accessLevelEditing?.contains(1) ?? false
     }
 
     /// Whether the Safari extension may be given its web-only token here.

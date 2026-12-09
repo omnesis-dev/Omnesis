@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import {
   AGENT_CONVERSATION_RENDER_VERSION,
@@ -19,6 +20,9 @@ import {
   type LocalAgentSessionParseOptions,
   type LocalAgentSessionRoot,
 } from "./local-agent-session-files.js";
+import { FilterListNotReadyError, withFilterLists } from "./filter-lists.js";
+import { directoryFilterId, directoryFilterList, normalizeDirectoryPath } from "./filter-paths.js";
+import { LOCAL_AGENT_SESSION_PROJECT_FOLDER_FIELD } from "./local-agent-session-profile.js";
 import { SnapshotEnumeration } from "./snapshot.js";
 import { syncPage } from "./source.js";
 import { probeTreeReadAccess } from "./read-access-tree.js";
@@ -29,7 +33,10 @@ import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/ty
 import type { SourceInstance } from "./define-source.js";
 import type { SyncCursor } from "./source.js";
 
-export { createLocalAgentSessionDocumentEventProfile } from "./local-agent-session-profile.js";
+export {
+  createLocalAgentSessionDocumentEventProfile,
+  LOCAL_AGENT_SESSION_PROJECT_FOLDER_FIELD,
+} from "./local-agent-session-profile.js";
 export {
   createLocalAgentSessionRetentionGuard,
   MAX_RETAINED_SESSION_BYTES,
@@ -58,7 +65,14 @@ const MAX_CURSOR_BYTES = 16 * 1024 * 1024;
 
 export interface ParsedLocalAgentSession {
   id: string;
+  /** The working directory the session last recorded. */
   cwd?: string;
+  /**
+   * The working directory the tool recorded when the session started. It is
+   * the project folder the session is filed under, and nothing later in the
+   * session changes it. Left out when the file recorded none.
+   */
+  startCwd?: string;
   name?: string;
   branch?: string;
   model?: string;
@@ -97,11 +111,68 @@ export interface LocalAgentSessionCursor extends SyncCursor {
   snapshotSafe?: boolean;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
+function isFileState(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.size !== "number") return false;
+  if (typeof value.mtimeMs !== "number") return false;
+  if (typeof value.ctimeMs !== "number") return false;
+  if (typeof value.ino !== "number") return false;
+  if (value.dev !== undefined && typeof value.dev !== "number") return false;
+  if (value.nlink !== undefined && typeof value.nlink !== "number") return false;
+  if (value.sessionId !== undefined && typeof value.sessionId !== "string") return false;
+  if (!isStringArray(value.externalIds)) return false;
+  if (value.projectFolder !== undefined && typeof value.projectFolder !== "string") return false;
+  if (typeof value.complete !== "boolean") return false;
+  return true;
+}
+
+/**
+ * The cursor {@link createLocalAgentSessionSource} wrote, or `null` when the
+ * stored value is not one. Every source built on it decodes its state with
+ * this, so a field the cursor gains is accepted by all of them at once.
+ *
+ * Accepts every phase a cycle can be paused in. `pendingFileKeys`,
+ * `cycleTotal`, `cyclePhase` and `snapshotSafe` are all present together on a
+ * mid-cycle page and all absent on a settled one — decoding both the same way
+ * is what keeps a page mid-walk from being reclassified as legacy and
+ * re-migrated on the next page.
+ */
+export function decodeLocalAgentSessionCursor(value: unknown): LocalAgentSessionCursor | null {
+  if (!isRecord(value)) return null;
+  if (value.version !== 2) return null;
+  if (typeof value.scanKey !== "string") return null;
+  if (!isRecord(value.files) || !Object.values(value.files).every(isFileState)) return null;
+  if (value.pendingFileKeys !== undefined && !isStringArray(value.pendingFileKeys)) return null;
+  if (value.cycleTotal !== undefined && typeof value.cycleTotal !== "number") return null;
+  if (
+    value.cyclePhase !== undefined &&
+    value.cyclePhase !== "bootstrap" &&
+    value.cyclePhase !== "incremental"
+  ) {
+    return null;
+  }
+  if (value.snapshotSafe !== undefined && typeof value.snapshotSafe !== "boolean") return null;
+  return value as unknown as LocalAgentSessionCursor;
+}
+
 export interface CreateLocalAgentSessionSourceOptions {
   adapter: LocalAgentSessionAdapter;
   providerId: ProviderId;
   sourceId: SourceId;
   dataCutoff?: string;
+  /**
+   * The home directory of this machine, which the list of project folders is
+   * shown from. Defaults to the home directory of the running user.
+   */
+  homeDirectory?: string;
 }
 
 function newestFileKeysBySession(
@@ -274,6 +345,7 @@ function renderSession(
   }
 
   const { chatName, project } = displayName(session);
+  const projectFolder = directoryFilterId(session.startCwd);
   const documents: DocumentInput[] = [];
   let retainedBytes = 0;
   for (const [dayKey, dayMessages] of byDay) {
@@ -295,6 +367,9 @@ function renderSession(
       branch: session.branch ?? null,
       model: session.model ?? null,
       parentSessionId: session.parentSessionId ?? null,
+      // Written only when known. A session whose file recorded no directory
+      // carries nothing, which a filter reads as "not known" and keeps hidden.
+      ...(projectFolder !== null ? { projectFolder } : {}),
     };
     const renderedBytes =
       Buffer.byteLength(document.title) +
@@ -310,6 +385,13 @@ function renderSession(
     documents.push(document);
   }
   return documents;
+}
+
+/** The project folder a file's documents keep while the file cannot be read. */
+function keptProjectFolder(
+  previous: LocalAgentSessionFileState | undefined,
+): Pick<LocalAgentSessionFileState, "projectFolder"> {
+  return previous?.projectFolder === undefined ? {} : { projectFolder: previous.projectFolder };
 }
 
 /**
@@ -398,8 +480,14 @@ export function createLocalAgentSessionSource(
   options: CreateLocalAgentSessionSourceOptions,
 ): SourceInstance<LocalAgentSessionCursor> {
   const roots = options.adapter.roots.map((root) => root.path);
+  /**
+   * The project folders of the sessions the last sync page left in the
+   * cursor: `undefined` before any page, `null` while a cycle still has files
+   * to read, since the folders of those are not known yet.
+   */
+  let projectFolders: string[] | null | undefined;
 
-  return {
+  const instance: SourceInstance<LocalAgentSessionCursor> = {
     probePermissionAccess: ({ signal }) =>
       probeRootReadAccess({ signal, roots: options.adapter.roots }),
     probeReadAccess: ({ signal }) =>
@@ -662,6 +750,7 @@ export function createLocalAgentSessionSource(
               externalIds: previous?.externalIds ?? [],
               complete: false,
               lastKnownComplete,
+              ...keptProjectFolder(previous),
               ...(pinned === undefined ? {} : { pinnedExternalIds: pinned }),
             };
             continue;
@@ -699,6 +788,7 @@ export function createLocalAgentSessionSource(
           }
           const metadataFields = [
             session.cwd,
+            session.startCwd,
             session.name,
             session.branch,
             session.model,
@@ -713,6 +803,7 @@ export function createLocalAgentSessionSource(
           ) {
             throw new Error("Session metadata exceeds its size limit");
           }
+          const startFolder = normalizeDirectoryPath(session.startCwd);
           const sessionDocuments = renderSession(
             session,
             options,
@@ -761,6 +852,7 @@ export function createLocalAgentSessionSource(
             sessionId: session.ignored ? undefined : session.id,
             externalIds: sessionDocuments.map((document) => document.externalId),
             complete: true,
+            ...(startFolder !== null && !session.ignored ? { projectFolder: startFolder } : {}),
           };
         } catch (error) {
           if (isReadAccessDenied(error)) permissionDenied = true;
@@ -782,6 +874,7 @@ export function createLocalAgentSessionSource(
             externalIds: previous?.externalIds ?? [],
             complete: false,
             lastKnownComplete,
+            ...keptProjectFolder(previous),
             // A read that failed outright says nothing new about the file, so
             // what an earlier read of its readable part pinned stays pinned.
             ...(!lastKnownComplete && previous?.pinnedExternalIds !== undefined
@@ -874,6 +967,11 @@ export function createLocalAgentSessionSource(
       if (Buffer.byteLength(JSON.stringify(nextCursor)) > MAX_CURSOR_BYTES) {
         throw new Error(`Session cursor exceeds ${MAX_CURSOR_BYTES} bytes`);
       }
+      projectFolders = hasMore
+        ? null
+        : livingFiles(files, options.adapter.duplicateSessionPolicy).flatMap(
+            ([, state]) => state.projectFolder ?? [],
+          );
       return syncPage(outputDocuments, nextCursor, {
         ...(permissionDenied ? { permissionDenied: true as const } : {}),
         hasMore,
@@ -895,4 +993,21 @@ export function createLocalAgentSessionSource(
       });
     },
   };
+  return withFilterLists(instance, {
+    // Built from what the cursor already holds: one entry per session file,
+    // no file read, and nothing that grows with the days a session spans.
+    [LOCAL_AGENT_SESSION_PROJECT_FOLDER_FIELD]: () => {
+      if (projectFolders === undefined) {
+        throw new FilterListNotReadyError("no session has been read yet");
+      }
+      // Publishing the folders read so far would drop every folder still to
+      // come from the gateway's list; the list is whole after the last page.
+      if (projectFolders === null) {
+        throw new FilterListNotReadyError("the session files are still being read");
+      }
+      return directoryFilterList(projectFolders, {
+        home: options.homeDirectory ?? homedir(),
+      });
+    },
+  });
 }

@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { t } from "../lib/i18n.js";
+
 export const SOURCE_MODES = ["all", "allowlist", "denylist"];
-export const CAPABILITIES = ["direct", "answer", "notes"];
+
+/** The capabilities a level can hold, in the order they are always shown and saved. */
+export const CAPABILITIES = ["answer", "direct", "notes"];
+
+const CAPABILITY_NAME_KEYS = { answer: "access.grant.capAnswer", direct: "access.grant.capDirect", notes: "access.grant.capNotes" };
+
+/** What a capability is called wherever it is named. */
+export function capabilityName(capability) {
+  const key = CAPABILITY_NAME_KEYS[capability];
+  return key ? t(key) : undefined;
+}
 /** The values of an Answer rule's `watches` option; `off` is the default and is never sent. */
 export const WATCH_APPROVAL_MODES = ["off", "policy", "ask"];
 export const DEFAULT_POLICY_FAMILY_ID = "00000000-0000-4000-8000-000000000001";
@@ -25,11 +37,16 @@ export function policyFamilyId(policy) {
 }
 
 export function policyFamilyName(policy) {
-  return policy?.name ?? policy?.familyName ?? "Unnamed policy";
+  return policy?.name ?? policy?.familyName ?? t("access.grant.unnamedPolicy");
+}
+
+/** The policy a reviewed release names, or undefined when `policies` does not carry it. */
+export function findPolicyFamily(policies, id) {
+  return policies.find((policy) => policyFamilyId(policy) === id);
 }
 
 export function defaultPolicyFamilyId(policies = [], configured = null) {
-  if (configured && policies.some((policy) => policyFamilyId(policy) === configured)) {
+  if (configured && findPolicyFamily(policies, configured)) {
     return configured;
   }
   return policyFamilyId(policies.find((policy) => policy.isDefault)) ||
@@ -51,7 +68,15 @@ export function newGrantRule(capability, selectedPolicyFamilyId = DEFAULT_POLICY
     : common;
 }
 
+/**
+ * The sources a wire rule allows. A rule with source filters carries its real
+ * selection in `scopeSources`; its `sources` then leaves the filtered accounts
+ * out, for clients that do not apply filters.
+ */
 function normalizeSources(rule) {
+  if (rule?.scopeSources && SOURCE_MODES.includes(rule.scopeSources.mode)) {
+    return { mode: rule.scopeSources.mode, sourceIds: uniqueSorted(rule.scopeSources.sourceIds) };
+  }
   if (rule?.sources && SOURCE_MODES.includes(rule.sources.mode)) {
     return { mode: rule.sources.mode, sourceIds: uniqueSorted(rule.sources.sourceIds) };
   }
@@ -89,7 +114,11 @@ export function normalizeGrantRules(rules = [], fallbackPolicyFamilyId = "") {
       ? normalizeAnswerRelease(rule, fallbackPolicyFamilyId)
       : null;
     const watches = rule.capability === "answer" ? ruleWatches(rule) : "off";
+    const retained = { ...rule };
+    // `scopeSources` is read-only wire data: the selection is sent back as `sources`.
+    for (const key of ["sourceMode", "sourceIds", "scopeSources", "releaseMode", "policyFamilyId", "policyRevision", "privacyPolicy", "watches"]) delete retained[key];
     normalized[rule.capability] = {
+      ...retained,
       capability: rule.capability,
       sources: normalizeSources(rule),
       ...(rule.capability === "answer"
@@ -103,11 +132,18 @@ export function normalizeGrantRules(rules = [], fallbackPolicyFamilyId = "") {
   return normalized;
 }
 
+/**
+ * The rules as they are saved. A draft keeps the filter of an account that was
+ * unselected, so selecting it again brings the filter back; what is saved
+ * holds filters only for the accounts the capability shares.
+ */
 export function serializeGrantRules(state) {
   return CAPABILITIES.flatMap((capability) => {
     const rule = state?.[capability];
     if (!rule) return [];
     const common = {
+      ...rule,
+      ...(rule.scopePolicies ? { scopePolicies: sharedScopePolicies(rule) } : {}),
       capability,
       sources: {
         mode: rule.sources.mode,
@@ -128,33 +164,63 @@ export function serializeGrantRules(state) {
 }
 
 /**
- * What the capabilities a single source boundary governs are called.
- *
- * A shared boundary is one list standing for two capabilities, so a refusal it
- * earns has to name both — saying only "Direct" in front of a list the owner
- * chose for Answer and Direct together describes a boundary that is not there.
+ * The filters in effect: a filter a draft keeps on an account that is not
+ * shared is neither enforced nor saved.
  */
-export function sourceScopeName(capability) {
-  if (capability === "shared") return "Answer and Direct";
-  return capability === "direct" ? "Direct" : "Answer";
+export function sharedScopePolicies(rule) {
+  return (rule?.scopePolicies ?? []).filter((policy) => isSourceAllowed(rule, policy.sourceId));
+}
+
+/** The same filter, held by another access level or capability. */
+export function rebindScopePolicy(policy, accessLevel, capability) {
+  return { ...policy, audience: { ...policy.audience, accessLevel, capability } };
+}
+
+/** A fresh authority owns new revisions and audiences, never the matched connection's fence. */
+export function serializeNewAuthorityRules(state) {
+  return serializeGrantRules(state).map((rule) => {
+    if (rule.filterRevision === undefined && !rule.scopePolicies?.length) return rule;
+    return {
+      ...rule,
+      filterRevision: 0,
+      scopePolicies: (rule.scopePolicies ?? []).map((policy) =>
+        rebindScopePolicy(policy, "new", rule.capability),
+      ),
+    };
+  });
+}
+
+export function newAuthorityFilterError(state, authoringEnabled) {
+  return authoringEnabled !== true && serializeGrantRules(state).some((rule) => rule.scopePolicies?.length)
+    ? t("access.grant.newLevelFiltersNeedExperimental")
+    : null;
+}
+
+export function savedFilterSourceMessage() {
+  return t("access.grant.savedFilterSourceLocked");
+}
+
+export function sourceBoundaryBlocksSavedFilter(rule, authoringEnabled) {
+  return authoringEnabled !== true &&
+    (rule.scopePolicies ?? []).some((policy) => !isSourceAllowed(rule, policy.sourceId));
 }
 
 /**
- * What is wrong with one source boundary, worded for the card that owns it.
- * `scope` names the capabilities that boundary governs; `sources` are the
+ * What is wrong with one source boundary, worded for the decision that owns
+ * it. `scope` names the capability the boundary governs; `sources` are the
  * sources the gateway knows, so a boundary that allows none of them is
  * caught however it was reached.
  */
 export function sourceBoundaryError(rule, scope, sources = []) {
   if (!rule) return null;
-  if (!SOURCE_MODES.includes(rule.sources.mode)) return "Choose how future sources are handled.";
+  if (!SOURCE_MODES.includes(rule.sources.mode)) return t("access.grant.chooseNewSourceMode");
   if (uniqueSorted(rule.sources.sourceIds).length > MAX_SOURCE_IDS) {
-    return `${scope} can record at most ${MAX_SOURCE_IDS} source selections.`;
+    return t("access.grant.tooManySources", { capability: scope, max: MAX_SOURCE_IDS });
   }
-  if (rule.sources.mode === "allowlist" && rule.sources.sourceIds.length === 0) {
-    return `Select at least one source for ${scope}.`;
+  if (blocksNewSources(rule) && rule.sources.sourceIds.length === 0) {
+    return t("access.grant.selectOneSource", { capability: scope });
   }
-  if (!readsAnySource(rule, sources)) return `${scope} would not be able to read any source.`;
+  if (!readsAnySource(rule, sources)) return t("access.grant.readsNoSource", { capability: scope });
   return null;
 }
 
@@ -162,7 +228,7 @@ export function sourceBoundaryError(rule, scope, sources = []) {
  * Whether a boundary allows at least one known source. With no source known
  * yet, only an empty allowlist reads nothing, and that has its own message.
  */
-export function readsAnySource(rule, sources) {
+function readsAnySource(rule, sources) {
   if (rule.sources.mode === "all" || sources.length === 0) return true;
   return sources.some((source) => isSourceAllowed(rule, sourceId(source)));
 }
@@ -187,9 +253,9 @@ export function keepsWatches(state) {
 export function watchesApprovalPhrase(rule) {
   switch (ruleWatches(rule)) {
     case "policy":
-      return "Keeps watches your privacy policy allows";
+      return t("access.grant.keepsWatchesPolicy");
     case "ask":
-      return "Keeps watches you approve";
+      return t("access.grant.keepsWatchesApproved");
     default:
       return null;
   }
@@ -201,11 +267,15 @@ export function withWatches(rule, mode) {
   return mode === "off" ? rest : { ...rest, watches: mode };
 }
 
-/** Whether Answer reads every source, which keeping watches requires. */
+/**
+ * Whether Answer reads every source, which keeping watches requires. A source
+ * filter narrows what Answer reads as much as leaving the source out does.
+ */
 export function answerReadsEverySource(state) {
   const sources = state?.answer?.sources;
   return Boolean(sources) &&
-    (sources.mode === "all" || (sources.mode === "denylist" && sources.sourceIds.length === 0));
+    (sources.mode === "all" || (sources.mode === "denylist" && sources.sourceIds.length === 0)) &&
+    sharedScopePolicies(state.answer).length === 0;
 }
 
 /**
@@ -214,12 +284,13 @@ export function answerReadsEverySource(state) {
  * narrowed to selected sources, so watches need Answer over every source.
  * The gateway refuses the same combination.
  */
-export const WATCHES_NEED_ANSWER_MESSAGE =
-  "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.";
+export function watchesNeedAnswerMessage() {
+  return t("access.grant.watchesNeedAnswer");
+}
 
 export function watchesError(state) {
   if (!keepsWatches(state)) return null;
-  return answerReadsEverySource(state) ? null : WATCHES_NEED_ANSWER_MESSAGE;
+  return answerReadsEverySource(state) ? null : watchesNeedAnswerMessage();
 }
 
 /** What is wrong with Answer's release — the one fault no source card owns. */
@@ -227,39 +298,39 @@ export function releaseError(state) {
   const answer = state?.answer;
   if (!answer) return null;
   if (answer.release.mode === "reviewed" && !answer.release.policyFamilyId) {
-    return "Choose a privacy policy for Answer, or explicitly choose unreviewed release.";
+    return t("access.grant.choosePolicyOrUnreviewed");
   }
   return null;
 }
 
 export function validateGrantRules(state, sources = []) {
   const rules = serializeGrantRules(state);
-  if (rules.length === 0) return NO_CAPABILITY_MESSAGE;
-  // One boundary or two. When Answer and Direct hold the same list the owner
-  // edits it once, so an empty one is a single fault named for both.
-  if (state.answer && state.direct && rulesShareSources(state)) {
-    const shared = sourceBoundaryError(state.answer, sourceScopeName("shared"), sources);
-    if (shared) return shared;
-  } else {
-    for (const rule of rules) {
-      const error = sourceBoundaryError(state[rule.capability], sourceScopeName(rule.capability), sources);
-      if (error) return error;
-    }
+  if (rules.length === 0) return noCapabilityMessage();
+  for (const rule of rules) {
+    const error = sourceBoundaryError(state[rule.capability], capabilityName(rule.capability), sources);
+    if (error) return error;
   }
   return watchesError(state) ?? releaseError(state);
 }
 
-/** Whether the profile grants anything at all; nothing else means much until it does. */
-export const NO_CAPABILITY_MESSAGE = "Select at least one capability.";
+/** What a draft that grants nothing is told; nothing else means much until it grants something. */
+export function noCapabilityMessage() {
+  return t("access.grant.chooseOnePermission");
+}
 
 export function hasCapability(state) {
   return CAPABILITIES.some((capability) => Boolean(state?.[capability]));
 }
 
+/** Whether sources connected later stay out until the owner allows each one. */
+export function blocksNewSources(rule) {
+  return rule.sources.mode === "allowlist";
+}
+
 export function isSourceAllowed(rule, id) {
   if (rule.sources.mode === "all") return true;
   const listed = rule.sources.sourceIds.includes(id);
-  return rule.sources.mode === "allowlist" ? listed : !listed;
+  return blocksNewSources(rule) ? listed : !listed;
 }
 
 /** Change future-source behavior without changing access to any source visible now. */
@@ -285,7 +356,7 @@ export function setSourceAllowed(rule, id, allowed) {
       : { ...rule, sources: { mode: "denylist", sourceIds: [id] } };
   }
   const listed = new Set(rule.sources.sourceIds);
-  const shouldList = rule.sources.mode === "allowlist" ? allowed : !allowed;
+  const shouldList = blocksNewSources(rule) ? allowed : !allowed;
   if (shouldList) listed.add(id);
   else listed.delete(id);
   return { ...rule, sources: { ...rule.sources, sourceIds: uniqueSorted([...listed]) } };
@@ -324,24 +395,4 @@ export function rulesShareSources(state) {
   const direct = state.direct.sources;
   return answer.mode === direct.mode &&
     uniqueSorted(answer.sourceIds).join("\u0000") === uniqueSorted(direct.sourceIds).join("\u0000");
-}
-
-export function setAllSourcesAllowed(rule, allSourceIds, allowed) {
-  const ids = uniqueSorted(allSourceIds);
-  if (allowed) {
-    return {
-      ...rule,
-      sources: rule.sources.mode === "denylist"
-        ? { mode: "denylist", sourceIds: [] }
-        : { mode: rule.sources.mode, sourceIds: rule.sources.mode === "all" ? [] : ids },
-    };
-  }
-  return {
-    ...rule,
-    // "Block all" must stay blocked when another source is connected later.
-    // An empty allowlist also makes the wizard require an intentional next
-    // selection instead of approving the surprising "none now, all later"
-    // combination.
-    sources: { mode: "allowlist", sourceIds: [] },
-  };
 }

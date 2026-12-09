@@ -104,6 +104,10 @@ export interface FakeCommit {
 export const FAKE_DEFAULT_BRANCH = "main";
 
 export interface FakeRepo {
+  /** GitHub's id for the repository, as the listing reports it. */
+  id?: number;
+  /** The user or organization holding the repository, as the listing reports it. */
+  owner?: { id?: number; login?: string };
   threads: FakeThread[];
   discussions: FakeDiscussion[];
   commits: FakeCommit[];
@@ -322,7 +326,12 @@ export class FakeGithub {
     if (path === "/user") return this.json({ login: "tester", name: "Test Er" });
     if (path === "/user/repos") {
       return this.page(
-        [...this.repos].map(([full_name, r]) => ({ full_name, fork: r.fork === true })),
+        [...this.repos.entries()].map(([full_name, repo]) => ({
+          full_name,
+          fork: repo.fork === true,
+          ...(repo.id !== undefined ? { id: repo.id } : {}),
+          ...(repo.owner !== undefined ? { owner: repo.owner } : {}),
+        })),
         page,
         url.toString(),
       );

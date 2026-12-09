@@ -41,6 +41,8 @@ function fixture(options: { readOnly?: boolean; foreign?: boolean; leaseLost?: b
     membershipInventory: { supported: true, generation: randomUUID() },
   }));
   mountSyncStateRoutes(app, {
+    // The inventory routes read through the document service, never the database.
+    db: {} as any,
     documentService: { membershipInventories: { context, reconcile } } as any,
     sourceService: sourceService as any,
   });

@@ -42,7 +42,10 @@ import {
   declaredSource,
   ontologySnapshotSchema,
 } from "@omnesis/watch";
-import { listSourceDocumentProfiles } from "../data/repositories/SourceDocumentProfileRepository.js";
+import {
+  listSourceDocumentProfiles,
+  type SourceDocumentProfileEntry,
+} from "../data/repositories/SourceDocumentProfileRepository.js";
 import {
   peopleDirectory,
   readPeopleDirectory,
@@ -158,7 +161,7 @@ function unwatchable(
 async function declaredSurface(deps: OntologyDeps): Promise<DeclaredSurface> {
   const providers = providerBySourceType(deps.db);
 
-  const profiles = listSourceDocumentProfiles(deps.db);
+  const profiles: SourceDocumentProfileEntry[] = listSourceDocumentProfiles(deps.db);
   const described = new Set(profiles.map((entry) => entry.sourceType));
   // Every document has title/body event semantics. Providers add only their
   // source-owned types, roles and metadata to that common contract.

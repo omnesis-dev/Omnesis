@@ -123,6 +123,8 @@ export interface ChannelRef {
   kind: ChannelKind;
   /** The text or forum channel a thread hangs off. */
   parentName?: string;
+  /** Id of the channel a thread hangs off. */
+  parentId?: string;
   /** Resume point when one call's page cap hit mid-channel (see source.ts). */
   after?: string;
 }

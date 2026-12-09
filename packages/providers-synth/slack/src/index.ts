@@ -3,12 +3,14 @@
 
 import { z } from "zod";
 import realSlack, {
+  SLACK_CONVERSATION_FIELD,
+  slackConversationItems,
   normalizeDay,
   conversationSchema,
   messageSchema,
   userSchema,
 } from "@omnesis/provider-slack";
-import { defineProvider, syncPage } from "@omnesis/source-sdk";
+import { defineProvider, syncPage, withFilterLists } from "@omnesis/source-sdk";
 import {
   loadActiveUniverse,
   loadSourceFixtureJson,
@@ -29,6 +31,8 @@ const fixtureSchema = z.object({
   messages: z.array(messageSchema.extend({ conversation: z.string(), day: z.string() })),
 });
 const { type: _type, ...rest } = realSlack;
+const loadFixture = () =>
+  fixtureSchema.parse(loadSourceFixtureJson(loadActiveUniverse(), "slack", "messages.json"));
 export default defineProvider<Record<string, never>>({
   ...rest,
   authType: "local",
@@ -42,7 +46,9 @@ export default defineProvider<Record<string, never>>({
   credentialState: () => Promise.resolve({ status: "connected" as const }),
   sources: rest.sources.map((entry) => ({
     ...entry,
-    contract: undefined,
+    // The double drives its own cursor; only the real source's output
+    // revision is inherited, so its documents carry the real build's version.
+    contract: { outputRevision: entry.contract?.outputRevision },
     config: undefined,
     params: undefined,
     supportedPlatforms: undefined,
@@ -53,12 +59,10 @@ export default defineProvider<Record<string, never>>({
     cleanupCredentials: undefined,
     discover: () => Promise.resolve(preDiscoveredAccounts("slack", universeAccounts(entry.id))),
     create({ sourceId, providerId }) {
-      return Promise.resolve({
+      const instance = {
         sync: () =>
           Promise.resolve().then(() => {
-            const data = fixtureSchema.parse(
-              loadSourceFixtureJson(loadActiveUniverse(), "slack", "messages.json"),
-            );
+            const data = loadFixture();
             const groups = new Map<string, typeof data.messages>();
             for (const m of data.messages) {
               const key = m.conversation + ":" + m.day;
@@ -85,7 +89,18 @@ export default defineProvider<Record<string, never>>({
             });
             return syncPage(documents, { offset: documents.length });
           }),
-      });
+      };
+      // The official source lists its conversations; the experimental session one does not.
+      return Promise.resolve(
+        entry.id === "slack"
+          ? withFilterLists(instance, {
+              [SLACK_CONVERSATION_FIELD]: () => {
+                const data = loadFixture();
+                return slackConversationItems(data.conversations, data.users);
+              },
+            })
+          : instance,
+      );
     },
   })),
 });

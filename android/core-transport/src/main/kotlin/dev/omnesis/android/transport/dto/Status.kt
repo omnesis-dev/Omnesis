@@ -91,6 +91,10 @@ data class StatusSnapshot(
     val taskNoteCapture: Boolean
         get() = speaks("taskNoteCapture", 1)
 
+    /** The gateway lets a paired phone create and change access levels. */
+    val accessLevelEditing: Boolean
+        get() = speaks("accessLevelEditing", 1)
+
     /**
      * The gateway takes a conversation recorded on the phone in chunks
      * (`/recordings`, experimental): advertised only in experimental mode with

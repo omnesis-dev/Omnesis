@@ -291,9 +291,23 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private var policiesDestinationView: some View {
+        #if DEBUG
+        if destinationMode == .preview {
+            PoliciesListView(previewFamilies: PreviewMocks.privacyPolicyFamilies)
+        } else {
+            PoliciesListView()
+        }
+        #else
+        PoliciesListView()
+        #endif
+    }
+
+    @ViewBuilder
     private func destinationView(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .root: EmptyView()
+        case .access: AccessHomeView()
         case .permissions(let sourceId):
             SourcePermissionHealthView(focusedSourceId: sourceId)
         case .remotePermissions(let sourceId, let deviceId, let sourceName, let deviceName):
@@ -328,15 +342,7 @@ struct SettingsView: View {
         case .safari:
             safariCaptureDestination
         case .policies:
-            #if DEBUG
-            if destinationMode == .preview {
-                PoliciesListView(previewFamilies: PreviewMocks.privacyPolicyFamilies)
-            } else {
-                PoliciesListView()
-            }
-            #else
-            PoliciesListView()
-            #endif
+            policiesDestinationView
         case .policy(let familyId, let name):
             #if DEBUG
             if destinationMode == .preview {
@@ -808,6 +814,11 @@ extension SettingsView {
             // rows with near-identical names would be read as the same thing.
             NavigationLink(value: SettingsDestination.policies) {
                 Label("Policies", systemImage: "doc.text")
+            }
+            if store.statusSnapshot?.capabilities.supportsAccessLevelEditing ?? false {
+                NavigationLink(value: SettingsDestination.access) {
+                    Label("Access", systemImage: "person.badge.key")
+                }
             }
             Button {
                 showAccessAuthorization = true
