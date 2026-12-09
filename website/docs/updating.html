@@ -863,6 +863,29 @@
           </p>
         </details>
 
+        <h3 id="desktop-update">In the Mac app</h3>
+        <p>
+          The Mac app updates itself. When Settings → Updates shows a new version, one button
+          downloads it, checks its signature and notarization, backs up the library, puts the new
+          app in place of the old one and opens it. The new version finishes the update as soon as
+          its library is open and encrypted. If the app's folder cannot be written, for example
+          because another account installed it, Finder opens the new version instead: drag it to
+          Applications and open it, and Omnesis carries on from there.
+        </p>
+        <p>
+          A newer Omnesis copied into Applications by hand is handled the same way. On its first
+          launch the app says which version it was updated to and offers
+          <strong>Finish Update</strong>, which checks the app, backs up the library and switches to
+          it in one step, showing each step as it runs. Nothing is asked unless a real choice
+          remains: an app older than the version your library uses is never switched to, and an
+          update that lacks the disk space for its backup says so before changing anything.
+        </p>
+        <p>
+          Every update keeps the previous version and an automatic recovery copy of the library.
+          <strong>Go back to the previous version…</strong> in Settings → Updates restores that copy
+          and reopens the previous version; changes made since the update are replaced.
+        </p>
+
         <h2 id="fleet-update">Updating every machine</h2>
         <p>
           <code>omnesis update --fleet</code> on the gateway machine updates that machine, waits up
