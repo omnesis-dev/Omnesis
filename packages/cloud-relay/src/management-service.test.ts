@@ -3969,9 +3969,11 @@ test("an ordinary route identity failure withholds readiness until reconnect", a
     });
   const controller = f.options.controller;
   f.options.controller = vi.fn<NonNullable<CloudRelayManagerOptions["controller"]>>(
-    async (options) => {
+    async (...args) => {
       await controllerReady;
-      return { ...(await controller(options)), fingerprintSha256: fingerprint };
+      const active = await controller(...args);
+      if (!active) throw new Error("The fixture certificate controller is unavailable");
+      return { ...active, fingerprintSha256: fingerprint };
     },
   );
   manager = await GatewayCloudRelayManagement.open(f.options);
