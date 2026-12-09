@@ -11,6 +11,8 @@ import {
 
 /** How to run one short-lived external program and what to collect from it. */
 export interface RunProcessOptions {
+  /** Environment overrides, applied to the launcher host's inherited environment. */
+  env?: Record<string, string>;
   /** Written to the program's stdin, which is then closed. Absent: stdin is ignored. */
   input?: Uint8Array;
   /** The program, and every process it started, is killed with SIGKILL after this long. */
@@ -80,7 +82,17 @@ export function runChild(
   opts: RunProcessOptions,
   onSpawn?: (pid: number) => void,
 ): Promise<ProcessResult> {
-  if (process.platform === "win32") return runWindowsJob(command, args, opts, onSpawn);
+  if (process.platform === "win32") {
+    return runWindowsJob(
+      command,
+      args,
+      {
+        ...opts,
+        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
+      },
+      onSpawn,
+    );
+  }
   return new Promise((resolve) => {
     const empty = (failure: ProcessResult["failure"], failureMessage?: string): ProcessResult => ({
       exitCode: null,
@@ -99,6 +111,7 @@ export function runChild(
       proc = spawn(command, [...args], {
         detached: process.platform !== "win32",
         windowsHide: true,
+        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
         stdio: [
           opts.input ? "pipe" : "ignore",
           opts.captureStdout === false ? "ignore" : "pipe",

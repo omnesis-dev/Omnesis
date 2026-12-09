@@ -7,7 +7,10 @@ import {
   HostTailscaleService,
   NO_FREE_PORT,
   type RunCli,
+  runHostTailscale,
 } from "./host-tailscale.js";
+
+import { directProcessLauncher, setProcessLauncher } from "../process-launcher/index.js";
 
 const cli = { file: "tailscale", bundledApp: false };
 const running = JSON.stringify({
@@ -449,4 +452,25 @@ describe("HostTailscaleService", () => {
       expect(run.mock.calls.every(([, args]) => !args.includes("--bg"))).toBe(true);
     });
   });
+});
+
+test("host CLI probes and changes run through the gateway launcher, including bundled app mode", async () => {
+  const run = vi.fn(async () => ({
+    exitCode: 0,
+    signal: null,
+    stderr: "",
+    stdout: Buffer.from("ready"),
+  }));
+  setProcessLauncher({ run });
+  try {
+    await expect(
+      runHostTailscale({ file: "tailscale", bundledApp: true }, ["status", "--json"], 50),
+    ).resolves.toBe("ready");
+    expect(run).toHaveBeenCalledWith("tailscale", ["status", "--json"], {
+      timeoutMs: 50,
+      env: { TAILSCALE_BE_CLI: "1" },
+    });
+  } finally {
+    setProcessLauncher(directProcessLauncher);
+  }
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { discoverGatewayNetworkIdentities } from "../../../remote-access/network-discovery.js";
 import {
   deviceTlsFollowsPublicRenewal,
   deviceTlsTrust,
@@ -177,7 +178,7 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     systemTrustOrigins: systemTrustPairingOrigins,
     publiclyTrustedHosts: deps.publiclyTrustedPairingHosts,
     pairingKind: (code) => deps.pairingService.pendingPairingKind(code),
-    discoverIdentities: async () => (await import("@omnesis/core")).discoverNetworkIdentities(),
+    discoverIdentities: discoverGatewayNetworkIdentities,
     listenPort: deps.gatewayPort,
     advertisedLocalName: deps.advertisedPairingHost,
     certificateRenewsAt: deps.certificateRenewsAt,

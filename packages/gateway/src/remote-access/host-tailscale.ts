@@ -21,16 +21,13 @@
  */
 
 import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import {
   type TailscaleCliCandidate,
   tailscaleCliCandidates,
-  tailscaleCliEnv,
   tailscaleIsRunningStatus,
 } from "@omnesis/core";
 
-const execFileAsync = promisify(execFile);
+import { assertProcessCleanupConfirmed, processLauncher } from "../process-launcher/index.js";
 const NOT_RUNNING =
   "Tailscale is installed on this computer but not running or not signed in. Open Tailscale and sign in.";
 const NOT_INSTALLED = "Tailscale is not installed on this computer.";
@@ -90,13 +87,25 @@ export type RunCli = (
   timeoutMs: number,
 ) => Promise<string>;
 
-const liveRun: RunCli = async (candidate, args, timeoutMs) =>
-  (
-    await execFileAsync(candidate.file, args, {
-      timeout: timeoutMs,
-      env: tailscaleCliEnv(candidate),
-    })
-  ).stdout;
+export const runHostTailscale: RunCli = async (candidate, args, timeoutMs) => {
+  const result = await processLauncher().run(candidate.file, args, {
+    timeoutMs,
+    ...(candidate.bundledApp ? { env: { TAILSCALE_BE_CLI: "1" } } : {}),
+  });
+  assertProcessCleanupConfirmed(result);
+  const stdout = Buffer.from(result.stdout).toString("utf8");
+  if (result.failure || result.exitCode !== 0) {
+    throw Object.assign(new Error(result.failureMessage || result.stderr || "Tailscale failed"), {
+      code:
+        result.failure === "spawn" && result.failureMessage?.includes("ENOENT")
+          ? "ENOENT"
+          : undefined,
+      stdout,
+      stderr: result.stderr,
+    });
+  }
+  return stdout;
+};
 
 /** The address the gateway listens on, as Tailscale should forward to it. */
 export function gatewayTarget(port: number): string {
@@ -219,7 +228,7 @@ export class HostTailscaleService {
   constructor(
     private readonly port: number,
     private readonly candidates: TailscaleCliCandidate[] = tailscaleCliCandidates(),
-    private readonly run: RunCli = liveRun,
+    private readonly run: RunCli = runHostTailscale,
     private readonly inContainer: boolean = existsSync("/.dockerenv"),
   ) {}
 

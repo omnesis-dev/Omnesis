@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { matchedRoutes } from "hono/route";
@@ -852,8 +853,7 @@ export function createServer(
     opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0")
       ? new PairingQrService({
           pairingKind: () => null,
-          discoverIdentities: async () =>
-            (await import("@omnesis/core")).discoverNetworkIdentities(),
+          discoverIdentities: discoverGatewayNetworkIdentities,
           listenPort: opts.port,
           advertisedLocalName: opts.advertisedPairingHost,
           hostNames: opts.pairingHostNames,

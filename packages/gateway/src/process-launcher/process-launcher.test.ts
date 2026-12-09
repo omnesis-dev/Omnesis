@@ -180,6 +180,16 @@ it("the launcher host rejects an out-of-sequence acknowledgement and joins the o
 }, 30_000);
 
 describe.each(launchers)("%s launcher", (_name, make) => {
+  it("applies environment overrides without changing the gateway environment", async () => {
+    const result = await make().run(
+      process.execPath,
+      ["-e", "process.stdout.write(process.env.OMNESIS_NETWORK_FIXTURE || '')"],
+      { timeoutMs: processBudget, env: { OMNESIS_NETWORK_FIXTURE: "isolated-value" } },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(Buffer.from(result.stdout).toString()).toBe("isolated-value");
+    expect(process.env.OMNESIS_NETWORK_FIXTURE).toBeUndefined();
+  });
   it("returns a program's exit code, stdout bytes and stderr", async () => {
     const run = await make().run(
       process.execPath,
@@ -669,6 +679,8 @@ it("starts the gateway's per-request programs only through the process launcher"
     "ocr/apple-vision-ocr.ts",
     "ocr/tesseract-ocr.ts",
     "transcribe/audio-decode.ts",
+    "remote-access/host-tailscale.ts",
+    "remote-access/network-discovery.ts",
   ];
   for (const file of files)
     expect(readFileSync(join(src, file), "utf8"), file).not.toMatch(/node:child_process/);
