@@ -39,6 +39,7 @@ CONFIG_DIR="${OMNESIS_CONFIG_DIR:-/tmp/omnesis-synth-portal}"
 PORT="${OMNESIS_GATEWAY_PORT:-27600}"
 URL="https://localhost:${PORT}"
 GATEWAY_PID="${CONFIG_DIR}/gateway.pid"
+GATEWAY_EXIT="${CONFIG_DIR}/gateway.exit"
 COLLECTOR_PID="${CONFIG_DIR}/collector.pid"
 TOKEN_FILE="${CONFIG_DIR}/token"
 CA_CERT="${CONFIG_DIR}/tls/cert.pem"
@@ -64,6 +65,8 @@ source "${ROOT}/scripts/lib/boot_budget"
 source "${ROOT}/scripts/lib/test_instance"
 
 READY_TIMEOUT="${OMNESIS_SYNTH_READY_TIMEOUT:-$(gateway_boot_budget_seconds)}"
+# How much of the gateway log a failed boot prints.
+GATEWAY_LOG_TAIL_LINES=200
 
 # kill_pid_tree: group TERM→KILL with confirmation — a bare `kill` on the
 # recorded wrapper PID leaves the node process underneath alive (see the lib).
@@ -128,6 +131,39 @@ stop_failed_gateway_start() {
     return 1
   fi
   rm -f "${GATEWAY_PID}"
+}
+
+# Say why the gateway is not serving: how long the wait lasted, whether the
+# gateway process is still running or how it exited, and the end of its log.
+# Callers often discard this script's stdout, so everything goes to stderr.
+report_gateway_not_ready() {
+  local waited="$1" pid="" state status i
+  local log="${CONFIG_DIR}/logs/gateway.stdout.log"
+  [[ -s "${GATEWAY_PID}" ]] && pid="$(cat "${GATEWAY_PID}")"
+  if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
+    state="still running (pid ${pid}) after ${waited}s"
+    echo "SYNTH_GATEWAY_NOT_READY: ${URL}/health did not return 200 within ${READY_TIMEOUT}s." >&2
+  else
+    # The parent records the status a moment after the process ends.
+    for ((i = 0; i < 20; i++)); do
+      [[ -s "${GATEWAY_EXIT}" ]] && break
+      sleep 0.1
+    done
+    status="$(cat "${GATEWAY_EXIT}" 2>/dev/null || true)"
+    state="exited${pid:+ (pid ${pid})} with status ${status:-unknown} after ${waited}s"
+    echo "SYNTH_GATEWAY_NOT_READY: the gateway exited before ${URL}/health returned 200." >&2
+  fi
+  echo "  gateway process: ${state}" >&2
+  echo "  config dir: ${CONFIG_DIR}" >&2
+  echo "  gateway log: ${log}" >&2
+  if [[ -s "${log}" ]]; then
+    echo "── last ${GATEWAY_LOG_TAIL_LINES} lines of ${log##*/} ──" >&2
+    tail -n "${GATEWAY_LOG_TAIL_LINES}" "${log}" >&2 || true
+    echo "── end of ${log##*/} ──" >&2
+  else
+    echo "  (the gateway log is empty)" >&2
+  fi
+  echo "The gateway is NOT serving; refusing to start the collector." >&2
 }
 
 # The external-agent requests that drive this universe's privacy cassettes, or
@@ -231,14 +267,25 @@ start() {
     if [[ "${REAL_SOURCES}" != "1" ]]; then
       export OMNESIS_SYNTHETIC=1
     fi
-    nohup npx tsx packages/gateway/src/index.ts \
-      >"${CONFIG_DIR}/logs/gateway.stdout.log" 2>&1 </dev/null &
-    echo $! >"${GATEWAY_PID}"
+    # A second subshell stays behind as the gateway's parent, the only process
+    # that can still learn its exit status once this script returns, and
+    # records it so a failed boot can say how the gateway ended.
+    rm -f "${GATEWAY_EXIT}"
+    (
+      nohup npx tsx packages/gateway/src/index.ts \
+        >"${CONFIG_DIR}/logs/gateway.stdout.log" 2>&1 </dev/null &
+      gateway_pid=$!
+      echo "${gateway_pid}" >"${GATEWAY_PID}"
+      status=0
+      wait "${gateway_pid}" || status=$?
+      echo "${status}" >"${GATEWAY_EXIT}"
+    ) </dev/null >/dev/null 2>&1 &
   )
 
   # A cold tsx transform can take much longer on a busy machine. Do not carry
   # a shorter private timeout here, and never continue unless both the token
   # and the verified HTTPS endpoint are actually ready.
+  local boot_started=${SECONDS}
   local ready_deadline=$((SECONDS + READY_TIMEOUT))
   while (( SECONDS < ready_deadline )); do
     if [[ -s "${TOKEN_FILE}" && -f "${CA_CERT}" ]] && health_ok; then
@@ -250,10 +297,7 @@ start() {
     sleep 0.5
   done
   if [[ ! -s "${TOKEN_FILE}" || ! -f "${CA_CERT}" ]] || ! health_ok; then
-    echo "SYNTH_GATEWAY_NOT_READY: ${URL}/health did not return 200 within ${READY_TIMEOUT}s." >&2
-    echo "  config dir: ${CONFIG_DIR}" >&2
-    echo "  gateway log: ${CONFIG_DIR}/logs/gateway.stdout.log" >&2
-    echo "The gateway is NOT serving; refusing to start the collector." >&2
+    report_gateway_not_ready "$((SECONDS - boot_started))"
     stop_failed_gateway_start || true
     exit 1
   fi
