@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import realDiscord, { DiscordClient, type DiscordContext } from "@omnesis/provider-discord";
+import realDiscord, {
+  DiscordClient,
+  discordStateSpec,
+  type DiscordContext,
+  type DiscordCursor,
+} from "@omnesis/provider-discord";
 import { defineProvider } from "@omnesis/source-sdk";
 import {
   fakeLocalFlow,
@@ -11,12 +16,25 @@ import {
   universeAccounts,
 } from "@omnesis/providers-synth-common";
 import { discordFixtureFetch, discordFixtureSchema, DISCORD_FIXTURE_URL } from "./api.js";
+import type { SourceStateSpec } from "@omnesis/source-sdk";
 
 const { type: _type, ...rest } = realDiscord;
+
+// This double runs the real reader, so its raw cursor uses the same pure
+// decoder. Its persisted synthetic state has an independently pinned version.
+const syntheticDiscordState: SourceStateSpec<DiscordCursor> = {
+  version: 1,
+  onUnreadable: "rebootstrap",
+  decode: (value) => discordStateSpec.decode(value),
+};
 
 /** The production reader, cursor, normalizer and channel publisher over invented HTTP rows. */
 export default defineProvider<DiscordContext>({
   ...rest,
+  sources: realDiscord.sources.map((source) => ({
+    ...source,
+    contract: { ...source.contract, state: syntheticDiscordState },
+  })),
   credentials: undefined,
   authenticate: undefined,
   cleanupCredentials: undefined,

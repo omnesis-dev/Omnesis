@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
-import { collectFilterList } from "@omnesis/source-sdk";
+import { collectFilterList, withVersionedState } from "@omnesis/source-sdk";
 import realDiscord, { DISCORD_CHANNEL_FIELD } from "@omnesis/provider-discord";
 import type { SourceInstance, SyncCursor } from "@omnesis/source-sdk";
 import { discordFixtureFetch, discordFixtureSchema, DISCORD_FIXTURE_URL } from "./api.js";
@@ -81,7 +81,10 @@ async function drain(instance: SourceInstance, cursor: SyncCursor | null = null)
 
 describe("Discord synthetic production-reader boundary", () => {
   test("retains the production contract, normalizes real rows and publishes the actual channel tree", async () => {
-    expect(provider.sources[0]!.contract).toEqual(realDiscord.sources[0]!.contract);
+    const { state: syntheticState, ...syntheticContract } = provider.sources[0]!.contract!;
+    const { state: realState, ...realContract } = realDiscord.sources[0]!.contract!;
+    expect(syntheticContract).toEqual(realContract);
+    expect(syntheticState).not.toBe(realState);
     const instance = await create();
     const first = await drain(instance);
     expect(first.documents).toHaveLength(1);
@@ -100,6 +103,28 @@ describe("Discord synthetic production-reader boundary", () => {
     );
     expect(tree.some((item) => item.id === CATEGORY)).toBe(false);
     expect((await drain(instance, first.cursor)).documents).toEqual([]);
+  });
+
+  test("round-trips its independently versioned state through the real reader", async () => {
+    const spec = provider.sources[0]!.contract!.state!;
+    expect(spec.version).toBe(1);
+    expect(spec.onUnreadable).toBe("rebootstrap");
+    const wrapped = withVersionedState(await create(), spec, { sourceId: "discord:synthetic" });
+    const first = await drain(wrapped);
+    expect(first.documents).toHaveLength(1);
+    expect(first.cursor).toMatchObject({ e: 1, v: 1, s: "discord:synthetic" });
+    const restored = JSON.parse(JSON.stringify(first.cursor)) as SyncCursor;
+    expect((await drain(wrapped, restored)).documents).toEqual([]);
+  });
+
+  test.each([
+    null,
+    [],
+    {},
+    { v: 2, channels: {} },
+    { v: 1, channels: { channel: { lastId: 42 } } },
+  ])("refuses malformed synthetic cursor state: %j", (cursor) => {
+    expect(provider.sources[0]!.contract!.state!.decode(cursor)).toBeNull();
   });
 
   test("two account factories keep independent sync state", async () => {
