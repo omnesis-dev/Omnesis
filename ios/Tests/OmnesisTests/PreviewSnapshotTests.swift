@@ -10773,7 +10773,7 @@ final class PreviewSnapshotTests: XCTestCase {
     private func scopePickerOCRBoundsAreVisible(_ bounds: CGRect) -> Bool {
         guard bounds.origin.x.isFinite, bounds.origin.y.isFinite,
               bounds.size.width.isFinite, bounds.size.height.isFinite, bounds.size.width > 0, bounds.size.height > 0 else { return false }
-        // See #1748: Vision can round a raster-edge coordinate just outside its normalized image.
+        // Vision can round a raster-edge coordinate just outside its normalized image.
         // One Float ulp admits that numerical drift while still rejecting clipped text rectangles.
         let rounding = CGFloat(Float.ulpOfOne)
         return CGRect(x: 0, y: 0, width: 1, height: 1).insetBy(dx: -rounding, dy: -rounding).contains(bounds)
