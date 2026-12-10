@@ -1631,7 +1631,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             its collector is offline, the gateway retains its previous state so the collector can
             restore identities before rereading. Keep the collector's state when moving or restoring
             its installation. An unreadable or invalidated identity state stops initialization
-            instead of assigning replacement identities.
+            instead of assigning replacement identities. With an older gateway, the collector can
+            import a committed checkpoint or initialize a source the gateway proves has never
+            written or reset. If that history is ambiguous, initialization asks for a gateway
+            update.
           </li>
           <li>
             <strong>Files it cannot read.</strong> A damaged PDF keeps the text of the pages that

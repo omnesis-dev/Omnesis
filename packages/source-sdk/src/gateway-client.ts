@@ -588,8 +588,10 @@ export interface GatewayClient {
    * Read committed state retained for source initialization, including the state
    * before an in-place reset. Identity hints only: never use this as the next
    * sync checkpoint. Optional on older gateways and host implementations.
-   * A gateway without retention can lend an existing checkpoint, but an empty
-   * checkpoint requires a gateway update before identities can be initialized.
+   * A gateway without retention can lend an existing checkpoint or prove an
+   * untouched stream with a null checkpoint, null last-sync time and epoch 0.
+   * Empty or ambiguous reset state requires a gateway update before identities
+   * can be initialized.
    */
   getSourceBootstrapState?(sourceId: SourceId): Promise<SyncCursor | null>;
   /** Resume an initial enumeration whose first cursor page was interrupted. */

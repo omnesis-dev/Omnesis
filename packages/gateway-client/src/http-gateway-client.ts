@@ -950,14 +950,32 @@ export class HttpGatewayClient implements GatewayClient {
       data = await this.request(`/sync-state/${encodeURIComponent(sourceId)}/bootstrap-state`);
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("Gateway error 404:")) {
-        const state = await this.getSyncState(sourceId);
-        if (!state || Object.keys(state.cursor).length === 0) {
-          throw new Error(
-            "Gateway cannot retain source identities across a reset. Update the gateway before initializing this source.",
-            { cause: error },
-          );
+        // Preserve the legacy envelope: getSyncState intentionally discards
+        // its epoch when there is no checkpoint. Supported collectors claim
+        // an epoch before their first write, and every reset advances it.
+        const state: unknown = await this.request(`/sync-state/${encodeURIComponent(sourceId)}`);
+        if (state && typeof state === "object" && !Array.isArray(state) && "cursor" in state) {
+          const cursor = state.cursor;
+          if (
+            cursor &&
+            typeof cursor === "object" &&
+            !Array.isArray(cursor) &&
+            Object.keys(cursor).length > 0
+          )
+            return { ...cursor };
+          if (
+            cursor === null &&
+            "lastSyncedAt" in state &&
+            state.lastSyncedAt === null &&
+            "wipeEpoch" in state &&
+            state.wipeEpoch === 0
+          )
+            return null;
         }
-        return state.cursor;
+        throw new Error(
+          "Gateway cannot retain source identities across a reset. Update the gateway before initializing this source.",
+          { cause: error },
+        );
       }
       throw error;
     }

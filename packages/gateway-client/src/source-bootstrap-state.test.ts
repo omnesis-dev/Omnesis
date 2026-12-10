@@ -39,6 +39,41 @@ test("an older gateway can still lend its current committed state", async () => 
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+test("an older gateway proves a fresh source with a null checkpoint and untouched write epoch", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("missing", { status: 404 }))
+    .mockResolvedValueOnce(json({ cursor: null, lastSyncedAt: null, wipeEpoch: 0 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(client().getSourceBootstrapState(source)).resolves.toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  [
+    "interrupted first page after its write-epoch claim",
+    { cursor: null, lastSyncedAt: null, wipeEpoch: 1 },
+  ],
+  ["reset after a prior sync", { cursor: null, lastSyncedAt: null, wipeEpoch: 4 }],
+  ["missing epoch", { cursor: null, lastSyncedAt: null }],
+  ["string epoch", { cursor: null, lastSyncedAt: null, wipeEpoch: "0" }],
+  ["negative epoch", { cursor: null, lastSyncedAt: null, wipeEpoch: -1 }],
+  ["missing sync timestamp", { cursor: null, wipeEpoch: 0 }],
+  ["previous sync timestamp", { cursor: null, lastSyncedAt: "2026-01-01T00:00:00Z", wipeEpoch: 0 }],
+  ["missing checkpoint", { lastSyncedAt: null, wipeEpoch: 0 }],
+  ["empty checkpoint", { cursor: {}, lastSyncedAt: null, wipeEpoch: 0 }],
+  ["malformed checkpoint", { cursor: ["invalid"], lastSyncedAt: null, wipeEpoch: 0 }],
+] as const)("an older gateway refuses ambiguous bootstrap state: %s", async (_label, state) => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response("missing", { status: 404 }))
+      .mockResolvedValueOnce(json(state)),
+  );
+  await expect(client().getSourceBootstrapState(source)).rejects.toThrow("Update the gateway");
+});
+
 test("an older gateway without a checkpoint refuses an ambiguous identity bootstrap", async () => {
   const fetch = vi
     .fn()

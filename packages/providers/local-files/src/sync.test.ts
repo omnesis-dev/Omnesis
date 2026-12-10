@@ -326,6 +326,26 @@ describe("local-files sync", () => {
     ).rejects.toThrow("Saved file identities could not be restored");
   });
 
+  test("a fresh empty folder commits a versioned identity map and initializes again", async () => {
+    const stateDir = join(tmpDir, "state");
+    const create = (saved: LocalFilesSyncCursor | null) =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: { ...fakeSourceHost({ stateDir }), readSyncState: async () => saved },
+      });
+    const first = await (await create(null)).sync(null);
+    expect(first.documents).toEqual([]);
+    expect(first.hasMore).toBe(false);
+    expect(first.cursor).toMatchObject({ version: 1, fileMap: {} });
+    const restarted = await create(first.cursor as LocalFilesSyncCursor);
+    const second = await restarted.sync(null);
+    expect(second.documents).toEqual([]);
+    expect(second.cursor).toMatchObject({ version: 1, fileMap: {} });
+  });
+
   test("indexes text files and skips the deny-list", async () => {
     write(root, "Insurance/quote.txt", "Harbor quote number 42, valid 30 days.");
     write(root, "notes.md", "# heading\nsome personal notes");
