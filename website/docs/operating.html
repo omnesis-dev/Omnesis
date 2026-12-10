@@ -1774,9 +1774,10 @@ omnesis storage cancel JOB_ID --yes</pre>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <p>
-          JSON API requests must send a single JSON <code>Content-Type</code>, such as
-          <code>application/json</code>. An ambiguous or unsupported type returns a 400 error naming
-          the header before payload validation.
+          Send JSON API request bodies with a single JSON <code>Content-Type</code>, such as
+          <code>application/json</code>. When body validation fails with an ambiguous or unsupported
+          media type, the 400 error names the header. JSON parameters, including quoted profile
+          values, remain supported.
         </p>
         <p>
           Start with <code>omnesis doctor</code>: it names most problems and the fix for each. Then
