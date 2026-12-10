@@ -11,7 +11,7 @@
     "@omnesis/types": "*",
     "better-sqlite3": "^13.2.0",
     "better-sqlite3-multiple-ciphers": "13.0.3",
-    "libphonenumber-js": "^1.13.17",
+    "libphonenumber-js": "^1.13.18",
     "zod": "^4.6.7"
   },
   "files": [

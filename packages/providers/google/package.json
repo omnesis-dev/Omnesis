@@ -9,7 +9,7 @@
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
     "googleapis": "^182.0.0",
-    "libphonenumber-js": "^1.13.17"
+    "libphonenumber-js": "^1.13.18"
   },
   "type": "module",
   "files": [
