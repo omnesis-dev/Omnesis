@@ -320,6 +320,8 @@ export class CognitionRunDriver {
     const usage: AgentUsage = {};
     let sawUsage = false;
     let liveUsage: AgentUsage | undefined;
+    let toolCalls = 0;
+    let toolErrors = 0;
     let toolLimitReached = false;
     let handedOff = false;
     const contextBudget = this.deps.contextBudget?.(run) ?? null;
@@ -353,6 +355,7 @@ export class CognitionRunDriver {
           for (const ref of event.payload.added) citations.set(refKey(ref), ref);
           break;
         case "agent.tool.start": {
+          toolCalls += 1;
           outstandingTools.add(event.payload.toolCallId);
           if (event.payload.tool === "fetch_many") {
             const args = event.payload.args as { documents?: unknown[] } | undefined;
@@ -361,6 +364,7 @@ export class CognitionRunDriver {
           break;
         }
         case "agent.tool.result": {
+          if (event.payload.result.kind === "error") toolErrors += 1;
           outstandingTools.delete(event.payload.toolCallId);
           // Track which documents the run read whole, so a bootstrap run that
           // pulls an older document in to resolve an arc can mark it processed
@@ -529,9 +533,15 @@ export class CognitionRunDriver {
     }
 
     const contextUsage = cognitionContextUsage(context, peakInputTokens);
-    const runUsage = sawUsage
-      ? { ...toCognitionRunUsage(usage), ...(contextUsage ? { context: contextUsage } : {}) }
-      : null;
+    const runUsage: CognitionRunUsage | null =
+      sawUsage || toolCalls > 0
+        ? {
+            ...toCognitionRunUsage(usage),
+            ...(contextUsage ? { context: contextUsage } : {}),
+            toolCalls,
+            toolErrors,
+          }
+        : null;
     const finishedAt = this.clock();
     try {
       this.deps.transcripts.save({
