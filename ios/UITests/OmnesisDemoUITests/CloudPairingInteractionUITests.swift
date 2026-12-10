@@ -172,6 +172,7 @@ final class CloudPairingInteractionUITests: XCTestCase {
 
     /// Retry only while the receipt and enabled choice both say no sign-in started.
     private func startGoogleSignIn() {
+        // See #1747: UIKit can cancel a tap before sign-in starts.
         let receipt = app.staticTexts["cloud.fixture.receipt"]
         let google = app.buttons["pairing.account.google"]
         retap(until: receipt, has: "label != 'No operation'", or: "The Google sign-in action never started") {
