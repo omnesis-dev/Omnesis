@@ -517,7 +517,7 @@ export class SyncEngine {
       log.info(
         `Pushed ${canonicalizers.length} URL canonicalizer(s) (${canonicalizers.flatMap((c) => c.hosts).length} host(s)) to gateway`,
       );
-      await this.gateway.recomputeSourceUrls().catch((err) => {
+      await this.gateway.recomputeSourceUrls({ background: true }).catch((err) => {
         log.warn(
           `recompute-source-urls failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -570,7 +570,7 @@ export class SyncEngine {
     };
     const publication = this.linkDeclarationPushQueue.then(async () => {
       await this.gateway.setLinkDeclarations(declaration);
-      await this.gateway.recomputeSourceUrls().catch((err) => {
+      await this.gateway.recomputeSourceUrls({ background: true }).catch((err) => {
         log.warn(
           `recompute-source-urls failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
         );

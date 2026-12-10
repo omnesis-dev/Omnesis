@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { matchedRoutes } from "hono/route";
@@ -2048,13 +2049,16 @@ export function createServer(
   const collectorDescriptors =
     opts?.collectorDescriptors ?? new CollectorDescriptorCache({ wsServer: () => opts?.wsServer });
   const watermarkService = new WatermarkService(db);
-  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService({
-    plan: opts?.ioGate?.planSourceUrlRecanonicalization
-      ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
-      : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
-    apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
-    finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
-  });
+  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService(
+    {
+      plan: opts?.ioGate?.planSourceUrlRecanonicalization
+        ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
+        : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
+      apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
+      finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
+    },
+    getUrlCanonicalizerSpecs,
+  );
 
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
@@ -2884,6 +2888,7 @@ export function createServer(
             approvalHookClosed = true;
             await approvalHook?.stop();
           }),
+          Promise.resolve().then(() => sourceUrlRecanonicalization.close()),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
           Promise.resolve().then(() => artifactDownloads?.close()),

@@ -1255,9 +1255,11 @@ export class HttpGatewayClient implements GatewayClient {
    * currently-registered canonicalizers. Idempotent. The collector
    * calls this after registering canonicalizers so documents ingested
    * before the canonicalizers existed get re-canonicalized in place.
+   * Background mode is opt-in; older gateways may still wait for completion.
    */
-  async recomputeSourceUrls(): Promise<void> {
-    await this.request("/admin/url-canonicalizers/recompute-source-urls", {
+  async recomputeSourceUrls(options?: { background?: boolean }): Promise<void> {
+    const query = options?.background === true ? "?background=true" : "";
+    await this.request(`/admin/url-canonicalizers/recompute-source-urls${query}`, {
       method: "POST",
       body: "{}",
     });

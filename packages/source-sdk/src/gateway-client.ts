@@ -806,8 +806,10 @@ export interface GatewayClient {
    * currently-registered canonicalizers. Idempotent. Useful right after
    * `setUrlCanonicalizers` for installs whose documents were ingested
    * before the canonicalizers were known.
+   * Waits for completion unless background mode is explicitly requested.
+   * Older gateways may still wait when background mode is requested.
    */
-  recomputeSourceUrls(): Promise<void>;
+  recomputeSourceUrls(options?: { background?: boolean }): Promise<void>;
 
   /**
    * Atomic per-page sync write. Bundles upserts +
