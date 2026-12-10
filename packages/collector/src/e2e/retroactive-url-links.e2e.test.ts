@@ -329,7 +329,7 @@ describe("retroactive URL links across synthetic source arrival orders", () => {
         });
         expect(declarations.status).toBe(200);
         const recompute = await fetch(
-          `${harness.gatewayUrl}/admin/url-canonicalizers/recompute-source-urls`,
+          `${harness.gatewayUrl}/admin/url-canonicalizers/recompute-source-urls?background=true`,
           { method: "POST", headers: headers(device.token), body: "{}" },
         );
         expect(recompute.status, await recompute.text()).toBe(202);
