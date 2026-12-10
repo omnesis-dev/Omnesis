@@ -10445,6 +10445,60 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    func testScopePickerOCRAcceptsImageEdgeRoundoff() throws {
+        let label = "Example folder 45"
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.black]
+        let textSize = (label as NSString).size(withAttributes: attributes)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: textSize.width, height: 80)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: textSize.width, height: 80))
+            (label as NSString).draw(at: CGPoint(x: 0, y: 20), withAttributes: attributes)
+        }
+        try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent("scope-picker-ocr-image-edge.png"))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage), options: [:]).perform([request])
+        let observation = try XCTUnwrap(request.results?.first { $0.topCandidates(1).first?.string == label })
+        print("OCR image-edge bounds: \(observation.boundingBox)")
+        XCTAssertTrue(scopePickerOCRBoundsAreVisible(observation.boundingBox), "The captured image contains the recognized label")
+
+        // Real Vision output for the same unrotated image can round its left edge below zero.
+        XCTAssertTrue(scopePickerOCRBoundsAreVisible(CGRect(
+            x: -1.030219871e-9,
+            y: 0.4083333323,
+            width: 0.9964285714,
+            height: 0.2666666667
+        )))
+        let unit = CGFloat(Float.ulpOfOne)
+        for box in [
+            CGRect(x: -unit / 2, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.6, y: 0.1, width: 0.4 + unit / 2, height: 0.2),
+            CGRect(x: 0.1, y: -unit / 2, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.8, width: 0.4, height: 0.2 + unit / 2),
+        ] {
+            XCTAssertTrue(scopePickerOCRBoundsAreVisible(box), "Only floating-point edge rounding is accepted: \(box)")
+        }
+        for box in [
+            CGRect(x: -unit * 2, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.6, y: 0.1, width: 0.4 + unit * 2, height: 0.2),
+            CGRect(x: 0.1, y: -unit * 2, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.8, width: 0.4, height: 0.2 + unit * 2),
+            CGRect(x: -0.1, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 1.1, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: -0.1, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: 0.4, height: -0.1),
+            CGRect(x: 0.1, y: 0.1, width: 0, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: 0.4, height: 0),
+            CGRect(x: CGFloat.nan, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: CGFloat.infinity, height: 0.2),
+            CGRect.null,
+        ] {
+            XCTAssertFalse(scopePickerOCRBoundsAreVisible(box), "Clipped or invalid bounds must not qualify: \(box)")
+        }
+    }
+
     func testScopePickerConsumesProvidedBookmarkAndStartsAnotherSearchAtTop() async throws {
         let source = PreviewMocks.accessDrive
         let (firstPage, secondPage) = scopePickerPageFixtures()
@@ -10479,12 +10533,12 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             let scroll = try XCTUnwrap(scopePickerScroll(in: restored.1.view))
             XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 2, "The fixture must require scrolling")
-            XCTAssertGreaterThan(scroll.contentOffset.y, 0, "A bookmark past the first viewport must not render at the top")
             try await captureScopePicker(
                 restored.0,
                 name: "scope-picker-provided-bookmark-\(name)",
                 visibleLabel: bookmarked.label
             )
+            XCTAssertGreaterThan(scroll.contentOffset.y, 0, "A bookmark past the first viewport must not render at the top")
             restored.1.rootView = AnyView(EmptyView())
             restored.0.isHidden = true
 
@@ -10702,6 +10756,15 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
+    private func scopePickerOCRBoundsAreVisible(_ bounds: CGRect) -> Bool {
+        guard bounds.origin.x.isFinite, bounds.origin.y.isFinite,
+              bounds.size.width.isFinite, bounds.size.height.isFinite, bounds.size.width > 0, bounds.size.height > 0 else { return false }
+        // See #1748: Vision can round a raster-edge coordinate just outside its normalized image.
+        // One Float ulp admits that numerical drift while still rejecting clipped text rectangles.
+        let rounding = CGFloat(Float.ulpOfOne)
+        return CGRect(x: 0, y: 0, width: 1, height: 1).insetBy(dx: -rounding, dy: -rounding).contains(bounds)
+    }
+
     /// Captures the picker once its scroll has come to rest on `visibleLabel`. A lazy stack places a restored
     /// offset from estimated row heights and corrects it as rows are laid out, so the first frames after the
     /// scroll is issued can still show earlier rows.
@@ -10724,10 +10787,14 @@ final class PreviewSnapshotTests: XCTestCase {
             try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage), options: [:]).perform([request])
             let observations = request.results ?? []
             let visible = observations.contains { observation in
-                CGRect(x: 0, y: 0, width: 1, height: 1).contains(observation.boundingBox)
+                scopePickerOCRBoundsAreVisible(observation.boundingBox)
                     && observation.topCandidates(1).first.map { normalized($0.string).hasSuffix(normalized(visibleLabel)) } == true
             }
-            recognized = observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+            let details = observations.map { observation in
+                let text = observation.topCandidates(1).first?.string ?? ""
+                return "\(text) [bounds=\(observation.boundingBox), matches=\(normalized(text).hasSuffix(normalized(visibleLabel)))]"
+            }
+            recognized = details.joined(separator: " | ")
             if visible || Date() >= deadline {
                 try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent(name + ".png"))
                 XCTAssertTrue(visible, "The captured viewport must visibly contain \(visibleLabel): \(recognized)")
