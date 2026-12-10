@@ -615,6 +615,15 @@ export interface GatewayClient {
    */
   getFilterListDigests?(sourceId: SourceId): Promise<Record<string, string> | undefined>;
 
+  /** Declared source-container fields and their persisted list digests, independent of filter indexing. */
+  getSourceContainerListState?(sourceId: SourceId): Promise<
+    | {
+        fields: string[];
+        digests: Record<string, string>;
+      }
+    | undefined
+  >;
+
   /**
    * Claim a new per-source write epoch. Optional for compatibility with older
    * gateways, which only fence writes across explicit source wipes.

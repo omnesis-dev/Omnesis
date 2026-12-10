@@ -799,6 +799,15 @@ field promises is hidden, never guessed at. When a source declares either:
   rename, a move, a deletion, a failed listing and, for members, an incomplete
   roster. A test proves an unchanged record is emitted again by a pass from an
   empty cursor.
+- **Container browsing.** A tree field also participates in the
+  `source-containers` synthetic universe. Keep its `browse-cases.json` entry
+  and real synthetic-provider fixture aligned with the descriptor;
+  `source-container-coverage.test.ts` checks the registry inventory.
+  `source-containers-all-sources.e2e.test.ts` must browse the stored tree,
+  fetch its direct and nested members, and release a reviewed answer after
+  ordinary stable sync and with collectors offline. Device-scoped trees need
+  an explicit device fixture. Do not substitute filter indexing for ordinary
+  publication.
 
 ## 12. Multiple instances of the same source
 

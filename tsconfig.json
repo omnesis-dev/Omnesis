@@ -72,6 +72,7 @@
     { "path": "packages/providers-synth/chrome" },
     { "path": "packages/providers-synth/coinbase" },
     { "path": "packages/providers-synth/core-location-visits" },
+    { "path": "packages/providers-synth/discord" },
     { "path": "packages/providers-synth/enable-banking" },
     { "path": "packages/providers-synth/github" },
     { "path": "packages/providers-synth/google" },

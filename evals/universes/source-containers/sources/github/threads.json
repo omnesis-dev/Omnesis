@@ -1,0 +1,107 @@
+{
+  "repositories": [
+    {
+      "repo": "riley-observatory/observatory",
+      "id": 8101,
+      "owner": {
+        "id": 9101,
+        "login": "riley-observatory"
+      },
+      "threads": [
+        {
+          "__typename": "Issue",
+          "number": 1,
+          "title": "Invented observation 1",
+          "body": "CONTAINER_GITHUB_PUBLIC_A",
+          "state": "OPEN",
+          "createdAt": "2026-12-01T10:00:00Z",
+          "updatedAt": "2026-12-01T10:00:00Z",
+          "closedAt": null,
+          "url": "https://github.com/riley-observatory/observatory/issues/1",
+          "author": {
+            "__typename": "User",
+            "login": "riley-observatory",
+            "name": "Riley Chen"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "assignees": {
+            "nodes": []
+          },
+          "milestone": null,
+          "comments": {
+            "totalCount": 0,
+            "nodes": []
+          }
+        },
+        {
+          "__typename": "Issue",
+          "number": 2,
+          "title": "Invented observation 2",
+          "body": "CONTAINER_GITHUB_PUBLIC_B",
+          "state": "OPEN",
+          "createdAt": "2026-12-01T10:00:00Z",
+          "updatedAt": "2026-12-01T10:00:00Z",
+          "closedAt": null,
+          "url": "https://github.com/riley-observatory/observatory/issues/2",
+          "author": {
+            "__typename": "User",
+            "login": "riley-observatory",
+            "name": "Riley Chen"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "assignees": {
+            "nodes": []
+          },
+          "milestone": null,
+          "comments": {
+            "totalCount": 0,
+            "nodes": []
+          }
+        }
+      ],
+      "discussions": []
+    },
+    {
+      "repo": "riley-observatory/closed-lab",
+      "id": 8102,
+      "owner": {
+        "id": 9101,
+        "login": "riley-observatory"
+      },
+      "threads": [
+        {
+          "__typename": "Issue",
+          "number": 1,
+          "title": "Invented observation 1",
+          "body": "CONTAINER_GITHUB_PRIVATE",
+          "state": "OPEN",
+          "createdAt": "2026-12-01T10:00:00Z",
+          "updatedAt": "2026-12-01T10:00:00Z",
+          "closedAt": null,
+          "url": "https://github.com/riley-observatory/closed-lab/issues/1",
+          "author": {
+            "__typename": "User",
+            "login": "riley-observatory",
+            "name": "Riley Chen"
+          },
+          "labels": {
+            "nodes": []
+          },
+          "assignees": {
+            "nodes": []
+          },
+          "milestone": null,
+          "comments": {
+            "totalCount": 0,
+            "nodes": []
+          }
+        }
+      ],
+      "discussions": []
+    }
+  ]
+}

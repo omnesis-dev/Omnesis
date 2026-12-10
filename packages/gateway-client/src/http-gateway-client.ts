@@ -855,6 +855,39 @@ export class HttpGatewayClient implements GatewayClient {
     );
   }
 
+  async getSourceContainerListState(sourceId: SourceId): Promise<
+    | {
+        fields: string[];
+        digests: Record<string, string>;
+      }
+    | undefined
+  > {
+    try {
+      const data = await this.request(
+        `/sync-state/${encodeURIComponent(sourceId)}/container-lists`,
+      );
+      if (
+        !Array.isArray(data.fields) ||
+        !data.fields.every((field: unknown) => typeof field === "string") ||
+        typeof data.digests !== "object" ||
+        data.digests === null
+      )
+        return undefined;
+      return {
+        fields: data.fields as string[],
+        digests: Object.fromEntries(
+          Object.entries(data.digests).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+          ),
+        ),
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Gateway error 404:"))
+        return undefined;
+      throw error;
+    }
+  }
+
   async beginSyncAttempt(
     sourceId: SourceId,
     options: { signal?: AbortSignal; attemptId?: string } = {},

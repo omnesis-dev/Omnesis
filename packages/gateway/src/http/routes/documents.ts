@@ -1430,6 +1430,12 @@ export function mountSyncStateRoutes(
     },
   );
 
+  app.get("/sync-state/:sourceId/container-lists", scope.writeAny(), (c) => {
+    const sourceId = requireSourceId(c.req.param("sourceId"));
+    enforceWriteScopeForSource(c.get("auth").scopes, sourceId);
+    return c.json(sourceService.containerListState(sourceId, c.get("auth")));
+  });
+
   app.get("/sync-state/:sourceId", scope.read(), (c) => {
     const sourceId = requireSourceId(c.req.param("sourceId"));
     const row = sourceService.cursorRowFor(sourceId, c.get("auth"));
