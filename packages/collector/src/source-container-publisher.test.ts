@@ -109,3 +109,33 @@ it("does not ask a gateway for lists when the source declares no container trees
   expect(state).not.toHaveBeenCalled();
   expect(filterDigests).not.toHaveBeenCalled();
 });
+
+it("keeps legacy sources and clients without optional container discovery inert", async () => {
+  for (const legacy of ["source", "client", "both"] as const) {
+    const state = vi.fn();
+    const filterDigests = vi.fn();
+    const folders = vi.fn();
+    const upload = vi.fn();
+    const publisher = new SourceContainerPublisher({
+      ...(legacy === "source" ? { getSourceContainerListState: state } : {}),
+      getFilterListDigests: filterDigests,
+      upsertWithCursor: upload,
+    });
+    const originalCursor = structuredClone(page.cursor);
+    await publisher.publish(
+      {
+        id: sourceId,
+        providerId: ProviderId("filing:atlas"),
+        ...(legacy === "client" ? { containerFields: ["extra.folders"] } : {}),
+        instance: { filterLists: { "extra.folders": folders } } as unknown as SourceInstance,
+      },
+      page,
+      newSourceContainerCycle(),
+    );
+    expect(state).not.toHaveBeenCalled();
+    expect(filterDigests).not.toHaveBeenCalled();
+    expect(folders).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(page.cursor).toEqual(originalCursor);
+  }
+});

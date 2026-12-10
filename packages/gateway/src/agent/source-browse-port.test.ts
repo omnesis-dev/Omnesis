@@ -73,6 +73,49 @@ beforeEach(() => {
     });
 });
 afterEach(() => fixture.close());
+
+it.each(["no-profile", "legacy-profile", "no-tree-declaration"] as const)(
+  "keeps stored documents usable without container publication from an older collector: %s",
+  async (legacy) => {
+    fixture.close();
+    fixture = openFilterFixture({ filterIndexing: false });
+    const { db } = fixture;
+    db.exec(
+      "INSERT INTO devices (id,name,kind,paired_at) VALUES ('00000000-0000-4000-8000-000000000001','Synthetic collector','collector',1)",
+    );
+    db.prepare(
+      "INSERT INTO sources (id,type,account_id,device_id,created_at,updated_at) VALUES (?,'ledger','atlas','00000000-0000-4000-8000-000000000001',1,1)",
+    ).run(sourceId);
+    if (legacy !== "no-profile")
+      publishProfile(db, "ledger", legacy === "legacy-profile" ? 0 : 5, {
+        documentTypes: ["entry"],
+        personRoles: [],
+        metadataFields: [],
+      });
+    const storeLegacyDocument = (id: string) =>
+      insertDocument(db, {
+        id,
+        sourceId,
+        version: 1,
+        title: `Fictional ${id}`,
+        metadata: { documentType: "entry" },
+      });
+    storeLegacyDocument("before-browse");
+    const port = createGatewaySourceBrowsePort(db);
+    expect(await port.browse(input({ sourceId: undefined }))).toEqual({ sources: [] });
+    expect(await port.browse(input({ containerId: "unpublished-folder" }))).toEqual({
+      status: "unavailable",
+      reason: "Choose one published source, field and device from browse_source discovery.",
+      sources: [],
+    });
+    // An unavailable navigation extension must neither consume nor block ordinary documents.
+    storeLegacyDocument("after-browse");
+    expect(
+      db.prepare("SELECT id FROM documents WHERE source_id = ? ORDER BY id").all(sourceId),
+    ).toEqual([{ id: "after-browse" }, { id: "before-browse" }]);
+  },
+);
+
 function authorization(filtered = true) {
   return createCorpusAuthorization(
     {
