@@ -9,6 +9,8 @@
 
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -33,7 +35,7 @@ let path: string;
 let db: Database.Database;
 
 beforeEach(() => {
-  path = `/tmp/omnesis-test-${randomUUID()}.db`;
+  path = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = open();
   createSourceFilterListTables(db);
   db.exec("CREATE TABLE removed_sources (id TEXT PRIMARY KEY)");
