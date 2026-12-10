@@ -808,6 +808,16 @@
 
         <h2 id="bring-your-own-agent">Bring your own agent</h2>
         <p>
+          MCP clients can explicitly opt into durable pending receipts by sending
+          <code>_meta: { "dev.omnesis/answerPending": true }</code> on both
+          <code>ask_omnesis</code> and <code>get_answer_status</code> calls. Clients that omit this
+          declaration keep the synchronous response contract. For opted-in calls, a long-running
+          answer returns <code>pending</code> with a task ID after its bounded wait. Generation
+          continues in Omnesis. Call <code>get_answer_status</code> with that ID and
+          <code>waitSeconds: 30</code> to wait for the answer or an approval request, without
+          starting another answer.
+        </p>
+        <p>
           Any client that speaks Streamable HTTP MCP and completes OAuth can connect to
           <code>/mcp</code>; clients that cannot do both are not supported. The client discovers the
           gateway's OAuth metadata, signs in, and stores and refreshes its own tokens. It signs in
@@ -1634,6 +1644,10 @@
           retrieves only that completed answer using its current delivery connection. The Watch's
           subscription, permission and privacy policy must still be valid; revoking them prevents
           the answer from being returned. This does not renew permission to ask another question.
+        </p>
+        <p>
+          The plugins follow pending task receipts until their wait ends. If an answer is still
+          running then, they retain its task ID so the same work can be continued later.
         </p>
         <p>
           A pending OpenClaw answer saved without its originating session cannot resume

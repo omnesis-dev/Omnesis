@@ -86,6 +86,7 @@ export interface AnswerWaitOptions {
 
 /** Poster shape of {@link import("./http.js").PinnedGatewayHttpClient}. */
 export interface AnswerPoster {
+  getTask?(taskId: string, signal?: AbortSignal, options?: GatewayRequestOptions): Promise<unknown>;
   postJson<T = unknown>(
     path: string,
     value: unknown,
@@ -94,12 +95,26 @@ export interface AnswerPoster {
   ): Promise<T>;
 }
 
+/** A bounded transport wait elapsed after receiving a durable task receipt. */
+export class AnswerTaskPendingError extends GatewayRequestTimeoutError {
+  constructor(
+    timeoutMs: number,
+    readonly taskId: string,
+  ) {
+    super(timeoutMs);
+    this.name = "AnswerTaskPendingError";
+  }
+}
+
 /**
  * The deadline elapsed with the turn still running. The work is not lost: it
  * keeps running and asking the same question again returns its result.
  */
 export class AnswerPendingError extends Error {
-  constructor(readonly waitedMs: number) {
+  constructor(
+    readonly waitedMs: number,
+    readonly taskId?: string,
+  ) {
     super(
       "NOT AN ANSWER, AND NOT A FAILURE — DO NOT REPORT THIS TO THE USER. " +
         `Omnesis is still preparing the answer after ${Math.round(waitedMs / 1000)}s and the ` +
@@ -107,7 +122,8 @@ export class AnswerPendingError extends Error {
         "repeat attaches to the answer already being prepared rather than starting new work, " +
         "so it costs nothing and one of those repeats returns the answer. Keep calling until " +
         "you get one; telling the user the answer is still being prepared is never the right " +
-        "next step.",
+        "next step." +
+        (taskId ? ` Durable task: ${taskId}.` : ""),
     );
     this.name = "AnswerPendingError";
   }
@@ -299,14 +315,18 @@ async function waitForAnswer(
   const deadline = startedAt + deadlineMs;
   let interval = minIntervalMs;
   let retriesLeft = TRANSIENT_RETRY_LIMIT;
+  let pendingTaskId: string | undefined;
 
   for (let attempt = 0; ; attempt += 1) {
     const remaining = deadline - now();
-    if (remaining <= 0) throw new AnswerPendingError(now() - startedAt);
+    if (remaining <= 0) throw new AnswerPendingError(now() - startedAt, pendingTaskId);
     const budget = Math.min(attempt === 0 ? submitTimeoutMs : pollTimeoutMs, remaining);
     try {
-      return await http.postJson<unknown>(request.endpoint, body, signal, { timeoutMs: budget });
+      return pendingTaskId && http.getTask
+        ? await http.getTask(pendingTaskId, signal, { timeoutMs: budget })
+        : await http.postJson<unknown>(request.endpoint, body, signal, { timeoutMs: budget });
     } catch (err) {
+      if (err instanceof AnswerTaskPendingError) pendingTaskId = err.taskId;
       if (!stillRunning(err)) {
         if (retriesLeft <= 0 || !worthAnotherAttempt(err)) throw err;
         retriesLeft -= 1;
@@ -316,7 +336,7 @@ async function waitForAnswer(
         continue;
       }
       const untilDeadline = deadline - now();
-      if (untilDeadline <= 0) throw new AnswerPendingError(now() - startedAt);
+      if (untilDeadline <= 0) throw new AnswerPendingError(now() - startedAt, pendingTaskId);
       await sleep(Math.min(interval, untilDeadline), signal);
       interval = Math.min(interval * 2, maxIntervalMs);
     }

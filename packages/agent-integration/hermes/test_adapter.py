@@ -2508,6 +2508,40 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not a failure", result["agentGuidance"])
         self.assertIn("approval", result["agentGuidance"])
 
+    async def test_pending_mcp_receipt_is_polled_by_task_id_without_resubmitting(self):
+        calls = []
+
+        def call(token, name, arguments, metadata=None, timeout=None):
+            calls.append((name, arguments))
+            if name == "ask_omnesis":
+                return {"status": "pending", "taskId": "task_fictional"}
+            return {"status": "released", "taskId": "task_fictional", "answer": "Fictional result."}
+
+        self.instance._mcp_call_tool = call
+        with patch.object(adapter_module.time, "sleep"):
+            result = self.instance._await_mcp_answer("token-fictional", {"question": "Fictional question?", "requestId": "request-fictional"})
+        self.assertEqual(result["status"], "released")
+        self.assertEqual([entry[0] for entry in calls], ["ask_omnesis", "get_answer_status"])
+        self.assertEqual(calls[1][1]["taskId"], "task_fictional")
+        self.assertGreater(calls[1][1]["waitSeconds"], 0)
+
+    async def test_pending_mcp_deadline_retains_the_durable_task_id(self):
+        clock = [0.0]
+        calls = []
+        def call(token, name, arguments, metadata=None, timeout=None):
+            calls.append((name, arguments))
+            return {"status": "pending", "taskId": "task_fictional"}
+        def sleep(seconds):
+            clock[0] += seconds
+        self.instance._mcp_call_tool = call
+        with patch.object(adapter_module, "ANSWER_DEADLINE_SECONDS", 5.0), patch.object(adapter_module.time, "monotonic", side_effect=lambda: clock[0]), patch.object(adapter_module.time, "sleep", side_effect=sleep):
+            with self.assertRaises(adapter_module.AnswerPendingError) as caught:
+                self.instance._await_mcp_answer("token-fictional", {"question": "Fictional question?", "requestId": "request-fictional"})
+        self.assertEqual(caught.exception.task_id, "task_fictional")
+        self.assertIn("task_fictional", str(caught.exception))
+        self.assertEqual(sum(name == "ask_omnesis" for name, _ in calls), 1)
+        self.assertTrue(any(name == "get_answer_status" for name, _ in calls))
+
     async def test_ordinary_answer_binds_the_real_hermes_session_before_calling_gateway(
         self,
     ):
@@ -2702,17 +2736,25 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         def call(_token, arguments, _metadata=None):
             bodies.append(arguments)
             if len(bodies) == 1:
-                raise adapter_module.AnswerPendingError(420.0)
+                raise adapter_module.AnswerPendingError(420.0, "task_fictional")
             return {"status": "released", "answer": "A fictional trend."}
 
         self.instance._await_mcp_answer = call
         first = json.loads(
             self.instance.answer({"question": "How is today?"}, "session-human")
         )
+        origin = self.instance._state.connection.execute(
+            "SELECT native_conversation_id FROM integration_answer_origins WHERE request_id = ? AND task_id = ?",
+            (bodies[0]["requestId"], "task_fictional"),
+        ).fetchone()
+        self.assertIsNotNone(origin)
+        self.assertEqual(self.instance._state.answer_origin_for_completion(origin[0], "task_fictional"), "session-human")
         second = json.loads(
             self.instance.answer({"question": "How is today?"}, "session-human")
         )
         self.assertTrue(first["pending"])
+        self.assertEqual(first["taskId"], "task_fictional")
+        self.assertIn("task_fictional", first["agentGuidance"])
         self.assertEqual(second["status"], "released")
         self.assertEqual(bodies[0]["requestId"], bodies[1]["requestId"])
 
@@ -4091,6 +4133,7 @@ class StatelessMcpAnswerTests(unittest.TestCase):
                 adapter_module.MCP_CLIENT_CAPABILITIES_META_KEY: {},
                 adapter_module.MCP_NATIVE_CONVERSATION_META_KEY: "native_1",
                 adapter_module.MCP_ANSWER_CITATIONS_META_KEY: True,
+                adapter_module.MCP_ANSWER_PENDING_META_KEY: True,
             },
         )
         self.assertEqual(

@@ -23,6 +23,7 @@ import {
   ANSWER_ERROR_META_KEY,
   integrationOAuthFetch,
   NATIVE_CONVERSATION_META_KEY,
+  ANSWER_PENDING_META_KEY,
   NativeAnswerMcpClient,
 } from "./native-answer-mcp.js";
 
@@ -47,6 +48,9 @@ async function gateway(
   completionOnly = false,
   beforeRequest?: () => Promise<void>,
   released: Record<string, unknown> = {},
+  pendingSubmission = false,
+  statusPending?: () => boolean,
+  refuseTool?: (bearer: string | undefined, name: string) => boolean,
 ): Promise<string> {
   const handler = createMcpHandler(
     async () => {
@@ -74,6 +78,11 @@ async function gateway(
                 ],
               };
             }
+            if (pendingSubmission)
+              return {
+                content: [{ type: "text", text: "The durable task is pending." }],
+                structuredContent: { status: "pending", taskId: "task_fictional" },
+              };
             const response = {
               status: "released" as const,
               workflowId: "wf_fictional",
@@ -92,10 +101,17 @@ async function gateway(
       server.registerTool(
         "get_answer_status",
         {
-          inputSchema: z.object({ taskId: z.string() }).strict(),
+          inputSchema: z
+            .object({ taskId: z.string(), waitSeconds: z.number().optional() })
+            .strict(),
         },
         async (args, context) => {
           capture.push({ name: "get_answer_status", args, meta: context.mcpReq._meta });
+          if (statusPending?.())
+            return {
+              content: [{ type: "text", text: "The durable task is pending." }],
+              structuredContent: { status: "pending", taskId: args.taskId },
+            };
           const response = {
             status: "released" as const,
             workflowId: "wf_fictional",
@@ -121,6 +137,21 @@ async function gateway(
     await beforeRequest?.();
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+    const message = body
+      ? (JSON.parse(body.toString("utf8")) as { method?: string; params?: { name?: string } })
+      : null;
+    if (
+      message?.method === "tools/call" &&
+      refuseTool?.(request.headers.authorization, message.params?.name ?? "")
+    ) {
+      response.writeHead(401, {
+        "www-authenticate": 'Bearer error="invalid_token"',
+        "content-type": "application/json",
+      });
+      response.end('{"error":"invalid_token"}');
+      return;
+    }
     const result = await handler.fetch(
       new Request(`http://127.0.0.1:${address.port}${request.url}`, {
         method: request.method,
@@ -139,6 +170,65 @@ async function gateway(
 }
 
 describe("native Answer MCP client", () => {
+  test("negotiates pending receipts and polls the same durable task to its released answer", async () => {
+    const calls: Array<{ name: string; args: unknown; meta: unknown }> = [];
+    const url = await gateway(calls, undefined, false, undefined, {}, true);
+    const client = new NativeAnswerMcpClient(url, "omn_fictional_completion");
+    try {
+      expect(
+        await client.postJson(
+          "/mcp",
+          { question: "What is the fictional answer?", clientRequestId: "pending-fictional" },
+          undefined,
+          { timeoutMs: 10_000 },
+        ),
+      ).toMatchObject({
+        status: "released",
+        taskId: "task_fictional",
+        answer: "A fictional approved answer.",
+      });
+      expect(calls.map((call) => call.name)).toEqual(["ask_omnesis", "get_answer_status"]);
+      expect(calls[0]?.meta).toMatchObject({ [ANSWER_PENDING_META_KEY]: true });
+      expect(calls[1]).toMatchObject({
+        args: { taskId: "task_fictional", waitSeconds: expect.any(Number) },
+        meta: { [ANSWER_PENDING_META_KEY]: true },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("exposes a task receipt at its deadline and can continue it later", async () => {
+    const calls: Array<{ name: string; args: unknown; meta: unknown }> = [];
+    let pending = true;
+    const url = await gateway(calls, undefined, false, undefined, {}, true, () => pending);
+    const client = new NativeAnswerMcpClient(url, "omn_fictional_completion");
+    try {
+      await expect(
+        client.postJson(
+          "/mcp",
+          {
+            question: "What is the fictional answer?",
+            clientRequestId: "pending-deadline-fictional",
+          },
+          undefined,
+          { timeoutMs: 2_500 },
+        ),
+      ).rejects.toMatchObject({
+        name: "AnswerTaskPendingError",
+        taskId: "task_fictional",
+      });
+      expect(calls.filter((call) => call.name === "ask_omnesis")).toHaveLength(1);
+      pending = false;
+      expect(await client.getTask("task_fictional")).toMatchObject({
+        status: "released",
+        taskId: "task_fictional",
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   test("closing during initial connection cannot publish a live transport afterward", async () => {
     let enteredResolve!: () => void;
     const entered = new Promise<void>((resolve) => {
@@ -165,6 +255,77 @@ describe("native Answer MCP client", () => {
     await expect(invocation).rejects.toThrow(/closed/);
     await expect(client.getTask("task_fictional")).rejects.toThrow(/closed/);
     releaseResolve();
+  });
+
+  test("refreshes OAuth during a pending poll and continues the same durable task", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "omnesis-pending-refresh-"));
+    const calls: Array<{ name: string; args: unknown; meta: unknown }> = [];
+    let refused = 0;
+    const url = await gateway(
+      calls,
+      undefined,
+      false,
+      undefined,
+      {},
+      true,
+      undefined,
+      (bearer, name) => {
+        if (name !== "get_answer_status" || bearer !== ["Bearer", "principal-access-old"].join(" "))
+          return false;
+        refused += 1;
+        return true;
+      },
+    );
+    const credentialsPath = join(directory, "integration.json");
+    writeFileSync(
+      credentialsPath,
+      JSON.stringify({
+        gatewayUrl: url,
+        deliveryToken: "omn_delivery_example",
+        ingestionToken: "omn_ingestion_example",
+        managementToken: "omn_management_example",
+        oauth: {
+          redirectUri: "http://127.0.0.1:48123/callback",
+          clientInformation: { client_id: "client_fictional" },
+          tokens: {
+            access_token: "principal-access-old",
+            refresh_token: "principal-refresh-old",
+            token_type: "Bearer",
+          },
+        },
+      }),
+      { mode: 0o600 },
+    );
+    let refreshes = 0;
+    const provider = new SerializedIntegrationAuthProvider(
+      new IntegrationOAuthProvider(credentialsPath, "OpenClaw"),
+      url,
+      async (current) => {
+        refreshes += 1;
+        current.saveTokens({
+          access_token: "principal-access-rotated",
+          refresh_token: "principal-refresh-rotated",
+          token_type: "Bearer",
+        });
+        return "AUTHORIZED";
+      },
+    );
+    const client = new NativeAnswerMcpClient(url, provider);
+    try {
+      expect(
+        await client.postJson("/mcp", {
+          question: "Fictional question?",
+          clientRequestId: "pending-refresh-fictional",
+        }),
+      ).toMatchObject({ status: "released", taskId: "task_fictional" });
+      expect(calls.map((call) => call.name)).toEqual(["ask_omnesis", "get_answer_status"]);
+      expect(calls[1]?.args).toMatchObject({ taskId: "task_fictional" });
+      expect(refused).toBe(1);
+      expect(refreshes).toBe(1);
+    } finally {
+      await client.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test("coalesces delayed stale 401s through the official MCP transport", async () => {

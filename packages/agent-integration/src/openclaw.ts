@@ -1667,6 +1667,8 @@ class OpenClawIntegrationService {
         return this.answerResult(response, route, nativeConversationId, routes);
       }
       if (error instanceof AnswerPendingError) {
+        if (error.taskId && route)
+          routes.put({ nativeConversationId, taskId: error.taskId, ...route });
         // Asking again is the right first move, but it cannot be the only one:
         // a run that keeps being told to wait spends its whole budget and
         // delivers nothing at all, which is harder to notice than a poor
@@ -1684,13 +1686,19 @@ class OpenClawIntegrationService {
             content: [
               {
                 type: "text",
-                text:
-                  "Omnesis could not prepare this answer in the time available. Do not ask " +
-                  "again. Finish the rest of the work and tell the user plainly that this " +
-                  "part could not be prepared in time.",
+                text: error.taskId
+                  ? `Omnesis is still preparing durable task ${error.taskId}. Its task ID is retained for continuation. Finish the rest of the work while it runs.`
+                  : "Omnesis could not prepare this answer in the time available. Do not ask " +
+                    "again. Finish the rest of the work and tell the user plainly that this " +
+                    "part could not be prepared in time.",
               },
             ],
-            details: { ok: true, pending: false, exhausted: true },
+            details: {
+              ok: true,
+              pending: error.taskId !== undefined,
+              exhausted: true,
+              ...(error.taskId ? { taskId: error.taskId } : {}),
+            },
           };
         }
         // This call's share of the wait elapsed with the turn still running.
@@ -1699,7 +1707,7 @@ class OpenClawIntegrationService {
         // rather than as a failed tool call.
         return {
           content: [{ type: "text", text: error.message }],
-          details: { ok: true, pending: true },
+          details: { ok: true, pending: true, ...(error.taskId ? { taskId: error.taskId } : {}) },
         };
       }
       // Nothing will complete this ask, so the route it filed is unreachable.
