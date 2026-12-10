@@ -19,7 +19,7 @@ import { getActivePriority, runWithPriority } from "../priority.js";
 import { getRequestTiming, recordWriterCall, type RequestTiming } from "../request-timing.js";
 import { getDispatchingTask, runAsTask } from "./running-task.js";
 import { PreemptBuffer } from "./preempt.js";
-import { SchedulerQueueFullError, TaskExecutionError } from "./types.js";
+import { SchedulerDisposedError, SchedulerQueueFullError, TaskExecutionError } from "./types.js";
 import {
   DEFAULT_LATENCY_BUDGET_MS,
   DEFAULT_QUEUE_CAP,
@@ -175,7 +175,7 @@ export class SchedulerCore {
   }
 
   start(): Promise<void> {
-    if (this.disposed) return Promise.reject(new Error("scheduler disposed"));
+    if (this.disposed) return Promise.reject(new SchedulerDisposedError());
     if (this.starting) return this.starting;
     if (this.started) return Promise.resolve();
     // Keep the raw initialization separate: disposal may await it, whereas
@@ -231,12 +231,12 @@ export class SchedulerCore {
     for (const state of this.runners.values()) {
       for (const prio of PRIORITIES) {
         for (const pending of state.queues[prio]) {
-          pending.reject(new Error("scheduler disposed"));
+          pending.reject(new SchedulerDisposedError());
         }
         state.queues[prio].length = 0;
       }
       for (const pending of state.inflight.values()) {
-        pending.abortController?.abort(new Error("scheduler disposed"));
+        pending.abortController?.abort(new SchedulerDisposedError());
       }
     }
     this.disposing = this.disposeRunners();
@@ -267,7 +267,7 @@ export class SchedulerCore {
     options: { priority?: Priority } = {},
   ): Promise<TResult> {
     if (this.disposed) {
-      return Promise.reject(new Error("scheduler disposed"));
+      return Promise.reject(new SchedulerDisposedError());
     }
     const state = this.runners.get(task.runner);
     if (!state) {
@@ -622,7 +622,7 @@ export class SchedulerCore {
     // If dispose() already started while this task was being prepped
     // (rare but possible since enqueue + dispose are independent
     // entrypoints), honour the shutdown immediately.
-    if (this.disposed) ac.abort(new Error("scheduler disposed"));
+    if (this.disposed) ac.abort(new SchedulerDisposedError());
     pending.abortController = ac;
     const taskLog = log.child(pending.task.name);
     const preempt = state.preempt;
