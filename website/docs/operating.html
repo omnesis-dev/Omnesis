@@ -1785,6 +1785,12 @@ omnesis storage cancel JOB_ID --yes</pre>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <p>
+          Send JSON API request bodies with a single JSON <code>Content-Type</code>, such as
+          <code>application/json</code>. When body validation fails with an ambiguous or unsupported
+          media type, the 400 error names the header. JSON parameters, including quoted profile
+          values, remain supported.
+        </p>
+        <p>
           Start with <code>omnesis doctor</code>: it names most problems and the fix for each. Then
           check sources, the daemons and their logs.
         </p>
