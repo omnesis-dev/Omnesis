@@ -587,8 +587,7 @@ function createUnifiedHandler(
       // once it declares it understands them (see ANSWER_CITATIONS_META_KEY).
       const includeCitations = (citationsDeclared: boolean | undefined) =>
         !activeExecutionDeviceId || citationsDeclared === true;
-      const includePending = (pendingDeclared: boolean | undefined) =>
-        !activeExecutionDeviceId || pendingDeclared === true;
+      const includePending = (pendingDeclared: boolean | undefined) => pendingDeclared === true;
 
       // On a connection bound to an agent host, the verified agent keeps its
       // own watches: every watch call, event subscription and question about

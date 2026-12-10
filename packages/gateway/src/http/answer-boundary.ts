@@ -21,7 +21,7 @@ export type DeviceAnswerAuthority = NonNullable<RecordAnswerEgressInput["deviceA
 export interface AnswerEgressOptions {
   /** MCP status calls may wait on a hold before recording their single egress. */
   waitSeconds?: number;
-  /** Older bound native clients keep the synchronous response contract. */
+  /** Only clients explicitly declaring receipt support accept a pending result. */
   allowPending?: boolean;
   mcpInvocationAudit?: McpToolInvocationAuditInput;
   deviceAnswerAuthority?: DeviceAnswerAuthority;
@@ -95,9 +95,9 @@ export async function submitAnswerBoundaryWithProfile(
   profile: AnswerProfileReport | null;
 }> {
   const { response, profile } =
-    egressOptions.allowPending === false
-      ? await service.answerWithProfile({ ownerId, ...input })
-      : await waitForAnswerSubmission(service, { ownerId, ...input });
+    egressOptions.allowPending === true
+      ? await waitForAnswerSubmission(service, { ownerId, ...input })
+      : await service.answerWithProfile({ ownerId, ...input });
   if (response.status === "pending") {
     signal?.throwIfAborted();
     return { egress: { response }, profile: null };
@@ -121,10 +121,14 @@ export async function getMcpAnswerBoundary(
   signal?: AbortSignal,
   options: AnswerEgressOptions = {},
 ): Promise<RecordedAnswerEgress | { response: PendingAnswerMcpResponse }> {
-  if (options.allowPending === false)
+  if (options.allowPending !== true)
     return getAnswerBoundary(service, taskId, ownerId, "/mcp", signal, options);
   const response = options.waitSeconds
-    ? await service.getResponse(taskId, ownerId, { waitSeconds: options.waitSeconds, signal })
+    ? await service.getResponse(taskId, ownerId, {
+        waitSeconds: options.waitSeconds,
+        signal,
+        waitForGeneration: true,
+      })
     : await service.getResponse(taskId, ownerId);
   signal?.throwIfAborted();
   if (!response) {

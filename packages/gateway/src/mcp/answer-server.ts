@@ -10,6 +10,7 @@ import type { AnswerResponse } from "@omnesis/types/privacy";
 
 export const ANSWER_MCP_SUPPORTED_VERSIONS = ["2026-07-28", "2025-11-25"] as const;
 export const NATIVE_ANSWER_CONVERSATION_META_KEY = "dev.omnesis/nativeConversationId";
+/** Request metadata: literal true opts this call into durable pending receipts. */
 export const ANSWER_PENDING_META_KEY = "dev.omnesis/answerPending";
 export const ANSWER_ERROR_META_KEY = "dev.omnesis/error";
 /**
@@ -88,7 +89,7 @@ export interface AnswerMcpCallOptions {
   waitSeconds?: number;
   /** The caller sent {@link ANSWER_CITATIONS_META_KEY}. */
   citationsDeclared?: boolean;
-  /** A bound native client accepts durable pending receipts. */
+  /** This client explicitly accepts durable pending receipts. */
   pendingDeclared?: boolean;
 }
 
@@ -240,7 +241,7 @@ export const answerStatusInputSchema = z.strictObject({
     .max(30)
     .default(0)
     .describe(
-      "Wait up to 30 seconds for generation or a pending approval to resolve. Use 30 after telling the user approval is required; allow at most four waiting calls per approval (two minutes total), then ask the user to say when they approved. Omit for an immediate status check.",
+      "Wait up to 30 seconds for a pending approval, or for generation when the client declared pending-receipt support. Use 30 after telling the user approval is required; allow at most four waiting calls per approval (two minutes total), then ask the user to say when they approved. Omit for an immediate status check.",
     ),
 });
 
@@ -278,7 +279,7 @@ export function registerAnswerMcpTools(
     {
       title: "Ask Omnesis (privacy reviewed)",
       description:
-        "Ask the local Omnesis agent about the user's private corpus. This read-only call may run a model, consume the owner's configured model budget, create durable privacy activity, and send an approval notification. Omnesis searches internally, reviews the candidate answer against the user's privacy policy, and returns only the released result. Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, fixed at capture time, so combine the released result with your own search or browse tools when the question needs current outside-world facts. A released result may carry citations: the documents the answer relies on, each with a title, a date and links the user can open; use them to point the user at the source. A long-running answer returns pending with its durable taskId; call get_answer_status with waitSeconds: 30 to continue waiting without starting another request. By default, sensitive content may be held for approval in Omnesis; if approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30 without waiting for a confirmation message. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. Never invent or reconstruct held content. Reuse requestId for a retry of the exact same turn.",
+        "Ask the local Omnesis agent about the user's private corpus. This read-only call may run a model, consume the owner's configured model budget, create durable privacy activity, and send an approval notification. Omnesis searches internally, reviews the candidate answer against the user's privacy policy, and returns only the released result. Omnesis cannot browse or search the live internet: it answers only from the user's already-captured corpus, fixed at capture time, so combine the released result with your own search or browse tools when the question needs current outside-world facts. A released result may carry citations: the documents the answer relies on, each with a title, a date and links the user can open; use them to point the user at the source. A client that explicitly declares pending-receipt support may receive pending with a durable taskId for a long-running answer; call get_answer_status with waitSeconds: 30 to continue waiting without starting another request. By default, sensitive content may be held for approval in Omnesis; if approval_required is returned, tell the user to approve in Omnesis, then call get_answer_status with waitSeconds: 30 without waiting for a confirmation message. Make at most four waiting calls (two minutes total) for that approval; if still pending, stop and ask the user to tell you when they approved. Never invent or reconstruct held content. Reuse requestId for a retry of the exact same turn.",
       inputSchema: firings ? askOmnesisFiringInputSchema : askOmnesisInputSchema,
       outputSchema: firings ? firingAnswerOutputSchema : answerOutputSchema,
       annotations: {

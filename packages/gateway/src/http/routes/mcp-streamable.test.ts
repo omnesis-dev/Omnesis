@@ -17,6 +17,7 @@ import { runSchemaSetup } from "../../data/schema.js";
 import {
   ANSWER_MCP_COMBINED_INSTRUCTIONS,
   ANSWER_MCP_INSTRUCTIONS,
+  ANSWER_ERROR_META_KEY,
   ANSWER_PENDING_META_KEY,
   answerOutputSchema,
   askOmnesisInputSchema,
@@ -717,10 +718,16 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     fixture.getPendingTask.mockReturnValueOnce({ status: "pending", taskId: "task-test" });
     const pending = await client.callTool({
       name: "get_answer_status",
-      arguments: { taskId: "task-test" },
+      arguments: { taskId: "task-test", waitSeconds: 1 },
+      _meta: { [ANSWER_PENDING_META_KEY]: true },
     });
     expect(pending.structuredContent).toEqual({ status: "pending", taskId: "task-test" });
     expect(fixture.recordEgress).not.toHaveBeenCalled();
+    expect(fixture.getResponse).toHaveBeenCalledWith(
+      "task-test",
+      expect.any(String),
+      expect.objectContaining({ waitSeconds: 1, waitForGeneration: true }),
+    );
     expect(fixture.recordMcpToolInvocation).toHaveBeenCalledWith(
       expect.objectContaining({ tool: "get_answer_status", requireActiveAuthority: true }),
     );
@@ -740,6 +747,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     closeables.push(client, transport);
     const pending = await client.callTool({
       name: "ask_omnesis",
+      _meta: { [ANSWER_PENDING_META_KEY]: true },
       arguments: { question: "What is the fictional answer?", requestId: "pending-revoked" },
     });
     expect(pending.isError).toBe(true);
@@ -774,7 +782,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       try {
         const submission = client.callTool({
           name: "ask_omnesis",
-          ...(token === agentAnswerToken ? { _meta: { [ANSWER_PENDING_META_KEY]: true } } : {}),
+          _meta: { [ANSWER_PENDING_META_KEY]: true },
           arguments: { question: "What is the fictional answer?", requestId: "slow-unfiltered" },
         });
         await began;
@@ -791,8 +799,8 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
         vi.useRealTimers();
         const released = await client.callTool({
           name: "get_answer_status",
-          ...(token === agentAnswerToken ? { _meta: { [ANSWER_PENDING_META_KEY]: true } } : {}),
-          arguments: { taskId: "task-test" },
+          _meta: { [ANSWER_PENDING_META_KEY]: true },
+          arguments: { taskId: "task-test", waitSeconds: 1 },
         });
         expect(released.structuredContent).toMatchObject({ status: "released" });
         expect(fixture.recordEgress).toHaveBeenCalledTimes(1);
@@ -803,55 +811,82 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     },
   );
 
-  it("keeps the synchronous contract for bound native clients that do not declare pending support", async () => {
-    const fixture = appFixture();
-    closeables.push(fixture.runtime);
-    const { client, transport } = await connect(fixture.app, agentAnswerToken);
-    closeables.push(client, transport);
-    let finish!: () => void;
-    let started!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    const began = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const implementation = fixture.answerWithProfile.getMockImplementation()!;
-    fixture.answerWithProfile.mockImplementation(async (request) => {
-      expect(request).not.toHaveProperty("onTaskStarted");
-      started();
-      await gate;
-      return implementation(request);
-    });
-    vi.useFakeTimers();
-    try {
-      let settled = false;
-      const submission = client
-        .callTool({
-          name: "ask_omnesis",
-          arguments: { question: "What is the fictional answer?", requestId: "legacy-native" },
-        })
-        .then((result) => {
-          settled = true;
-          return result;
-        });
-      await began;
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(settled).toBe(false);
-      expect(fixture.recordEgress).not.toHaveBeenCalled();
-      finish();
-      expect((await submission).structuredContent).toMatchObject({ status: "released" });
-    } finally {
-      finish();
-      vi.useRealTimers();
-    }
-    fixture.getResponse.mockResolvedValueOnce(null as never);
-    expect(
-      (await client.callTool({ name: "get_answer_status", arguments: { taskId: "task-test" } }))
-        .isError,
-    ).toBe(true);
-    expect(fixture.getPendingTask).not.toHaveBeenCalled();
-  });
+  it.each(
+    [answerToken, agentAnswerToken].flatMap((token) =>
+      [undefined, false, "true", 1].map((pendingMeta) => ({ token, pendingMeta })),
+    ),
+  )(
+    "keeps the synchronous contract without literal opt-in ($token / $pendingMeta)",
+    async ({ token, pendingMeta }) => {
+      const fixture = appFixture();
+      closeables.push(fixture.runtime);
+      const { client, transport } = await connect(fixture.app, token);
+      closeables.push(client, transport);
+      let finish!: () => void;
+      let started!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const began = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const implementation = fixture.answerWithProfile.getMockImplementation()!;
+      let completion: Promise<unknown> | undefined;
+      fixture.answerWithProfile.mockImplementation(async (request) => {
+        started();
+        await gate;
+        return implementation(request);
+      });
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const submission = client
+          .callTool({
+            name: "ask_omnesis",
+            ...(pendingMeta === undefined
+              ? {}
+              : { _meta: { [ANSWER_PENDING_META_KEY]: pendingMeta } }),
+            arguments: { question: "What is the fictional answer?", requestId: "legacy-native" },
+          })
+          .then((result) => {
+            settled = true;
+            return result;
+          });
+        completion = submission;
+        await began;
+        expect(fixture.answerWithProfile.mock.calls[0]![0]).not.toHaveProperty("onTaskStarted");
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(settled).toBe(false);
+        expect(fixture.recordEgress).not.toHaveBeenCalled();
+        finish();
+        const reply = (await submission).structuredContent;
+        const legacyReleased = z
+          .object({
+            status: z.literal("released"),
+            workflowId: z.string(),
+            conversationId: z.string(),
+            taskId: z.string(),
+            releaseId: z.string(),
+            answer: z.string(),
+          })
+          .strict();
+        expect(legacyReleased.safeParse(reply).success).toBe(true);
+      } finally {
+        finish();
+        await completion?.catch(() => undefined);
+        vi.useRealTimers();
+      }
+      fixture.getResponse.mockResolvedValueOnce(null as never);
+      const runningStatus = await client.callTool({
+        name: "get_answer_status",
+        arguments: { taskId: "task-test", waitSeconds: 30 },
+        ...(pendingMeta === undefined ? {} : { _meta: { [ANSWER_PENDING_META_KEY]: pendingMeta } }),
+      });
+      expect(runningStatus.isError).toBe(true);
+      expect(runningStatus._meta?.[ANSWER_ERROR_META_KEY]).toMatchObject({ status: 409 });
+      expect(fixture.getPendingTask).not.toHaveBeenCalled();
+    },
+  );
 
   it("serves Answer with experimental mode disabled and preserves the released result", async () => {
     const { app, runtime, recordEgress, recordMcpToolInvocation } = appFixture();

@@ -659,6 +659,53 @@ describe("POST /answer", () => {
     expect(generate.mock.calls[0]?.[2]).toBeUndefined();
   });
 
+  test("REST polling keeps a running task as 409 without negotiating MCP pending receipts", async () => {
+    const turnService = makeTurnService();
+    const answerService = makeAnswerService(turnService);
+    const app = buildApp(turnService, { answerService });
+    const original = turnService.generateReadOnlyAnswerCandidate.bind(turnService);
+    let finish!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const began = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    vi.spyOn(turnService, "generateReadOnlyAnswerCandidate").mockImplementation(async (...args) => {
+      started();
+      await gate;
+      return original(...args);
+    });
+    const pendingReceipt = vi.spyOn(answerService, "getPendingTask");
+    const send = () =>
+      app.request("/answer", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          question: "Read the invented checklist.",
+          clientRequestId: "legacy-rest-running",
+        }),
+      });
+    const submission = send();
+    try {
+      await began;
+      const repeat = await send();
+      expect(repeat.status).toBe(409);
+      const conflict = (await repeat.json()) as { detail: { taskId: string } };
+      const status = await app.request(`/answer/tasks/${conflict.detail.taskId}`);
+      expect(status.status).toBe(409);
+      expect(await status.text()).not.toContain('"status":"pending"');
+      expect(pendingReceipt).not.toHaveBeenCalled();
+      finish();
+      expect((await submission).status).toBe(200);
+      expect((await app.request(`/answer/tasks/${conflict.detail.taskId}`)).status).toBe(200);
+    } finally {
+      finish();
+      await submission;
+    }
+  });
+
   test("releases citations only to a caller that asks with ?citations=true", async () => {
     const turnService = makeTurnService();
     const citations = [

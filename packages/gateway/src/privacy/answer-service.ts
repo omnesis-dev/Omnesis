@@ -619,7 +619,12 @@ export class AnswerService {
   async getResponse(
     taskId: string,
     ownerId: string,
-    options: { waitSeconds?: number; signal?: AbortSignal } = {},
+    options: {
+      waitSeconds?: number;
+      signal?: AbortSignal;
+      /** Generation waiting is available only to a caller that negotiated pending receipts. */
+      waitForGeneration?: boolean;
+    } = {},
   ): Promise<AnswerResponse | null> {
     const deadline = performance.now() + (options.waitSeconds ?? 0) * 1_000;
     // Pending observations are local reads, not extra caller invocations or egresses.
@@ -628,7 +633,10 @@ export class AnswerService {
       options.signal?.throwIfAborted();
       const response = getAnswerTaskResponse(this.deps.db, taskId, ownerId);
       const remaining = deadline - performance.now();
-      const running = response === null && this.getPendingTask(taskId, ownerId) !== null;
+      const running =
+        options.waitForGeneration === true &&
+        response === null &&
+        this.getPendingTask(taskId, ownerId) !== null;
       const awaitingApproval =
         response?.status === "approval_required" && response.approvalExpiresAt > this.now();
       if ((!running && !awaitingApproval) || remaining <= 0) break;

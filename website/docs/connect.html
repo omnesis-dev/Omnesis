@@ -807,10 +807,14 @@
 
         <h2 id="bring-your-own-agent">Bring your own agent</h2>
         <p>
-          A long-running <code>ask_omnesis</code> call returns <code>pending</code> with a task ID
-          after its bounded wait. Generation continues in Omnesis. Call
-          <code>get_answer_status</code> with that ID and <code>waitSeconds: 30</code> to wait for
-          the answer or an approval request, without starting another answer.
+          MCP clients can explicitly opt into durable pending receipts by sending
+          <code>_meta: { "dev.omnesis/answerPending": true }</code> on both
+          <code>ask_omnesis</code> and <code>get_answer_status</code> calls. Clients that omit this
+          declaration keep the synchronous response contract. For opted-in calls, a long-running
+          answer returns <code>pending</code> with a task ID after its bounded wait. Generation
+          continues in Omnesis. Call <code>get_answer_status</code> with that ID and
+          <code>waitSeconds: 30</code> to wait for the answer or an approval request, without
+          starting another answer.
         </p>
         <p>
           Any client that speaks Streamable HTTP MCP and completes OAuth can connect to

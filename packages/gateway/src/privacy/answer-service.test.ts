@@ -321,12 +321,49 @@ describe("AnswerService", () => {
     );
     const polling = service.getResponse(receipt.response.taskId, request.ownerId, {
       waitSeconds: 1,
+      waitForGeneration: true,
     });
     releaseReview();
     expect(await polling).toMatchObject({ status: "released", taskId: receipt.response.taskId });
     expect(service.getPendingTask(receipt.response.taskId, request.ownerId)).toBeNull();
     const released = await service.recordEgress(receipt.response.taskId, request.ownerId, "/mcp");
     expect(released?.response).toMatchObject({ status: "released", answer: "Private candidate" });
+  });
+
+  it("does not wait for generation when only the legacy approval wait was requested", async () => {
+    let releaseReview!: () => void;
+    let reviewStarted!: () => void;
+    const reviewGate = new Promise<void>((resolve) => {
+      releaseReview = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      reviewStarted = resolve;
+    });
+    const { service } = makeService([{ decision: "allow" }], {
+      reviewGate,
+      onReviewStarted: reviewStarted,
+    });
+    const submission = service.answerWithProfile(request);
+    await started;
+    const taskId = db.prepare<[], { id: string }>("SELECT id FROM answer_tasks").get()!.id;
+    vi.useFakeTimers();
+    let settled = false;
+    const status = service
+      .getResponse(taskId, request.ownerId, { waitSeconds: 30 })
+      .then((response) => {
+        settled = true;
+        return response;
+      });
+    try {
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      expect(await status).toBeNull();
+    } finally {
+      releaseReview();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await Promise.allSettled([status, submission]);
+      vi.useRealTimers();
+    }
   });
 
   it("an idempotent retry of a running answer returns the same pending receipt", async () => {
