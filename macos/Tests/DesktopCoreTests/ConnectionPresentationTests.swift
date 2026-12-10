@@ -108,6 +108,36 @@ final class ConnectionPresentationTests: XCTestCase {
         }
     }
 
+    func testDebugNativeChildLaunchesInDevelopmentAndPreservesExplicitTestMode() throws {
+        let runtime = URL(fileURLWithPath: "/Applications/Omnesis.app/Contents/Resources/runtime")
+        for inheritedMode: String? in [nil, "production", "test"] {
+            var parent = ["PATH": "/usr/bin:/bin", "OMNESIS_RUNTIME_MODE": "production", "OMNESIS_TELEMETRY": "on"]
+            parent["NODE_ENV"] = inheritedMode
+            let environment = DesktopRuntimeEnvironment.child(parent: parent, runtime: runtime)
+            let child = Process()
+            child.executableURL = URL(fileURLWithPath: "/usr/bin/printenv")
+            child.arguments = ["NODE_ENV"]
+            child.environment = environment
+            let output = Pipe()
+            child.standardOutput = output
+            child.standardError = FileHandle.nullDevice
+            try child.run()
+            let actual = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .newlines)
+            child.waitUntilExit()
+            #if DEBUG
+            let expected = inheritedMode == "test" ? "test" : "development"
+            XCTAssertEqual(child.terminationStatus, 0)
+            #else
+            let expected = inheritedMode ?? ""
+            XCTAssertEqual(child.terminationStatus, inheritedMode == nil ? 1 : 0)
+            #endif
+            XCTAssertEqual(actual, expected, "The actual native child must receive its build's runtime mode")
+            XCTAssertNil(environment["OMNESIS_RUNTIME_MODE"], "An inherited production capability never crosses the native boundary")
+            XCTAssertNil(environment["OMNESIS_TELEMETRY"], "The desktop never adopts headless telemetry settings")
+        }
+    }
+
     func testNativeChildCannotReadHeadlessLoaderOrCredentialEnvironment() {
         let env = DesktopRuntimeEnvironment.child(parent: [
             "HOME": "/Users/fixture", "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8",

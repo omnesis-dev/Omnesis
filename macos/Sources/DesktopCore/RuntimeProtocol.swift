@@ -53,6 +53,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let pending: String?
     /// Whether this Mac collects for its library. A Mac joined to a library elsewhere may only use it.
     public let collecting: Bool?
+    /// Display-only evidence that this joined Mac needs an explicit account sign-in.
+    public let pairingRepairRequired: Bool?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -87,7 +89,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         nearby: String? = nil,
         stopped: Bool? = nil,
         pending: String? = nil,
-        collecting: Bool? = nil
+        collecting: Bool? = nil,
+        pairingRepairRequired: Bool? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -106,6 +109,11 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.stopped = stopped
         self.pending = pending
         self.collecting = collecting
+        self.pairingRepairRequired = pairingRepairRequired
+    }
+
+    public var needsPairingRepair: Bool {
+        phase == .error && mode == "joined" && pairingRepairRequired == true
     }
 
     /// A Mac joined to a library elsewhere that only uses it: no collector, nothing to collect here.

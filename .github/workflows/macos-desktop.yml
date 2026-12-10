@@ -192,11 +192,19 @@ jobs:
           node scripts/desktop/smoke-runtime.mjs --runtime "$RUNNER_TEMP/desktop-runtime"
           node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
           ditto -c -k --keepParent "$RUNNER_TEMP/Omnesis.app" "$RUNNER_TEMP/Omnesis-unsigned.zip"
-      - name: Upload unsigned app for isolated QA
+          # Keep the real Debug shell separate: development signing is not notarized Release qualification.
+          mkdir "$RUNNER_TEMP/desktop-development"
+          node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos/build/Build/Products/Debug/Omnesis.app --out "$RUNNER_TEMP/desktop-development/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+          ditto -c -k --keepParent "$RUNNER_TEMP/desktop-development/Omnesis.app" "$RUNNER_TEMP/Omnesis-development-unsigned.zip"
+          cp macos/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"
+      - name: Upload unsigned build input (requires local signing)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-desktop-unsigned-${{ matrix.arch }}
-          path: ${{ runner.temp }}/Omnesis-unsigned.zip
+          path: |
+            ${{ runner.temp }}/Omnesis-unsigned.zip
+            ${{ runner.temp }}/Omnesis-development-unsigned.zip
+            ${{ runner.temp }}/UNSIGNED-BUILD.md
           retention-days: 7
       - name: Upload native renders and test results
         if: always()

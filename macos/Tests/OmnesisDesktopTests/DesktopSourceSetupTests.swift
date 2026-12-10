@@ -46,6 +46,9 @@ final class DesktopSourceSetupTests: XCTestCase {
         let fixture = try fixture { request in
             switch request.url?.path {
             case "/admin/sources", "/admin/source-descriptors": return #"{"items":[]}"#
+            case "/portal/source-meta.json":
+                XCTAssertEqual(request.httpMethod, "GET")
+                return "{}"
             case "/agent/conversations":
                 XCTAssertEqual(request.httpMethod, "GET")
                 return #"{"conversations":[],"nextCursor":null}"#
@@ -1243,7 +1246,7 @@ final class DesktopSourceSetupTests: XCTestCase {
             DesktopSourceSettingsView(flow: flow).environment(store),
             name: "source-settings-historical", size: CGSize(width: 660, height: 650)
         ) { hosting in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computer is collecting this source.", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No device is collecting this source.", in: hosting))
             let explanation = try DesktopAccessibilityDriver.element("source-settings-no-computers", in: hosting)
             XCTAssertGreaterThan(explanation.accessibilityFrame().width, 0)
             XCTAssertGreaterThan(explanation.accessibilityFrame().height, 0)

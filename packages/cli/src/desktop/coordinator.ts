@@ -22,6 +22,11 @@ import { handleDesktopRetention, isDesktopRetentionCommand } from "./coordinator
 import { DesktopUpdateController } from "./update-controller.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
 import { desktopRemoteRoute } from "./remote-route.js";
+import {
+  desktopInteractiveGrantRejected,
+  desktopInteractiveRepairState,
+  repairDesktopInteractivePair,
+} from "./interactive-repair.js";
 import type {
   DesktopState,
   DesktopStateCommand,
@@ -190,6 +195,7 @@ export class DesktopCoordinator {
     this.restore = new DesktopBackupRestoreService(profile);
     this.recovery = new DesktopRecoveryService(profile);
     this.update = new DesktopUpdateController(profile, {
+      dataOperation: (...args) => this.deps.updateDataOperation(...args),
       closeTransport: () => this.closeTransport(),
       startCurrent: async (signal) => {
         await this.deps.backgroundHandoff(profile, signal);
@@ -250,9 +256,8 @@ export class DesktopCoordinator {
       switch (request.command) {
         case "updateStatus":
         case "updateCheck":
-        case "updateDownload":
-        case "updatePrepareCurrent":
-        case "updateInstall":
+        case "updateApply":
+        case "updateApplyCurrent":
         case "updateResume":
         case "updateRestore":
         case "updateFinish":
@@ -560,7 +565,7 @@ export class DesktopCoordinator {
   }
 
   private async connect(params: unknown, context: DesktopProtocolContext): Promise<DesktopState> {
-    const { collect } = discoveryParams.parse(params ?? {});
+    const { collect, intent } = discoveryParams.parse(params ?? {});
     if ((await this.deps.readInstall(this.profile))?.phase === "configured") {
       const handoff = await this.deps.backgroundHandoff(this.profile, context.signal);
       if (handoff) {
@@ -617,6 +622,23 @@ export class DesktopCoordinator {
     if (!relayUrl) throw new Error("Account sign-in is not configured");
     const ui = desktopEnrollmentUI(context);
     try {
+      if (install?.mode === "joined" && intent === "existing") {
+        const previous = await this.savedPair("interactive");
+        const checked = await this.joinedState(context.signal);
+        if (checked.pairingRepairRequired) {
+          if (!previous) return checked;
+          await repairDesktopInteractivePair(
+            this.profile,
+            previous,
+            { relayUrl, ui, signal: context.signal },
+            this.deps,
+          );
+          const repaired = await this.joinedState(context.signal);
+          if (repaired.phase !== "ready") return repaired;
+          await this.deps.startDaemon(this.profile, undefined, context.signal);
+          return this.joinedState(context.signal);
+        }
+      }
       return await this.findAndJoin(install, relayUrl, ui, context, collect);
     } finally {
       ui.finish();
@@ -820,6 +842,9 @@ export class DesktopCoordinator {
         this.transportIdentity = identity;
       } catch (error) {
         this.transportStartupCleanup = desktopNearbyCleanupRetry(error);
+        signal.throwIfAborted();
+        if (!this.transportStartupCleanup && desktopInteractiveGrantRejected(error))
+          return desktopInteractiveRepairState;
         throw error;
       }
     }
@@ -839,6 +864,7 @@ export class DesktopCoordinator {
     } catch (error) {
       await this.closeTransport();
       if (signal.aborted) throw error;
+      if (desktopInteractiveGrantRejected(error)) return desktopInteractiveRepairState;
       return {
         phase: "waiting",
         mode: "joined",

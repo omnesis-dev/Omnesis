@@ -97,7 +97,11 @@ final class DesktopLocalModelSetupTests: XCTestCase {
             }
         }
         try await render(cards, name: "cards") { view in
-            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-setup-transcriber", in: view))
+            let voice = try DesktopAccessibilityDriver.element("model-capability-transcriber", in: view)
+            XCTAssertEqual(voice.accessibilityRole(), .button)
+            XCTAssertEqual(voice.accessibilityTextValue(), model.setupLine(for: "transcriber")?.line)
+            let images = try DesktopAccessibilityDriver.element("model-capability-ocr", in: view)
+            XCTAssertEqual(images.accessibilityTextValue(), "No private model can do this on this computer yet.")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Setting up", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("No private model can do this on this computer yet.", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Not set up", in: view))

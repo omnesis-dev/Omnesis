@@ -5,6 +5,23 @@
 import XCTest
 
 final class RuntimeProtocolTests: XCTestCase {
+    func testPairingRepairIsOptionalJoinedErrorPresentationAndNeverOpensALibrary() throws {
+        let state = try JSONDecoder().decode(DesktopState.self, from: Data(
+            #"{"phase":"error","mode":"joined","pairingRepairRequired":true,"message":"Sign in again to reconnect this Mac to your library."}"#.utf8
+        ))
+        XCTAssertTrue(state.needsPairingRepair)
+        XCTAssertFalse(state.canOpenLibrary)
+        XCTAssertNil(state.connection)
+        XCTAssertNil(DesktopState(phase: .error, mode: "joined").pairingRepairRequired)
+        XCTAssertFalse(DesktopState(phase: .error, mode: "joined", pairingRepairRequired: false).needsPairingRepair)
+        for phase in [DesktopPhase.waiting, .ready, .welcome] {
+            let presentation = DesktopState(phase: phase, mode: "joined", pairingRepairRequired: true)
+            XCTAssertFalse(presentation.needsPairingRepair)
+            XCTAssertFalse(presentation.canOpenLibrary)
+        }
+        XCTAssertFalse(DesktopState(phase: .error, mode: "home", pairingRepairRequired: true).needsPairingRepair)
+    }
+
     func testHomeDoesNotOpenWithoutConfirmedEncryption() throws {
         let state = try JSONDecoder().decode(DesktopState.self, from: Data(
             #"{"phase":"ready","mode":"home","connection":{"url":"https://localhost:17601","token":"fixture-token"}}"#.utf8

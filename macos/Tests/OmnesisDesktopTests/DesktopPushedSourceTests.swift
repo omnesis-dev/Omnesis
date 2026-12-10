@@ -290,10 +290,18 @@ final class DesktopPushedSourceTests: XCTestCase {
                 XCTAssertFalse(text.contains(bare), "\(file.lastPathComponent) fetches a URL with no credentials")
             }
             if text.contains("URLRequest(url:") {
-                XCTAssertTrue(
-                    text.contains("forHTTPHeaderField: \"Authorization\""),
-                    "\(file.lastPathComponent) builds a request without credentials; use DesktopAPI.authorizedRequest"
-                )
+                if file.lastPathComponent == "DesktopPortalSession.swift" {
+                    // Owner-only changes use the session opened with this library's token.
+                    // DesktopPortalSessionTests checks the actual cookie, CSRF and login requests.
+                    for credential in ["forHTTPHeaderField: \"Cookie\"", "forHTTPHeaderField: \"X-Omnesis-CSRF\"", "connection.token"] {
+                        XCTAssertTrue(text.contains(credential), "The owner-session transport must retain \(credential)")
+                    }
+                } else {
+                    XCTAssertTrue(
+                        text.contains("forHTTPHeaderField: \"Authorization\""),
+                        "\(file.lastPathComponent) builds a request without credentials; use DesktopAPI.authorizedRequest"
+                    )
+                }
             }
         }
     }

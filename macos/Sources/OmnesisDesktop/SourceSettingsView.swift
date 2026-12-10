@@ -268,7 +268,7 @@ extension DesktopSourceSettingsView {
                     if policy(source).canResume {
                         DesktopActionButton(title: "Resume", workingTitle: "Resuming…", doneTitle: "Resumed", primary: true) {
                             try await flowAction { await flow.setEnabled(true) }
-                        }.accessibilityIdentifier("source-settings-resume")
+                        }.disabled(flow.busy).accessibilityIdentifier("source-settings-resume")
                     }
                 }
             }
@@ -361,7 +361,7 @@ extension DesktopSourceSettingsView {
                             try await flowAction { await flow.saveShared() }
                             await reloadOmnesisSettings()
                         }
-                        .disabled(!flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-shared")
+                        .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-shared")
                     }
                 }
             }
@@ -410,7 +410,7 @@ extension DesktopSourceSettingsView {
                                 try await flowAction { await flow.saveLocal() }
                                 await reloadOmnesisSettings()
                             }
-                            .disabled(!flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
+                            .disabled(flow.busy || !flow.canEditSelectedHost).accessibilityIdentifier("source-settings-save-local")
                         }
                     }
                 }

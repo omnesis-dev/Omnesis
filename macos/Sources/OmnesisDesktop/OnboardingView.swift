@@ -21,7 +21,7 @@ struct DesktopOnboardingView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                         header
-                        step.disabled(store.busy && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
+                        step.disabled(store.busy && current != .recovery && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
                         // Other work shows its progress in the button that started it.
                         if showsProgress { StartupProgress(step: store.startupStep) }
                     }
@@ -61,7 +61,7 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case account, question, settingUp, recovery, startupRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
+    private enum Step { case account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
 
     /// A pending backup restore is finished from Backups; every other pending change from Updates.
     private var restoring: Bool {
@@ -76,6 +76,10 @@ struct DesktopOnboardingView: View {
             return .recovery
         }
         if store.startupRepairRequired { return .startupRepair }
+        if store.state.needsPairingRepair {
+            if let failure = store.failure, failure != store.state.message { return .failure }
+            return .pairingRepair
+        }
         // On the first screens the welcome stays readable and the failure sits above it.
         if store.failure != nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
         if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }
@@ -98,8 +102,11 @@ struct DesktopOnboardingView: View {
             return progress.intent == .find ? "Sign in to find your library" : "Connect your Omnesis account"
         case .question: return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
-        case .recovery: return restoring ? "Omnesis is finishing a restore" : "Omnesis is finishing an update"
+        case .recovery:
+            if restoring { return "Omnesis is finishing a restore" }
+            return store.update?.heldTitle ?? "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
+        case .pairingRepair: return "Reconnect this Mac"
         case .failure: return "Something didn’t work"
         case .welcome: return "Welcome to Omnesis"
         case .home: return "Where should your library live?"
@@ -125,7 +132,7 @@ struct DesktopOnboardingView: View {
         case .preparing: "Omnesis is getting search ready on this Mac."
         case .settingUp: "Omnesis moves on by itself as each step finishes."
         case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
-            : "Your library is safe. Review the update to keep collecting."
+            : store.update?.heldDetail ?? "Your library is safe. Review the update to keep collecting."
         case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
         default: nil
         }
@@ -137,10 +144,15 @@ struct DesktopOnboardingView: View {
         case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
         case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
         case .recovery:
-            Button(restoring ? "Review Restore" : "Review Update") { store.openSettings(restoring ? "backups" : "updates") }
-                .buttonStyle(DesktopButtonStyle(primary: true))
-                .controlSize(.large).accessibilityIdentifier("background-review-recovery")
+            if restoring {
+                Button("Review Restore") { store.openSettings("backups") }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .controlSize(.large).accessibilityIdentifier("background-review-recovery")
+            } else {
+                DesktopUpdateRecoveryStep()
+            }
         case .startupRepair: DesktopStartupRepairStep()
+        case .pairingRepair: DesktopPairingRepairStep()
         case .failure: DesktopOnboardingFailureStep()
         case .welcome:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }

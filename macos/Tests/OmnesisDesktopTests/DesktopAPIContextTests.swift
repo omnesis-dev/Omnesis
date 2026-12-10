@@ -506,10 +506,15 @@ final class DesktopAPIContextTests: XCTestCase {
     private func chooseOffHostModel(
         _ mounted: Mounted, observation: DesktopOwnedUIObservation, starting: DesktopContextStage, returned: DesktopContextStage
     ) async throws {
+        recordContextStage(.capabilityWaiting)
         try await wait { (try? DesktopAccessibilityDriver.element("model-capability-agent", in: mounted.host)) != nil }
+        recordContextStage(.capabilityPressStarting)
         try DesktopAccessibilityDriver.press("model-capability-agent", in: mounted.host)
+        recordContextStage(.capabilityPressReturned)
         let choice = "model-choice-agent-remote/fictional-chat"
+        recordContextStage(.modelChoiceWaiting)
         try await wait { (try? DesktopAccessibilityDriver.element(choice, in: mounted.host)) != nil }
+        recordContextStage(.modelChoiceObserved)
         XCTAssertTrue(try DesktopAccessibilityDriver.contains("Not set up", in: mounted.host))
         recordContextStage(starting)
         let saveObservation = observation.begin(.save)
@@ -1129,6 +1134,11 @@ private final class DesktopOwnedPopupTracking {
 /// Fixed stage names only; emit before synchronous AppKit calls rather than
 /// depending on a catch handler or an accessibility traversal after a blockage.
 private enum DesktopContextStage: String {
+    case capabilityWaiting = "capability-waiting"
+    case capabilityPressStarting = "capability-press-starting"
+    case capabilityPressReturned = "capability-press-returned"
+    case modelChoiceWaiting = "model-choice-waiting"
+    case modelChoiceObserved = "model-choice-observed"
     case currentSaveStarting = "current-save-starting"
     case currentSaveReturned = "current-save-returned"
     case currentConsentWaiting = "current-consent-waiting"

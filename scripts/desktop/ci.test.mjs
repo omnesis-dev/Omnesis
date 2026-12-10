@@ -134,8 +134,21 @@ test("each architecture retains distinct unsigned app and complete native eviden
   expect(coreEvidence.with.path).toBe("evidence/readiness-diagnostics/fixture-phase-*/latest.json");
   const coreIndex = job.steps.findIndex((step) => step.id === "core");
   expect(job.steps[coreIndex + 1]).toBe(coreEvidence);
-  const unsigned = uploads.find((step) => step.name === "Upload unsigned app for isolated QA");
-  expect(unsigned.with.path).toBe("${{ runner.temp }}/Omnesis-unsigned.zip");
+  const unsigned = uploads.find(
+    (step) => step.name === "Upload unsigned build input (requires local signing)",
+  );
+  expect(unsigned.with.path.trim().split("\n")).toEqual([
+    "${{ runner.temp }}/Omnesis-unsigned.zip",
+    "${{ runner.temp }}/Omnesis-development-unsigned.zip",
+    "${{ runner.temp }}/UNSIGNED-BUILD.md",
+  ]);
+  const assembly = job.steps.find(
+    (step) => step.name === "Assemble complete unsigned app and exercise bundled runtime",
+  );
+  expect(assembly.run).toContain('cp macos/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"');
+  expect(assembly.run).toContain("--shell-app macos/build/Build/Products/Debug/Omnesis.app");
+  expect(assembly.run).toContain('--out "$RUNNER_TEMP/desktop-development/Omnesis.app"');
+  expect(assembly.run).toContain('"$RUNNER_TEMP/Omnesis-development-unsigned.zip"');
   const renderedEvidence = uploads.find(
     (step) => step.name === "Upload native renders and test results",
   );
@@ -216,7 +229,7 @@ test("desktop UI evidence can follow a completed Core failure but packaging requ
     "Build and exercise native application",
     "Require successful portable native models",
     "Assemble complete unsigned app and exercise bundled runtime",
-    "Upload unsigned app for isolated QA",
+    "Upload unsigned build input (requires local signing)",
   ];
   for (let index = 1; index < sequence.length; index++) {
     expect(names.indexOf(sequence[index])).toBeGreaterThan(names.indexOf(sequence[index - 1]));

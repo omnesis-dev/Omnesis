@@ -37,6 +37,7 @@ import {
   protectedSourceGateway,
 } from "./desktop-account-mixed-fixture.js";
 import { addRestoreMaildirSource } from "./desktop-restore-fixture.js";
+import { proveHeldDesktopUpdate } from "./desktop-held-update-fixture.js";
 import { waitForCondition } from "./multi-collector-harness.js";
 import {
   accountHome,
@@ -560,4 +561,290 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     const current = await home.command("status");
     expect({ phase: current.phase, mode: current.mode }).toEqual({ phase: "ready", mode: "home" });
   }, 300_000);
+  test("explicit account sign-in repairs a revoked joined interactive grant without replacing collection or library data", async () => {
+    if (!linkedReady || !sourceGateway)
+      throw new Error("The two real account homes were not established");
+    const managed = await accountHome(home, world.dataPort),
+      sibling = sourceAccountHome(sourceGateway);
+    const siblingBefore = await homeRoster(sibling);
+    const fixture = await createAccountJoinedFixture(world.relayOrigin, additionalJoined);
+    await connectExactAccountHome(fixture, owner, world.relayOrigin, [managed, sibling], managed);
+    const before = await joinedRoleMetadata(fixture);
+    expect(before.interactive).not.toBeNull();
+    expect(before.collector).not.toBeNull();
+    // Hash semantic secret material, allowing encrypted nonces and routing hints to refresh.
+    const authorityDigests = async () =>
+      JSON.parse(
+        await fixture.script(`
+      const {createHash,createPrivateKey}=await import('node:crypto');
+      const {lstat,realpath}=await import('node:fs/promises');
+      const {join}=await import('node:path');
+      const {readSecretTextFile}=await import('@omnesis/core');
+      const {readPairedDeviceFile}=await import('@omnesis/cloud-relay');
+      const options={configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'};
+      const exact=async name=>{
+        const path=join(profile.configDir,'cloud-relay',name),info=await lstat(path);
+        if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||(info.mode&63)!==0||info.uid!==process.getuid()||info.size>65536||await realpath(path)!==path)
+          throw new Error('The exact fixture authority file is not private and owned');
+        return path;
+      };
+      const result={};
+      for(const [label,name] of [['interactiveKey','cli.key'],['collectorKey','collector.key']]){
+        const pem=await readSecretTextFile(await exact(name),options);
+        if(typeof pem!=='string'||!pem)throw new Error('The retained fixture key is missing');
+        const der=createPrivateKey(pem).export({type:'pkcs8',format:'der'});
+        try{result[label]=createHash('sha256').update(der).digest('hex');}finally{der.fill(0);}
+      }
+      const pair=await readPairedDeviceFile(await exact('collector-device.json'),options);
+      if(pair.kind!=='collector'||typeof pair.token!=='string'||!pair.token)throw new Error('The retained collector grant is missing');
+      const token=Buffer.from(pair.token);
+      try{result.collectorGrant=createHash('sha256').update(token).digest('hex');}finally{token.fill(0);}
+      process.stdout.write(JSON.stringify(result));
+    `),
+      ) as { interactiveKey: string; collectorKey: string; collectorGrant: string };
+    const authorityBefore = await authorityDigests();
+    const interactiveId = before.interactive!.deviceId,
+      collectorId = before.collector!.deviceId;
+    const declaration = JSON.parse(
+      await readFile(join(home.profile.configDir, "managed-installation.json"), "utf8"),
+    ) as { owns: Array<{ kind: string; id?: string }> };
+    const protectedDevices = declaration.owns
+      .filter((item) => item.kind === "device")
+      .map((item) => item.id);
+    expect(protectedDevices.length).toBe(2);
+    expect(protectedDevices).not.toContain(interactiveId);
+    expect(protectedDevices).not.toContain(collectorId);
+
+    const vault = join(fixture.root, "reconnect-vault");
+    await mkdir(join(vault, ".obsidian"), { recursive: true });
+    await writeFile(join(vault, "Retained.md"), "# Retained\n\nfictional-reconnect-orbit-marker\n");
+    const resolved = (await home.request("/admin/sources/resolve-account", {
+      method: "POST",
+      body: { deviceId: collectorId, descriptorId: "obsidian-notes", params: { vaultPath: vault } },
+    })) as { accountId: string };
+    const sourceId = `obsidian-notes:${resolved.accountId}`;
+    expect(
+      await home.request("/admin/sources/add", {
+        method: "POST",
+        body: {
+          deviceId: collectorId,
+          descriptorId: "obsidian-notes",
+          accountIds: [resolved.accountId],
+          params: { vaultPath: vault },
+        },
+      }),
+    ).toMatchObject({ sourceIds: [sourceId] });
+    const query = "/documents/search?q=fictional-reconnect-orbit-marker&limit=10";
+    let documentId: string | undefined;
+    await waitForCondition(
+      async () => {
+        const found = (await home.request(query)) as {
+          results: Array<{ id: string; source_id: string }>;
+        };
+        const exact = found.results.filter((item) => item.source_id === sourceId);
+        expect(exact.length).toBeLessThanOrEqual(1);
+        documentId = exact[0]?.id;
+        return documentId !== undefined;
+      },
+      30_000,
+      "the exact joined collector's source commits its retained document",
+    );
+    // Pause through the ordinary API so cursor equality is meaningful while account approval takes time.
+    await home.request(`/admin/sources/${encodeURIComponent(sourceId)}`, {
+      method: "PATCH",
+      body: { enabled: false },
+    });
+    await waitForCondition(
+      async () => {
+        const status = (await home.request(
+          `/admin/sync/status/${encodeURIComponent(sourceId)}`,
+        )) as { state: string };
+        return status.state === "paused";
+      },
+      20_000,
+      "the retained source pauses without resetting its cursor",
+    );
+    const cursor = async () => {
+      const result = (await home.request("/sql", {
+        method: "POST",
+        body: {
+          sql: `SELECT device_id,cursor,last_synced_at FROM sync_state WHERE source_id = '${sourceId.replaceAll("'", "''")}' ORDER BY device_id`,
+        },
+      })) as { rows: Array<[string, string, string | null]> };
+      return result.rows;
+    };
+    const cursorBefore = await cursor();
+    expect(cursorBefore.length).toBeGreaterThan(0);
+    expect(cursorBefore.some((row) => row[1] !== "{}" && row[2] !== null)).toBe(true);
+
+    // The exact saved encrypted grant must work before revocation and return 401 afterward.
+    const savedGrantStatus = async () =>
+      Number(
+        await fixture.script(`
+      const {join}=await import('node:path');
+      const {readPairedDeviceFile,createRelayClientProxy}=await import('@omnesis/cloud-relay');
+      const pair=await readPairedDeviceFile(join(profile.configDir,'cloud-relay','cli-device.json'),{
+        configDir:profile.configDir,service:profile.secretService,backend:'macos-keychain'
+      });
+      // Use the production pinned transport without adaptive preflight, so the actual HTTP 401 is observable.
+      const proxy=createRelayClientProxy({gatewayUrl:pair.gatewayUrl,gatewayCa:pair.gatewayCertificate,
+        gatewayFingerprint:pair.gatewayFingerprint,tlsSpkiFingerprint:pair.tlsSpkiFingerprint,expectedGatewayToken:pair.token});
+      let status;
+      try{
+        await new Promise((resolve,reject)=>{proxy.server.once('error',reject);proxy.server.listen(0,'127.0.0.1',resolve);});
+        const address=proxy.server.address();
+        if(!address||typeof address==='string')throw new Error('The owned fixture proxy did not bind');
+        const response=await fetch('http://127.0.0.1:'+address.port+'/whoami',{
+          headers:{authorization:'Bearer '+pair.token},signal:AbortSignal.timeout(15000),redirect:'error'
+        });
+        status=response.status;
+        await response.body?.cancel();
+      }finally{await proxy.close();}
+      process.stdout.write(String(status));
+    `),
+      );
+    expect(await savedGrantStatus()).toBe(200);
+    expect(
+      await home.request(`/admin/devices/${encodeURIComponent(interactiveId)}`, {
+        method: "DELETE",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await savedGrantStatus()).toBe(401);
+    const revokedRoster = await homeRoster(managed);
+    let automaticInteractions = 0;
+    const noInteraction = async () => {
+      automaticInteractions++;
+      throw new Error("Automatic reconnect unexpectedly requested interactive authorization");
+    };
+    let automatic: Record<string, unknown> | undefined, automaticFailure: unknown;
+    try {
+      automatic = await fixture.interactiveCommand(
+        "connect",
+        undefined,
+        noInteraction,
+        followAccountPages(noInteraction),
+      );
+    } catch (error) {
+      automaticFailure = error;
+    }
+    const authorityAfterAutomatic = await authorityDigests();
+    // A failed automatic result cannot prevent exercising the person's explicit sign-in action.
+    await assertHomeRosterUnchanged(managed, revokedRoster);
+    expect(await joinedRoleMetadata(fixture)).toEqual(before);
+
+    let signIns = 0,
+      comparisons = 0;
+    let repaired: Record<string, unknown> | undefined, explicitFailure: unknown;
+    try {
+      repaired = await fixture.interactiveCommand(
+        "connect",
+        { intent: "existing" },
+        async (interaction) => {
+          if (interaction.kind !== "compareCode")
+            throw new Error("Repair must keep the reviewed home and only request its approval");
+          let requestId: string | undefined;
+          await waitForCondition(
+            async () => {
+              const pending = (await home.request("/admin/cloud-pairing/requests")) as {
+                items: Array<{ requestId: string; status: string; verificationCode: string }>;
+              };
+              const matching = pending.items.filter(
+                (item) => item.status === "pending" && item.verificationCode === interaction.code,
+              );
+              expect(matching.length).toBeLessThanOrEqual(1);
+              requestId = matching[0]?.requestId;
+              return requestId !== undefined;
+            },
+            20_000,
+            "the revoked interactive device's exact fresh approval",
+          );
+          await home.request("/admin/cloud-pairing/decision", {
+            method: "POST",
+            body: { requestId, approve: true },
+          });
+          comparisons++;
+          return "approve";
+        },
+        followAccountPages(async (url) => {
+          signIns++;
+          expect(new URL(url).origin).toBe(world.relayOrigin);
+          await signInOnThisMachine(owner, url);
+        }),
+      );
+    } catch (error) {
+      explicitFailure = error;
+    }
+    // Preserve unrelated fixture failures rather than classifying them as missing product repair.
+    const bridgeRefused = (error: unknown) =>
+      error instanceof Error && error.message === "The desktop bridge refused the fixture command";
+    if (automaticFailure !== undefined && !bridgeRefused(automaticFailure)) throw automaticFailure;
+    if (explicitFailure !== undefined && !bridgeRefused(explicitFailure)) throw explicitFailure;
+    if (explicitFailure !== undefined || repaired?.phase !== "ready") {
+      const stillRefused = await savedGrantStatus();
+      if (
+        stillRefused === 401 &&
+        signIns === 0 &&
+        comparisons === 0 &&
+        automaticInteractions === 0
+      ) {
+        await assertHomeRosterUnchanged(managed, revokedRoster);
+        expect(await joinedRoleMetadata(fixture)).toEqual(before);
+        expect(await home.request("/health")).toMatchObject({ status: "ok" });
+        throw new Error("JOINED_INTERACTIVE_REAUTHORIZATION_NOT_OFFERED", {
+          cause:
+            explicitFailure ??
+            automaticFailure ??
+            new Error("Explicit account sign-in returned an unready state"),
+        });
+      }
+      if (explicitFailure !== undefined) throw explicitFailure;
+      throw new Error("Explicit account sign-in did not restore the reviewed connection", {
+        cause: automaticFailure,
+      });
+    }
+    // Once explicit repair succeeds, require automatic reconnect to have stayed a normal noninteractive result.
+    if (automaticFailure !== undefined) throw automaticFailure;
+    expect(automaticInteractions).toBe(0);
+    expect(automatic?.connection).toBeUndefined();
+    expect(automatic?.phase).not.toBe("ready");
+    expect({ phase: repaired.phase, mode: repaired.mode, encrypted: repaired.encrypted }).toEqual({
+      phase: "ready",
+      mode: "joined",
+      encrypted: true,
+    });
+    expect(signIns).toBe(1);
+    expect(comparisons).toBe(1);
+    expect(authorityAfterAutomatic).toEqual(authorityBefore);
+    expect(await authorityDigests()).toEqual(authorityBefore);
+    const after = await joinedRoleMetadata(fixture);
+    expect(after.interactive).toEqual(before.interactive);
+    expect(after.collector).toEqual(before.collector);
+    expect(await savedGrantStatus()).toBe(200);
+    expect(await joinedRequest(fixture, "/whoami")).toMatchObject({ deviceId: interactiveId });
+    expect(await cursor()).toEqual(cursorBefore);
+    const retainedSources = (await home.request("/admin/sources")) as {
+      items: Array<{ id: string; deviceId: string; enabled: boolean }>;
+    };
+    expect(retainedSources.items.find((item) => item.id === sourceId)).toMatchObject({
+      id: sourceId,
+      deviceId: collectorId,
+      enabled: false,
+    });
+    const retained = (await home.request(query)) as {
+      results: Array<{ id: string; source_id: string }>;
+    };
+    expect(retained.results).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: documentId, source_id: sourceId })]),
+    );
+    await assertHomeRosterUnchanged(sibling, siblingBefore);
+    expect(await fixture.command("stop")).toMatchObject({ phase: "waiting", mode: "joined" });
+  }, 240_000);
+
+  test("a linked populated home finishes an already-installed app update in one action and keeps its library", async () => {
+    if (!linkedReady) throw new Error("The real fixture account was not established");
+    const sources = (await home.request("/admin/sources")) as { items: Array<{ id: string }> };
+    const sourceId = sources.items.find((row) => row.id.startsWith("maildir:"))?.id;
+    if (!sourceId) throw new Error("The independently paired fixture source was not established");
+    await proveHeldDesktopUpdate(home, { linkedReady: true, sourceId });
+  }, 360_000);
 });

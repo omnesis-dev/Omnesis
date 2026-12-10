@@ -97,6 +97,8 @@ export interface DesktopState {
     collectorDeviceId?: string;
     capture?: DesktopCaptureRoute;
   };
+  /** Display evidence only: explicit sign-in may repair a verified rejected interactive grant. */
+  pairingRepairRequired?: true;
   encrypted?: boolean;
   signup?: { policy?: "closed" | "invite" | "open"; acmeTermsUrl?: string };
   searchModel?: DesktopSearchModel;

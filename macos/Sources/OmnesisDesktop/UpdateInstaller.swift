@@ -7,7 +7,7 @@ import Darwin
 import DesktopCore
 import Foundation
 
-/// Platform trust and Finder handoff only. Lifecycle, backup and migration policy stay in the runtime.
+/// Platform trust and application replacement only. Lifecycle, backup and migration policy stay in the runtime.
 actor DesktopUpdateInstaller {
     enum Origin: Sendable, Equatable { case installer, currentApplication }
     struct Receipt: Sendable {
@@ -170,6 +170,50 @@ actor DesktopUpdateInstaller {
         }
     }
 
+    /// Puts the verified release in place of this app, keeping the previous one among the retained
+    /// applications. Without write access to this app's folder, such as an app another account
+    /// installed, the release opens in Finder for the person to drag instead. True when replaced.
+    func install(receiptID: String, artifactHash: String, oldEpoch: String, candidateEpoch: String) async throws -> Bool {
+        let folder = application.deletingLastPathComponent()
+        guard FileManager.default.isWritableFile(atPath: folder.path), FileManager.default.isWritableFile(atPath: application.path) else {
+            try await openInstaller(receiptID: receiptID, artifactHash: artifactHash, oldEpoch: oldEpoch, candidateEpoch: candidateEpoch)
+            return false
+        }
+        let receipt = try checkedReceipt(receiptID, artifactHash: artifactHash, oldEpoch: oldEpoch, candidateEpoch: candidateEpoch)
+        try verifyExecutingApplication()
+        let mount = try mount(receipt.artifact)
+        let copy = folder.appendingPathComponent(".Omnesis-\(UUID().uuidString).app", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        do {
+            let candidate = mount.point.appendingPathComponent("Omnesis.app", isDirectory: true)
+            try assess(candidate)
+            try verifyArtifact(receipt.artifact, hash: artifactHash)
+            try run("/usr/bin/ditto", [candidate.path, copy.path])
+            try detach(mount)
+        } catch {
+            do { try detach(mount) } catch { openedMounts.append(mount)
+                throw Failure.cleanupPending
+            }
+            throw error
+        }
+        // The copy is what replaces this app, so it is the copy whose seal and runtime are checked.
+        try assess(copy)
+        try requireProcessAuthority(copy)
+        guard try DesktopApplicationArchive.runtimeEpoch(copy) == candidateEpoch else { throw Failure.untrusted }
+        // Assessed above; without this the first launch would ask whether to open a downloaded app.
+        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", copy.path])
+        try Task.checkCancellation()
+        _ = try FileManager.default.replaceItemAt(application, withItemAt: copy)
+        return true
+    }
+
+    /// Opens the app now in Applications as a new instance; the caller then quits this one.
+    @MainActor static func openReplacedApplication(_ app: URL) async throws {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+    }
+
     func verifyPrevious(epoch: String, expectedVersion: String) async throws {
         _ = try previousApplication(epoch: epoch, expectedVersion: expectedVersion)
     }
@@ -211,7 +255,7 @@ actor DesktopUpdateInstaller {
         try verifyExecutingApplication()
         guard try activeRuntime().epoch == oldEpoch else { throw Failure.untrusted }
         let previousApplication = applicationsRoot.appendingPathComponent(oldEpoch).appendingPathComponent("Omnesis.app")
-        try assess(previousApplication)
+        try assessRetainedApplication(previousApplication)
         let previous = try applicationMetadata(previousApplication)
         guard previous == receipt.previousMetadata else { throw Failure.untrusted }
         guard try applicationMetadata(application) == receipt.metadata else { throw Failure.untrusted }
@@ -273,7 +317,7 @@ actor DesktopUpdateInstaller {
     private func previousApplication(epoch: String, expectedVersion: String) throws -> URL {
         guard validDigest(epoch) else { throw Failure.untrusted }
         let app = applicationsRoot.appendingPathComponent(epoch, isDirectory: true).appendingPathComponent("Omnesis.app", isDirectory: true)
-        try assess(app)
+        try assessRetainedApplication(app)
         let manifest = app.appendingPathComponent("Contents/Resources/runtime/desktop-runtime.json")
         let bytes = try sealedFile(manifest, maximum: 32 * 1024 * 1024)
         try DesktopProcessAuthorityManifest.require(bytes)
@@ -382,9 +426,20 @@ actor DesktopUpdateInstaller {
     }
 
     private func assess(_ app: URL) throws {
+        try validateApplicationSeal(app)
+        try run("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=2", app.path])
+    }
+
+    private func assessRetainedApplication(_ app: URL) throws {
+        try DesktopRetainedApplicationAssessment.validate(
+            seal: { try validateApplicationSeal(app) },
+            distribution: { try run("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=2", app.path]) }
+        )
+    }
+
+    private func validateApplicationSeal(_ app: URL) throws {
         guard app.resolvingSymlinksInPath() == app.standardizedFileURL else { throw Failure.untrusted }
         try DesktopRuntimeBootstrap.validateApplication(app)
-        try run("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=2", app.path])
     }
 
     private func mount(_ artifact: URL) throws -> Mount {

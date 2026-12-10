@@ -109,6 +109,8 @@ struct DesktopPersonRuleList: View {
             }
             .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
             .accessibilityElement(children: .contain)
+            .accessibilityLabel(DesktopMergeRuleText.sides(rule))
+            .accessibilityValue(Self.detail(rule))
             .accessibilityIdentifier("person-rule-" + rule.id)
         }
         .confirmationDialog(

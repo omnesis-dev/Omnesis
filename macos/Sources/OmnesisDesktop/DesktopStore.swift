@@ -38,6 +38,11 @@ final class DesktopStore {
             if state.canOpenLibrary { setupMemory.markCompleted() }
             let identityChanged = oldValue.installationId != nil && oldValue.installationId != state.installationId
             let roleChanged = oldValue.mode != nil && oldValue.mode != state.mode
+            if roleChanged, state.mode != nil { resetUpdateObservation() }
+            if let identity = state.installationId {
+                if let previous = updateInstallationId, previous != identity { resetUpdateObservation() }
+                updateInstallationId = identity
+            }
             if let api, identityChanged || roleChanged || api.connection != state.connection {
                 configuredConnection = nil
                 self.api = nil
@@ -133,8 +138,19 @@ final class DesktopStore {
     var failure: String?
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
-    var updateBytes: Int64 = 0
-    var updateTotalBytes: Int64?
+    /// The step the running update last reported.
+    var updateProgress: DesktopUpdateProgress?
+    /// Set when the app's own platform step failed, so its reason outlives the runtime's cancellation.
+    private var updatePlatformFailure: String?
+    /// This app was replaced by the new version and reopens as it once the runtime records the switch.
+    private var relaunchAfterUpdate = false
+    private var updateStatusRequested = false
+    private var updateStatusAttempts = 0
+    private var updateStatusNeedsRetry = false
+    private var updateStatusFailure: String?
+    /// Waiting projections may omit identity while the same installation changes versions.
+    private var updateInstallationId: String?
+    private var automaticUpdateFinish: String?
     private var updateInstaller: DesktopUpdateInstaller?
     private var updateInteractionTask: Task<Void, Never>?
     private var cleaningUpdateInstaller = false
@@ -388,7 +404,7 @@ final class DesktopStore {
         accountProgress = nil
         setupProgress = nil
         replyWaiter?.failAll(message)
-        updateInteractionTask?.cancel()
+        resetUpdateObservation()
         if reportFailure { failure = message }
         requests = BridgeCommandTracker()
         statusTask?.cancel()
@@ -587,8 +603,8 @@ final class DesktopStore {
         }
         guard !cancellingStartup, !shuttingDownRuntime, requests.canSubmit(name) else { return }
         if name == "cancel" { updateInteractionTask?.cancel() }
-        if name == "updateDownload" { updateBytes = 0
-            updateTotalBytes = nil
+        if name.hasPrefix("update") { updateProgress = nil
+            updatePlatformFailure = nil
         }
         failure = nil
         do {
@@ -601,14 +617,17 @@ final class DesktopStore {
     /// another request, a question or startup is in progress, and a background service that is not
     /// running yet is not a failure: waiting is the expected state, and the next attempt asks again.
     /// A broken control channel still reports itself through the runtime's own failure callback.
-    func commandAutomatically(_ name: String) {
-        guard runtimeCleanupFailure == nil, !busy, interaction == nil, requests.canPoll else { return }
+    @discardableResult func commandAutomatically(_ name: String) -> Bool {
+        guard runtimeCleanupFailure == nil, !busy, interaction == nil, requests.canPoll else { return false }
         do {
             let id = try runtime.send(name)
             requests.submitted(id: id, command: name)
+            return true
         } catch BridgeLaunchError.notRunning {
-            return
-        } catch { failure = error.localizedDescription }
+            return false
+        } catch { failure = error.localizedDescription
+            return false
+        }
     }
 
     private func startStatusUpdates() {
@@ -678,8 +697,15 @@ final class DesktopStore {
             return // A blocked new projection cannot open a different library or certify setup.
         }
         replyWaiter?.receive(envelope)
-        if let error = envelope.error { failure = error.message }
         let command = envelope.id.flatMap { requests.command(for: $0) }
+        if let error = envelope.error {
+            // A refused platform step says why; the runtime only reports that it was cancelled.
+            failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
+            if command == "updateStatus" {
+                updateStatusNeedsRetry = true
+                updateStatusFailure = failure
+            }
+        }
         if let id = envelope.id { requests.completed(id: id) }
         if envelope.ok == true, command == "restart", envelope.result?.canOpenLibrary == true {
             restartGeneration += 1
@@ -737,19 +763,22 @@ final class DesktopStore {
             state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
         }
         if let command, command.hasPrefix("update"), envelope.ok == true {
-            if let update = envelope.update, update.verified { self.update = update }
-            else { update = nil
+            if let update = envelope.update, update.verified { self.update = update
+                if command == "updateStatus" {
+                    updateStatusNeedsRetry = false
+                    if failure == updateStatusFailure { failure = nil }
+                    updateStatusFailure = nil
+                }
+                if update.phase == .installerOpened, relaunchAfterUpdate { reopenAsNewVersion() }
+            } else { update = nil
+                if command == "updateStatus" { updateStatusNeedsRetry = true }
                 failure = "Omnesis could not verify the update response. Check its status again before continuing."
+                if command == "updateStatus" { updateStatusFailure = failure }
             }
         }
         if let prompt = envelope.interaction {
             if prompt.kind == "desktopUpdateProgress" {
-                if case .number(let bytes)? = prompt.payload["bytes"], bytes >= 0, bytes < Double(Int64.max) {
-                    updateBytes = Int64(bytes)
-                }
-                if case .number(let total)? = prompt.payload["totalBytes"], total > 0, total < Double(Int64.max) {
-                    updateTotalBytes = Int64(total)
-                }
+                if let progress = DesktopUpdateProgress(prompt.payload) { updateProgress = progress }
                 self.command("respond", params: ["interactionId": .string(prompt.id), "value": .string("continue")])
             } else if DesktopUpdateInteraction.supported.contains(prompt.kind) {
                 handleUpdateInteraction(prompt)
@@ -816,6 +845,54 @@ final class DesktopStore {
                 descriptors = []
             }
             rememberVerifiedReads()
+        }
+        continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
+    }
+
+    private func resetUpdateObservation() {
+        updateInteractionTask?.cancel()
+        update = nil
+        updateProgress = nil
+        updatePlatformFailure = nil
+        relaunchAfterUpdate = false
+        updateStatusRequested = false
+        updateStatusAttempts = 0
+        updateStatusNeedsRetry = false
+        if failure == updateStatusFailure { failure = nil }
+        updateStatusFailure = nil
+        updateInstallationId = nil
+        automaticUpdateFinish = nil
+    }
+
+    /// Failed observations retry on ordinary successful status polls, at most three times per
+    /// control-channel lifetime. A reply cannot trigger its own immediate retry loop.
+    private func continueUpdateAutomatically(after command: String?) {
+        let ready = state.canOpenLibrary && state.encrypted == true && backgroundStartupBlock == nil
+        let held = backgroundStartupBlock == .ownerMismatch || backgroundStartupBlock == .originRequired ||
+            (state.pending != nil && state.pending != "restore")
+        let retry = command == "status" && updateStatusNeedsRetry && updateStatusAttempts < 3
+        if update == nil, !updateStatusRequested || retry, ready || held {
+            if commandAutomatically("updateStatus") {
+                updateStatusRequested = true
+                updateStatusAttempts += 1
+                updateStatusNeedsRetry = false
+            }
+            return
+        }
+        guard !busy, interaction == nil,
+              let token = DesktopUpdateAutomation.finishConfirmation(update, libraryReady: ready, attempted: automaticUpdateFinish)
+        else { return }
+        automaticUpdateFinish = token
+        Task { await performUpdateCommand("updateFinish", params: ["confirmationId": .string(token)]) }
+    }
+
+    private func reopenAsNewVersion() {
+        relaunchAfterUpdate = false
+        Task {
+            do {
+                try await DesktopUpdateInstaller.openReplacedApplication(Bundle.main.bundleURL)
+                DesktopApplicationTermination.request()
+            } catch { failure = "Omnesis was updated. Quit Omnesis and open it again to finish." }
         }
     }
 
@@ -902,11 +979,14 @@ final class DesktopStore {
         updateInteractionTask?.cancel()
         updateInteractionTask = Task {
             do {
-                let value = try await DesktopUpdateInteraction.respond(to: prompt, installer: installer)
+                let reply = try await DesktopUpdateInteraction.respond(to: prompt, installer: installer)
                 try Task.checkCancellation()
-                command("respond", params: ["interactionId": .string(prompt.id), "value": value])
+                if reply.relaunch { relaunchAfterUpdate = true }
+                command("respond", params: ["interactionId": .string(prompt.id), "value": reply.value])
                 if prompt.kind == "openPreviousDesktopApplication" { DesktopApplicationTermination.request() }
             } catch {
+                guard !Task.isCancelled else { return }
+                updatePlatformFailure = error.localizedDescription
                 command("cancel", params: ["interactionId": .string(prompt.id)])
                 failure = error.localizedDescription
             }

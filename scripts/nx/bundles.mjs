@@ -15,6 +15,7 @@ export const bundles = {
     tests: [
       "desktop-runtime.e2e.test.ts",
       "desktop-restore.e2e.test.ts",
+      "desktop-held-update.e2e.test.ts",
       "released-collector-current-gateway.e2e.test.ts",
       "released-gateway-current-collector.e2e.test.ts",
     ],
@@ -360,6 +361,7 @@ const areas = [
       p === "packages/cli/src/commands/desktop.ts" ||
       p.startsWith("packages/collector/src/e2e/desktop-runtime") ||
       p.startsWith("packages/collector/src/e2e/desktop-restore") ||
+      p.startsWith("packages/collector/src/e2e/desktop-held-update") ||
       p.startsWith("packages/collector/src/e2e/desktop-account") ||
       p.startsWith("scripts/desktop/test-account") ||
       p === "scripts/desktop/account-test.Dockerfile",

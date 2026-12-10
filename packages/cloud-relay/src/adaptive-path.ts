@@ -142,6 +142,7 @@ export class AdaptiveGatewayPath {
         this.retryTls
           ? "Gateway TLS identity was refused. Strict verification will be retried."
           : "Gateway identity or authentication was refused. Repair pairing before reconnecting.",
+        { cause: error },
       );
       if (!blocked) this.emit("blocked");
     } finally {

@@ -143,6 +143,7 @@ struct DesktopSidebar: View {
                 TextField("Search conversations", text: $query).textFieldStyle(.plain)
                     .font(DesktopDesignTokens.Typography.secondary)
                     .onExitCommand { query = "" }
+                    .accessibilityLabel("Search conversations")
                     .accessibilityIdentifier("sidebar-conversations-search")
                 if !query.isEmpty {
                     Button { query = "" } label: {

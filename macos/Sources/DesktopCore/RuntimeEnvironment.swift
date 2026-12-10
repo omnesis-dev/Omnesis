@@ -17,6 +17,11 @@ public enum DesktopRuntimeEnvironment {
             !key.hasPrefix("OMNESIS_") && !key.hasPrefix("DYLD_") && !blocked.contains(key)
                 && !key.hasSuffix("_API_KEY")
         }
+        #if DEBUG
+        // Development shells and helpers keep telemetry non-production even with an installed runtime.
+        // NODE_ENV survives the runtime and CLI environment isolation; explicit test mode stays a test.
+        env["NODE_ENV"] = parent["NODE_ENV"]?.lowercased() == "test" ? "test" : "development"
+        #endif
         // The one inherited Omnesis setting is a log file in the app's private log directory.
         if let log = parent["OMNESIS_LOG_FILE"], isPrivateLog(log) { env["OMNESIS_LOG_FILE"] = log }
         let existing = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"

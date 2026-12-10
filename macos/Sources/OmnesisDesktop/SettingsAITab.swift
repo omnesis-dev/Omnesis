@@ -292,7 +292,15 @@ struct DesktopAICapabilityCard: View {
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(presentation.title), \(status.1)")
+        .accessibilityValue(accessibilityDetail)
         .accessibilityIdentifier("model-capability-" + capability.role)
+    }
+
+    private var accessibilityDetail: String {
+        if let display = overview.assignmentDisplays[capability.role], display.configured {
+            return "\(DesktopAIProviderCatalog.plainModelName(display.modelName)) · \(DesktopAIProviderCatalog.plainProviderName(display.providerLabel))"
+        }
+        return setup?.line ?? "Choose a model"
     }
 }
 

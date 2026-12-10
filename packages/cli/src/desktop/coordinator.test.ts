@@ -5,6 +5,7 @@ import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
 import { ManagedDesktopNearbyCleanupError } from "@omnesis/core";
+import { GatewayRequestRefused } from "@omnesis/cloud-relay";
 import { expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
 import { DesktopCoordinator, type DesktopStateCommand } from "./coordinator.js";
@@ -207,6 +208,8 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
     const value = pairing(kind);
     pairs.set(join(profile.configDir, "cloud-relay", `${kind}-device.json`), value);
     tokens.set(join(profile.configDir, kind === "cli" ? "token" : "collector-token"), value.token);
+    if (kind === "cli")
+      tokens.set(join(profile.configDir, "cloud-relay", "cli.key"), "invented-retained-key");
   };
   return {
     profile,
@@ -1532,4 +1535,96 @@ test("collector resume is constrained to the independently approved interactive 
   });
   expect(options.expectedGateway).not.toHaveProperty("token");
   expect(options.expectedGateway).not.toHaveProperty("gatewayCertificate");
+});
+
+test("verified rejected joined grants offer explicit repair without automatic enrollment", async () => {
+  for (const command of ["status", "connect"] as const) {
+    for (const stage of ["startup", "verify"] as const) {
+      const f = fixture("joined");
+      f.save("cli");
+      f.save("collector");
+      const refusal = new GatewayRequestRefused(401);
+      if (stage === "startup")
+        f.deps.startTransport.mockRejectedValue(new Error("Fixed refusal", { cause: refusal }));
+      else f.deps.verifyTransport.mockRejectedValue(refusal);
+      expect(await f.run(command)).toMatchObject({
+        phase: "error",
+        mode: "joined",
+        pairingRepairRequired: true,
+      });
+      expect(f.deps.enroll).not.toHaveBeenCalled();
+      expect(f.prompts).toEqual([]);
+      expect(f.tokens.get(join(f.profile.configDir, "collector-token"))).toBe(
+        pairing("collector").token,
+      );
+    }
+  }
+});
+
+test("explicit existing-account repair requires a fresh verified401 and only replaces the interactive grant", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.verifyTransport.mockRejectedValueOnce(new GatewayRequestRefused(401));
+  const approved = { ...pairing("cli"), token: "invented-approved-token" };
+  f.deps.enroll.mockResolvedValueOnce(approved);
+  expect(await f.run("connect", { intent: "existing" })).toMatchObject({
+    phase: "ready",
+    mode: "joined",
+  });
+  expect(f.deps.enroll).toHaveBeenCalledOnce();
+  expect(f.deps.enroll).toHaveBeenCalledWith(
+    expect.objectContaining({
+      role: "interactive",
+      expectedGateway: { gatewayUrl: origin, gatewayFingerprint: "a".repeat(64) },
+    }),
+  );
+  expect(f.deps.savePair.mock.calls.map(([path]) => path)).toEqual([
+    join(f.profile.configDir, "cloud-relay", "cli-device.json"),
+  ]);
+  expect(f.deps.saveToken.mock.calls.map(([path]) => path)).toEqual([
+    join(f.profile.configDir, "token"),
+  ]);
+  expect(f.tokens.get(join(f.profile.configDir, "collector-token"))).toBe(
+    pairing("collector").token,
+  );
+  expect(f.tokens.get(join(f.profile.configDir, "token"))).toBe(approved.token);
+});
+
+test("ordinary outages, TLS errors,403 and ambiguous statuses never offer or authorize account repair", async () => {
+  for (const refusal of [
+    new GatewayRequestRefused(403),
+    new Error("TLS identity refused"),
+    Object.assign(new Error("Offline"), { code: "ECONNREFUSED" }),
+    Object.assign(new Error("Untrusted status"), { status: 401 }),
+  ]) {
+    for (const stage of ["startup", "verify"] as const) {
+      const f = fixture("joined");
+      f.save("cli");
+      f.save("collector");
+      if (stage === "startup")
+        f.deps.startTransport.mockRejectedValue(new Error("Fixed refusal", { cause: refusal }));
+      else f.deps.verifyTransport.mockRejectedValue(refusal);
+      const state = await f.run("connect", { intent: "existing" });
+      expect(state.pairingRepairRequired).toBeUndefined();
+      expect(state.phase).not.toBe("ready");
+      expect(f.deps.enroll).not.toHaveBeenCalled();
+    }
+  }
+});
+
+test("a changed grant between the401 probe and approval cannot be reauthorized or overwritten", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  const newer = { ...pairing("cli"), token: "invented-superseding-token" };
+  f.deps.verifyTransport.mockImplementationOnce(async () => {
+    f.pairs.set(join(f.profile.configDir, "cloud-relay", "cli-device.json"), newer);
+    f.tokens.set(join(f.profile.configDir, "token"), newer.token);
+    throw new GatewayRequestRefused(401);
+  });
+  expect(await f.run("connect", { intent: "existing" })).toMatchObject({ phase: "error" });
+  expect(f.deps.enroll).not.toHaveBeenCalled();
+  expect(f.deps.savePair).not.toHaveBeenCalled();
+  expect(f.tokens.get(join(f.profile.configDir, "token"))).toBe(newer.token);
 });

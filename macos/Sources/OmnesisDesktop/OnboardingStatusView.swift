@@ -111,6 +111,22 @@ struct DesktopWaitingStep: View {
     }
 }
 
+/// A revoked joined connection resumes only after the person explicitly signs in again.
+struct DesktopPairingRepairStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopStatusCard(kind: .attention, title: "Sign in again to reconnect this Mac to your library.")
+                .accessibilityIdentifier("pairing-repair-explanation")
+            Button("Sign In Again") { store.command("connect", params: ["intent": .string("existing")]) }
+                .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                .disabled(store.busy)
+                .accessibilityIdentifier("pairing-repair-sign-in")
+        }
+    }
+}
+
 /// The runtime stopped at a step: one plain sentence and the one action that continues.
 struct DesktopOnboardingErrorStep: View {
     @Environment(DesktopStore.self) private var store

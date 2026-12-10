@@ -18,6 +18,7 @@ import {
 } from "@omnesis/core";
 import {
   installationRelayUrl,
+  GatewayRequestRefused,
   readPairedDeviceFile,
   savePairedDeviceFile,
 } from "@omnesis/cloud-relay";
@@ -43,6 +44,7 @@ import { readDesktopRemoteProtection } from "./remote-protection.js";
 import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-device.js";
 import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
+import { runDesktopUpdateDataOperation } from "./update-data-operation.js";
 
 export interface DesktopSessionTransport {
   url: string;
@@ -53,6 +55,8 @@ export interface DesktopSessionTransport {
 }
 export interface CoordinatorDependencies {
   backgroundHandoff: typeof prepareDesktopBackgroundHandoff;
+  /** Native EX owns the fixed snapshot/rollback entry; portable lifecycle checks remain shared. */
+  updateDataOperation: typeof runDesktopUpdateDataOperation;
   remoteProtection: typeof readDesktopRemoteProtection;
   updateBlocked: typeof desktopUpdateBlocked;
   restoreBlocked: typeof desktopRestoreBlocked;
@@ -105,6 +109,7 @@ export interface CoordinatorDependencies {
 }
 export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   backgroundHandoff: prepareDesktopBackgroundHandoff,
+  updateDataOperation: runDesktopUpdateDataOperation,
   remoteProtection: readDesktopRemoteProtection,
   updateBlocked: desktopUpdateBlocked,
   restoreBlocked: desktopRestoreBlocked,
@@ -215,7 +220,11 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
       redirect: "error",
     });
-    if (!response.ok) throw new Error("The paired device is no longer authorized");
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 401) throw new GatewayRequestRefused(401);
+      throw new Error("The paired device is no longer authorized");
+    }
     const chunks: Uint8Array[] = [];
     let bytes = 0;
     if (!response.body) throw new Error("Invalid paired identity");

@@ -31,7 +31,8 @@ struct DesktopSetupProgressView: View {
                 }
                 .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(Self.spoken(step.state))
+                .accessibilityLabel(step.title)
+                .accessibilityValue([Self.spoken(step.state), step.detail].compactMap { $0 }.joined(separator: " · "))
                 .accessibilityIdentifier("setup-step-" + step.id)
             }
         }

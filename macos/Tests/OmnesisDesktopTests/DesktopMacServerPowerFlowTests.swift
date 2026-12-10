@@ -57,7 +57,7 @@ final class DesktopMacServerPowerFlowTests: XCTestCase {
         XCTAssertEqual(flow.status, .sleepEnabled)
     }
 
-    func testReturningAfterSleepPolicyChangesRemovesPreviouslyReadySetup() async {
+    func testSupplyingPowerChangeInvalidatesPreviouslyReadySetupBeforeRechecking() async {
         let gate = PowerProbeGate()
         let flow = DesktopMacServerPowerFlow(probe: { await gate.probe() })
         let first = Task { await flow.refresh() }
@@ -65,6 +65,8 @@ final class DesktopMacServerPowerFlowTests: XCTestCase {
         await gate.finish(0, .ready)
         await first.value
         XCTAssertTrue(flow.ready)
+        // A supplying-power transition invalidates the old evidence before the native watcher rechecks.
+        flow.invalidate()
         let next = Task { await flow.refresh() }
         await gate.waitForCount(2)
         XCTAssertFalse(flow.ready)
@@ -72,6 +74,22 @@ final class DesktopMacServerPowerFlowTests: XCTestCase {
         await next.value
         XCTAssertEqual(flow.status, .sleepEnabled)
         XCTAssertFalse(flow.ready)
+    }
+
+    func testPeriodicRecheckKeepsTheLastAnswerVisibleUntilFreshEvidenceReturns() async {
+        let gate = PowerProbeGate()
+        let flow = DesktopMacServerPowerFlow(probe: { await gate.probe() })
+        let first = Task { await flow.refresh() }
+        await gate.waitForCount(1)
+        await gate.finish(0, .ready)
+        await first.value
+        let next = Task { await flow.refresh() }
+        await gate.waitForCount(2)
+        XCTAssertEqual(flow.status, .ready, "An ordinary refresh keeps the last answer visible")
+        await gate.finish(1, .sleepEnabled)
+        await next.value
+        XCTAssertEqual(flow.status, .sleepEnabled)
+        XCTAssertFalse(flow.ready, "Fresh evidence must replace the previous ready answer")
     }
 
     func testChecksCoalesceAndAnInvalidatedOldSuccessCannotCompleteNewSetup() async {

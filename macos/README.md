@@ -9,6 +9,13 @@ inside a DMG. Mac App Store distribution additionally requires App Sandbox and a
 separate audit of every provider and embedded executable. This project does not
 claim Mac App Store eligibility.
 
+CI's unsigned app artifact contains separate Release and Debug build inputs;
+neither runs a managed library until the complete app has been signed. Its bundled
+[unsigned-build note](UNSIGNED-BUILD.md) explains development QA and the distinction
+from a release installer. Use the genuine Debug input for development-signed
+in-place update QA; a development signature does not satisfy the Release
+updater's distribution assessment.
+
 The native visual system uses adaptive neutral surfaces and a restrained blue
 accent. Appearance follows macOS by default; Settings → General offers System,
 Light and Dark, with changes applied to open windows. The existing brand vector
@@ -91,6 +98,13 @@ Local Network access is explained in Settings. A denied or unavailable nearby
 route does not invalidate an authenticated working remote connection. Opening
 System Settings does not prove access; Check again obtains a new bounded native
 observation. Unrelated advertisements cannot select a library or grant access.
+
+If the joined Mac's saved library access is revoked, Sign In Again renews that
+interactive grant through the existing account and owner approval flow. Its
+device key and selected library stay bound, and the collector's separate key,
+grant, sources and sync positions are kept. Automatic reconnect remains
+noninteractive; an offline route or a certificate refusal keeps its own recovery
+flow.
 
 ## Build and test
 
@@ -214,8 +228,14 @@ builds only. Before launch, the native shell verifies and copies the full payloa
 into a separate, non-purgeable Application Support cache, keyed by the runtime manifest's hash. Both the app and
 login helper run from that stable path even if Finder moves or replaces the app.
 Release builds require the source app's valid signature to match the executing
-shell's signing team and the desktop bundle identity. Updates offers an explicit
-preview and confirmation to remove older application code. Cleanup keeps the
+shell's signing team and the desktop bundle identity. An update is one action:
+a release is downloaded, verified, staged, backed up and put in place of the
+running app, which reopens as the new version and finishes once its library is
+ready and encrypted (Finder opens the release instead when the app's folder is not
+writable). An app replaced by hand holds the library until its first launch, which
+offers one Finish Update step that observes the library offline from the runtime
+that last ran it and its encryption markers, then backs it up and switches.
+Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases
 prevent removing code still in use. Personal data and recovery snapshots are

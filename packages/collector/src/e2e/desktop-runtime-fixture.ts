@@ -167,10 +167,25 @@ export class DesktopRuntimeFixture {
     readonly root: string,
     private readonly relay: Server,
     readonly relayUrl: string,
-    private readonly nodeExecutable: string,
+    private nodeExecutable: string,
     readonly profile: { configDir: string; instance: string; secretService: string },
   ) {}
   private ownedBridgeEntry: string | undefined;
+  /** A copied fixture Node keeps its real executable path, including an actual packaged epoch. */
+  async useOwnedNodeExecutable(path: string): Promise<void> {
+    const owned = await realpath(path);
+    const info = await lstat(path);
+    if (
+      owned !== path ||
+      !owned.startsWith(this.root + "/") ||
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      (info.mode & 0o777) !== 0o700 ||
+      (process.getuid && info.uid !== process.getuid())
+    )
+      throw new Error("A fixture Node executable must remain private, owned and beneath its root");
+    this.nodeExecutable = owned;
+  }
   async useOwnedBridgeEntry(path: string): Promise<void> {
     const owned = await realpath(path);
     if (!owned.startsWith(this.root + "/") || !(await lstat(owned)).isFile())

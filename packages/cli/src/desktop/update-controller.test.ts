@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { DesktopUpdateController } from "./update-controller.js";
+import { DesktopUpdateFailure } from "./update-errors.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { desktopProfile } from "./environment.js";
 import { DesktopInteractionBroker } from "./protocol.js";
@@ -102,16 +103,25 @@ async function fixture() {
     oldApplicationBytes: 4096,
   };
   const interactions: string[] = [];
+  const stages: string[] = [];
   let rejectStage = false;
+  let applicationVersion = "1.2.3";
   const broker = new DesktopInteractionBroker(async ({ interaction }) => {
     interactions.push(interaction.kind);
+    if (interaction.kind === "desktopUpdateProgress" && typeof interaction.stage === "string")
+      stages.push(interaction.stage);
     const value =
       interaction.kind === "desktopUpdateProgress"
         ? "continue"
         : interaction.kind === "verifyDesktopInstaller"
           ? receipt
           : interaction.kind === "verifyCurrentDesktopApplication"
-            ? { ...receipt, oldEpoch, previousMetadata: metadata("1.2.2") }
+            ? {
+                ...receipt,
+                metadata: metadata(applicationVersion),
+                oldEpoch,
+                previousMetadata: metadata("1.2.2"),
+              }
             : interaction.kind.startsWith("stage")
               ? { ready: true }
               : { opened: true };
@@ -163,14 +173,16 @@ async function fixture() {
     controller,
     operations,
     interactions,
+    stages,
     receipt,
     broker,
     context: { signal, interactions: broker },
     oldEpoch,
     candidateEpoch,
-    setCurrent: () => {
+    setCurrent: (version = "1.2.3") => {
       epoch = candidateEpoch;
-      current = metadata("1.2.3");
+      applicationVersion = version;
+      current = metadata(version);
     },
     rejectStage: () => {
       rejectStage = true;
@@ -178,87 +190,166 @@ async function fixture() {
   };
 }
 
-test("official discovery and download prepare only after native verification/staging and preserve the running epoch", async () => {
+/** The background service starting the new runtime claims the library exactly as a real start does. */
+function claimOnStart(f: Awaited<ReturnType<typeof fixture>>) {
+  f.operations.startCurrent.mockImplementation(async () => {
+    expect(await claimDesktopUpdateEpoch(f.profile, f.context.signal, f.candidateEpoch)).toBe(true);
+  });
+}
+
+test("one action downloads, verifies, prepares, backs up and opens a release without asking again", async () => {
   const f = await fixture();
   const available = await f.controller.handle("updateCheck", {}, f.context);
   expect(available.phase).toBe("available");
-  const verified = await f.controller.handle(
-    "updateDownload",
+  const installed = await f.controller.handle(
+    "updateApply",
     { confirmationId: available.confirmationId },
     f.context,
   );
-  expect(verified.phase).toBe("verified");
-  expect(f.interactions).toEqual([
-    "desktopUpdateProgress",
+  expect(installed.phase).toBe("installer-opened");
+  expect(f.interactions.filter((kind) => kind !== "desktopUpdateProgress")).toEqual([
     "verifyDesktopInstaller",
     "stageDesktopInstaller",
+    "openDesktopInstaller",
   ]);
+  expect(f.stages).toEqual(["download", "download", "verify", "prepare", "backup", "switch"]);
   expect(await readDesktopUpdateState(f.profile)).toMatchObject({
     oldEpoch: f.oldEpoch,
     candidateEpoch: f.candidateEpoch,
-    backup: null,
+    backup: expect.objectContaining({ manifestSha256: expect.any(String) }),
   });
+  expect(f.operations.closeTransport).toHaveBeenCalledOnce();
   expect(f.operations.startCurrent).not.toHaveBeenCalled();
 });
+
 test("a declined native staging interaction never publishes an update intent", async () => {
   const f = await fixture();
   f.rejectStage();
   const available = await f.controller.handle("updateCheck", {}, f.context);
   await expect(
-    f.controller.handle("updateDownload", { confirmationId: available.confirmationId }, f.context),
+    f.controller.handle("updateApply", { confirmationId: available.confirmationId }, f.context),
   ).rejects.toThrow();
   expect(await readDesktopUpdateState(f.profile)).toBeNull();
-  expect(f.operations.startCurrent).not.toHaveBeenCalled();
+  expect(f.operations.closeTransport).not.toHaveBeenCalled();
 });
-test("manual current-application preparation is explicitly bound to native old/new epochs", async () => {
+
+test("a library held for the app in Applications says so, and one action finishes the update", async () => {
   const f = await fixture();
   f.setCurrent();
-  const prepared = await f.controller.handle("updatePrepareCurrent", {}, f.context);
-  expect(prepared.phase).toBe("verified");
-  expect(await readDesktopUpdateState(f.profile)).toMatchObject({
-    source: "current-application",
-    oldEpoch: f.oldEpoch,
-    candidateEpoch: f.candidateEpoch,
+  claimOnStart(f);
+  expect(await f.controller.handle("updateStatus", {}, f.context)).toMatchObject({
+    phase: "application-replaced",
+    currentVersion: "1.2.2",
+    targetVersion: "1.2.3",
+    message: expect.stringContaining("Omnesis was updated to 1.2.3"),
+  });
+  const finished = await f.controller.handle("updateApplyCurrent", {}, f.context);
+  expect(finished).toMatchObject({ phase: "complete", targetVersion: "1.2.3" });
+  expect(f.interactions.filter((kind) => kind !== "desktopUpdateProgress")).toEqual([
+    "verifyCurrentDesktopApplication",
+    "stageCurrentDesktopApplication",
+    "activateCurrentDesktopApplication",
+  ]);
+  expect(f.stages).toEqual(["verify", "prepare", "backup", "switch", "start", "finish"]);
+  expect(f.operations.discover).not.toHaveBeenCalled();
+  expect(f.operations.download).not.toHaveBeenCalled();
+  // The old runtime's store versions were observed; no gateway was asked.
+  expect(f.operations.observe).toHaveBeenNthCalledWith(
+    1,
+    f.profile,
+    expect.objectContaining({ productVersion: "1.2.2" }),
+    expect.anything(),
+  );
+  expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([
+    expect.objectContaining({ pinned: false, order: 1 }),
+  ]);
+  expect((await f.controller.handle("updateStatus", {}, f.context)).phase).toBe("complete");
+});
+
+test("checking a held library reports the installed replacement without discovering or changing anything", async () => {
+  const f = await fixture();
+  f.setCurrent();
+  await expect(f.controller.handle("updateCheck", {}, f.context)).resolves.toMatchObject({
+    phase: "application-replaced",
+    currentVersion: "1.2.2",
+    targetVersion: "1.2.3",
   });
   expect(f.operations.discover).not.toHaveBeenCalled();
   expect(f.operations.download).not.toHaveBeenCalled();
-  expect(f.interactions).toEqual([
-    "verifyCurrentDesktopApplication",
-    "stageCurrentDesktopApplication",
-  ]);
+  expect(f.operations.observe).not.toHaveBeenCalled();
+  expect(f.operations.closeTransport).not.toHaveBeenCalled();
+  expect(f.interactions).toEqual([]);
+  expect(await readDesktopUpdateState(f.profile)).toBeNull();
 });
+
+test("a held library whose new runtime is still starting is finished later, not failed", async () => {
+  const f = await fixture();
+  f.setCurrent();
+  claimOnStart(f);
+  f.operations.ready.mockResolvedValueOnce({ phase: "waiting", encrypted: true });
+  const started = await f.controller.handle("updateApplyCurrent", {}, f.context);
+  expect(started.phase).toBe("candidate-started");
+  const completed = await f.controller.handle(
+    "updateFinish",
+    { confirmationId: started.confirmationId },
+    f.context,
+  );
+  expect(completed.phase).toBe("complete");
+});
+
+test("an older app in Applications is shown as such and never switched to", async () => {
+  const f = await fixture();
+  f.setCurrent("1.2.1");
+  expect(await f.controller.handle("updateStatus", {}, f.context)).toMatchObject({
+    phase: "application-older",
+    currentVersion: "1.2.2",
+    targetVersion: "1.2.1",
+    message: new DesktopUpdateFailure("UPDATE_OLDER_APPLICATION").message,
+  });
+  await expect(f.controller.handle("updateApplyCurrent", {}, f.context)).rejects.toMatchObject({
+    code: "UPDATE_OLDER_APPLICATION",
+  });
+  expect(await readDesktopUpdateState(f.profile)).toBeNull();
+  expect(f.operations.closeTransport).not.toHaveBeenCalled();
+});
+
+test("an unexpected failure reaches the app as a fixed update message, never the generic one", async () => {
+  const f = await fixture();
+  f.setCurrent();
+  f.operations.observe.mockRejectedValueOnce(new Error("invented internal detail"));
+  const failure = await f.controller.handle("updateApplyCurrent", {}, f.context).catch((e) => e);
+  expect(failure).toBeInstanceOf(DesktopUpdateFailure);
+  expect(failure).toMatchObject({ code: "UPDATE_FAILED" });
+  expect(failure.message).toContain("Omnesis couldn't finish this update step");
+  expect(failure.message).not.toContain("invented internal detail");
+  expect(await readDesktopUpdateState(f.profile)).toBeNull();
+});
+
 test("stale release confirmations and completing before candidate admission cannot mutate lifecycle", async () => {
   const f = await fixture();
   await expect(
-    f.controller.handle("updateDownload", { confirmationId: "f".repeat(64) }, f.context),
-  ).rejects.toThrow("Review");
+    f.controller.handle("updateApply", { confirmationId: "f".repeat(64) }, f.context),
+  ).rejects.toMatchObject({ code: "UPDATE_REVIEW_AGAIN" });
   expect(f.operations.download).not.toHaveBeenCalled();
   const available = await f.controller.handle("updateCheck", {}, f.context);
-  const prepared = await f.controller.handle(
-    "updateDownload",
+  const opened = await f.controller.handle(
+    "updateApply",
     { confirmationId: available.confirmationId },
     f.context,
   );
   await expect(
-    f.controller.handle("updateFinish", { confirmationId: prepared.confirmationId }, f.context),
-  ).rejects.toThrow("claimed");
-  expect((await readDesktopUpdateState(f.profile))?.phase).toBe("verified");
+    f.controller.handle("updateFinish", { confirmationId: opened.confirmationId }, f.context),
+  ).rejects.toMatchObject({ code: "UPDATE_REVIEW_AGAIN" });
+  expect((await readDesktopUpdateState(f.profile))?.phase).toBe("installer-opened");
 });
+
 test("new discovery after a completed operation still offers the next release", async () => {
   const f = await fixture();
   const available = await f.controller.handle("updateCheck", {}, f.context);
-  await f.controller.handle(
-    "updateDownload",
-    { confirmationId: available.confirmationId },
-    f.context,
-  );
+  await f.controller.handle("updateApply", { confirmationId: available.confirmationId }, f.context);
   const state = (await readDesktopUpdateState(f.profile))!;
   await withDesktopInstallLease(f.profile, f.context.signal, async () => {
-    await writeDesktopUpdateState(f.profile, {
-      ...state,
-      phase: "complete",
-      backup: { manifestSha256: "d".repeat(64), bytes: 1 },
-    });
+    await writeDesktopUpdateState(f.profile, { ...state, phase: "complete" });
     await writeDesktopActiveRuntime(f.profile, f.candidateEpoch, "1.2.3");
   });
   f.setCurrent();
@@ -267,25 +358,23 @@ test("new discovery after a completed operation still offers the next release", 
   expect((await f.controller.handle("updateCheck", {}, f.context)).phase).toBe("available");
 });
 
-test("completion requires actual candidate claim, fresh protection/readiness and intact recovery bytes", async () => {
+test("a release finishes once the new app has claimed the library and proved it ready and protected", async () => {
   const f = await fixture();
   const available = await f.controller.handle("updateCheck", {}, f.context);
-  const prepared = await f.controller.handle(
-    "updateDownload",
+  const installed = await f.controller.handle(
+    "updateApply",
     { confirmationId: available.confirmationId },
     f.context,
   );
-  const installed = await f.controller.handle(
-    "updateInstall",
-    { confirmationId: prepared.confirmationId },
-    f.context,
-  );
   expect(installed.phase).toBe("installer-opened");
-  expect(f.operations.closeTransport).toHaveBeenCalledOnce();
   expect(await claimDesktopUpdateEpoch(f.profile, f.context.signal, f.candidateEpoch)).toBe(true);
   f.setCurrent();
   const status = await f.controller.handle("updateStatus", {}, f.context);
   expect(status.phase).toBe("candidate-started");
+  f.operations.ready.mockResolvedValueOnce({ phase: "ready", encrypted: false });
+  await expect(
+    f.controller.handle("updateFinish", { confirmationId: status.confirmationId }, f.context),
+  ).rejects.toMatchObject({ code: "UPDATE_NOT_READY" });
   const completed = await f.controller.handle(
     "updateFinish",
     { confirmationId: status.confirmationId },
@@ -295,6 +384,10 @@ test("completion requires actual candidate claim, fresh protection/readiness and
   expect(await listRetainedDesktopSnapshots(f.profile)).toEqual([
     expect.objectContaining({ pinned: false, order: 1 }),
   ]);
-  expect(f.operations.ready).toHaveBeenCalledOnce();
-  expect(f.operations.observe).toHaveBeenCalledTimes(2);
+});
+
+test("a source build or a library never started reports no application update instead of failing", async () => {
+  const f = await fixture();
+  const unpackaged = new DesktopUpdateController(f.profile, { ...f.operations, epoch: () => null });
+  expect((await unpackaged.handle("updateStatus", {}, f.context)).phase).toBe("idle");
 });

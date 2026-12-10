@@ -88,7 +88,9 @@ struct DesktopSection<Content: View>: View {
                 Text(footnote).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -369,6 +371,8 @@ struct DesktopListRow<Trailing: View>: View {
         .onHover { hovered = $0 }
         // Trailing controls stay separate elements so each can be reached and pressed on its own.
         .accessibilityElement(children: Trailing.self == EmptyView.self ? .combine : .contain)
+        .accessibilityLabel(title)
+        .accessibilityValue([detail, status?.1].compactMap { $0 }.joined(separator: " · "))
         .accessibilityAddTraits(action == nil ? [] : .isButton)
         .accessibilityAction { action?() }
     }
@@ -396,6 +400,7 @@ struct DesktopRowGroup<Content: View>: View {
             .padding(DesktopDesignTokens.Space.xSmall)
             .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
             .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
+            .accessibilityElement(children: .contain)
     }
 }
 

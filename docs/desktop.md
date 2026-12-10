@@ -143,6 +143,15 @@ enrollment does not discard the first role. Default headless and Google selectio
 remain unchanged without the optional constraint. Browser actions, choice prompts
 and comparison responses remain abort-aware.
 
+A joined Mac whose interactive grant receives a verified HTTP 401 exposes a
+display-only `pairingRepairRequired` state. Sign In Again supplies the explicit
+`connect { intent: "existing" }` gesture. The controller rechecks the saved grant,
+enrolls with the retained interactive key and pinned home, and obtains the
+gateway's ordinary approval before publishing the replacement grant. Automatic
+connect and status stay noninteractive. TLS failures, HTTP 403 and ordinary
+transport outages retain their existing refusals. The collector's independent
+key and grant, source identities and cursors survive the interactive repair.
+
 Account discovery, Bonjour and transport selection have different trust roles:
 
 - The account directory supplies authenticated candidates, subject to the
@@ -243,6 +252,33 @@ native app updater. A desktop updater must verify the signed replacement,
 keep the prior application until replacement succeeds, and respect forward-only
 database migrations. Never use a native app install as permission to run npm
 update or git operations against an independent headless installation.
+
+The portable update controller exposes one deliberate application action. A
+release's `updateApply` downloads and verifies its installer before preparing the
+recovery copy and switching applications. `updateApplyCurrent` handles an app
+already replaced on disk: its held-library screen verifies the installed app,
+prepares the copy, switches the active epoch and restarts. Progress crosses the
+private bridge; cancellation remains available before backup and switching.
+
+Debug shells and background helpers set `NODE_ENV=development` for their native
+children, preserving an explicit `test` mode. The value survives the native and
+portable environment isolation and vetoes production installation telemetry even
+when the bundled CLI has the published package layout. Release launch policy is
+unchanged; development QA does not modify the library's telemetry preferences.
+
+A held home library has no running gateway. Preparation reads the persisted
+installation, encryption requirements, verified previous-runtime metadata and
+the same file inventory the recovery snapshot uses. Marker presence is a
+requirement check, not proof that stores opened with encryption. Completion
+still requires the real protected ready state and the candidate's claimed epoch.
+Connected Macs continue to verify their home gateway's live protocol.
+
+Retained code always needs a complete same-team seal and matching runtime
+identity. A genuinely compiled Debug app can exercise development-signed retained
+code without Gatekeeper's distribution assessment. Release retains that
+assessment, and downloaded installers keep their unconditional distribution
+checks in both configurations. CI retains distinct unsigned Release and Debug
+build inputs; neither is a signed or notarized release.
 
 Removal follows explicit ownership rather than process names. Stop and
 unregister only owned services, await drain and process exit, then remove

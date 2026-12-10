@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { valid } from "semver";
 import { assessUpdate } from "../update/detect.js";
+import { DesktopUpdateFailure } from "./update-errors.js";
 import type { DesktopUpdateRelease } from "./update-release.js";
 
 const generation = z.number().int().nonnegative().max(1_000_000);
@@ -76,7 +77,7 @@ export function planDesktopCurrentApplicationReplacement(
   digest.parse(options.oldEpoch);
   digest.parse(options.candidateEpoch);
   if (options.oldEpoch === options.candidateEpoch)
-    throw new Error("This application's runtime is already active");
+    throw new DesktopUpdateFailure("UPDATE_ALREADY_ACTIVE");
   const candidate = desktopUpdateMetadataSchema.parse(options.candidate);
   return buildDesktopUpdatePlan(
     options,
@@ -102,13 +103,15 @@ function buildDesktopUpdatePlan(
     assessment.direction === "downgrade" ||
     (source === "official-release" && assessment.direction !== "upgrade")
   )
-    throw new Error("Desktop updates require a strictly newer stable release");
+    throw new DesktopUpdateFailure(
+      assessment.direction === "downgrade" ? "UPDATE_OLDER_APPLICATION" : "UPDATE_NOT_NEWER",
+    );
   if (
     candidate.productVersion !== artifact.version ||
     candidate.architecture !== artifact.architecture ||
     current.architecture !== candidate.architecture
   )
-    throw new Error("The verified installer does not match the selected release or this Mac");
+    throw new DesktopUpdateFailure("UPDATE_UNVERIFIED");
   const observed = z
     .object({
       mainDbVersion: generation,
@@ -120,13 +123,13 @@ function buildDesktopUpdatePlan(
     candidate.compat.stores.mainDb.version < observed.mainDbVersion ||
     candidate.compat.stores.config.version < observed.configVersion
   )
-    throw new Error("The verified installer cannot read this installation's newer data");
+    throw new DesktopUpdateFailure("UPDATE_DATA_NEWER");
   if (
     options.mode === "joined" &&
     (observed.remoteWsVersion === undefined ||
       observed.remoteWsVersion !== candidate.compat.protocols.ws)
   )
-    throw new Error("Update the home library before installing this version on a connected Mac");
+    throw new DesktopUpdateFailure("UPDATE_CONNECTED_MAC");
   const quantities = [
     artifact.bytes,
     options.payloadBytes,
@@ -142,7 +145,7 @@ function buildDesktopUpdatePlan(
     options.applicationBytes < options.payloadBytes ||
     options.oldApplicationBytes === 0
   )
-    throw new Error("The desktop update disk measurements are invalid");
+    throw new DesktopUpdateFailure("UPDATE_LIBRARY_UNMEASURABLE");
   // Download, immutable staging and the retained recovery snapshot coexist. Existing payloads stay live.
   const requiredFreeBytes =
     artifact.bytes +
@@ -152,9 +155,7 @@ function buildDesktopUpdatePlan(
     options.backupBytes +
     512 * 1024 ** 2;
   if (!Number.isSafeInteger(requiredFreeBytes) || options.freeBytes < requiredFreeBytes)
-    throw new Error(
-      "Free disk space for the installer, staged runtime and recovery backup before updating",
-    );
+    throw new DesktopUpdateFailure("UPDATE_DISK_SPACE");
   return {
     source,
     currentVersion: current.productVersion,

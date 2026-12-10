@@ -4,8 +4,8 @@
 import DesktopCore
 import SwiftUI
 
-/// Settings › Updates: one card that says where an update stands and offers its next step. Omnesis
-/// looks for updates by itself when the tab opens.
+/// Settings › Updates: one card that says where an update stands and offers its one next step, which
+/// carries the update to its end. Omnesis looks for updates by itself when the tab opens.
 struct DesktopUpdatesView: View {
     var loadStatus = true
     @Environment(DesktopStore.self) private var store
@@ -26,12 +26,11 @@ struct DesktopUpdatesView: View {
         DesktopSettingsPane {
             if let update = store.update {
                 card(update)
-                if update.currentApplicationAvailable == true, update.codeCleanup == nil { newerCopyCard }
                 if let cleanup = update.codeCleanup { cleanupCard(cleanup) }
             } else {
                 DesktopStatusCard(kind: .working, title: "Looking for updates…").accessibilityIdentifier("update-status")
             }
-            if store.busy { progress }
+            if store.busy { DesktopUpdateProgressRow() }
             if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
             Text("Updates keep your library encrypted. Omnesis backs it up before switching versions, so you can go back.")
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
@@ -69,35 +68,19 @@ struct DesktopUpdatesView: View {
             DesktopStatusCard(
                 kind: .attention,
                 title: "\(target) is available",
-                message: "You have \(update.currentVersion). Your library keeps working while it downloads."
-            ) {
-                if let token = update.confirmation {
-                    Button("Download") { run("updateDownload", token: token) }
-                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
-                        .accessibilityIdentifier("update-primary")
-                }
-            }
-            .accessibilityIdentifier("update-status")
-        case .verified:
+                message: "You have \(update.currentVersion). Omnesis downloads it, backs up your library and switches, so you can go back."
+            ) { primary(update) }
+                .accessibilityIdentifier("update-status")
+        case .verified, .applicationReplaced:
             DesktopStatusCard(
                 kind: .attention,
-                title: "\(target) is ready to install",
-                message: "Omnesis backs up your library first, then switches to the new version."
-            ) {
-                if let token = update.confirmation {
-                    Button("Install…") {
-                        confirmation = Action(
-                            command: "updateInstall", title: "Back up and install",
-                            question: "Install \(target)?",
-                            explanation: "Omnesis pauses your library, backs it up, then opens the new version. If Finder opens, drag Omnesis to Applications and open it.",
-                            token: token
-                        )
-                    }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
-                    .accessibilityIdentifier("update-primary")
-                }
-            }
-            .accessibilityIdentifier("update-status")
+                title: update.phase == .verified ? "\(target) is ready" : "Omnesis was updated to \(update.targetVersion ?? update.currentVersion)",
+                message: "Omnesis backs up your library first, then switches to the new version, so you can go back."
+            ) { primary(update) }
+                .accessibilityIdentifier("update-status")
+        case .applicationOlder:
+            DesktopStatusCard(kind: .failed, title: "This Omnesis is older than your library", message: update.message)
+                .accessibilityIdentifier("update-status")
         case .stopping, .backedUp:
             DesktopStatusCard(kind: .working, title: "Installing \(target)…", message: "Your library is backed up and pauses for a moment.")
                 .accessibilityIdentifier("update-status")
@@ -111,14 +94,10 @@ struct DesktopUpdatesView: View {
         case .candidateStarted:
             DesktopStatusCard(
                 kind: .attention,
-                title: "Check that everything works",
-                message: "You’re on \(update.targetVersion ?? update.currentVersion). Finish once your library looks right."
+                title: "Finishing the update",
+                message: "You’re on \(update.targetVersion ?? update.currentVersion). Omnesis finishes once your library is ready."
             ) {
-                if let token = update.confirmation {
-                    Button("Finish update") { run("updateFinish", token: token) }
-                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
-                        .accessibilityIdentifier("update-primary")
-                }
+                primary(update)
                 goBackMenu(update)
             }
             .accessibilityIdentifier("update-status")
@@ -147,6 +126,11 @@ struct DesktopUpdatesView: View {
         }
     }
 
+    @ViewBuilder
+    private func primary(_ update: DesktopUpdatePresentation) -> some View {
+        if let action = DesktopUpdateAction(update) { DesktopUpdateButton(action: action) }
+    }
+
     /// The menu's one entry needs the runtime's confirmation, so without one there is no menu.
     @ViewBuilder
     private func goBackMenu(_ update: DesktopUpdatePresentation) -> some View {
@@ -171,21 +155,6 @@ struct DesktopUpdatesView: View {
     }
 
     // MARK: Other cards
-
-    private var newerCopyCard: some View {
-        DesktopStatusCard(kind: .attention, title: "A newer copy of Omnesis is in Applications", message: "Switch to it after Omnesis checks it.") {
-            Button("Use it…") {
-                confirmation = Action(
-                    command: "updatePrepareCurrent", title: "Check the app",
-                    question: "Use the copy in Applications?",
-                    explanation: "Omnesis checks this copy and keeps the previous one. You confirm again before it backs up your library and switches.",
-                    token: nil
-                )
-            }
-            .disabled(store.busy)
-            .accessibilityIdentifier("update-prepare-current")
-        }
-    }
 
     @ViewBuilder
     private func cleanupCard(_ cleanup: DesktopUpdatePresentation.CodeCleanup) -> some View {
@@ -223,18 +192,6 @@ struct DesktopUpdatesView: View {
                 Button("Done") { store.command("updateStatus") }.disabled(store.busy)
             }
             .accessibilityIdentifier("update-cleanup")
-        }
-    }
-
-    private var progress: some View {
-        HStack(spacing: DesktopDesignTokens.Space.medium) {
-            ProgressView().controlSize(.small)
-            Text(store.updateBytes > 0
-                ? "Downloaded \(ByteCountFormatter.string(fromByteCount: store.updateBytes, countStyle: .file))"
-                : "Working…")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-            Spacer()
-            Button("Cancel") { store.command("cancel") }
         }
     }
 

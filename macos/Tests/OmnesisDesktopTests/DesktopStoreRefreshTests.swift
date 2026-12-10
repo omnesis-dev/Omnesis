@@ -22,6 +22,10 @@ private final class StoreRefreshFixtureProtocol: URLProtocol, @unchecked Sendabl
         lock.withLock { requests.count }
     }
 
+    static var paths: Set<String> {
+        lock.withLock { Set(requests.compactMap { $0.request.url?.path }) }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool {
         true
     }
@@ -40,6 +44,8 @@ private final class StoreRefreshFixtureProtocol: URLProtocol, @unchecked Sendabl
 
     override func stopLoading() {}
     func reply(_ body: String, status: Int = 200) {
+        // Source artwork is a keyed catalogue, independent of the paginated admin fixtures.
+        let responseBody = request.url?.path == "/portal/source-meta.json" && status == 200 ? "{}" : body
         client?.urlProtocol(
             self,
             didReceive: HTTPURLResponse(
@@ -50,7 +56,7 @@ private final class StoreRefreshFixtureProtocol: URLProtocol, @unchecked Sendabl
             )!,
             cacheStoragePolicy: .notAllowed
         )
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocol(self, didLoad: Data(responseBody.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }
@@ -75,6 +81,11 @@ final class DesktopStoreRefreshTests: XCTestCase {
         }
         XCTAssertEqual(StoreRefreshFixtureProtocol.count, count)
         guard StoreRefreshFixtureProtocol.count == count else { throw URLError(.timedOut) }
+        if count == 4 {
+            XCTAssertEqual(StoreRefreshFixtureProtocol.paths, [
+                "/admin/sources", "/admin/devices", "/admin/source-descriptors", "/portal/source-meta.json",
+            ])
+        }
     }
 
     func testLibraryConnectionUsesExistingHTTPReconnectWithoutCertifyingReadinessAndRejectsOldAPI() async throws {
@@ -219,7 +230,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         store.api = try api()
         let refresh = Task { await store.refresh() }
         defer { refresh.cancel() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         store.api = try api()
         store.sources = try JSONDecoder().decode(
             [DesktopSource].self,
@@ -256,7 +267,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         store.api = try api()
         XCTAssertFalse(store.requiredSetupReady)
         let refresh = Task { await store.refreshPrerequisiteMetadata() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         for request in StoreRefreshFixtureProtocol.take() {
             request.reply(#"{"items":[]}"#)
         }
@@ -299,7 +310,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         )
         store.api = api
         let refresh = Task { await store.refreshPrerequisiteMetadata() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         for request in StoreRefreshFixtureProtocol.take() {
             request.reply(#"{"items":[]}"#)
         }
@@ -387,7 +398,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         let store = DesktopStore(startRuntime: false, automaticStartup: startup, serverPower: power, nativeOwnerVerified: true)
         store.api = try api()
         let refresh = Task { await store.refreshPrerequisiteMetadata() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         for request in StoreRefreshFixtureProtocol.take() {
             request.reply(request.request.url?.path == "/admin/sources" ?
                 #"{"items":[{"id":"current","type":"example","accountId":"Fictional notebook","enabled":true,"deviceId":"fixture"}]}"# :
@@ -407,7 +418,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
             let store = DesktopStore(startRuntime: false)
             store.api = try api(collectorDeviceId: "fixture")
             let refresh = Task { await store.refreshPrerequisiteMetadata() }
-            try await waitForRequests(3)
+            try await waitForRequests(4)
             for request in StoreRefreshFixtureProtocol.take() {
                 switch request.request.url?.path {
                 case "/admin/sources":
@@ -455,7 +466,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         var revisions: [Int] = []
         for (index, folder) in ["/tmp/fictional-notes", "/tmp/fictional-notes", "/tmp/changed-notes"].enumerated() {
             let refresh = Task { await store.refreshPrerequisiteMetadata() }
-            try await waitForRequests(3)
+            try await waitForRequests(4)
             for request in StoreRefreshFixtureProtocol.take() {
                 switch request.request.url?.path {
                 case "/admin/sources":
@@ -485,10 +496,10 @@ final class DesktopStoreRefreshTests: XCTestCase {
         let store = DesktopStore(startRuntime: false)
         store.api = try api()
         let old = Task { await store.refresh() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         let older = StoreRefreshFixtureProtocol.take()
         let fresh = Task { await store.refresh() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         for request in StoreRefreshFixtureProtocol.take() {
             request.reply(request.request.url?.path == "/admin/sources" ?
                 #"{"items":[{"id":"current","type":"example","accountId":"Current notebook","enabled":true,"deviceId":"fixture"}]}"# :
@@ -510,10 +521,10 @@ final class DesktopStoreRefreshTests: XCTestCase {
         let store = DesktopStore(startRuntime: false)
         store.api = try api()
         let first = Task { await store.refreshPrerequisiteMetadata() }
-        try await waitForRequests(3)
+        try await waitForRequests(4)
         let second = Task { await store.refreshPrerequisiteMetadata() }
         await Task.yield()
-        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 3)
+        XCTAssertEqual(StoreRefreshFixtureProtocol.count, 4)
         for request in StoreRefreshFixtureProtocol.take() {
             request.reply(#"{"error":"Fixture unavailable"}"#, status: 503)
         }

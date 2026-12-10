@@ -43,15 +43,18 @@ struct DesktopSetupReadinessView: View {
         let recovery = block == .ownerMismatch || block == .originRequired
         return DesktopChecklistRow(
             kind: .attention,
-            title: recovery ? "Omnesis is finishing an update" : "Omnesis can’t run in the background",
-            detail: recovery ? "Review it to resume collecting. Your library is safe." : "Collecting is paused. Your library is safe."
+            title: recovery ? store.update?.heldTitle ?? "Omnesis is finishing an update" : "Omnesis can’t run in the background",
+            detail: recovery ? store.update?.heldDetail ?? "Review it to resume collecting. Your library is safe."
+                : "Collecting is paused. Your library is safe."
         ) {
             let primary = DesktopSetupRepair.first(in: store) == .background
-            if recovery {
+            if recovery, let action = DesktopUpdateAction(store.update) {
+                DesktopUpdateButton(action: action)
+            } else if recovery, store.update?.phase != .applicationOlder {
                 Button("Review") { store.openSettings("updates") }
                     .buttonStyle(DesktopButtonStyle(primary: primary))
                     .accessibilityIdentifier("background-review-recovery")
-            } else {
+            } else if !recovery {
                 Button("Try Again") { store.start() }.buttonStyle(DesktopButtonStyle(primary: primary)).disabled(store.busy)
                     .accessibilityIdentifier("background-retry-connection")
             }

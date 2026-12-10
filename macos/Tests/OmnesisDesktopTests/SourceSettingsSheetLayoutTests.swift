@@ -33,6 +33,7 @@ final class SourceSettingsSheetLayoutTests: XCTestCase {
         ])
         let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
         store.api = api
+        store.sourceArtwork.update(descriptors: [descriptor], sources: [source])
         let context = try XCTUnwrap(store.apiContext)
         let flow = DesktopSourceSettingsFlow(source: source, descriptor: descriptor, api: api)
         try await DesktopSnapshotRenderer.render(

@@ -172,6 +172,8 @@ struct DesktopModelCapabilityPage: View {
                 )
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(group.provider)
         .accessibilityIdentifier("model-group-\(role)-\(group.provider)")
     }
 

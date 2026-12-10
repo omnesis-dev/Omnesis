@@ -57,6 +57,33 @@ final class UpdateInstallerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: artifact), bytes)
     }
 
+    func testUnsignedRetainedApplicationCannotAuthorizeRecoveryEvenInDebug() async throws {
+        let home = try ownedHome()
+        let manifest = Data(#"{"format":1,"codeUsageProtocol":1,"processAuthorityProtocol":3,"runtimeLauncher":"runtime-exec","inventory":[]}"#.utf8)
+        let epoch = SHA256.hash(data: manifest).map { String(format: "%02x", $0) }.joined()
+        let application = home.appendingPathComponent("Library/Application Support/Omnesis Desktop Runtime/applications")
+            .appendingPathComponent(epoch).appendingPathComponent("Omnesis.app")
+        let resources = application.appendingPathComponent("Contents/Resources/runtime")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        try manifest.write(to: resources.appendingPathComponent("desktop-runtime.json"))
+        let metadata = try PropertyListSerialization.data(fromPropertyList: [
+            "CFBundleIdentifier": "dev.omnesis.desktop", "CFBundleShortVersionString": "1.2.3",
+            "CFBundlePackageType": "APPL", "CFBundleExecutable": "Omnesis",
+        ], format: .xml, options: 0)
+        try metadata.write(to: application.appendingPathComponent("Contents/Info.plist"))
+        let executable = application.appendingPathComponent("Contents/MacOS/Omnesis")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("inert unsigned fixture executable".utf8).write(to: executable)
+        XCTAssertNoThrow(try DesktopProcessAuthorityManifest.require(manifest))
+        XCTAssertEqual(Bundle(url: application)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.2.3")
+        do {
+            try await installer(home: home).verifyPrevious(epoch: epoch, expectedVersion: "1.2.3")
+            XCTFail("A retained path never substitutes for its complete same-team application seal")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: resources.appendingPathComponent("desktop-runtime.json")), manifest)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: application.path))
+    }
+
     private func ownedHome() throws -> URL {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("update-generation-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

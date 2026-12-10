@@ -19,6 +19,7 @@ final class DesktopDocumentPageTests: XCTestCase {
     private let documentJSON = """
     {"id":"doc-7","provider_id":"example","source_id":"mail-1","external_id":"msg-7","title":"Q4 budget review",
      "content":"The planning group agreed the Q4 budget. Maya Reeves owns the first draft.","content_hash":"h",
+     "source_url":"https://mail.example.org/messages/msg-7",
      "source_created_at":"2026-11-30T09:15:00Z","source_updated_at":"2026-12-01T10:00:00Z","ingested_at":"2026-12-01T10:05:00Z",
      "stream_id":"device-3","device_name":"Studio Mac",
      "metadata":{"documentType":"email","relevanceScore":0.82,"tags":["Finance","Q4"],

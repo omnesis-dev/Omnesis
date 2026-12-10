@@ -73,6 +73,14 @@ describe("Nx change selection", () => {
     expect(bundleTestArgs("desktop-runtime", [runtime, restored])).toEqual([runtime, restored]);
   });
 
+  test("held-library update coverage selects the real desktop runtime bundle", () => {
+    const held = "packages/collector/src/e2e/desktop-held-update.e2e.test.ts";
+    for (const file of [held, "packages/collector/src/e2e/desktop-held-update-fixture.ts"]) {
+      expect(behavioralBundles([file])).toContain("desktop-runtime");
+    }
+    expect(bundleTestArgs("desktop-runtime", [held])).toEqual([held]);
+  });
+
   test("released peer ownership and fixture inputs select the existing desktop runtime bundle", () => {
     const released = "packages/collector/src/e2e/released-collector-current-gateway.e2e.test.ts";
     const reverse = "packages/collector/src/e2e/released-gateway-current-collector.e2e.test.ts";
