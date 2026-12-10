@@ -3,6 +3,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 
@@ -117,7 +118,7 @@ describe("build-and-test resolves offline from an exact Gradle cache entry", () 
     const linux = gradleJobs.filter(
       ({ id, runsOn }) => runsOn === "ubuntu-latest" && id !== "mobile-journeys.yml android",
     );
-    expect(linux.length).toBeGreaterThan(1);
+    expect(linux.length).toBeGreaterThan(0);
     for (const { steps } of linux) expect(steps.find(isGradleCache).with.key).toBe(cache.with.key);
   });
 
@@ -136,32 +137,13 @@ describe("build-and-test resolves offline from an exact Gradle cache entry", () 
   });
 });
 
-// The live-gateway E2E restores the same entry after build-and-test has run,
-// and resolves only dependencies that build-and-test resolved, so an exact hit
-// takes it offline too. Online it was the one Android lane still checking an
-// entry saved days earlier with the repositories, and twice sat silent until
-// its job limit (#1562).
-describe("the live-gateway E2E resolves offline from an exact Gradle cache entry", () => {
-  const job = gradleJobs.find(({ id }) => id === "android.yml live-gateway-e2e");
-
-  test("an exact hit, and only an exact hit, switches it offline before the lane", () => {
-    const cache = job.steps.find(isGradleCache);
-    const offline = job.steps.find((step) => /OMNESIS_GRADLE_OFFLINE=true/u.test(step.run ?? ""));
-    expect(offline?.if).toBe(`steps.${cache.id}.outputs.cache-hit == 'true'`);
-    const lane = job.steps.find((step) => /scripts\/run-android-e2e\.sh/u.test(step.run ?? ""));
-    expect(job.steps.indexOf(offline)).toBeGreaterThan(job.steps.indexOf(cache));
-    expect(job.steps.indexOf(lane)).toBeGreaterThan(job.steps.indexOf(offline));
-  });
-
-  test("the E2E script runs every Gradle build through scripts/ci/gradlew.sh", () => {
-    const script = readFileSync(join(root, "scripts", "run-android-e2e.sh"), "utf8");
-    expect(script).toContain('GRADLEW="$ROOT/scripts/ci/gradlew.sh"');
-    const builds = script
-      .split("\n")
-      .filter((line) => /^\s*("\$GRADLEW"|\.\/gradlew)\s/u.test(line));
-    expect(builds.length).toBeGreaterThan(1);
-    for (const line of builds) expect(line.trim()).toMatch(/^"\$GRADLEW" /u);
-  });
+// The live E2E shares the producer's exact-hit offline mode and wrapper.
+test("the E2E script runs every Gradle build through scripts/ci/gradlew.sh", () => {
+  const script = readFileSync(join(root, "scripts", "run-android-e2e.sh"), "utf8");
+  expect(script).toContain('GRADLEW="$ROOT/scripts/ci/gradlew.sh"');
+  const builds = script.split("\n").filter((line) => /^\s*("\$GRADLEW"|\.\/gradlew)\s/u.test(line));
+  expect(builds.length).toBeGreaterThan(1);
+  for (const line of builds) expect(line.trim()).toMatch(/^"\$GRADLEW" /u);
 });
 
 // The journeys build compiles the app's androidTest sources and the connected
@@ -286,4 +268,50 @@ describe("only main saves a Gradle cache entry, trimmed to what avoids downloads
       }
     });
   }
+});
+
+// A cold PR must not resolve the same SDK jars on a second runner (#1741).
+describe("Android live E2E reuses the producer's Gradle state", () => {
+  const workflow = parse(readFileSync(join(dir, "android.yml"), "utf8"));
+  const producer = workflow.jobs["build-and-test"];
+  const verifier = workflow.jobs["live-gateway-e2e"];
+  const lane = producer.steps.find((step) => step.id === "live-e2e");
+
+  test("the actual E2E runs after the builds and before cache publication", () => {
+    expect(lane?.run).toContain("scripts/run-android-e2e.sh");
+    expect(lane?.["working-directory"]).toBe(".");
+    expect(lane?.if).toBeUndefined();
+    expect(lane?.["continue-on-error"]).toBeUndefined();
+    const build = producer.steps.findIndex((step) => step.name === "lane [android-build]");
+    const save = producer.steps.findIndex(isGradleSave);
+    expect(producer.steps.indexOf(lane)).toBeGreaterThan(build);
+    expect(producer.steps.indexOf(lane)).toBeLessThan(save);
+    expect(producer.outputs?.["live-e2e-outcome"]).toBe("${{ steps.live-e2e.outcome }}");
+  });
+
+  test("the existing check name verifies real execution without another Gradle runner", () => {
+    expect(verifier.needs).toBe("build-and-test");
+    expect(verifier.if).toBe("${{ always() }}");
+    expect(verifier.steps).toHaveLength(1);
+    const step = verifier.steps[0];
+    // The network-guard exemption permits only these built-in comparisons.
+    expect(step.uses).toBeUndefined();
+    expect(step.run.trim().split("\n")).toEqual([
+      'test "$BUILD_RESULT" = success',
+      'test "$E2E_OUTCOME" = success',
+    ]);
+    expect(Object.keys(step.env).sort()).toEqual(["BUILD_RESULT", "E2E_OUTCOME"]);
+    expect(step.env.BUILD_RESULT).toBe("${{ needs.build-and-test.result }}");
+    expect(step.env.E2E_OUTCOME).toBe("${{ needs.build-and-test.outputs.live-e2e-outcome }}");
+    for (const build of ["success", "failure", "cancelled", "skipped"]) {
+      for (const outcome of ["success", "failure", "cancelled", "skipped", ""]) {
+        const result = spawnSync("bash", ["-euo", "pipefail", "-c", step.run], {
+          env: { ...process.env, BUILD_RESULT: build, E2E_OUTCOME: outcome },
+        });
+        expect(result.status, `${build}/${outcome}`).toBe(
+          build === "success" && outcome === "success" ? 0 : 1,
+        );
+      }
+    }
+  });
 });

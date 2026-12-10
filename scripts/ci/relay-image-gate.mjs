@@ -62,8 +62,9 @@ export const REQUIRED_STEPS = Object.freeze({
     "lane [android-jvm]",
     "lane [android-policy]",
     "lane [android-build]",
+    "lane [android-live-e2e]",
   ],
-  "android / live-gateway-e2e": [SOURCE_STEP, "lane [android-live-e2e]"],
+  "android / live-gateway-e2e": ["Verify the live E2E completed successfully"],
   "ios / build-and-test": [SOURCE_STEP, "lane [ios-build]", "lane [ios-test]"],
   "ios / live-gateway-e2e": [SOURCE_STEP, "lane [ios-live-e2e]"],
   ...Object.fromEntries(
@@ -125,7 +126,28 @@ export function validateValidationRun(run, jobs, freshRun) {
       throw new Error(`Required validation job did not pass: ${name}`);
     }
   }
-  for (const [name, required] of Object.entries(REQUIRED_STEPS)) {
+  // Main's gate also qualifies historical runs whose real E2E had its own
+  // fixed-source checkout. Partial combined evidence must never fall back.
+  const producerName = "android / build-and-test";
+  const liveName = "android / live-gateway-e2e";
+  const realE2E = "lane [android-live-e2e]";
+  const verifier = "Verify the live E2E completed successfully";
+  const hasStep = (jobName, stepName) => {
+    const steps = byName.get(jobName)?.steps;
+    return Array.isArray(steps) && steps.some((step) => isObject(step) && step.name === stepName);
+  };
+  const combined = hasStep(producerName, realE2E);
+  if ((combined && hasStep(liveName, realE2E)) || (!combined && hasStep(liveName, verifier))) {
+    throw new Error("Lane step did not run in a complete Android evidence layout");
+  }
+  const requiredSteps = combined
+    ? REQUIRED_STEPS
+    : {
+        ...REQUIRED_STEPS,
+        [producerName]: REQUIRED_STEPS[producerName].filter((name) => name !== realE2E),
+        [liveName]: [SOURCE_STEP, realE2E],
+      };
+  for (const [name, required] of Object.entries(requiredSteps)) {
     const steps = byName.get(name).steps;
     if (!Array.isArray(steps)) throw new Error(`No step evidence for ${name}`);
     for (const stepName of required) {
