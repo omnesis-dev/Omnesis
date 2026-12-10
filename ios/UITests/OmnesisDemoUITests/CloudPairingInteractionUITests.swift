@@ -86,7 +86,7 @@ final class CloudPairingInteractionUITests: XCTestCase {
     func testGoogleSignInWaitsForTheCodesToBeConfirmedThenPairs() {
         launch("account")
         openSignInChoice()
-        app.buttons["pairing.account.google"].tap()
+        startGoogleSignIn()
         let confirm = app.buttons["pairing.account.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["pairing.account.google"].exists, "The sign-in's progress replaces the choice")
@@ -96,6 +96,19 @@ final class CloudPairingInteractionUITests: XCTestCase {
             app.buttons["pairing.account.google"].waitForExistence(timeout: 15),
             "Only a freshly accepted AppStore pairing returns the model to idle"
         )
+        XCTAssertEqual(app.staticTexts["cloud.fixture.receipt"].label, "Pair exchange completed")
+    }
+
+    /// The second touch selects Google; a canceled touch must not strand the step.
+    func testGoogleSignInSurvivesACancelledTap() {
+        launch("account", cancellingTouches: "2")
+        openSignInChoice()
+        startGoogleSignIn()
+        let confirm = app.buttons["pairing.account.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["cloud.fixture.receipt"].label, "System browser started")
+        confirm.tap()
+        XCTAssertTrue(app.buttons["pairing.account.google"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.staticTexts["cloud.fixture.receipt"].label, "Pair exchange completed")
     }
 
@@ -114,7 +127,7 @@ final class CloudPairingInteractionUITests: XCTestCase {
     func testAFailedPairingReturnsToTheChoiceWithTheReasonAndCancelStopsTheBrowser() {
         launch("account-failure")
         openSignInChoice()
-        app.buttons["pairing.account.google"].tap()
+        startGoogleSignIn()
         XCTAssertTrue(app.buttons["pairing.account.confirm"].waitForExistence(timeout: 10))
         app.buttons["pairing.account.confirm"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["pairing.account.error"].firstMatch.waitForExistence(timeout: 10))
@@ -125,7 +138,7 @@ final class CloudPairingInteractionUITests: XCTestCase {
 
         launch("account-cancel")
         openSignInChoice()
-        app.buttons["pairing.account.google"].tap()
+        startGoogleSignIn()
         XCTAssertTrue(app.staticTexts["Complete sign-in in the system dialog."].waitForExistence(timeout: 5))
         app.navigationBars["Cloud account"].buttons["Cancel"].tap()
         XCTAssertEqual(app.staticTexts["cloud.fixture.receipt"].label, "System browser canceled")
@@ -155,6 +168,18 @@ final class CloudPairingInteractionUITests: XCTestCase {
         form.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["pairing.entry.manual"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["cloud.fixture.receipt"].label, "No operation")
+    }
+
+    /// Retry only while the receipt and enabled choice both say no sign-in started.
+    private func startGoogleSignIn() {
+        // See #1747: UIKit can cancel a tap before sign-in starts.
+        let receipt = app.staticTexts["cloud.fixture.receipt"]
+        let google = app.buttons["pairing.account.google"]
+        retap(until: receipt, has: "label != 'No operation'", or: "The Google sign-in action never started") {
+            guard receipt.label == "No operation", google.exists, google.isEnabled else { return }
+            google.tap()
+        }
+        XCTAssertEqual(receipt.label, "System browser started")
     }
 
     private func openSignInChoice() {
