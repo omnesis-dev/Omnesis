@@ -1241,6 +1241,14 @@ export function mountSyncStateRoutes(
 ): void {
   const { db, documentService, sourceService } = deps;
 
+  app.get("/sync-state/:sourceId/bootstrap-state", scope.writeAny(), (c) => {
+    const sourceId = requireSourceId(c.req.param("sourceId"));
+    const auth = c.get("auth");
+    enforceWriteScopeForSource(auth.scopes, sourceId);
+    const row = sourceService.cursorRowFor(sourceId, auth);
+    return c.json({ cursor: documentService.getSourceBootstrapState(sourceId, row) });
+  });
+
   app.get("/sync-state/:sourceId/membership-inventory", scope.writeAny(), async (c) => {
     const sourceId = requireSourceId(c.req.param("sourceId"));
     const auth = c.get("auth");

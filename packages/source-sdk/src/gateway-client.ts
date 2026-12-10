@@ -584,6 +584,16 @@ export interface GatewayClient {
 
   /** Get the last sync state for a source */
   getSyncState(sourceId: SourceId): Promise<SyncState | null>;
+  /**
+   * Read committed state retained for source initialization, including the state
+   * before an in-place reset. Identity hints only: never use this as the next
+   * sync checkpoint. Optional on older gateways and host implementations.
+   * A gateway without retention can lend an existing checkpoint or prove an
+   * untouched stream with a null checkpoint, null last-sync time and epoch 0.
+   * Empty or ambiguous reset state requires a gateway update before identities
+   * can be initialized.
+   */
+  getSourceBootstrapState?(sourceId: SourceId): Promise<SyncCursor | null>;
   /** Resume an initial enumeration whose first cursor page was interrupted. */
   getInitialSourceInventory?(sourceId: SourceId): Promise<InitialSourceInventory | undefined>;
   /**
