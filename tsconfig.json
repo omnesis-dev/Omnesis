@@ -1,5 +1,6 @@
 {
   "references": [
+    { "path": "evals/brain-tasks" },
     { "path": "evals/briefs" },
     { "path": "evals/search" },
     { "path": "evals/speakers" },

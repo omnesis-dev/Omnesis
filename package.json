@@ -42,6 +42,7 @@
     "validate-universes": "tsx scripts/validate-universes.mjs",
     "briefs:footprint": "tsx evals/briefs/src/footprint.ts",
     "briefs:scorecard": "tsx evals/briefs/src/scorecard.ts",
+    "brain:task-run": "tsx evals/brain-tasks/src/runner.ts",
     "parity:check": "node scripts/check-parity.mjs",
     "generate:omnesis-direct-skill": "tsx scripts/generate-omnesis-direct-skill.ts --write",
     "generate:android-play-assets": "node android/scripts/generate-play-store-assets.mjs",

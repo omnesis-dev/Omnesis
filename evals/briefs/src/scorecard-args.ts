@@ -10,7 +10,7 @@
 import { FROZEN_ARC_SEED } from "../../../packages/collector/src/e2e/briefs-arcs.js";
 
 export interface ScorecardArgs {
-  backend: "scripted" | "deepseek";
+  backend: "scripted" | "deepseek" | "http";
   /** Scripted-lane behavior table (instrument validation). */
   script: "perfect" | "saboteur";
   seed: number;
@@ -18,13 +18,15 @@ export interface ScorecardArgs {
   iter: string;
   /** Output path for scorecard.json, relative to the repo root. */
   out: string;
-  /** Deepseek-lane model id override (defaults to the price sheet's model). */
+  /** Model id override (required for `--backend http`, optional for `--backend deepseek`). */
   model: string | null;
+  /** Base URL of an OpenAI-compatible endpoint (required for `--backend http`). */
+  url: string | null;
 }
 
 const USAGE =
-  "usage: briefs:scorecard [--backend scripted|deepseek] [--script perfect|saboteur] " +
-  "[--seed <n>] [--iter <label>] [--out <path>] [--model <id>]";
+  "usage: briefs:scorecard [--backend scripted|deepseek|http] [--script perfect|saboteur] " +
+  "[--url <base>] [--model <id>] [--seed <n>] [--iter <label>] [--out <path>]";
 
 export function parseScorecardArgs(argv: readonly string[]): ScorecardArgs {
   const args: ScorecardArgs = {
@@ -34,6 +36,7 @@ export function parseScorecardArgs(argv: readonly string[]): ScorecardArgs {
     iter: "-",
     out: "evals/briefs/scorecard.json",
     model: null,
+    url: null,
   };
   let scriptGiven = false;
   const take = (i: number, flag: string): string => {
@@ -46,8 +49,8 @@ export function parseScorecardArgs(argv: readonly string[]): ScorecardArgs {
     switch (flag) {
       case "--backend": {
         const value = take(i, flag);
-        if (value !== "scripted" && value !== "deepseek") {
-          throw new Error(`--backend must be scripted or deepseek, got "${value}"`);
+        if (value !== "scripted" && value !== "deepseek" && value !== "http") {
+          throw new Error(`--backend must be scripted, deepseek, or http, got "${value}"`);
         }
         args.backend = value;
         break;
@@ -76,12 +79,31 @@ export function parseScorecardArgs(argv: readonly string[]): ScorecardArgs {
       case "--model":
         args.model = take(i, flag);
         break;
+      case "--url":
+        args.url = take(i, flag);
+        break;
       default:
         throw new Error(`unknown argument: ${flag} (${USAGE})`);
     }
   }
-  if (args.backend === "deepseek" && scriptGiven) {
+  if (args.backend !== "scripted" && scriptGiven) {
     throw new Error("--script is a scripted-lane switch (instrument validation only)");
+  }
+  if (args.backend !== "http" && args.url !== null) {
+    throw new Error("--url is only valid with --backend http");
+  }
+  if (args.backend === "http") {
+    if (!args.url) throw new Error(`--backend http requires --url <base> (${USAGE})`);
+    let parsed: URL;
+    try {
+      parsed = new URL(args.url);
+    } catch {
+      throw new Error(`--url must be a valid http(s) URL, got "${args.url}"`);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`--url must use http or https, got "${args.url}"`);
+    }
+    if (!args.model) throw new Error(`--backend http requires --model <id> (${USAGE})`);
   }
   return args;
 }

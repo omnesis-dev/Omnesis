@@ -162,6 +162,11 @@ export interface SessionOptions {
    * Omitted by interactive sessions; see {@link TurnInput.promptCacheKey}.
    */
   promptCacheKey?: string;
+  /**
+   * Optional HTTP headers carried on every model request of this session
+   * (e.g. run/rollout lineage headers for a training proxy).
+   */
+  requestHeaders?: Record<string, string>;
 }
 
 export interface SendOptions {
@@ -199,6 +204,7 @@ export class AgentSession {
   private readonly reasoning: ReasoningBound | undefined;
   private readonly rateLimitPatience: RateLimitPatience | undefined;
   private readonly promptCacheKey: string | undefined;
+  private readonly requestHeaders: Record<string, string> | undefined;
   private readonly subscribers = new Set<Subscriber>();
 
   private history: ChatMessage[] = [];
@@ -220,6 +226,7 @@ export class AgentSession {
     this.reasoning = opts.reasoning;
     this.rateLimitPatience = opts.rateLimitPatience;
     this.promptCacheKey = opts.promptCacheKey;
+    this.requestHeaders = opts.requestHeaders;
     this.historyView = opts.historyView;
     this.systemPromptSection = opts.systemPromptSection;
     if (opts.initialHistory && opts.initialHistory.length > 0) {
@@ -573,6 +580,7 @@ export class AgentSession {
               ? {}
               : { rateLimitPatience: this.rateLimitPatience }),
             ...(this.promptCacheKey === undefined ? {} : { promptCacheKey: this.promptCacheKey }),
+            ...(this.requestHeaders === undefined ? {} : { requestHeaders: this.requestHeaders }),
             ...(opts.llmProbe === undefined ? {} : { llmProbe: opts.llmProbe }),
           },
           turn.abortController.signal,
