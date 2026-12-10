@@ -30,6 +30,7 @@ export default defineConfig({
     // is not globbed here; the release tooling tests and the PII guard run
     // under vitest from scripts/.
     include: [
+      "evals/brain-tasks/src/**/*.test.ts",
       "evals/briefs/src/**/*.test.ts",
       "evals/search/src/**/*.test.ts",
       "evals/speakers/src/**/*.test.ts",

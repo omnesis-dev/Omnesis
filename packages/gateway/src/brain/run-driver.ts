@@ -313,6 +313,7 @@ export class CognitionRunDriver {
       // trusted instruction prefix and permission-scoped tool schemas.
       // Changing reference context follows those instructions.
       promptCacheKey: cognitionPromptCacheKey(run),
+      requestHeaders: cognitionRequestHeaders(run),
     });
 
     const events: Array<{ type: string; payload: unknown }> = [];
@@ -598,6 +599,34 @@ export function cognitionPromptCacheKey(
   run: Pick<ClaimedCognitionRun, "kind" | "payload">,
 ): string {
   return `omnesis-cognition:${cognitiveWorkflowIdForRun(run.kind, run.payload)}`;
+}
+
+/**
+ * HTTP headers attached to every model request of a Brain run so an external
+ * training proxy (OpenEnv / Harbor) can group requests by run, continuation
+ * lineage (after `context_budget` / `tool_iteration_cap` handoffs), batch, and
+ * rollout without touching the JSON request body.
+ */
+export function cognitionRequestHeaders(
+  run: Pick<ClaimedCognitionRun, "id" | "kind" | "payload">,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-Omnesis-Run-Id": run.id,
+    "X-Omnesis-Run-Kind": run.kind,
+  };
+  if (run.payload !== null && typeof run.payload === "object") {
+    const payload = run.payload as { continuedFromRunId?: unknown; batchId?: unknown };
+    if (typeof payload.continuedFromRunId === "string" && payload.continuedFromRunId.length > 0) {
+      headers["X-Omnesis-Parent-Run-Id"] = payload.continuedFromRunId;
+    }
+    if (typeof payload.batchId === "string" && payload.batchId.length > 0) {
+      headers["X-Omnesis-Batch-Id"] = payload.batchId;
+    }
+  }
+  const rolloutId = env.OMNESIS_ROLLOUT_ID?.trim();
+  if (rolloutId) headers["X-Omnesis-Rollout-Id"] = rolloutId;
+  return headers;
 }
 
 /**

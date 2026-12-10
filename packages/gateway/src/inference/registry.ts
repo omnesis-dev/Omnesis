@@ -1762,6 +1762,7 @@ export class InferenceRegistry {
       url: entry.config.url,
       apiPathPrefix: entry.config.apiPathPrefix,
       protocol: entry.config.protocol,
+      ...(entry.config.disableThinking ? { disableThinking: true } : {}),
       ...(transcription ? { transcription } : {}),
       model: resolvedModel,
       ...(this.getModelControls

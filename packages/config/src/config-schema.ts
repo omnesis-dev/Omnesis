@@ -3737,6 +3737,10 @@ const httpBackendConfig = z
     // against the Responses API on a "not a chat model" 404 (so Responses-only
     // models like o1-pro work without config). Set explicitly to pin one.
     protocol: z.enum(["chat-completions", "responses"]).optional(),
+    // Request non-thinking completions (`reasoning_effort: "none"`, no thinking
+    // block) on OpenAI-compatible servers that support it (e.g. RL rollouts).
+    // Fails open if the server rejects `reasoning_effort`.
+    disableThinking: z.boolean().optional(),
     // Optional operator-declared token ceilings keyed by exact served model id.
     // `/models` does not standardize these fields, so they are never inferred
     // from a model name.

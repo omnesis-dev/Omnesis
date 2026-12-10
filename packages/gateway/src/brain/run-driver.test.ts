@@ -8,6 +8,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { createLogger, type AgentEvent } from "@omnesis/core";
 import {
   CognitionRunDriver,
+  cognitionRequestHeaders,
   contextHandoffThreshold,
   defaultCognitionPrompt,
   type CognitionRunDriverDeps,
@@ -1116,6 +1117,44 @@ describe("CognitionRunDriver", () => {
       cacheCreationTokens: 0,
       toolCalls: 3,
       toolErrors: 1,
+    });
+  });
+
+  test("attaches run, parent continuation, batch and rollout lineage headers to model turns", async () => {
+    const inputs: TurnInput[] = [];
+    const driver = makeDriver({
+      resolveBackend: () =>
+        scriptedBackend((input) => {
+          inputs.push(input);
+          return happyScript("ok")(input);
+        }),
+    });
+    await driver.execute(
+      claimed({
+        id: "run_child",
+        kind: "synthesis",
+        payload: {
+          focus: "knowledge-maintenance",
+          batchId: "batch_7",
+          continuedFromRunId: "run_parent",
+        },
+      }),
+    );
+    expect(inputs[0]?.requestHeaders).toMatchObject({
+      "X-Omnesis-Run-Id": "run_child",
+      "X-Omnesis-Run-Kind": "synthesis",
+      "X-Omnesis-Parent-Run-Id": "run_parent",
+      "X-Omnesis-Batch-Id": "batch_7",
+    });
+    expect(
+      cognitionRequestHeaders(
+        { id: "r1", kind: "data", payload: {} },
+        { OMNESIS_ROLLOUT_ID: "rollout-99" },
+      ),
+    ).toEqual({
+      "X-Omnesis-Run-Id": "r1",
+      "X-Omnesis-Run-Kind": "data",
+      "X-Omnesis-Rollout-Id": "rollout-99",
     });
   });
 

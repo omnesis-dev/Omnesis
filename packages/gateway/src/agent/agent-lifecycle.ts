@@ -249,6 +249,7 @@ function resolveRawRoleBackend(
         timeoutMs: resolved.agentTimeoutMs,
         modelControls: resolved.modelControls,
         modelBehavior: resolved.modelBehavior,
+        ...(resolved.disableThinking ? { disableThinking: true } : {}),
       });
     }
     case "replay": {
