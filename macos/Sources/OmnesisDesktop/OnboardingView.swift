@@ -21,7 +21,7 @@ struct DesktopOnboardingView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                         header
-                        step.disabled(store.busy && current != .recovery && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
+                        step.disabled(store.busy && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
                         // Other work shows its progress in the button that started it.
                         if showsProgress { StartupProgress(step: store.startupStep) }
                     }

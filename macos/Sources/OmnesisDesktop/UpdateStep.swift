@@ -55,12 +55,12 @@ struct DesktopUpdateRecoveryStep: View {
             if let action = DesktopUpdateAction(store.update) {
                 DesktopUpdateButton(action: action, large: true)
                 if store.busy { DesktopUpdateProgressRow() }
+                if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
             } else if store.update?.phase != .applicationOlder {
                 Button("Review Update") { store.openSettings("updates") }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .controlSize(.large).accessibilityIdentifier("background-review-recovery")
             }
-            if let failure = store.failure { DesktopInlineNotice(tone: .error, text: failure) }
         }
     }
 }

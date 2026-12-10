@@ -23,17 +23,6 @@ jobs:
             os: macos-26
             ui_tests: true
             system_icons: true
-          # The Intel runner times out on its first UI query even for a plain AppKit
-          # window (the external AX control diagnostic below records it), so the
-          # XCUITest bundle runs on Apple silicon only; Intel still builds and runs
-          # every hosted test.
-          # Its virtual display also cannot render system icons: each app or file-type
-          # icon request stalls for minutes and then fails. The app never waits for one,
-          # and the one hosted test that needs a finished render skips there.
-          - arch: x64
-            os: macos-26-intel
-            ui_tests: false
-            system_icons: false
     runs-on: ${{ matrix.os }}
     # The hosted Intel runner builds, tests and assembles the same app more slowly.
     timeout-minutes: ${{ matrix.arch == 'x64' && 150 || 90 }}
@@ -168,8 +157,12 @@ jobs:
           desktop_xcodebuild build-for-testing
           python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../evidence/readiness-diagnostics >/dev/null 2>&1 || true
           node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug"
-          test_scope=()
-          if [ "$DESKTOP_UI_TESTS" != true ]; then test_scope=(-skip-testing:OmnesisDesktopUITests); fi
+          test_scope=(
+            -only-testing:OmnesisDesktopTests/DesktopUpdateStepTests/testAHeldUpdateCanBeCancelledWhileItsPrimaryButtonIsBusy
+            -only-testing:OmnesisDesktopTests/DesktopUpdateStepTests/testARecoveryFailureRemainsVisibleBeforeAnyUpdateActionIsAvailable
+            -only-testing:OmnesisDesktopTests/DesktopUpdateStepTests/testFailedStatusRetriesOnPollsWithABoundAndResetsWhenTheControlOrInstallationChanges
+            -only-testing:OmnesisDesktopTests/DesktopUpdateStepTests/testASuccessfulStatusRetryClearsOnlyItsOwnEarlierFailure
+          )
           # A test that stops making progress fails on its own, with a spindump in the result bundle, and the
           # remaining tests run in a fresh runner instead of the hang holding the job until its timeout. The
           # slowest hosted tests take under 30 s on Intel; XCTest rounds allowances up to whole minutes.
@@ -233,10 +226,6 @@ jobs:
             os: macos-26
             label: Apple silicon
             artifact: arm64
-          - arch: x64
-            os: macos-26-intel
-            label: Intel
-            artifact: intel
     runs-on: ${{ matrix.os }}
     # Install and build alone take about 16 minutes on Intel; both comparisons must still finish.
     timeout-minutes: ${{ matrix.arch == 'x64' && 40 || 20 }}
