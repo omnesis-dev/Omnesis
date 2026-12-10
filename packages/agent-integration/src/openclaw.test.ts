@@ -8,6 +8,7 @@ import { isToolResultError } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { writePrivateFixture as writeFileSync } from "../test/private-fixtures.js";
 
+import { startFictionalGateway } from "../test/fictional-mcp-gateway.js";
 import { AgentIntegrationClient } from "./client.js";
 import {
   firingAnswerConversationHandle,
@@ -27,7 +28,11 @@ import {
   SESSION_ROUTE_CHANNEL,
 } from "./openclaw-completion-routes.js";
 import { DurableTranscriptIngestor } from "./ingestion.js";
-import { NativeAnswerMcpClient } from "./native-answer-mcp.js";
+import {
+  ANSWER_PENDING_META_KEY,
+  NATIVE_CONVERSATION_META_KEY,
+  NativeAnswerMcpClient,
+} from "./native-answer-mcp.js";
 import { type IntegrationOAuthProvider, SerializedIntegrationAuthProvider } from "./oauth.js";
 import {
   identityFromSession,
@@ -1855,13 +1860,26 @@ describe("OpenClaw plugin registration", () => {
   }, 30_000);
 
   test("a conversational pending retry reuses its identifier across different tool calls", async () => {
+    let pending = true;
+    const gateway = await startFictionalGateway(["answer"], () =>
+      pending
+        ? { status: "pending", taskId: "task_fictional" }
+        : {
+            status: "released",
+            taskId: "task_fictional",
+            workflowId: "workflow_fictional",
+            conversationId: "conversation_fictional",
+            releaseId: "release_fictional",
+            answer: "A fictional answer.",
+          },
+    );
     const stateDir = mkdtempSync(join(tmpdir(), "omnesis-openclaw-conversation-pending-"));
     tempDirs.push(stateDir);
     mkdirSync(join(stateDir, "omnesis"));
     writeFileSync(
       join(stateDir, "omnesis", "integration.json"),
       JSON.stringify({
-        gatewayUrl: "http://127.0.0.1:1",
+        gatewayUrl: gateway.url,
         deliveryToken: "omn_fictional_delivery",
         ingestionToken: "omn_fictional_ingestion",
         managementToken: "omn_fictional_management",
@@ -1876,9 +1894,6 @@ describe("OpenClaw plugin registration", () => {
     vi.spyOn(DurableTranscriptIngestor.prototype, "start").mockImplementation(() => {});
     vi.spyOn(AgentIntegrationClient.prototype, "stop").mockResolvedValue();
     vi.spyOn(DurableTranscriptIngestor.prototype, "stop").mockResolvedValue();
-    const postJson = vi
-      .spyOn(NativeAnswerMcpClient.prototype, "postJson")
-      .mockRejectedValue(new AnswerTaskPendingError(20, "task_fictional"));
     const fake = api("full");
     registerOpenClawIntegration(fake as never);
     const service = fake.services[0] as {
@@ -1892,22 +1907,37 @@ describe("OpenClaw plugin registration", () => {
       execute(id: string, input: Record<string, unknown>): Promise<unknown>;
     };
 
-    await expect(
-      tool.execute("first-tool-call", { question: "A fictional question?", timeoutMs: 20 }),
-    ).resolves.toMatchObject({ details: { pending: true, taskId: "task_fictional" } });
-    const firstRequestIds = postJson.mock.calls.map(
-      (call) => (call[1] as { clientRequestId: string }).clientRequestId,
-    );
-    expect(new Set(firstRequestIds).size).toBe(1);
-    postJson.mockResolvedValueOnce({ status: "released", answer: "A fictional answer." });
-    await expect(
-      tool.execute("second-tool-call", { question: "A fictional question?", timeoutMs: 20 }),
-    ).resolves.toMatchObject({ details: { response: { status: "released" } } });
-    const secondRequestId = (
-      postJson.mock.calls.at(-1)?.[1] as { clientRequestId: string } | undefined
-    )?.clientRequestId;
-    expect(secondRequestId).toBe(firstRequestIds[0]);
-    await service.stop();
+    try {
+      // Exercise the real SDK negotiation and both pending tool methods; a
+      // submission-only mock would leave status polling outside this fixture.
+      await expect(
+        tool.execute("first-tool-call", { question: "A fictional question?", timeoutMs: 6_000 }),
+      ).resolves.toMatchObject({ details: { pending: true, taskId: "task_fictional" } });
+      const firstAsk = gateway.calls.find((call) => call.name === "ask_omnesis")!;
+      expect(firstAsk.args.requestId).toEqual(expect.any(String));
+      expect(gateway.calls.some((call) => call.name === "get_answer_status")).toBe(true);
+      expect(gateway.calls.filter((call) => call.name === "get_answer_status")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ args: expect.objectContaining({ taskId: "task_fictional" }) }),
+        ]),
+      );
+      pending = false;
+      await expect(
+        tool.execute("second-tool-call", { question: "A fictional question?", timeoutMs: 6_000 }),
+      ).resolves.toMatchObject({ details: { response: { status: "released" } } });
+      const asks = gateway.calls.filter((call) => call.name === "ask_omnesis");
+      expect(asks).toHaveLength(2);
+      expect(asks[1]!.args.requestId).toBe(firstAsk.args.requestId);
+      const nativeIds = gateway.calls.map((call) => {
+        expect(call.meta).toMatchObject({ [ANSWER_PENDING_META_KEY]: true });
+        return (call.meta as Record<string, unknown>)[NATIVE_CONVERSATION_META_KEY];
+      });
+      expect(nativeIds[0]).toEqual(expect.any(String));
+      expect(new Set(nativeIds).size).toBe(1);
+    } finally {
+      await service.stop();
+      await gateway.close();
+    }
   });
 
   test.each(["context", "store", "unavailable"] as const)(
