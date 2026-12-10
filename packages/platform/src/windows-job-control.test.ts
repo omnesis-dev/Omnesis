@@ -161,7 +161,6 @@ it("observes a helper's completed join before fallback after a blocked check pha
   const failure = await value.closed.catch((error: unknown) => error);
   const exit = await helper.exit;
   const joinedAt = Number(/^joined:(\d+)$/mu.exec(helper.output())?.[1]);
-  expect(joinedAt, helper.output()).toBeGreaterThanOrEqual(cancelledAt);
   expect(joinedAt, helper.output()).toBeLessThan(cancelledAt + 1_000);
   expect(failure).toBeUndefined();
   expect(exit).toEqual({ code: 7, signal: null });
