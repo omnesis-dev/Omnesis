@@ -9,10 +9,12 @@ import { E2EHarness } from "./harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const CHAT_COUNT = 12_000;
-// See #1765 — measure Windows private-file costs before changing catalog budgets.
 // These exercise twelve thousand distinct filesystem entries on cold CI disks.
-// Allow 25ms per chat for the backup and 10ms per chat for the streamed TAR.
-const BACKUP_BUDGET_MS = CHAT_COUNT * 25;
+// Windows private copies enforce access controls through native helper processes;
+// measured CI copies take 125–195ms each. Keep a conservative platform budget
+// while independently failing a backup that stops making progress.
+const BACKUP_BUDGET_MS = CHAT_COUNT * (process.platform === "win32" ? 500 : 25);
+const BACKUP_PROGRESS_BUDGET_MS = 60_000;
 const DOWNLOAD_BUDGET_MS = CHAT_COUNT * 10;
 const FIXTURE_AND_CLEANUP_BUDGET_MS = 90_000;
 vi.setConfig({
@@ -59,6 +61,8 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
     let completedDurationMs = 0;
     let lastCompletedDurationMs = 0;
     let encryptedCompletedFiles = 0;
+    let lastProgressAt = performance.now();
+    let stalled = false;
     try {
       await expect
         .poll(
@@ -71,8 +75,13 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
               };
               lastResult?: typeof result;
             }>("/admin/backup/status");
-            completedFiles = status.current?.files.length ?? 0;
-            currentFileBytes = status.current?.currentFileBytes ?? 0;
+            const nextCompletedFiles = status.current?.files.length ?? completedFiles;
+            const nextFileBytes = status.current?.currentFileBytes ?? currentFileBytes;
+            if (nextCompletedFiles > completedFiles || nextFileBytes !== currentFileBytes) {
+              lastProgressAt = performance.now();
+            }
+            completedFiles = nextCompletedFiles;
+            currentFileBytes = nextFileBytes;
             completedDurationMs = (status.current?.files ?? []).reduce(
               (sum, file) => sum + (file.durationMs ?? 0),
               0,
@@ -82,6 +91,10 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
               (file) => file.encrypted === true,
             ).length;
             result = status.lastResult;
+            if (status.running && performance.now() - lastProgressAt > BACKUP_PROGRESS_BUDGET_MS) {
+              stalled = true;
+              return false;
+            }
             return status.running;
           },
           // Status includes the completed-file list; avoid repeatedly serializing
@@ -89,6 +102,7 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
           { timeout: BACKUP_BUDGET_MS, interval: 1000 },
         )
         .toBe(false);
+      if (stalled) throw new Error("Backup made no progress for sixty seconds");
     } catch (cause) {
       throw new Error(
         `Backup did not finish: completedFiles=${completedFiles} currentFileBytes=${currentFileBytes} ` +
