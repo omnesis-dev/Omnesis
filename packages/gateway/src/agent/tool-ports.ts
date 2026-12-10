@@ -37,6 +37,7 @@ export type GatewayAgentPortsDeps = Pick<
   | "watchPreflight"
   | "mentionWorthGateActive"
   | "temporalStoreReads"
+  | "sourceBrowseReads"
 >;
 
 /** Gateway tools share the same data access and gates across agent model roles. */
@@ -46,7 +47,7 @@ export function createGatewayAgentPorts(deps: GatewayAgentPortsDeps): ToolPorts 
   const knowledgeReads = mode !== "off";
   const allowVerifiedAnswers = mode === "check_stale_claims";
   return {
-    sourceBrowse: createGatewaySourceBrowsePort(db),
+    sourceBrowse: createGatewaySourceBrowsePort(db, undefined, undefined, deps.sourceBrowseReads),
     // `db` is passed so the agent search port can attach the 1-hop
     // breadcrumb to top hits when graph context is off.
     search: createGatewaySearchPort(searchPipeline, syncStatus, db, undefined, knowledgeReads),

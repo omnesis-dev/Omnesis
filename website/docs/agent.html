@@ -167,7 +167,11 @@
           When a source supplies folder names and membership, the agent can browse its folders and
           list their indexed documents, including folders inside them. Folders need not appear as
           documents in search. Results respect the connection's access and filters; a paginated or
-          incomplete listing is identified as such.
+          incomplete listing is identified as such. An offline collector leaves its last published
+          folder list available; membership reflects the documents already indexed. Older records,
+          missing details or unusually large record details can leave membership incomplete.
+          Completeness warnings describe known gaps in readable records; withheld or unproven
+          records do not disclose their presence through those warnings.
         </p>
         <h2 id="what-it-does">What it does</h2>
         <p>

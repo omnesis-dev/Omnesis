@@ -1,0 +1,23 @@
+[
+  {
+    "id": "claude-code-session-1",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_CLAUDE_CODE_PUBLIC_A",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Observatory"
+  },
+  {
+    "id": "claude-code-session-2",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_CLAUDE_CODE_PUBLIC_B",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Observatory/Guides"
+  },
+  {
+    "id": "claude-code-session-3",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_CLAUDE_CODE_PRIVATE",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Closed lab"
+  }
+]

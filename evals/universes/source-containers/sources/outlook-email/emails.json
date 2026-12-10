@@ -1,0 +1,38 @@
+[
+  {
+    "externalId": "outlook-email-message-1",
+    "subject": "Invented observatory note 1",
+    "from": "p_taylor",
+    "fromEmail": "taylor.quinn@example.org",
+    "to": ["self"],
+    "toEmails": ["riley.chen@example.org"],
+    "body": "CONTAINER_OUTLOOK_EMAIL_PUBLIC_A",
+    "sentAt": "2026-12-01T11:00:00Z",
+    "threadId": "outlook-email-thread-1",
+    "folder": "Observatory"
+  },
+  {
+    "externalId": "outlook-email-message-2",
+    "subject": "Invented observatory note 2",
+    "from": "p_taylor",
+    "fromEmail": "taylor.quinn@example.org",
+    "to": ["self"],
+    "toEmails": ["riley.chen@example.org"],
+    "body": "CONTAINER_OUTLOOK_EMAIL_PUBLIC_B",
+    "sentAt": "2026-12-01T12:00:00Z",
+    "threadId": "outlook-email-thread-2",
+    "folder": "Observatory"
+  },
+  {
+    "externalId": "outlook-email-message-3",
+    "subject": "Invented observatory note 3",
+    "from": "p_taylor",
+    "fromEmail": "taylor.quinn@example.org",
+    "to": ["self"],
+    "toEmails": ["riley.chen@example.org"],
+    "body": "CONTAINER_OUTLOOK_EMAIL_PRIVATE",
+    "sentAt": "2026-12-01T13:00:00Z",
+    "threadId": "outlook-email-thread-3",
+    "folder": "Closed lab"
+  }
+]

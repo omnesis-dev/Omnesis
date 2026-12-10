@@ -1,0 +1,41 @@
+[
+  {
+    "externalId": "gmail-message-1",
+    "subject": "Invented observatory note 1",
+    "from": "p_taylor",
+    "fromEmail": "taylor.quinn@example.org",
+    "to": ["self"],
+    "toEmails": ["riley.chen@example.org"],
+    "body": "CONTAINER_GMAIL_PUBLIC_A",
+    "sentAt": "2026-12-01T11:00:00Z",
+    "threadId": "gmail-thread-1",
+    "labels": ["Observatory"],
+    "labelIds": ["Label_observatory"]
+  },
+  {
+    "externalId": "gmail-message-2",
+    "subject": "Invented observatory note 2",
+    "from": "p_taylor",
+    "fromEmail": "taylor.quinn@example.org",
+    "to": ["self"],
+    "toEmails": ["riley.chen@example.org"],
+    "body": "CONTAINER_GMAIL_PUBLIC_B",
+    "sentAt": "2026-12-01T12:00:00Z",
+    "threadId": "gmail-thread-2",
+    "labels": ["Observatory/Guides"],
+    "labelIds": ["Label_guides"]
+  },
+  {
+    "externalId": "gmail-message-3",
+    "subject": "Invented observatory note 3",
+    "from": "p_taylor",
+    "fromEmail": "taylor.quinn@example.org",
+    "to": ["self"],
+    "toEmails": ["riley.chen@example.org"],
+    "body": "CONTAINER_GMAIL_PRIVATE",
+    "sentAt": "2026-12-01T13:00:00Z",
+    "threadId": "gmail-thread-3",
+    "labels": ["Closed lab"],
+    "labelIds": ["Label_closed"]
+  }
+]

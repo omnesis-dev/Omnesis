@@ -103,6 +103,7 @@ import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 import type Database from "better-sqlite3";
 import type { OperatorInstructionsStore } from "../instructions/store.js";
 import type { ResolvedSpecialist } from "./subagent-service.js";
+import type { SourceBrowseReads } from "./source-browse-reads.js";
 import type { TemporalStoreReads } from "../enrichment/temporal/temporal-store-window.js";
 import type { PrivacyExchangeReads } from "../privacy/exchange-reads.js";
 
@@ -152,6 +153,8 @@ export interface AgentServiceDeps {
   mentionWorthGateActive?: () => boolean;
   /** Read worker for `temporal_query`'s store reads; absent, they run synchronously. */
   temporalStoreReads?: TemporalStoreReads;
+  /** Source membership scans and metadata decoding run on the read worker. */
+  sourceBrowseReads?: SourceBrowseReads;
   /**
    * The operator's `OMNESIS.md`, re-read per prompt build so an edit made in a
    * terminal editor reaches the next conversation without a restart. Absent on
@@ -502,6 +505,7 @@ export function createAgentService(
         knowledgeReads,
         allowVerifiedAnswers,
         scopeReads,
+        ...(deps.sourceBrowseReads ? { sourceBrowseReads: deps.sourceBrowseReads } : {}),
       });
       const base = await buildLiveSystemPrompt(
         {},
@@ -635,6 +639,8 @@ export interface AgentLifecycleDeps {
   mentionWorthGateActive?: () => boolean;
   /** Read worker forwarded to the temporal port for off-thread `temporal_query`. */
   temporalStoreReads?: TemporalStoreReads;
+  /** Source membership scans and metadata decoding run on the read worker. */
+  sourceBrowseReads?: SourceBrowseReads;
   /** Read worker for the Privacy page's exchange pages. */
   privacyExchangeReads?: PrivacyExchangeReads;
   /** Worker-coordinated bounded index cleanup for activity retention. */
@@ -1051,6 +1057,7 @@ export class AgentLifecycle {
         ...(this.deps.mentionWorthGateActive
           ? { mentionWorthGateActive: this.deps.mentionWorthGateActive }
           : {}),
+        ...(this.deps.sourceBrowseReads ? { sourceBrowseReads: this.deps.sourceBrowseReads } : {}),
         ...(this.deps.temporalStoreReads
           ? { temporalStoreReads: this.deps.temporalStoreReads }
           : {}),

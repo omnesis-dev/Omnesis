@@ -11,6 +11,7 @@ import {
   createGatewayDocumentByUrlPort,
   createGatewaySqlPort,
 } from "./ports.js";
+import type { SourceBrowseReads } from "./source-browse-reads.js";
 import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
 import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 import type { AnalyticsDb } from "../analytics-db.js";
@@ -51,6 +52,7 @@ export function createExternalAnswerTools(deps: {
   knowledgeReads: boolean;
   allowVerifiedAnswers: boolean;
   scopeReads?: AnswerScopeReadObserver;
+  sourceBrowseReads?: SourceBrowseReads;
 }) {
   const {
     db,
@@ -97,7 +99,12 @@ export function createExternalAnswerTools(deps: {
     citationReads: new CitationReads(),
     experimental: false,
     ports: {
-      sourceBrowse: createGatewaySourceBrowsePort(db, authorization, deps.scopeReads),
+      sourceBrowse: createGatewaySourceBrowsePort(
+        db,
+        authorization,
+        deps.scopeReads,
+        deps.sourceBrowseReads,
+      ),
       search: {
         ...search,
         async search(...args) {

@@ -1639,6 +1639,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     mentionWorthGateActive,
     // `temporal_query` reads its window's store half off the main loop.
     temporalStoreReads: ioGate,
+    sourceBrowseReads: ioGate,
     // The Privacy page's exchange pages read off the main loop.
     privacyExchangeReads: ioGate,
     scopeHistoryReads: ioGate,
