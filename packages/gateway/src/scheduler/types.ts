@@ -68,7 +68,7 @@ export interface TaskContext {
   elapsedMs(): number;
   /**
    * Aborted on `Scheduler.dispose()`. The reason passed to abort() is
-   * the string `"scheduler disposed"`. Tasks that wire `ctx.signal`
+   * a `SchedulerDisposedError`. Tasks that wire `ctx.signal`
    * into abortable IO (`fetch(url, { signal })`, `AbortSignal.timeout`
    * chains) get clean cancellation when shutdown begins.
    *
@@ -162,6 +162,25 @@ export interface WakeableTask<TArgs = unknown, TResult = unknown> extends Task<T
   readonly debounceMs: number;
   readonly coalesceTrailingWake?: boolean;
   readonly initialArgs: TArgs;
+}
+
+/** Cancellation when shutdown refuses or aborts scheduler work. */
+export class SchedulerDisposedError extends Error {
+  constructor() {
+    super("scheduler disposed");
+    this.name = "SchedulerDisposedError";
+  }
+}
+
+/** Scheduler task wrappers retain the cancellation's identity in their cause. */
+export function isSchedulerDisposed(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  while (error instanceof Error && !seen.has(error)) {
+    if (error instanceof SchedulerDisposedError) return true;
+    seen.add(error);
+    error = error.cause;
+  }
+  return false;
 }
 
 /** Thrown by Scheduler.enqueue when the per-priority queue cap is exceeded. */
