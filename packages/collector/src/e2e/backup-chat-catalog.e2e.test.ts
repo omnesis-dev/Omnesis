@@ -9,6 +9,7 @@ import { E2EHarness } from "./harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const CHAT_COUNT = 12_000;
+// See #1765 — measure Windows private-file costs before changing catalog budgets.
 // These exercise twelve thousand distinct filesystem entries on cold CI disks.
 // Allow 25ms per chat for the backup and 10ms per chat for the streamed TAR.
 const BACKUP_BUDGET_MS = CHAT_COUNT * 25;
@@ -55,17 +56,31 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
     let result: { ok: boolean; error?: string; path: string } | undefined;
     let completedFiles = 0;
     let currentFileBytes = 0;
+    let completedDurationMs = 0;
+    let lastCompletedDurationMs = 0;
+    let encryptedCompletedFiles = 0;
     try {
       await expect
         .poll(
           async () => {
             const status = await harness.gatewayJson<{
               running: boolean;
-              current?: { files: unknown[]; currentFileBytes?: number };
+              current?: {
+                files: Array<{ durationMs?: number; encrypted?: boolean }>;
+                currentFileBytes?: number;
+              };
               lastResult?: typeof result;
             }>("/admin/backup/status");
             completedFiles = status.current?.files.length ?? 0;
             currentFileBytes = status.current?.currentFileBytes ?? 0;
+            completedDurationMs = (status.current?.files ?? []).reduce(
+              (sum, file) => sum + (file.durationMs ?? 0),
+              0,
+            );
+            lastCompletedDurationMs = status.current?.files.at(-1)?.durationMs ?? 0;
+            encryptedCompletedFiles = (status.current?.files ?? []).filter(
+              (file) => file.encrypted === true,
+            ).length;
             result = status.lastResult;
             return status.running;
           },
@@ -76,7 +91,9 @@ test("a completed backup with twelve thousand chats remains discoverable and dow
         .toBe(false);
     } catch (cause) {
       throw new Error(
-        `Backup did not finish: completedFiles=${completedFiles} currentFileBytes=${currentFileBytes}`,
+        `Backup did not finish: completedFiles=${completedFiles} currentFileBytes=${currentFileBytes} ` +
+          `completedDurationMs=${completedDurationMs} lastCompletedDurationMs=${lastCompletedDurationMs} ` +
+          `encryptedCompletedFiles=${encryptedCompletedFiles}`,
         { cause },
       );
     }
