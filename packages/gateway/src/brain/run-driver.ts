@@ -534,7 +534,7 @@ export class CognitionRunDriver {
       : null;
     const finishedAt = this.clock();
     try {
-      this.deps.transcripts.save({
+      await this.deps.transcripts.saveAsync({
         runId: run.id,
         attempt: run.attempts,
         kind: run.kind,

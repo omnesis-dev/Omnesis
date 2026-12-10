@@ -6,23 +6,23 @@ import Foundation
 /// How a tool call reads in a transcript: whether its card dismisses itself,
 /// stays, is a "Citing…" pill, is replaced by the researcher row, or is never
 /// drawn.
-enum AgentToolPresentation: String, Equatable {
+public enum AgentToolPresentation: String, Equatable {
     case ephemeral, persistent, citation, subagent, silent
 }
 
 /// One tool's card: presentation, header label, glyph (by meaning) and
 /// whether it scrolls a body of text under its title.
-struct AgentToolCard: Equatable {
-    let presentation: AgentToolPresentation
-    var label: String?
-    var icon: String?
-    var scrollsContent = false
+public struct AgentToolCard: Equatable {
+    public let presentation: AgentToolPresentation
+    public var label: String?
+    public var icon: String?
+    public var scrollsContent = false
 }
 
 /// The iOS copy of the table every client follows. `AgentToolCardsTests`
 /// checks it against `wire-fixtures/agent-tool-cards.json`, which the gateway
 /// generates from `@omnesis/core`'s `AGENT_TOOL_CARDS`.
-enum AgentToolCards {
+public enum AgentToolCards {
     private static func ephemeral(_ label: String, _ icon: String, scrolls: Bool = false) -> AgentToolCard {
         AgentToolCard(presentation: .ephemeral, label: label, icon: icon, scrollsContent: scrolls)
     }
@@ -31,7 +31,7 @@ enum AgentToolCards {
         AgentToolCard(presentation: .persistent, label: label, icon: icon)
     }
 
-    static let table: [String: AgentToolCard] = [
+    public static let table: [String: AgentToolCard] = [
         "search_many": ephemeral("Search", "search"),
         "search_documents": ephemeral("Search", "search"),
         "fetch_many": ephemeral("Open document", "document", scrolls: true),
@@ -106,7 +106,7 @@ enum AgentToolCards {
 
     /// Names older conversations still carry for a renamed tool; they read as
     /// the tool they became.
-    static let renamed: [String: String] = [
+    public static let renamed: [String: String] = [
         "time_index_query": "temporal_query",
         "time_index_add": "temporal_annotation_add",
         "time_index_update": "temporal_annotation_update",
@@ -114,7 +114,7 @@ enum AgentToolCards {
     ]
 
     /// SF Symbol for each icon the table names.
-    static let symbols: [String: String] = [
+    public static let symbols: [String: String] = [
         "search": "magnifyingglass",
         "document": "doc.text",
         "wiki": "book.pages",
@@ -132,33 +132,41 @@ enum AgentToolCards {
         "watch": "bolt.fill",
     ]
 
-    static func card(for tool: String) -> AgentToolCard? {
+    public static func card(for tool: String) -> AgentToolCard? {
         table[renamed[tool] ?? tool]
     }
 
     /// The card header's words; an unknown tool reads as its own name.
-    static func label(for tool: String) -> String {
+    public static func label(for tool: String) -> String {
         card(for: tool)?.label ?? tool
     }
 
     /// The card's glyph; a wrench for a tool this build does not know.
-    static func symbol(for tool: String) -> String {
+    public static func symbol(for tool: String) -> String {
         card(for: tool)?.icon.flatMap { symbols[$0] } ?? "wrench.and.screwdriver"
     }
 
     /// Tools whose live card dismisses itself, renamed names included.
-    static let ephemeralTools: Set<String> = Set(
+    public static let ephemeralTools: Set<String> = Set(
         (Array(table.keys) + Array(renamed.keys)).filter { card(for: $0)?.presentation == .ephemeral }
     )
 
     /// Tools never drawn in a transcript.
-    static let silentTools: Set<String> = Set(table.filter { $0.value.presentation == .silent }.keys)
+    public static let silentTools: Set<String> = Set(table.filter { $0.value.presentation == .silent }.keys)
+
+    /// Tools a transcript never draws inline: the silent ones, a direct citation (it shows in the
+    /// citations drawer instead), and the retired automation reads a stored transcript may still hold.
+    public static func hiddenInline(_ tool: String) -> Bool {
+        silentTools.contains(tool) || alsoHiddenInline.contains(tool)
+    }
+
+    private static let alsoHiddenInline: Set<String> = ["cite_record", "triggers_list", "trigger_get", "trigger_firings"]
 }
 
 /// The document a read returned: a `document` result, or the first document
 /// of a `document.batch` (a wiki read returns the batch shape `fetch_many`
 /// does).
-func agentDocumentRead(_ result: AgentToolResult?) -> (ref: AgentDocRef, content: String?)? {
+public func agentDocumentRead(_ result: AgentToolResult?) -> (ref: AgentDocRef, content: String?)? {
     switch result {
     case .document(let ref, let content, _):
         return (ref, content)

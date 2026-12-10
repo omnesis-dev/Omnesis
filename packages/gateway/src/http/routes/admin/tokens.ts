@@ -91,6 +91,12 @@ export function mountTokenRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
   app.delete("/admin/tokens/:id", scope.admin(), async (c) => {
     const id = tryTokenId(c.req.param("id"));
     if (!id) return c.json({ error: "token not found" }, 404);
+    const owner = deviceService.deviceForToken(id);
+    const auth = c.get("auth");
+    // A device may drop its own tokens; deleting a token of a device a managing program
+    // depends on is refused, since the gateway cannot tell which one that program holds.
+    if (owner && !(auth.authMethod === "bearer" && auth.deviceId === owner))
+      deps.managedInstallation?.assert({ action: "device.token.revoke", deviceId: owner });
     const ok = await w.revokeToken(id);
     if (!ok) throw new NotFoundError("token not found");
     log.info(`Token revoked: id=${id}`);

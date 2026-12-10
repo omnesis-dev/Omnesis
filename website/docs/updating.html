@@ -191,12 +191,23 @@
   <span class="t-dim">Saved on the gateway host at</span> ~/.config/omnesis/backups/2026-03-14T09-12-05</pre>
           </div>
         </div>
+        <p>
+          New backups include filesystem-backed chat history. Chat summaries are rebuilt after
+          restoring; queued submissions and provider session state are not restored. Older backups
+          without chat-history metadata preserve the target installation's existing chats. Before
+          copying, the gateway checks that the databases, configuration and chat history fit while
+          preserving its minimum free disk space. Encrypted backups also reserve room for file
+          envelopes, manifests and the temporary copy used while sealing a database. A backup that
+          cannot fit fails without leaving a partial copy.
+        </p>
         <p>A backup leaves out four things:</p>
         <ul>
           <li><strong>Models</strong>, which can be downloaded again.</li>
           <li>
-            <strong>Agent conversations</strong> (<code>conversations/</code>): copy that directory
-            yourself if you want to keep your chat history.
+            <strong>Brain run transcripts</strong>, which are debug artifacts. An encrypted
+            installation encrypts new transcripts when written. Legacy transcripts larger than 8 MiB
+            are left readable and reported by <code>omnesis doctor</code>; the background conversion
+            also skips files that would consume the gateway's minimum free disk space.
           </li>
           <li>
             <strong>OAuth sign-ins</strong> (Google, Microsoft and similar): sources that use them
@@ -334,6 +345,14 @@
           collectors and phones reconnect once the gateway's address reaches the new machine. The
           backup's certificates come back too: a certificate that names the old machine does not
           cover a new name, and a device that reaches the gateway by a new name pairs again.
+        </p>
+
+        <p>
+          Administrative clients can save completed backups and exports from the gateway as TAR
+          archives. Saving transfers the existing files without decrypting them or changing their
+          keys. Encrypted payloads stay sealed, while archive filenames and public manifests remain
+          readable. An older plaintext backup or a mixed archive still contains readable data;
+          protect its saved location accordingly. Keep the recovery code separately from the backup.
         </p>
 
         <h3 id="export">Export</h3>
@@ -493,6 +512,18 @@
           access restrictions introduced by a newer release. Prefer a forward fix; if you must
           revert, restore a coherent pre-update backup rather than relying on the older code to
           understand newer state. Restoring also discards changes made after that backup.
+        </p>
+        <p>
+          Where the keyring requires secret files to be encrypted, the gateway encrypts
+          <code>OMNESIS.md</code>, sweep files, saved chats and Brain transcripts at rest. A release
+          that predates this reads an encrypted <code>OMNESIS.md</code> or sweep file as text,
+          passing the envelope to the agent as instructions, and cannot open encrypted chats. Before
+          moving to such a release, restore a backup taken before the update.
+        </p>
+        <p>
+          On a machine with a root key, <code>omnesis cloud pair</code> stores the CLI's or
+          collector's pairing encrypted. A release that predates this cannot read that pairing;
+          after moving to such a release, run <code>omnesis cloud pair</code> again on that machine.
         </p>
         <p>
           Mobile apps keep pending uploads locally, outside the gateway backup. Their queue formats

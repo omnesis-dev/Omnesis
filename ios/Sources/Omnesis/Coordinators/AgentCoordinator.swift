@@ -20,38 +20,38 @@ public final class AgentCoordinator {
     // MARK: - Observable state
 
     private(set) var client: AgentClient?
-    private(set) var sessionId: String?
-    private(set) var model: String?
-    private(set) var backend: String?
-    private(set) var title: String = ""
+    public private(set) var sessionId: String?
+    public private(set) var model: String?
+    public private(set) var backend: String?
+    public private(set) var title: String = ""
 
     /// Conversation turns as the UI renders them — user input bubbles
     /// and aggregated assistant turns (each carrying inline tool calls
     /// + results). Built by the same `chatMessagesToTurns` algorithm
     /// the portal uses, then mutated by streamed events.
-    private(set) var turns: [AgentTurn] = []
+    public private(set) var turns: [AgentTurn] = []
 
     /// Monotonic counter incremented on every transcript mutation
     /// (new turn, text delta, tool result, etc.). Cheap to observe
     /// with `.onChange` — avoids diffing the entire turns array.
-    private(set) var transcriptVersion: Int = 0
+    public private(set) var transcriptVersion: Int = 0
 
     /// Per-session citations — only documents the agent explicitly
     /// cited via the `annotate` tool. Each citation accumulates one
     /// entry per call (so the same doc can appear with multiple
     /// quotes).
-    private(set) var citations: [AgentCitation] = []
+    public private(set) var citations: [AgentCitation] = []
     private(set) var citationsByDocId: [String: Int] = [:]
 
     /// Aggregated annotations from `annotate.recorded` — the ONLY document
     /// source for the side-panel Timeline. The Timeline view synthesises one
     /// row per annotated document.
-    private(set) var trailAnnotations: AgentTrailAnnotations = .empty
+    public private(set) var trailAnnotations: AgentTrailAnnotations = .empty
 
     /// Directly-cited analytics rows from `cite_record.recorded`,
     /// deduped by `recordKey` (last write wins), in arrival order. The
     /// Timeline synthesises a record-only row for each one.
-    private(set) var recordCitations: [AgentTrailRecord] = []
+    public private(set) var recordCitations: [AgentTrailRecord] = []
 
     /// Live plan-panel state — the agent's TODO list for the current
     /// turn. Cleared on session reset and shortly after the last item
@@ -60,15 +60,15 @@ public final class AgentCoordinator {
     /// Order is preserved end-to-end; the panel view diffs against
     /// this array to drive slide-in / status-flip / auto-remove
     /// animations.
-    private(set) var planItems: [AgentPlanItem] = []
+    public private(set) var planItems: [AgentPlanItem] = []
 
     /// True while an assistant turn is in flight. The composer's send
     /// button becomes a cancel button while this is true.
-    private(set) var busy: Bool = false
+    public private(set) var busy: Bool = false
 
     /// Durable context exhaustion for the active conversation. Kept outside
     /// `turns` so it is never folded back into model-visible chat history.
-    private(set) var terminalFailure: AgentConversationTerminalFailure?
+    public private(set) var terminalFailure: AgentConversationTerminalFailure?
 
     /// True while a user-invoked Deep Research run is in flight (the `/`-pill
     /// set `deepResearch:true` on the send). Drives the bespoke multi-panel
@@ -78,7 +78,7 @@ public final class AgentCoordinator {
     /// error / reset). A run-active marker, NOT persisted — resuming a
     /// conversation never re-opens the surface. Mirrors the portal reducer's
     /// `state.deepResearch`.
-    private(set) var deepResearch: Bool = false
+    public private(set) var deepResearch: Bool = false
 
     /// User-facing fatal: agent harness not enabled, key missing,
     /// gateway unreachable, etc. Stored as the raw `Error` so the
@@ -93,22 +93,22 @@ public final class AgentCoordinator {
     /// agent model could not run; nil whenever a session is live. The
     /// transcript stays fully readable — only sending is withheld, and this
     /// says why.
-    private(set) var liveSessionMissingReason: String?
+    public private(set) var liveSessionMissingReason: String?
 
     /// Per-turn streaming error (rendered inline under the assistant
     /// bubble). Cleared at the next user send.
-    private(set) var lastTurnError: String?
+    public private(set) var lastTurnError: String?
 
     /// Failure to deliver the user's explicit stop request. Kept separate
     /// from the streamed turn error because the turn is still authoritative
     /// and may continue running after this request fails.
-    private(set) var cancelError: Error?
+    public private(set) var cancelError: Error?
 
     /// Origin anchor of the active conversation when it did not start as a
     /// blank chat (a watch firing, the Morning brief). Drives the context
     /// card pinned above a watch thread and the Morning brief's undeletable
     /// state; nil for plain conversations.
-    private(set) var conversationOrigin: ConversationOrigin?
+    public private(set) var conversationOrigin: ConversationOrigin?
 
     /// Index, among the conversation's visible messages, of the first one
     /// loaded. Older pages prepend before it. Lets the Morning brief thread
@@ -124,30 +124,30 @@ public final class AgentCoordinator {
     /// `applyCreatedSession` (success) or the resume error path. The view
     /// renders a transcript skeleton while this is true; the composer is
     /// disabled (the resumed session isn't live server-side yet).
-    private(set) var transcriptLoading: Bool = false
+    public private(set) var transcriptLoading: Bool = false
     private(set) var transcriptPaging = CursorPagingState()
 
     /// The turn a just-loaded transcript should open on, with its top at the
     /// top of the view, until the transcript takes it. See
     /// `TranscriptReadingAnchor` for when a load sets one.
-    private(set) var pendingReadingAnchor: String?
+    public private(set) var pendingReadingAnchor: String?
 
     /// The reply the reader was last positioned on, or watched finish.
     @ObservationIgnored
     private var readingAnchorSeen: TranscriptReadingAnchor.Seen?
 
-    private(set) var conversations: [ConversationSummary] = []
-    private(set) var conversationsLoading: Bool = false
-    private(set) var conversationsLoadingMore: Bool = false
-    private(set) var conversationsNextCursor: String?
+    public private(set) var conversations: [ConversationSummary] = []
+    public private(set) var conversationsLoading: Bool = false
+    public private(set) var conversationsLoadingMore: Bool = false
+    public private(set) var conversationsNextCursor: String?
     private(set) var conversationsPagingTruncated = false
-    private(set) var conversationsError: Error?
-    private(set) var conversationActionError: Error?
-    private(set) var conversationActionErrorSessionId: String?
+    public private(set) var conversationsError: Error?
+    public private(set) var conversationActionError: Error?
+    public private(set) var conversationActionErrorSessionId: String?
     private(set) var conversationActionErrorContext = "update this chat"
-    private(set) var activeConversationPinned = false
-    private(set) var conversationActionsInFlight: Set<String> = []
-    private(set) var conversationsPagingError: Error?
+    public private(set) var activeConversationPinned = false
+    public private(set) var conversationActionsInFlight: Set<String> = []
+    public private(set) var conversationsPagingError: Error?
     /// Owns every conversation-list request across refreshes and pairing
     /// changes. A first-page refresh supersedes an older snapshot page, and
     /// teardown prevents a previous gateway from repopulating the new pairing.
@@ -172,20 +172,20 @@ public final class AgentCoordinator {
     /// Disabled while a resumed transcript is still loading (its session
     /// isn't live server-side yet) and while the fatal-error screen owns the
     /// surface.
-    var canComposeMessage: Bool {
+    public var canComposeMessage: Bool {
         client != nil && !transcriptLoading && fatalError == nil && terminalFailure == nil
             && liveSessionMissingReason == nil
     }
 
-    private(set) var conversationControls: ConversationControls?
-    private(set) var conversationControlsSupported = false
-    private(set) var submitting = false
+    public private(set) var conversationControls: ConversationControls?
+    public private(set) var conversationControlsSupported = false
+    public private(set) var submitting = false
     private var draftSubmissionID: UUID?
-    private(set) var submissionError: Error?
+    public private(set) var submissionError: Error?
     private let draftStore = ConversationDraftStore()
-    private(set) var dismissedConversationActivity = ConversationActivityDismissal()
+    public private(set) var dismissedConversationActivity = ConversationActivityDismissal()
 
-    var composerDraftKey: String {
+    public var composerDraftKey: String {
         guard let client else { return "unpaired" }
         return ConversationDraftStore.scope(url: client.baseURL, token: client.token)
             + ":" + (sessionId ?? "new")
@@ -205,7 +205,7 @@ public final class AgentCoordinator {
         adoptedBlankDraftKey = nil
     }
 
-    func draft(for key: String) -> String {
+    public func draft(for key: String) -> String {
         draftStore.read(key)?.text ?? ""
     }
 
@@ -217,7 +217,7 @@ public final class AgentCoordinator {
         draftStore.setResearch(enabled, key: key)
     }
 
-    func saveDraft(_ text: String, for key: String) {
+    public func saveDraft(_ text: String, for key: String) {
         draftStore.write(text, key: key)
     }
 
@@ -229,21 +229,21 @@ public final class AgentCoordinator {
         composerDraft = draft(for: composerDraftKey)
     }
 
-    func draftHasBackup(for key: String) -> Bool {
+    public func draftHasBackup(for key: String) -> Bool {
         draftStore.hasBackup(key)
     }
 
-    func replaceDraft(_ text: String, for key: String, deepResearch: Bool = false, answerCurrentQuestion: Bool = true) {
+    public func replaceDraft(_ text: String, for key: String, deepResearch: Bool = false, answerCurrentQuestion: Bool = true) {
         draftStore.beginReplacement(text, key: key, deepResearch: deepResearch, answerCurrentQuestion: answerCurrentQuestion)
     }
 
-    func cancelDraftReplacement(for key: String) {
+    public func cancelDraftReplacement(for key: String) {
         draftStore.restoreBackup(key)
     }
 
     private var queueHandoff = ConversationQueueHandoff()
 
-    var presentedConversationControls: ConversationControls? {
+    public var presentedConversationControls: ConversationControls? {
         conversationControls.map(queueHandoff.presenting)
     }
 
@@ -255,7 +255,7 @@ public final class AgentCoordinator {
 
     /// Re-reads the queue controls. Returns false when the gateway answered 404.
     @discardableResult
-    func refreshConversationControls() async -> Bool {
+    public func refreshConversationControls() async -> Bool {
         guard let client, let id = sessionId else { return true }
         let choice = sessionChoiceCount
         do {
@@ -277,7 +277,7 @@ public final class AgentCoordinator {
         }
     }
 
-    func sendQueuedMessagesNow(submissionIds: [String]) async {
+    public func sendQueuedMessagesNow(submissionIds: [String]) async {
         guard let client, let id = sessionId, canComposeMessage, !submitting,
               let controls = conversationControls, controls.capabilities?.queueSendNow == true,
               !submissionIds.isEmpty else { return }
@@ -344,7 +344,7 @@ public final class AgentCoordinator {
     }
 
     /// Keep the unsent draft until the gateway acknowledges its durable submission.
-    func submitDraft(text: String, interrupt: Bool = false, deepResearch: Bool = false) async -> Bool {
+    public func submitDraft(text: String, interrupt: Bool = false, deepResearch: Bool = false) async -> Bool {
         guard let client, canComposeMessage, !submitting else { return false }
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return false }
@@ -473,7 +473,7 @@ public final class AgentCoordinator {
         case superseded
     }
 
-    init() {}
+    public init() {}
 
     // MARK: - Lifecycle
 
@@ -491,6 +491,111 @@ public final class AgentCoordinator {
         self.client = client
         startEventStream()
         Task { await self.bootstrap() }
+    }
+
+    // MARK: - Hosted mode
+
+    /// Attach a client whose host supervises the connection itself, as the Mac
+    /// app does: the host owns the event stream and session creation, and hands
+    /// the coordinator every session snapshot and streamed event. Nothing starts
+    /// here, no conversation is resumed, and no session is created.
+    public func attachHosted(client: AgentClient) {
+        teardown()
+        conversationQuery = nil
+        self.client = client
+    }
+
+    /// Show a session the host created or resumed. The host drops streamed
+    /// events at or before the snapshot's `eventCursor`.
+    public func applyHostedSession(_ session: CreateSessionResponse) async {
+        sessionChoiceCount += 1
+        await applyCreatedSession(session)
+    }
+
+    /// Show a stored conversation with no live session behind it, read while no
+    /// answer model can run. It stays readable; sending waits for a model.
+    public func applyHostedStoredTranscript(_ page: ConversationMessagePage, conversationId: String) {
+        sessionChoiceCount += 1
+        beginResume(to: conversationId)
+        applyStoredTranscript(page)
+        transcriptLoading = false
+        liveSessionMissingReason = Self.readOnlyReason
+    }
+
+    /// Reduce one streamed event the host received for this coordinator's session.
+    public func receiveHostedEvent(_ event: AgentEvent) async {
+        await handle(event: event)
+    }
+
+    /// Show the person's message at once while the host sends it, and start the
+    /// working state. Returns the placeholder bubble's id.
+    public func presentHostedSend(text: String, deepResearch: Bool) -> String {
+        let id = "u-pending-\(UUID().uuidString)"
+        if title.isEmpty { hostedSendsThatTitled.insert(id) }
+        presentOptimisticSend(id: id, text: text, deepResearch: deepResearch, deriveTitle: title.isEmpty)
+        transcriptVersion &+= 1
+        return id
+    }
+
+    /// The gateway accepted the host's send: the placeholder takes the message's
+    /// id, or leaves when the stream already delivered the same message.
+    public func confirmHostedSend(placeholderId: String, userMessageId: String?) {
+        hostedSendsThatTitled.remove(placeholderId)
+        guard let userMessageId else { return }
+        let delivered = turns.contains { turn in
+            if case .user(let id, _) = turn { return id == userMessageId }
+            return false
+        }
+        if delivered {
+            turns.removeAll { turn in
+                if case .user(let id, _) = turn { return id == placeholderId }
+                return false
+            }
+        } else if let index = turns.firstIndex(where: { turn in
+            if case .user(let id, _) = turn { return id == placeholderId }
+            return false
+        }), case .user(_, let text) = turns[index] {
+            turns[index] = .user(id: userMessageId, text: text)
+        }
+        transcriptVersion &+= 1
+    }
+
+    /// Placeholders whose question gave the conversation its title, so withdrawing one clears that title.
+    private var hostedSendsThatTitled: Set<String> = []
+
+    /// The host's send never reached the gateway: take the placeholder back.
+    public func withdrawHostedSend(placeholderId: String) {
+        // A title made up from the withdrawn question goes with it, as on the phone's own send path.
+        if hostedSendsThatTitled.remove(placeholderId) != nil { title = "" }
+        let before = turns.count
+        turns.removeAll { turn in
+            if case .user(let id, _) = turn { return id == placeholderId }
+            return false
+        }
+        guard turns.count != before else { return }
+        retireActiveTurn()
+        deepResearch = false
+        transcriptVersion &+= 1
+    }
+
+    /// Whether older messages of the open conversation remain to be loaded.
+    public var hasOlderMessages: Bool {
+        transcriptPaging.canLoadMore
+    }
+
+    /// True while a page of older messages is loading.
+    public var loadingOlderMessages: Bool {
+        transcriptPaging.isLoadingMore
+    }
+
+    /// The words the conversation list is filtered by; nil lists every conversation.
+    public private(set) var conversationQuery: String?
+
+    /// Filter the conversation list by title and content, then reload it.
+    public func searchConversations(_ query: String?) async {
+        let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        conversationQuery = trimmed?.isEmpty == false ? trimmed : nil
+        await refreshConversations()
     }
 
     /// Re-run the bootstrap path. Used by the "Retry" button on the
@@ -561,7 +666,7 @@ public final class AgentCoordinator {
     }
 
     /// Drop client + event stream. Called on unpair / re-pair.
-    func teardown() {
+    public func teardown() {
         eventTask?.cancel()
         eventTask = nil
         overflowSnapshotTask?.cancel()
@@ -665,7 +770,7 @@ public final class AgentCoordinator {
     /// screen clears the moment it's tapped — and avoids burning a session
     /// slot for a conversation the user may never send in. Idempotent:
     /// tapping it again just re-clears.
-    func newConversation() {
+    public func newConversation() {
         sessionChoiceCount += 1
         resetToEmptySession()
     }
@@ -690,13 +795,13 @@ public final class AgentCoordinator {
     private var claimedSeen: String?
 
     /// The transcript surface appeared or disappeared.
-    func agentSurfaceVisibilityChanged(_ visible: Bool) {
+    public func agentSurfaceVisibilityChanged(_ visible: Bool) {
         surfaceVisible = visible
         reconcileSeenClaim()
     }
 
     /// The app became frontmost, or left it.
-    func appActiveChanged(_ active: Bool) {
+    public func appActiveChanged(_ active: Bool) {
         appActive = active
         reconcileSeenClaim()
     }
@@ -1150,7 +1255,7 @@ public final class AgentCoordinator {
     }
 
     /// Hand the transcript the turn to open on, once.
-    func takeReadingAnchor() -> String? {
+    public func takeReadingAnchor() -> String? {
         defer { pendingReadingAnchor = nil }
         return pendingReadingAnchor
     }
@@ -1159,7 +1264,7 @@ public final class AgentCoordinator {
     /// live turns already appended by SSE. The gateway cuts pages only at
     /// turn boundaries, so an assistant/tool-result group is never split.
     @discardableResult
-    func loadOlderMessages() async -> Bool {
+    public func loadOlderMessages() async -> Bool {
         guard let client, let sessionId else { return false }
         guard let request = transcriptPaging.beginLoadMore() else { return false }
         do {
@@ -1311,7 +1416,7 @@ public final class AgentCoordinator {
     /// Whether the conversation on screen may be deleted. The Morning brief
     /// conversation may not; either the open transcript's origin or its list
     /// summary can say so, whichever arrived first.
-    var activeConversationDeletable: Bool {
+    public var activeConversationDeletable: Bool {
         guard conversationOrigin?.isDailyBrief != true else { return false }
         guard let sessionId else { return true }
         return conversations.first { $0.sessionId == sessionId }?.isDeletable ?? true
@@ -1640,7 +1745,7 @@ public final class AgentCoordinator {
         return nil
     }
 
-    func dismissCancelError() {
+    public func dismissCancelError() {
         cancelError = nil
     }
 
@@ -1659,7 +1764,7 @@ public final class AgentCoordinator {
         cancelError = nil
     }
 
-    func refreshConversations() async {
+    public func refreshConversations() async {
         guard let client else { return }
         conversationListGeneration &+= 1
         let generation = conversationListGeneration
@@ -1668,7 +1773,7 @@ public final class AgentCoordinator {
         conversationsPagingTruncated = false
         conversationsPagingError = nil
         do {
-            let page = try await client.listConversationPage()
+            let page = try await client.listConversationPage(query: conversationQuery)
             guard generation == conversationListGeneration, self.client === client else { return }
             conversations = Self.sortedPinnedFirst(page.conversations)
             if let sessionId,
@@ -1687,7 +1792,7 @@ public final class AgentCoordinator {
         }
     }
 
-    func loadMoreConversations() async {
+    public func loadMoreConversations() async {
         guard let client, let cursor = conversationsNextCursor,
               !conversationsLoading, !conversationsLoadingMore else {
             return
@@ -1696,7 +1801,7 @@ public final class AgentCoordinator {
         conversationsLoadingMore = true
         conversationsPagingError = nil
         do {
-            let page = try await client.listConversationPage(cursor: cursor)
+            let page = try await client.listConversationPage(cursor: cursor, query: conversationQuery)
             guard generation == conversationListGeneration,
                   self.client === client,
                   conversationsLoadingMore,
@@ -1729,7 +1834,7 @@ public final class AgentCoordinator {
         }
     }
 
-    func deleteConversation(id: String) async {
+    public func deleteConversation(id: String) async {
         guard let client else { return }
         guard conversationActionsInFlight.insert(id).inserted else { return }
         let exitedActiveConversation = sessionId == id
@@ -1760,7 +1865,7 @@ public final class AgentCoordinator {
         }
     }
 
-    func togglePin(id: String, pinned: Bool) async {
+    public func togglePin(id: String, pinned: Bool) async {
         guard let client else { return }
         guard conversationActionsInFlight.insert(id).inserted else { return }
         let generation = conversationActionGeneration
@@ -1790,7 +1895,7 @@ public final class AgentCoordinator {
         }
     }
 
-    func clearConversationActionError() {
+    public func clearConversationActionError() {
         conversationActionError = nil
         conversationActionErrorSessionId = nil
     }
@@ -2897,7 +3002,7 @@ public final class AgentCoordinator {
     /// The view renders the surface only while active and lets it collapse into
     /// the report (the finished assistant turn) when the run ends. Pure
     /// functions of `turns` / `deepResearch` so they unit-test without SwiftUI.
-    var researchPanels: [AgentResearchPanel] {
+    public var researchPanels: [AgentResearchPanel] {
         for turn in turns.reversed() {
             guard case .assistant(let assistant) = turn else { continue }
             if dismissedConversationActivity.messageIds.contains(assistant.id) { return [] }
@@ -2929,7 +3034,7 @@ public final class AgentCoordinator {
     /// Research run is in flight AND at least one researcher panel exists. Once
     /// `deepResearch` clears (run ended) the surface collapses even though the
     /// finished cards still live on the transcript.
-    var isResearchWorkspaceActive: Bool {
+    public var isResearchWorkspaceActive: Bool {
         deepResearch && !researchPanels.isEmpty
     }
 
@@ -2943,7 +3048,7 @@ public final class AgentCoordinator {
     /// Pure over `busy` + `turns` so it is unit-testable without a view. Lives
     /// here rather than on `AgentView` because the batch-tool distinction below
     /// is a transcript-model fact, not a layout one.
-    var workingIndicatorActive: Bool {
+    public var workingIndicatorActive: Bool {
         Self.workingIndicatorActive(busy: busy, turns: turns)
     }
 
@@ -3087,7 +3192,7 @@ public final class AgentCoordinator {
     /// ephemeral tool's result) naturally absorbs any further queued
     /// events ordered after it — the gate check re-runs on every event.
     @MainActor
-    func flushEphemeralTail(toolCallId: String) async {
+    public func flushEphemeralTail(toolCallId: String) async {
         // The gate is being released (by the card OR the max-hold backstop) —
         // retire the wall-clock timer for it either way.
         cancelGateHold(toolCallId: toolCallId)
@@ -3209,27 +3314,27 @@ public final class AgentCoordinator {
 ///     (e.g. "this is the source thread") without attaching the note
 ///     to a random quote.
 @available(iOS 17.0, *)
-struct AgentCitation: Equatable, Identifiable {
-    var id: String {
+public struct AgentCitation: Equatable, Identifiable {
+    public var id: String {
         documentId
     }
 
-    let documentId: String
-    let ref: AgentDocRef
-    var docNote: String?
-    var entries: [AgentCitationEntry]
+    public let documentId: String
+    public let ref: AgentDocRef
+    public var docNote: String?
+    public var entries: [AgentCitationEntry]
 }
 
 @available(iOS 17.0, *)
-struct AgentCitationEntry: Equatable {
-    let toolCallId: String
-    let messageId: String
-    let quote: String?
-    let note: String?
-    let quoteAuthor: String?
+public struct AgentCitationEntry: Equatable {
+    public let toolCallId: String
+    public let messageId: String
+    public let quote: String?
+    public let note: String?
+    public let quoteAuthor: String?
     /// True when the cited words are the user's own. Carried from the
     /// `agent.citation` / `annotate.recorded` payload's `quoteIsSelf`.
-    var quoteIsSelf: Bool = false
+    public var quoteIsSelf: Bool = false
 }
 
 // MARK: - Portal-reducer-equivalent shapes
@@ -3238,11 +3343,11 @@ struct AgentCitationEntry: Equatable {
 /// reply + all interleaved tool calls / results into one turn so the
 /// chat reads as "user said → agent did/said". iOS does the same.
 @available(iOS 17.0, *)
-enum AgentTurn: Identifiable, Equatable {
+public enum AgentTurn: Identifiable, Equatable {
     case user(id: String, text: String)
     case assistant(AgentAssistantTurn)
 
-    var id: String {
+    public var id: String {
         switch self {
         case .user(let id, _): id
         case .assistant(let t): t.id
@@ -3255,18 +3360,18 @@ enum AgentTurn: Identifiable, Equatable {
 /// and the provider's disposition are what someone fixing the gateway needs,
 /// and interpolating them into the prose serves neither.
 @available(iOS 17.0, *)
-struct AgentTurnFailure: Equatable {
+public struct AgentTurnFailure: Equatable {
     /// Machine-readable failure code, e.g. `http_api_error`.
-    var code: String?
+    public var code: String?
     /// The humanized sentence naming the condition.
-    var message: String
+    public var message: String
     /// What the model provider reported, when the failure came from one.
-    var provider: AgentProviderFailureDetail?
+    public var provider: AgentProviderFailureDetail?
 
     /// Code and provider disposition as one quiet line, e.g.
     /// `http_api_error · HTTP 404 · NOT_FOUND · param=model`. Nil when the
     /// failure carries neither, so the bubble renders the message alone.
-    var detailLine: String? {
+    public var detailLine: String? {
         var parts: [String] = []
         if let code, !code.isEmpty { parts.append(code) }
         if let formatted = provider?.formatted { parts.append(formatted) }
@@ -3275,15 +3380,15 @@ struct AgentTurnFailure: Equatable {
 }
 
 @available(iOS 17.0, *)
-struct AgentAssistantTurn: Equatable, Identifiable {
-    var id: String
-    var parts: [AgentPart]
-    var stopReason: String?
-    var failure: AgentTurnFailure?
+public struct AgentAssistantTurn: Equatable, Identifiable {
+    public var id: String
+    public var parts: [AgentPart]
+    public var stopReason: String?
+    public var failure: AgentTurnFailure?
     /// Stored messages omit successful stop reasons. Only a busy session's
     /// trailing turn remains live when reconstructing its transcript.
-    var historyCompleted: Bool = false
-    var isComplete: Bool {
+    public var historyCompleted: Bool = false
+    public var isComplete: Bool {
         stopReason != nil || historyCompleted || failure != nil
     }
 
@@ -3291,14 +3396,14 @@ struct AgentAssistantTurn: Equatable, Identifiable {
     /// stopped — the marker the session leaves in history says whether the
     /// user stopped it. A stop is an outcome, not a failure, so it never
     /// reaches `failure`; a live stop ends the turn with no note at all.
-    var stopped: String?
+    public var stopped: String?
     /// Number of `annotate` tool calls made during this turn. Drives
     /// the "N citations" chip in the bubble footer.
-    var citationCount: Int = 0
+    public var citationCount: Int = 0
     /// Legacy Deep Research summary metadata set by
     /// `agent.deep_research.summary`, retained for transcript compatibility
     /// and citation reconstruction. It is not rendered.
-    var reportArtifact: AgentReportArtifact?
+    public var reportArtifact: AgentReportArtifact?
 
     /// End the turn the way the marker the session left in history says it
     /// ended. A stopped reply is an outcome, not a failure: the live view
@@ -3318,15 +3423,15 @@ struct AgentAssistantTurn: Equatable, Identifiable {
 /// persisted transcripts and the additive `agent.deep_research.summary` event.
 /// The retired completion card no longer renders this state.
 @available(iOS 17.0, *)
-struct AgentReportArtifact: Equatable {
-    let stoppedReason: String
-    let plan: [AgentDeepResearchPlanItem]
-    let treeUsage: AgentUsage?
-    let verification: AgentDeepResearchVerification
+public struct AgentReportArtifact: Equatable {
+    public let stoppedReason: String
+    public let plan: [AgentDeepResearchPlanItem]
+    public let treeUsage: AgentUsage?
+    public let verification: AgentDeepResearchVerification
 }
 
 @available(iOS 17.0, *)
-enum AgentPart: Equatable {
+public enum AgentPart: Equatable {
     case text(String)
     case thinking(String)
     case tool(AgentToolCall)
@@ -3345,24 +3450,24 @@ enum AgentPart: Equatable {
 }
 
 @available(iOS 17.0, *)
-struct AgentToolCall: Equatable, Identifiable {
-    var id: String {
+public struct AgentToolCall: Equatable, Identifiable {
+    public var id: String {
         toolCallId
     }
 
-    let toolCallId: String
-    let tool: String
+    public let toolCallId: String
+    public let tool: String
     // `args` / `argsSummary` / `argsKnown` are mutable so the live
     // `toolInputStart` → `toolStart` upgrade can fill them in without
     // replacing the whole part (which would lose the result if it raced
     // in first). `argsKnown` flips to true once the finalized
     // `tool.start` lands — the pending-state label uses this to
     // distinguish "args still streaming" from "args in, tool running".
-    var args: JSONAny
-    var argsSummary: String
-    var argsKnown: Bool
-    var result: AgentToolResult?
-    var durationMs: Double?
+    public var args: JSONAny
+    public var argsSummary: String
+    public var argsKnown: Bool
+    public var result: AgentToolResult?
+    public var durationMs: Double?
     // Causality gate state — only meaningful for the ephemeral tools
     // listed in `agentEphemeralTools`. While the card is
     // mid-dismiss-lifecycle, any subsequent SSE event that would
@@ -3371,15 +3476,15 @@ struct AgentToolCall: Equatable, Identifiable {
     // For non-ephemeral tools `pendingTail` stays empty for the part's
     // entire lifetime. Mirrors the portal's `pendingTail` /
     // `tailDismissed` fields on the same wire-shape part.
-    var pendingTail: [AgentEvent] = []
-    var tailDismissed: Bool = false
+    public var pendingTail: [AgentEvent] = []
+    public var tailDismissed: Bool = false
     // Per-child live-progress rows for a batch retrieval tool
     // (`search_many` / `fetch_many`), attached from `agent.tool.child.*`
     // events and kept sorted by `index`. The view projects each child back
     // through the singular ephemeral card it wraps. Empty for every non-batch
     // tool (and for a batch whose backend streams no child progress). Mirrors
     // the portal part's `children[]`.
-    var children: [AgentToolChild] = []
+    public var children: [AgentToolChild] = []
 }
 
 /// One child row of a batch retrieval tool (`search_many` / `fetch_many`),
@@ -3389,15 +3494,15 @@ struct AgentToolCall: Equatable, Identifiable {
 /// per-tool ephemeral card; it stays nil when a `child.result` lands before
 /// its `child.start`. Mirrors one element of the portal part's `children[]`.
 @available(iOS 17.0, *)
-struct AgentToolChild: Equatable, Identifiable {
-    var id: Int {
+public struct AgentToolChild: Equatable, Identifiable {
+    public var id: Int {
         index
     }
 
-    let index: Int
-    var tool: String?
-    var argsSummary: String
-    var result: AgentToolResult?
+    public let index: Int
+    public var tool: String?
+    public var argsSummary: String
+    public var result: AgentToolResult?
 }
 
 /// Derive the per-child pseudo-`AgentToolCall`s a batch retrieval tool
@@ -3427,7 +3532,7 @@ struct AgentToolChild: Equatable, Identifiable {
 /// `toolCallId#index` so SwiftUI identity is stable across the pending→settled
 /// transition. Mirrors the portal's projection in `parts.js`.
 @available(iOS 17.0, *)
-func agentBatchChildCalls(for call: AgentToolCall) -> [AgentToolCall] {
+public func agentBatchChildCalls(for call: AgentToolCall) -> [AgentToolCall] {
     let childTool = call.tool == "fetch_many" ? "fetch_document" : "search_documents"
 
     func makeChild(index: Int, tool: String, argsSummary: String, result: AgentToolResult?) -> AgentToolCall {
@@ -3512,61 +3617,61 @@ func agentBatchChildCalls(for call: AgentToolCall) -> [AgentToolCall] {
 /// events update its bounded accounting state, and `result` finalises status,
 /// summary, sources, and the authoritative token total.
 @available(iOS 17.0, *)
-struct AgentSubagentCard: Equatable, Identifiable {
-    var id: String {
+public struct AgentSubagentCard: Equatable, Identifiable {
+    public var id: String {
         subagentId
     }
 
-    let subagentId: String
+    public let subagentId: String
     /// Registry name of the specialist driving the child (e.g. `history-sweep`).
-    let specialist: String
+    public let specialist: String
     /// Short human-facing outcome set by the parent agent.
-    let title: String
+    public let title: String
     /// The natural-language brief — the child's first user message.
-    let task: String
+    public let task: String
     /// The parent tool call that spawned this child, when known.
-    let parentToolCallId: String?
+    public let parentToolCallId: String?
     /// Bounded scratch state for pending child tool-call identity. Child prose,
     /// reasoning, and completed tool payloads are deliberately not retained.
-    var childTurns: [AgentAssistantTurn] = []
+    public var childTurns: [AgentAssistantTurn] = []
     /// Documents this researcher has reached so far, accumulated LIVE from its
     /// child tool results (search hits, opened docs, trail walks) and deduped
     /// by documentId. Each is a minimal source-tintable ref — the research
     /// working-set surface and compact row summarize these refs as source
     /// badges while the run proceeds. Mirrors the portal card's `docs[]`.
-    var docs: [AgentResearchDoc] = []
+    public var docs: [AgentResearchDoc] = []
     /// Live counter retained for the compact researcher row: one per child tool call.
-    var stepCount: Int = 0
+    public var stepCount: Int = 0
     /// Rendered token total: completed requests plus each request's latest
     /// cumulative live usage snapshot. The terminal child result replaces it.
-    var tokens: Int = 0
+    public var tokens: Int = 0
     /// Cumulative provider usage for child requests whose terminal event arrived.
-    var completedUsageByMessage: [String: AgentUsage] = [:]
+    public var completedUsageByMessage: [String: AgentUsage] = [:]
     /// Latest cumulative provider usage by in-flight child message id.
-    var liveUsageByMessage: [String: AgentUsage] = [:]
+    public var liveUsageByMessage: [String: AgentUsage] = [:]
     /// Terminal status (`complete` / `failed` / `budget_exhausted`); `nil`
     /// while the child is still in flight.
-    var status: String?
+    public var status: String?
     /// Distilled finding the child returned to the parent on finalise.
-    var summary: String?
+    public var summary: String?
     /// Deliberate citations retained by a failed worker for a partial result.
-    var retainedCitationCount: Int = 0
+    public var retainedCitationCount: Int = 0
     /// Authoritative terminal code for deciding whether retained evidence is usable.
-    var failureCode: String?
+    public var failureCode: String?
     /// What the model provider reported about the request that killed this
     /// worker, when the failure came from one.
-    var failureProvider: AgentProviderFailureDetail?
+    public var failureProvider: AgentProviderFailureDetail?
 
     /// Code and provider disposition as one quiet line for a failed card, e.g.
     /// `http_api_error · HTTP 404 · NOT_FOUND · param=model`.
-    var failureDetailLine: String? {
+    public var failureDetailLine: String? {
         var parts: [String] = []
         if let failureCode, !failureCode.isEmpty { parts.append(failureCode) }
         if let formatted = failureProvider?.formatted { parts.append(formatted) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    var hasPartialResult: Bool {
+    public var hasPartialResult: Bool {
         status == "failed"
             && failureCode == "output_truncated"
             && retainedCitationCount > 0
@@ -3582,41 +3687,41 @@ struct AgentSubagentCard: Equatable, Identifiable {
 /// `sourceId` the source registry resolves to an icon/accent/label. Source
 /// identity rides this ref; the view never branches on a source name.
 @available(iOS 17.0, *)
-struct AgentResearchDoc: Equatable, Identifiable {
-    var id: String {
+public struct AgentResearchDoc: Equatable, Identifiable {
+    public var id: String {
         documentId
     }
 
-    let documentId: String
-    let title: String?
-    let sourceId: String
+    public let documentId: String
+    public let title: String?
+    public let sourceId: String
 }
 
 /// View-facing descriptor for one researcher panel on the research working-set
 /// surface — the projection `researchPanels(of:)` builds per sub-agent
 /// card in spawn order. Pure value type so the selector stays testable.
 @available(iOS 17.0, *)
-struct AgentResearchPanel: Equatable, Identifiable {
-    var id: String {
+public struct AgentResearchPanel: Equatable, Identifiable {
+    public var id: String {
         subagentId
     }
 
-    let subagentId: String
-    let specialist: String
-    let title: String
-    let task: String
-    let docs: [AgentResearchDoc]
-    let stepCount: Int
-    let tokens: Int
-    let status: String?
-    let summary: String?
+    public let subagentId: String
+    public let specialist: String
+    public let title: String
+    public let task: String
+    public let docs: [AgentResearchDoc]
+    public let stepCount: Int
+    public let tokens: Int
+    public let status: String?
+    public let summary: String?
 }
 
 /// Tool names whose live cards self-dismiss; both the resume filter and
 /// the causality gate key off this single set. Mirrors the portal's
 /// `EPHEMERAL_TOOLS`.
 @available(iOS 17.0, *)
-let agentEphemeralTools: Set<String> = AgentToolCards.ephemeralTools.union([
+public let agentEphemeralTools: Set<String> = AgentToolCards.ephemeralTools.union([
     // Visible only until `agent.subagent.spawned` replaces it with the stable
     // worker row; also dropped from rebuilt history.
     "spawn_subagent",
@@ -3624,11 +3729,11 @@ let agentEphemeralTools: Set<String> = AgentToolCards.ephemeralTools.union([
 
 /// Orchestration calls that never own durable transcript content.
 @available(iOS 17.0, *)
-let agentOrchestrationTools: Set<String> = ["spawn_subagent", "join_subagents"]
+public let agentOrchestrationTools: Set<String> = ["spawn_subagent", "join_subagents"]
 
 /// Panel-only or fully invisible tools skipped at input/start time.
 @available(iOS 17.0, *)
-let agentHiddenTranscriptTools: Set<String> = ["plan", "join_subagents"]
+public let agentHiddenTranscriptTools: Set<String> = ["plan", "join_subagents"]
 
 @available(iOS 17.0, *)
 func streamEventIsNewer(_ id: String?, than cursor: Int?) -> Bool {
@@ -3643,7 +3748,7 @@ func streamEventIsNewer(_ id: String?, than cursor: Int?) -> Bool {
 /// causality gate — there is no single card to drive its flush, and its answer
 /// text must stream immediately after the batch result rather than park.
 @available(iOS 17.0, *)
-let agentBatchTools: Set<String> = [
+public let agentBatchTools: Set<String> = [
     "search_many",
     "fetch_many",
 ]
@@ -3660,7 +3765,7 @@ let agentBatchTools: Set<String> = [
 /// Scaled by the recording-pacing multiplier, like the card's own reveal
 /// timings, so a deliberately-slowed demo recording isn't cut short.
 @available(iOS 17.0, *)
-let agentEphemeralGateMaxHoldSeconds: Double = 1.5 * AppBuild.ephemeralRecordingPacingMultiplier
+public let agentEphemeralGateMaxHoldSeconds: Double = 1.5 * AppBuild.ephemeralRecordingPacingMultiplier
 
 /// Humanize a structured tool result's `resultType` for the generic
 /// Brain action card: "open_loop.ledger_appended" → "Open loop

@@ -4,9 +4,9 @@
 import * as z from "zod/v4";
 import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
 import { sourceTypeOf, type FilterRef, type SourceFilter } from "@omnesis/types";
+import { labFeatureEnabled } from "../lab/store.js";
 import { isScopeQuarantined } from "./scope-quarantine.js";
 
-import { labFeatureEnabled } from "../lab/store.js";
 import { filterFieldsFor } from "./filter-fields.js";
 import { filterSourceName, readSourceFilterReadiness } from "./filter-readiness.js";
 import { FILTER_PEOPLE_FIELD } from "./filter-sql.js";

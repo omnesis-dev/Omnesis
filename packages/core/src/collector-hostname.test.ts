@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { collectorHostname, deviceNameHost, hostNameStem } from "./collector-hostname.js";
+import {
+  collectorHostname,
+  computerDisplayName,
+  deviceNameHost,
+  hostNameStem,
+} from "./collector-hostname.js";
 
 describe("collectorHostname", () => {
   const system = () => "gateway";
@@ -55,5 +60,34 @@ describe("deviceNameHost", () => {
 
   test("falls back to the raw hostname when nothing of it survives", () => {
     expect(deviceNameHost({}, () => "...")).toBe("...");
+  });
+});
+
+describe("computerDisplayName", () => {
+  const systemHostname = () => "Maya-MacBook-Air.local";
+
+  test("is the name the owner gave this Mac", () => {
+    expect(
+      computerDisplayName({
+        platform: "darwin",
+        systemHostname,
+        readComputerName: () => "Maya’s MacBook Air\n",
+      }),
+    ).toBe("Maya’s MacBook Air");
+  });
+
+  test("falls back to the hostname without its mDNS suffix", () => {
+    const failing = () => {
+      throw new Error("scutil unavailable");
+    };
+    expect(
+      computerDisplayName({ platform: "darwin", systemHostname, readComputerName: failing }),
+    ).toBe("Maya-MacBook-Air");
+    expect(
+      computerDisplayName({ platform: "darwin", systemHostname, readComputerName: () => " " }),
+    ).toBe("Maya-MacBook-Air");
+    expect(computerDisplayName({ platform: "linux", systemHostname: () => "server" })).toBe(
+      "server",
+    );
   });
 });

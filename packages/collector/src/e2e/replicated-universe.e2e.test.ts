@@ -21,11 +21,11 @@ import "./synth-env.js";
 import SqliteDatabase from "better-sqlite3";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { loadSourceFixtureJson, loadUniverse } from "@omnesis/providers-synth-common";
+import { sourceParamsFingerprint } from "@omnesis/core";
+import { snapshotParamsMatch } from "@omnesis/gateway/src/absence/snapshot-binding.js";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 import { getDocumentCount } from "./helpers.js";
 import { waitForCondition } from "./multi-collector-harness.js";
-import { sourceParamsFingerprint } from "@omnesis/core";
-import { snapshotParamsMatch } from "@omnesis/gateway/src/absence/snapshot-binding.js";
 
 const UNIVERSE = "replicated";
 const THINGS = "things:local";

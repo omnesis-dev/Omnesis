@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
-import { TaskExecutionError } from "../../scheduler/types.js";
-import { InventoryParamsChangedError } from "../../data/repositories/MembershipInventoryRepository.js";
-import { ProviderId, SourceId } from "@omnesis/types";
 import { randomUUID } from "node:crypto";
+import { ProviderId, SourceId } from "@omnesis/types";
 import { sourceParamsFingerprint } from "@omnesis/core";
 import { afterEach, expect, test, vi } from "vitest";
+import {
+  InventoryParamsChangedError,
+  inventoryWasReconciled,
+  pruneMembershipInventories,
+} from "../../data/repositories/MembershipInventoryRepository.js";
+import { TaskExecutionError } from "../../scheduler/types.js";
 import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../../db.js";
 import { directWriteGate } from "../../write-gate.js";
-import { MembershipInventoryService } from "./MembershipInventoryService.js";
-import type { DocumentServiceDeps } from "./DocumentService.js";
 import {
   preparePendingSourcePage,
   acknowledgePendingSourcePage,
@@ -26,10 +28,8 @@ import {
   listDueAbsences,
   sweepDueAbsences,
 } from "../../data/repositories/AbsenceRepository.js";
-import {
-  inventoryWasReconciled,
-  pruneMembershipInventories,
-} from "../../data/repositories/MembershipInventoryRepository.js";
+import { MembershipInventoryService } from "./MembershipInventoryService.js";
+import type { DocumentServiceDeps } from "./DocumentService.js";
 import type { MembershipInventoryPage } from "@omnesis/source-sdk";
 
 const databases: ReturnType<typeof createDatabase>[] = [];

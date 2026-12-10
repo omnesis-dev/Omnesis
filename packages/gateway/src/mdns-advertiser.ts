@@ -41,6 +41,19 @@ const log = createLogger("gateway").child("mdns");
 export const DEFAULT_MDNS_ENABLED = true;
 export const DEFAULT_MDNS_HOSTNAME = "omnesis.local";
 
+/**
+ * Whether the gateway advertises itself on the LAN. `gateway.mdns.enabled`
+ * turns it off in config; `OMNESIS_MDNS_DISABLE=1` turns it off for a
+ * gateway whose launcher owns its reachability, such as a synthetic test
+ * gateway or one the Mac app runs on loopback behind the cloud relay.
+ */
+export function mdnsAdvertisingEnabled(
+  config: { enabled?: boolean } | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (config?.enabled ?? DEFAULT_MDNS_ENABLED) && env.OMNESIS_MDNS_DISABLE !== "1";
+}
+
 /** `_omnesis._tcp.local` — the DNS-SD service type the gateway advertises. */
 const SERVICE_TYPE = "_omnesis._tcp.local";
 

@@ -107,4 +107,31 @@ describe("models landing layout", () => {
     });
     expect(host.querySelector(".cap-card-behavior")?.textContent).toBe("Effort high");
   });
+
+  it("shows the progress of a private model set up automatically, or why there is none", async () => {
+    await act(async () => {
+      render(h(CapabilityGrid, {
+        overview: {
+          capabilities: [
+            { role: "transcriber", title: "Transcriber", description: "Transcribes audio.", icon: "mic", section: "core" },
+            { role: "ocr", title: "OCR", description: "Reads images.", icon: "scan", section: "core" },
+          ],
+          inference: { assignments: {} },
+          assignmentDisplays: {},
+          localSetup: {
+            transcriber: { state: "downloading", modelId: "whisper-small", name: "Whisper small", sizeBytes: 2 * 1024 ** 3 },
+            ocr: { state: "unavailable", reason: "No private model can do this on this computer yet." },
+          },
+          activeDownloads: [
+            { modelId: "whisper-small", progress: { downloadedBytes: 640 * 1024 ** 2, totalBytes: 2 * 1024 ** 3 } },
+          ],
+        },
+        onConfigureBackends: vi.fn(),
+      }), host);
+    });
+    expect([...host.querySelectorAll(".cap-card-setup")].map((n) => n.textContent)).toEqual([
+      "Setting up · 640.0 MB of 2.00 GB",
+      "No private model can do this on this computer yet.",
+    ]);
+  });
 });

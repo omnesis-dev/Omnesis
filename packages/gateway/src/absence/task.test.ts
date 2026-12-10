@@ -13,8 +13,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { getActivePriority, runWithPriority } from "../priority.js";
-import type { AbsenceImportPolicy, AbsenceImportWindow } from "./import-window.js";
 import { createAbsenceSweepTask } from "./task.js";
+import type { AbsenceImportPolicy, AbsenceImportWindow } from "./import-window.js";
 import type { DueAbsence, AbsenceCascade } from "../data/repositories/AbsenceRepository.js";
 import type { Scheduler } from "../scheduler/scheduler.js";
 import type { TaskContext } from "../scheduler/types.js";

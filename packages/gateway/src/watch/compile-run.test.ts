@@ -476,7 +476,7 @@ describe("recording never costs the operator their work", () => {
     const recorder = new WatchCompileRecorder({
       writeGate: gate,
       transcripts: {
-        save: () => {
+        saveAsync: async () => {
           throw new Error("the disk is full");
         },
       },

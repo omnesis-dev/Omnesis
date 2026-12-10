@@ -28,6 +28,7 @@ import { UpdateLockBusyError } from "@omnesis/core";
 import { ConflictError, ServiceUnavailableError } from "../errors.js";
 import type { FleetUpdatePlan } from "@omnesis/core";
 import type { FleetUpdateService } from "./FleetUpdateService.js";
+import type { ManagedInstallationService } from "./ManagedInstallationService.js";
 import type {
   PortalFleetUpdateCapability,
   PortalFleetUpdateLauncher,
@@ -52,6 +53,8 @@ export interface HostFleetUpdateServiceOptions {
   getReleaseCheck(): ReleaseCheckSnapshot | null;
   fleetUpdate: FleetUpdateService;
   launcher: PortalFleetUpdateLauncher;
+  /** A program that manages the installation updates it; the portal shows why it cannot. */
+  managedInstallation?: Pick<ManagedInstallationService, "refusal" | "assert">;
   now?: () => Date;
   randomId?: () => string;
 }
@@ -246,20 +249,23 @@ export class HostFleetUpdateService {
     capability: PortalFleetUpdateCapability;
   }): HostFleetUpdatePlan {
     const fleet = this.options.fleetUpdate.plan(input.targetVersion);
+    const managed = this.options.managedInstallation?.refusal({ action: "runtime.update" });
+    const capability = managed
+      ? { supported: false, unsupportedReason: managed.message }
+      : input.capability;
     return {
       id: input.id,
       currentVersion: input.currentVersion,
       targetVersion: input.targetVersion,
       releaseCheckedAt: input.releaseCheckedAt,
-      supported: input.capability.supported,
-      ...(input.capability.unsupportedReason
-        ? { unsupportedReason: input.capability.unsupportedReason }
-        : {}),
+      supported: capability.supported,
+      ...(capability.unsupportedReason ? { unsupportedReason: capability.unsupportedReason } : {}),
       devices: fleet.devices,
     };
   }
 
   async start(requestedPlanId: string): Promise<PortalFleetUpdateOperation> {
+    this.options.managedInstallation?.assert({ action: "runtime.update" });
     const existing = readPortalFleetUpdateOperation(this.options.configDir);
     const plan =
       this.releasePlan() ?? (existing?.state === "failed" ? this.retryPlan(existing) : null);

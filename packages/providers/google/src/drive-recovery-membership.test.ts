@@ -3,8 +3,8 @@
 
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { MembershipInventoryContext, SyncCursor, SyncResult } from "@omnesis/source-sdk";
 import { createDriveSource, createMockDrive, makeDriveFile } from "./testing/mock-google.js";
+import type { MembershipInventoryContext, SyncCursor, SyncResult } from "@omnesis/source-sdk";
 
 const OLD_ID = "retained-old-drive-file";
 const CUTOFF = "2025-01-01T00:00:00.000Z";

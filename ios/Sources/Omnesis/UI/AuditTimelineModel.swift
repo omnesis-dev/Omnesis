@@ -13,44 +13,71 @@ import Observation
 /// fails keeps its error to itself for the same reason.
 @MainActor
 @Observable
-final class AuditTimelineModel {
-    struct Page<Item: Sendable>: Sendable {
-        let items: [Item]
-        let nextCursor: String?
+public final class AuditTimelineModel {
+    public struct Page<Item: Sendable>: Sendable {
+        public let items: [Item]
+        public let nextCursor: String?
+
+        public init(items: [Item], nextCursor: String?) {
+            self.items = items
+            self.nextCursor = nextCursor
+        }
     }
 
     /// How each ledger is read. Reviews and activity are nil when the gateway
     /// has no Watches feature, so they are never asked.
-    struct Loaders: Sendable {
-        var answers: @Sendable (_ cursor: String?) async throws -> Page<PrivacyExchangePresentation>
-        var direct: @Sendable (_ limit: Int) async throws -> [DirectAuditSessionSummary]
-        var reviews: (@Sendable (_ cursor: String?) async throws -> Page<PrivacySubscriptionApprovalSummary>)?
-        var activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)?
+    public struct Loaders: Sendable {
+        public var answers: @Sendable (_ cursor: String?) async throws -> Page<PrivacyExchangePresentation>
+        public var direct: @Sendable (_ limit: Int) async throws -> [DirectAuditSessionSummary]
+        public var reviews: (@Sendable (_ cursor: String?) async throws -> Page<PrivacySubscriptionApprovalSummary>)?
+        public var activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)?
+
+        public init(
+            answers: @escaping @Sendable (_ cursor: String?) async throws -> Page<PrivacyExchangePresentation>,
+            direct: @escaping @Sendable (_ limit: Int) async throws -> [DirectAuditSessionSummary],
+            reviews: (@Sendable (_ cursor: String?) async throws -> Page<PrivacySubscriptionApprovalSummary>)? = nil,
+            activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)? = nil
+        ) {
+            self.answers = answers
+            self.direct = direct
+            self.reviews = reviews
+            self.activity = activity
+        }
     }
 
-    struct Stream {
-        var entries: [AuditTimelineEntry] = []
+    public struct Stream {
+        public internal(set) var entries: [AuditTimelineEntry] = []
         var paging = CursorPagingState()
-        var loaded = false
-        var error: Error?
-        var unavailable = false
+        public internal(set) var loaded = false
+        public internal(set) var error: Error?
+        public internal(set) var unavailable = false
         /// A Direct list that came back at its limit: older sessions exist
         /// that no page can fetch.
-        var capped = false
+        public internal(set) var capped = false
 
-        var partial: Bool {
+        public var partial: Bool {
             paging.countIsPartial || capped
+        }
+
+        /// An older page is being read.
+        public var loadingMore: Bool {
+            paging.isLoadingMore
+        }
+
+        /// Why the last older page could not be read, until the next attempt.
+        public var loadMoreError: Error? {
+            paging.paginationError
         }
     }
 
     /// The Direct list has no cursor; it returns this many newest sessions.
-    static let directLimit = 100
-    static let pageSize = 50
+    public static let directLimit = 100
+    public static let pageSize = 50
 
     private let loaders: Loaders
     private(set) var streams: [AuditTimelineSource: Stream] = [:]
 
-    init(loaders: Loaders) {
+    public init(loaders: Loaders) {
         self.loaders = loaders
     }
 
@@ -63,20 +90,20 @@ final class AuditTimelineModel {
     #endif
 
     /// The ledgers this gateway is asked for.
-    var sources: [AuditTimelineSource] {
+    public var sources: [AuditTimelineSource] {
         var sources: [AuditTimelineSource] = [.answer, .direct]
         if loaders.reviews != nil { sources.append(.reviews) }
         if loaders.activity != nil { sources.append(.watches) }
         return sources
     }
 
-    func stream(_ source: AuditTimelineSource) -> Stream {
+    public func stream(_ source: AuditTimelineSource) -> Stream {
         streams[source] ?? Stream()
     }
 
     /// The kinds the selector offers: a kind whose every ledger is
     /// unavailable is not one this gateway can show.
-    var kinds: [AuditTimelineKind] {
+    public var kinds: [AuditTimelineKind] {
         let present = sources.filter { !stream($0).unavailable }
         return AuditTimelineKind.allCases.filter { kind in
             kind == .all || present.contains { $0.kind == kind }
@@ -84,17 +111,17 @@ final class AuditTimelineModel {
     }
 
     /// Every exchange loaded, newest first, for the reviews pinned on top.
-    var exchanges: [PrivacyExchangePresentation] {
+    public var exchanges: [PrivacyExchangePresentation] {
         stream(.answer).entries.compactMap {
             if case .answer(let exchange) = $0.value { exchange } else { nil }
         }
     }
 
-    func activeSources(for kind: AuditTimelineKind) -> [AuditTimelineSource] {
+    public func activeSources(for kind: AuditTimelineKind) -> [AuditTimelineSource] {
         sources.filter { (kind == .all || $0.kind == kind) && !stream($0).unavailable }
     }
 
-    func window(for kind: AuditTimelineKind) -> AuditTimelineWindow {
+    public func window(for kind: AuditTimelineKind) -> AuditTimelineWindow {
         auditTimelineWindow(activeSources(for: kind).map { source in
             let state = stream(source)
             return AuditTimelineStream(
@@ -107,18 +134,18 @@ final class AuditTimelineModel {
     }
 
     /// Every agent named anywhere in what is loaded.
-    var agents: [String] {
+    public var agents: [String] {
         auditTimelineAgents(sources.flatMap { stream($0).entries })
     }
 
-    func isLoaded(_ kind: AuditTimelineKind) -> Bool {
+    public func isLoaded(_ kind: AuditTimelineKind) -> Bool {
         activeSources(for: kind).allSatisfy { stream($0).loaded }
     }
 
     // MARK: Loading
 
     /// Reads the first page of every ledger at once.
-    func refresh() async {
+    public func refresh() async {
         await withTaskGroup(of: Void.self) { group in
             for source in sources {
                 group.addTask { await self.refresh(source) }
@@ -126,7 +153,7 @@ final class AuditTimelineModel {
         }
     }
 
-    func refresh(_ source: AuditTimelineSource) async {
+    public func refresh(_ source: AuditTimelineSource) async {
         var state = stream(source)
         let request = state.paging.beginRefresh()
         streams[source] = state
@@ -156,7 +183,7 @@ final class AuditTimelineModel {
     }
 
     /// Reads the next page of every ledger the window is waiting on.
-    func loadOlder(for kind: AuditTimelineKind) async {
+    public func loadOlder(for kind: AuditTimelineKind) async {
         let next = window(for: kind).next
         await withTaskGroup(of: Void.self) { group in
             for source in next {
@@ -253,7 +280,7 @@ extension AuditTimelineModel.Loaders {
 
     /// The paired gateway's ledgers. Reviews and activity are read only
     /// where the gateway offers Watches.
-    static func gateway(privacy: PrivacyClient, watches: WatchesClient?, watchesEnabled: Bool) -> Self {
+    public static func gateway(privacy: PrivacyClient, watches: WatchesClient?, watchesEnabled: Bool) -> Self {
         let pageSize = AuditTimelineModel.pageSize
         var loaders = Self(
             answers: { cursor in

@@ -21,11 +21,13 @@ import {
 } from "./gateway-signup-contract.js";
 import { readOrCreateGatewayOwnerKey, type registerGatewayKey } from "./gateway-key-client.js";
 
-const { hostname } = vi.hoisted(() => ({ hostname: vi.fn<() => string>() }));
-vi.mock(import("node:os"), async (original) => {
+const { computerDisplayName } = vi.hoisted(() => ({
+  computerDisplayName: vi.fn<() => string>(),
+}));
+vi.mock(import("@omnesis/core"), async (original) => {
   const actual = await original();
-  hostname.mockImplementation(actual.hostname);
-  return { ...actual, hostname };
+  computerDisplayName.mockImplementation(() => actual.computerDisplayName());
+  return { ...actual, computerDisplayName };
 });
 
 let directory: string, ownerKeyFile: string;
@@ -99,7 +101,7 @@ test("start names which view the person sees first, signing in unless told to cr
 });
 
 test("a machine name with nothing printable is left out of the signed request", async () => {
-  hostname.mockReturnValueOnce("\u0001\u0002");
+  computerDisplayName.mockReturnValueOnce("\u0001\u0002");
   const relay = fakeSignupRelay();
   await client(relay).start(signal());
   expect(relay.started()).not.toHaveProperty("displayName");

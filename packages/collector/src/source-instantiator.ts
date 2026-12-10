@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  sourcePermissionScopeDigest,
   createLogger,
   sourceParamsFingerprint,
   DEFAULT_CONFIG_DIR,
@@ -722,6 +723,12 @@ async function setupSourceDefinition(
             selfIdentity: def.selfIdentity,
             unitName: def.unitName,
             instance,
+            permissionRequirements: def.permissionRequirements,
+            permissionScopeDigest: sourcePermissionScopeDigest(
+              def.id,
+              String(accountId),
+              sourceConfig?.params,
+            ),
             factoryParamsFingerprint,
             pushBased: def.pushBased,
             defaultSyncInterval: def.defaultSyncInterval,
@@ -1035,6 +1042,12 @@ async function setupProviderDefinition(
           selfIdentity: sourceDef.selfIdentity,
           unitName: sourceDef.unitName,
           instance,
+          permissionRequirements: sourceDef.permissionRequirements ?? def.permissionRequirements,
+          permissionScopeDigest: sourcePermissionScopeDigest(
+            sourceDef.id,
+            String(accountId),
+            sourceConfig?.params,
+          ),
           factoryParamsFingerprint,
           pushBased: sourceDef.pushBased,
           defaultSyncInterval: sourceDef.defaultSyncInterval,

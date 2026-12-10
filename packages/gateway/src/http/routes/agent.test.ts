@@ -2057,6 +2057,36 @@ describe("GET /agent/events — dead-connection reclamation", () => {
   });
 });
 
+describe("GET /agent/events — a disposed service ends its streams", () => {
+  // A model change replaces the agent service. No event reaches the old
+  // service's listeners again, so an open stream must end: otherwise the
+  // client keeps a live-looking connection (heartbeats continue) that never
+  // carries the new model's answers.
+  test("disposing the service ends every open stream so its clients reconnect", async () => {
+    const svc = makeTurnService();
+    const evApp = buildApp(svc);
+    const res = await evApp.request("/agent/events");
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    await reader.read(); // initial heartbeat — listener registered
+    await svc.dispose();
+    let done = false;
+    for (let i = 0; i < 5 && !done; i++) ({ done } = await reader.read());
+    expect(done).toBe(true);
+  });
+
+  test("a stream opened on a disposing service ends at once instead of staying silent", async () => {
+    const svc = makeTurnService();
+    const evApp = buildApp(svc, { heartbeatMs: 10 });
+    const disposal = svc.dispose();
+    const res = await evApp.request("/agent/events");
+    expect(res.status).toBe(200);
+    const text = await res.text(); // resolves only once the stream has ended
+    expect(text).toContain("hb");
+    await disposal;
+  });
+});
+
 describe("GET /agent/events — SSE resume (Last-Event-ID)", () => {
   test("emits id: lines on live events so a client can record a resume point", async () => {
     const svc = makeTurnService();

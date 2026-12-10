@@ -52,6 +52,7 @@ import {
 import { nodePathProbe } from "./path-probe-node.js";
 import { executionModeOf, type ExecutionMode } from "./execution-mode.js";
 import { settingSpecsFromParams } from "./source-descriptor.js";
+import type { SourcePermissionDeclaration } from "./permissions.js";
 import type { MembershipInventoryContext } from "./membership-inventory.js";
 import type { FilterListProducers } from "./filter-lists.js";
 import type { ConnectionState } from "./connection-state.js";
@@ -89,6 +90,7 @@ import type {
   SourceMultiDeviceContract,
   WidgetOrigins,
   WidgetRendererSpec,
+  SourceSetupGuideContent,
 } from "./source-descriptor.js";
 import type { SourceState } from "./source-state.js";
 import type { ProviderBrokerSpec } from "./broker-spec.js";
@@ -267,6 +269,8 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
    * Missing inputs and incomplete discovery are unavailable, not readable.
    */
   probeReadAccess?(options: { signal: AbortSignal }): Promise<SourceReadAccessResult>;
+  /** Fresh access to declared permission scope, e.g. required roots; never enumeration coverage. */
+  probePermissionAccess?(options: { signal: AbortSignal }): Promise<SourceReadAccessResult>;
   /**
    * Fresh inspection of the encrypted local stores this source keeps on the
    * collector host, run inside the collector daemon for the host's health
@@ -610,7 +614,7 @@ export interface SourceDefinition<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
   TFields extends SettingFields = NoConfigFields,
-> {
+> extends SourcePermissionDeclaration {
   readonly type: "source";
 
   // ── Metadata ──────────────────────────────────────────────────
@@ -679,7 +683,9 @@ export interface SourceDefinition<
   /** See `SourceDescriptor.gatewayHosted`. */
   gatewayHosted?: boolean;
   /** See `SourceDescriptor.setupGuide`. */
-  setupGuide?: "browser-extension";
+  setupGuide?: string;
+  /** See `SourceDescriptor.setupGuideContent`. */
+  setupGuideContent?: SourceSetupGuideContent;
   /** Icon for portal */
   icon?: SourceIcon;
   /**
@@ -1012,7 +1018,7 @@ export interface ProviderSourceEntry<
   TCursor extends SyncCursor = SyncCursor,
   TState extends SourceState = SourceState,
   TFields extends SettingFields = NoConfigFields,
-> {
+> extends SourcePermissionDeclaration {
   id: string;
   name: string;
   description: string;
@@ -1042,7 +1048,9 @@ export interface ProviderSourceEntry<
   /** See `SourceDescriptor.gatewayHosted`. */
   gatewayHosted?: boolean;
   /** See `SourceDescriptor.setupGuide`. */
-  setupGuide?: "browser-extension";
+  setupGuide?: string;
+  /** See `SourceDescriptor.setupGuideContent`. */
+  setupGuideContent?: SourceSetupGuideContent;
   icon?: SourceIcon;
   /** See `SourceDefinition.attribution`. */
   attribution?: SourceAttribution;
@@ -1160,7 +1168,7 @@ export interface ProviderSourceEntry<
  * });
  * ```
  */
-export interface ProviderDefinition<TContext = unknown> {
+export interface ProviderDefinition<TContext = unknown> extends SourcePermissionDeclaration {
   readonly type: "provider";
 
   // ── Metadata ──────────────────────────────────────────────────

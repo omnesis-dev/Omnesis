@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { execFileSync } from "node:child_process";
 import { hostname as osHostname } from "node:os";
 
 /** Names the machine a collector reports, in place of the system hostname. */
@@ -60,4 +61,36 @@ export function deviceNameHost(
   if (override) return override;
   const raw = systemHostname();
   return hostNameStem(raw) || raw;
+}
+
+/**
+ * The name a person gave this computer, for showing to them: the Mac's
+ * Computer Name from System Settings ("Maya's MacBook Air"), or elsewhere the
+ * system hostname without an mDNS `.local` suffix. `readComputerName` is the
+ * macOS lookup; a failure falls back to the hostname.
+ */
+export function computerDisplayName(
+  options: {
+    platform?: NodeJS.Platform;
+    systemHostname?: () => string;
+    readComputerName?: () => string;
+  } = {},
+): string {
+  if ((options.platform ?? process.platform) === "darwin") {
+    try {
+      const name = (options.readComputerName ?? readMacComputerName)().trim();
+      if (name) return name;
+    } catch {
+      // The hostname below still names the machine.
+    }
+  }
+  return (options.systemHostname ?? osHostname)().replace(/\.local\.?$/iu, "");
+}
+
+function readMacComputerName(): string {
+  return execFileSync("/usr/sbin/scutil", ["--get", "ComputerName"], {
+    encoding: "utf8",
+    timeout: 2000,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
 }
