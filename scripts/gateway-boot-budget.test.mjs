@@ -283,9 +283,19 @@ describe("every E2E test that boots a gateway in its body", () => {
     return { consts, fileTimeout };
   };
 
-  /** A proven lower bound in milliseconds; unknown expressions fail closed. */
+  /**
+   * Milliseconds, with the shared budget substituted; undefined when not a plain
+   * sum or product. A conditional, such as a per-platform allowance, counts as
+   * its smaller branch, so the limit has to cover the boots on every platform.
+   */
   const evaluate = (expr, consts, seen = new Set()) => {
     if (ts.isParenthesizedExpression(expr)) return evaluate(expr.expression, consts, seen);
+    if (ts.isConditionalExpression(expr)) {
+      const whenTrue = evaluate(expr.whenTrue, consts, seen);
+      const whenFalse = evaluate(expr.whenFalse, consts, seen);
+      if (whenTrue === undefined || whenFalse === undefined) return undefined;
+      return Math.min(whenTrue, whenFalse);
+    }
     if (ts.isNumericLiteral(expr)) {
       const value = Number(expr.text);
       return Number.isFinite(value) ? value : undefined;
@@ -294,13 +304,6 @@ describe("every E2E test that boots a gateway in its body", () => {
       return budgetMs;
     if (ts.isIdentifier(expr) && consts.has(expr.text) && !seen.has(expr.text)) {
       return evaluate(consts.get(expr.text), consts, new Set([...seen, expr.text]));
-    }
-    if (ts.isConditionalExpression(expr)) {
-      // Both branches must cover the boots, independently of the current platform.
-      const whenTrue = evaluate(expr.whenTrue, consts, seen);
-      const whenFalse = evaluate(expr.whenFalse, consts, seen);
-      if (whenTrue === undefined || whenFalse === undefined) return undefined;
-      return Math.min(whenTrue, whenFalse);
     }
     if (ts.isBinaryExpression(expr)) {
       const left = evaluate(expr.left, consts, seen);
