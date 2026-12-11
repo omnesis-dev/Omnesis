@@ -56,6 +56,12 @@ export async function finishSourceRollback(
   // Another start of this recovery, or an update, finished it first.
   if (!state || state.method !== "source" || state.rootDir !== rootDir) return "nothing-unfinished";
   if (state.phase === "complete") return "nothing-unfinished";
+  if (state.phase === "runtime-starting") {
+    throw new CliError(
+      "The target may have written forward-only state. Keep the target installed and repair forward; an older build cannot be restored without a coherent pre-update backup.",
+      EXIT_FAILURE,
+    );
+  }
 
   const commit = state.lastCompletedCommit;
   const head = await deps

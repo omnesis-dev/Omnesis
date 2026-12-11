@@ -44,6 +44,23 @@ function host(options: { state: string | null; head?: string; buildExit?: number
 }
 
 describe("finishSourceRollback", () => {
+  it("runtime-starting refuses old-build recovery before invoking any command", async () => {
+    const h = host({
+      state: JSON.stringify({
+        version: 1,
+        method: "source",
+        rootDir,
+        phase: "runtime-starting",
+        targetCommit: target,
+        lastCompletedCommit: completed,
+      }),
+      head: target,
+    });
+    await expect(finishSourceRollback(rootDir, h.deps)).rejects.toThrow(/forward|target/u);
+    expect(h.ran).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
   it.each(["applying", "rolling-back"] as const)(
     "rebuilds the last completed commit of a %s record and records it complete",
     async (phase) => {

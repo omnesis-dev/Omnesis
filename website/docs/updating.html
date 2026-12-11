@@ -487,25 +487,33 @@
 
         <h3 id="update-failures">If it fails</h3>
         <p>
-          A build that does not compile, or a gateway that does not come back healthy, returns the
-          machine to the release it was running and restarts it there. <kbd>Ctrl</kbd>+<kbd>C</kbd>
-          during the install or the health wait does the same once the running step has stopped.
-          Once the gateway serves the new release nothing is undone; a collector the update did not
-          reach is reported with the command to restart it.
+          A failed install or build restores the previous code before any target daemon is started.
+          Once starting a target daemon has been attempted, it may already have changed durable
+          state. A failed restart, interrupted health wait or unhealthy gateway therefore keeps the
+          target installed for forward repair. Roles the update left stopped remain stopped; the
+          update does not start an older reader against newer data or report the target healthy.
         </p>
         <p>
           The health wait lasts up to ten minutes, so a long migration can finish. A gateway whose
           process has exited does not use that time: when the service manager (systemd or launchd)
           has relaunched it twice during the wait, or has held no gateway process for 15 seconds,
-          the update rolls back at once. A gateway that is still running keeps the whole wait.
+          the update reports failure at once. A gateway that is still running keeps the whole wait.
+          Check <code>omnesis service status</code> and service logs, then repair on the target or
+          update forward.
         </p>
         <p>
-          Rolling back the code does not roll back the data. If the new gateway got far enough to
-          run its migrations, the previous release keeps running on the migrated database. Sources
-          keep their sync positions and continue where they left off, unless the newer version
-          changed how the gateway reads them; only those sources sync again from the start. An
-          existing backup can restore the data state it captured; see
-          <a href="#restore">Restore</a>.
+          Rolling back code does not roll back files, databases or source checkpoints. The recovery
+          boundary is recorded before a target launch; a later service start or source-recovery
+          command keeps that target rather than automatically restoring the previous checkout. To
+          return to an older build, restore a coherent pre-update backup as described under
+          <a href="#restore">Restore</a>. The update takes no backup unless requested.
+        </p>
+        <p>
+          An older updater that cannot hand control to the installed build still follows its own
+          recovery rules. For a controlled first update, stop the services first, install with
+          <code>--no-restart</code>, then start the gateway, verify it is healthy on the target, and
+          start the collectors. <code>--no-restart</code> does not stop a running service for you.
+          Start only the roles that were running before the update.
         </p>
         <p>
           Reading a migrated database does not make a downgrade safe. An older gateway may ignore
