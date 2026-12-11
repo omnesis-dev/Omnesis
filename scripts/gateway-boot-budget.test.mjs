@@ -284,8 +284,8 @@ describe("every E2E test that boots a gateway in its body", () => {
   };
 
   /**
-   * Milliseconds, with the shared budget substituted; undefined when not a plain
-   * sum or product. A conditional, such as a per-platform allowance, counts as
+   * A finite lower bound in milliseconds, with the shared budget substituted.
+   * Unknown expressions fail closed. A conditional, such as a per-platform allowance, counts as
    * its smaller branch, so the limit has to cover the boots on every platform.
    */
   const evaluate = (expr, consts, seen = new Set()) => {
