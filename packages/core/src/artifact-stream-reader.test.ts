@@ -82,9 +82,19 @@ test("authenticates an empty stream and rejects wrong roots, scopes and terminal
   await expect(consume(path)).rejects.toThrow("could not be authenticated");
 });
 test("never produces terminal authentication for tampering or unlink during iteration", async () => {
-  const path = await fixture();
+  const size = process.platform === "win32" ? 8 * 1024 * 1024 : 256 * 1024;
+  const path = await fixture(Buffer.alloc(size, 0x67));
   const reader = readEncryptedArtifactStream(path, { rootKey, signal });
   expect((await reader.next()).done).toBe(false);
+  if (process.platform === "win32") {
+    // The native read pin refuses deletion rather than observing a deleted inode.
+    await expect(unlink(path)).rejects.toThrow();
+    for await (const _block of reader) {
+      /* drain */
+    }
+    expect(reader.authentication().bytes).toBe(size);
+    return;
+  }
   await unlink(path);
   await expect(
     (async () => {
@@ -162,4 +172,20 @@ test("nested and byte-fragmented encrypted streams authenticate without any plai
     })(),
   ).rejects.toThrow("could not be authenticated");
   expect(() => truncated.authentication()).toThrow("has not been authenticated");
+});
+
+test("nested decryption preserves unconfirmed physical-cleanup evidence", async () => {
+  const cleanupFailure = { reason: "owned join was not confirmed" };
+  const input: AsyncIterable<Uint8Array> = {
+    [Symbol.asyncIterator]: () => ({
+      next: () =>
+        Promise.reject(Object.assign(new Error("private native diagnostic"), { cleanupFailure })),
+    }),
+  };
+  const reading = decryptEncryptedArtifactStream(input, { rootKey, signal });
+  await expect(reading.next()).rejects.toMatchObject({
+    message: "The encrypted artifact could not be authenticated",
+    cleanupFailure,
+  });
+  expect(() => reading.authentication()).toThrow("has not been authenticated");
 });

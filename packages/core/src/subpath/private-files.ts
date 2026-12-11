@@ -6,6 +6,8 @@ export { atomicWriteFile, atomicWriteFileSync, fsyncDir } from "../atomic-write.
 export { ensurePrivateDirSync, ensurePrivateDirs } from "../security-files.js";
 
 export {
+  windowsPrivateInputIdentitySync,
+  readWindowsPrivateInputStream,
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
 } from "../windows-private-file.js";

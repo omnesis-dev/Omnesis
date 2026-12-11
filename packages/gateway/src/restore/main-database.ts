@@ -5,7 +5,7 @@ import { constants, closeSync, lstatSync, openSync, realpathSync, rmSync } from 
 import { resolve } from "node:path";
 import CipherDatabase from "better-sqlite3-multiple-ciphers";
 import { isDeviceKind } from "@omnesis/types";
-import { fsyncFileSync, assertNever } from "@omnesis/core";
+import { windowsPrivateInputIdentitySync, fsyncFileSync, assertNever } from "@omnesis/core";
 import {
   openEncryptedSqlite,
   sqliteFileLooksPlaintext,
@@ -350,7 +350,10 @@ function columns(db: EncryptedSqliteDatabase, name: string): Column[] {
 function identifier(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
+// Windows uses native owner/DACL and no-reparse proof. These snapshots bracket
+// SQLite access; they do not hold a file handle throughout the SQLite operation.
 function privateRegularFile(path: string): string {
+  if (process.platform === "win32") return windowsPrivateInputIdentitySync(path);
   const file = lstatSync(path, { bigint: true });
   if (
     !file.isFile() ||

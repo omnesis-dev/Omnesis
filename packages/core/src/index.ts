@@ -1563,6 +1563,8 @@ export {
 } from "./owned-process-shutdown-fence.js";
 
 export {
+  windowsPrivateInputIdentitySync,
+  readWindowsPrivateInputStream,
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
   inspectWindowsPrivatePaths,
