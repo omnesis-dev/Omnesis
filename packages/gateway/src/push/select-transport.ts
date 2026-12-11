@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { assertNever } from "@omnesis/core";
-import { PUBLISHED_PUSH_APP_IDS, type PushPlan, type PushPlanRequest } from "@omnesis/core/push";
+import {
+  PUBLISHED_PUSH_APP_IDS,
+  type PushPlan,
+  type PushPlanInstallation,
+  type PushPlanRequest,
+} from "@omnesis/core/push";
 import type { DeviceRecord } from "@omnesis/types";
 
 export type SelectedPushTransport =
@@ -66,8 +71,11 @@ export function buildPushPlan(
     fcmAppId?: string;
     relayUrl?: string;
     relayConsentAppId?: string;
+    /** Who sets this gateway up; carried on an unavailable plan. Defaults to `operator`. */
+    installation?: PushPlanInstallation;
   },
 ): PushPlan {
+  const installation = options.installation ?? "operator";
   if (request.platform === "ios" && request.appId === options.apnsBundleId) {
     return { transport: "direct-apns" };
   }
@@ -86,6 +94,7 @@ export function buildPushPlan(
       transport: "unavailable",
       reasonCode: "relay-disabled",
       reason: "relay notifications are not authorized for this device",
+      installation,
     };
   }
   if (published) {
@@ -93,11 +102,13 @@ export function buildPushPlan(
       transport: "unavailable",
       reasonCode: "relay-url-unavailable",
       reason: "relay URL is unavailable",
+      installation,
     };
   }
   return {
     transport: "unavailable",
     reasonCode: "no-direct-credential",
     reason: `no push credential covers ${request.appId}`,
+    installation,
   };
 }

@@ -11,6 +11,7 @@ import {
   type NotificationMessage,
   type NotificationRoute,
 } from "@omnesis/core/push";
+import { DeviceId } from "@omnesis/types";
 import { labFeatureEnabled } from "../lab/store.js";
 import {
   pendingWatchApprovalSql,
@@ -19,7 +20,6 @@ import {
   watchApprovalRecipientAllowed,
   watchApprovalRecipientSql,
 } from "./watch-approval-delivery.js";
-import { DeviceId } from "@omnesis/types";
 import { suppressUnsupportedPairingReminders } from "./pairing-delivery.js";
 import { suppressUnsupportedTailscaleJoinReminders } from "./tailscale-join-delivery.js";
 import type { Db } from "../data/types.js";

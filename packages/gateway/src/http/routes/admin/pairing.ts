@@ -39,11 +39,18 @@ export function mountPairingRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         "Retry-After": "60",
       });
     }
-    const { pairingCode, capabilities, agentIntegration, continuityCredential, idempotencyKey } =
-      c.req.valid("json");
+    const {
+      pairingCode,
+      capabilities,
+      deviceKind,
+      agentIntegration,
+      continuityCredential,
+      idempotencyKey,
+    } = c.req.valid("json");
     const result = await deps.pairingService.redeem({
       pairingCode,
       ...(capabilities ? { capabilities } : {}),
+      ...(deviceKind ? { deviceKind } : {}),
       ...(agentIntegration ? { agentIntegration } : {}),
       ...(continuityCredential ? { continuityCredential } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),

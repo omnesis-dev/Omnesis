@@ -16,7 +16,7 @@ vi.mock("@omnesis/providers-synth-common", async (importOriginal) => ({
 }));
 
 import realSource from "@omnesis/provider-antigravity";
-import { withVersionedState, resolveSourceState } from "@omnesis/source-sdk";
+import { withVersionedState, resolveSourceState, collectFilterList } from "@omnesis/source-sdk";
 import source from "./index.js";
 import type { SourceInstance, SyncCursor } from "@omnesis/source-sdk";
 
@@ -68,6 +68,36 @@ describe("antigravity synthetic source", () => {
         answer: "The checklist contains filter, plants and torch checks.",
       },
     ];
+  });
+
+  test("the real summary reader gives sessions their project-folder membership and tree", async () => {
+    state.fixture = [
+      {
+        id: "workspace-session",
+        createdAt: "2026-12-01T12:00:00Z",
+        prompt: "Read the invented observatory checklist.",
+        answer: "The invented checklist is ready.",
+        project: "/fictional/workspaces/observatory",
+      },
+    ];
+    const instance = await create();
+    const first = await drain(instance);
+    expect(first.documents).toHaveLength(1);
+    expect(first.documents[0]!.metadata.extra).toMatchObject({
+      projectFolder: "/fictional/workspaces/observatory",
+    });
+    const folders = await collectFilterList(instance.filterLists!["extra.projectFolder"]!, {
+      signal: new AbortController().signal,
+    });
+    expect(folders).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "/fictional/workspaces/observatory",
+          label: "/fictional/workspaces/observatory",
+        }),
+      ]),
+    );
+    expect((await drain(instance, first.cursor)).documents).toEqual([]);
   });
 
   test("bootstrap uses the real normalizer and incremental sync emits no unchanged data", async () => {

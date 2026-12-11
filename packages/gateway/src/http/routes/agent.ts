@@ -1012,8 +1012,10 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
         // `subscribe` replays any buffered events past `sinceSeq` through
         // `send` synchronously before attaching the live listener, so a
         // reconnect with `Last-Event-ID` loses nothing.
-        unsubscribe = service.subscribe(callerId, send, sinceSeq);
-        hbTimer = setInterval(heartbeat, deps.heartbeatMs ?? SSE_HEARTBEAT_MS);
+        // A service disposed by a model change ends the stream, so the client
+        // reconnects to the service that answers from then on.
+        unsubscribe = service.subscribe(callerId, send, sinceSeq, () => teardown());
+        if (!closed) hbTimer = setInterval(heartbeat, deps.heartbeatMs ?? SSE_HEARTBEAT_MS);
 
         // Race: a client can disconnect before the ReadableStream's
         // `start()` callback runs. If the signal is already aborted, fire

@@ -267,3 +267,224 @@ export function computeSelfCandidate(
   const [email, sourceId] = [...byEmail][0];
   return { email, sourceId };
 }
+
+/** Who the owner says they are: an existing person, or an address or number. */
+export type SelfChoice = { personId: string } | { email: string } | { phone: string };
+
+/** The owner's identity after a choice, as `config.self` records it. */
+export interface ElectedSelf {
+  id: string;
+  name?: string;
+  emails: string[];
+  phones: string[];
+}
+
+/**
+ * Thrown when a choice names no person (`code` `not-found`), or an address or number that is
+ * not one (`code` `invalid`). The name and code survive the writer worker's error marshalling.
+ */
+export class SelfChoiceError extends Error {
+  constructor(
+    message: string,
+    readonly code: "not-found" | "invalid",
+  ) {
+    super(message);
+    this.name = "SelfChoiceError";
+  }
+}
+
+/** The person a merged person now lives in. */
+function headOf(db: Db, id: string): string | undefined {
+  const step = db.prepare<[string], { id: string; merged_into: string | null }>(
+    "SELECT id, merged_into FROM people WHERE id = ?",
+  );
+  let current = id;
+  for (let hops = 0; hops < 32; hops += 1) {
+    const row = step.get(current);
+    if (!row) return undefined;
+    if (!row.merged_into) return row.id;
+    current = row.merged_into;
+  }
+  return undefined;
+}
+
+interface ResolvedSelfChoice {
+  /** The existing person the choice names, when there is one. */
+  target?: string;
+  /** The address or number chosen, normalized, when the choice was one. */
+  identifier?: { type: "email" | "phone"; value: string };
+}
+
+/** Read which person, or which new identifier, `choice` names; throws `SelfChoiceError`. */
+function resolveSelfChoice(db: Db, choice: SelfChoice): ResolvedSelfChoice {
+  if ("personId" in choice) {
+    const target = headOf(db, choice.personId);
+    if (!target) throw new SelfChoiceError("No such person", "not-found");
+    return { target };
+  }
+  const value =
+    "email" in choice ? normalizeEmail(choice.email.trim()) : normalizePhone(choice.phone.trim());
+  const type = "email" in choice ? "email" : "phone";
+  if (!value || (type === "email" && !EMAIL_SHAPE.test(value))) {
+    throw new SelfChoiceError(
+      type === "email" ? "Not an email address" : "Not a phone number",
+      "invalid",
+    );
+  }
+  const owner = db
+    .prepare<[string, string], { person_id: string }>(
+      `SELECT a.person_id FROM person_aliases a JOIN people p ON p.id = a.person_id
+        WHERE a.alias_type = ? AND a.alias = ?
+        ORDER BY p.is_self DESC, p.merged_into IS NOT NULL LIMIT 1`,
+    )
+    .get(type, value);
+  const target = owner ? headOf(db, owner.person_id) : undefined;
+  return { ...(target ? { target } : {}), identifier: { type, value } };
+}
+
+/** A person's own name, addresses and numbers, as `config.self` records them. */
+function identityOf(db: Db, id: string): Omit<ElectedSelf, "id"> {
+  const person = db
+    .prepare<[string], { canonical_name: string }>("SELECT canonical_name FROM people WHERE id = ?")
+    .get(id);
+  const aliases = db
+    .prepare<[string], { alias: string; alias_type: string }>(
+      `SELECT alias, alias_type FROM person_aliases
+        WHERE person_id = ? AND alias_type IN ('email', 'phone') ORDER BY created_at, alias`,
+    )
+    .all(id);
+  const name =
+    person && !looksLikePlaceholderName(person.canonical_name) ? person.canonical_name : undefined;
+  return {
+    ...(name ? { name } : {}),
+    emails: uniq(aliases.filter((a) => a.alias_type === "email").map((a) => a.alias)),
+    phones: uniq(aliases.filter((a) => a.alias_type === "phone").map((a) => a.alias)),
+  };
+}
+
+/**
+ * The identity `electSelf(db, choice)` would record as `config.self`, read without writing:
+ * the chosen person's own identity, or the new address or number alone. Throws
+ * `SelfChoiceError` exactly where `electSelf` would, so a caller can check that the config
+ * change will be accepted before it elects anyone.
+ */
+export function previewSelfChoice(db: Db, choice: SelfChoice): Omit<ElectedSelf, "id"> {
+  const { target, identifier } = resolveSelfChoice(db, choice);
+  if (target) return identityOf(db, target);
+  return {
+    emails: identifier?.type === "email" ? [identifier.value] : [],
+    phones: identifier?.type === "phone" ? [identifier.value] : [],
+  };
+}
+
+/** `config.self` as the configuration schema holds it. */
+export interface ConfigSelf {
+  name?: string;
+  emails?: string[];
+  phones?: string[];
+}
+
+/**
+ * The `config.self` to record once `targetId` (or, for a brand-new self, nobody yet) is the
+ * owner: the elected identity, plus every address and number the current `config.self` names
+ * that no other person holds. An identifier the owner wrote that never became anyone's alias
+ * stays theirs; one that belongs to another person, such as the previous self, goes with that
+ * person. Entries are compared in normalized form (case-insensitive for addresses), and the
+ * elected person's real name wins over the configured one, which is kept when the person has
+ * none.
+ */
+export function mergeSelfConfig(
+  db: Db,
+  current: ConfigSelf | undefined,
+  identity: Omit<ElectedSelf, "id">,
+  targetId: string | undefined,
+): Omit<ElectedSelf, "id"> {
+  const heldElsewhere = db.prepare<[string, string], { person_id: string }>(
+    "SELECT person_id FROM person_aliases WHERE alias_type = ? AND alias = ?",
+  );
+  const merge = (
+    type: "email" | "phone",
+    elected: readonly string[],
+    configured: readonly string[] | undefined,
+  ): string[] => {
+    const normalize = (raw: string): string | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      return (type === "email" ? normalizeEmail(trimmed) : normalizePhone(trimmed)) || trimmed;
+    };
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const value of elected) {
+      const key = normalize(value);
+      if (key === null || seen.has(key)) continue;
+      seen.add(key);
+      out.push(value);
+    }
+    for (const value of configured ?? []) {
+      const key = normalize(String(value));
+      if (key === null || seen.has(key)) continue;
+      const owners = heldElsewhere.all(type, key).map((row) => headOf(db, row.person_id));
+      if (owners.some((owner) => owner !== undefined && owner !== targetId)) continue;
+      seen.add(key);
+      out.push(String(value).trim());
+    }
+    return out;
+  };
+  const name = identity.name ?? current?.name?.trim();
+  return {
+    ...(name ? { name } : {}),
+    emails: merge("email", identity.emails, current?.emails),
+    phones: merge("phone", identity.phones, current?.phones),
+  };
+}
+
+/** The person `choice` names, or undefined for an identifier nobody is known by yet. */
+export function previewSelfTarget(db: Db, choice: SelfChoice): string | undefined {
+  return resolveSelfChoice(db, choice).target;
+}
+
+/**
+ * Make the owner's choice the canonical self, at once.
+ *
+ * A person chosen directly, or the person already known by the chosen address
+ * or number, becomes self; any other self stops being one. An address or
+ * number nobody is known by yet becomes a new self of its own. The result is
+ * the self's own addresses, numbers and name, which the caller records as
+ * `config.self` so the next start reaches the same self rather than enriching
+ * the previous one.
+ */
+export function electSelf(db: Db, choice: SelfChoice): ElectedSelf {
+  const { target, identifier } = resolveSelfChoice(db, choice);
+
+  const nowIso = new Date().toISOString();
+  const elect = db.transaction((): string => {
+    const previous = db
+      .prepare<[], { id: string }>(
+        "SELECT id FROM people WHERE is_self = TRUE AND merged_into IS NULL",
+      )
+      .all()
+      .map((row) => row.id);
+    if (target && previous.length === 1 && previous[0] === target) return target;
+    db.prepare(
+      "UPDATE people SET is_self = FALSE, updated_at = ? WHERE is_self = TRUE AND merged_into IS NULL",
+    ).run(nowIso);
+    let id = target;
+    if (id) {
+      db.prepare("UPDATE people SET is_self = TRUE, updated_at = ? WHERE id = ?").run(nowIso, id);
+    } else {
+      const input: SelfIdentityInput = { emails: [], phones: [] };
+      if (identifier?.type === "email") input.emails.push(identifier.value);
+      if (identifier?.type === "phone") input.phones.push(identifier.value);
+      id = reconcileSelfIdentity(db, input, "config") ?? undefined;
+      if (!id) throw new SelfChoiceError("Nothing to identify you by", "invalid");
+    }
+    // Every interaction score is measured from self, and self is the top
+    // canonical sort key of the merge-rules eval.
+    markPeopleGraphDirty(db);
+    markMergeRulesDirty(db);
+    return id;
+  });
+  const id = elect();
+  if (target) log.info(`Owner chose person ${id} as self`);
+  return { id, ...identityOf(db, id) };
+}

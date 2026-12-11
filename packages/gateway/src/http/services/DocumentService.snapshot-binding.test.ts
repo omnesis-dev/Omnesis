@@ -7,8 +7,6 @@ import { SCOPE_WRITE_ALL, type DocumentInput } from "@omnesis/types";
 import { createDatabase, upsertDocuments } from "../../db.js";
 import { upsertWithCursorYieldable } from "../../data/repositories/DocumentRepository.js";
 import { directWriteGate } from "../../write-gate.js";
-import { DocumentService } from "./DocumentService.js";
-import { EventService } from "./EventService.js";
 import { computeSnapshotAbsencePlan } from "../../data/repositories/AbsenceRepository.js";
 import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
 import { beginSyncAttempt, getSyncState } from "../../data/repositories/SyncStateRepository.js";
@@ -20,6 +18,8 @@ import {
   recordDeletionClaims,
   recordPresenceClaims,
 } from "../../data/repositories/ReplicaDeletionClaimRepository.js";
+import { EventService } from "./EventService.js";
+import { DocumentService } from "./DocumentService.js";
 const dbs: ReturnType<typeof createDatabase>[] = [];
 afterEach(() => {
   for (const db of dbs.splice(0)) db.close();

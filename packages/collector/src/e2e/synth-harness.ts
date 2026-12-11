@@ -18,7 +18,7 @@
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { createServer, type AddressInfo } from "node:net";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { ownedProcessCleanupReceipt } from "@omnesis/core";
@@ -38,6 +38,7 @@ import {
   SourceId,
   SourceType,
   defaultScopesForDeviceKind,
+  safePathSegment,
   type DeviceCapability,
   type ProviderType,
   type DocumentIngestionContext,
@@ -48,6 +49,7 @@ import {
   hostingDeviceKinds,
   loadUniverse,
   sourceHostAssignments,
+  SYNTHETIC_INPUTS_DIR_ENV,
   type UniverseDeviceEntry,
   type UniverseMultiDeviceMode,
 } from "@omnesis/providers-synth-common";
@@ -533,7 +535,13 @@ export class SyntheticE2EHarness {
       }
     }
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-    this.tempDir = mkdtempSync(join(tmpdir(), "omnesis-synth-e2e-"));
+    // Synthetic file sources materialize their inputs under the config dir.
+    // Windows keeps its temporary folder under LOCALAPPDATA, which local-files
+    // refuses as a protected location, so the harness lives in the home folder
+    // there.
+    this.tempDir = mkdtempSync(
+      join(process.platform === "win32" ? homedir() : tmpdir(), "omnesis-synth-e2e-"),
+    );
     this.configDir = join(this.tempDir, "config");
     mkdirSync(this.configDir, { recursive: true });
     this.dbPath = join(this.tempDir, "omnesis-synth-e2e.db");
@@ -556,6 +564,9 @@ export class SyntheticE2EHarness {
     // packages cache the active universe on first call, so this needs to
     // happen before the harness's dynamic source-descriptors import.
     process.env.OMNESIS_SYNTH_UNIVERSE = this.universe;
+    // Collectors hosting one account read the same invented input files, at
+    // the same paths, while each keeps its own state under `collectors/<id>`.
+    process.env[SYNTHETIC_INPUTS_DIR_ENV] = join(this.configDir, "synthetic-inputs");
   }
 
   async start(): Promise<void> {
@@ -797,6 +808,8 @@ export class SyntheticE2EHarness {
       if (!created?.device?.id || !created.token) {
         throw new Error(`Pairing roster device "${entry.id}" failed: ${JSON.stringify(created)}`);
       }
+      const collectorConfigDir = join(this.configDir, "collectors", safePathSegment(entry.id));
+      mkdirSync(collectorConfigDir, { recursive: true, mode: 0o700 });
       const gateway = new HttpGatewayClient(this.gatewayUrl, created.token);
       const engine = new SyncEngine(gateway, { ingestionContext: this.ingestionContext });
       const setupFailures = await setupSources(
@@ -807,10 +820,10 @@ export class SyntheticE2EHarness {
           config: { sources: deviceSources, defaultSyncInterval },
           gateway,
           engine,
-          // Give every source a writable home isolated to this harness's temp
-          // dir — the wraps-real WhatsApp twin roots the real provider's
-          // store.db + Baileys auth state under `<configDir>/whatsapp/<account>`.
-          configDir: this.configDir,
+          // Each simulated collector owns its configuration home. Hosts of
+          // one account must not share credentials or journals; their invented
+          // input files are shared through the synthetic inputs directory.
+          configDir: collectorConfigDir,
           ingestionContext: this.ingestionContext,
           ...(this.sourceMediaProcessing
             ? collectorMediaSeams(gateway, this.ocrBackend === "replay")
@@ -1732,6 +1745,9 @@ export class SyntheticE2EHarness {
     for (const device of this.devices) {
       device.ws?.disconnect();
       device.engine.stopSyncLoop();
+    }
+    if (process.env[SYNTHETIC_INPUTS_DIR_ENV] === join(this.configDir, "synthetic-inputs")) {
+      delete process.env[SYNTHETIC_INPUTS_DIR_ENV];
     }
     let failed = false,
       failure: unknown;

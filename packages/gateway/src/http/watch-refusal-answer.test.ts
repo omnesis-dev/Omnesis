@@ -3,8 +3,8 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { unrestrictedInternalAuthorization } from "../access/corpus-authorization.js";
-import type { AnswerService } from "../privacy/answer-service.js";
 import { watchRefusalAnswerProjection } from "./watch-refusal-answer.js";
+import type { AnswerService } from "../privacy/answer-service.js";
 
 const candidate = {
   watchId: "watch-fictional",

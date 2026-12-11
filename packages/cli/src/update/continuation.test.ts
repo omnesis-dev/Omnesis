@@ -229,6 +229,12 @@ describe("what the continuing build rebuilds from an offer", () => {
 });
 
 describe("reading an offer", () => {
+  test("continuation version2 preserves forward-only recovery while accepting legacy offers", () => {
+    const modern = { ...offer(), version: 2 };
+    expect(parseUpdateContinuation(JSON.stringify(modern))).toEqual(modern);
+    expect(parseUpdateContinuation(JSON.stringify(offer()))).toEqual(offer());
+  });
+
   test("a valid offer reads back as written", () => {
     const doc = offer({ deferredBackup: "offline", restart: false });
     expect(parseUpdateContinuation(JSON.stringify(doc))).toEqual(doc);

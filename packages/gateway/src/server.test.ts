@@ -466,6 +466,44 @@ describe("health endpoint", () => {
     expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
   });
 
+  test("tells only an authenticated caller whether the library is encrypted at rest", async () => {
+    const server = createServer(db, undefined, {
+      storageProtection: { version: 1, atRest: "unprotected" },
+    });
+    const health = (await (await server.request("/health")).json()) as Record<string, unknown>;
+    expect(health).not.toHaveProperty("storageProtection");
+    const whoami = await server.request("/whoami", {
+      headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+    });
+    expect(await whoami.json()).toMatchObject({
+      storageProtection: { version: 1, atRest: "unprotected" },
+    });
+  });
+
+  test("/status carries content-protection progress only where encryption is required", async () => {
+    const running = {
+      state: "running" as const,
+      examined: 2,
+      total: 9,
+      encrypted: 1,
+      problems: [],
+      completedAt: null,
+    };
+    const read = async (
+      state: typeof running | (Omit<typeof running, "state"> & { state: "not-required" }),
+    ) => {
+      const server = createServer(db, undefined, { getContentProtection: () => state });
+      const res = await server.request("/status", {
+        headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+      });
+      return (await res.json()) as Record<string, unknown>;
+    };
+    expect((await read(running)).contentProtection).toEqual(running);
+    expect(await read({ ...running, state: "not-required" })).not.toHaveProperty(
+      "contentProtection",
+    );
+  });
+
   test("exposes the public feature gate and compat subset", async () => {
     const res = await app.request("/health");
     const body = (await res.json()) as {
@@ -1450,6 +1488,33 @@ describe("GET /admin/sources — pushBased derivation", () => {
       items: Array<{ type: string; pushBased?: boolean }>;
     };
     expect(body.items.find((s) => s.type === "browser")?.pushBased).toBe(true);
+  });
+
+  test("a gateway-hosted source first pushed by a desktop app's own device is push-based", async () => {
+    const desktop = createDevice(db, { name: "fictional-desktop", kind: "cli" });
+    const token = createToken(db, desktop.id, [writeScope(SourceType("web"))]);
+    const doc = {
+      ...makeDocPayload("web-page-desktop-1"),
+      providerId: "web",
+      sourceId: "web",
+      title: "Example page read in Safari",
+      metadata: { sourceUrl: "https://example.com/articles/desktop-capture" },
+    };
+    const ingest = await app.request("/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token.token}` },
+      body: JSON.stringify({ documents: [doc] }),
+    });
+    expect(ingest.status).toBe(200);
+
+    const res = await req("/admin/sources");
+    const body = (await res.json()) as {
+      items: Array<{ type: string; deviceId: string; pushBased?: boolean; resyncModes?: string[] }>;
+    };
+    const web = body.items.find((s) => s.type === "web");
+    expect(web?.deviceId).toBe(desktop.id);
+    expect(web?.pushBased).toBe(true);
+    expect(web?.resyncModes).toEqual([]);
   });
 });
 
@@ -6937,6 +7002,11 @@ describe("POST /documents/by-url", () => {
       body: "{}",
     });
     expect(recompute.status).toBe(200);
+    expect(await recompute.json()).toEqual({
+      scanned: expect.any(Number),
+      touched: expect.any(Number),
+      duration_ms: expect.any(Number),
+    });
 
     // Look up by THREE browser-flavor URLs of the same message — all
     // three should resolve to the one row.

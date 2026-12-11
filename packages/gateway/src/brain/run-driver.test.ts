@@ -8,6 +8,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { createLogger, type AgentEvent } from "@omnesis/core";
 import {
   CognitionRunDriver,
+  cognitionRequestHeaders,
   contextHandoffThreshold,
   defaultCognitionPrompt,
   type CognitionRunDriverDeps,
@@ -212,6 +213,8 @@ describe("CognitionRunDriver", () => {
       completionTokens: 25,
       cacheReadTokens: 0,
       cacheCreationTokens: 0,
+      toolCalls: 0,
+      toolErrors: 0,
     });
 
     const refs = transcripts.list();
@@ -228,6 +231,8 @@ describe("CognitionRunDriver", () => {
         completionTokens: 25,
         cacheReadTokens: 0,
         cacheCreationTokens: 0,
+        toolCalls: 0,
+        toolErrors: 0,
       },
     });
     expect(t.events.map((e) => e.type)).toContain("agent.message.end");
@@ -344,6 +349,8 @@ describe("CognitionRunDriver", () => {
       completionTokens: 5,
       cacheReadTokens: 90,
       cacheCreationTokens: 40,
+      toolCalls: 0,
+      toolErrors: 0,
     });
   });
 
@@ -774,12 +781,17 @@ describe("CognitionRunDriver", () => {
       ok: false,
       toolLimitReached: true,
       failure: { code: "tool_iteration_cap", retryable: false },
-      usage: { promptTokens: 30, completionTokens: 7 },
+      usage: { promptTokens: 30, completionTokens: 7, toolCalls: 2, toolErrors: 1 },
     });
     const transcript = transcripts.load(transcripts.list()[0]!.fileName);
     expect(transcript.failureCode).toBe("tool_iteration_cap");
     expect(transcript.events.filter((event) => event.type === "agent.tool.result")).toHaveLength(2);
-    expect(transcript.usage).toMatchObject({ promptTokens: 30, completionTokens: 7 });
+    expect(transcript.usage).toMatchObject({
+      promptTokens: 30,
+      completionTokens: 7,
+      toolCalls: 2,
+      toolErrors: 1,
+    });
   });
 
   /**
@@ -937,6 +949,8 @@ describe("CognitionRunDriver", () => {
       usage: {
         promptTokens: 18_000,
         completionTokens: 15,
+        toolCalls: 6,
+        toolErrors: 0,
         context: { peakInputTokens: 6_000, lastInputTokens: 6_000 },
       },
     });
@@ -944,6 +958,7 @@ describe("CognitionRunDriver", () => {
     const transcript = transcripts.load(transcripts.list()[0]!.fileName);
     expect(transcript.failureCode).toBe("context_budget");
     expect(transcript.events.filter((event) => event.type === "agent.tool.result")).toHaveLength(6);
+    expect(transcript.usage).toMatchObject({ toolCalls: 6, toolErrors: 0 });
     // The cancelled turn has no terminal reading; the last live one is kept.
     expect(transcript.context).toMatchObject({ inputTokens: 6_000, peakInputTokens: 6_000 });
   });
@@ -1037,6 +1052,110 @@ describe("CognitionRunDriver", () => {
     const transcript = transcripts.load(transcripts.list()[0]!.fileName);
     expect(transcript.outcome).toBe("failed");
     expect(transcript.errorMessage).toBe("subscription precision decisions remain pending");
+  });
+
+  test("counts toolCalls and toolErrors from session events, including runs without token usage", async () => {
+    const toolScript = (includeUsage: boolean): ChatBackend => ({
+      name: "scripted",
+      model: "scripted-model",
+      // eslint-disable-next-line @typescript-eslint/require-await
+      async *runTurn(input) {
+        const ids = { sessionId: input.sessionId, messageId: input.messageId };
+        yield happyScript("")(input)[0]!;
+        for (const [id, tool, result] of [
+          ["t1", "search_many", { kind: "structured", resultType: "search", data: { hits: [] } }],
+          ["t2", "open_loop_create", { kind: "error", code: "bad_args", message: "missing title" }],
+          [
+            "t3",
+            "open_loop_create",
+            { kind: "structured", resultType: "loop", data: { id: "l1" } },
+          ],
+        ] as const) {
+          yield {
+            type: "agent.tool.start",
+            payload: { ...ids, toolCallId: id, tool, args: {} },
+          };
+          yield {
+            type: "agent.tool.result",
+            payload: { ...ids, toolCallId: id, durationMs: 1, result },
+          };
+        }
+        yield {
+          type: "agent.message.end",
+          payload: {
+            ...ids,
+            stopReason: "end_turn",
+            ...(includeUsage ? { usage: { inputTokens: 50, outputTokens: 12 } } : {}),
+          },
+        };
+      },
+    });
+
+    const withTokens = await makeDriver({ resolveBackend: () => toolScript(true) }).execute(
+      claimed({ id: "run_tools_tokens" }),
+    );
+    expect(withTokens.usage).toEqual({
+      promptTokens: 50,
+      completionTokens: 12,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      toolCalls: 3,
+      toolErrors: 1,
+    });
+    const t1 = transcripts.load(
+      transcripts.list().find((r) => r.runId === "run_tools_tokens")!.fileName,
+    );
+    expect(t1.usage).toEqual(withTokens.usage);
+
+    const withoutTokens = await makeDriver({ resolveBackend: () => toolScript(false) }).execute(
+      claimed({ id: "run_tools_no_tokens" }),
+    );
+    expect(withoutTokens.usage).toEqual({
+      promptTokens: 0,
+      completionTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      toolCalls: 3,
+      toolErrors: 1,
+    });
+  });
+
+  test("attaches run, parent continuation, batch and rollout lineage headers to model turns", async () => {
+    const inputs: TurnInput[] = [];
+    const driver = makeDriver({
+      resolveBackend: () =>
+        scriptedBackend((input) => {
+          inputs.push(input);
+          return happyScript("ok")(input);
+        }),
+    });
+    await driver.execute(
+      claimed({
+        id: "run_child",
+        kind: "synthesis",
+        payload: {
+          focus: "knowledge-maintenance",
+          batchId: "batch_7",
+          continuedFromRunId: "run_parent",
+        },
+      }),
+    );
+    expect(inputs[0]?.requestHeaders).toMatchObject({
+      "X-Omnesis-Run-Id": "run_child",
+      "X-Omnesis-Run-Kind": "synthesis",
+      "X-Omnesis-Parent-Run-Id": "run_parent",
+      "X-Omnesis-Batch-Id": "batch_7",
+    });
+    expect(
+      cognitionRequestHeaders(
+        { id: "r1", kind: "data", payload: {} },
+        { OMNESIS_ROLLOUT_ID: "rollout-99" },
+      ),
+    ).toEqual({
+      "X-Omnesis-Run-Id": "r1",
+      "X-Omnesis-Run-Kind": "data",
+      "X-Omnesis-Rollout-Id": "rollout-99",
+    });
   });
 
   test("fails closed when post-turn validation itself throws", async () => {

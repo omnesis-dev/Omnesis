@@ -30,6 +30,7 @@ vi.mock("../lib/use-relay-management.js", () => ({
 import { SETUP_COPY } from "../components/gateway-passkey-confirm.js";
 // @ts-expect-error portal JS
 import { RelayView, relayPhase } from "./relay.js";
+import { setManagedInstallation } from "../lib/managed-installation.js";
 // @ts-expect-error portal JS
 import { closeConnectWindow } from "../lib/connect-window.js";
 // @ts-expect-error portal JS
@@ -2037,5 +2038,30 @@ describe("passkey names and using a passkey from its row", () => {
     await showWith({ request, prove });
     await settle();
     expect(prove).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a gateway an app manages", () => {
+  afterEach(() => setManagedInstallation(null));
+
+  test("keeps the account link and the relay on, saying who manages them, and changes nothing else", async () => {
+    setManagedInstallation({ by: "the example app", owns: [{ kind: "account-link" }] });
+    state.status = connected();
+    await show();
+    expect(button("Unlink this gateway")).toBeUndefined();
+    expect(text()).toContain("Managed by the example app — change it there.");
+    await show("relay");
+    expect(button("Turn off").disabled).toBe(true);
+    expect(text()).toContain("Managed by the example app — change it there.");
+  });
+
+  test("a managed gateway whose link the app does not depend on keeps Unlink and Turn off", async () => {
+    setManagedInstallation({ by: "the example app", owns: [{ kind: "runtime" }] });
+    state.status = connected();
+    await show();
+    expect(button("Unlink this gateway")).toBeDefined();
+    await show("relay");
+    expect(button("Turn off").disabled).toBe(false);
+    expect(text()).not.toContain("Managed by");
   });
 });

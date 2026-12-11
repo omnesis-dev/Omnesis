@@ -134,7 +134,13 @@ describe("external Answer context", () => {
       tools(false)
         .map((tool) => tool.name)
         .sort(),
-    ).toEqual(["annotate_many", "fetch_many", "lookup_document_by_url", "search_many"]);
+    ).toEqual([
+      "annotate_many",
+      "browse_source",
+      "fetch_many",
+      "lookup_document_by_url",
+      "search_many",
+    ]);
   });
 
   it("records trusted search, body and URL reads before returning tool results", async () => {
@@ -193,6 +199,7 @@ describe("external Answer context", () => {
     const handles = tools(true);
     expect(handles.map((tool) => tool.name).sort()).toEqual([
       "annotate_many",
+      "browse_source",
       "fetch_many",
       "lookup_document_by_url",
       "run_sql",

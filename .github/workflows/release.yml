@@ -416,7 +416,11 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
 
       - name: Record content-bound telemetry build provenance
-        run: node scripts/release/telemetry-build.mjs --write-proof
+        run: |
+          # Historical release tags predate the telemetry provenance helper.
+          if [ -f scripts/release/telemetry-build.mjs ]; then
+            node scripts/release/telemetry-build.mjs --write-proof
+          fi
 
       # A hosted runner's free disk varies, and an image built twice (loaded
       # for the boot test, then exported) can exceed it: release 0.7.5's

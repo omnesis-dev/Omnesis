@@ -1037,6 +1037,35 @@ describe("Brain run queue", () => {
     expect(row?.payload).toEqual({ docId: "d" });
   });
 
+  test("finalize terminal failure records usage including tool counts", () => {
+    enqueueCognitionRun(db, { id: "run_term", kind: "data", payload: { docId: "d" } }, 1000);
+    claimDueCognitionRuns(db, { now: 1000 });
+    finalizeCognitionRun(db, {
+      runId: "run_term",
+      now: 2000,
+      day: "2026-07-02",
+      mechanism: "data",
+      modelId: "model-x",
+      usage: { promptTokens: 400, completionTokens: 30, toolCalls: 5, toolErrors: 1 },
+      outcome: {
+        kind: "failed",
+        errorMessage: "context limit reached",
+        failureCode: "context_window_exceeded",
+        terminal: true,
+        nextAttemptAt: 0,
+      },
+    });
+    const row = getCognitionRun(db, "run_term");
+    expect(row?.status).toBe("failed");
+    expect(row?.failureCode).toBe("context_window_exceeded");
+    expect(row?.usage).toEqual({
+      promptTokens: 400,
+      completionTokens: 30,
+      toolCalls: 5,
+      toolErrors: 1,
+    });
+  });
+
   test("finalize with an in-flight fold resurrects the row instead of settling it", () => {
     enqueueCognitionRun(
       db,

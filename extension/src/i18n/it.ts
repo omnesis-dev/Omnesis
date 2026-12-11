@@ -328,6 +328,8 @@ export const it: ExtensionCatalog = {
   "chrome.options.startingCapture": "Avvio acquisizione browser…",
   "chrome.options.pairedGrantBelow": "{warning}. Concedi l'accesso alle pagine HTTPS qui sotto.",
   "chrome.options.pairedDone": "Abbinato. Puoi chiudere questa pagina.",
+  "chrome.pairing.wrongKind":
+    "Questo codice è per un altro tipo di dispositivo. In Omnesis apri Sorgenti, aggiungi Web Pages per ottenere un codice per questo browser, poi inserisci qui quel codice.",
   "chrome.options.couldNotStartCapture": "Impossibile avviare l'acquisizione: {error}",
   "chrome.options.setupCancelled":
     "Configurazione connessione annullata. Scegli di nuovo come connetterti.",

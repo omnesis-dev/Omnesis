@@ -28,6 +28,8 @@ jobs:
     # lane below is the one that needs macOS.
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      live-e2e-outcome: ${{ steps.live-e2e.outcome }}
 
     defaults:
       run:
@@ -68,8 +70,8 @@ jobs:
       #
       # A saved entry is never replaced, so whichever run saves a key first
       # decides what every later run restores; this job resolves every module's
-      # build and unit-test dependencies, and the other Linux jobs that run
-      # Gradle only restore it.
+      # build, unit-test and live-E2E dependencies before saving it. Other
+      # Linux consumers only restore it.
       #
       # The key covers everything that decides what the lanes resolve: the build
       # files, gradle.properties and the Gradle command lines in this workflow.
@@ -88,6 +90,18 @@ jobs:
       - name: Resolve offline from an exact Gradle cache entry
         if: steps.gradle-cache.outputs.cache-hit == 'true'
         run: echo "OMNESIS_GRADLE_OFFLINE=true" >> "$GITHUB_ENV"
+
+      - name: Set up Node for the controlled repository fixture
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Prepare the pinned Gradle distribution
+        run: $GITHUB_WORKSPACE/scripts/ci/gradlew.sh --version
+
+      - name: Verify repository resolution against loopback fixtures
+        working-directory: .
+        run: node scripts/ci/gradle-repository-fixture.mjs
 
       # Required-dependency, FAIL LOUD (never skip): the Android toolchain MUST
       # be reachable on the runner. If JDK 17 or the Android SDK is missing the
@@ -159,6 +173,35 @@ jobs:
           $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :app:bundlePlayRelease --no-daemon --max-workers=2
           $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :app:bundleFullRelease --no-daemon --max-workers=2
           $GITHUB_WORKSPACE/scripts/ci/gradlew.sh :wear:assembleDebug :wear:bundleRelease --no-daemon --max-workers=2
+
+      # See #1741 — reuse the resolved SDK jars even when a PR has no cache entry.
+      # Sequential execution also reuses compilation outputs; no shared-cache
+      # write or dependency archive is needed between the build and live E2E.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install gateway dependencies
+        working-directory: .
+        run: scripts/ci/npm-ci.sh
+
+      - name: lane [android-live-e2e]
+        id: live-e2e
+        working-directory: .
+        env:
+          OMNESIS_CONFIG_DIR: /tmp/omnesis-android-ci-${{ github.run_id }}
+        run: exec /usr/bin/time -v scripts/run-android-e2e.sh
+
+      - name: Report combined Android runner memory peak
+        if: ${{ always() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            printf 'Runner cgroup peak bytes: '
+            cat /sys/fs/cgroup/memory.peak
+          else
+            echo "Runner cgroup memory peak is unavailable"
+          fi
 
       # Only main saves, after every lane passed, and only a key it did not
       # restore exactly (a saved entry is never replaced). The entry keeps what
@@ -309,72 +352,17 @@ jobs:
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
 
   live-gateway-e2e:
+    # Preserve the existing check name and fail if the real lane never ran.
+    # The always condition prevents a skipped producer from appearing green.
     needs: build-and-test
-    # The transport E2E runs on the host JVM against a synthetic gateway; it
-    # renders nothing, so it takes a Linux runner and leaves the scarce macOS
-    # slots to the lanes that need them.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      OMNESIS_CONFIG_DIR: /tmp/omnesis-android-ci-${{ github.run_id }}
-
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.target_sha }}
-          persist-credentials: false
-
-      - name: Verify fixed source revision
+      - name: Verify the live E2E completed successfully
         env:
-          TARGET_SHA: ${{ inputs.target_sha }}
+          BUILD_RESULT: ${{ needs.build-and-test.result }}
+          E2E_OUTCOME: ${{ needs.build-and-test.outputs.live-e2e-outcome }}
         run: |
-          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
-
-      - name: Keep this job off production Omnesis services
-        id: production-network
-        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      # The Gradle cache build-and-test saves for these build files. It runs
-      # before this job, so on main the exact entry exists by now. Restored,
-      # never saved: this job resolves only the transport and pairing modules'
-      # test dependencies, and a saved entry is never replaced, so one it saved
-      # would serve every later run without the rest.
-      - name: Restore Gradle caches
-        id: gradle-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/android.yml') }}
-          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-
-
-      # The exact entry holds every module's unit-test dependencies, these
-      # included, so the E2E resolves offline from it as build-and-test does.
-      # Online, an entry saved days ago makes Gradle check its cached results
-      # with the repositories again before the first task.
-      - name: Resolve offline from an exact Gradle cache entry
-        if: steps.gradle-cache.outputs.cache-hit == 'true'
-        run: echo "OMNESIS_GRADLE_OFFLINE=true" >> "$GITHUB_ENV"
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          cache: npm
-
-      - name: Install dependencies
-        run: scripts/ci/npm-ci.sh
-
-      - name: lane [android-live-e2e]
-        run: exec scripts/run-android-e2e.sh
-
-      - name: Check nothing tried to reach production Omnesis services
-        if: ${{ always() && steps.production-network.outcome == 'success' }}
-        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+          test "$BUILD_RESULT" = success
+          test "$E2E_OUTCOME" = success

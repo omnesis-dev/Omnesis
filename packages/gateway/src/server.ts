@@ -21,10 +21,13 @@ import {
 } from "@omnesis/core";
 import {
   missingHostedWriteScopes,
+  SCOPE_ADMIN,
   SourceId,
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
+import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
@@ -117,7 +120,7 @@ import {
   seedOmnesisRecordingsSourceMeta,
 } from "./sources/omnesis-recordings/index.js";
 import { mountOcrRoutes } from "./http/routes/ocr.js";
-import { ForbiddenError, HttpError, errorResponse } from "./http/errors.js";
+import { ForbiddenError, HttpError, configChangeRefused, errorResponse } from "./http/errors.js";
 import { credentialedCorsOrigins, portalSessionMayAct } from "./http/session-origin.js";
 import { requestIdMiddleware } from "./http/middleware/request-id.js";
 import { requestContextMiddleware } from "./http/middleware/request-context.js";
@@ -145,17 +148,24 @@ import {
 import { PairingService } from "./http/services/PairingService.js";
 import { DeviceService } from "./http/services/DeviceService.js";
 import { PushRegistrationService } from "./http/services/PushRegistrationService.js";
+import { storageProtectionMiddleware } from "./http/middleware/storage-protection.js";
+import { hasPendingRecordingChunks } from "./recordings/restore-review.js";
+import { mountRecordingReviewRoutes } from "./http/routes/admin/recording-review.js";
 import { mountStatusRoutes, mountDbSizeRoute } from "./http/routes/status.js";
 import { mountPortalRoutes } from "./http/routes/portal.js";
 import { mountPortalHandoffRoutes } from "./http/routes/portal-handoff.js";
 import { devicePathObservation } from "./http/device-path-observation.js";
 import { mountAdminRoutes } from "./http/routes/admin.js";
+import { SelfIdentityService } from "./http/services/SelfIdentityService.js";
+import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { mountDirectCandidateRoutes } from "./http/routes/direct-candidates.js";
 import { mountDeviceEnrollmentRoutes } from "./http/routes/device-enrollment.js";
 import { mountCloudPairingRoutes } from "./http/routes/cloud-pairing.js";
 import { mountStepUp } from "./http/step-up.js";
 import { mountBackupRoutes } from "./http/routes/backup.js";
 import { mountExportRoutes } from "./http/routes/export.js";
+import { mountArtifactRoutes } from "./http/routes/artifacts.js";
+import { ArtifactDownloadService } from "./http/services/ArtifactDownloadService.js";
 import { mountModelCredentialsRoutes } from "./http/routes/model-credentials.js";
 import {
   mountDocumentCoreRoutes,
@@ -290,6 +300,8 @@ export function createServer(
   db: Db,
   dbPath?: string,
   opts?: {
+    /** Actual boot-time encrypted-store admission evidence, never a requested config flag. */
+    storageProtection?: import("./storage-protection.js").GatewayStorageProtection;
     /** Transport lifecycle admission, shared by HTTP and WebSocket upgrades. */
     requestAdmission?: MiddlewareHandler<AppEnv>;
     /**
@@ -546,6 +558,8 @@ export function createServer(
     getModelHealth?: () => import("@omnesis/core").ModelHealth;
     /** Last successful install-aware release check, or null before one succeeds. */
     getReleaseCheck?: () => import("@omnesis/core/release-check").ReleaseCheckSnapshot | null;
+    /** Progress and problems of encrypting legacy prose and history at rest. */
+    getContentProtection?: () => import("./content-protection.js").ContentProtectionStatus;
     /**
      * Briefs feature-gate getter (experimental) — advertised as the `briefs`
      * field on `GET /status` so clients can tell feature-hidden from
@@ -571,6 +585,10 @@ export function createServer(
     ) => void;
     /** Tells the voices of recorded conversations apart; null while that is off or not ready. */
     voiceSeparator?: () => import("./recordings/voices/voices.js").VoiceSeparator | null;
+    voiceSeparatorReady?: () => Promise<
+      import("./recordings/voices/loader.js").VoiceSeparatorReadiness
+    >;
+    voiceSeparatorRevision?: () => number;
     /** Replay-only settable briefs decision clock (backtest mirror). */
     briefsClock?: import("./brain/virtual-clock.js").MutableClock;
     /** The interest ledger, for the Debug → Cognition tab. Omitted ⇒ the tab's routes 404. */
@@ -638,6 +656,13 @@ export function createServer(
     getRecentModels?: (
       capability: import("@omnesis/core").CapabilityRole,
     ) => import("./models/recent-models.js").RecentModelsResult;
+    /** Automatic private-model setup by role, served as `localSetup` on `GET /admin/models`. */
+    getLocalModelSetup?: () => Partial<
+      Record<
+        import("@omnesis/core").CapabilityRole,
+        import("./models/local-model-setup.js").LocalModelSetupStatus
+      >
+    >;
     startCodexLogin?: () => Promise<import("@omnesis/core").CodexLoginFlow>;
     getCodexLogin?: () => import("@omnesis/core").CodexLoginFlow | null;
     cancelCodexLogin?: () => Promise<{
@@ -673,6 +698,8 @@ export function createServer(
      * `/admin/export*` routes.
      */
     exportService?: import("./http/services/ExportService.js").ExportService;
+    /** Read only; readable exports must never create or replace an encryption key. */
+    readExportRootKey?: () => Promise<string | null>;
     /**
      * The push transport. When provided, the APNs status/test routes mount
      * and document/analytics writes publish on the event bus for the watch
@@ -704,6 +731,11 @@ export function createServer(
      * skip wiring it.
      */
     configDir?: string;
+    /**
+     * What a managing program declared it depends on. Defaults to the declaration in
+     * `configDir`, so a test gateway with no config dir is never managed.
+     */
+    managedInstallation?: ManagedInstallationService;
     /**
      * The gateway's last measured on-disk footprint, for `/status` and the
      * doctor. Optional so test gateways need not walk a config dir.
@@ -836,6 +868,8 @@ export function createServer(
   },
 ) {
   const app = strictRoute(new Hono<AppEnv>());
+  const managedInstallation =
+    opts?.managedInstallation ?? ManagedInstallationService.forConfigDir(opts?.configDir);
   const portalSignals = opts?.portalSignals ?? new PortalSignals();
   // The connectivity choices that belong to no single way in. Every gateway has them: the owner's
   // own domain and Tailscale already on the computer need neither optional feature.
@@ -856,8 +890,7 @@ export function createServer(
     opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0")
       ? new PairingQrService({
           pairingKind: () => null,
-          discoverIdentities: async () =>
-            (await import("@omnesis/core")).discoverNetworkIdentities(),
+          discoverIdentities: discoverGatewayNetworkIdentities,
           listenPort: opts.port,
           advertisedLocalName: opts.advertisedPairingHost,
           hostNames: opts.pairingHostNames,
@@ -1121,6 +1154,7 @@ export function createServer(
     devices: deviceService,
     writeGate: w,
     getConfig: opts?.configStore ? () => opts.configStore!.get() : undefined,
+    isManagedInstallation: () => managedInstallation.status() !== undefined,
     getRelaySettings:
       opts?.pushPlan?.getRelaySettings ??
       (() => ({ enabled: false, url: DEFAULT_PUSH_RELAY_URL, visible: false })),
@@ -1398,6 +1432,11 @@ export function createServer(
 
   app.use(
     "*",
+    storageProtectionMiddleware(deviceService, () => opts?.storageProtection),
+  );
+
+  app.use(
+    "*",
     devicePathObservation(
       opts?.wsServer ? (id, path) => opts.wsServer!.noteConnectionPath(id, path) : undefined,
     ),
@@ -1519,6 +1558,7 @@ export function createServer(
     if (!res.ok) {
       const message = res.errors.map((e) => `${e.path} ${e.message}`).join("; ");
       log.warn(`Config file sync for ${id} rejected: ${message}`);
+      if (required && res.managed) throw configChangeRefused(res);
       if (required) throw new Error(`Config file sync for ${id} rejected: ${message}`);
     }
   }
@@ -1605,6 +1645,7 @@ export function createServer(
   sourceService.resumePendingRemovals();
 
   const pairingService = new PairingService({
+    isStorageProtected: () => opts?.storageProtection?.atRest === "encrypted",
     db,
     writeGate: w,
     statusCache,
@@ -1727,8 +1768,13 @@ export function createServer(
   });
   mountCaptureRoutes(app, captureRouting);
 
+  if (opts?.configStore)
+    mountRecordingReviewRoutes(app, opts.configStore, () => hasPendingRecordingChunks(db));
+
   // Status block 1: /health, /config, /admin/config*, /status
   mountStatusRoutes(app, {
+    managedInstallation,
+    storageProtection: opts?.storageProtection,
     tailscaleEmbed: !!opts?.tailscaleEmbed,
     getLabStatus: () => labService.flags(),
     db,
@@ -1742,6 +1788,7 @@ export function createServer(
     getConfigHealth: opts?.getConfigHealth,
     getModelHealth: opts?.getModelHealth,
     getReleaseCheck: opts?.getReleaseCheck,
+    getContentProtection: opts?.getContentProtection,
     getBriefsStatus: opts?.getBriefsStatus,
     getWatchCompilerStatus: opts?.getWatchCompilerStatus,
     getDictationStatus: opts?.getDictationStatus,
@@ -1789,6 +1836,7 @@ export function createServer(
       refreshClaudeCodeStatus: opts.refreshClaudeCodeStatus,
       setupClaudeCodeAgent: opts.setupClaudeCodeAgent,
       getRecentModels: opts.getRecentModels,
+      getLocalModelSetup: opts.getLocalModelSetup,
     });
   }
 
@@ -1907,6 +1955,34 @@ export function createServer(
     mountExportRoutes(app, { exportService: opts.exportService });
   }
 
+  const artifactDownloads =
+    opts?.backupService || opts?.exportService
+      ? new ArtifactDownloadService({
+          backupRoot: opts.backupService?.getArtifactRoot(),
+          exportRoot: opts.exportService?.getArtifactRoot(),
+          readExportRootKey: opts.readExportRootKey,
+        })
+      : undefined;
+  if (artifactDownloads) {
+    mountArtifactRoutes(app, {
+      service: artifactDownloads,
+      stillAuthorized: (c) => {
+        const auth = c.get("auth");
+        if (auth.authMethod === "bearer" && auth.tokenId && auth.deviceId)
+          return isTokenActive(db, auth.tokenId, auth.deviceId);
+        if (auth.authMethod === "portal-session") {
+          const sessionId = getSessionCookie(c.req.header("Cookie"), cookieName);
+          const session = sessionId ? lookupSession(db, sessionId).info : null;
+          return Boolean(
+            session?.scopes.includes(SCOPE_ADMIN) &&
+            isTokenActive(db, session.tokenId, session.credentialDeviceId),
+          );
+        }
+        return false;
+      },
+    });
+  }
+
   // Model-provider credentials (gateway-host). Mounted before the
   // generic admin block so its specific routes resolve before any
   // greedier `/admin/*` matcher could intercept them.
@@ -1950,6 +2026,7 @@ export function createServer(
     getSystemInfo: opts?.getSystemInfo,
     getInferenceOverview: opts?.getInferenceOverview,
     getReleaseCheck: opts?.getReleaseCheck,
+    getContentProtection: opts?.getContentProtection,
     getTlsLifecycle: opts?.tlsLifecycle ? () => opts.tlsLifecycle!.snapshot() : undefined,
     processVitals: opts?.processVitals,
     stalls: opts?.stalls,
@@ -1980,22 +2057,39 @@ export function createServer(
   const collectorDescriptors =
     opts?.collectorDescriptors ?? new CollectorDescriptorCache({ wsServer: () => opts?.wsServer });
   const watermarkService = new WatermarkService(db);
-  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService({
-    plan: opts?.ioGate?.planSourceUrlRecanonicalization
-      ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
-      : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
-    apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
-    finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
-  });
+  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService(
+    {
+      plan: opts?.ioGate?.planSourceUrlRecanonicalization
+        ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
+        : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
+      apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
+      finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
+    },
+    getUrlCanonicalizerSpecs,
+  );
 
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
+  const configStore = opts?.configStore;
   mountAdminRoutes(app, {
+    managedInstallation,
     db,
     writeGate: w,
+    selfIdentity: new SelfIdentityService({
+      db,
+      writeGate: w,
+      ...(configStore
+        ? {
+            config: {
+              get: () => configStore.get(),
+              check: (transform) => configStore.check(transform),
+              update: (transform) => configStore.update(transform),
+            },
+          }
+        : {}),
+    }),
     accessService,
     sourceUrlRecanonicalization,
-    getConfig: opts?.configStore ? () => opts.configStore!.get() : undefined,
     pushPlan: opts?.pushPlan,
     statusCache,
     sourceService,
@@ -2601,8 +2695,16 @@ export function createServer(
         ]),
       buildDocument: buildRecordingDocument,
       ...(opts.voiceSeparator ? { voices: opts.voiceSeparator } : {}),
+      ...(opts.voiceSeparatorReady ? { voicesReady: opts.voiceSeparatorReady } : {}),
+      ...(opts.voiceSeparatorRevision ? { voicesRevision: opts.voiceSeparatorRevision } : {}),
       // Read on every pass, so a changed retention applies without a restart.
       keepAudioDays: () => opts.configStore?.get().inference?.recordings?.keepAudioDays ?? 0,
+      ...(opts.configStore
+        ? {
+            reviewRequired: () =>
+              opts.configStore!.get().inference?.recordings?.restoreReviewRequired === true,
+          }
+        : {}),
       // Read on every pass too: turning it off deletes the enrolled voice.
       selfVoice: () => opts.configStore?.get().inference?.recordings?.selfVoice ?? "off",
       // And so is this one: turning it off deletes every voice of others.
@@ -2795,8 +2897,10 @@ export function createServer(
             approvalHookClosed = true;
             await approvalHook?.stop();
           }),
+          Promise.resolve().then(() => sourceUrlRecanonicalization.close()),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
+          Promise.resolve().then(() => artifactDownloads?.close()),
           ...(opts?.onDoctorCleanupOwner
             ? []
             : [Promise.resolve().then(() => doctorService.close())]),

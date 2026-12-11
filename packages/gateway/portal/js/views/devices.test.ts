@@ -1126,7 +1126,7 @@ describe("browser extension pairing", () => {
     }
   });
 
-  test("browser instructions link to the Chrome Web Store", async () => {
+  test("browser instructions preserve redemption and direct installation to source setup", async () => {
     await act(async () => {
       render(
         h(PairInstructions, {
@@ -1138,11 +1138,10 @@ describe("browser extension pairing", () => {
         host,
       );
     });
-    const link = host.querySelector(
-      'a[href^="https://chromewebstore.google.com/"]',
-    ) as HTMLAnchorElement;
-    expect(link?.textContent).toContain("Chrome Web Store");
-    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(host.textContent).toContain("open Options and enter the gateway URL");
+    expect(host.textContent).toContain("The extension redeems the code itself and stores its credential.");
+    expect(host.textContent).toContain("For installation instructions, open Sources and choose Add source.");
+    expect(host.querySelector('a[href^="https://chromewebstore.google.com/"]')).toBeNull();
   });
 
   test("every command and value a pairing asks the user to enter has a copy button for exactly that text", async () => {
@@ -2115,6 +2114,96 @@ describe("expanded device cards", () => {
       (host.querySelector(".devices-card-menu button") as HTMLButtonElement).click();
     });
     expect(host.textContent).not.toContain("Repair device");
+  });
+
+  test("a device a managing program depends on keeps its revoke and token removal greyed out with the reason", async () => {
+    const managed = {
+      by: "the example app",
+      owns: [{ kind: "device", id: "device_app" }, { kind: "account-link" }],
+    };
+    const device = (id: string) => ({
+      id,
+      name: `Fictional ${id}`,
+      kind: "cli",
+      pairedAt: 1,
+      lastSeenAt: null,
+      online: false,
+      capabilities: {},
+    });
+    const token = { id: "token_1", name: null, scopes: ["admin"], createdAt: 1, lastUsedAt: null };
+    const onRevokeDevice = vi.fn();
+    const props = {
+      isThis: false,
+      tokens: [token],
+      expanded: true,
+      onToggle: vi.fn(),
+      onRepairDevice: vi.fn(),
+      onRevokeDevice,
+      onForgetDevice: vi.fn(),
+      onRevokeToken: vi.fn(),
+      managed,
+    };
+    await act(async () => render(h(DeviceCard, { ...props, device: device("device_app") }), host));
+    expect(host.querySelector(".devices-card-managed")?.textContent).toBe(
+      "Managed by the example app — change it there.",
+    );
+    const tokenRevoke = host.querySelector(".devices-token-revoke") as HTMLButtonElement;
+    expect(tokenRevoke.disabled).toBe(true);
+    expect(tokenRevoke.getAttribute("title")).toBe("Managed by the example app — change it there.");
+    await act(async () => {
+      (host.querySelector(".devices-card-menu button") as HTMLButtonElement).click();
+    });
+    const revoke = [...host.querySelectorAll('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Revoke device"),
+    ) as HTMLButtonElement;
+    expect(revoke.getAttribute("aria-disabled")).toBe("true");
+    expect(revoke.textContent).toContain("Managed by the example app — change it there.");
+    await act(async () => revoke.click());
+    expect(onRevokeDevice).not.toHaveBeenCalled();
+    // Repair stays available.
+    const repair = [...host.querySelectorAll('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Repair device"),
+    ) as HTMLButtonElement;
+    expect(repair.getAttribute("aria-disabled")).toBeNull();
+
+    // Any other device stays fully manageable.
+    await act(async () => render(null, host));
+    await act(async () => render(h(DeviceCard, { ...props, device: device("device_phone") }), host));
+    expect(host.querySelector(".devices-card-managed")).toBeNull();
+    expect((host.querySelector(".devices-token-revoke") as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => {
+      (host.querySelector(".devices-card-menu button") as HTMLButtonElement).click();
+    });
+    const otherRevoke = [...host.querySelectorAll('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Revoke device"),
+    ) as HTMLButtonElement;
+    expect(otherRevoke.getAttribute("aria-disabled")).toBeNull();
+
+    // Once revoked, the owned device can be forgotten, as the gateway allows.
+    const onForgetDevice = vi.fn();
+    await act(async () => render(null, host));
+    await act(async () =>
+      render(
+        h(DeviceCard, {
+          ...props,
+          onForgetDevice,
+          device: { ...device("device_app"), revokedAt: 2 },
+        }),
+        host,
+      ),
+    );
+    await act(async () => {
+      (host.querySelector(".devices-card-menu button") as HTMLButtonElement).click();
+    });
+    const forget = [...host.querySelectorAll('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Forget device"),
+    ) as HTMLButtonElement;
+    expect(forget.getAttribute("aria-disabled")).toBeNull();
+    expect(forget.textContent).not.toContain("Managed by the example app");
+    await act(async () => forget.click());
+    expect(onForgetDevice).toHaveBeenCalledWith("device_app", "Fictional device_app");
+    await act(async () => otherRevoke.click());
+    expect(onRevokeDevice).toHaveBeenCalled();
   });
 
   test("renders an expanded agent card", () => {

@@ -423,7 +423,10 @@ cannot add a device. The gateway checks this in `gateway/src/http/step-up.ts`.
   (`POST /admin/cloud-relay/passkeys/confirm`), minting a pairing code
   (`POST /admin/devices/pair`), registering a device with its token
   (`POST /admin/devices`), creating a token (`POST /admin/tokens`) and moving a
-  device to another access level (`PUT /admin/access/devices/:id/level`).
+  device to another access level (`PUT /admin/access/devices/:id/level`). Also
+  for downloading a readable copy of an encrypted export
+  (`POST /admin/artifacts/:id/readable-download`), which decrypts the whole
+  library.
 - **Never for** what makes the gateway stricter: declining a request, `ask`,
   removing a sign-in, revoking a device. Nor for a phone minting its own
   notification credential: `POST /admin/tokens` for the requesting device itself

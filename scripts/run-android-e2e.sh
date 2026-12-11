@@ -14,7 +14,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
 export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-/tmp/omnesis-android-e2e}"
-export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-17700}"
+# Outside 17001-17999: the Kotlin compile daemon the build below leaves running
+# listens on a random loopback port in that range, and a gateway that cannot
+# bind its port exits at once.
+export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-16700}"
 export OMNESIS_SYNTH_UNIVERSE="${OMNESIS_SYNTH_UNIVERSE:-e2e-minimal}"
 # The task transport case opts into its Lab feature, and the access-level case
 # turns on Source filters in the Lab below.

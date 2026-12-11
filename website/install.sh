@@ -1622,7 +1622,9 @@ try {
   ) {
     const candidate = state.phase === "complete"
       ? state.commit
-      : ["applying", "rolling-back"].includes(state.phase)
+      : state.phase === "runtime-starting"
+        ? state.targetCommit
+        : ["applying", "rolling-back"].includes(state.phase)
         ? state.lastCompletedCommit
         : null;
     if (/^[0-9a-f]{40}$/.test(candidate)) commit = candidate;
@@ -2111,6 +2113,20 @@ export OMNESIS_RUNTIME_MODE
   # The legacy bootstrap must remain byte-identical to its released owner.
   # Installation selects a supported Node before either renderer is used.
   SOURCE_NODE_SELECTION="$(render_source_current_node_selection)"
+  SOURCE_FORWARD_PHASE_PARSER='  else if (state.phase === "runtime-starting" && exactCommit.test(state.targetCommit) && exactCommit.test(state.lastCompletedCommit)) {
+    process.stdout.write(state.phase + String.fromCharCode(10) + state.targetCommit);
+  }
+'
+  SOURCE_FORWARD_PHASE_GUARD="$(cat <<'SOURCE_FORWARD_GUARD_EOF'
+  elif [ "$UPDATE_PHASE" = "runtime-starting" ]; then
+    CURRENT_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD 2>/dev/null || true)"
+    if [ "$CURRENT_COMMIT" != "$UPDATE_LAST_COMPLETED" ]; then
+      printf '%s\n' "The target may have written forward-only state. Restore the target checkout and repair forward; automatic rollback is refused." >&2
+      exit 1
+    fi
+SOURCE_FORWARD_GUARD_EOF
+)
+"
   case "${2:-current}" in
     current) ;;
     legacy)
@@ -2123,6 +2139,8 @@ export OMNESIS_RUNTIME_MODE
       UPDATE_REFUSAL_GUARD='[ "${1:-}" != "update" ]'
       DAEMON_RECOVERY_FUNCTION=""
       SOURCE_RUNTIME_AUTHORITY=""
+      SOURCE_FORWARD_PHASE_PARSER=""
+      SOURCE_FORWARD_PHASE_GUARD=""
       ;;
     *) return 1 ;;
   esac
@@ -2207,7 +2225,7 @@ try {
   const exactCommit = /^[0-9a-f]{40}$/;
   if (state?.version !== 1 || state?.method !== "source" || state?.rootDir !== rootDir) throw new Error();
   if (state.phase === "complete" && exactCommit.test(state.commit)) process.stdout.write("complete" + String.fromCharCode(10) + state.commit);
-  else if (["applying", "rolling-back"].includes(state.phase) && exactCommit.test(state.targetCommit) && exactCommit.test(state.lastCompletedCommit)) {
+${SOURCE_FORWARD_PHASE_PARSER}  else if (["applying", "rolling-back"].includes(state.phase) && exactCommit.test(state.targetCommit) && exactCommit.test(state.lastCompletedCommit)) {
     process.stdout.write(state.phase + String.fromCharCode(10) + state.lastCompletedCommit);
   } else throw new Error();
 } catch { process.stdout.write("invalid"); }
@@ -2222,7 +2240,7 @@ try {
   if [ "\$UPDATE_PHASE" = "complete" ]; then
     CURRENT_COMMIT="\$(git -C "\$SOURCE_ROOT" rev-parse HEAD 2>/dev/null || true)"
     if [ "\$CURRENT_COMMIT" != "\$UPDATE_LAST_COMPLETED" ]; then UPDATE_PHASE="mismatch"; fi
-  fi
+${SOURCE_FORWARD_PHASE_GUARD}  fi
 }
 update_unfinished() {
   [ "\$UPDATE_PHASE" = "applying" ] || [ "\$UPDATE_PHASE" = "rolling-back" ] || [ "\$UPDATE_PHASE" = "mismatch" ]
@@ -8759,6 +8777,7 @@ print_docker_banner() {
     print_docker_collector_banner
     return 0
   fi
+  print_mac_server_guidance
   echo ""
   printf ''"$C_BOLD"''"$C_GREEN"'Omnesis is running in Docker.'"$C_RESET"'\n'
   echo ""
@@ -9343,6 +9362,23 @@ print_hardened_banner() {
   echo ""
 }
 
+print_mac_server_guidance() {
+  [ "$PLATFORM" = darwin ] || return 0
+  echo ""
+  echo "  Keep this Mac available for your other devices:"
+  echo "    Required gateway setup: prevent automatic system sleep while connected to power."
+  echo "    A desktop Mac left powered on is a good library host."
+  echo "    Desktop: System Settings > Energy (Energy Saver on Sonoma) >"
+  echo "      Prevent automatic sleeping when the display is off."
+  echo "    MacBook: connect power, then Battery > Options >"
+  echo "      Prevent automatic sleeping on power adapter when the display is off."
+  echo "      Keep the lid open unless using Apple's supported external-display setup."
+  echo "    The display can turn off and the screen can stay locked."
+  echo "    Wake for network access alone does not keep this library connected."
+  echo "    https://omnesis.dev/docs/install#mac-server"
+  echo ""
+}
+
 print_banner() {
   PORTAL_URL="https://$PORTAL_HOST:$GATEWAY_PORT/portal/"
   echo ""
@@ -9363,6 +9399,7 @@ print_banner() {
   echo "    omnesis sources add gmail"
   echo ""
   print_full_disk_access_hint
+  print_mac_server_guidance
   print_phone_lines
   print_browser_lines
   print_second_machine_lines

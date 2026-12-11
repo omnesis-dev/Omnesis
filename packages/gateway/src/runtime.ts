@@ -3,10 +3,10 @@
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
 import { X509Certificate } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostname as osHostname } from "node:os";
+import { hostname as osHostname, totalmem } from "node:os";
 import { EventEmitter } from "node:events";
 import {
   startGatewayCloudTunnel,
@@ -28,14 +28,17 @@ import {
   GATEWAY_PREVIEW_STORE_FILE,
   loadManifest,
   primeSecretFileKeyCache,
+  readInstallRootKey,
   resolveWorkerEntry,
   runningSourceCommit,
+  runsInManagedRuntime,
 } from "@omnesis/core";
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
 import { resolveGatewayLocale } from "./i18n/index.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
+import { captureGatewayStorageProtection } from "./storage-protection.js";
 import { DocumentPreviewStore } from "./previews/store.js";
 import { cascadeDeletedDocuments } from "./document-deletion-cascade.js";
 import { scheduleOrphanPreviewSweep } from "./previews/orphan-sweep.js";
@@ -58,7 +61,10 @@ import { ReleaseCheckService } from "./release-check/service.js";
 import { createReleaseCheckTask } from "./release-check/task.js";
 import { seedWebSourceMeta } from "./sources/web/source-meta.js";
 import { dictationFeatureStatus } from "./dictation/index.js";
-import { createVoiceSeparatorSource } from "./recordings/voices/loader.js";
+import {
+  bindVoiceSeparatorPolicy,
+  createVoiceSeparatorSource,
+} from "./recordings/voices/loader.js";
 import { documentsAwaitingTranscription } from "./voice-notes/index.js";
 import {
   bootBriefs,
@@ -118,7 +124,11 @@ import { ownedProcessCleanupReceipt } from "./owned-process-cleanup.js";
 import { closeOptionalServices, OptionalServiceCleanup } from "./optional-service-cleanup.js";
 import { createAcmeRenewalTask } from "./tls-lifecycle/acme-task.js";
 import { createTlsLifecycleTask } from "./tls-lifecycle/task.js";
-import { DEFAULT_MDNS_ENABLED, DEFAULT_MDNS_HOSTNAME, MdnsAdvertiser } from "./mdns-advertiser.js";
+import {
+  DEFAULT_MDNS_HOSTNAME,
+  MdnsAdvertiser,
+  mdnsAdvertisingEnabled,
+} from "./mdns-advertiser.js";
 import { DeviceWsServer } from "./ws.js";
 import { mountDeviceWsRoute } from "./device-ws-route.js";
 import { RealtimeService } from "./realtime/service.js";
@@ -137,6 +147,7 @@ import { ServiceManagerPortalFleetUpdateLauncher } from "./portal-fleet-update-l
 import { portalFleetUpdateE2EFixture } from "./portal-fleet-update-e2e.js";
 import { DeviceDoctorService } from "./http/services/DeviceDoctorService.js";
 import { CollectorDescriptorCache } from "./http/services/CollectorDescriptorCache.js";
+import { applySelfConfigLive } from "./domain/self-config-live.js";
 import { updateCollectorDeclarationPresence } from "./domain/LinkDeclarationService.js";
 import { BackupService, DEFAULT_PRE_UPDATE_BACKUP_COUNT } from "./http/services/BackupService.js";
 import { ExportService } from "./http/services/ExportService.js";
@@ -153,6 +164,7 @@ import { loadCompletionFromResolved } from "./inference/completion-loader.js";
 import {
   TranscribeService,
   verifyTranscriberAssignment,
+  whisperDepsAvailable,
   withTranscriberReadiness,
 } from "./transcribe/index.js";
 import { TranscriptionVocabularyService } from "./transcribe/vocabulary/service.js";
@@ -163,7 +175,9 @@ import {
 } from "./scheduler/tasks/transcription-vocabulary.js";
 import { OcrService } from "./ocr/index.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
+import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
+import { ContentProtection } from "./content-protection.js";
 import { reconcileConfig } from "./config-reconcile.js";
 import {
   openIndexDb,
@@ -332,6 +346,7 @@ import { eventBus } from "./events.js";
 import { runWithPriority } from "./priority.js";
 import { resolveNearDupConfig, subscribeNearDupInbox } from "./near-dupes/index.js";
 import { ModelManager } from "./models/manager.js";
+import { LocalModelSetup } from "./models/local-model-setup.js";
 import { ClaudeCodeService } from "./models/claude-code-service.js";
 import { CodexRuntimeService } from "./models/codex-runtime-service.js";
 import { AnthropicCatalogService } from "./models/anthropic-catalog-service.js";
@@ -454,13 +469,19 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     );
   }
   // The operator's standing instructions to the agent — optional, absent until
-  // they write it. Read per prompt build (mtime-cached), so an edit in a terminal
-  // editor or the portal reaches the next run with no restart.
+  // they write it. Read per prompt build (mtime-cached), so a saved edit reaches
+  // the next run with no restart. Where secret files must be encrypted, the file
+  // is an encrypted envelope and is edited through the portal; elsewhere it is
+  // plain Markdown any editor can change.
   const operatorInstructions = new OperatorInstructionsStore(configDir);
 
+  // A program that launches this gateway and depends on parts of its setup declares them; the
+  // config store refuses writes to the values it fixed.
+  const managedInstallation = ManagedInstallationService.forConfigDir(configDir);
   const configStore = new ConfigStore({
     filePath: defaultConfigPath(configDir),
     release: GATEWAY_VERSION,
+    guard: managedInstallation.configGuard,
   });
   try {
     await configStore.load();
@@ -506,6 +527,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     log.error(`Cannot start: ${err instanceof Error ? err.message : String(err)}`);
     throw err;
   });
+  const storageProtection = await captureGatewayStorageProtection(
+    configDir,
+    storageEncryption.enabled,
+  );
   const storagePosture = storageEncryptionPosture(storageEncryption.enabled);
   log[storagePosture.level](storagePosture.message);
 
@@ -970,11 +995,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     writeGate,
     wsServer: () => wsServerRef.current,
     sourceCommit: runningSourceCommit(configDir, import.meta.url, GATEWAY_STARTED_AT),
+    managedInstallation,
   });
   const hostFleetUpdate = new HostFleetUpdateService({
     configDir,
     getReleaseCheck: () => portalFleetUpdateFixture?.release ?? releaseCheckService.snapshot(),
     fleetUpdate,
+    managedInstallation,
     launcher: portalFleetUpdateFixture?.launcher ?? new ServiceManagerPortalFleetUpdateLauncher(),
   });
   const deviceDoctor = new DeviceDoctorService({
@@ -998,6 +1025,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   });
   const wsServer = new DeviceWsServer({
     db,
+    isStorageProtected: () => storageProtection.atRest === "encrypted",
     writeGate,
     authTimeoutMs: runtime.wsAuthTimeoutMs,
     heartbeatIntervalMs: runtime.wsHeartbeatIntervalMs,
@@ -1440,7 +1468,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     gatewayDbPath: DB_PATH,
     gatewayDbKeyHex: storageEncryption.mainDbKeyHex,
     ...(previewStore ? { previewDbPath, previewDbKeyHex: storageEncryption.previewDbKeyHex } : {}),
-    analyticsExport: (destDir) => analyticsDb.exportTablesToCsv(destDir),
+    analyticsExport: (destDir, encryption) => analyticsDb.exportTablesToCsv(destDir, encryption),
   });
 
   /**
@@ -1534,6 +1562,15 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     (files, cutoffMs) => ioGate.conversationRetentionCandidates([...files], cutoffMs),
     (files, cutoffMs) => ioGate.conversationCleanupCandidates([...files], cutoffMs),
   );
+  // Instructions, sweeps, chats and Brain transcripts an older build left in
+  // plaintext are encrypted in the background on an installation that requires
+  // it; serving never waits for it, and what it cannot protect it reports.
+  const contentProtection = new ContentProtection(configDir, {
+    minFreeDiskBytes: () => resolveRuntimeSettings(configStore.get()).minFreeDiskMb * 1024 * 1024,
+    conversationsExclusive: (fn) => conversationStore.runExclusive(fn),
+  });
+  void contentProtection.start();
+  boot.ownCleanup({ receipt: () => undefined, settle: () => contentProtection.stop() });
   const subscriptionsPolicyStore = new PrivacyPolicyStore(configDir, { db, writeGate });
   // Access grants may bind Answer to the Default policy as soon as the HTTP
   // server starts. Establish its first immutable revision before mounting any
@@ -1640,6 +1677,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     mentionWorthGateActive,
     // `temporal_query` reads its window's store half off the main loop.
     temporalStoreReads: ioGate,
+    sourceBrowseReads: ioGate,
     // The Privacy page's exchange pages read off the main loop.
     privacyExchangeReads: ioGate,
     scopeHistoryReads: ioGate,
@@ -2075,6 +2113,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         lastModelProgressBroadcastAt.delete(event.downloadId);
       }
       wsServer.broadcast(makeEvent(`model.download.${event.kind}`, event));
+      localModelSetup?.onDownloadEvent(event);
 
       // If the model that just finished installing is the currently
       // configured embed model, refresh the cached presence flag and
@@ -2100,9 +2139,51 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       }
     },
   });
+  // The desktop app's library sets up a private model, sized to this
+  // computer, for each kind of work that can run on it and that the owner
+  // never assigned. A failed or interrupted download is retried by the next
+  // pass and resumes from its partial file.
+  const localModelSetup = runsInManagedRuntime()
+    ? new LocalModelSetup({
+        assignment: (role) => configStore.get().inference?.assignments?.[role],
+        assignIfUnassigned: async (role, value) => {
+          let saved = false;
+          const res = await configStore.update((current) => {
+            if (current.inference?.assignments?.[role] !== undefined) return current;
+            saved = true;
+            return {
+              ...current,
+              inference: {
+                ...current.inference,
+                assignments: { ...current.inference?.assignments, [role]: value },
+              },
+            };
+          });
+          return res.ok && saved;
+        },
+        resources: () => {
+          const disk = statfsSync(MODELS_DIR);
+          return {
+            totalMemoryBytes: totalmem(),
+            freeDiskBytes: Number(disk.bavail) * Number(disk.bsize),
+            appleSilicon: process.platform === "darwin" && process.arch === "arm64",
+          };
+        },
+        catalog: () => anthropicCatalogService.catalog(),
+        isInstalled: (id) => modelManager.isInstalled(id),
+        isDownloading: (id) => modelManager.isDownloading(id),
+        install: (id) => void modelManager.install(id),
+        runtimeAvailable: async (role) => role !== "transcriber" || whisperDepsAvailable(),
+      })
+    : undefined;
   phase("models");
-  await modelManager.reconcileOnStartup();
+  const resumingModels = localModelSetup?.plannedModelIds() ?? new Set<string>();
+  await modelManager.reconcileOnStartup({ keepPartial: (id) => resumingModels.has(id) });
   complete("models");
+  if (localModelSetup) {
+    void localModelSetup.run();
+    setInterval(() => void localModelSetup.run(), 10 * 60_000).unref();
+  }
   phase("services");
 
   // Per-capability model history for the picker's "Recently used" section.
@@ -2432,14 +2513,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     import("./sources/omnesis-notes/index.js").OmnesisNotesRuntime | undefined;
   let voiceNoteService: import("./voice-notes/index.js").VoiceNoteService | undefined;
   let recordingService: import("./recordings/index.js").RecordingTranscriptionService | undefined;
-  // Recorded conversations tell speakers apart only in experimental mode, when
-  // `inference.recordings.speakers` asks for it; read at boot.
+  // Preparation follows current reviewed choices; paused restoration never loads voice models.
   const voiceSeparatorSource = createVoiceSeparatorSource({
-    mode: experimentalEnabled()
-      ? (configStore.get().inference?.recordings?.speakers ?? "off")
-      : "off",
+    policy: () => ({
+      mode: configStore.get().inference?.recordings?.speakers ?? "off",
+      enabled: experimentalEnabled(),
+      reviewRequired: configStore.get().inference?.recordings?.restoreReviewRequired === true,
+    }),
     modelsDir: MODELS_DIR,
   });
+  const stopVoicePolicy = bindVoiceSeparatorPolicy(configStore, voiceSeparatorSource);
   let agentConversationsRuntime:
     import("./sources/agent-conversations/index.js").AgentConversationsRuntime | undefined;
   // Held for the delivery loop below (policy review and operator-watch
@@ -3077,6 +3160,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // The MCP address for agents on this computer, opened once the portal serves (below).
   let localMcp = new LocalMcpListener(null, { state: "starting" });
   const app = createServer(db, DB_PATH, {
+    managedInstallation,
+    storageProtection,
     sqlQueryRunner,
     previewStore,
     localMcp: () => localMcp.state(),
@@ -3127,6 +3212,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       voiceNoteService = service;
     },
     voiceSeparator: () => voiceSeparatorSource.current(),
+    voiceSeparatorReady: () => voiceSeparatorSource.settled(),
+    voiceSeparatorRevision: () => voiceSeparatorSource.revision(),
     onRecordingService: (service) => {
       recordingService = service;
     },
@@ -3192,6 +3279,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     backupService,
     historyCleanup,
     exportService,
+    readExportRootKey: () => readInstallRootKey({ configDir }),
     wsServer,
     fleetUpdateService: fleetUpdate,
     hostFleetUpdateService: hostFleetUpdate,
@@ -3299,6 +3387,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     getSystemInfo: () => getSystemInfo(MODELS_DIR),
     getInferenceOverview: inferenceOverviewWithRuntimes,
+    getLocalModelSetup: () => localModelSetup?.status() ?? {},
     getRecentModels: (capability) =>
       computeRecentModels({
         reference: capability,
@@ -3332,6 +3421,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     getConfigHealth: () => inferenceRegistry.configHealth(),
     getModelHealth: () => inferenceRegistry.modelHealth(),
     getReleaseCheck: () => releaseCheckService.snapshot(),
+    getContentProtection: () => contentProtection.status(),
     getBriefsStatus: () =>
       briefsFeatureStatus(inferenceRegistry, chatRoleReadinessDeps, () =>
         labFeatureEnabled(db, "brain"),
@@ -3774,6 +3864,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     }
   });
 
+  applySelfConfigLive(configStore, writeGate);
+
   // Remember replaced model assignments for the picker's "Recently used"
   // section. Sidecar-file only — never writes the config, so no loop.
   configStore.onChange((before, after) => {
@@ -3919,13 +4011,9 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   // Advertise the gateway on the LAN via mDNS so same-LAN collectors with
   // no OMNESIS_GATEWAY_URL auto-discover it, and the portal is reachable at
-  // https://<hostname>:<port>. Opt-out via `gateway.mdns.enabled =
-  // false` or `OMNESIS_MDNS_DISABLE=1` (the latter is what the synth E2E
-  // harness sets so parallel test gateways never multicast).
+  // https://<hostname>:<port>. See `mdnsAdvertisingEnabled` for the opt-outs.
   const mdnsCfg = config.gateway?.mdns;
-  const mdnsEnabled =
-    (mdnsCfg?.enabled ?? DEFAULT_MDNS_ENABLED) && process.env.OMNESIS_MDNS_DISABLE !== "1";
-  if (mdnsEnabled) {
+  if (mdnsAdvertisingEnabled(mdnsCfg)) {
     const mdnsHostname = mdnsCfg?.hostname ?? DEFAULT_MDNS_HOSTNAME;
     advertiser = new MdnsAdvertiser();
     // The advertiser owns the mDNS log line: it logs the advertised service on
@@ -4656,6 +4744,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // is not awaited — it stays queued and is transcribed again after restart.
     voiceNoteService?.dispose();
     recordingService?.dispose();
+    stopVoicePolicy();
     await voiceSeparatorSource.dispose();
     // omnesis-notes: flush pending day-doc upserts (a capture that landed
     // within the debounce window must still project), then drop timers.

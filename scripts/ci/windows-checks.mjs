@@ -34,6 +34,10 @@ export const INSTALLER_TEST_EXCLUSIONS = [
 // PRs keep native boundaries and runtime integration coverage. Expensive CLI
 // and service decision matrices run in the complete daily/manual unit lane.
 export const FOCUSED_UNIT_FILES = [
+  "scripts/instance-token.test.mjs",
+  "packages/gateway/src/http/routes/admin/managed-installation.test.ts",
+  "packages/core/src/source-build-identity.test.ts",
+  "packages/cli/src/commands/update.test.ts",
   "scripts/release/stage-runtime.test.mjs",
   "packages/gateway/src/data/migration-import-order.test.ts",
   "packages/providers/whatsapp/src/credential-state.test.ts",
@@ -112,6 +116,8 @@ export const FOCUSED_UNIT_FILES = [
   "packages/relay/src/admin.test.ts",
   "packages/relay/src/carriers/carriers.test.ts",
   "packages/cloud-relay/src/google-credentials.test.ts",
+  "packages/cloud-relay/src/google-commands.test.ts",
+  "packages/cloud-relay/src/paired-device-storage.test.ts",
   "packages/cloud-relay/src/device-key-file.test.ts",
   "packages/cloud-relay/src/runtime.test.ts",
   "packages/cloud-relay/src/runtime-key.test.ts",
@@ -142,6 +148,18 @@ export const FOCUSED_UNIT_FILES = [
   "packages/cli/src/update/build-heap.test.ts",
   "packages/providers/whatsapp/src/factory-cleanup.test.ts",
   "packages/agent/src/codex-private-state.test.ts",
+  // Portable managed-policy fixtures include explicit unsupported-native refusals on Windows.
+  "packages/agent/src/codex-diagnostics.test.ts",
+  "packages/agent/src/codex-managed-auth.test.ts",
+  "packages/agent/src/codex-managed-model-catalog.test.ts",
+  "packages/agent/src/codex-managed-model-discovery.test.ts",
+  "packages/agent/src/codex-managed-process.test.ts",
+  "packages/core/src/codex-paths.test.ts",
+  "packages/core/src/managed-background-nearby-invocation.test.ts",
+  "packages/core/src/managed-background-rebind.test.ts",
+  "packages/core/src/managed-background.test.ts",
+  "packages/core/src/managed-data-authority.test.ts",
+  "packages/gateway/src/models/codex-managed-auth.test.ts",
   "packages/platform/src/windows-private-traversal.windows.test.ts",
   "packages/agent/src/codex-runtime-pool.test.ts",
   "packages/gateway/src/models/codex-generation-supervisor.test.ts",

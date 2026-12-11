@@ -191,12 +191,23 @@
   <span class="t-dim">Saved on the gateway host at</span> ~/.config/omnesis/backups/2026-03-14T09-12-05</pre>
           </div>
         </div>
+        <p>
+          New backups include filesystem-backed chat history. Chat summaries are rebuilt after
+          restoring; queued submissions and provider session state are not restored. Older backups
+          without chat-history metadata preserve the target installation's existing chats. Before
+          copying, the gateway checks that the databases, configuration and chat history fit while
+          preserving its minimum free disk space. Encrypted backups also reserve room for file
+          envelopes, manifests and the temporary copy used while sealing a database. A backup that
+          cannot fit fails without leaving a partial copy.
+        </p>
         <p>A backup leaves out four things:</p>
         <ul>
           <li><strong>Models</strong>, which can be downloaded again.</li>
           <li>
-            <strong>Agent conversations</strong> (<code>conversations/</code>): copy that directory
-            yourself if you want to keep your chat history.
+            <strong>Brain run transcripts</strong>, which are debug artifacts. An encrypted
+            installation encrypts new transcripts when written. Legacy transcripts larger than 8 MiB
+            are left readable and reported by <code>omnesis doctor</code>; the background conversion
+            also skips files that would consume the gateway's minimum free disk space.
           </li>
           <li>
             <strong>OAuth sign-ins</strong> (Google, Microsoft and similar): sources that use them
@@ -336,6 +347,14 @@
           cover a new name, and a device that reaches the gateway by a new name pairs again.
         </p>
 
+        <p>
+          Administrative clients can save completed backups and exports from the gateway as TAR
+          archives. Saving transfers the existing files without decrypting them or changing their
+          keys. Encrypted payloads stay sealed, while archive filenames and public manifests remain
+          readable. An older plaintext backup or a mixed archive still contains readable data;
+          protect its saved location accordingly. Keep the recovery code separately from the backup.
+        </p>
+
         <h3 id="export">Export</h3>
         <p>
           <code>omnesis export</code> writes your documents to
@@ -468,31 +487,51 @@
 
         <h3 id="update-failures">If it fails</h3>
         <p>
-          A build that does not compile, or a gateway that does not come back healthy, returns the
-          machine to the release it was running and restarts it there. <kbd>Ctrl</kbd>+<kbd>C</kbd>
-          during the install or the health wait does the same once the running step has stopped.
-          Once the gateway serves the new release nothing is undone; a collector the update did not
-          reach is reported with the command to restart it.
+          A failed install or build restores the previous code before any target daemon is started.
+          Once starting a target daemon has been attempted, it may already have changed durable
+          state. A failed restart, interrupted health wait or unhealthy gateway therefore keeps the
+          target installed for forward repair. Roles the update left stopped remain stopped; the
+          update does not start an older reader against newer data or report the target healthy.
         </p>
         <p>
           The health wait lasts up to ten minutes, so a long migration can finish. A gateway whose
           process has exited does not use that time: when the service manager (systemd or launchd)
           has relaunched it twice during the wait, or has held no gateway process for 15 seconds,
-          the update rolls back at once. A gateway that is still running keeps the whole wait.
+          the update reports failure at once. A gateway that is still running keeps the whole wait.
+          Check <code>omnesis service status</code> and service logs, then repair on the target or
+          update forward.
         </p>
         <p>
-          Rolling back the code does not roll back the data. If the new gateway got far enough to
-          run its migrations, the previous release keeps running on the migrated database. Sources
-          keep their sync positions and continue where they left off, unless the newer version
-          changed how the gateway reads them; only those sources sync again from the start. An
-          existing backup can restore the data state it captured; see
-          <a href="#restore">Restore</a>.
+          Rolling back code does not roll back files, databases or source checkpoints. The recovery
+          boundary is recorded before a target launch; a later service start or source-recovery
+          command keeps that target rather than automatically restoring the previous checkout. To
+          return to an older build, restore a coherent pre-update backup as described under
+          <a href="#restore">Restore</a>. The update takes no backup unless requested.
+        </p>
+        <p>
+          An older updater that cannot hand control to the installed build still follows its own
+          recovery rules. For a controlled first update, stop the services first, install with
+          <code>--no-restart</code>, then start the gateway, verify it is healthy on the target, and
+          start the collectors. <code>--no-restart</code> does not stop a running service for you.
+          Start only the roles that were running before the update.
         </p>
         <p>
           Reading a migrated database does not make a downgrade safe. An older gateway may ignore
           access restrictions introduced by a newer release. Prefer a forward fix; if you must
           revert, restore a coherent pre-update backup rather than relying on the older code to
           understand newer state. Restoring also discards changes made after that backup.
+        </p>
+        <p>
+          Where the keyring requires secret files to be encrypted, the gateway encrypts
+          <code>OMNESIS.md</code>, sweep files, saved chats and Brain transcripts at rest. A release
+          that predates this reads an encrypted <code>OMNESIS.md</code> or sweep file as text,
+          passing the envelope to the agent as instructions, and cannot open encrypted chats. Before
+          moving to such a release, restore a backup taken before the update.
+        </p>
+        <p>
+          On a machine with a root key, <code>omnesis cloud pair</code> stores the CLI's or
+          collector's pairing encrypted. A release that predates this cannot read that pairing;
+          after moving to such a release, run <code>omnesis cloud pair</code> again on that machine.
         </p>
         <p>
           Mobile apps keep pending uploads locally, outside the gateway backup. Their queue formats
@@ -543,14 +582,16 @@
           the failed step.
         </p>
         <p>
-          If the rollback itself fails, or the update is killed part-way, the source install is left
-          unfinished and <code>omnesis update</code> on that machine repairs it. Until then every
-          other command is refused. A gateway or collector that its service manager starts does not
-          wait for that: when no update is running, it restores the last completed release itself
-          (its commit, its dependencies and its build) and then starts on the release it ran before
-          the update. The update is not applied again; run <code>omnesis update</code>, or a fleet
-          update, for that. If the restore fails, the service log says so and the service tries
-          again no sooner than 15 minutes later.
+          Before any target role starts, a failed rollback or an interrupted update can leave a
+          source install unfinished. <code>omnesis update</code> on that machine repairs it. Until
+          then every other command is refused. A gateway or collector that its service manager
+          starts does not wait for that: when no update is running, it restores the last completed
+          release itself (its commit, its dependencies and its build) and then starts on the release
+          it ran before the update. The update is not applied again; run
+          <code>omnesis update</code>, or a fleet update, for that. If the restore fails, the
+          service log says so and the service tries again no sooner than 15 minutes later. This
+          recovery never selects an older build after a target role may have started; that failure
+          retains its target for forward repair.
         </p>
         <p>
           On Intel macOS, dependency installation also verifies the native vector engine and builds

@@ -41,15 +41,8 @@
  */
 
 import { Worker } from "node:worker_threads";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  statfsSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, statfsSync } from "node:fs";
+import { lstat, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -62,7 +55,12 @@ import {
   backupConfigCopyNames,
   createBackupDir,
   createLogger,
+  atomicWriteFile,
+  fsyncDir,
   encryptArtifactFileInPlace,
+  produceEncryptedArtifact,
+  readInstallRootKey,
+  secretFileEncryptionRequired,
   listBackups,
   prunePreUpdateBackups,
   resolveWorkerEntry,
@@ -86,6 +84,12 @@ const RECOVERY_ENVELOPE_NAME = BACKUP_RECOVERY_ENVELOPE_NAME;
 
 /** Required free-space headroom over the summed source DB sizes. */
 const DISK_HEADROOM_FACTOR = 1.1;
+/** Fixed artifact fields, magic and authentication tag, excluding the encoded scope. */
+const ARTIFACT_HEADER_ALLOWANCE = 512;
+/** Pretty-printed row fields and numeric sizes, excluding its encoded path. */
+const MANIFEST_ROW_ALLOWANCE = 256;
+const MANIFEST_BASE_ALLOWANCE = 4096;
+const DATABASE_ENVELOPE_AND_MANIFEST_ALLOWANCE = 2048;
 
 export {
   backupManifestSchema,
@@ -233,9 +237,9 @@ export class BackupService {
    * `getStatus()`. Throws 409 when a backup is already running and 507
    * when the backups volume lacks the required free space.
    *
-   * `estimatedTotalBytes` is the disk preflight's requirement — an upper bound,
-   * not a prediction: the snapshots compact free pages, so a finished backup is
-   * usually well below it.
+   * `estimatedTotalBytes` estimates the database snapshots. The complete check
+   * also sizes configuration and chat history asynchronously before any file
+   * is copied; a refusal there is reported by `getStatus().lastResult`.
    */
   start(opts?: { includeIndex?: boolean; note?: string; purpose?: BackupPurpose }): {
     backupId: string;
@@ -301,6 +305,11 @@ export class BackupService {
     };
   }
 
+  /** Internal filesystem authority for authenticated artifact downloads. */
+  getArtifactRoot(): string {
+    return this.backupsDir;
+  }
+
   /** Completed backups (directories with a parseable manifest), newest first. */
   list(): ListedBackup[] {
     return listBackups(this.backupsDir, log);
@@ -312,19 +321,24 @@ export class BackupService {
   }
 
   /**
-   * Fail fast when the backups volume can't hold the snapshot: free space must
-   * exceed the summed source DB sizes plus 10% headroom (`VACUUM INTO` output
-   * is at most the source size; the headroom covers config copies and
-   * concurrent growth).
+   * Require room for database snapshots and measured configuration/history,
+   * plus 10% headroom for concurrent growth. The immediate preflight counts
+   * databases; the asynchronous full preflight supplies `configBytes` before
+   * copying anything.
    *
    * The snapshot must also *leave* the gateway's low-disk floor intact. Fitting
    * is not the same as being safe to run: a backup that ends one byte above
    * empty takes ingestion down with it, and the operator asked for a copy of
    * their data, not an outage. The floor is the same `gateway.minFreeDiskMb`
-   * the write path already refuses below, so a backup can never be the thing
-   * that trips it.
+   * the write path already refuses below; the estimate reserves it throughout
+   * both the snapshot and the encrypted-envelope stages.
    */
-  private preflightDiskSpace(includeIndex: boolean): number {
+  private preflightDiskSpace(
+    includeIndex: boolean,
+    configBytes = 0,
+    encrypted = false,
+    encryptedCopyOverhead = 0,
+  ): number {
     const sources = [
       this.opts.gatewayDbPath,
       this.opts.analyticsDbPath,
@@ -332,17 +346,30 @@ export class BackupService {
       ...(this.opts.previewDbPath ? [this.opts.previewDbPath] : []),
       ...(includeIndex ? [this.opts.indexDbPath] : []),
     ];
-    let requiredBytes = 0;
+    let requiredBytes = configBytes;
+    let largestSnapshotBytes = 0;
+    let encryptedOverheadBytes = encryptedCopyOverhead;
     for (const source of sources) {
       try {
-        requiredBytes += statSync(source).size;
+        const bytes = statSync(source).size;
+        requiredBytes += bytes;
+        largestSnapshotBytes = Math.max(largestSnapshotBytes, bytes);
+        // Store names and their backup scopes are fixed and short. This
+        // includes their artifact header and a row in both manifests.
+        if (encrypted) encryptedOverheadBytes += DATABASE_ENVELOPE_AND_MANIFEST_ALLOWANCE;
       } catch {
         // Source not created yet (e.g. fresh install) — nothing to copy.
       }
     }
     const sf = this.statfs(this.backupsDir);
     const freeBytes = Number(sf.bavail) * Number(sf.bsize);
-    const neededBytes = Math.ceil(requiredBytes * DISK_HEADROOM_FACTOR);
+    // Database snapshots are enveloped sequentially after all copies finish.
+    // The original snapshot coexists with its envelope until that file commits.
+    const stagingBytes = encrypted ? largestSnapshotBytes : 0;
+    const neededBytes =
+      Math.ceil(requiredBytes * DISK_HEADROOM_FACTOR) +
+      stagingBytes +
+      (encrypted ? encryptedOverheadBytes : 0);
     const configuredFloor = this.opts.minFreeDiskBytes?.() ?? 0;
     const floorBytes = Number.isFinite(configuredFloor) ? Math.max(0, configuredFloor) : 0;
     if (freeBytes < neededBytes + floorBytes) {
@@ -351,7 +378,7 @@ export class BackupService {
         : "";
       throw new InsufficientStorageError(
         `Not enough free disk space for a backup: need ~${formatBytes(neededBytes)} ` +
-          `(${formatBytes(requiredBytes)} of databases + 10% headroom)${floorNote}, ` +
+          `(${formatBytes(requiredBytes)} of databases and history + 10% headroom${encrypted ? " + encrypted file/manifest overhead and temporary database envelope" : ""})${floorNote}, ` +
           `but only ${formatBytes(freeBytes)} is free in ${this.backupsDir}`,
       );
     }
@@ -361,6 +388,38 @@ export class BackupService {
   private async run(cur: CurrentBackup): Promise<void> {
     const startMs = Date.now();
     try {
+      const copies = this.collectConfigCopies(cur.path);
+      const allocationUnitBytes = Number(this.statfs(this.backupsDir).bsize);
+      if (!Number.isSafeInteger(allocationUnitBytes) || allocationUnitBytes <= 0)
+        throw new Error("The backup filesystem allocation size is unavailable");
+      let configBytes = 0;
+      let artifactOverheadBytes = 0;
+      let manifestBytes =
+        MANIFEST_BASE_ALLOWANCE + Buffer.byteLength(JSON.stringify(cur.note ?? ""));
+      for (const copy of copies) {
+        const size = await sourceSize(
+          copy.from,
+          `backup:${cur.backupId}:${copy.name}`,
+          allocationUnitBytes,
+        );
+        configBytes += size.bytes;
+        if (copy.name !== RECOVERY_ENVELOPE_NAME) artifactOverheadBytes += size.envelopeBytes;
+        manifestBytes += MANIFEST_ROW_ALLOWANCE + Buffer.byteLength(JSON.stringify(copy.name));
+      }
+      const rootKey = await readInstallRootKey({
+        configDir: this.opts.configDir,
+        backend: this.opts.secretStoreBackend,
+      });
+      if (!rootKey && secretFileEncryptionRequired(this.opts.configDir))
+        throw new Error(
+          "The install root key is unavailable. Unlock it before backing up protected library data",
+        );
+      this.preflightDiskSpace(
+        cur.includeIndex,
+        configBytes,
+        rootKey !== null,
+        artifactOverheadBytes + 2 * manifestBytes,
+      );
       const vacuums: BackupWorkerInput["vacuums"] = [
         {
           sourcePath: this.opts.gatewayDbPath,
@@ -397,7 +456,14 @@ export class BackupService {
           name: GATEWAY_PREVIEW_STORE_FILE,
         });
       }
-      await this.runWorker({ vacuums, copies: this.collectConfigCopies(cur.path) }, cur);
+      await this.runWorker(
+        {
+          vacuums,
+          copies,
+          ...(rootKey ? { artifactEncryption: { rootKey, scope: `backup:${cur.backupId}` } } : {}),
+        },
+        cur,
+      );
 
       if (existsSync(this.opts.analyticsDbPath)) {
         const dest = join(cur.path, "analytics.db");
@@ -433,13 +499,19 @@ export class BackupService {
             }
           : {}),
         includeIndex: cur.includeIndex,
+        includesConversationHistory: true,
         purpose: cur.purpose,
         ...(cur.note ? { note: cur.note } : {}),
       };
       const manifest = encrypted
         ? await this.writeEncryptedFullManifest(cur, manifestBase)
         : manifestBase;
-      writeFileSync(join(cur.path, MANIFEST_NAME), JSON.stringify(manifest, null, 2) + "\n");
+      await atomicWriteFile(
+        join(cur.path, MANIFEST_NAME),
+        JSON.stringify(manifest, null, 2) + "\n",
+        { mode: 0o600 },
+      );
+      await fsyncDir(this.backupsDir);
 
       const totalBytes = cur.files.reduce((sum, f) => sum + f.bytes, 0);
       this.lastResult = {
@@ -521,7 +593,12 @@ export class BackupService {
           case "file":
             cur.currentFile = undefined;
             cur.currentDestPath = undefined;
-            cur.files.push({ name: msg.file, bytes: msg.bytes, durationMs: msg.durationMs });
+            cur.files.push({
+              name: msg.file,
+              bytes: msg.bytes,
+              durationMs: msg.durationMs,
+              ...(msg.encrypted ? { encrypted: true } : {}),
+            });
             log.info(`Backed up ${msg.file}: ${formatBytes(msg.bytes)} in ${msg.durationMs}ms`);
             break;
           case "done":
@@ -543,6 +620,10 @@ export class BackupService {
     let encryptedAny = false;
     for (let i = 0; i < cur.files.length; i++) {
       const file = cur.files[i]!;
+      if (file.encrypted) {
+        encryptedAny = true;
+        continue;
+      }
       // The recovery envelope is already sealed under the operator's recovery
       // code and must stay root-key-independent — re-encrypting it under the
       // root key would defeat its purpose (recovering that key on a machine
@@ -573,12 +654,17 @@ export class BackupService {
     fullManifest: BackupManifest,
   ): Promise<BackupManifest> {
     const fullPath = join(cur.path, FULL_MANIFEST_NAME);
-    writeFileSync(fullPath, JSON.stringify(fullManifest, null, 2) + "\n", { mode: 0o600 });
-    const result = await encryptArtifactFileInPlace(fullPath, {
-      configDir: this.opts.configDir,
-      backend: this.opts.secretStoreBackend,
-      scope: `backup:${cur.backupId}:${FULL_MANIFEST_NAME}`,
-    });
+    const result = await produceEncryptedArtifact(
+      `${fullPath}${ENCRYPTED_ARTIFACT_SUFFIX}`,
+      {
+        configDir: this.opts.configDir,
+        backend: this.opts.secretStoreBackend,
+        scope: `backup:${cur.backupId}:${FULL_MANIFEST_NAME}`,
+      },
+      async (body) => {
+        body.write(JSON.stringify(fullManifest, null, 2) + "\n");
+      },
+    );
     if (!result.encrypted) {
       throw new Error(
         "Backup artifacts were encrypted but the full manifest could not be encrypted",
@@ -599,6 +685,7 @@ export class BackupService {
       encryption: fullManifest.encryption,
       encryptedManifest: `${FULL_MANIFEST_NAME}${ENCRYPTED_ARTIFACT_SUFFIX}`,
       includeIndex: fullManifest.includeIndex,
+      includesConversationHistory: fullManifest.includesConversationHistory,
       purpose: fullManifest.purpose,
     };
   }
@@ -683,4 +770,41 @@ function sizeOfPath(path: string): number {
     total += sizeOfPath(join(path, entry.name));
   }
   return total;
+}
+
+/** Count the exact copy allowlist without parking HTTP on a large chat archive. */
+async function sourceSize(
+  path: string,
+  scope: string,
+  allocationUnitBytes: number,
+): Promise<{ bytes: number; envelopeBytes: number }> {
+  const stat = await lstat(path);
+  if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory()))
+    throw new Error("Backup configuration is not a regular owned file or directory");
+  if (stat.isFile())
+    return {
+      bytes: stat.size,
+      // Each destination file consumes whole filesystem allocation units.
+      // Account for that rounding as well as its logical envelope bytes.
+      envelopeBytes:
+        Math.ceil(
+          (stat.size + ARTIFACT_HEADER_ALLOWANCE + Buffer.byteLength(JSON.stringify(scope))) /
+            allocationUnitBytes,
+        ) *
+          allocationUnitBytes -
+        stat.size,
+    };
+  let bytes = 0;
+  let envelopeBytes = 0;
+  const directory = await opendir(path);
+  for await (const entry of directory) {
+    const child = await sourceSize(
+      join(path, entry.name),
+      `${scope}/${entry.name}`,
+      allocationUnitBytes,
+    );
+    bytes += child.bytes;
+    envelopeBytes += child.envelopeBytes;
+  }
+  return { bytes, envelopeBytes };
 }

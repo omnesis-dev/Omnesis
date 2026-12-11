@@ -166,6 +166,14 @@ export type {
 } from "./inference-url-policy.js";
 
 export {
+  AUTO_LOCAL_ROLES,
+  LOCAL_MODEL_DISK_RESERVE_BYTES,
+  localModelMemoryBudgetGb,
+  planLocalModel,
+} from "./local-model-plan.js";
+export type { AutoLocalRole, HostResources, LocalModelPlan } from "./local-model-plan.js";
+
+export {
   CATALOG,
   catalogForRole,
   defaultForRole,

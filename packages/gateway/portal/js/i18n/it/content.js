@@ -194,7 +194,7 @@ export const content = {
   "content.mergeCand.noMatchBody": "Nessun cluster corrisponde alla ricerca.",
   "content.mergeCand.loadMore": "Carica altri candidati",
   "content.people.selfSavedPrefix": "✓ Salvato ",
-  "content.people.selfSavedSuffix": " come te — riavvia il gateway per applicare.",
+  "content.people.selfSavedSuffix": " come te.",
   "content.people.dismissLower": "ignora",
   "content.people.selfPrompt": "{email} sei tu? Impostarlo attribuisce a te i tuoi messaggi e fa funzionare {fromMe}.",
   "content.people.saving": "Salvataggio…",

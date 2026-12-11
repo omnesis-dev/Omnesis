@@ -53,7 +53,9 @@ interface Scenario {
  * A managed checkout left on the update's target with its record at `phase`,
  * as an update whose rollback failed leaves it.
  */
-function unfinishedUpdate(phase: "applying" | "rolling-back" | "complete"): Scenario {
+function unfinishedUpdate(
+  phase: "applying" | "rolling-back" | "complete" | "runtime-starting",
+): Scenario {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-daemon-recovery-"));
   scratch.push(dir);
   const rootDir = join(dir, "source");
@@ -144,6 +146,13 @@ esac
 `,
     { mode: 0o755 },
   );
+  if (phase === "runtime-starting") {
+    execFileSync(join(fakeBin, "npm"), ["ci"], {
+      cwd: rootDir,
+      env: { ...process.env, FAKE_LOG: log, FAKE_CLI: cli },
+    });
+    writeFileSync(log, "");
+  }
   const launcher = prepareSourceRecoveryLauncher(rootDir, configDir, homeDir);
   return {
     rootDir,
@@ -153,7 +162,8 @@ esac
     completed,
     target,
     head: () => git("rev-parse", "HEAD"),
-    calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
+    calls: () =>
+      existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : [],
     run: (args, env = {}) => {
       const result = spawnSync(launcher, args, {
         encoding: "utf8",
@@ -177,6 +187,27 @@ esac
 describe.skipIf(process.platform === "win32")(
   "a daemon started over an update that did not finish",
   () => {
+    test("runtime-starting starts only the target and never restores an older reader", () => {
+      const host = unfinishedUpdate("runtime-starting");
+      const result = host.run(["gateway", "serve"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(host.head()).toBe(host.target);
+      expect(host.calls()).toEqual(["cli gateway serve"]);
+      expect(JSON.parse(readFileSync(host.statePath, "utf8")).phase).toBe("runtime-starting");
+    });
+
+    test("runtime-starting refuses a different checkout without selecting another reader", () => {
+      const host = unfinishedUpdate("runtime-starting");
+      execFileSync("git", ["-C", host.rootDir, "checkout", "--detach", host.completed], {
+        stdio: "ignore",
+      });
+      const result = host.run(["collector", "run"]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/forward-only|repair forward/u);
+      expect(host.head()).toBe(host.completed);
+      expect(host.calls()).toEqual([]);
+    });
+
     test.each([
       ["gateway", "serve", "rolling-back"],
       ["collector", "run", "rolling-back"],

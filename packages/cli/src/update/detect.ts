@@ -473,6 +473,8 @@ const SOURCE_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
  * phase deliberately retains the last known-good commit: a process killed
  * during either the apply or its rollback can therefore repair from the same
  * baseline on the next run without mistaking a matching HEAD for a build.
+ * `runtime-starting` instead makes the target the format-compatible baseline:
+ * it may have written state, but its readiness is not established.
  */
 export type SourceApplyState =
   | {
@@ -486,7 +488,7 @@ export type SourceApplyState =
       version: 1;
       method: "source";
       rootDir: string;
-      phase: "applying" | "rolling-back";
+      phase: "applying" | "rolling-back" | "runtime-starting";
       targetCommit: string;
       lastCompletedCommit: string;
     };
@@ -508,7 +510,7 @@ export type DockerApplyState =
       version: 1;
       method: "docker";
       projectDir: string;
-      phase: "applying" | "rolling-back";
+      phase: "applying" | "rolling-back" | "runtime-starting";
       targetTag: string;
       lastCompletedTag: string;
     };
@@ -522,7 +524,8 @@ export type DockerApplyState =
  */
 export type UpdateApplyState = SourceApplyState | DockerApplyState;
 
-export type SourceApplyRecovery = "none" | "unrecorded" | "unfinished" | "mismatch";
+export type SourceApplyRecovery =
+  "none" | "unrecorded" | "unfinished" | "mismatch" | "forward-repair";
 
 export interface DockerApplyEvidence {
   /** True only when the record proves the recorded tag was served. */
@@ -574,7 +577,12 @@ export function parseUpdateApplyState(raw: string | null): UpdateApplyState | nu
         }
       : null;
   }
-  if (value.phase !== "applying" && value.phase !== "rolling-back") return null;
+  if (
+    value.phase !== "applying" &&
+    value.phase !== "rolling-back" &&
+    value.phase !== "runtime-starting"
+  )
+    return null;
   return typeof value.targetCommit === "string" &&
     SOURCE_COMMIT_PATTERN.test(value.targetCommit) &&
     typeof value.lastCompletedCommit === "string" &&
@@ -609,7 +617,12 @@ function parseDockerApplyState(value: Record<string, unknown>): DockerApplyState
         }
       : null;
   }
-  if (value.phase !== "applying" && value.phase !== "rolling-back") return null;
+  if (
+    value.phase !== "applying" &&
+    value.phase !== "rolling-back" &&
+    value.phase !== "runtime-starting"
+  )
+    return null;
   return typeof value.targetTag === "string" &&
     IMAGE_TAG_PATTERN.test(value.targetTag) &&
     typeof value.lastCompletedTag === "string" &&
@@ -654,6 +667,9 @@ export function assessSourceApplyEvidence(
       recovery: complete || state.commit === headCommit ? "none" : "mismatch",
     };
   }
+  if (state?.phase === "runtime-starting") {
+    return { complete: false, previousCommit: state.targetCommit, recovery: "forward-repair" };
+  }
   if (state) {
     return {
       complete: false,
@@ -687,6 +703,14 @@ export function assessDockerApplyEvidence(
   const invalid = rawState !== null && state === null;
   const serves = (tag: string): boolean => servedVersion !== null && servedVersion === tag;
 
+  if (state?.phase === "runtime-starting") {
+    return {
+      complete: false,
+      previousTag: state.targetTag,
+      recovery: "forward-repair",
+      attested: false,
+    };
+  }
   if (state?.phase === "complete") {
     if (state.tag === recordedTag && recordedTag === targetTag) {
       // What the record proves and what is running must still agree: a

@@ -2076,6 +2076,8 @@ export function deriveRecordCitationFields(
  * correspond to one table — see `TableWrite`.
  */
 export interface StructuredSyncResult<TCursor extends SyncCursor = SyncCursor> {
+  /** Actual read access refusal, distinct from incomplete/corrupt enumeration. */
+  permissionDenied?: true;
   /** Bounded page of a negotiated, staged whole-source membership inventory. */
   inventoryPage?: MembershipInventoryPage;
   /** Immutable factory parameter binding stamped by the collector for snapshots and explicit deletions. */

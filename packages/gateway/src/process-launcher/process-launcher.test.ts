@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { fork, spawnSync } from "node:child_process";
+import { fork, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveWorkerEntry } from "@omnesis/core";
+import { resolveSubprocessEntry, resolveWorkerEntry } from "@omnesis/core";
 import {
   HostedProcessLauncher,
   directProcessLauncher,
@@ -18,16 +18,16 @@ import type { LauncherRequest } from "../workers/process-launcher-host.js";
 
 vi.mock("node:child_process", async (original) => {
   const native = await original<typeof import("node:child_process")>();
-  return { ...native, fork: vi.fn(native.fork) };
+  return { ...native, spawn: vi.fn(native.spawn) };
 });
 
 /** Wait for Node's exit event: Windows PID liveness changes before parent reaping. */
 async function stopObservedHost(pid: number): Promise<void> {
   const created = vi
-    .mocked(fork)
+    .mocked(spawn)
     .mock.results.find((result) => result.type === "return" && result.value.pid === pid);
   const child = created?.type === "return" ? created.value : undefined;
-  expect(child, "Host must belong to this test's real fork").toBeDefined();
+  expect(child, "Host must belong to this test's real spawn").toBeDefined();
   const exited = new Promise<void>((resolve) => child!.once("exit", () => resolve()));
   child!.kill("SIGKILL");
   await exited;
@@ -180,6 +180,16 @@ it("the launcher host rejects an out-of-sequence acknowledgement and joins the o
 }, 30_000);
 
 describe.each(launchers)("%s launcher", (_name, make) => {
+  it("applies environment overrides without changing the gateway environment", async () => {
+    const result = await make().run(
+      process.execPath,
+      ["-e", "process.stdout.write(process.env.OMNESIS_NETWORK_FIXTURE || '')"],
+      { timeoutMs: processBudget, env: { OMNESIS_NETWORK_FIXTURE: "isolated-value" } },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(Buffer.from(result.stdout).toString()).toBe("isolated-value");
+    expect(process.env.OMNESIS_NETWORK_FIXTURE).toBeUndefined();
+  });
   it("returns a program's exit code, stdout bytes and stderr", async () => {
     const run = await make().run(
       process.execPath,
@@ -384,7 +394,7 @@ describe("hosted launcher", () => {
       );
       const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
       Object.defineProperty(process, "platform", { ...platform, value: "win32" });
-      const host = new HostedProcessLauncher({ modulePath: entry, execArgv: [] });
+      const host = new HostedProcessLauncher({ command: process.execPath, args: [entry] });
       hosts.push(host);
       try {
         const result = await host.run("unused", [], { timeoutMs: 5_000 });
@@ -637,14 +647,10 @@ describe("hosted launcher", () => {
 
   it("starts programs from the caller while a failed host waits out its back-off", async () => {
     let now = 1_000;
-    const real = resolveWorkerEntry(
-      "../workers/process-launcher-host.ts",
-      import.meta.url,
-      "../workers/register-tsx.mjs",
-    );
+    const real = resolveSubprocessEntry("../workers/process-launcher-host.ts", import.meta.url);
     const failing = join(mkdtempSync(join(tmpdir(), "omnesis-launcher-")), "exits.mjs");
     writeFileSync(failing, "process.exit(1);\n");
-    const entry = { modulePath: failing, execArgv: real.execArgv };
+    const entry = { command: real.command, args: [failing] };
     const host = new HostedProcessLauncher(entry, () => now);
     hosts.push(host);
     expect(await host.start()).toBe(false);
@@ -653,7 +659,7 @@ describe("hosted launcher", () => {
     });
     expect(Number(text(run.stdout))).toBe(process.pid);
     // A host that could start now is still not tried until the back-off ends.
-    entry.modulePath = fileURLToPath(real.url);
+    entry.args = real.args;
     now += 10_000;
     expect(await host.start()).toBe(false);
     now += 60_000;
@@ -669,6 +675,8 @@ it("starts the gateway's per-request programs only through the process launcher"
     "ocr/apple-vision-ocr.ts",
     "ocr/tesseract-ocr.ts",
     "transcribe/audio-decode.ts",
+    "remote-access/host-tailscale.ts",
+    "remote-access/network-discovery.ts",
   ];
   for (const file of files)
     expect(readFileSync(join(src, file), "utf8"), file).not.toMatch(/node:child_process/);

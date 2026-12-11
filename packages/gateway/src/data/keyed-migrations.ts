@@ -38,6 +38,7 @@ import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
+import { addRetainedSyncCursor } from "./migration-retained-sync-cursor.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
 import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
@@ -355,6 +356,13 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "rebuild gated people filter projections with the revisioned identifier reader",
     invalidatesSourceCursors: false,
     up: invalidateFilterIdentifierProjections,
+  },
+  {
+    key: "2026-12-09-retained-sync-cursor",
+    description:
+      "retain one pre-reset cursor for a source's identity bootstrap until a new page commits",
+    invalidatesSourceCursors: false,
+    up: addRetainedSyncCursor,
   },
 ];
 

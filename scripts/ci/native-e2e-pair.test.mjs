@@ -101,7 +101,7 @@ describe("isolated native owner pairing", () => {
     try {
       const path = join(dir, "config.json");
       writeNativeConfig(path, { apiToken: "fictional-paired-owner" });
-      expect(statSync(path).mode & 0o777).toBe(0o600);
+      if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
       expect(JSON.parse(readFileSync(path, "utf8")).apiToken).toBe("fictional-paired-owner");
     } finally {
       rmSync(dir, { recursive: true, force: true });

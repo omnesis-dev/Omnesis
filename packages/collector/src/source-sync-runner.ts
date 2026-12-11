@@ -27,6 +27,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { SyncError, quotaBucketOf, syncRemediationOf } from "@omnesis/types";
 import {
   boundSyncIssues,
   createLogger,
@@ -34,7 +35,6 @@ import {
   syncIssueIdentity,
   MAX_SYNC_ISSUES,
 } from "@omnesis/core";
-import { quotaBucketOf, syncRemediationOf } from "@omnesis/types";
 import {
   analyticsSchemaUsesDynamicColumns,
   isAnalyticsLeaseRejection,
@@ -52,6 +52,7 @@ import {
   type TableWrite,
   type UpsertWithCursorResponse,
 } from "@omnesis/source-sdk";
+import { assertManagedSourceAccess, managedAccessRemediation } from "./managed-source-access.js";
 import { sourceDisplayMeta } from "./source-display-meta.js";
 import { assertsPresence, pageSnapshot } from "./page-snapshot.js";
 import {
@@ -63,7 +64,9 @@ import { SourceLifecycle } from "./source-lifecycle.js";
 import { ProgressTracker } from "./progress-tracker.js";
 import { FeedProcessSupervisor } from "./feed-process-supervisor.js";
 import { runWithSyncTimeout } from "./source-sync-attempt.js";
+import { SourceContainerPublisher, newSourceContainerCycle } from "./source-container-publisher.js";
 import { FilterListPublisher, newFilterListCycle } from "./filter-list-publisher.js";
+import type { DoctorReadAccess } from "./doctor-read-access.js";
 import type {
   DocumentIngestionContext,
   DocumentInput,
@@ -214,6 +217,7 @@ export class SourceSyncRunner {
   private readonly leaseHeartbeats = new Map<SourceId, ReturnType<typeof setInterval>>();
   /** Publishes the lists a source produces for its filterable fields. */
   private readonly filterLists: FilterListPublisher;
+  private readonly sourceContainers: SourceContainerPublisher;
 
   constructor(
     private readonly gateway: GatewayClient,
@@ -226,8 +230,10 @@ export class SourceSyncRunner {
      * carries their documents is written. See `PreviewOutbox`.
      */
     private readonly previews?: PreviewPageGate,
+    private readonly permissionAccess?: DoctorReadAccess,
   ) {
     this.filterLists = new FilterListPublisher(gateway);
+    this.sourceContainers = new SourceContainerPublisher(gateway);
   }
 
   /**
@@ -392,6 +398,32 @@ export class SourceSyncRunner {
     const signal = AbortSignal.any([lifecycleSignal, timeoutSignal, leaseLost.signal]);
     const status = this.registry.getStatus(source.id);
     if (!status || status.state === "disabled") return;
+    try {
+      if (
+        this.permissionAccess &&
+        source.permissionRequirements?.some((requirement) => requirement.blocking)
+      )
+        await assertManagedSourceAccess(source, this.permissionAccess, signal);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (!(error instanceof SyncError)) throw error;
+      // A repeated blocked check has no new gateway state to publish.
+      if (
+        status.state !== "error" ||
+        status.lastError !== error.message ||
+        status.remediation?.access?.scopeDigest !== error.remediation?.access?.scopeDigest ||
+        JSON.stringify(status.remediation?.actions) !== JSON.stringify(error.remediation?.actions)
+      ) {
+        SourceLifecycle.toError(status, error.message, log, error.remediation);
+        this.registry.emitStatusChange({
+          event: "sync.error",
+          sourceId: source.id,
+          status: { ...status },
+        });
+      }
+      await this.releaseLease(source.id);
+      return;
+    }
 
     // Note that the collector sends every member's snapshot, lease or no
     // lease, and the gateway decides whose counts: a non-holder's is read for
@@ -488,7 +520,12 @@ export class SourceSyncRunner {
     const stopDeletionDeferred = (holder: string | undefined): void => {
       this.heldLeases.delete(source.id);
       if (this.activeAttempts.get(source.id) === attemptToken && status.state === "syncing") {
+        const unresolved =
+          status.remediation?.access?.status === "denied"
+            ? { remediation: status.remediation, lastError: status.lastError }
+            : undefined;
         SourceLifecycle.toIdle(status, log);
+        if (unresolved) Object.assign(status, unresolved);
         this.registry.emitStatusChange({
           event: "sync.deferred",
           sourceId: source.id,
@@ -789,6 +826,7 @@ export class SourceSyncRunner {
       // after the last page, for the lists the first offer left open, such as
       // one that is only whole once every page has been read.
       const listCycle = newFilterListCycle();
+      const containerCycle = newSourceContainerCycle();
       let listsOffered = false;
       const offerFilterLists = async (committed: { cursor: typeof cursor; hasMore: boolean }) => {
         if (committed.cursor === null || (listsOffered && committed.hasMore)) return;
@@ -804,6 +842,18 @@ export class SourceSyncRunner {
             holder: mode !== "replicated" || this.heldLeases.has(source.id),
           },
           listCycle,
+        );
+        await this.sourceContainers.publish(
+          source,
+          {
+            cursor: committed.cursor,
+            hasMore: committed.hasMore,
+            wipeEpoch,
+            sourceVersion: source.sourceVersion,
+            signal,
+            holder: mode !== "replicated" || this.heldLeases.has(source.id),
+          },
+          containerCycle,
         );
       };
       let hasMore = true;
@@ -825,6 +875,11 @@ export class SourceSyncRunner {
           return;
         }
 
+        if (
+          this.permissionAccess &&
+          source.permissionRequirements?.some((requirement) => requirement.blocking)
+        )
+          await assertManagedSourceAccess(source, this.permissionAccess, signal);
         // Route to structured or unstructured sync
         if (usesDurablePages) {
           const syncStructured = async (): Promise<StructuredSyncResult> => {
@@ -838,6 +893,15 @@ export class SourceSyncRunner {
             (wipeEpoch !== undefined && this.gateway.runWithSourceWriteEpoch
               ? await this.gateway.runWithSourceWriteEpoch(source.id, wipeEpoch, syncStructured)
               : await syncStructured());
+          if (
+            this.permissionAccess &&
+            source.permissionRequirements?.some((requirement) => requirement.blocking)
+          )
+            await assertManagedSourceAccess(source, this.permissionAccess, signal);
+          if (this.permissionAccess && result.permissionDenied === true)
+            throw new SyncError("permission", "Collection access is blocked on this computer", {
+              remediation: managedAccessRemediation(source),
+            });
           if (stoppedOnLostLease()) return;
           // Checked AFTER the fetch, not only before it. The fetch is the long
           // part, so a removal almost always lands during one — and writing its
@@ -1204,6 +1268,15 @@ export class SourceSyncRunner {
             wipeEpoch !== undefined && this.gateway.runWithSourceWriteEpoch
               ? await this.gateway.runWithSourceWriteEpoch(source.id, wipeEpoch, sync)
               : await sync();
+          if (
+            this.permissionAccess &&
+            source.permissionRequirements?.some((requirement) => requirement.blocking)
+          )
+            await assertManagedSourceAccess(source, this.permissionAccess, signal);
+          if (this.permissionAccess && result.permissionDenied === true)
+            throw new SyncError("permission", "Collection access is blocked on this computer", {
+              remediation: managedAccessRemediation(source),
+            });
           if (stoppedOnLostLease()) return;
           if (signal.aborted) {
             log.info(
@@ -1346,6 +1419,7 @@ export class SourceSyncRunner {
         return;
       }
       SourceLifecycle.toIdle(status, log);
+      status.lastError = undefined;
       status.lastSyncAt = new Date().toISOString();
       status.lastSyncStats = {
         documents: writtenDocuments.size,
@@ -1487,14 +1561,27 @@ export class SourceSyncRunner {
         // after 50 pages". Previously `lastSyncStats` / `lastSyncAt`
         // only updated on the happy path, leaving the dashboard pinned
         // on whatever the most-recent successful cycle reported.
-        status.lastSyncAt = new Date().toISOString();
-        status.lastSyncStats = {
-          documents: writtenDocuments.size,
-          deleted: totalDeleted,
-          pages: pageCount,
-          durationMs: Date.now() - startTime,
-        };
-        SourceLifecycle.toError(status, toErrorMessage(error), log, syncRemediationOf(error));
+        const managedPermission =
+          this.permissionAccess !== undefined &&
+          source.permissionRequirements?.some((requirement) => requirement.blocking) &&
+          classifySyncError(error) === "permission";
+        if (!managedPermission || writtenDocuments.size > 0 || pageCount > 0) {
+          status.lastSyncAt = new Date().toISOString();
+          status.lastSyncStats = {
+            documents: writtenDocuments.size,
+            deleted: totalDeleted,
+            pages: pageCount,
+            durationMs: Date.now() - startTime,
+          };
+        }
+        SourceLifecycle.toError(
+          status,
+          managedPermission
+            ? "Collection access is blocked on this computer"
+            : toErrorMessage(error),
+          log,
+          managedPermission ? managedAccessRemediation(source) : syncRemediationOf(error),
+        );
         this.registry.emitStatusChange({
           event: "sync.error",
           sourceId: source.id,

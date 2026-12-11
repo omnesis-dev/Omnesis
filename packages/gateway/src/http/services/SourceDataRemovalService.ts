@@ -165,7 +165,7 @@ export class SourceDataRemovalService {
         `Stream cleanup incomplete for ${sourceId} (device ${deviceId})`,
       );
       if (options.resetCursor) {
-        await this.deps.writeGate.resetMemberCursor(sourceId, deviceId);
+        await this.deps.writeGate.resetMemberCursor(sourceId, deviceId, false);
       }
       log.info(
         `Deleted stream of device ${deviceId} on ${sourceId}: ${deleted} docs, ${indexDeleted} chunks, ${analyticsCleaned.length} analytics tables`,

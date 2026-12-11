@@ -8,8 +8,8 @@
  *
  * - **`runBackfillTick(label, log, body)`** — wraps a task body with
  *   try/catch + backpressure-skip + log-on-error. Backpressure (writer
- *   queue full) becomes "no work this tick, retry next"; everything
- *   else logs at error level and goes idle to avoid spin-failing.
+ *   queue full) becomes "no work this tick, retry next"; shutdown
+ *   cancellation logs at debug, while other failures log at error.
  *
  * - **`occRefreshTask(config)`** — factory for OCC-driven refresh tasks
  *   that follow the meta-poll → compute → apply pattern. The factory
@@ -22,6 +22,7 @@
  *   cursor wraps, the accumulated result is applied atomically.
  */
 
+import { isSchedulerDisposed } from "../types.js";
 import { isBackpressure } from "../backpressure.js";
 import type { Logger } from "@omnesis/core";
 import type { ScanTracker } from "../../background-jobs/trackers.js";
@@ -45,6 +46,10 @@ export async function runBackfillTick<T extends IdleResult>(
     const value = await body();
     return { kind: "done", value };
   } catch (err) {
+    if (isSchedulerDisposed(err)) {
+      log.debug(`${label} cancelled during shutdown`);
+      return { kind: "done", value: { idle: true } };
+    }
     if (isBackpressure(err)) {
       log.debug(`${label} backpressured — skipping tick`);
       return { kind: "done", value: { idle: true } };

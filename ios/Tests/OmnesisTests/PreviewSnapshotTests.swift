@@ -5153,12 +5153,26 @@ final class PreviewSnapshotTests: XCTestCase {
             pairedDeviceId: "dev_iphone",
             statusSnapshot: PreviewMocks.statusSnapshot,
             indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .noDirectCredential,
+            pushGatewayConfiguration: .noDirectCredential(.operatorRun),
             pushConfigurationAppId: PreviewMocks.independentlySignedAppId
         )
         snapshot(
             SettingsView(initialDestination: .notifications, previewData: true).environment(store),
             name: "138-settings-direct-push-missing"
+        )
+    }
+
+    func testSettingsTestBuildOnManagedLibrary() {
+        let store = AppStore.preview(
+            pairedDeviceId: "dev_iphone",
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats,
+            pushGatewayConfiguration: .noDirectCredential(.managed),
+            pushConfigurationAppId: PreviewMocks.independentlySignedAppId
+        )
+        snapshot(
+            SettingsView(initialDestination: .notifications, previewData: true).environment(store),
+            name: "138b-settings-test-build-managed-library"
         )
     }
 
@@ -10341,7 +10355,7 @@ final class PreviewSnapshotTests: XCTestCase {
             deviceNames: PreviewMocks.deviceNames,
             statusSnapshot: PreviewMocks.statusSnapshot,
             indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .noDirectCredential,
+            pushGatewayConfiguration: .noDirectCredential(.operatorRun),
             pushConfigurationAppId: PreviewMocks.independentlySignedAppId,
             agentPreview: PreviewMocks.agentConversationsRich
         )
@@ -10445,6 +10459,125 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
+    func testScopePickerOCRUsesMatchedLabelBounds() throws {
+        for (text, label, expected) in [
+            ("• Example folder 45", "Example folder 45", "Example folder 45"),
+            ("O Example folder 45", "Example folder 45", "Example folder 45"),
+            (" [EXAMPLE / folder 45.] ", "Example / folder 45", "EXAMPLE / folder 45"),
+            ("✓ ÉTAGE 45", "étage45", "ÉTAGE 45"),
+            ("☐ フォルダ45", "フォルダ 45", "フォルダ45"),
+        ] {
+            let range = try XCTUnwrap(scopePickerOCRMatchedLabelRange(in: text, label: label))
+            XCTAssertEqual(String(text[range]), expected)
+        }
+        for (text, label) in [
+            ("Example folder 45", ""),
+            ("Example folder 45", "?!"),
+            ("Example folder 4", "Example folder 45"),
+            ("Example folder 45 more", "Example folder 45"),
+            ("", "Example folder 45"),
+        ] {
+            XCTAssertNil(scopePickerOCRMatchedLabelRange(in: text, label: label))
+        }
+
+        let label = "Example folder 45"
+        let size = CGSize(width: 402, height: 180)
+        for (name, labelX, expectedVisible) in [
+            ("checkbox-edge", CGFloat(34), true),
+            ("clipped-label", CGFloat(-45), false),
+        ] {
+            let image = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIColor.darkGray.setStroke()
+                let checkbox = UIBezierPath(roundedRect: CGRect(x: 0, y: 74, width: 21, height: 21), cornerRadius: 5)
+                checkbox.lineWidth = 1.5
+                checkbox.stroke()
+                (label as NSString).draw(
+                    at: CGPoint(x: labelX, y: 72),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 16), .foregroundColor: UIColor.black]
+                )
+            }
+            try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent("scope-picker-ocr-label-\(name).png"))
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["en-US"]
+            request.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage), options: [:]).perform([request])
+            let candidates = (request.results ?? []).compactMap { $0.topCandidates(1).first }
+            let labelBounds = candidates.compactMap { scopePickerOCRLabelBounds($0, label: label) }
+            XCTAssertEqual(labelBounds.contains { scopePickerOCRBoundsAreVisible($0) }, expectedVisible)
+            if expectedVisible {
+                let bounds = try XCTUnwrap(labelBounds.first)
+                XCTAssertGreaterThan(bounds.minX, 0, "The actual label is inset even when its checkbox touches the edge")
+                let candidate = try XCTUnwrap(candidates.first { scopePickerOCRLabelBounds($0, label: label) != nil })
+                XCTAssertNil(scopePickerOCRLabelBounds(candidate, label: "Example folder 46"))
+            }
+        }
+
+        // Actual CI line bounds include an edge checkbox; the separate label must qualify on its own pixels.
+        XCTAssertFalse(scopePickerOCRBoundsAreVisible(CGRect(
+            x: -0.0013106253580195285,
+            y: 0.6607718050559233,
+            width: 0.4183735507440013,
+            height: 0.03298596950272037
+        )))
+    }
+
+    func testScopePickerOCRAcceptsImageEdgeRoundoff() throws {
+        let label = "Example folder 45"
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.black]
+        let textSize = (label as NSString).size(withAttributes: attributes)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: textSize.width, height: 80)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: textSize.width, height: 80))
+            (label as NSString).draw(at: CGPoint(x: 0, y: 20), withAttributes: attributes)
+        }
+        try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent("scope-picker-ocr-image-edge.png"))
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage), options: [:]).perform([request])
+        let observation = try XCTUnwrap(request.results?.first { $0.topCandidates(1).first?.string == label })
+        print("OCR image-edge bounds: \(observation.boundingBox)")
+        XCTAssertTrue(scopePickerOCRBoundsAreVisible(observation.boundingBox), "The captured image contains the recognized label")
+
+        // Real Vision output for the same unrotated image can round its left edge below zero.
+        XCTAssertTrue(scopePickerOCRBoundsAreVisible(CGRect(
+            x: -1.030219871e-9,
+            y: 0.4083333323,
+            width: 0.9964285714,
+            height: 0.2666666667
+        )))
+        let unit = CGFloat(Float.ulpOfOne)
+        for box in [
+            CGRect(x: -unit / 2, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.6, y: 0.1, width: 0.4 + unit / 2, height: 0.2),
+            CGRect(x: 0.1, y: -unit / 2, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.8, width: 0.4, height: 0.2 + unit / 2),
+        ] {
+            XCTAssertTrue(scopePickerOCRBoundsAreVisible(box), "Only floating-point edge rounding is accepted: \(box)")
+        }
+        for box in [
+            CGRect(x: -unit * 2, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.6, y: 0.1, width: 0.4 + unit * 2, height: 0.2),
+            CGRect(x: 0.1, y: -unit * 2, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.8, width: 0.4, height: 0.2 + unit * 2),
+            CGRect(x: -0.1, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 1.1, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: -0.1, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: 0.4, height: -0.1),
+            CGRect(x: 0.1, y: 0.1, width: 0, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: 0.4, height: 0),
+            CGRect(x: CGFloat.nan, y: 0.1, width: 0.4, height: 0.2),
+            CGRect(x: 0.1, y: 0.1, width: CGFloat.infinity, height: 0.2),
+            CGRect.null,
+        ] {
+            XCTAssertFalse(scopePickerOCRBoundsAreVisible(box), "Clipped or invalid bounds must not qualify: \(box)")
+        }
+    }
+
     func testScopePickerConsumesProvidedBookmarkAndStartsAnotherSearchAtTop() async throws {
         let source = PreviewMocks.accessDrive
         let (firstPage, secondPage) = scopePickerPageFixtures()
@@ -10479,12 +10612,12 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             let scroll = try XCTUnwrap(scopePickerScroll(in: restored.1.view))
             XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 2, "The fixture must require scrolling")
-            XCTAssertGreaterThan(scroll.contentOffset.y, 0, "A bookmark past the first viewport must not render at the top")
             try await captureScopePicker(
                 restored.0,
                 name: "scope-picker-provided-bookmark-\(name)",
                 visibleLabel: bookmarked.label
             )
+            XCTAssertGreaterThan(scroll.contentOffset.y, 0, "A bookmark past the first viewport must not render at the top")
             restored.1.rootView = AnyView(EmptyView())
             restored.0.isHidden = true
 
@@ -10702,13 +10835,40 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
+    private func scopePickerOCRNormalized(_ value: String) -> String {
+        String(value.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    private func scopePickerOCRMatchedLabelRange(in text: String, label: String) -> Range<String.Index>? {
+        let expected = scopePickerOCRNormalized(label)
+        guard !expected.isEmpty, scopePickerOCRNormalized(text).hasSuffix(expected),
+              let last = text.indices.last(where: { !scopePickerOCRNormalized(String(text[$0])).isEmpty }) else { return nil }
+        let end = text.index(after: last)
+        for start in text.indices.reversed() where !scopePickerOCRNormalized(String(text[start])).isEmpty {
+            if scopePickerOCRNormalized(String(text[start ..< end])) == expected { return start ..< end }
+        }
+        return nil
+    }
+
+    private func scopePickerOCRLabelBounds(_ candidate: VNRecognizedText, label: String) -> CGRect? {
+        guard let range = scopePickerOCRMatchedLabelRange(in: candidate.string, label: label),
+              let rectangle = try? candidate.boundingBox(for: range) else { return nil }
+        return rectangle.boundingBox
+    }
+
+    private func scopePickerOCRBoundsAreVisible(_ bounds: CGRect) -> Bool {
+        guard bounds.origin.x.isFinite, bounds.origin.y.isFinite,
+              bounds.size.width.isFinite, bounds.size.height.isFinite, bounds.size.width > 0, bounds.size.height > 0 else { return false }
+        // Vision can round a raster-edge coordinate just outside its normalized image.
+        // One Float ulp admits that numerical drift while still rejecting clipped text rectangles.
+        let rounding = CGFloat(Float.ulpOfOne)
+        return CGRect(x: 0, y: 0, width: 1, height: 1).insetBy(dx: -rounding, dy: -rounding).contains(bounds)
+    }
+
     /// Captures the picker once its scroll has come to rest on `visibleLabel`. A lazy stack places a restored
     /// offset from estimated row heights and corrects it as rows are laid out, so the first frames after the
     /// scroll is issued can still show earlier rows.
     private func captureScopePicker(_ window: UIWindow, name: String, visibleLabel: String) async throws {
-        func normalized(_ value: String) -> String {
-            String(value.lowercased().filter { $0.isLetter || $0.isNumber })
-        }
         let deadline = Date().addingTimeInterval(5)
         var recognized = ""
         while true {
@@ -10723,11 +10883,18 @@ final class PreviewSnapshotTests: XCTestCase {
             request.usesLanguageCorrection = false
             try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage), options: [:]).perform([request])
             let observations = request.results ?? []
-            let visible = observations.contains { observation in
-                CGRect(x: 0, y: 0, width: 1, height: 1).contains(observation.boundingBox)
-                    && observation.topCandidates(1).first.map { normalized($0.string).hasSuffix(normalized(visibleLabel)) } == true
+            let lines = observations.map { observation -> (details: String, visible: Bool) in
+                let candidate = observation.topCandidates(1).first
+                let text = candidate?.string ?? ""
+                // An OCR line can include an edge checkbox outside its fully visible label.
+                let labelBounds = candidate.flatMap { scopePickerOCRLabelBounds($0, label: visibleLabel) }
+                let matches = scopePickerOCRMatchedLabelRange(in: text, label: visibleLabel) != nil
+                let details = "\(text) [observationBounds=\(observation.boundingBox), "
+                    + "labelBounds=\(String(describing: labelBounds)), matches=\(matches)]"
+                return (details, labelBounds.map { scopePickerOCRBoundsAreVisible($0) } ?? false)
             }
-            recognized = observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+            let visible = lines.contains { $0.visible }
+            recognized = lines.map(\.details).joined(separator: " | ")
             if visible || Date() >= deadline {
                 try writeSnapshotPNG(image, to: Self.outputDir.appendingPathComponent(name + ".png"))
                 XCTAssertTrue(visible, "The captured viewport must visibly contain \(visibleLabel): \(recognized)")

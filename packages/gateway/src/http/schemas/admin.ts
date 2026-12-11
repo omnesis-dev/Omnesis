@@ -11,7 +11,7 @@
  */
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
+import { DEVICE_KINDS, PERSON_ROLES, RESYNC_MODES } from "@omnesis/types";
 import { DOCUMENT_FIELD_SEMANTICS } from "@omnesis/source-sdk";
 import { isSafeUrlCanonicalizerPattern } from "../../known-url-pattern-safety.js";
 import { accountDescriptorSchema } from "./account-descriptor.js";
@@ -321,6 +321,10 @@ export type SourceMemberBody = z.infer<typeof sourceMemberBody>;
 
 // PATCH /admin/sources/:id/members/:deviceId
 export const sourceMemberConfigBody = z.object({
+  expectedRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   configOverride: z.record(z.string(), z.unknown()),
 });
 export type SourceMemberConfigBody = z.infer<typeof sourceMemberConfigBody>;
@@ -371,6 +375,11 @@ export type SourceSettingsChangeBody = z.infer<typeof sourceSettingsChangeBody>;
 
 // PATCH /admin/sources/:id
 export const patchSourceBody = z.object({
+  expectedRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  memberConfig: z.record(z.string(), z.unknown()).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   enabled: z.boolean().optional(),
   deviceId: z.string().optional(),
@@ -450,6 +459,12 @@ export const consumePairingBody = z.object({
     .regex(/^[A-Za-z0-9_-]{43,128}$/u)
     .optional(),
   capabilities: deviceCapabilitySchema.optional(),
+  /**
+   * The kind of device the redeeming client is. When it is present and the
+   * code was minted for another kind, the code is refused before any device
+   * is created, and stays redeemable by the client it was made for.
+   */
+  deviceKind: z.enum(DEVICE_KINDS).optional(),
   agentIntegration: z
     .object({
       harness: z.enum(["openclaw", "hermes"]),
@@ -752,3 +767,10 @@ export const importHistoryBody = z.object({
   values: z.record(z.string(), z.string()).default({}),
 });
 export type ImportHistoryBody = z.infer<typeof importHistoryBody>;
+
+/** `PUT /admin/self`: exactly one of a person, an address or a number. */
+export const selfChoiceBody = z.union([
+  z.object({ personId: z.string().min(1) }).strict(),
+  z.object({ email: z.string().min(1) }).strict(),
+  z.object({ phone: z.string().min(1) }).strict(),
+]);

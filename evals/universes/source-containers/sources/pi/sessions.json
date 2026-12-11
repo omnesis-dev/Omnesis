@@ -1,0 +1,23 @@
+[
+  {
+    "id": "pi-session-1",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_PI_PUBLIC_A",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Observatory"
+  },
+  {
+    "id": "pi-session-2",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_PI_PUBLIC_B",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Observatory/Guides"
+  },
+  {
+    "id": "pi-session-3",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_PI_PRIVATE",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Closed lab"
+  }
+]

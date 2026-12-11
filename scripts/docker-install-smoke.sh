@@ -4,15 +4,14 @@
 #
 # The Docker role, end to end: the REAL installer puts a gateway and a
 # collector on this host as containers, and the REAL `omnesis update` moves
-# them across two image tags and back again when the new gateway does not come
-# back healthy.
+# them across image tags, retaining a failed target until a healthy forward
+# repair is installed.
 #
 #   scripts/docker-install-smoke.sh
 #
-# Nothing published is involved. A throwaway registry container serves three
+# Nothing published is involved. A throwaway registry container serves six
 # tags built from this checkout: the product's own version, a version above it,
-# and one whose gateway never answers `/health` — which is what makes the
-# revert observable rather than asserted from a unit test.
+# and deliberately unhealthy releases followed by healthy forward repairs.
 #
 # Every host-wide name this script claims derives from one prefix, and the
 # compose project the installer creates derives from the config directory,
@@ -51,11 +50,13 @@ GATEWAY_PORT="$(free_port)"
 IMAGE_REPO="localhost:$REGISTRY_PORT"
 
 BASE_VERSION="$(node -p "require('$REPO/packages/gateway/package.json').version")"
-# Three tags on one line of ancestry: the version this checkout carries, the
-# one an update moves to, and the one it has to come back from.
+# Tags distinguish normal updates, deliberately unhealthy targets and repairs.
 TAG_A="$BASE_VERSION"
 TAG_B="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+1].join('.'))")"
 TAG_C="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+2].join('.'))")"
+TAG_D="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+3].join('.'))")"
+TAG_E="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+4].join('.'))")"
+TAG_F="$(node -e "const [a,b,c]='$BASE_VERSION'.split('.'); process.stdout.write([a,b,Number(c)+5].join('.'))")"
 
 SERVICES=(gateway collector updater)
 declare -A TARGET=([gateway]=gateway-runtime [collector]=collector-runtime [updater]=updater)
@@ -110,7 +111,7 @@ cleanup() {
   docker rm -f "$REGISTRY_CONTAINER" >/dev/null 2>&1 || true
   local svc tag
   for svc in "${SERVICES[@]}"; do
-    for tag in "$TAG_A" "$TAG_B" "$TAG_C"; do
+    for tag in "$TAG_A" "$TAG_B" "$TAG_C" "$TAG_D" "$TAG_E" "$TAG_F"; do
       docker image rm -f "$IMAGE_REPO/omnesis-$svc:$tag" >/dev/null 2>&1 || true
     done
   done
@@ -176,8 +177,7 @@ for svc in collector updater; do
   docker push -q "$IMAGE_REPO/omnesis-$svc:$TAG_C"
 done
 # The container starts and stays up, so the restart succeeds and only the
-# health wait fails — the arm of the rollback worth proving, because it is the
-# one where the store may already have been migrated.
+# health wait fails after the runtime boundary, when an older reader is unsafe.
 docker build -q -t "$IMAGE_REPO/omnesis-gateway:$TAG_C" - >/dev/null <<DOCKERFILE
 FROM $IMAGE_REPO/omnesis-gateway:$TAG_B
 ENTRYPOINT []
@@ -486,21 +486,110 @@ const split = text.indexOf('  updater:\n');
 fs.writeFileSync(path, text.slice(0, split) + text.slice(split).replace(/^    user: .*$/m, process.env.UPDATER_USER));
 NODE
 
-step "omnesis update to $TAG_C, which never serves"
+# Capture a real fictional document and existing collector identities before
+# either failure. The request stays inside this disposable gateway container.
+identity_snapshot() {
+  docker compose -f "$COMPOSE_FILE" exec -T gateway node --input-type=module - "$1" <<'NODE'
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {request} from 'node:https';
+import {DEFAULT_CONFIG_DIR,readTokenFile} from '@omnesis/core';
+const token=readTokenFile(process.env.OMNESIS_CONFIG_DIR||DEFAULT_CONFIG_DIR);
+assert.ok(token);
+const call=(method,path,data)=>new Promise((resolve,reject)=>{
+  const req=request({hostname:'127.0.0.1',port:Number(process.env.OMNESIS_GATEWAY_PORT||7600),path,method,
+    // Only this isolated fixture's own self-signed loopback gateway.
+    rejectUnauthorized:false,timeout:10000,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'}},res=>{
+    let body='';res.setEncoding('utf8');res.on('data',chunk=>{body+=chunk;if(body.length>1048576)res.destroy(new Error('Fixture response too large'));});
+    res.on('error',reject);res.on('end',()=>{try{assert.equal(res.statusCode,200);resolve(JSON.parse(body));}catch(e){reject(e);}});
+  });req.on('error',reject);req.on('timeout',()=>req.destroy(new Error('Fixture request timed out')));req.end(data?JSON.stringify(data):undefined);
+});
+if(process.argv[2]==='seed'){
+ const content='Fictional continuity marker for a container upgrade.';
+ const inserted=await call('POST','/documents',{documents:[{providerId:'web',sourceId:'web',externalId:'https://upgrade-fixture.example/continuity',title:'Fictional upgrade marker',content,contentHash:createHash('sha256').update(content).digest('hex'),metadata:{documentType:'webpage',sourceUrl:'https://upgrade-fixture.example/continuity'},sourceCreatedAt:'2001-01-01T00:00:00.000Z',sourceUpdatedAt:'2001-01-01T00:00:00.000Z'}]});
+ assert.equal(inserted.ingested,1,'Continuity fixture must commit through normal web ingestion');
+ assert.deepEqual(inserted.suppressed??[],[]);
+ assert.deepEqual(inserted.rejectedSourceIds??[],[]);
+}
+const result=await call('POST','/sql',{sql:"SELECT id, content_hash FROM documents WHERE provider_id = 'web' AND source_id = 'web' AND external_id = 'https://upgrade-fixture.example/continuity'"});
+assert.equal(result.rows.length,1);
+const devices=await call('GET','/admin/devices');
+const collectors=devices.items.filter(x=>x.kind==='collector'&&!x.revokedAt).map(x=>x.id).sort();
+assert.ok(collectors.length>0);
+process.stdout.write(JSON.stringify({documents:result.rows,collectors,authoritySHA256:createHash('sha256').update(token).digest('hex')})+'\n');
+NODE
+}
+identity_snapshot seed > "$WORK/continuity-before.json"
+assert_continuity() {
+  wait_online 1 180 || die "the original collector did not reconnect after forward repair"
+  identity_snapshot read > "$WORK/continuity-after.json"
+  cmp -s "$WORK/continuity-before.json" "$WORK/continuity-after.json" || die "forward repair changed document or collector identities"
+  [[ "$(sha256sum "$CONFIG_DIR/collector-token" | cut -d' ' -f1)" == "$container_token" ]] || die "forward repair replaced the collector authority"
+  "${omnesis_env[@]}" "$OMNESIS" tokens list >/dev/null || die "existing administrative authority stopped working"
+}
+assert_forward_boundary() {
+  local target="$1" previous="$2"
+  grep -Fxq "OMNESIS_IMAGE_TAG=$target" "$CONFIG_DIR/.env" || die "the failed target tag was not retained"
+  node - "$CONFIG_DIR/update-state.json" "$target" "$previous" <<'NODE'
+const assert=require('node:assert/strict');const fs=require('node:fs');
+const [path,target,previous]=process.argv.slice(2);const state=JSON.parse(fs.readFileSync(path,'utf8'));
+assert.equal(state.phase,'runtime-starting');assert.equal(state.targetTag,target);assert.equal(state.lastCompletedTag,previous);
+NODE
+  [[ "$(served_version || true)" != "$previous" ]] || die "the older gateway reader restarted after a target launch"
+}
+build_good_tag() {
+  local base="$1" target="$2" svc
+  for svc in "${SERVICES[@]}"; do
+    restamp "$IMAGE_REPO/omnesis-$svc:$base" "$IMAGE_REPO/omnesis-$svc:$target" "$target"
+    docker push -q "$IMAGE_REPO/omnesis-$svc:$target"
+  done
+}
+build_bad_tag() {
+  local base="$1" target="$2" svc
+  for svc in collector updater; do
+    restamp "$IMAGE_REPO/omnesis-$svc:$base" "$IMAGE_REPO/omnesis-$svc:$target" "$target"
+    docker push -q "$IMAGE_REPO/omnesis-$svc:$target"
+  done
+  docker build -q -t "$IMAGE_REPO/omnesis-gateway:$target" - >/dev/null <<DOCKERFILE
+FROM $IMAGE_REPO/omnesis-gateway:$base
+ENTRYPOINT []
+CMD ["sleep", "900"]
+DOCKERFILE
+  docker push -q "$IMAGE_REPO/omnesis-gateway:$target"
+}
+assert_repaired() {
+  local target="$1"
+  grep -Fxq "OMNESIS_IMAGE_TAG=$target" "$CONFIG_DIR/.env" || die "the repaired tag was not recorded"
+  wait_served "$target" 120 || die "the healthy forward repair did not serve its exact tag"
+  node - "$CONFIG_DIR/update-state.json" "$target" <<'NODE'
+const assert=require('node:assert/strict');const fs=require('node:fs');
+const state=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+assert.equal(state.phase,'complete');assert.equal(state.tag,process.argv[3]);
+NODE
+  assert_continuity
+}
+
+step "explicit update to $TAG_C fails without selecting an older reader"
 if "${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_C" --no-backup \
-     --health-timeout 60; then
+     --health-timeout 60 > "$WORK/broken-explicit.out" 2>&1; then
   die "the update to a gateway that never serves was reported as a success"
 fi
-ok "the update failed loudly"
-grep -q "OMNESIS_IMAGE_TAG=$TAG_B" "$CONFIG_DIR/.env" \
-  || die "the recorded tag was left at the release that does not serve"
-wait_served "$TAG_B" 120 || die "the rollback did not bring $TAG_B back"
-ok "the recorded tag and the running gateway are both back on $TAG_B"
+cat "$WORK/broken-explicit.out"
+grep -q 'repair forward' "$WORK/broken-explicit.out" || die "the failed update did not require forward repair"
+assert_forward_boundary "$TAG_C" "$TAG_B"
+ok "the failed target and runtime boundary are retained"
 
-# Automatic discovery must use the container registry, even when npm has no
-# matching release. Only the one-shot updater needs host networking to reach
-# this fixture's loopback-only registry; the running daemons stay bridged.
-step "automatic registry discovery selects $TAG_C and rolls back its failed gateway"
+step "explicit healthy forward repair to $TAG_D"
+build_good_tag "$TAG_B" "$TAG_D"
+"${omnesis_env[@]}" "$OMNESIS" update --yes --target-version "$TAG_D" --no-backup --health-timeout 300 \
+  || die "the explicit healthy forward repair failed"
+assert_repaired "$TAG_D"
+ok "explicit forward repair preserves data, devices and authority"
+
+# Automatic discovery uses the registry, even when npm has no matching release.
+# Only the one-shot updater needs host networking to reach the fixture registry.
+step "automatic registry discovery selects broken $TAG_E"
+build_bad_tag "$TAG_D" "$TAG_E"
 node - "$COMPOSE_FILE" "$GATEWAY_PORT" <<'NODE'
 const fs = require('node:fs');
 const [path, port] = process.argv.slice(2);
@@ -515,12 +604,19 @@ NODE
 if "${omnesis_env[@]}" "$OMNESIS" update --yes --no-backup --health-timeout 60 > "$WORK/automatic.out" 2>&1; then
   die "the automatically selected broken release was reported successful"
 fi
-grep -Fq "$TAG_B → $TAG_C" "$WORK/automatic.out" \
+grep -Fq "$TAG_D → $TAG_E" "$WORK/automatic.out" \
   || { cat "$WORK/automatic.out" >&2; die "registry discovery did not select the newest shared image tag"; }
-grep -Fq "Rolled back to $TAG_B" "$WORK/automatic.out" \
-  || { cat "$WORK/automatic.out" >&2; die "automatic update did not recover the prior image"; }
-wait_served "$TAG_B" 120 || die "the automatic update rollback did not restore the gateway"
-ok "registry-based automatic release discovery and rollback"
+grep -q 'repair forward' "$WORK/automatic.out" || die "automatic failure did not require forward repair"
+assert_forward_boundary "$TAG_E" "$TAG_D"
+ok "automatic discovery retains its failed target and runtime boundary"
+
+step "automatic healthy forward repair to $TAG_F"
+build_good_tag "$TAG_D" "$TAG_F"
+"${omnesis_env[@]}" "$OMNESIS" update --yes --no-backup --health-timeout 300 > "$WORK/automatic-repair.out" 2>&1 \
+  || { cat "$WORK/automatic-repair.out" >&2; die "automatic healthy forward repair failed"; }
+grep -Fq "$TAG_E → $TAG_F" "$WORK/automatic-repair.out" || die "automatic repair did not select the newest healthy tag"
+assert_repaired "$TAG_F"
+ok "automatic forward repair preserves data, devices and authority"
 
 # ── encryption at rest, after the fact ──────────────────────────────────────
 
@@ -624,7 +720,62 @@ authenticated_before="$(docker compose -f "$COMPOSE_FILE" logs collector 2>/dev/
 "${omnesis_env[@]}" OMNESIS_RESTORE_HEALTH_TIMEOUT=300 "$OMNESIS" restore "$BACKUP_PATH" --force < /dev/null > "$WORK/restore.out" 2>&1 \
   || { cat "$WORK/restore.out" >&2; die "omnesis restore failed"; }
 grep -q "the gateway is up and healthy" "$WORK/restore.out" || { cat "$WORK/restore.out" >&2; die "the restore did not report a healthy gateway"; }
-grep -qx "Standing instructions at backup time." "$CONFIG_DIR/OMNESIS.md" || die "the backup's instructions were not restored"
+# Startup seals restored prose again. Verify its actual decrypted HTTP view and
+# the encrypted disk representation, rather than expecting a plaintext file.
+docker compose -f "$COMPOSE_FILE" exec -T gateway node --input-type=module - <<'NODE' \
+  || die "the backup's instructions were not restored encrypted and readable"
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { get } from "node:https";
+import { join } from "node:path";
+import { loadBootstrapDotEnv } from "@omnesis/config/dotenv-bootstrap";
+
+// Compose exec starts a fresh process. Match the gateway's bootstrap: secure
+// records the backend/passphrase-file selectors in this install's .env.
+loadBootstrapDotEnv();
+const { DEFAULT_CONFIG_DIR, isEncryptedSecretFile, readTokenFile } = await import("@omnesis/core");
+
+const expected = "Standing instructions at backup time.\n";
+const configDir = process.env.OMNESIS_CONFIG_DIR || DEFAULT_CONFIG_DIR;
+const token = readTokenFile(configDir);
+assert.ok(token, "the restored admin token must be readable");
+const raw = readFileSync(join(configDir, "OMNESIS.md"), "utf8");
+assert.ok(isEncryptedSecretFile(raw), "restored instructions must be encrypted at rest");
+assert.ok(!raw.includes(expected.trim()), "restored prose must not remain plaintext");
+const current = await new Promise((resolve, reject) => {
+  const request = get({
+    hostname: "127.0.0.1",
+    port: Number(process.env.OMNESIS_GATEWAY_PORT || 7600),
+    path: "/admin/instructions",
+    // The isolated smoke gateway uses its own self-signed certificate.
+    rejectUnauthorized: false,
+    headers: { Authorization: `Bearer ${token}` },
+    timeout: 10_000,
+  }, (response) => {
+    if (response.statusCode !== 200) {
+      response.resume();
+      reject(new Error("Restored instructions request failed"));
+      return;
+    }
+    let body = "";
+    response.setEncoding("utf8");
+    response.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 32_768) request.destroy(new Error("Instructions response is too large"));
+    });
+    response.on("error", reject);
+    response.on("end", () => {
+      try { resolve(JSON.parse(body)); } catch (error) { reject(error); }
+    });
+  });
+  request.on("timeout", () => request.destroy(new Error("Instructions request timed out")));
+  request.on("error", reject);
+});
+assert.equal(current.exists, true);
+assert.equal(current.problem, null);
+assert.equal(current.truncated, false);
+assert.equal(current.content, expected);
+NODE
 [[ "$(cd "$CONFIG_DIR" && sha256sum docker-compose.yml install-method keyring.pass models/sentinel.bin exports/sentinel.jsonl backups/older-sentinel/backup-manifest.json)" == "$machine_before" ]] \
   || die "the restore changed what the machine owns"
 [[ -f "$BACKUP_PATH/backup-manifest.json" ]] || die "the restore removed the backup it restored"

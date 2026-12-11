@@ -10,6 +10,7 @@ import {
   updatePortalFleetUpdateOperation,
 } from "@omnesis/core/portal-fleet-update";
 import { HostFleetUpdateService } from "./HostFleetUpdateService.js";
+import { ManagedInstallationService } from "./ManagedInstallationService.js";
 import type { ReleaseCheckSnapshot } from "@omnesis/core/release-check";
 import type { FleetUpdateService } from "./FleetUpdateService.js";
 import type { PortalFleetUpdateLauncher } from "../../portal-fleet-update-launcher.js";
@@ -43,6 +44,7 @@ function service(
   overrides: Partial<{
     launcher: PortalFleetUpdateLauncher;
     now: () => Date;
+    managedInstallation: ManagedInstallationService;
   }> = {},
 ) {
   const fleetUpdate = {
@@ -70,10 +72,27 @@ function service(
     launcher: overrides.launcher ?? launcher,
     now: overrides.now ?? (() => new Date("2026-09-16T12:01:00.000Z")),
     randomId: () => OPERATION_ID,
+    ...(overrides.managedInstallation
+      ? { managedInstallation: overrides.managedInstallation }
+      : {}),
   });
 }
 
 describe("HostFleetUpdateService", () => {
+  test("a program that manages the installation updates it; the portal says so and cannot start one", async () => {
+    const managedInstallation = new ManagedInstallationService({
+      declaration: () => ({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+    });
+    const managed = service({ managedInstallation });
+    const plan = managed.snapshot().plan!;
+    expect(plan).toMatchObject({
+      supported: false,
+      unsupportedReason: "Managed by the example app — change it there.",
+    });
+    await expect(managed.start(plan.id)).rejects.toMatchObject({ code: "MANAGED_SETTING" });
+    expect(launch).not.toHaveBeenCalled();
+  });
+
   test("binds a reviewed future-version fleet plan to the successful release snapshot", () => {
     const plan = service().snapshot().plan!;
     expect(plan).toMatchObject({

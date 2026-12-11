@@ -4,6 +4,7 @@
 import "../chrome/chrome-api.js";
 import { createSafariBackground } from "./background.js";
 import { safariScreenshotBrowser, safariScreenshotCodec } from "./screenshot.js";
+import { createWebsiteAccessReporter } from "./website-access.js";
 import type { NativeMessage } from "./native-bridge.js";
 
 /**
@@ -13,6 +14,14 @@ import type { NativeMessage } from "./native-bridge.js";
  */
 type SafariRuntime = typeof chrome.runtime & {
   sendNativeMessage(application: string, message: NativeMessage): Promise<unknown>;
+  /** Safari may not deliver every lifecycle event; each one is optional here. */
+  onStartup?: { addListener(callback: () => void): void };
+};
+
+/** Safari's permission events, which an older Safari may not have. */
+type SafariPermissions = Pick<typeof chrome.permissions, "contains"> & {
+  onAdded?: { addListener(callback: () => void): void };
+  onRemoved?: { addListener(callback: () => void): void };
 };
 
 const api = (globalThis as { browser?: typeof chrome }).browser ?? chrome;
@@ -63,3 +72,21 @@ api.tabs.onUpdated?.addListener((tabId, change) => {
 });
 api.tabs.onRemoved?.addListener((tabId) => quietly(background.tabClosed(tabId)));
 void background.start().catch(() => undefined);
+
+// Whether Safari lets the extension read websites, on every wake and whenever
+// that changes, for the Mac app's setup guide.
+const permissions = api.permissions as SafariPermissions | undefined;
+const websiteAccess = createWebsiteAccessReporter({
+  contains: (origins) =>
+    permissions
+      ? permissions.contains({ origins })
+      : Promise.reject(new Error("no permissions API")),
+  send: (message) => runtime.sendNativeMessage("application.id", message),
+  origins: runtime.getManifest().host_permissions ?? [],
+});
+const reportAccess = (): void => void websiteAccess.report();
+runtime.onStartup?.addListener(reportAccess);
+runtime.onInstalled.addListener(reportAccess);
+permissions?.onAdded?.addListener(reportAccess);
+permissions?.onRemoved?.addListener(reportAccess);
+reportAccess();

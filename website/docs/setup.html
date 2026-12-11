@@ -387,6 +387,11 @@
 
         <h2 id="remote-access">Remote access</h2>
         <p>
+          A relay or remote-access connection still needs a running, awake gateway. If its host is a
+          Mac, follow the <a href="install#mac-server">Mac server sleep settings</a>; Wake for
+          network access alone does not keep the library available.
+        </p>
+        <p>
           Each client keeps one gateway address, the one it was paired or configured with, and
           always dials it. No client switches between a LAN address and a Tailscale name by itself,
           so give each one an address that works everywhere it goes: a Tailscale name reaches the
@@ -1310,10 +1315,10 @@ omnesis.example.com {
             href="https://chromewebstore.google.com/detail/omnesis-browser-capture/akojepkcdbncipjdonhnnfmjacknplmn"
             >Chrome Web Store</a
           >
-          (Chrome 130 or newer). In the portal, the Sources page links to the listing until the Web
-          Pages source exists. Choosing <strong>Web Pages</strong> in <strong>Add a source</strong>
-          also opens the extension installation and pairing guide. Create a code under
-          <strong>Settings → Devices → Pair device → Browser extension</strong>, or from the CLI:
+          (Chrome 130 or newer). In the portal, open <strong>Sources → Add source</strong> and
+          choose <strong>Web Pages</strong> for the extension installation and pairing guide. Then
+          create a code under <strong>Settings → Devices → Pair device → Browser extension</strong>,
+          or from the CLI:
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
