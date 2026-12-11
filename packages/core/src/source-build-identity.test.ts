@@ -112,10 +112,10 @@ describe("runningSourceCommit", () => {
 
   test.each([
     { targetCommit: "invalid", lastCompletedCommit: "1".repeat(40) },
-    { targetCommit: "1".repeat(40), lastCompletedCommit: "invalid" },
+    { targetCommit: null, lastCompletedCommit: "invalid" },
     { targetCommit: "1".repeat(40), lastCompletedCommit: "2".repeat(40) },
   ])("refuses malformed or mismatched runtime targets ($targetCommit)", (fields) => {
-    const { configDir, sourceRoot, modulePath, statePath } = fixture();
+    const { configDir, sourceRoot, modulePath, statePath, commit } = fixture();
     writeFileSync(
       statePath,
       JSON.stringify({
@@ -124,6 +124,7 @@ describe("runningSourceCommit", () => {
         rootDir: sourceRoot,
         phase: "runtime-starting",
         ...fields,
+        targetCommit: fields.targetCommit ?? commit,
       }),
     );
     expect(
