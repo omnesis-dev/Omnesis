@@ -87,7 +87,7 @@ export default defineSource({
     fakeLocalFlow("claude-code", universeAccounts("claude-code")[0] ?? "synthetic"),
   async create(options) {
     const root = materializeSyntheticFiles(
-      options.host?.stateDir,
+      options.host,
       "claude-code",
       loadSessions().map((session) => ({
         path: `${session.id}.jsonl`,

@@ -13,7 +13,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { loadActiveUniverse } from "./universe.js";
 
 export interface SyntheticFile {
@@ -29,15 +29,39 @@ export function universeAccounts(descriptorId: string): string[] {
     .flatMap((source) => [...source.accountIds]);
 }
 
-/** Materialize invented inputs exclusively below an explicitly supplied host state directory. */
+/**
+ * Names a directory that holds the invented inputs of every simulated
+ * collector in one test process, so the collectors that host one account read
+ * the same files at the same paths, the way two computers can hold the same
+ * folders. Each collector still keeps its own state directory for journals and
+ * credentials. Unset, the inputs live in the host's state directory.
+ */
+export const SYNTHETIC_INPUTS_DIR_ENV = "OMNESIS_SYNTH_INPUTS_DIR";
+
+/** Where a host's invented inputs live: shared per account, or in its own state directory. */
+function syntheticInputsBase(host: { stateDir: string; configDir: string }): string {
+  const shared = process.env[SYNTHETIC_INPUTS_DIR_ENV];
+  if (!shared) return host.stateDir;
+  if (!isAbsolute(shared)) throw new Error(`${SYNTHETIC_INPUTS_DIR_ENV} must be absolute`);
+  if (!isAbsolute(host.configDir))
+    throw new Error("Shared synthetic inputs require an absolute host config directory");
+  // The account's place below the collector's config root, e.g. `<provider>/<account>`.
+  const account = relative(host.configDir, host.stateDir);
+  if (!account || isAbsolute(account) || account.split(sep).some((part) => part === ".."))
+    throw new Error("Synthetic inputs require a state directory inside the host config directory");
+  return resolve(shared, account);
+}
+
+/** Materialize invented inputs exclusively below an explicitly supplied host directory. */
 export function materializeSyntheticFiles(
-  stateDir: string | undefined,
+  host: { stateDir: string; configDir: string } | undefined,
   namespace: string,
   files: readonly SyntheticFile[],
 ): string {
-  if (!stateDir || !isAbsolute(stateDir))
+  if (!host?.stateDir || !isAbsolute(host.stateDir))
     throw new Error("Synthetic inputs require an absolute host state directory");
   if (!/^[a-z][a-z0-9-]*$/.test(namespace)) throw new Error("Invalid synthetic input namespace");
+  const stateDir = syntheticInputsBase(host);
   if (!Array.isArray(files) || files.length > 100_000)
     throw new Error("Synthetic files must be a bounded array");
   const root = resolve(stateDir, `synthetic-${namespace}`);
