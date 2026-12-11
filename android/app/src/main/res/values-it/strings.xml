@@ -459,4 +459,15 @@
     <string name="watch_not_compiled_failed">La compilazione della richiesta di watch di %1$s non è riuscita</string>
     <string name="watch_not_compiled_fallback">Il compilatore non ha prodotto un watch.</string>
     <string name="watch_compile_why_heading">Perché non è stato possibile compilarlo</string>
+    <plurals name="access_filter_unchecked_count">
+        <item quantity="one">%1$s record non può essere verificato e resta nascosto.</item>
+        <item quantity="other">%1$s record non possono essere verificati e restano nascosti.</item>
+    </plurals>
+    <string name="access_filter_inspect">Esamina i record nascosti</string>
+    <string name="access_filter_unchecked_title">Record mantenuti nascosti</string>
+    <string name="access_filter_unchecked_older">Non aggiornato dall’ultima lettura</string>
+    <string name="access_filter_unchecked_unknown">I dettagli del filtro non possono essere abbinati</string>
+    <string name="access_filter_unchecked_empty">Non restano record da verificare.</string>
+    <string name="access_filter_repair_required">Questo filtro salvato contiene identificatori che il gateway non può leggere. I record restano nascosti. Rimuovi o sostituisci le voci interessate prima di salvare.</string>
+    <string name="access_filter_pairing_changed">L’abbinamento al gateway è cambiato. Chiudi questa finestra e riapri Accesso.</string>
 </resources>

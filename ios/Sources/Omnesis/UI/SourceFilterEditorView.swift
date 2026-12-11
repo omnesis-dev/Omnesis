@@ -179,7 +179,9 @@ struct SourceFilterEditorView: View {
                     resync: { Task { await resyncAccount() } },
                     resyncStarting: resyncStarting,
                     resyncProblem: resyncProblem,
-                    selected: { ref in policy.toggleMatch(ref) }
+                    selected: { group in
+                        if policy.editable { policy.rules[0].match = scopeTogglingGroup(group, selected: policy.rules[0].match) }
+                    }
                 )
             } else {
                 AccessScroll {
@@ -409,9 +411,13 @@ struct SourceFilterEditorView: View {
 
     private func selectedRow(_ index: Int, ref: ScopeRef, removable: Bool, last: Bool) -> some View {
         let item = previewItem(index)
+        let unreadable = item?.unreadableIdentifiers ?? []
+        let repairNote = unreadable.isEmpty ? nil
+            : String(localized: "Cannot check saved identifiers: \(unreadable.joined(separator: ", "))")
         return AccessFilterItemRow(
             ref: ref,
             hint: hint(for: ref),
+            note: repairNote,
             noun: scopeFieldNoun(ref, fields: editor?.fields ?? []),
             count: item?.missing == true || disconnected || currentPreview?.connected == false ? nil : item?.count,
             counting: counting,
@@ -445,7 +451,7 @@ extension SourceFilterEditorView {
             }
         } else if let preview = currentPreview, preview.connected {
             AccessStatPair(shared: preview.visible, hidden: preview.hidden)
-            AccessUndecidedLines(lines: preview.undecidedLines, top: 12)
+            SourceFilterUncheckedSummary(policy: policy, preview: preview).padding(.top, 12)
         }
     }
 

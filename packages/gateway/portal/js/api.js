@@ -1089,7 +1089,7 @@ export const getSourceFilterEditor = (sourceId, signal, readinessOnly = false) =
 
 /** One page of a field's items: `{ field, q?, parentId?, device?, cursor? }`. */
 export const getSourceFilterOptions = (sourceId, query, signal) =>
-  request("GET", `/admin/access/source-filters/${encodeURIComponent(sourceId)}/options`, { query, signal, cache: "no-store" });
+  request("GET", `/admin/access/source-filters/${encodeURIComponent(sourceId)}/options`, { query: { ...query, includeRelatedRefs: "true" }, signal, cache: "no-store" });
 
 /** A typed phone number, email or domain: `{ identifier }` in the gateway's spelling, or the `{ error }` sentence to show. */
 export const checkFilterIdentifier = (type, value, signal) =>

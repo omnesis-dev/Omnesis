@@ -134,14 +134,25 @@ public final class AccessClient: Sendable {
         -> ScopeOptions {
         var components = URLComponents()
         components.percentEncodedPath = "/admin/access/source-filters/\(percentEncode(sourceId))/options"
-        components.queryItems = [URLQueryItem(name: "field", value: field), URLQueryItem(name: "q", value: query)]
+        components.queryItems = [
+            URLQueryItem(name: "field", value: field),
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "includeRelatedRefs", value: "true"),
+        ]
         if let parentId { components.queryItems?.append(URLQueryItem(name: "parentId", value: parentId)) }
         if let device { components.queryItems?.append(URLQueryItem(name: "device", value: device)) }
         if let cursor { components.queryItems?.append(URLQueryItem(name: "cursor", value: cursor)) }
         // URLComponents leaves "+" as it is, and the gateway reads a bare "+" in a query as a space: "+44 7700…"
         // and "c++" must arrive as typed.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        return try await decodeOrThrow(ScopeOptions.self, from: scopeRead(method: "GET", path: components.string!, body: nil))
+        do {
+            return try await decodeOrThrow(ScopeOptions.self, from: scopeRead(method: "GET", path: components.string!, body: nil))
+        } catch GatewayClient.Error.serverError(let status, let body) where status == 400 && unsupportedRelatedRefsQuery(body) {
+            // Retry a read against gateways whose strict query schema predates this option.
+            components.queryItems?.removeAll { $0.name == "includeRelatedRefs" }
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            return try await decodeOrThrow(ScopeOptions.self, from: scopeRead(method: "GET", path: components.string!, body: nil))
+        }
     }
 
     public func scopePreview(_ policy: ScopePolicy) async throws -> ScopePreviewResponse {
@@ -152,6 +163,24 @@ public final class AccessClient: Sendable {
             path: path,
             body: encoder.encode(Body(policy: policy))
         ))
+    }
+
+    /// One bounded administrative read of records this exact draft cannot check.
+    public func scopeUnchecked(_ policy: ScopePolicy, after: String? = nil) async throws -> ScopeUncheckedRecords {
+        struct Body: Encodable { let policy: ScopePolicy
+            let after: String?
+        }
+        let path = "/admin/access/source-filters/\(percentEncode(policy.sourceId))/unchecked"
+        return try await decodeOrThrow(ScopeUncheckedRecords.self, from: scopeRead(
+            method: "POST", path: path, body: encoder.encode(Body(policy: policy, after: after))
+        ))
+    }
+
+    private func unsupportedRelatedRefsQuery(_ body: String) -> Bool {
+        guard let failure = try? JSONDecoder().decode(ScopeOptionsQueryFailure.self, from: Data(body.utf8)),
+              failure.code == "VALIDATION_ERROR", failure.detail.count == 1,
+              let issue = failure.detail.first else { return false }
+        return issue.message.contains("includeRelatedRefs") && issue.message.lowercased().contains("unrecognized key")
     }
 
     /// The gateway's reading of a typed phone number, email address or domain.
@@ -239,4 +268,14 @@ public final class AccessClient: Sendable {
             ) ??
             value
     }
+}
+
+private struct ScopeOptionsQueryFailure: Decodable {
+    struct Detail: Decodable {
+        let path: String
+        let message: String
+    }
+
+    let code: String
+    let detail: [Detail]
 }

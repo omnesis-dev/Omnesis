@@ -35,4 +35,35 @@ class FilterSelectorIdentityTest {
         val different = renamed.copy(ref = renamed.ref.copy(id = "second"))
         assertEquals(listOf(renamed, different), mergeFilterOptions(listOf(original), listOf(renamed, different)))
     }
+    @Test fun explicitGroupToggleCompletesPartialLegacySelectionAndThenRemovesWholeGroup() {
+        val old = FilterRef.item(FilterRef.MEMBERSHIP, "extra.labelIds", "old-id")
+        val newer = old.copy(id = "new-id")
+        val untouched = folder("another-device", "dev_travel")
+        val group = FilterOption(newer, "Workspace", relatedRefs = listOf(old, newer))
+        val saved = listOf(old, untouched)
+        assertEquals(1, group.selectedCount(saved))
+        assertEquals(listOf(old, untouched), saved) // Listing alone never rewrites the saved selectors.
+        val completed = toggleFilterOption(saved, group)
+        assertEquals(listOf(old, untouched, newer), completed)
+        assertEquals(2, group.selectedCount(completed))
+        assertEquals(listOf(untouched), toggleFilterOption(completed, group))
+        assertEquals(listOf(newer, old), toggleFilterOption(emptyList(), group))
+    }
+    @Test fun aliasesNeverBroadenToAnotherFieldDeviceOrCapability() {
+        val ref = FilterRef.item(FilterRef.MEMBERSHIP, "extra.labelIds", "main", "dev_studio")
+        val alias = ref.copy(id = "alias")
+        val row = FilterOption(ref, "Workshop", relatedRefs = listOf(alias, alias, ref.copy(field = "extra.chatId"),
+            ref.copy(device = "dev_travel"), FilterRef.person("Maya", listOf(FilterIdentifier("email", "maya@example.org"))),
+            ref.copy(capability = FilterRef.TREE)))
+        assertEquals(listOf(ref, alias), row.selectionRefs)
+        assertEquals(listOf(ref, alias), toggleFilterOption(emptyList(), row))
+        val tree = FilterOption(folder("primary"), "Folder", relatedRefs = listOf(folder("alias")))
+        assertEquals(listOf(tree.ref), tree.selectionRefs)
+    }
+    @Test fun ancestryDoesNotRepeatAFullPathLabel() {
+        val row = FilterOption(folder("folder"), "Reports", path = listOf("Workspace", "Reports"))
+        assertEquals("Workspace", row.ancestorHint())
+        assertNull(row.copy(label = "Workspace / Reports").ancestorHint())
+        assertNull(row.copy(label = "/Workspace/Reports").ancestorHint())
+    }
 }

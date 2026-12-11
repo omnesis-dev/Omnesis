@@ -9,8 +9,10 @@ final class AccessSourceFilterClientTests: XCTestCase {
         var requests: [URLRequest] = []
         var body = "{}"
         var status = 200
+        var replies: [(Int, String)] = []
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
             requests.append(request)
+            if !replies.isEmpty { (status, body) = replies.removeFirst() }
             return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!)
         }
     }
@@ -92,6 +94,7 @@ final class AccessSourceFilterClientTests: XCTestCase {
         let request = try XCTUnwrap(session.requests.first)
         XCTAssertTrue(try XCTUnwrap(request.url?.absoluteString.contains("scope-chat%3Aone%2Faccount/options")))
         let query = try XCTUnwrap(try URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "includeRelatedRefs" }?.value, "true")
         XCTAssertEqual(query.first { $0.name == "field" }?.value, "extra.projectFolder")
         XCTAssertEqual(query.first { $0.name == "q" }?.value, "+44 7700 900123 & archive")
         XCTAssertEqual(query.first { $0.name == "parentId" }?.value, "folder/c++")
@@ -500,5 +503,103 @@ extension AccessSourceFilterClientTests {
          "sourceVersion":1,"notes":{"answer":"","owner":""},"levels":[]}
         """
         XCTAssertEqual(try JSONDecoder().decode(DocumentAccessAudit.self, from: Data(unlabelled.utf8)).sourceLine, "Notes")
+    }
+}
+
+extension AccessSourceFilterClientTests {
+    func testUnsupportedGroupingQueryRetriesOnlyThatReadAndPreservesExplicitRefs() async throws {
+        let session = Session()
+        session.replies = [
+            (400, #"{"code":"VALIDATION_ERROR","detail":[{"path":"","message":"Unrecognized key: \"includeRelatedRefs\""}]}"#),
+            (
+                200,
+                #"""
+                {
+                  "sourceId": "ledger:fictional",
+                  "field": "extra.group",
+                  "items": [
+                    {
+                      "ref": {
+                        "capability": "membership",
+                        "field": "extra.group",
+                        "id": "one"
+                      },
+                      "label": "Workshop",
+                      "shortLabel": "Workshop",
+                      "count": 7,
+                      "relatedRefs": [
+                        {
+                          "capability": "membership",
+                          "field": "extra.group",
+                          "id": "two"
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """#
+            ),
+        ]
+        let result = try await client(session).scopeOptions(
+            sourceId: "ledger:fictional",
+            field: "extra.group",
+            query: "c++",
+            cursor: "next+page"
+        )
+        XCTAssertEqual(result.items.first?.relatedRefs?.first?.id, "two")
+        XCTAssertEqual(session.requests.count, 2)
+        XCTAssertTrue(try XCTUnwrap(session.requests[0].url?.query).contains("includeRelatedRefs=true"))
+        let query = try XCTUnwrap(session.requests[1].url?.query)
+        XCTAssertFalse(query.contains("includeRelatedRefs"))
+        XCTAssertTrue(query.contains("q=c%2B%2B"))
+        XCTAssertTrue(query.contains("cursor=next%2Bpage"))
+    }
+
+    func testGroupingFallbackNeverRetriesAuthorizationServerOrOtherValidationErrors() async throws {
+        for (status, body) in [
+            (401, #"{"error":"Unauthorized"}"#), (403, #"{"error":"Forbidden"}"#), (500, #"{"error":"Unavailable"}"#),
+            (400, #"{"code":"VALIDATION_ERROR","detail":[{"path":"","message":"Unrecognized key: \"other\""}]}"#),
+            (400, #"{"code":"VALIDATION_ERROR","detail":[{"path":"","message":"Invalid includeRelatedRefs"}]}"#),
+        ] {
+            let session = Session()
+            session.status = status
+            session.body = body
+            do {
+                _ = try await client(session).scopeOptions(sourceId: "ledger:fictional", field: "extra.group")
+                XCTFail("Expected the gateway's error")
+            } catch {}
+            XCTAssertEqual(session.requests.count, 1, "Only an unsupported query key permits a retry")
+        }
+    }
+
+    func testUncheckedReadSendsExactDraftAndOpaqueCursorWithoutSaving() async throws {
+        let session = Session()
+        session.body = #"""
+        {
+          "sourceId": "ledger:fictional",
+          "items": [
+            {
+              "id": "example",
+              "title": "Example outline",
+              "reason": "older"
+            }
+          ],
+          "nextCursor": "next"
+        }
+        """#
+        var policy = ScopePolicy.empty(sourceId: "ledger:fictional", levelId: "example-level", capability: "direct")
+        policy.rules[0].match = [.membership(field: "extra.group", id: "one"), .membership(field: "extra.group", id: "two")]
+        let page = try await client(session).scopeUnchecked(policy, after: "opaque+cursor")
+        XCTAssertEqual(page.items.first?.reason, "older")
+        let request = try XCTUnwrap(session.requests.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/admin/access/source-filters/ledger:fictional/unchecked")
+        struct Body: Decodable { let policy: ScopePolicy
+            let after: String
+        }
+        let body = try JSONDecoder().decode(Body.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertEqual(body.policy, policy)
+        XCTAssertEqual(body.after, "opaque+cursor")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
     }
 }

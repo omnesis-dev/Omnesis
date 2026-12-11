@@ -10,6 +10,7 @@ struct AccessControlMark: View {
 
     let kind: Kind
     let selected: Bool
+    var partial = false
     var tint: Color = Theme.accent
 
     var body: some View {
@@ -17,11 +18,12 @@ struct AccessControlMark: View {
             switch kind {
             case .checkbox:
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(selected ? tint : Color.clear)
-                    .overlay { if !selected { RoundedRectangle(cornerRadius: 6).strokeBorder(AccessUI.muted, lineWidth: 1.5) } }
+                    .fill(selected || partial ? tint : Color.clear)
+                    .overlay { if !selected, !partial { RoundedRectangle(cornerRadius: 6).strokeBorder(AccessUI.muted, lineWidth: 1.5) } }
                     .overlay {
-                        if selected {
-                            Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.bgPrimary)
+                        if selected || partial {
+                            Image(systemName: partial ? "minus" : "checkmark").font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.bgPrimary)
                         }
                     }
             case .radio:
@@ -392,6 +394,7 @@ extension AccessFilterItemRow {
     init(
         ref: ScopeRef,
         hint: ScopeItemHint?,
+        note: String? = nil,
         noun: String? = nil,
         count: Int?,
         counting: Bool = false,
@@ -403,7 +406,7 @@ extension AccessFilterItemRow {
         self.init(
             kind: accessScopeKindName(ref, hint: hint, noun: noun),
             label: scopeDisplayLabel(ref, hint: hint),
-            note: scopeItemNote(ref, hint: hint),
+            note: note ?? scopeItemNote(ref, hint: hint),
             count: count,
             counting: counting,
             status: status,

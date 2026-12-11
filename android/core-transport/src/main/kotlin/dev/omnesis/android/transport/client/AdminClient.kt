@@ -255,12 +255,27 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     /** One page of a field's choices: a search with [query], or the children of [parentId] in [device]'s tree. */
     suspend fun filterOptions(
         sourceId: String, field: String, query: String = "", parentId: String? = null, device: String? = null, cursor: String? = null,
-    ): dev.omnesis.android.transport.dto.FilterOptions =
-        http.getPrivateJson(listOf("admin", "access", "source-filters", sourceId, "options"),
-            buildMap { put("field", field); put("q", query); parentId?.let { put("parentId", it) }; device?.let { put("device", it) }; cursor?.let { put("cursor", it) } })
+    ): dev.omnesis.android.transport.dto.FilterOptions {
+        suspend fun read(related: Boolean): dev.omnesis.android.transport.dto.FilterOptions =
+            http.getPrivateJson(listOf("admin", "access", "source-filters", sourceId, "options"), buildMap {
+                if (related) put("includeRelatedRefs", "true")
+                put("field", field); put("q", query)
+                parentId?.let { put("parentId", it) }; device?.let { put("device", it) }; cursor?.let { put("cursor", it) }
+            })
+        return try { read(true) } catch (error: GatewayException.ServerError) {
+            // Older gateways reject only the unknown opt-in; never hide another refusal.
+            val detail = listOfNotNull(error.body, error.detail?.toString()).joinToString(" ")
+            if (error.status != 400 || error.code != "VALIDATION_ERROR" ||
+                !detail.contains("includeRelatedRefs") || !detail.contains("Unrecognized key", ignoreCase = true)) throw error
+            read(false)
+        }
+    }
 
     suspend fun filterPreview(policy: dev.omnesis.android.transport.dto.SourceFilter): dev.omnesis.android.transport.dto.FilterPreview =
         http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "preview"), dev.omnesis.android.transport.dto.FilterPreviewBody(policy))
+
+    suspend fun filterUnchecked(policy: dev.omnesis.android.transport.dto.SourceFilter, after: String? = null): dev.omnesis.android.transport.dto.FilterUncheckedRecords =
+        http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "unchecked"), dev.omnesis.android.transport.dto.FilterUncheckedBody(policy, after))
 
     /** The gateway's reading of a typed phone number, email or domain: the canonical address, or the sentence to show. */
     suspend fun checkFilterIdentifier(type: String, value: String): dev.omnesis.android.transport.dto.FilterIdentifierCheck =

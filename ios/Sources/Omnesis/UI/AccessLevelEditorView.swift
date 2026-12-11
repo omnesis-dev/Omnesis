@@ -312,7 +312,8 @@ struct AccessLevelEditorView: View {
                     scopeTotals[canonicalAccessPolicy(policy)] = .init(
                         shared: preview.visible,
                         hidden: preview.hidden,
-                        undecided: preview.undecidedLines
+                        undecided: preview.undecidedLines,
+                        preview: preview
                     )
                 }
             } catch { /* Saved labels remain readable when optional lookup fails. */ }

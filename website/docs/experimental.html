@@ -509,8 +509,9 @@
           short explanation of a history window or other limits on what a full resync can refresh.
           Membership lists may mark proven aliases with <code>equivalentTo</code>; both IDs remain
           listed, and a new picker selection saves them explicitly. Saved filters never expand when
-          aliases change. Sources without a declaration keep whole-account access. This declaration
-          contract is unstable;
+          aliases change. A picker requests grouped choices only when it can save every reference in
+          the group; other clients receive individual choices with individual counts. Sources
+          without a declaration keep whole-account access. This declaration contract is unstable;
           <a href="building-sources#describing-records">Describing your records</a> covers it with
           the rest of the source contract.
         </p>

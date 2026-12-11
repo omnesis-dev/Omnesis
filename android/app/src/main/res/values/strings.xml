@@ -458,4 +458,15 @@
     <string name="watch_not_compiled_failed">%1$s\'s watch request failed to compile</string>
     <string name="watch_not_compiled_fallback">The compiler did not produce a watch.</string>
     <string name="watch_compile_why_heading">Why it could not be compiled</string>
+    <plurals name="access_filter_unchecked_count">
+        <item quantity="one">%1$s record cannot be checked and stays hidden.</item>
+        <item quantity="other">%1$s records cannot be checked and stay hidden.</item>
+    </plurals>
+    <string name="access_filter_inspect">Inspect hidden records</string>
+    <string name="access_filter_unchecked_title">Records kept hidden</string>
+    <string name="access_filter_unchecked_older">Not refreshed by the latest read</string>
+    <string name="access_filter_unchecked_unknown">Filter details cannot be matched</string>
+    <string name="access_filter_unchecked_empty">No unchecked records remain.</string>
+    <string name="access_filter_repair_required">This saved filter contains identifiers this gateway cannot read. Its records stay hidden. Remove or replace the affected entries before saving.</string>
+    <string name="access_filter_pairing_changed">Gateway pairing changed. Close this inspector and reopen Access.</string>
 </resources>

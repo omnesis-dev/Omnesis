@@ -81,6 +81,16 @@
         }
       }
     },
+    "%@ items cannot be checked and will be hidden.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ elementi non possono essere verificati e resteranno nascosti."
+          }
+        }
+      }
+    },
     "%@ not allowed": {
       "localizations": {
         "it": {
@@ -287,6 +297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 elemento"
+          }
+        }
+      }
+    },
+    "1 item cannot be checked and will be hidden.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 elemento non può essere verificato e resterà nascosto."
           }
         }
       }
@@ -937,6 +957,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Annulla"
+          }
+        }
+      }
+    },
+    "Cannot check saved identifiers: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile verificare gli identificatori salvati: %@"
           }
         }
       }
@@ -1711,6 +1741,16 @@
         }
       }
     },
+    "Inspect hidden items": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esamina gli elementi nascosti"
+          }
+        }
+      }
+    },
     "Integration": {
       "localizations": {
         "it": {
@@ -1737,6 +1777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Numero di telefono internazionale"
+          }
+        }
+      }
+    },
+    "Items that cannot be checked": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elementi non verificabili"
           }
         }
       }
@@ -1887,6 +1937,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Caricamento accesso…"
+          }
+        }
+      }
+    },
+    "Loading hidden items…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caricamento degli elementi nascosti…"
           }
         }
       }
@@ -2111,6 +2171,16 @@
         }
       }
     },
+    "No items need inspection for this filter.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun elemento da esaminare per questo filtro."
+          }
+        }
+      }
+    },
     "No longer in this account": {
       "localizations": {
         "it": {
@@ -2177,6 +2247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non registrato"
+          }
+        }
+      }
+    },
+    "Not refreshed by the latest read": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non aggiornato dall’ultima lettura"
           }
         }
       }
@@ -2327,6 +2407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apre l'informativa sulla privacy mobile di Omnesis nel browser"
+          }
+        }
+      }
+    },
+    "Partially selected": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selezionato in parte"
           }
         }
       }
@@ -2567,6 +2657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Richiesta rifiutata"
+          }
+        }
+      }
+    },
+    "Required filter details are unavailable": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I dettagli necessari al filtro non sono disponibili"
           }
         }
       }
@@ -3161,6 +3261,16 @@
         }
       }
     },
+    "These items stay hidden under this filter. Opening an item does not change access.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questi elementi restano nascosti con questo filtro. Aprire un elemento non modifica l’accesso."
+          }
+        }
+      }
+    },
     "They do not need to reconnect.": {
       "localizations": {
         "it": {
@@ -3331,6 +3441,16 @@
         }
       }
     },
+    "This saved filter can no longer be checked. Remove or replace its invalid identifiers. All content in this account stays hidden until it is repaired.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo filtro salvato non può più essere verificato. Rimuovi o sostituisci gli identificatori non validi. Tutti i contenuti di questo account restano nascosti finché il filtro non viene corretto."
+          }
+        }
+      }
+    },
     "This task no longer waits for you.": {
       "localizations": {
         "it": {
@@ -3427,6 +3547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finché non approvi, le attivazioni continuano a usare le istruzioni attuali."
+          }
+        }
+      }
+    },
+    "Untitled item": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elemento senza titolo"
           }
         }
       }

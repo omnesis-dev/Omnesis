@@ -115,8 +115,8 @@ internal fun SourceFilterEditor(
     }
     val allContent = stage == SourceFilterStage.MODE && boundary == SourceFilterBoundary.ALL
     val title = capabilityTitle(capability)
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = colors.background) {
+    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = colors.background) {
             AccessTaskScaffold(
                 title = stringResource(R.string.access_filter_title, title),
                 question = stringResource(if (stage == SourceFilterStage.MODE) R.string.access_filter_question_mode else R.string.access_filter_question_review),
@@ -183,7 +183,7 @@ internal fun SourceFilterEditor(
                             failure != null -> { AccessNotice(stringResource(R.string.access_filter_counts_unavailable), error = true); AccessTextAction(stringResource(R.string.access_action_try_again), onClick = result.retry) }
                             preview == null || !result.settled -> AccessProgressLine(stringResource(R.string.access_filter_counting))
                             !preview.connected -> Unit
-                            else -> FilterResult(preview)
+                            else -> FilterResult(preview, session, policy)
                         }
                     }
                 }
@@ -197,9 +197,9 @@ internal fun SourceFilterEditor(
  * sentences for records too old for the filter and records it cannot match.
  */
 @Composable
-private fun FilterResult(result: FilterPreview) {
+private fun FilterResult(result: FilterPreview, session: FilterEditorSession, policy: SourceFilter) {
     AccessStatPair(result.visible, result.hidden)
-    HiddenRecordLines(result)
+    HiddenRecordLines(result, session, policy)
 }
 
 /** A saved filter this editor cannot author, stated rule by rule as it is stored. */

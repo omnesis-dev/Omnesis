@@ -5,6 +5,11 @@ import Foundation
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
+/// Inspection consumes body links locally; ordinary detail keeps its inherited handler unchanged.
+func documentInspectionURLAction(readOnly: Bool, original: OpenURLAction) -> OpenURLAction {
+    readOnly ? OpenURLAction { _ in .discarded } : original
+}
+
 /// Single-document view shown when the user taps a search result or a
 /// recent-document row. Loads the full doc + people + attachments via
 /// the SearchClient, renders the body, and offers tap-through to the
@@ -24,6 +29,8 @@ struct DocumentDetailView: View {
     /// Called after a successful privacy delete so a parent list can drop
     /// the row in place. Optional — most call sites just pop back.
     var onDeleted: ((String) -> Void)?
+    /// Filter inspection reads a record without offering mutations or leaving that inspection.
+    var readOnly = false
 
     @State private var doc: DocumentDetail?
     @State private var people: [PersonMention] = []
@@ -67,7 +74,7 @@ struct DocumentDetailView: View {
                     header(doc: doc)
                     quickFacts(doc: doc)
                     if !attachments.isEmpty {
-                        DocumentAttachmentStrip(attachments: attachments)
+                        DocumentAttachmentStrip(attachments: attachments).disabled(readOnly)
                     }
                     if !doc.content.isEmpty {
                         bodySection(doc: doc)
@@ -91,7 +98,7 @@ struct DocumentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(navigationTitle)
         .devTarget(.document(documentId, label: doc?.title ?? navigationTitle))
-        .toolbar { toolbarContent }
+        .toolbar { if !readOnly { toolbarContent } }
         .sheet(isPresented: $showInspector) {
             if let doc {
                 DocumentInspectorSheet(
@@ -129,6 +136,7 @@ struct DocumentDetailView: View {
         }
         .task { await load() }
         .omnesisColorScheme()
+        .environment(\.openURL, documentInspectionURLAction(readOnly: readOnly, original: openURL))
     }
 
     @ToolbarContentBuilder
@@ -201,7 +209,7 @@ struct DocumentDetailView: View {
     }
 
     private func performDelete(keepCopy: Bool) async {
-        guard let doc, let client = store.search else { return }
+        guard !readOnly, let doc, let client = store.search else { return }
         deleting = true
         deleteError = nil
         do {
@@ -531,6 +539,23 @@ struct DocumentDetailView: View {
 }
 
 #if DEBUG
+@available(iOS 17.0, *)
+extension DocumentDetailView {
+    init(previewDocument: DocumentDetail, readOnly: Bool = false) {
+        self.init(documentId: previewDocument.id, presetTitle: previewDocument.title, readOnly: readOnly)
+        _doc = State(initialValue: previewDocument)
+        _loading = State(initialValue: false)
+    }
+}
+
+@available(iOS 17.0, *)
+#Preview("Read-only filter inspection") {
+    NavigationStack {
+        DocumentDetailView(previewDocument: PreviewMocks.documentDetail, readOnly: true)
+            .environment(AppStore.preview())
+    }
+}
+
 @available(iOS 17.0, *)
 #Preview("Document detail — stable gateway with annotations") {
     NavigationStack {

@@ -236,12 +236,13 @@ internal fun AccessDivider(inset: Dp = 0.dp) {
 
 /** A tick box: accent when ticked, an outline otherwise. */
 @Composable
-internal fun AccessCheckMark(checked: Boolean, enabled: Boolean = true) {
+internal fun AccessCheckMark(checked: Boolean, enabled: Boolean = true, partial: Boolean = false) {
     val colors = AccessUi.colors
     val shape = RoundedCornerShape(6.dp)
-    Box(Modifier.size(22.dp).clip(shape).then(if (checked) Modifier.background(if (enabled) colors.accent else colors.muted) else Modifier.border(1.5.dp, if (enabled) colors.secondary else colors.muted, shape)),
+    Box(Modifier.size(22.dp).clip(shape).then(if (checked || partial) Modifier.background(if (enabled) colors.accent else colors.muted) else Modifier.border(1.5.dp, if (enabled) colors.secondary else colors.muted, shape)),
         contentAlignment = Alignment.Center) {
-        if (checked) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
+        if (partial) Box(Modifier.size(12.dp, 2.dp).background(colors.onAccent))
+        else if (checked) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
     }
 }
 

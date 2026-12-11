@@ -746,6 +746,24 @@ describe("the short name of an entry", () => {
 });
 
 describe("equivalent membership ids", () => {
+  it("keeps every id selectable with its own count when the client saves one ref", () => {
+    publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
+      { id: "phone", label: "Fictional conversation" },
+      { id: "opaque", label: "Fictional conversation", equivalentTo: "phone" },
+    ]);
+    entry("chat-phone", { labelIds: ["phone"] });
+    entry("chat-opaque", { labelIds: ["opaque"] });
+    entry("chat-both", { labelIds: ["phone", "opaque"] });
+    for (const includeRelatedRefs of [undefined, false]) {
+      const page = options({ field: "extra.labelIds", includeRelatedRefs });
+      expect(page.items.map((item) => item.ref)).toEqual([label("opaque"), label("phone")]);
+      for (const item of page.items) {
+        expect(item.relatedRefs).toBeUndefined();
+        expect(item.count).toBe(2);
+        expect(item.count).toBe(sharedBy(LEDGER, item.ref));
+      }
+    }
+  });
   it("offers one explicit group, counts its union, and leaves existing saved ids exact", () => {
     publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
       { id: "phone", label: "Maya Reeves" },
@@ -754,7 +772,7 @@ describe("equivalent membership ids", () => {
     entry("chat-phone", { labelIds: ["phone"] });
     entry("chat-opaque", { labelIds: ["opaque"] });
     entry("chat-both", { labelIds: ["phone", "opaque"] });
-    const page = options({ field: "extra.labelIds" });
+    const page = options({ field: "extra.labelIds", includeRelatedRefs: true });
     expect(page.items).toHaveLength(1);
     expect(page.items[0]).toMatchObject({
       ref: label("phone"),
@@ -774,9 +792,28 @@ describe("equivalent membership ids", () => {
     publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
       { id: "opaque", label: "Maya Reeves", equivalentTo: "absent" },
     ]);
-    expect(options({ field: "extra.labelIds" }).items.map((item) => item.ref)).toEqual([
-      label("opaque"),
-    ]);
+    expect(
+      options({ field: "extra.labelIds", includeRelatedRefs: true }).items.map((item) => item.ref),
+    ).toEqual([label("opaque")]);
+  });
+  it("does not reuse a grouped cursor for individual choices", () => {
+    publishList(
+      db,
+      { sourceId: LEDGER, field: "extra.labelIds" },
+      Array.from({ length: 60 }, (_unused, index) => ({
+        id: `entry-${index}`,
+        label: `Entry ${String(index).padStart(2, "0")}`,
+      })),
+    );
+    const first = options({ field: "extra.labelIds", includeRelatedRefs: true });
+    expect(first.nextCursor).toBeDefined();
+    const next = readFilterOptions(db, {
+      sourceId: LEDGER,
+      field: "extra.labelIds",
+      cursor: first.nextCursor,
+    });
+    expect(next.ok).toBe(false);
+    if (!next.ok) expect(next.error).toBe("invalid-cursor");
   });
 });
 
@@ -794,7 +831,7 @@ it("malformed equivalence graphs remain individually selectable without any expa
     ],
   ]) {
     publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, items);
-    const page = options({ field: "extra.labelIds" });
+    const page = options({ field: "extra.labelIds", includeRelatedRefs: true });
     expect(page.items).toHaveLength(items.length);
     expect(page.items.every((item) => !item.relatedRefs?.length)).toBe(true);
   }
@@ -812,7 +849,7 @@ it("groups exactly the selection bound and keeps every id independently selectab
     root,
     ...related.slice(0, bound - 1),
   ]);
-  const valid = options({ field: "extra.labelIds" });
+  const valid = options({ field: "extra.labelIds", includeRelatedRefs: true });
   expect(valid.items).toHaveLength(1);
   expect(valid.items[0]?.relatedRefs).toHaveLength(bound - 1);
   publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [root, ...related]);
@@ -821,7 +858,12 @@ it("groups exactly the selection bound and keeps every id independently selectab
   do {
     const page = readFilterOptions(
       db,
-      { sourceId: LEDGER, field: "extra.labelIds", ...(cursor ? { cursor } : {}) },
+      {
+        sourceId: LEDGER,
+        field: "extra.labelIds",
+        includeRelatedRefs: true,
+        ...(cursor ? { cursor } : {}),
+      },
       { withCounts: false },
     );
     expect(page.ok).toBe(true);
