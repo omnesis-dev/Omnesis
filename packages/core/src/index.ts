@@ -748,6 +748,7 @@ export {
 } from "./host-network.js";
 export {
   discoverNetworkIdentities,
+  tailscaleIdentitiesFromStatus,
   interfaceIdentities,
   realLanIpv4s,
   safeNetworkInterfaces,
