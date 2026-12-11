@@ -1285,6 +1285,9 @@ export class RecordingTranscriptionService {
     // session comes round again.
     const session = getRecordingSession(this.deps.readDb, sessionId);
     if (!session) return;
+    // A concurrent finish must close its final span on the next pass.
+    if (session.finishedAt !== before.finishedAt || session.chunkCount !== before.chunkCount)
+      return;
     const conversations = listRecordingConversations(this.deps.readDb, sessionId);
     if (conversations.length > 0) {
       await this.projectConversations(session, conversations);

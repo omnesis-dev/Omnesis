@@ -32,6 +32,7 @@ import {
   listRecordingKnownVoices,
   readRecordingChunkAudio,
 } from "./storage.js";
+import * as recordingStorage from "./storage.js";
 import { createVoiceSeparatorSource, type VoiceSeparatorSource } from "./voices/loader.js";
 import { ReplayVoiceSeparator } from "./voices/replay-voice-separator.js";
 import type { VoiceSeparator } from "./voices/voices.js";
@@ -1285,6 +1286,46 @@ describe("RecordingTranscriptionService conversations of an all-day session", ()
     expect(docs.get(id)!.content).not.toContain("projector");
     expect(vectorsOf(id)).toEqual([]);
     expect(service.status(id)!.state).toBe("done");
+  });
+
+  test("finishing after an open projection snapshot still publishes its last conversation", async () => {
+    const id = await morning();
+    const first = docs.get(id);
+    db.prepare("UPDATE recording_sessions SET revision=revision+1 WHERE id=?").run(id);
+    const getSession = recordingStorage.getRecordingSession;
+    let finishing: Promise<unknown> | undefined;
+    const snapshot = vi
+      .spyOn(recordingStorage, "getRecordingSession")
+      .mockImplementation((handle, sessionId) => {
+        const session = getSession(handle, sessionId);
+        if (sessionId === id && session?.finishedAt === null && !finishing) {
+          // The read already holds an open snapshot when the device's finish commits.
+          snapshot.mockRestore();
+          finishing = service.finish(id, 4, at(4 * 60_000));
+        }
+        return session;
+      });
+    try {
+      await pass();
+      expect(finishing).toBeDefined();
+      await finishing;
+      await service.idle();
+      expect(service.status(id)!.state).toBe("done");
+      expect([...docs.keys()]).toEqual([id, `${id}:2`]);
+      expect(docs.get(id)).toBe(first);
+      expect(docs.get(`${id}:2`)).toMatchObject({
+        content: expect.stringContaining("Is the projector free?"),
+      });
+      expect(service.summary(id)!.conversations.map((c) => c.n)).toEqual([1, 2]);
+      expect(
+        db
+          .prepare("SELECT revision = projected_revision FROM recording_sessions WHERE id=?")
+          .pluck()
+          .get(id),
+      ).toBe(1);
+    } finally {
+      snapshot.mockRestore();
+    }
   });
 
   test("a recording the owner started stays one document, however long its silences", async () => {
