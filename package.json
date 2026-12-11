@@ -213,6 +213,14 @@
         "command": "node scripts/nx/run-full.mjs",
         "cache": false
       },
+      "nx-bundle-desktop-account": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-account",
+        "cache": false
+      },
+      "nx-bundle-desktop-runtime": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-runtime",
+        "cache": false
+      },
       "nx-bundle-source-lifecycle": {
         "command": "node scripts/nx/run-bundle.mjs source-lifecycle",
         "cache": false
