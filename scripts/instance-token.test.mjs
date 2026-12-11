@@ -102,7 +102,8 @@ npx() {
 }
 bash() { echo 'Unexpected service lifecycle invocation' >&2; return 93; }
 node() {
-  if [[ "$#" == 1 && "$1" == "$CAPTURE_BROWSER_ENTRY" ]]; then
+  if [[ "$#" == 1 ]]; then
+    [[ "$1" -ef "$CAPTURE_BROWSER_ENTRY" ]] || { echo 'Unintercepted capture entrypoint' >&2; return 94; }
     printf '%s' "$PORTAL_TOKEN" > "$CAPTURE_RECEIVED_TOKEN"
     printf 'invented capture bytes' > "$PORTAL_OUT"
   else
@@ -126,7 +127,8 @@ source "$1" "" --keep --out "$2"`,
             OMNESIS_SHOT_PORT: "43123",
             OMNESIS_SECRET_STORE: "file",
             CAPTURE_REAL_NODE: process.execPath,
-            CAPTURE_BROWSER_ENTRY: resolve("scripts/shot-portal.mjs"),
+            // Equivalent path spellings must identify the same capture script.
+            CAPTURE_BROWSER_ENTRY: resolve("scripts") + "/./shot-portal.mjs",
             CAPTURE_RECEIVED_TOKEN: received,
           },
           {
