@@ -10,6 +10,7 @@ import {
   includedModules,
   pinnedDistribution,
   repositoryServer,
+  repositoryRole,
   transportInit,
 } from "./gradle-repository-fixture.mjs";
 
@@ -28,6 +29,32 @@ async function serve(scenario) {
 const artifactPath = "dev/omnesis/fixture/runtime-probe/1.0.0/runtime-probe-1.0.0.jar";
 
 describe("controlled Gradle repository fixture", () => {
+  test("accepts the official portal default with either final slash and refuses other URL changes", () => {
+    const credentialed = new URL("https://plugins.gradle.org/m2");
+    credentialed.username = "fixture";
+    credentialed.password = "placeholder";
+    for (const [url, role] of [
+      ["https://plugins.gradle.org/m2", "plugins"],
+      ["https://repo.maven.apache.org/maven2", "origin"],
+      ["https://dl.google.com/dl/android/maven2", "google"],
+      ["https://maven-central.storage-download.googleapis.com/maven2", "mirror"],
+    ]) {
+      expect(repositoryRole(url)).toBe(role);
+      expect(repositoryRole(`${url}/`)).toBe(role);
+    }
+    for (const invalid of [
+      "http://plugins.gradle.org/m2",
+      credentialed.href,
+      "https://plugins.gradle.org.example.org/m2",
+      "https://plugins.gradle.org/m2?alternate=true",
+      "https://plugins.gradle.org/m2#alternate",
+      "https://plugins.gradle.org/m2//",
+      "https://plugins.gradle.org/m2/../other",
+      "https://must-not-contact.invalid/maven2/",
+    ])
+      expect(repositoryRole(invalid)).toBeUndefined();
+  });
+
   test("the committed wrapper pins the official distribution used by the fixture", () => {
     const committed = readFileSync(
       resolve(import.meta.dirname, "../../android/gradle/wrapper/gradle-wrapper.properties"),

@@ -57,16 +57,28 @@ export function includedModules(settings) {
   });
 }
 
+const REPOSITORIES = [
+  ["https://dl.google.com/dl/android/maven2", "google"],
+  ["https://repo.maven.apache.org/maven2", "origin"],
+  ["https://repo1.maven.org/maven2", "origin"],
+  ["https://maven-central.storage-download.googleapis.com/maven2", "mirror"],
+  ["https://plugins.gradle.org/m2", "plugins"],
+];
+
+/** Gradle defaults and documentation differ only in the final slash. */
+export function repositoryRole(address) {
+  return REPOSITORIES.find(([url]) => address === url || address === `${url}/`)?.[1];
+}
+
 /** Remap repositories as they are added, before plugin or project resolution. */
 export function transportInit(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid fixture port");
+  const transports = REPOSITORIES.flatMap(([url]) => [url, `${url}/`])
+    .map((url) => `  '${url}': '${repositoryRole(url)}'`)
+    .join(",\n");
   return `import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 def transports = [
-  'https://dl.google.com/dl/android/maven2/': 'google',
-  'https://repo.maven.apache.org/maven2/': 'origin',
-  'https://repo1.maven.org/maven2/': 'origin',
-  'https://maven-central.storage-download.googleapis.com/maven2/': 'mirror',
-  'https://plugins.gradle.org/m2/': 'plugins'
+${transports}
 ]
 gradle.beforeSettings { settings ->
   [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
