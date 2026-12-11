@@ -283,9 +283,19 @@ describe("every E2E test that boots a gateway in its body", () => {
     return { consts, fileTimeout };
   };
 
-  /** Milliseconds, with the shared budget substituted; undefined when not a plain sum or product. */
+  /**
+   * Milliseconds, with the shared budget substituted; undefined when not a plain
+   * sum or product. A conditional, such as a per-platform allowance, counts as
+   * its smaller branch, so the limit has to cover the boots on every platform.
+   */
   const evaluate = (expr, consts, seen = new Set()) => {
     if (ts.isParenthesizedExpression(expr)) return evaluate(expr.expression, consts, seen);
+    if (ts.isConditionalExpression(expr)) {
+      const whenTrue = evaluate(expr.whenTrue, consts, seen);
+      const whenFalse = evaluate(expr.whenFalse, consts, seen);
+      if (whenTrue === undefined || whenFalse === undefined) return undefined;
+      return Math.min(whenTrue, whenFalse);
+    }
     if (ts.isNumericLiteral(expr)) return Number(expr.text);
     if (ts.isCallExpression(expr) && expr.expression.getText() === "gatewayBootBudgetMs")
       return budgetMs;

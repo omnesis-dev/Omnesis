@@ -38,6 +38,7 @@ import {
   SourceId,
   SourceType,
   defaultScopesForDeviceKind,
+  safePathSegment,
   type DeviceCapability,
   type ProviderType,
   type DocumentIngestionContext,
@@ -803,6 +804,8 @@ export class SyntheticE2EHarness {
       if (!created?.device?.id || !created.token) {
         throw new Error(`Pairing roster device "${entry.id}" failed: ${JSON.stringify(created)}`);
       }
+      const collectorConfigDir = join(this.configDir, "collectors", safePathSegment(entry.id));
+      mkdirSync(collectorConfigDir, { recursive: true, mode: 0o700 });
       const gateway = new HttpGatewayClient(this.gatewayUrl, created.token);
       const engine = new SyncEngine(gateway, { ingestionContext: this.ingestionContext });
       const setupFailures = await setupSources(
@@ -813,10 +816,9 @@ export class SyntheticE2EHarness {
           config: { sources: deviceSources, defaultSyncInterval },
           gateway,
           engine,
-          // Give every source a writable home isolated to this harness's temp
-          // dir — the wraps-real WhatsApp twin roots the real provider's
-          // store.db + Baileys auth state under `<configDir>/whatsapp/<account>`.
-          configDir: this.configDir,
+          // Each simulated collector owns its configuration home. Hosts of
+          // one account must not share credentials, journals or fixture files.
+          configDir: collectorConfigDir,
           ingestionContext: this.ingestionContext,
           ...(this.sourceMediaProcessing
             ? collectorMediaSeams(gateway, this.ocrBackend === "replay")
