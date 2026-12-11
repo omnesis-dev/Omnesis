@@ -91,6 +91,18 @@ jobs:
         if: steps.gradle-cache.outputs.cache-hit == 'true'
         run: echo "OMNESIS_GRADLE_OFFLINE=true" >> "$GITHUB_ENV"
 
+      - name: Set up Node for the controlled repository fixture
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Prepare the pinned Gradle distribution
+        run: $GITHUB_WORKSPACE/scripts/ci/gradlew.sh --version
+
+      - name: Verify repository resolution against loopback fixtures
+        working-directory: .
+        run: node scripts/ci/gradle-repository-fixture.mjs
+
       # Required-dependency, FAIL LOUD (never skip): the Android toolchain MUST
       # be reachable on the runner. If JDK 17 or the Android SDK is missing the
       # job fails here with a named error rather than silently green-passing.
