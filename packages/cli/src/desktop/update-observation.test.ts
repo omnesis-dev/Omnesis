@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -44,7 +44,7 @@ const signal = () => new AbortController().signal;
 
 beforeEach(async () => {
   profile = {
-    configDir: await mkdtemp(join(tmpdir(), "omnesis-update-observation-")),
+    configDir: await realpath(await mkdtemp(join(tmpdir(), "omnesis-update-observation-"))),
     instance: "fixture",
     secretService: "dev.example.omnesis.fixture",
   };
