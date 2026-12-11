@@ -36,10 +36,34 @@ vi.mock("@omnesis/agent", async (importOriginal) => {
   };
 });
 
+const nativePosix = process.platform === "darwin" || process.platform === "linux";
+const platformTestNames = {
+  status: nativePosix
+    ? "POSIX managed status uses login status without a plaintext auth file"
+    : "Windows reports unsupported managed policy without promoting authentication",
+  deviceLogin: nativePosix
+    ? "POSIX helper exit zero cannot promote plaintext credential login"
+    : "Windows refuses unsupported managed login before credential helper startup",
+  weakenedPolicy: nativePosix
+    ? "POSIX weakened effective policy blocks device login before helper startup"
+    : "Windows native policy refusal blocks managed device login before helper startup",
+};
+
+function inheritedHomeEnvironment(): NodeJS.ProcessEnv {
+  return {
+    ...(process.env.HOME === undefined ? {} : { HOME: process.env.HOME }),
+    ...(process.env.USERPROFILE === undefined ? {} : { USERPROFILE: process.env.USERPROFILE }),
+  };
+}
+
 const script = fileURLToPath(
   new URL("../../../agent/src/test-fixtures/fake-codex-app-server.mjs", import.meta.url),
 );
 const fixtures: Array<{ dir: string; service: CodexRuntimeService }> = [];
+async function expectNoOwnedCredentialFile(dir: string): Promise<void> {
+  for (const home of core.ownedCodexHomes(dir))
+    await expect(readFile(join(home, "auth.json"))).rejects.toMatchObject({ code: "ENOENT" });
+}
 async function fixture(extraEnv: NodeJS.ProcessEnv = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "omnesis-codex-managed-fixture-")));
   await writeFile(
@@ -57,7 +81,7 @@ async function fixture(extraEnv: NodeJS.ProcessEnv = {}) {
     backgroundPoolSize: 1,
     env: {
       PATH: process.env.PATH,
-      HOME: dir,
+      ...inheritedHomeEnvironment(),
       OMNESIS_DESKTOP_MANAGED: "1",
       OMNESIS_FAKE_CODEX_VERSION: CODEX_RUNTIME_COMPAT.testedVersion,
       OMNESIS_SERVICE_INSTANCE: "desktop-0000000000000001",
@@ -77,33 +101,50 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-test("managed status uses login status instead of requiring a plaintext auth file", async () => {
+test(platformTestNames.status, async () => {
   const { dir, service } = await fixture();
-  expect(await service.refresh()).toMatchObject({ loggedIn: true, configured: true, status: "ok" });
-  await expect(readFile(join(dir, "codex-home", "auth.json"))).rejects.toMatchObject({
-    code: "ENOENT",
-  });
-});
-
-test.each(["codex-home", "codex-home-pool/inference/0"])(
-  "legacy credential at %s refuses use without deleting or promoting it",
-  async (relative) => {
-    const { dir, service } = await fixture();
-    const home = join(dir, relative);
-    await mkdir(home, { recursive: true });
-    await writeFile(join(home, "auth.json"), "invented earlier credential");
+  if (nativePosix)
+    expect(await service.refresh()).toMatchObject({
+      loggedIn: true,
+      configured: true,
+      status: "ok",
+    });
+  else
     expect(await service.refresh()).toMatchObject({
       loggedIn: false,
       status: "unreachable",
-      reason: expect.stringMatching(/Sign out/i),
-      runtime: { supported: true },
+      reason: expect.stringMatching(/isolated process policy/u),
     });
-    expect(await readFile(join(home, "auth.json"), "utf8")).toBe("invented earlier credential");
-  },
-);
+  await expectNoOwnedCredentialFile(dir);
+});
 
-test("helper exit zero cannot mark login complete after writing plaintext credentials", async () => {
-  const { service } = await fixture({ OMNESIS_FAKE_CODEX_LOGIN_AUTO_COMPLETE: "1" });
+test.each([
+  "codex-home",
+  "codex-home-pool/inference/0",
+  "codex-home/desktop-0000000000000001",
+  "codex-home-pool/desktop-0000000000000001/inference/0",
+])("legacy credential at %s refuses use without deleting or promoting it", async (relative) => {
+  const { dir, service } = await fixture();
+  const home = join(dir, relative);
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, "auth.json"), "invented earlier credential");
+  expect(await service.refresh()).toMatchObject({
+    loggedIn: false,
+    status: "unreachable",
+    reason: expect.stringMatching(/Sign out/i),
+    runtime: { supported: true },
+  });
+  expect(await readFile(join(home, "auth.json"), "utf8")).toBe("invented earlier credential");
+});
+
+test(platformTestNames.deviceLogin, async () => {
+  const { dir, service } = await fixture({ OMNESIS_FAKE_CODEX_LOGIN_AUTO_COMPLETE: "1" });
+  if (!nativePosix) {
+    await expect(service.startDeviceLogin()).rejects.toThrow(/isolated process policy/u);
+    expect(service.getLoginFlow()).toBeNull();
+    await expectNoOwnedCredentialFile(dir);
+    return;
+  }
   await service.startDeviceLogin();
   await vi.waitFor(() =>
     expect(service.getLoginFlow()).toMatchObject({
@@ -113,14 +154,16 @@ test("helper exit zero cannot mark login complete after writing plaintext creden
   );
 });
 
-test("weakened effective runtime policy blocks device login before any credential helper starts", async () => {
+test(platformTestNames.weakenedPolicy, async () => {
   const { service } = await fixture({ OMNESIS_FAKE_CODEX_SCENARIO: "managed-policy-refused" });
-  await expect(service.startDeviceLogin()).rejects.toThrow(/strict Keychain/);
+  await expect(service.startDeviceLogin()).rejects.toThrow(
+    nativePosix ? /strict Keychain/u : /isolated process policy/u,
+  );
   expect(service.getLoginFlow()).toBeNull();
   expect(await service.refresh()).toMatchObject({
     loggedIn: false,
     status: "unreachable",
-    reason: expect.stringMatching(/strict Keychain/),
+    reason: expect.stringMatching(nativePosix ? /strict Keychain/u : /isolated process policy/u),
   });
 });
 

@@ -10,33 +10,64 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
-import { CodexAppServerRuntime } from "./codex-app-server-backend.js";
+import { CodexAppServerRuntime, type CodexRuntimeCommandInfo } from "./codex-app-server-backend.js";
 import { managedRuntimeEnv } from "./test-fixtures/managed-runtime.js";
 import type { AgentEvent } from "@omnesis/core";
 
-/** Actual pinned vendor process; the fixture refuses every attempted provider request. */
-test("managed runtime refuses unisolated model metadata before emitting or persisting a prompt", async () => {
+const nativePosix = process.platform === "darwin" || process.platform === "linux";
+const platformTestNames = {
+  nativeRuntime: nativePosix
+    ? "POSIX pinned managed runtime refuses unisolated metadata without prompt persistence"
+    : "Windows refuses unsupported managed native startup without provider or prompt activity",
+};
+
+function inheritedHomeEnvironment(): NodeJS.ProcessEnv {
+  return {
+    ...(process.env.HOME === undefined ? {} : { HOME: process.env.HOME }),
+    ...(process.env.USERPROFILE === undefined ? {} : { USERPROFILE: process.env.USERPROFILE }),
+  };
+}
+
+/** Supported native runs use the pinned vendor; all attempted provider requests are refused. */
+async function verifyManagedRuntimeBoundary() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-codex-persistence-fixture-")));
+  try {
+    await verifyManagedRuntimeInFixture(root);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+}
+
+async function verifyManagedRuntimeInFixture(root: string): Promise<void> {
   const profileMarker = join(root, "forbidden-shell-profile");
   const gitMarker = join(root, "unexpected-git-child");
   const bin = join(root, "fixture-bin");
   await mkdir(bin, { mode: 0o700 });
-  await writeFile(
-    join(bin, "git"),
-    `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(gitMarker)}, 'invoked');process.exit(1);\n`,
-    { mode: 0o700 },
-  );
-  // Positive control: the owned probe is executable before absence means anything.
-  await expect(
-    promisify(execFile)(join(bin, "git"), [], { timeout: 5000, env: { PATH: process.env.PATH } }),
-  ).rejects.toMatchObject({ code: 1 });
-  expect(await readFile(gitMarker, "utf8")).toBe("invoked");
-  await rm(gitMarker);
+  const startupHook = join(root, "owned-startup-hook.sh");
   const quoted = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-  for (const profile of [".bashrc", ".bash_profile", ".profile", ".zshenv", ".zprofile", ".zshrc"])
-    await writeFile(join(root, profile), `printf forbidden > ${quoted(profileMarker)}\n`, {
-      mode: 0o600,
+  await writeFile(startupHook, `printf forbidden > ${quoted(profileMarker)}\n`, { mode: 0o600 });
+  if (nativePosix) {
+    await writeFile(
+      join(bin, "git"),
+      `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(gitMarker)}, 'invoked');process.exit(1);\n`,
+      { mode: 0o700 },
+    );
+    // Each owned canary is observed before its absence is used as evidence.
+    await expect(
+      promisify(execFile)(join(bin, "git"), [], {
+        timeout: 5000,
+        env: { ...inheritedHomeEnvironment(), PATH: process.env.PATH },
+      }),
+    ).rejects.toMatchObject({ code: 1 });
+    expect(await readFile(gitMarker, "utf8")).toBe("invoked");
+    await rm(gitMarker);
+    await promisify(execFile)("bash", ["--noprofile", "--norc", "-c", ":"], {
+      timeout: 5000,
+      env: { ...inheritedHomeEnvironment(), PATH: process.env.PATH, BASH_ENV: startupHook },
     });
+    expect(await readFile(profileMarker, "utf8")).toBe("forbidden");
+    await rm(profileMarker);
+  }
   const sentinel = {
     prompt: "OMNESIS_FICTIONAL_PROMPT_SENTINEL_7b9e",
     system: "OMNESIS_FICTIONAL_SYSTEM_SENTINEL_7b9e",
@@ -61,13 +92,13 @@ test("managed runtime refuses unisolated model metadata before emitting or persi
   const wrapper = join(root, "fixture-entry.mjs");
   await writeFile(
     wrapper,
-    `process.env.HTTP_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.HTTPS_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.ALL_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.NO_PROXY='127.0.0.1';await import(${JSON.stringify(codex)});`,
+    `process.env.XDG_CONFIG_HOME=${JSON.stringify(join(root, "xdg-config"))};process.env.XDG_CACHE_HOME=${JSON.stringify(join(root, "xdg-cache"))};process.env.XDG_DATA_HOME=${JSON.stringify(join(root, "xdg-data"))};process.env.XDG_STATE_HOME=${JSON.stringify(join(root, "xdg-state"))};process.env.HTTP_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.HTTPS_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.ALL_PROXY=process.env.OMNESIS_FAKE_CODEX_PROXY;process.env.NO_PROXY='127.0.0.1';await import(${JSON.stringify(codex)});`,
     { mode: 0o600 },
   );
   const temporary = join(root, "temporary");
   await mkdir(temporary, { mode: 0o700 });
   const runtime = new CodexAppServerRuntime({
-    resolveManagedCommand: async (info) => info,
+    resolveManagedCommand: nativePosix ? async (info: CodexRuntimeCommandInfo) => info : undefined,
     managedCatalogPlatform: {
       invocation: (command, args) => ({ command, args: [...args] }),
       previousSha256: async () => null,
@@ -97,12 +128,15 @@ test("managed runtime refuses unisolated model metadata before emitting or persi
       "model_providers.fictional.supports_websockets=false",
     ],
     env: {
-      HOME: root,
+      ...inheritedHomeEnvironment(),
+      BASH_ENV: startupHook,
       TMPDIR: temporary,
       TEMP: temporary,
       TMP: temporary,
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
       ...managedRuntimeEnv(),
+      OMNESIS_SERVICE_INSTANCE: "desktop-" + "a".repeat(16),
+      OMNESIS_SECRET_SERVICE: "dev.omnesis.desktop." + "a".repeat(64),
       OMNESIS_FAKE_CODEX_PROXY: url,
     },
   });
@@ -113,6 +147,18 @@ test("managed runtime refuses unisolated model metadata before emitting or persi
   }));
   try {
     try {
+      if (!nativePosix) {
+        await expect(runtime.verifyManagedCredentialPolicy()).rejects.toThrow(
+          /lacks verified process ownership/u,
+        );
+        expect(requests).toBe(0);
+        expect(invoke).not.toHaveBeenCalled();
+        await expect(readFile(profileMarker)).rejects.toMatchObject({ code: "ENOENT" });
+        await expect(readFile(gitMarker)).rejects.toMatchObject({ code: "ENOENT" });
+        for (const name of ["owned-home", "workspace", "worker-state"])
+          await expect(readdir(join(root, name))).rejects.toMatchObject({ code: "ENOENT" });
+        return;
+      }
       await runtime.verifyManagedCredentialPolicy();
       const events: AgentEvent[] = [];
       for await (const event of runtime.runTurn({
@@ -184,6 +230,7 @@ test("managed runtime refuses unisolated model metadata before emitting or persi
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await rm(root, { force: true, recursive: true });
   }
-}, 30_000);
+}
+
+test(platformTestNames.nativeRuntime, verifyManagedRuntimeBoundary, 30_000);

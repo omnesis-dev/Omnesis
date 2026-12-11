@@ -358,6 +358,23 @@ describe("Windows CI coverage", () => {
       expect(FOCUSED_UNIT_FILES).toContain(file);
   });
 
+  test("focused Windows checks include managed-policy refusal and portable native-context fixtures", () => {
+    for (const file of [
+      "packages/agent/src/codex-diagnostics.test.ts",
+      "packages/agent/src/codex-managed-auth.test.ts",
+      "packages/agent/src/codex-managed-model-catalog.test.ts",
+      "packages/agent/src/codex-managed-model-discovery.test.ts",
+      "packages/agent/src/codex-managed-process.test.ts",
+      "packages/core/src/codex-paths.test.ts",
+      "packages/core/src/managed-background-nearby-invocation.test.ts",
+      "packages/core/src/managed-background-rebind.test.ts",
+      "packages/core/src/managed-background.test.ts",
+      "packages/core/src/managed-data-authority.test.ts",
+      "packages/gateway/src/models/codex-managed-auth.test.ts",
+    ])
+      expect(FOCUSED_UNIT_FILES).toContain(file);
+  });
+
   test("expensive decision matrices use the complete Windows sweep alongside focused native boundaries", () => {
     for (const file of [
       "packages/cli/src/commands/connect.test.ts",

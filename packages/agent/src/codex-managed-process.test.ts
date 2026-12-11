@@ -16,6 +16,13 @@ import {
   assertManagedCodexWorkspace,
 } from "./codex-managed-process.js";
 
+const nativePosix = process.platform === "darwin" || process.platform === "linux";
+const platformTestNames = {
+  workspace: nativePosix
+    ? "POSIX managed workspace isolates Git hooks and refuses project config"
+    : "Windows preserves portable Git isolation and refuses an unsupported managed workspace",
+};
+
 const config = () => ({
   layers: [
     {
@@ -56,7 +63,7 @@ test("only the inspected pinned runtime may normalize the executor beneath the d
     assertManagedCodexEffectiveFeatures(async () => ({ data: shellEnabled }), undefined, "0.172.0"),
   ).rejects.toThrow(/process policy/u);
 });
-test("managed Git metadata ignores inherited global execution hooks and workspace config", async () => {
+test(platformTestNames.workspace, async () => {
   const env = buildCodexEnv(
     {
       ...managedRuntimeEnv(),
@@ -94,7 +101,8 @@ test("managed Git metadata ignores inherited global execution hooks and workspac
     expect(env[name]).toBeUndefined();
   const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-sdk-workspace-")));
   try {
-    await expect(assertManagedCodexWorkspace(root)).resolves.toBeUndefined();
+    if (nativePosix) await expect(assertManagedCodexWorkspace(root)).resolves.toBeUndefined();
+    else await expect(assertManagedCodexWorkspace(root)).rejects.toThrow(/process policy/u);
     await mkdir(join(root, ".codex"), { mode: 0o700 });
     await writeFile(join(root, ".codex", "config.toml"), "fixture=true", { mode: 0o600 });
     await expect(assertManagedCodexWorkspace(root)).rejects.toThrow(/process policy/u);
