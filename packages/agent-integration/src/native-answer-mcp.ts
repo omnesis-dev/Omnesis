@@ -27,6 +27,7 @@ import {
 } from "./http.js";
 import { GatewayTlsError, mcpEndpointUrl, validateGatewayUrl } from "./tls.js";
 import { GatewayTrust } from "./trust.js";
+import { lookupOAuthIssuer } from "./oauth-issuer-lookup.js";
 import { ANSWER_CITATIONS_META_KEY, answerCitationsSchema } from "./answer-citations.js";
 import { AnswerTaskPendingError, type AnswerPoster } from "./answer-wait.js";
 
@@ -531,6 +532,9 @@ function pinnedFetch(
           ...(sameOrigin && url.protocol === "https:"
             ? { ...trust.connectionOptions(), agent: trust.agent() }
             : {}),
+          // Local gateway routing belongs to the resource origin, not an
+          // authorization server using another port or hostname.
+          ...(!sameOrigin ? { lookup: lookupOAuthIssuer } : {}),
           method: requestValue.method,
           headers: Object.fromEntries(requestValue.headers.entries()),
           signal: requestValue.signal,
