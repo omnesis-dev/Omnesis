@@ -61,13 +61,27 @@ import type { createDatabase } from "../../db.js";
 let dbPath: string;
 let db: ReturnType<typeof createDatabase>;
 let configDir: string;
+let setupSample = 0;
 
+// See #1787 — measure Windows cold database setup before changing this hook's budget.
 beforeEach(() => {
   bootstrapFiles.ensureFailure = undefined;
   bootstrapFiles.writeFailure = undefined;
+  const sample = ++setupSample;
+  const observe =
+    process.platform === "win32" && sample <= 2
+      ? (stage: string, elapsedMs: number) => {
+          console.info(
+            `Fixture setup timing: ${JSON.stringify({ fixture: "TokenRepository", sample, stage, elapsedMs })}`,
+          );
+        }
+      : undefined;
+  const started = performance.now();
   configDir = mkdtempSync(join(tmpdir(), "omnesis-tokens-"));
+  observe?.("temporary-directory.create", performance.now() - started);
   dbPath = join(configDir, "gateway.db");
-  db = createFreshTestDatabase(dbPath);
+  db = createFreshTestDatabase(dbPath, observe);
+  observe?.("hook.total", performance.now() - started);
 });
 
 afterEach(() => {

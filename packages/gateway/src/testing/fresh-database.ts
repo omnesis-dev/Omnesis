@@ -6,6 +6,31 @@ import { createDatabase } from "../db.js";
 
 type GatewayDb = ReturnType<typeof createDatabase>;
 
+export type FreshDatabaseSetupStage =
+  "schema.create" | "schema.serialize" | "schema.close" | "image.write" | "database.open";
+export type FreshDatabaseSetupObserver = (
+  stage: FreshDatabaseSetupStage,
+  elapsedMs: number,
+) => void;
+
+function measured<T>(
+  stage: FreshDatabaseSetupStage,
+  operation: () => T,
+  observe?: FreshDatabaseSetupObserver,
+): T {
+  if (!observe) return operation();
+  const started = performance.now();
+  try {
+    return operation();
+  } finally {
+    try {
+      observe(stage, performance.now() - started);
+    } catch {
+      // Diagnostics must not change the operation's outcome or hide its error.
+    }
+  }
+}
+
 let schemaImage: Buffer | undefined;
 
 /**
@@ -13,13 +38,13 @@ let schemaImage: Buffer | undefined;
  * produced once per test process. It is built in memory from the code under
  * test, so it always carries the current migrations and never waits on a disk.
  */
-function migratedSchemaImage(): Buffer {
+function migratedSchemaImage(observe?: FreshDatabaseSetupObserver): Buffer {
   if (!schemaImage) {
-    const seed = createDatabase(":memory:");
+    const seed = measured("schema.create", () => createDatabase(":memory:"), observe);
     try {
-      schemaImage = seed.serialize();
+      schemaImage = measured("schema.serialize", () => seed.serialize(), observe);
     } finally {
-      seed.close();
+      measured("schema.close", () => seed.close(), observe);
     }
   }
   return schemaImage;
@@ -39,7 +64,11 @@ function migratedSchemaImage(): Buffer {
  * Use `createDatabase` itself for tests about migrations, encryption or
  * reopening an existing file. The path must not exist yet.
  */
-export function createFreshTestDatabase(path: string): GatewayDb {
-  writeFileSync(path, migratedSchemaImage(), { flag: "wx" });
-  return createDatabase(path);
+export function createFreshTestDatabase(
+  path: string,
+  observe?: FreshDatabaseSetupObserver,
+): GatewayDb {
+  const image = migratedSchemaImage(observe);
+  measured("image.write", () => writeFileSync(path, image, { flag: "wx" }), observe);
+  return measured("database.open", () => createDatabase(path), observe);
 }
