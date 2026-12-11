@@ -20,9 +20,10 @@
  * installed plugin and asks before restarting the harness, because that
  * interrupts a running agent.
  *
- * If the build fails, or the gateway never comes back, the installation is
- * returned to the ref it was running and restarted there: a half-applied
- * update is the failure mode this command exists to remove.
+ * Before the target is started, a failed apply restores the previous build.
+ * Once any target role may have written durable state, a failed restart or
+ * health check keeps the target installed for forward repair: restoring code
+ * alone cannot undo file-format changes or migrations.
  *
  * Only the first half runs in the build already installed: resolving the
  * target and putting its code in place. Once that apply succeeds and the
@@ -953,15 +954,14 @@ function describeStep(step: UpdateStep, targetLabel: string): string {
 }
 
 /**
- * Return the installation to what it was running, then fail. Called when the
- * apply sequence failed or the gateway never came back: leaving new code on
- * disk with nothing serving it is worse than either outcome on its own.
+ * Recover a failed update without placing an older reader against newer data.
+ * An apply failure before a target launch can restore the previous code. A
+ * possible target launch keeps the installed target for forward repair.
  *
- * `booted` says whether the new gateway got as far as opening the store. If
- * it did, its forward-only migrations may already have run, and the restored
- * build meets a schema ahead of it — which it survives by clearing the sync
- * cursors that schema wrote, so those sources resync. The operator is told
- * that, and told how an existing backup can restore the exact prior state.
+ * `booted` is conservative: a target start was attempted, even if its restart
+ * rejected before readiness was observed. Such a target may have written a
+ * format the previous build cannot read, so this path refuses code-only
+ * rollback and preserves the target and its durable recovery boundary.
  */
 async function rollBackAndFail(
   applyPlan: ApplyPlan,
@@ -972,6 +972,16 @@ async function rollBackAndFail(
   memory: RollbackMemory = {},
 ): Promise<never> {
   const { daemons, killed = false } = memory;
+  if (booted) {
+    daemons?.hold();
+    deps.updateLock?.setStep("forward repair required");
+    throw new CliError(
+      `${reason} The target may have written forward-only state. Kept ${applyPlan.target} installed; ` +
+        `repair forward before starting an older build. A code-only rollback cannot restore a coherent library. ` +
+        `Check service status and logs; stopped roles remain stopped.`,
+      exitCode,
+    );
+  }
   deps.updateLock?.setStep("rolling back");
   console.log();
   console.log(`${c.red}${reason}${c.reset}`);
@@ -1125,15 +1135,6 @@ async function rollBackAndFail(
     }
   }
   daemons?.forget("gateway");
-  if (booted) {
-    console.log(
-      `${c.yellow}! The new build had already opened the store, so its forward-only migrations ` +
-        `may have run. The restored build clears the sync cursors that newer schema wrote and ` +
-        `those sources resync; if you have a pre-update backup, restore it for ` +
-        `the exact prior state (${c.bold}omnesis backup --list${c.reset}${c.yellow}, then ` +
-        `${c.bold}omnesis restore <backup-dir> --force${c.reset}${c.yellow}).${c.reset}`,
-    );
-  }
 
   if (rollbackStateError) {
     throw new CliError(
@@ -1386,20 +1387,40 @@ async function executeHostPlan(
     (step) => step.kind === "pause-collector" || step.kind === "pause-gateway",
   );
   let dependencyInstallIncomplete = false;
+  let runtimeStarting = false;
+  const markRuntimeStarting = (): void => {
+    if (runtimeStarting) return;
+    try {
+      if (applyState) {
+        const prepared = applyState.applying;
+        if (prepared.phase === "complete") throw new Error("Missing target recovery state");
+        deps.applyState.write({ ...prepared, phase: "runtime-starting" });
+      }
+      runtimeStarting = true;
+    } catch {
+      daemons.hold();
+      throw new CliError(
+        "The target was installed, but its forward-only recovery boundary could not be recorded. No target role was started; keep roles stopped and repair the update state before continuing.",
+        EXIT_FAILURE,
+      );
+    }
+  };
   const rollBack = (
     reason: string,
     booted = false,
     exitCode: number = EXIT_FAILURE,
     killed = false,
     nothingChanged = false,
-  ): Promise<never> =>
-    rollBackAndFail(applyPlan, deps, reason, booted, exitCode, {
+  ): Promise<never> => {
+    if (booted) markRuntimeStarting();
+    return rollBackAndFail(applyPlan, deps, reason, runtimeStarting, exitCode, {
       daemons,
       killed,
       pausedForBuild,
       resetDependencies: dependencyInstallIncomplete,
       nothingChanged,
     });
+  };
 
   // The transaction: from the first thing that moves the host to the point
   // of no return, which is the gateway serving the target — the health wait
@@ -1442,10 +1463,12 @@ async function executeHostPlan(
         step.kind === "await-health" || (step.kind === "restart" && step.component === "gateway"),
     ) &&
     steps.some((step) => step.kind === "restart" && step.component === "collector");
+  let completionRecorded = false;
   const recordComplete = (): void => {
-    if (!applyState) return;
+    if (!applyState || completionRecorded) return;
     try {
       deps.applyState.write(applyState.complete);
+      completionRecorded = true;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       console.log(
@@ -1460,7 +1483,10 @@ async function executeHostPlan(
     // that restarts nothing leaves the record unfinished for the next run to
     // verify.
     const point = steps[commitIndex!]?.kind;
-    if (applyState?.completeAt === "end" && (point === "await-health" || point === "restart")) {
+    if (
+      (applyState?.completeAt === "end" || runtimeStarting) &&
+      (point === "await-health" || point === "restart")
+    ) {
       // The gateway answered on the new image: only now does the recorded
       // tag mean an update that finished.
       recordComplete();
@@ -1642,6 +1668,16 @@ async function executeHostPlan(
           );
           // A daemon no later step restarts comes back once the build is in
           // place; one that a later step restarts waits for that step.
+          if (
+            daemons.components.some(
+              (component) =>
+                !steps.some(
+                  (later, at) =>
+                    at > index && later.kind === "restart" && later.component === component,
+                ),
+            )
+          )
+            markRuntimeStarting();
           await daemons.startAll(
             (component) =>
               !steps.some(
@@ -1697,6 +1733,7 @@ async function executeHostPlan(
           break;
         }
         case "restart": {
+          markRuntimeStarting();
           await rollBackIfInterrupted(true);
           console.log(`Restarting the ${step.component}…`);
           try {
@@ -1723,9 +1760,10 @@ async function executeHostPlan(
           await rollBackIfInterrupted(true);
           if (index === commitIndex) commit();
           if (
-            collectorFinishes &&
-            step.component === "collector" &&
-            !notRestarted.has("collector")
+            (collectorFinishes ||
+              (runtimeStarting &&
+                !steps.some((later, at) => at > index && later.kind === "await-health"))) &&
+            !notRestarted.has(step.component)
           ) {
             recordComplete();
           }
@@ -1851,7 +1889,7 @@ async function executeHostPlan(
       );
     }
   } catch (error) {
-    if (error instanceof UpdateProcessCleanupUncertainError) daemons.hold();
+    if (runtimeStarting || error instanceof UpdateProcessCleanupUncertainError) daemons.hold();
     throw error;
   } finally {
     release?.();
@@ -2684,6 +2722,11 @@ export async function updateSourceCheckout(
       `${c.yellow}! The previous source update did not finish. Reapplying ${targetLabel} from ` +
         `the last completed build (${previousRef}).${c.reset}`,
     );
+  } else if (evidence.recovery === "forward-repair") {
+    console.log(
+      `${c.yellow}! The previous target may have changed durable state before readiness was confirmed. ` +
+        `Keeping ${previousRef} as the source repair baseline and updating forward to ${targetLabel}.${c.reset}`,
+    );
   } else if (evidence.recovery === "unrecorded") {
     console.log(
       `${c.yellow}! The checkout is on ${targetLabel}, but no completed apply is recorded. ` +
@@ -2954,6 +2997,11 @@ export async function updateDocker(
     console.log(
       `${c.yellow}! The previous container update did not finish: ${previous} is recorded but ` +
         `${baseline} is what these containers last served. Reapplying ${target}.${c.reset}`,
+    );
+  } else if (evidence.recovery === "forward-repair") {
+    console.log(
+      `${c.yellow}! The previous target may have changed durable state before readiness was confirmed. ` +
+        `Keeping ${baseline} as the container repair baseline and updating forward to ${target}.${c.reset}`,
     );
   } else if (evidence.recovery === "unrecorded") {
     console.log(
@@ -4182,7 +4230,7 @@ export const updateCommand = defineCommand({
       }
       const doc: UpdateContinuation = {
         ...offer,
-        version: 1,
+        version: 2,
         id: randomUUID(),
         lockId,
         state: "offered",
