@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { parse } from "yaml";
 import {
   assertResolution,
+  gradleFixtureEnvironment,
   includedModules,
   pinnedDistribution,
   repositoryServer,
@@ -29,6 +30,33 @@ async function serve(scenario) {
 const artifactPath = "dev/omnesis/fixture/runtime-probe/1.0.0/runtime-probe-1.0.0.jar";
 
 describe("controlled Gradle repository fixture", () => {
+  test("preserves inherited HOME and USERPROFILE while isolating Gradle state", () => {
+    const inherited = {
+      HOME: "/inherited-home",
+      USERPROFILE: "/inherited-profile",
+      GRADLE_USER_HOME: "/inherited-gradle",
+      JAVA_HOME: "/prepared-jdk",
+      OMNESIS_GRADLE_OFFLINE: "1",
+    };
+    expect(gradleFixtureEnvironment("/fixture-gradle", inherited)).toEqual({
+      ...inherited,
+      GRADLE_USER_HOME: "/fixture-gradle",
+      OMNESIS_GRADLE_OFFLINE: "",
+    });
+    expect(inherited.GRADLE_USER_HOME).toBe("/inherited-gradle");
+  });
+
+  test("does not invent HOME or USERPROFILE when neither was inherited", () => {
+    const projected = gradleFixtureEnvironment("/fixture-gradle", { PATH: "/tools" });
+    expect(projected).toEqual({
+      PATH: "/tools",
+      GRADLE_USER_HOME: "/fixture-gradle",
+      OMNESIS_GRADLE_OFFLINE: "",
+    });
+    expect(Object.hasOwn(projected, "HOME")).toBe(false);
+    expect(Object.hasOwn(projected, "USERPROFILE")).toBe(false);
+  });
+
   test("accepts the official portal default with either final slash and refuses other URL changes", () => {
     const credentialed = new URL("https://plugins.gradle.org/m2");
     credentialed.username = "fixture";

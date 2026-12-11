@@ -186,8 +186,8 @@ export function assertResolution({
   if (offline) assert.equal(requests.length, 0, "Offline resolution made an HTTP request");
 }
 
-function preparedDistribution(home, pin) {
-  const path = join(home, "wrapper/dists", pin.directory, pin.slot);
+function preparedDistribution(gradleUserHome, pin) {
+  const path = join(gradleUserHome, "wrapper/dists", pin.directory, pin.slot);
   const distribution = join(path, `gradle-${pin.version}`);
   if (
     existsSync(join(path, `${pin.directory}.zip.ok`)) &&
@@ -197,7 +197,15 @@ function preparedDistribution(home, pin) {
   throw new Error("Prepare the checksummed committed Gradle wrapper before this fixture");
 }
 
-async function boundedGradle(project, home, args) {
+export function gradleFixtureEnvironment(gradleUserHome, inherited = process.env) {
+  return {
+    ...inherited,
+    GRADLE_USER_HOME: gradleUserHome,
+    OMNESIS_GRADLE_OFFLINE: "",
+  };
+}
+
+async function boundedGradle(project, gradleUserHome, args) {
   const signals = new EventEmitter();
   let stopped = false;
   const stop = () => {
@@ -209,13 +217,7 @@ async function boundedGradle(project, home, args) {
   try {
     const code = await runCheckCommand("bash", [join(ROOT, "scripts/ci/gradlew.sh"), ...args], {
       cwd: project,
-      env: {
-        ...process.env,
-        HOME: home,
-        USERPROFILE: home,
-        GRADLE_USER_HOME: home,
-        OMNESIS_GRADLE_OFFLINE: "",
-      },
+      env: gradleFixtureEnvironment(gradleUserHome),
       signalEmitter: signals,
     });
     if (stopped) throw new Error("Gradle repository fixture exceeded its deadline or was stopped");
@@ -268,9 +270,9 @@ export async function verifyRepositories() {
     })}\n`,
   );
   const work = mkdtempSync(join(tmpdir(), "omnesis-gradle-repositories-"));
-  const home = join(work, "home");
+  const gradleUserHome = join(work, "gradle-user-home");
   const project = join(work, "project");
-  const slot = join(home, "wrapper/dists", pin.directory, prepared.slot);
+  const slot = join(gradleUserHome, "wrapper/dists", pin.directory, prepared.slot);
   let canRetire = true;
   let server;
   try {
@@ -294,7 +296,7 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
     );
     writeFileSync(
       join(project, "gradle.properties"),
-      `org.gradle.jvmargs=-Xmx384m -Duser.home=${home}\norg.gradle.daemon=false\n`,
+      `org.gradle.jvmargs=-Xmx384m -Duser.home=${gradleUserHome}\norg.gradle.daemon=false\n`,
     );
     const init = join(work, "transport.init.gradle");
     writeFileSync(init, transportInit(server.port));
@@ -305,7 +307,7 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
       "--max-workers=1",
       "--init-script",
       init,
-      `-Duser.home=${home}`,
+      `-Duser.home=${gradleUserHome}`,
       "-Dorg.gradle.internal.repository.max.tentatives=1",
       "-Dorg.gradle.internal.repository.initial.backoff=1",
     ];
@@ -364,7 +366,7 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
     for (const scenario of cases) {
       server.select(scenario);
       rmSync(join(project, "build/resolved"), { recursive: true, force: true });
-      const code = await boundedGradle(project, home, [
+      const code = await boundedGradle(project, gradleUserHome, [
         ...args,
         `-PprobeVersion=${scenario.version}`,
         ...(scenario.offline ? ["--offline"] : []),
@@ -398,7 +400,7 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
       join(project, "settings.gradle.kts"),
       `${settings}\ndependencyResolutionManagement { repositories { maven("https://must-not-contact.invalid/maven2/") } }\n`,
     );
-    const refused = await boundedGradle(project, home, [...args, "-PprobeVersion=1.0.5"]);
+    const refused = await boundedGradle(project, gradleUserHome, [...args, "-PprobeVersion=1.0.5"]);
     assert.notEqual(refused, 0);
     assert.equal(
       readFileSync(join(project, "refused-repository.marker"), "utf8"),
