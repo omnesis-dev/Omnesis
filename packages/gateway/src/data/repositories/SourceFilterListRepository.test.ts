@@ -12,7 +12,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSourceFilterListTables,
   deleteFilterLists,
@@ -474,6 +474,23 @@ describe("reading a list", () => {
       ids: [],
       truncated: false,
     });
+  });
+
+  it("walks beneath an item with one parent seek per node, never a scan of the list per node", () => {
+    const prepare = vi.spyOn(db, "prepare");
+    getFilterListDescendants(db, FOLDERS, "f-home", 10);
+    const sql = String(prepare.mock.calls.at(-1)![0]);
+    prepare.mockRestore();
+    const searches = (
+      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all({ ...FOLDERS, itemId: "f-home" }) as Array<{
+        detail: string;
+      }>
+    )
+      .map((row) => row.detail)
+      .filter((detail) => detail.includes("idx_source_filter_items_parent"));
+    // One seek for the seed and one for the recursive step, each down to the parent.
+    expect(searches).toHaveLength(2);
+    for (const detail of searches) expect(detail).toContain("parent_id=?");
   });
 
   it("looks labels up by id and leaves out ids the list does not hold", () => {
