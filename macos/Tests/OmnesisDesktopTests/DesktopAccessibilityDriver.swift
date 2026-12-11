@@ -150,14 +150,14 @@ enum DesktopAccessibilityDriver {
     }
 
     /// Traverse only the mounted test view and its exact owning window.
-    static func elements(in root: NSView) throws -> [Element] {
+    static func elements(in root: NSView, includingOwnedWindow: Bool = true) throws -> [Element] {
         // Flush only this mounted view's pending layout/display before reading lazy AX nodes.
         // A screenshot does this too; reading the controls must not depend on taking one first.
         observation?.nextTreePass()
         observed(.layout) { root.layoutSubtreeIfNeeded() }
         observed(.display) { root.window?.displayIfNeeded() }
         var pending: [Any] = [root]
-        if let window = root.window { pending.append(window) }
+        if includingOwnedWindow, let window = root.window { pending.append(window) }
         var seen: Set<ObjectIdentifier> = []
         var result: [Element] = []
         while let next = pending.popLast() {
@@ -191,7 +191,6 @@ enum DesktopAccessibilityDriver {
     static func type(_ value: String, into identifier: String, in root: NSView) throws -> NSTextField {
         let control = try element(identifier, in: root)
         guard control.isAccessibilityEnabled() else { throw Failure("The user control must be enabled") }
-        control.object.setAccessibilityFocused?(true)
         func descendants(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(descendants)
         }
@@ -201,6 +200,14 @@ enum DesktopAccessibilityDriver {
         let field: NSTextField
         if let direct = control.object as? NSTextField, fields.contains(where: { $0 === direct }) {
             field = direct
+        } else if let cell = control.object as? NSCell {
+            // SwiftUI exposes the native text cell as its named AX element. Resolve its exact
+            // owning control before requesting the owned field editor.
+            let owners = fields.filter { $0.cell === cell }
+            guard owners.count == 1, let owner = owners.first else {
+                throw Failure("The identified input cell has no unique mounted native owner")
+            }
+            field = owner
         } else {
             let identified = fields.filter { $0.accessibilityIdentifier() == identifier }
             if identified.count == 1, let exact = identified.first {
@@ -208,6 +215,7 @@ enum DesktopAccessibilityDriver {
             } else {
                 // SwiftUI may expose a forwarding AX element instead of the native field. Its
                 // actual focus must identify the exact owned first-responder editor and control.
+                control.object.setAccessibilityFocused?(true)
                 guard control.object.isAccessibilityFocused?() == true,
                       let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
                       editor.window === window else { throw Failure("The identified input did not acquire its owned editor") }

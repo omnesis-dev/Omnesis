@@ -24,7 +24,8 @@ extension DesktopLibraryNavigationTests {
         let table = try sidebarTable(hosting)
         for row in 0 ..< table.numberOfRows {
             guard let view = table.rowView(atRow: row, makeIfNecessary: true) else { continue }
-            let identifiers = try DesktopAccessibilityDriver.elements(in: view).compactMap { $0.accessibilityIdentifier() }
+            let identifiers = try DesktopAccessibilityDriver.elements(in: view, includingOwnedWindow: false)
+                .compactMap { $0.accessibilityIdentifier() }
             if identifiers.contains(identifier) { return row }
         }
         throw URLError(.fileDoesNotExist)

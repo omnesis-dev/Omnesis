@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 
 private final class FixtureAccessibilityValue: NSObject {
@@ -18,6 +19,79 @@ private final class FixtureAccessibilityValue: NSObject {
 
 @MainActor
 final class DesktopAccessibilityDriverTests: XCTestCase {
+    func testTypingBindsTheNamedSwiftUIFieldAcrossAppearancesWithoutChangingItsSibling() async throws {
+        @MainActor final class Draft {
+            var first = "An unrelated fictional draft"
+            var second = ""
+        }
+        let draft = Draft()
+        let view = VStack {
+            TextField("Fictional first field", text: Binding(get: { draft.first }, set: { draft.first = $0 }))
+                .accessibilityIdentifier("typing-swiftui-first")
+            TextField("Fictional second field", text: Binding(get: { draft.second }, set: { draft.second = $0 }))
+                .accessibilityIdentifier("typing-swiftui-second")
+        }.padding(24)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let host = NSHostingView(rootView: view)
+            host.frame = NSRect(x: 0, y: 0, width: 520, height: 180)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+            defer { window.contentView = nil
+                window.close()
+            }
+            try await DesktopAccessibilityDriver.materializeOwnedApplication()
+            let target = try DesktopAccessibilityDriver.element("typing-swiftui-second", in: host)
+            func descendants(_ view: NSView) -> [NSView] {
+                [view] + view.subviews.flatMap(descendants)
+            }
+            var facts = ["appearance=\(appearance.rawValue) target=\(String(reflecting: Swift.type(of: target.object)))"]
+            for (index, field) in descendants(host).compactMap({ $0 as? NSTextField }).filter(\.isEditable).enumerated() {
+                var object: AnyObject? = field
+                var seen = Set<ObjectIdentifier>()
+                for depth in 0 ..< 16 {
+                    guard let current = object, seen.insert(ObjectIdentifier(current)).inserted else { break }
+                    facts
+                        .append(
+                            "field=\(index) depth=\(depth) type=\(String(reflecting: Swift.type(of: current))) target=\(current === target.object) id=\(current.accessibilityIdentifier?() ?? "-")"
+                        )
+                    object = current.accessibilityParent?() as AnyObject?
+                }
+                var ancestor: NSView? = field
+                while let current = ancestor, current !== host {
+                    let children = current.accessibilityChildren() ?? []
+                    facts
+                        .append(
+                            "field=\(index) nativeAncestor=\(String(reflecting: Swift.type(of: current))) ownsTarget=\(children.contains { ($0 as AnyObject) === target.object })"
+                        )
+                    ancestor = current.superview
+                }
+            }
+            let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            try facts.joined(separator: "\n").write(
+                to: output.appendingPathComponent("typing-swiftui-ownership-\(appearance.rawValue).txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+            let sibling = draft.first
+            try DesktopAccessibilityDriver.type("A fictional chosen question", into: "typing-swiftui-second", in: host)
+            XCTAssertEqual(draft.second, "A fictional chosen question")
+            XCTAssertEqual(draft.first, sibling)
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            XCTAssertTrue(editor.isFieldEditor && editor.window === window)
+            XCTAssertEqual(editor.string, "A fictional chosen question")
+            try DesktopAccessibilityDriver.type("A separate fictional search", into: "typing-swiftui-first", in: host)
+            XCTAssertEqual(draft.first, "A separate fictional search")
+            XCTAssertEqual(draft.second, "A fictional chosen question")
+            let reversed = try XCTUnwrap(window.firstResponder as? NSTextView)
+            XCTAssertTrue(reversed.isFieldEditor && reversed.window === window)
+            XCTAssertEqual(reversed.string, "A separate fictional search")
+        }
+    }
+
     func testTypingBindsTheNamedFieldAndLeavesItsAdjacentEditableDraftUntouched() async throws {
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 180))
         let sidebar = NSTextField(string: "An unrelated fictional draft")
