@@ -194,13 +194,13 @@ async function runDevicePairing(
     configDir,
     config.OMNESIS_CLOUD_RELAY_DEVICE_KIND === "cli" ? "token" : "collector-token",
   );
-  const activeToken = () => (readSecretTextFileSync(tokenPath, secretOptions) ?? "").trim() || null;
-  const before = activeToken();
   if (
     config.OMNESIS_CLOUD_RELAY_DEVICE_KIND === "cli" &&
     lstatSync(join(configDir, "token"), { throwIfNoEntry: false })
   )
     throw new CloudClientSetupError("CLOUD_CLIENT_TOKEN_COLLISION");
+  const activeToken = () => (readSecretTextFileSync(tokenPath, secretOptions) ?? "").trim() || null;
+  const before = config.OMNESIS_CLOUD_RELAY_DEVICE_KIND === "cli" ? null : activeToken();
   const unchanged = () => {
     if (activeToken() !== before) throw new CloudClientSetupError("CLOUD_CLIENT_TOKEN_COLLISION");
   };

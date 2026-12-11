@@ -112,6 +112,8 @@ export const FOCUSED_UNIT_FILES = [
   "packages/relay/src/admin.test.ts",
   "packages/relay/src/carriers/carriers.test.ts",
   "packages/cloud-relay/src/google-credentials.test.ts",
+  "packages/cloud-relay/src/google-commands.test.ts",
+  "packages/cloud-relay/src/paired-device-storage.test.ts",
   "packages/cloud-relay/src/device-key-file.test.ts",
   "packages/cloud-relay/src/runtime.test.ts",
   "packages/cloud-relay/src/runtime-key.test.ts",
