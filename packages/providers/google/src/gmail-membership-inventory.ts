@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash, randomUUID } from "node:crypto";
-import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
 import { GoogleMembershipPaused, type GoogleMembershipBudget } from "./google-membership-budget.js";
+import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { GmailSyncCursor } from "./gmail-sync-state.js";
 
 const DAY = 86_400_000;

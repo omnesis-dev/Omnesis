@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { defaultScopesForDeviceKind } from "@omnesis/types";
 import {
   GatewayUrlError,
+  PairingKindMismatchError,
   PairingOutcomeUnknownError,
   minimumGatewayVersionFor,
   REQUIRED_WEB_SCOPE,
@@ -97,6 +98,19 @@ describe("pair", () => {
     expect((req.body as { pairingCode: string }).pairingCode).toBe("0123456789");
     expect(req.redirect).toBe("error");
     expect((req.body as { capabilities: { platform: string } }).capabilities.platform).toBe("web");
+    expect((req.body as { deviceKind?: string }).deviceKind).toBe("browser");
+  });
+
+  it("names a code made for another kind of device, so the person can make the right one", async () => {
+    const fetch = new FakeFetch(() =>
+      jsonResponse(409, {
+        error: "This pairing code is for another kind of device (portal), not a browser.",
+        code: "PAIRING_KIND_MISMATCH",
+      }),
+    );
+    await expect(
+      pair("https://gateway.example.ts.net", "0123456789", fetch.fetch, "Browser extension test"),
+    ).rejects.toBeInstanceOf(PairingKindMismatchError);
   });
 
   it("declares this build's version, and omits it rather than guessing when it has none", async () => {
@@ -219,7 +233,7 @@ describe("pair", () => {
     );
     await expect(
       pair("https://gateway.example.ts.net", "0123456789", fetch.fetch, "Browser extension test"),
-    ).rejects.toThrow(/instead of a browser/i);
+    ).rejects.toBeInstanceOf(PairingKindMismatchError);
   });
 
   it("carries the install identity and the remembered device id only when given", async () => {

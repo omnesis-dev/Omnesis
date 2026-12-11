@@ -8,9 +8,12 @@
  * after a while without work so its models leave memory.
  */
 
-import { spawn } from "node:child_process";
-
-import { createLogger, resolveSubprocessEntry, MAX_TRANSCRIPTION_MS } from "@omnesis/core";
+import {
+  createLogger,
+  resolveSubprocessEntry,
+  spawnOwnedChildProcess,
+  MAX_TRANSCRIPTION_MS,
+} from "@omnesis/core";
 
 import { PCM_SAMPLE_RATE, type AudioDecoder } from "../../transcribe/audio-decode.js";
 import { splitPcm } from "../../transcribe/chunks.js";
@@ -38,7 +41,10 @@ const IDLE_STOP_MS = 5 * 60_000;
 
 export interface VoiceWorkerProcess {
   write(frame: Buffer): void;
+  /** Begin stopping the worker; `joined` reports when it has actually exited. */
   kill(): void;
+  /** Settles once the process has exited; rejects when its exit cannot be confirmed. */
+  readonly joined: Promise<void>;
   onMessage(handler: (msg: VoiceWorkerMessage) => void): void;
   onExit(
     handler: (info: { code: number | null; signal: string | null; error?: Error }) => void,
@@ -54,10 +60,15 @@ export interface VoiceModelPaths {
 
 export const defaultVoiceWorkerSpawner: VoiceWorkerSpawner = (models) => {
   const entry = resolveSubprocessEntry("./voice-worker.ts", import.meta.url);
-  const proc = spawn(entry.command, [...entry.args, models.segmentation, models.embedding], {
-    stdio: ["pipe", "pipe", "pipe"],
-    cwd: import.meta.dirname,
-  });
+  // Owned rather than a bare spawn: a managed runtime starts Node only through
+  // its launcher, and disposal must be able to wait for the process to exit.
+  const owner = spawnOwnedChildProcess(
+    entry.command,
+    [...entry.args, models.segmentation, models.embedding],
+    { cwd: import.meta.dirname, env: process.env, stopSignal: "SIGKILL" },
+  );
+  const proc = owner.child;
+  void owner.ready.catch(() => undefined);
   proc.stderr?.setEncoding("utf8");
   proc.stderr?.on("data", (chunk: string) => {
     const trimmed = chunk.trimEnd();
@@ -69,7 +80,8 @@ export const defaultVoiceWorkerSpawner: VoiceWorkerSpawner = (models) => {
   proc.stdout?.on("data", (chunk: Buffer) => decoder.push(chunk));
   return {
     write: (frame) => proc.stdin?.write(frame),
-    kill: () => proc.kill("SIGKILL"),
+    kill: () => void owner.stop().catch(() => undefined),
+    joined: owner.joined,
     onMessage: (h) => {
       handler = h;
     },
@@ -114,6 +126,8 @@ export class LocalVoiceSeparator implements VoiceSeparator {
   private readonly active = new Set<Promise<SeparatedVoices>>();
   private stopping: Promise<void> | null = null;
   private failedCleanup: unknown;
+  /** Every spawned worker until it has exited, so disposal can wait for all of them. */
+  private readonly live = new Set<VoiceWorkerProcess>();
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -230,13 +244,14 @@ export class LocalVoiceSeparator implements VoiceSeparator {
     if (this.stopping) return this.stopping;
     this.clearIdle();
     this.shutdown.abort(new Error("voice separator disposed"));
-    this.worker?.kill();
+    for (const worker of this.live) worker.kill();
     this.worker = null;
-    this.stopping = Promise.allSettled([...this.active]).then((results) => {
+    this.stopping = Promise.allSettled([...this.active]).then(async (results) => {
       for (const result of results) {
         if (result.status === "rejected" && hasUnconfirmedProcessCleanup(result.reason))
           throw result.reason;
       }
+      await Promise.allSettled([...this.live].map((worker) => worker.joined));
       if (this.failedCleanup !== undefined) throw this.failedCleanup;
     });
     return this.stopping;
@@ -324,6 +339,7 @@ export class LocalVoiceSeparator implements VoiceSeparator {
     if (this.starting) return this.starting;
     const starting = new Promise<VoiceWorkerProcess>((resolve, reject) => {
       const proc = this.spawnWorker(this.models);
+      this.track(proc);
       this.startingWorker = proc;
       let ready = false;
       proc.onMessage((msg) => {
@@ -363,6 +379,17 @@ export class LocalVoiceSeparator implements VoiceSeparator {
     } finally {
       if (this.starting === starting) this.starting = null;
     }
+  }
+
+  private track(proc: VoiceWorkerProcess): void {
+    this.live.add(proc);
+    void proc.joined.then(
+      () => this.live.delete(proc),
+      (error: unknown) => {
+        this.live.delete(proc);
+        this.failedCleanup ??= error;
+      },
+    );
   }
 
   private armIdle(): void {

@@ -403,6 +403,13 @@ describe("DirectMcpService", () => {
     ).toThrow("experimental tool inventory is only partially wired");
   });
 
+  it("advertises the Direct fetch_many batch limit in its description", () => {
+    const tool = new DirectMcpService(handles())
+      .manifest()
+      .find((entry) => entry.name === "fetch_many");
+    expect(tool?.description).toContain("at most 2 documents per call");
+  });
+
   it("fails closed if fetch_many cannot advertise the Direct batch limit", () => {
     const malformed = handles();
     const index = malformed.findIndex((handle) => handle.name === "fetch_many");

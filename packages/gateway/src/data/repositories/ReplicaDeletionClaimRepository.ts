@@ -51,11 +51,11 @@
 import { createReplicaSnapshotObservationsTable } from "../migration-replica-snapshot-observations.js";
 export { createReplicaSnapshotObservationsTable } from "../migration-replica-snapshot-observations.js";
 
-import { removeMembershipInventory } from "./MembershipInventoryRepository.js";
-import { pendingPageOmissionsCodec } from "../json-columns.js";
 import { randomUUID } from "node:crypto";
+import { pendingPageOmissionsCodec } from "../json-columns.js";
 import { importWindowIsCurrent, type AbsenceImportWindow } from "../../absence/import-window.js";
 import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
+import { removeMembershipInventory } from "./MembershipInventoryRepository.js";
 import type { Db } from "../types.js";
 
 export type ReplicaClaimRole = "deleted" | "restored";

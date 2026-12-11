@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { TaskExecutionError } from "../../scheduler/types.js";
-import { epochScope } from "../../source-write-epoch-fence.js";
 import { resolveSourceMaxAge } from "@omnesis/core";
+import { epochScope } from "../../source-write-epoch-fence.js";
+import { TaskExecutionError } from "../../scheduler/types.js";
 import {
   computeSnapshotAbsencePlan,
   type SnapshotAbsencePolicy,
@@ -15,10 +15,10 @@ import {
   type InventoryScope,
 } from "../../data/repositories/MembershipInventoryRepository.js";
 import { getPendingSourcePage } from "../../data/repositories/PendingSourcePageRepository.js";
-import type { AbsenceImportPolicy } from "../../absence/import-window.js";
 import { runWithPriority } from "../../priority.js";
 import { getWipeEpoch } from "../../data/repositories/SyncStateRepository.js";
 import { BadRequestError, ConflictError } from "../errors.js";
+import type { AbsenceImportPolicy } from "../../absence/import-window.js";
 import type { DocumentServiceDeps } from "./DocumentService.js";
 
 /** Staged membership crosses the durable cursor boundary before reader planning. */

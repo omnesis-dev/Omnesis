@@ -32,8 +32,8 @@ import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
 import { readGoogleDownload } from "./download-response.js";
 import { appendDriveMembership } from "./drive-membership-inventory.js";
 import { googleMembershipBudget, type GoogleMembershipBudget } from "./google-membership-budget.js";
-import type { DriveMembershipCursor } from "./drive-membership-inventory.js";
 import { driveParentIds, listDriveFolders } from "./drive-folders.js";
+import type { DriveMembershipCursor } from "./drive-membership-inventory.js";
 import type {
   AttachmentExtractionConfig,
   AttachmentExtractFn,

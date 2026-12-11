@@ -703,6 +703,14 @@ describe("GET /admin/models/recent/:capability", () => {
                 history: history.snapshot(),
                 resolveValue,
               }),
+            getLocalModelSetup: () => ({
+              transcriber: {
+                state: "downloading" as const,
+                modelId: "whisper-small",
+                name: "Whisper small",
+                sizeBytes: 488_000_000,
+              },
+            }),
           }
         : {}),
     });
@@ -764,18 +772,27 @@ describe("GET /admin/models/recent/:capability", () => {
     });
   });
 
+  test("serves the automatic private-model setup in the models overview", async () => {
+    const res = await app.request("/admin/models");
+    expect(await res.json()).toMatchObject({
+      localSetup: { transcriber: { state: "downloading", modelId: "whisper-small" } },
+    });
+  });
+
   test("rejects an unknown capability", async () => {
     const res = await app.request("/admin/models/recent/nonsense");
     expect(res.status).toBe(400);
   });
 
-  test("answers empty entries when the history store is not wired", async () => {
+  test("answers no recent entries and no local setup when neither is wired", async () => {
     configStore.stop();
     rmSync(dir, { recursive: true, force: true });
     await buildApp(false);
     const res = await app.request("/admin/models/recent/agent");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ capability: "agent", entries: [] });
+    const overview = await app.request("/admin/models");
+    expect(await overview.json()).toMatchObject({ localSetup: {} });
   });
 });
 

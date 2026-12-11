@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { fork, type ChildProcess } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { createLogger, resolveWorkerEntry, PROCESS_OUTPUT_CHUNK_BYTES } from "@omnesis/core";
+import { spawn, type ChildProcess } from "node:child_process";
+import {
+  createLogger,
+  resolveSubprocessEntry,
+  PROCESS_OUTPUT_CHUNK_BYTES,
+  type SubprocessEntry,
+} from "@omnesis/core";
 import {
   directProcessLauncher,
   killProcessGroup,
@@ -79,7 +83,10 @@ export class HostedProcessLauncher implements ProcessLauncher {
   private earlyExits = 0;
 
   constructor(
-    private readonly entry: { modulePath: string; execArgv: string[] } = defaultHostEntry(),
+    private readonly entry: SubprocessEntry = resolveSubprocessEntry(
+      "../workers/process-launcher-host.ts",
+      import.meta.url,
+    ),
     private readonly clock: () => number = Date.now,
   ) {}
 
@@ -195,8 +202,9 @@ export class HostedProcessLauncher implements ProcessLauncher {
     return new Promise((resolve) => {
       let child: ChildProcess;
       try {
-        child = fork(this.entry.modulePath, [], {
-          execArgv: this.entry.execArgv,
+        // Not fork(): a managed desktop runtime starts Node only through its
+        // launcher, which the subprocess entry names.
+        child = spawn(this.entry.command, this.entry.args, {
           serialization: "advanced",
           stdio: ["ignore", "inherit", "inherit", "ipc"],
         });
@@ -348,15 +356,6 @@ function launcherFailure(
         }
       : {}),
   };
-}
-
-function defaultHostEntry(): { modulePath: string; execArgv: string[] } {
-  const entry = resolveWorkerEntry(
-    "../workers/process-launcher-host.ts",
-    import.meta.url,
-    "../workers/register-tsx.mjs",
-  );
-  return { modulePath: fileURLToPath(entry.url), execArgv: entry.execArgv };
 }
 
 /** Advanced serialization delivers a Buffer as a plain Uint8Array. */

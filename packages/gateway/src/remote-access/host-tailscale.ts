@@ -27,7 +27,11 @@ import {
   tailscaleIsRunningStatus,
 } from "@omnesis/core";
 
-import { assertProcessCleanupConfirmed, processLauncher } from "../process-launcher/index.js";
+import {
+  assertProcessCleanupConfirmed,
+  hasUnconfirmedProcessCleanup,
+  processLauncher,
+} from "../process-launcher/index.js";
 const NOT_RUNNING =
   "Tailscale is installed on this computer but not running or not signed in. Open Tailscale and sign in.";
 const NOT_INSTALLED = "Tailscale is not installed on this computer.";
@@ -298,6 +302,7 @@ export class HostTailscaleService {
       await this.run(found.running.candidate, this.publishArgs(publicly, port), PUBLISH_TIMEOUT_MS);
       return { ok: true, url: addressOn(found.running.dnsName, port) };
     } catch (error) {
+      if (hasUnconfirmedProcessCleanup(error)) throw error;
       return { ok: false, reason: refusalReason(error), command: commandOn(port) };
     }
   }
@@ -327,6 +332,7 @@ export class HostTailscaleService {
           PUBLISH_TIMEOUT_MS,
         );
       } catch (error) {
+        if (hasUnconfirmedProcessCleanup(error)) throw error;
         // Name only the ports still on: one already off would fail the command.
         const command = ports
           .slice(index)
@@ -358,7 +364,8 @@ export class HostTailscaleService {
         await this.run(found.candidate, ["serve", "status", "--json"], STATUS_TIMEOUT_MS),
       ) as ServeConfig | null;
       return servedPorts(config ?? {}, found.dnsName, this.port);
-    } catch {
+    } catch (error) {
+      if (hasUnconfirmedProcessCleanup(error)) throw error;
       return null;
     }
   }
@@ -385,6 +392,7 @@ export class HostTailscaleService {
         const version = typeof status.Version === "string" ? status.Version.split("-")[0]! : null;
         if (dnsName) return { installed, running: { candidate, dnsName, version } };
       } catch (error) {
+        if (hasUnconfirmedProcessCleanup(error)) throw error;
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") installed = true;
       }
     }

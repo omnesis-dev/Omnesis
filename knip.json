@@ -27,6 +27,7 @@
         "src/subpath/*.ts",
         "src/**/*.test.ts",
         "src/doctor/security-worker-entry.ts",
+        "src/managed-runtime-bootstrap.ts",
         "src/doctor/register-tsx.mjs",
         "scripts/*.{ts,mjs}"
       ]
@@ -61,10 +62,14 @@
         "src/search/probe-*.ts",
         "src/near-dupes/index.ts",
         "portal/index.html",
+        "portal/native-widget.html",
         "portal/js/app.js",
         "portal/js/agent-presentation.js",
         "portal/vendor/*.js",
-        "scripts/*.mjs"
+        "scripts/*.mjs",
+        "src/restore/process-worker.ts",
+        "src/restore/secret-entry.ts",
+        "src/restore/worker.ts"
       ],
       "project": ["src/**/*.ts", "portal/js/**/*.js", "portal/vendor/**/*.js"],
       "ignoreDependencies": ["snowball-stemmers"]
@@ -76,7 +81,9 @@
         "src/register-tsx.mjs",
         "src/**/*.test.ts",
         "src/**/fixtures/*.mjs",
-        "src/e2e/brain-bench/codex-fixture.mjs"
+        "src/e2e/brain-bench/codex-fixture.mjs",
+        "src/e2e/fixtures/transcript-publication-entry.ts",
+        "src/e2e/fixtures/disk-space-entry.ts"
       ],
       "ignoreDependencies": [
         "@omnesis/provider-activity-segments-synth",
@@ -103,6 +110,7 @@
         "@omnesis/provider-codex",
         "@omnesis/provider-coinbase",
         "@omnesis/provider-discord",
+        "@omnesis/provider-discord-synth",
         "@omnesis/provider-slack",
         "@omnesis/provider-slack-synth",
         "@omnesis/provider-coinbase-synth",
@@ -204,6 +212,7 @@
     ".claude/**",
     "integrations/**",
     "extension/scripts/test-manifest.d.mts",
+    "scripts/desktop/fixture-openssl.d.mts",
     "extension/scripts/build-safari.d.mts",
     "ios/Sources/OmnesisSafariExtension/Resources/**",
     "scripts/lib/check-process.d.mts"

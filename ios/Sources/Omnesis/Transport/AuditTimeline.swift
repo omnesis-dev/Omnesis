@@ -13,17 +13,17 @@ import Foundation
 // in the sim-less logic lane.
 
 /// What the kind selector narrows the timeline to.
-enum AuditTimelineKind: String, CaseIterable, Identifiable, Sendable {
+public enum AuditTimelineKind: String, CaseIterable, Identifiable, Sendable {
     case all
     case answer
     case direct
     case watches
 
-    var id: String {
+    public var id: String {
         rawValue
     }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .all: "All"
         case .answer: "Answers"
@@ -34,13 +34,13 @@ enum AuditTimelineKind: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The ledger an entry was read from. Each pages on its own.
-enum AuditTimelineSource: String, CaseIterable, Sendable {
+public enum AuditTimelineSource: String, CaseIterable, Sendable {
     case answer
     case direct
     case reviews
     case watches
 
-    var kind: AuditTimelineKind {
+    public var kind: AuditTimelineKind {
         switch self {
         case .answer: .answer
         case .direct: .direct
@@ -49,22 +49,22 @@ enum AuditTimelineSource: String, CaseIterable, Sendable {
     }
 }
 
-enum AuditTimelineValue: Equatable, Sendable {
+public enum AuditTimelineValue: Equatable, Sendable {
     case answer(PrivacyExchangePresentation)
     case direct(DirectAuditSessionSummary)
     case review(PrivacySubscriptionApprovalSummary)
     case activity(WatchAgentActivity)
 }
 
-struct AuditTimelineEntry: Identifiable, Equatable, Sendable {
-    let id: String
-    let source: AuditTimelineSource
-    let at: Int64
+public struct AuditTimelineEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let source: AuditTimelineSource
+    public let at: Int64
     /// The agent as the narrative names it, which the agent filter matches.
-    let agent: String
-    let value: AuditTimelineValue
+    public let agent: String
+    public let value: AuditTimelineValue
 
-    var kind: AuditTimelineKind {
+    public var kind: AuditTimelineKind {
         source.kind
     }
 
@@ -145,14 +145,14 @@ struct AuditTimelineStream: Equatable, Sendable {
     let partial: Bool
 }
 
-struct AuditTimelineWindow: Equatable, Sendable {
-    let entries: [AuditTimelineEntry]
+public struct AuditTimelineWindow: Equatable, Sendable {
+    public let entries: [AuditTimelineEntry]
     /// Nothing at or before this instant is shown, because some partial
     /// ledger has not loaded that far back yet. `Int64.min` when every ledger
     /// is complete.
-    let boundary: Int64
+    public let boundary: Int64
     /// The ledgers whose next page would move the boundary back.
-    let next: [AuditTimelineSource]
+    public let next: [AuditTimelineSource]
 }
 
 /// Merges ledgers into one chronology that never claims an order it cannot
@@ -183,14 +183,14 @@ func auditTimelineWindow(_ streams: [AuditTimelineStream]) -> AuditTimelineWindo
     return AuditTimelineWindow(entries: entries, boundary: boundary, next: next.map(\.source))
 }
 
-struct AuditTimelineDay: Identifiable, Equatable, Sendable {
-    let id: String
-    let heading: String
-    var entries: [AuditTimelineEntry]
+public struct AuditTimelineDay: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let heading: String
+    public var entries: [AuditTimelineEntry]
 }
 
 /// Groups entries into local calendar days, in the order they arrive.
-func auditTimelineDays(
+public func auditTimelineDays(
     _ entries: [AuditTimelineEntry],
     now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
 )
@@ -208,19 +208,25 @@ func auditTimelineDays(
 }
 
 /// Every agent the loaded entries name, for the agent filter.
-func auditTimelineAgents(_ entries: [AuditTimelineEntry]) -> [String] {
+public func auditTimelineAgents(_ entries: [AuditTimelineEntry]) -> [String] {
     Array(Set(entries.map(\.agent))).sorted()
 }
 
 /// The narrowing the controls ask for, in the order the portal applies it.
-struct AuditTimelineFilter: Equatable, Sendable {
-    var kind: AuditTimelineKind = .all
+public struct AuditTimelineFilter: Equatable, Sendable {
+    public var kind: AuditTimelineKind
     /// Nil for every agent.
-    var agent: String?
+    public var agent: String?
     /// Applies only while the kind is Answers.
-    var outcome: PrivacyFeedFilter = .all
+    public var outcome: PrivacyFeedFilter
 
-    func matches(_ entry: AuditTimelineEntry) -> Bool {
+    public init(kind: AuditTimelineKind = .all, agent: String? = nil, outcome: PrivacyFeedFilter = .all) {
+        self.kind = kind
+        self.agent = agent
+        self.outcome = outcome
+    }
+
+    public func matches(_ entry: AuditTimelineEntry) -> Bool {
         if kind != .all, entry.kind != kind { return false }
         if let agent, entry.agent != agent { return false }
         if kind == .answer, case .answer(let exchange) = entry.value {
@@ -234,13 +240,13 @@ struct AuditTimelineFilter: Equatable, Sendable {
 
 /// A row's status, said quietly: a small mark in the tone's colour and a
 /// muted label.
-struct AuditTimelineStatus: Equatable, Sendable {
-    let label: String
-    let tone: AuditTimelineTone
+public struct AuditTimelineStatus: Equatable, Sendable {
+    public let label: String
+    public let tone: AuditTimelineTone
 }
 
 /// What a status mark is painted as.
-enum AuditTimelineTone: Equatable, Sendable {
+public enum AuditTimelineTone: Equatable, Sendable {
     /// It went through: shared, delivered, approved.
     case done
     /// Something was held back or refused, by design.
@@ -268,7 +274,7 @@ func auditTimelineTone(_ tone: PrivacyTone) -> AuditTimelineTone {
 // MARK: - Watch reviews
 
 /// How a watch request ended and who ended it, as the review's row says it.
-func watchReviewStatus(_ approval: PrivacySubscriptionApprovalSummary) -> AuditTimelineStatus {
+public func watchReviewStatus(_ approval: PrivacySubscriptionApprovalSummary) -> AuditTimelineStatus {
     let byOwner = approval.resolvedBy == .owner || approval.resolvedBy == .operator
     let byPolicy = approval.resolvedBy == .policy
     switch approval.status {
@@ -292,13 +298,13 @@ func watchReviewStatus(_ approval: PrivacySubscriptionApprovalSummary) -> AuditT
 
 /// The review row's sentence: who asked, and whether for a new watch or a
 /// change to one.
-func watchReviewSentence(_ approval: PrivacySubscriptionApprovalSummary) -> String {
+public func watchReviewSentence(_ approval: PrivacySubscriptionApprovalSummary) -> String {
     let action = approval.revision > 1 ? "asked to change a watch" : "asked for a watch"
     return "\(externalAgentNarrativeName(approval.integration)) \(action)"
 }
 
 /// What the watch would do, in the words Omnesis compiled from the request.
-func watchReviewSummary(_ approval: PrivacySubscriptionApprovalSummary) -> String {
+public func watchReviewSummary(_ approval: PrivacySubscriptionApprovalSummary) -> String {
     let summary = approval.interpretedCondition.summary.trimmingCharacters(in: .whitespacesAndNewlines)
     return summary.isEmpty ? "A new or changed document matches the approved condition" : summary
 }
@@ -308,6 +314,6 @@ func watchReviewSummary(_ approval: PrivacySubscriptionApprovalSummary) -> Strin
 /// The note an Answer row carries when its question was an agent asking
 /// about a watch firing: that exchange is the firing's one record on the
 /// timeline.
-func privacyFeedFiringDetail(_ exchange: PrivacyExchangePresentation) -> String? {
+public func privacyFeedFiringDetail(_ exchange: PrivacyExchangePresentation) -> String? {
     exchange.watchFiring == nil ? nil : "About a watch firing"
 }

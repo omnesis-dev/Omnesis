@@ -8,6 +8,7 @@ import Database from "better-sqlite3";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { defineProvider, defineSource } from "@omnesis/source-sdk";
 import { AccountId, SourceType, ProviderType } from "@omnesis/types";
+import { sourcePermissionScopeDigest, type SourceConfig } from "@omnesis/core";
 import { AppleAccountResolver, resolveHostAppleAccount } from "@omnesis/provider-apple";
 import {
   setupSources,
@@ -18,7 +19,6 @@ import {
 import { buildSourceToProviderMap } from "./source-config-reconciler.js";
 import { extractDescriptors } from "./source-descriptors.js";
 import { collectDocumentEventProfiles } from "./source-manager.js";
-import type { SourceConfig } from "@omnesis/core";
 import type {
   SourceDescriptor,
   SourceOrProviderDefinition,
@@ -368,6 +368,11 @@ describe("setupSources — per-instance label override", () => {
     expect(
       registered.flatMap((entry) => entry.sources.map((source) => String(source.id))).sort(),
     ).toEqual(["fixture-child:local", "fixture-single:local"]);
+    expect(
+      registered
+        .flatMap((provider) => provider.sources)
+        .find((source) => String(source.id) === "fixture-child:local")?.permissionScopeDigest,
+    ).toBe(sourcePermissionScopeDigest("fixture-child", "local", {}));
   });
 
   it("lends previews only to a declaring source whose settings have not switched them off", async () => {
@@ -1237,6 +1242,9 @@ describe("setupSources — an instantiation failure is reported, not swallowed",
 
     expect(failures).toEqual([]);
     expect(registered[0]?.sources[0]?.id).toBe("desktop-notes:new@example.com");
+    expect(registered[0]?.sources[0]?.permissionScopeDigest).toBe(
+      sourcePermissionScopeDigest("desktop-notes", "new@example.com", {}),
+    );
   });
 
   let consoleWarnSpy: ReturnType<typeof vi.spyOn>;

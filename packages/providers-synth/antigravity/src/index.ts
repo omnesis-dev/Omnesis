@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import realSource from "@omnesis/provider-antigravity";
 import { defineSource } from "@omnesis/source-sdk";
@@ -20,6 +22,7 @@ const sessionSchema = z
     prompt: z.string().min(1),
     answer: z.string().min(1),
     model: z.string().optional(),
+    project: z.string().startsWith("/").optional(),
   })
   .strict();
 
@@ -78,17 +81,31 @@ export default defineSource({
   authFlow: async () =>
     fakeLocalFlow("antigravity", universeAccounts("antigravity")[0] ?? "synthetic"),
   async create(options) {
-    const root = materializeSyntheticFiles(
-      options.host?.stateDir,
-      "antigravity",
-      loadSessions().map((session) => ({
+    const sessions = loadSessions();
+    const root = materializeSyntheticFiles(options.host?.stateDir, "antigravity", [
+      { path: "conversation_summaries.db", content: "" },
+      ...sessions.map((session) => ({
         path: `brain/${session.id}/.system_generated/logs/transcript_full.jsonl`,
         content:
           sessionRecords(session)
             .map((record) => JSON.stringify(record))
             .join("\n") + "\n",
       })),
-    );
+    ]);
+    // The file materializer owns and guards this path before SQLite opens it.
+    const summaries = new DatabaseSync(join(root, "conversation_summaries.db"));
+    try {
+      summaries.exec(
+        "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT, nesting_depth INTEGER)",
+      );
+      const insert = summaries.prepare(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, NULL, 0)",
+      );
+      for (const session of sessions)
+        insert.run(session.id, null, JSON.stringify(session.project ? [session.project] : []));
+    } finally {
+      summaries.close();
+    }
     return realSource.create!({ ...options, config: { antigravityHome: root } });
   },
 });

@@ -18,7 +18,7 @@
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { createServer, type AddressInfo } from "node:net";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { ownedProcessCleanupReceipt } from "@omnesis/core";
@@ -533,7 +533,13 @@ export class SyntheticE2EHarness {
       }
     }
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-    this.tempDir = mkdtempSync(join(tmpdir(), "omnesis-synth-e2e-"));
+    // Synthetic file sources materialize their inputs under the config dir.
+    // Windows keeps its temporary folder under LOCALAPPDATA, which local-files
+    // refuses as a protected location, so the harness lives in the home folder
+    // there.
+    this.tempDir = mkdtempSync(
+      join(process.platform === "win32" ? homedir() : tmpdir(), "omnesis-synth-e2e-"),
+    );
     this.configDir = join(this.tempDir, "config");
     mkdirSync(this.configDir, { recursive: true });
     this.dbPath = join(this.tempDir, "omnesis-synth-e2e.db");

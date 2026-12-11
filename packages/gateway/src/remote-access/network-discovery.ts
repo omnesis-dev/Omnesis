@@ -12,6 +12,7 @@ import {
   tailscaleIsRunningStatus,
   type NetworkIdentity,
 } from "@omnesis/core";
+import { hasUnconfirmedProcessCleanup } from "../process-launcher/index.js";
 import { runHostTailscale } from "./host-tailscale.js";
 
 const log = createLogger("gateway:network-discovery");
@@ -97,7 +98,8 @@ async function discover(): Promise<NetworkIdentity[]> {
         if (!tailscaleIsRunningStatus(status)) continue;
         const identities = tailscaleIdentitiesFromStatus(status);
         if (identities.length > 0) return [...out, ...identities];
-      } catch {
+      } catch (error) {
+        if (hasUnconfirmedProcessCleanup(error)) throw error;
         /* An absent or signed-out CLI leaves local discovery usable. */
       }
     }

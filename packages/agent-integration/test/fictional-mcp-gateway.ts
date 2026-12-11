@@ -15,6 +15,7 @@ export type FictionalCapability = "answer" | "direct" | "notes";
 interface FictionalToolCall {
   name: string;
   args: Record<string, unknown>;
+  meta?: unknown;
 }
 
 export interface FictionalGateway {
@@ -77,6 +78,10 @@ const addNoteSchema = {
 
 export async function startFictionalGateway(
   initial: readonly FictionalCapability[],
+  answerResponse?: (
+    name: "ask_omnesis" | "get_answer_status",
+    args: Record<string, unknown>,
+  ) => Record<string, unknown>,
 ): Promise<FictionalGateway> {
   const grant = new Set<FictionalCapability>(initial);
   const calls: FictionalToolCall[] = [];
@@ -98,7 +103,36 @@ export async function startFictionalGateway(
               required: ["question"],
             }),
           },
-          async () => ({ content: [{ type: "text", text: "unused" }] }),
+          async (args, context) => {
+            if (!answerResponse) return { content: [{ type: "text", text: "unused" }] };
+            const body = args as Record<string, unknown>;
+            calls.push({ name: "ask_omnesis", args: body, meta: context.mcpReq._meta });
+            return {
+              content: [{ type: "text", text: "A fictional Answer receipt." }],
+              structuredContent: answerResponse("ask_omnesis", body),
+            };
+          },
+        );
+      }
+      if (grant.has("answer") && answerResponse) {
+        server.registerTool(
+          "get_answer_status",
+          {
+            inputSchema: fromJsonSchema({
+              type: "object",
+              properties: { taskId: { type: "string" }, waitSeconds: { type: "number" } },
+              required: ["taskId"],
+              additionalProperties: false,
+            }),
+          },
+          async (args, context) => {
+            const body = args as Record<string, unknown>;
+            calls.push({ name: "get_answer_status", args: body, meta: context.mcpReq._meta });
+            return {
+              content: [{ type: "text", text: "A fictional Answer receipt." }],
+              structuredContent: answerResponse("get_answer_status", body),
+            };
+          },
         );
       }
       if (grant.has("direct")) {

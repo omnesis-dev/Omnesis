@@ -3,6 +3,11 @@
 
 import { describe, expect, test, vi } from "vitest";
 import {
+  directProcessLauncher,
+  ProcessCleanupUnconfirmedError,
+  setProcessLauncher,
+} from "../process-launcher/index.js";
+import {
   gatewayTarget,
   HostTailscaleService,
   NO_FREE_PORT,
@@ -10,7 +15,6 @@ import {
   runHostTailscale,
 } from "./host-tailscale.js";
 
-import { directProcessLauncher, setProcessLauncher } from "../process-launcher/index.js";
 
 const cli = { file: "tailscale", bundledApp: false };
 const running = JSON.stringify({
@@ -60,6 +64,71 @@ function service(answers: Record<string, string | Error>, port = 7600, inContain
 }
 
 describe("HostTailscaleService", () => {
+  test("unconfirmed status cleanup stops candidate discovery", async () => {
+    const error = new ProcessCleanupUnconfirmedError({
+      exitCode: null,
+      signal: "SIGKILL",
+      stdout: new Uint8Array(),
+      stderr: "",
+      cleanupFailure: new Error("synthetic cleanup unavailable"),
+    });
+    const run = vi.fn<RunCli>(async () => {
+      throw error;
+    });
+    const host = new HostTailscaleService(
+      7600,
+      [cli, { file: "/fictional/tailscale", bundledApp: false }],
+      run,
+      false,
+    );
+    await expect(host.status()).rejects.toBe(error);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(["status", "publish", "unpublish"] as const)(
+    "%s propagates unconfirmed serve-status cleanup without changing forwarding",
+    async (operation) => {
+      const error = new ProcessCleanupUnconfirmedError({
+        exitCode: 0,
+        signal: null,
+        stdout: new Uint8Array(),
+        stderr: "",
+        cleanupFailure: new Error("synthetic cleanup unavailable"),
+      });
+      const { host, run } = service({ "status --json": running, "serve status --json": error });
+      await expect(operation === "publish" ? host.publish(false) : host[operation]()).rejects.toBe(
+        error,
+      );
+      expect(run.mock.calls.map(([, args]) => args)).toEqual([
+        ["status", "--json"],
+        ["serve", "status", "--json"],
+      ]);
+    },
+  );
+
+  test.each(["publish", "unpublish"] as const)(
+    "%s propagates unconfirmed mutation cleanup without reporting an ordinary refusal",
+    async (operation) => {
+      const error = new ProcessCleanupUnconfirmedError({
+        exitCode: 0,
+        signal: null,
+        stdout: new Uint8Array(),
+        stderr: "",
+        cleanupFailure: new Error("synthetic cleanup unavailable"),
+      });
+      const { host, run } = service({
+        "status --json": running,
+        "serve status --json": serving({ 443: { "/": GATEWAY }, 8443: { "/": GATEWAY } }),
+        [`serve --bg ${GATEWAY}`]: error,
+        "serve --https=443 off": error,
+      });
+      await expect(operation === "publish" ? host.publish(false) : host.unpublish()).rejects.toBe(
+        error,
+      );
+      expect(run).toHaveBeenCalledTimes(3);
+    },
+  );
+
   test("not installed is missing; installed but signed out or not running is stopped", async () => {
     expect(await service({}).host.status()).toEqual({
       state: "missing",

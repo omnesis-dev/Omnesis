@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // First, so a sign-in handed over in the URL fragment leaves the address bar before anything reads it.
+import { setManagedInstallation } from "./lib/managed-installation.js";
 import {
   redeemPortalHandoff,
   takeAccountSignIn,
@@ -20,6 +21,7 @@ import { lazy } from "./lib/lazy.js";
 // etc. transitively pulled in by the heavier views) down to just the
 // preact + htm + search-view shell on first paint of /portal/.
 import { SearchView } from "./views/search.js";
+import { RecordingRestoreReview } from "./components/recording-restore-review.js";
 import {
   checkSession,
   login,
@@ -464,6 +466,7 @@ function App() {
         recordings: status?.lab?.recordings === true,
       });
       setTailscaleEmbed(status?.tailscaleEmbed === true);
+      setManagedInstallation(status?.managed ?? null);
       setDeveloper(status?.developer === true);
       setDemo(status?.demo === true);
       setTestInstance(status?.testInstance ?? null);
@@ -868,6 +871,7 @@ function App() {
       </aside>
 
       <main class="app-main" id="portal-main" tabindex="-1" ref=${mainRef} aria-label=${routeLabel(route)}>
+        <${RecordingRestoreReview} refreshKey=${`${route.view}:${route.tab ?? ""}`} />
         <${WaitingDevicesBanner}
           devices=${attention.devices}
           paused=${route.view === "settings" && route.tab === "devices"}

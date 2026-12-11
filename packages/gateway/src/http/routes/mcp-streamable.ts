@@ -48,7 +48,7 @@ import {
   renderDirectMcpInstructions,
   type DirectMcpServerManifest,
 } from "../../mcp/direct-server.js";
-import { getAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer-boundary.js";
+import { getMcpAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer-boundary.js";
 import { BadRequestError, ForbiddenError, HttpError } from "../errors.js";
 import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
 import {
@@ -587,6 +587,7 @@ function createUnifiedHandler(
       // once it declares it understands them (see ANSWER_CITATIONS_META_KEY).
       const includeCitations = (citationsDeclared: boolean | undefined) =>
         !activeExecutionDeviceId || citationsDeclared === true;
+      const includePending = (pendingDeclared: boolean | undefined) => pendingDeclared === true;
 
       // On a connection bound to an agent host, the verified agent keeps its
       // own watches: every watch call, event subscription and question about
@@ -723,10 +724,12 @@ function createUnifiedHandler(
           "/mcp",
           options?.signal,
           {
+            allowPending: includePending(options?.pendingDeclared),
             release: firingRelease(service, firingId, egressAudit, citations),
             ...(citations ? { includeCitations: true } : {}),
           },
         );
+        if (egress.response.status === "pending") return { response: egress.response, profile };
         // Read once the firing's authority admitted this caller, which is
         // what decides who may read a watch's instructions.
         const watch = service.firingWatchContext(authority.watchId);
@@ -781,6 +784,7 @@ function createUnifiedHandler(
                       "/mcp",
                       options?.signal,
                       {
+                        allowPending: includePending(options?.pendingDeclared),
                         ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
                         ...(includeCitations(options?.citationsDeclared)
                           ? { includeCitations: true }
@@ -798,7 +802,7 @@ function createUnifiedHandler(
                   }
                 },
                 undefined,
-                true,
+                (result) => result.response.status !== "pending",
               );
             },
             async getTask(taskId, options) {
@@ -817,13 +821,13 @@ function createUnifiedHandler(
                     const firingTask = firingService
                       ? firingService.firingTask(connectionCaller, taskId)
                       : null;
-                    const egress = await getAnswerBoundary(
+                    const egress = await getMcpAnswerBoundary(
                       answerService,
                       taskId,
                       firingTask?.ownerId ?? ownerId,
-                      "/mcp",
                       options?.signal,
                       {
+                        allowPending: includePending(options?.pendingDeclared),
                         ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
                         ...(citations ? { includeCitations: true } : {}),
                         ...(firingTask && firingService
@@ -854,7 +858,7 @@ function createUnifiedHandler(
                   }
                 },
                 undefined,
-                true,
+                (result) => result.status !== "pending",
               );
             },
           },
@@ -1265,7 +1269,7 @@ async function auditedInvocation<T>(
   signal: AbortSignal | undefined,
   invoke: (egressAudit?: McpToolInvocationAuditInput) => Promise<T>,
   classify: (result: T) => McpInvocationAuditOutcome = () => "ok",
-  auditAtEgress = false,
+  auditAtEgress: boolean | ((result: T) => boolean) = false,
   /** What the call was about, from what it named or, on success, returned. */
   subjectOf?: (result: T | undefined) => McpToolInvocationSubject | undefined,
   /**
@@ -1332,7 +1336,7 @@ async function auditedInvocation<T>(
   // A successful corpus read is not released until its durable attribution
   // row lands. Keep this outside the invocation catch so a writer outage does
   // not generate a misleading second "failed invocation" audit attempt.
-  if (!auditAtEgress) {
+  if (!auditAtEgress || (typeof auditAtEgress === "function" && !auditAtEgress(result))) {
     const subject = subjectOf?.(result);
     await deps.recordMcpToolInvocation({
       ...auditBase,

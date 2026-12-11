@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, expect, test, vi } from "vitest";
 import * as os from "node:os";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { discoverGatewayNetworkIdentities } from "./network-discovery.js";
+import { afterEach, expect, test, vi } from "vitest";
 import { directProcessLauncher, setProcessLauncher } from "../process-launcher/index.js";
+import { discoverGatewayNetworkIdentities } from "./network-discovery.js";
 
 const observations = vi.hoisted(() => ({ threadIds: [] as number[], preload: "" }));
 vi.mock("node:worker_threads", async (original) => {
@@ -72,6 +72,20 @@ test("enumerates interfaces on a worker and uses the process launcher for tailne
   await discoverGatewayNetworkIdentities();
   expect(run).toHaveBeenCalledTimes(2);
   expect(observations.threadIds).toHaveLength(2);
+});
+
+test("unconfirmed CLI cleanup rejects discovery before another candidate can run", async () => {
+  const cleanupFailure = new Error("synthetic cleanup unavailable");
+  const run = vi.fn(async () => ({
+    exitCode: 0,
+    signal: null,
+    stderr: "",
+    stdout: Buffer.from(JSON.stringify({ BackendState: "Running" })),
+    cleanupFailure,
+  }));
+  setProcessLauncher({ run });
+  await expect(discoverGatewayNetworkIdentities()).rejects.toMatchObject({ cleanupFailure });
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
 test("an unavailable interface lookup preserves independently discovered identities", async () => {

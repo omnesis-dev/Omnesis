@@ -61,7 +61,7 @@ export interface WatchCompileRunSink {
 
 /** The one transcript-store verb the recorder needs. */
 export interface WatchCompileTranscriptSink {
-  save(transcript: CognitionRunTranscript): void;
+  saveAsync(transcript: CognitionRunTranscript): Promise<void>;
 }
 
 export interface WatchCompileRecorderDeps {
@@ -337,7 +337,7 @@ export class WatchCompileRecording {
     // id whether or not a row exists.
     if (this.events.length === 0) return recorded;
     try {
-      this.deps.transcripts.save({
+      await this.deps.transcripts.saveAsync({
         runId: this.runId,
         attempt: 1,
         kind: "subscription_compile",

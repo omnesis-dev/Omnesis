@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { once } from "node:events";
-import { existsSync, mkdtempSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, type FSWatcher } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { ConfigStore } from "../config-store.js";
+import { managedRuntimeEnv } from "../testing/managed-runtime.js";
 import { AgentSetupConflictError, AgentSetupUnavailableError } from "./agent-assignment-setup.js";
 import { ClaudeCodeService } from "./claude-code-service.js";
 import type { AgentEvent } from "@omnesis/core";
@@ -388,5 +389,57 @@ describe("ClaudeCodeService lanes", () => {
       .map((e) => (e.payload as { delta: string }).delta)
       .join("");
     expect(text).toBe("Echo: Hi");
+  });
+});
+
+describe("managed desktop subscription isolation", () => {
+  it("advertises unavailable and never executes or probes a global Claude login", async () => {
+    const root = mkdtempSync(join(tmpdir(), "omnesis-desktop-claude-boundary-"));
+    dirs.push(root);
+    const sentinel = join(root, "must-not-execute"),
+      command = join(root, "host-claude");
+    writeFileSync(command, `#!/bin/sh\nprintf invoked > '${sentinel}'\n`, { mode: 0o700 });
+    const instance = new ClaudeCodeService({
+      configDir: root,
+      command,
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        ...managedRuntimeEnv(),
+        CLAUDE_CODE_OAUTH_TOKEN: "fixture-global-token",
+      },
+    });
+    expect(instance.snapshot()).toMatchObject({
+      installed: false,
+      loggedIn: false,
+      models: [],
+      reason: expect.stringContaining("Anthropic API key"),
+    });
+    expect(await instance.refresh()).toMatchObject({
+      status: "unreachable",
+      loggedIn: false,
+      models: [],
+    });
+    expect(() => instance.createBackend({ model: "sonnet" })).toThrow(
+      "independent filesystem and Keychain",
+    );
+    expect(existsSync(sentinel)).toBe(false);
+    expect(existsSync(join(root, "claude-code-workspace"))).toBe(false);
+  });
+  it("ignores the managed launch variable on an installation without a managed-runtime declaration", () => {
+    const root = mkdtempSync(join(tmpdir(), "omnesis-headless-claude-"));
+    dirs.push(root);
+    const instance = new ClaudeCodeService({
+      configDir: root,
+      command: join(root, "claude"),
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        OMNESIS_DESKTOP_MANAGED: "1",
+        OMNESIS_CONFIG_DIR: root,
+      },
+    });
+    expect(instance.snapshot().reason).not.toContain("Anthropic API key");
+    expect(() => instance.createBackend({ model: "sonnet" })).not.toThrow();
   });
 });

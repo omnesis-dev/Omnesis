@@ -118,6 +118,7 @@ MCP_ANSWER_ERROR_META_KEY = "dev.omnesis/error"
 # Declares that this client parses `citations` on a released Answer result;
 # the gateway withholds them from a bound integration that does not send it.
 MCP_ANSWER_CITATIONS_META_KEY = "dev.omnesis/answerCitations"
+MCP_ANSWER_PENDING_META_KEY = "dev.omnesis/answerPending"
 PAGE_SIZE = 500
 MAX_FRAME_BYTES = 1024 * 1024
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
@@ -637,7 +638,7 @@ class AnswerPendingError(RuntimeError):
     returns its result rather than starting a second turn.
     """
 
-    def __init__(self, waited_seconds: float):
+    def __init__(self, waited_seconds: float, task_id: Optional[str] = None):
         super().__init__(
             "NOT AN ANSWER, AND NOT A FAILURE — DO NOT REPORT THIS TO THE USER. "
             f"Omnesis is still preparing the answer after {waited_seconds:.0f}s and the "
@@ -646,8 +647,10 @@ class AnswerPendingError(RuntimeError):
             "new work, so it costs nothing and one of those repeats returns the answer. "
             "Keep calling until you get one; telling the user the answer is still being "
             "prepared is never the right next step."
+            + (f" Durable task: {task_id}." if task_id else "")
         )
         self.waited_seconds = waited_seconds
+        self.task_id = task_id
 
 
 class GatewayHttpError(ConnectionError):
@@ -4969,7 +4972,11 @@ class OmnesisAdapter(BasePlatformAdapter):
             # answers.
             answer = self._await_answer(f"{endpoint}?citations=true", token, body)
         except AnswerPendingError as pending:
-            return json.dumps({"pending": True, "agentGuidance": str(pending)})
+            return json.dumps({
+                "pending": True,
+                **({"taskId": pending.task_id} if pending.task_id else {}),
+                "agentGuidance": str(pending),
+            })
         except Exception:
             logger.warning("Omnesis subscription answer request failed")
             return json.dumps({"error": "Omnesis subscription answer request failed"})
@@ -5076,8 +5083,14 @@ class OmnesisAdapter(BasePlatformAdapter):
             self._pending_answer_requests.pop(pending_key, None)
             return json.dumps({"error": "Omnesis answer origin conflict"})
         except AnswerPendingError as pending:
+            if pending.task_id:
+                answer_state.bind_answer_task(request_id, pending.task_id)
             self._pending_answer_requests[pending_key] = request_id
-            return json.dumps({"pending": True, "agentGuidance": str(pending)})
+            return json.dumps({
+                "pending": True,
+                **({"taskId": pending.task_id} if pending.task_id else {}),
+                "agentGuidance": str(pending),
+            })
         except GatewayHttpError as failure:
             # Say which refusal it was. Without the status and code, a
             # capacity refusal, a timeout and a malformed reply all reach
@@ -5187,15 +5200,40 @@ class OmnesisAdapter(BasePlatformAdapter):
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Any:
         """Call the canonical stateless Answer MCP tool with retry identity intact."""
-        return self._await_answer_attempts(
-            lambda timeout: self._mcp_call_tool(
+        task_id = None
+
+        def attempt(timeout: float) -> Any:
+            nonlocal task_id
+            result = self._mcp_call_tool(
                 token,
-                "ask_omnesis",
-                arguments,
+                "ask_omnesis" if task_id is None else "get_answer_status",
+                arguments if task_id is None else {
+                    "taskId": task_id,
+                    "waitSeconds": min(30, max(0, int(timeout) - 1)),
+                },
                 metadata,
                 timeout,
             )
-        )
+            if isinstance(result, dict) and result.get("status") == "pending":
+                returned_id = result.get("taskId")
+                if not isinstance(returned_id, str) or not returned_id:
+                    raise McpProtocolError("Omnesis returned an invalid pending receipt")
+                if task_id is not None and returned_id != task_id:
+                    raise McpProtocolError("Omnesis returned a different pending task")
+                task_id = returned_id
+                raise GatewayHttpError(409, None, _ANSWER_IN_PROGRESS)
+            if (
+                task_id is not None
+                and isinstance(result, dict)
+                and result.get("taskId") != task_id
+            ):
+                raise McpProtocolError("Omnesis returned a different Answer task")
+            return result
+
+        try:
+            return self._await_answer_attempts(attempt)
+        except AnswerPendingError as error:
+            raise AnswerPendingError(error.waited_seconds, task_id) from None
 
     def _await_answer_attempts(self, attempt_call: Any) -> Any:
         """Wait out one idempotent Answer operation through either transport."""
@@ -5258,6 +5296,7 @@ class OmnesisAdapter(BasePlatformAdapter):
             MCP_PROTOCOL_VERSION_META_KEY: MCP_PROTOCOL_VERSION,
             MCP_CLIENT_CAPABILITIES_META_KEY: {},
             MCP_ANSWER_CITATIONS_META_KEY: True,
+            MCP_ANSWER_PENDING_META_KEY: True,
         }
         if metadata is not None:
             if set(metadata) != {MCP_NATIVE_CONVERSATION_META_KEY}:
@@ -5312,7 +5351,16 @@ class OmnesisAdapter(BasePlatformAdapter):
             raise GatewayHttpError(
                 error_value["status"], None, error_value.get("code")
             )
-        return _validate_answer_response(result.get("structuredContent"))
+        response = result.get("structuredContent")
+        if isinstance(response, dict) and response.get("status") == "pending":
+            if (
+                set(response) != {"status", "taskId"}
+                or not isinstance(response.get("taskId"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", response["taskId"])
+            ):
+                raise McpProtocolError("Omnesis returned an invalid pending receipt")
+            return response
+        return _validate_answer_response(response)
 
     def list_forwarded_tools(self, timeout: float) -> list[Dict[str, Any]]:
         """The Direct and Notes tools the gateway lists for this connection."""

@@ -360,7 +360,7 @@ import { physicalDedupSharedAliases, type PhysicalDedupResumeState } from "../ph
 import { pruneNoreplyAliases } from "../bootstrap/prune-noreply-aliases.js";
 import { upgradePlaceholderCanonicalNames } from "../bootstrap/upgrade-placeholder-canonical-names.js";
 import { demoteSharedAddresses } from "../domain/SharedAddressDemotion.js";
-import { reconcileSelfFromConfig } from "../domain/SelfIdentity.js";
+import { electSelf, reconcileSelfFromConfig } from "../domain/SelfIdentity.js";
 import {
   runMergePass,
   collapseTransitiveChains,
@@ -768,6 +768,7 @@ import {
   type FilterValueWork,
 } from "../access/filter-values.js";
 import { advanceTranscriptionVocabularyRebuild } from "../transcribe/vocabulary/rebuild.js";
+import type { ElectedSelf, SelfChoice } from "../domain/SelfIdentity.js";
 import type { DeviceForgetOptions } from "../data/repositories/DeviceRetirementRepository.js";
 import type { VoiceWindow } from "../recordings/voices/voices.js";
 import type { WorthAnswer } from "../worth/answers.js";
@@ -1023,8 +1024,13 @@ export const writerHandlers = {
     abandonPendingSourcePage(db, args),
   "db.revokeSyncAttempt": (db: Db, sourceId: string, expectedEpoch: number, cursorRow?: string) =>
     revokeSyncAttempt(db, sourceId, expectedEpoch, cursorRow ?? ""),
-  "db.resetMemberCursor": (db: Db, sourceId: string, deviceId: string): void => {
-    resetMemberCursor(db, sourceId, deviceId);
+  "db.resetMemberCursor": (
+    db: Db,
+    sourceId: string,
+    deviceId: string,
+    retainCursor = true,
+  ): void => {
+    resetMemberCursor(db, sourceId, deviceId, retainCursor);
   },
   "db.resetSourceCursors": (db: Db, sourceId: string, memberRows: boolean): void => {
     resetSourceCursors(db, sourceId, memberRows);
@@ -1155,6 +1161,7 @@ export const writerHandlers = {
     configSelf:
       { name?: string; emails?: readonly string[]; phones?: readonly string[] } | undefined,
   ): string | null => reconcileSelfFromConfig(db, configSelf),
+  "people.electSelf": (db: Db, choice: SelfChoice): ElectedSelf => electSelf(db, choice),
   "people.mergePeople": (db: Db, winnerId: string, loserId: string): void => {
     mergePeople(db, winnerId, loserId);
   },
@@ -1572,6 +1579,8 @@ export const writerHandlers = {
     id: string,
     patch: {
       config?: Record<string, unknown>;
+      memberConfigOverride?: Record<string, unknown>;
+      expectedRevision?: string;
       enabled?: boolean;
       deviceId?: DeviceId;
       expectDeviceId?: DeviceId;
@@ -1630,6 +1639,7 @@ export const writerHandlers = {
     configOverride: Record<string, unknown>,
     memberScopedParams: readonly string[],
     pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
   ) =>
     withPairingGenerationFence(db, pairingFence, () =>
       updateExistingSourceMemberConfigOverride(
@@ -1638,6 +1648,7 @@ export const writerHandlers = {
         DeviceId(deviceId),
         configOverride,
         memberScopedParams,
+        expectedRevision,
       ),
     ),
   "sources.removeMember": (
@@ -1685,9 +1696,14 @@ export const writerHandlers = {
     recordSourceStreamCleanupFailure(db, job, message),
   "sources.completeStreamCleanup": (db: Db, job: SourceStreamCleanupJob) =>
     completeSourceStreamCleanup(db, job),
-  "sources.removeSource": (db: Db, id: string, pairingFence?: PairingGenerationFence) =>
+  "sources.removeSource": (
+    db: Db,
+    id: string,
+    pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
+  ) =>
     withPairingGenerationFence(db, pairingFence, () =>
-      removeSourceWithPermissionInvalidation(db, SourceId(id)),
+      removeSourceWithPermissionInvalidation(db, SourceId(id), Date.now(), expectedRevision),
     ),
   "sources.markSourceRemoved": (db: Db, id: string, opts?: { cleanupPending?: boolean }) =>
     markSourceRemoved(db, SourceId(id), opts),

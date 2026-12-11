@@ -383,6 +383,12 @@ export interface TurnInput {
    */
   promptCacheKey?: string;
   /**
+   * Optional HTTP headers attached to model requests (e.g. run/rollout lineage
+   * headers for an OpenEnv/Harbor training proxy). Never overrides
+   * `Content-Type` or `Authorization`.
+   */
+  requestHeaders?: Record<string, string>;
+  /**
    * IANA zone of the caller this turn belongs to. Forwarded verbatim onto
    * every {@link ToolContext} the backend builds; see the field there.
    */

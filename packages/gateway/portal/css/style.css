@@ -5498,6 +5498,13 @@ p.devices-pair-expiry {
   margin-bottom: 4px;
 }
 .devices-card-creds-empty { font-size: 12px; }
+/* A device a managing program depends on: why its revoke and token removal are greyed out. */
+.devices-card-managed {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.devices-token-revoke:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Extra credentials are minted from the CLI; the card only points there. */
 .devices-card-creds-hint {
   font-size: 11px;
@@ -7018,6 +7025,14 @@ p.devices-pair-expiry {
 }
 
 /* Recordings (experimental): recorded conversations, their speakers and chunks. */
+/* A restored-history notice is a chip, not a full-width row decoration.
+   Let its text wrap when the recording column is narrower than the notice. */
+.recordings-list .privacy-conversation-main > .watch-indicator {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+}
+
 .recordings-list .privacy-item-status.warning,
 .recording-detail .privacy-item-status.warning {
   color: var(--warning);
@@ -9321,7 +9336,9 @@ a.ext-promo-open { text-decoration: none; }
 }
 @container (min-width: 1280px) {
   .sources-promo-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
 }
 
@@ -11163,6 +11180,9 @@ div.source-activity-popover-link:hover {
   gap: 8px;
   padding-top: 8px;
 }
+.source-setup-guide .btn-primary { color: var(--bg-primary); }
+.source-setup-guide .muted { color: var(--text-secondary); }
+
 .add-source-alreadyadded {
   font-size: 12px;
   color: var(--text-muted);

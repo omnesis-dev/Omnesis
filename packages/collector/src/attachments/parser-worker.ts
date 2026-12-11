@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { charsetOfContentType } from "@omnesis/core";
 import { Worker } from "node:worker_threads";
+import { charsetOfContentType } from "@omnesis/core";
 import type { ExtractionResult } from "./types.js";
 
 // A collector can disappear before this module finishes loading. Its original

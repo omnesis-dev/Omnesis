@@ -38,12 +38,15 @@ export type ClipRefusal =
  * how long that voice speaks. A stray window of someone else, or of noise, is
  * left out; a clip whose main voice holds less than
  * `ENROLMENT_MAIN_VOICE_SHARE` of its speech, or less than
- * `MIN_ENROLMENT_SPEECH_MS`, is refused.
+ * `MIN_ENROLMENT_SPEECH_MS`, is refused. `stillCurrent` is asked after each
+ * slow step; once it answers false the clip is `unavailable` and nothing more
+ * is read.
  */
 export async function readEnrolmentClip(
   separator: VoiceSeparator,
   audio: Uint8Array,
   mimeType: string,
+  stillCurrent: () => boolean = () => true,
 ): Promise<{ kind: "voice"; vector: Float32Array; speechMs: number } | ClipRefusal> {
   let separated: SeparatedVoices;
   try {
@@ -52,6 +55,7 @@ export async function readEnrolmentClip(
     log.warn(`Voice enrolment not read: ${err instanceof Error ? err.message : String(err)}`);
     return { kind: "unreadable" };
   }
+  if (!stillCurrent()) return { kind: "unavailable" };
   const durations = separated.windows.map((w) => w.endMs - w.startMs);
   const total = durations.reduce((sum, d) => sum + d, 0);
   if (total < MIN_ENROLMENT_SPEECH_MS) return { kind: "too-short", speechMs: total };
@@ -62,6 +66,7 @@ export async function readEnrolmentClip(
     log.warn(`Voice enrolment not grouped: ${err instanceof Error ? err.message : String(err)}`);
     return { kind: "unavailable" };
   }
+  if (!stillCurrent()) return { kind: "unavailable" };
   const talk = new Map<number, number>();
   labels.forEach((l, i) => talk.set(l, (talk.get(l) ?? 0) + durations[i]!));
   const [main, mainMs] = [...talk].reduce((a, b) => (b[1] > a[1] ? b : a));

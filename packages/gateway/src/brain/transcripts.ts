@@ -34,16 +34,18 @@ import {
   writeFileSync,
   type Dir,
 } from "node:fs";
-import { opendir, readFile, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { opendir, readFile, unlink, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import Sqlite from "better-sqlite3";
+import { ManagedTextFiles } from "../managed-text-files.js";
 import { fileIdentity } from "../agent/conversation-retention.js";
+import type { SecretFileOptions, AgentContextAssessment } from "@omnesis/core";
 import type {
   HistoryCleanupCandidate,
   HistoryCleanupPage,
   HistoryCleanupOutcome,
 } from "../storage/history-cleanup-types.js";
-import type { AgentContextAssessment } from "@omnesis/core";
 import type { CognitionRunKind, CognitionRunUsage } from "./storage/types.js";
 
 /**
@@ -120,6 +122,10 @@ interface IndexScanState {
 // another façade just unlinked. The scan's open directory handle survives
 // between bounded calls; inserted refs are durable, so a restart safely
 // restarts the unfinished enumeration with idempotent upserts.
+// Only pending asynchronous publications are retained. A newer save or a
+// deletion invalidates the older publication across every facade of an archive.
+const PENDING_PUBLICATIONS = new Map<string, symbol>();
+const ASYNC_PENDING_PATTERN = /\.json\.[a-f0-9-]{36}\.pending$/u;
 const INDEX_OPERATION_TAILS = new Map<string, Promise<void>>();
 const INDEX_SCAN_STATES = new Map<string, IndexScanState>();
 const INDEX_OWNERS = new Map<string, Set<FsCognitionTranscriptStore>>();
@@ -148,7 +154,16 @@ export class FsCognitionTranscriptStore {
   private closePromise: Promise<void> | null = null;
   private backgroundIndexBuild: Promise<void> | null = null;
 
-  constructor(private readonly dir: string) {
+  private readonly protectedFiles: ManagedTextFiles;
+
+  constructor(
+    private readonly dir: string,
+    secretOptions: SecretFileOptions = {},
+  ) {
+    this.protectedFiles = new ManagedTextFiles(
+      secretOptions.configDir ?? dirname(dirname(dir)),
+      secretOptions,
+    );
     const key = resolve(this.indexPath());
     const owners = INDEX_OWNERS.get(key) ?? new Set<FsCognitionTranscriptStore>();
     owners.add(this);
@@ -167,16 +182,65 @@ export class FsCognitionTranscriptStore {
     this.assertOpen();
     mkdirSync(this.dir, { recursive: true });
     const name = `${transcript.finishedAt}-${sanitizeRunId(transcript.runId)}-a${transcript.attempt}.json`;
+    PENDING_PUBLICATIONS.delete(resolve(this.dir, name));
     const ref = parseRef(name);
     if (ref) this.upsertIndexedRef(ref, "pending_save");
     const pendingPath = join(this.dir, `${name}.pending`);
     try {
-      writeFileSync(pendingPath, JSON.stringify(transcript, null, 2), "utf8");
+      const body = JSON.stringify(transcript, null, 2);
+      if (!this.protectedFiles.publishProtectedSync(pendingPath, body, join(this.dir, name))) {
+        writeFileSync(pendingPath, body, { encoding: "utf8", mode: 0o600 });
+      }
       renameSync(pendingPath, join(this.dir, name));
       if (ref) this.markIndexedRefState(name, "committed");
     } catch (err) {
       if (existsSync(pendingPath)) unlinkSync(pendingPath);
       throw err;
+    }
+  }
+
+  /**
+   * Production publication yields during encryption and disk I/O. The archive's
+   * operation queue also serializes retention and close; a later synchronous
+   * save or deletion invalidates this publication before its atomic rename.
+   */
+  async saveAsync(transcript: CognitionRunTranscript): Promise<void> {
+    this.assertOpen();
+    const name = `${transcript.finishedAt}-${sanitizeRunId(transcript.runId)}-a${transcript.attempt}.json`;
+    const path = join(this.dir, name);
+    const key = resolve(path);
+    const generation = Symbol();
+    PENDING_PUBLICATIONS.set(key, generation);
+    try {
+      await this.withIndexOperation(async () => {
+        if (PENDING_PUBLICATIONS.get(key) !== generation) return;
+        mkdirSync(this.dir, { recursive: true });
+        const pendingPath = `${path}.${randomUUID()}.pending`;
+        try {
+          const body = JSON.stringify(transcript, null, 2);
+          if (!(await this.protectedFiles.publishProtected(pendingPath, body, path)))
+            await writeFile(pendingPath, body, { encoding: "utf8", mode: 0o600 });
+          if (PENDING_PUBLICATIONS.get(key) !== generation) return;
+          // Keep the previous committed version visible while bytes are staged.
+          // No await separates the durable ref transition and the final rename.
+          const ref = parseRef(name);
+          if (ref) this.upsertIndexedRef(ref, "pending_save");
+          renameSync(pendingPath, path);
+          if (ref) this.markIndexedRefState(name, "committed");
+        } catch (error) {
+          if (PENDING_PUBLICATIONS.get(key) === generation) {
+            if (existsSync(path)) this.markIndexedRefState(name, "committed");
+            else this.removeIndexedRefs([name]);
+          }
+          throw error;
+        } finally {
+          await unlink(pendingPath).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") throw error;
+          });
+        }
+      }, true);
+    } finally {
+      if (PENDING_PUBLICATIONS.get(key) === generation) PENDING_PUBLICATIONS.delete(key);
     }
   }
 
@@ -303,7 +367,12 @@ export class FsCognitionTranscriptStore {
     if (!FILE_PATTERN.test(fileName)) {
       throw new Error(`not a transcript file name: ${fileName}`);
     }
-    return JSON.parse(readFileSync(join(this.dir, fileName), "utf8")) as CognitionRunTranscript;
+    return parseTranscript(
+      this.protectedFiles.decodeSync(
+        join(this.dir, fileName),
+        readFileSync(join(this.dir, fileName), "utf8"),
+      ),
+    ) as CognitionRunTranscript;
   }
 
   /** Asynchronous counterpart for HTTP reads and bounded index traversal. */
@@ -313,7 +382,12 @@ export class FsCognitionTranscriptStore {
       throw new Error(`not a transcript file name: ${fileName}`);
     }
     try {
-      return JSON.parse(await readFile(join(this.dir, fileName), "utf8")) as CognitionRunTranscript;
+      return parseTranscript(
+        await this.protectedFiles.decode(
+          join(this.dir, fileName),
+          await readFile(join(this.dir, fileName), "utf8"),
+        ),
+      ) as CognitionRunTranscript;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
         // A manual filesystem cleanup or retention race may leave an indexed
@@ -321,7 +395,9 @@ export class FsCognitionTranscriptStore {
         // a delayed discovery flush cannot resurrect the dead ref.
         await this.withIndexOperation(async () => {
           await this.advanceIndexBatch();
-          this.removeIndexedRefs([fileName]);
+          // The failed read can predate a successful publication. Missing-file
+          // cleanup neither removes that version nor cancels an admitted save.
+          if (!existsSync(join(this.dir, fileName))) this.removeIndexedRefs([fileName], false);
         });
       }
       throw err;
@@ -710,9 +786,11 @@ export class FsCognitionTranscriptStore {
     })();
   }
 
-  private removeIndexedRefs(fileNames: readonly string[]): void {
+  private removeIndexedRefs(fileNames: readonly string[], invalidatePending = true): void {
     if (fileNames.length === 0) return;
     const db = this.index();
+    if (invalidatePending)
+      for (const name of fileNames) PENDING_PUBLICATIONS.delete(resolve(this.dir, name));
     const remove = db.prepare("DELETE FROM transcript_refs WHERE file_name = ?");
     db.transaction((names: readonly string[]) => {
       for (const fileName of names) remove.run(fileName);
@@ -799,6 +877,10 @@ export class FsCognitionTranscriptStore {
         }
         scanned += 1;
         if (!entry.isFile()) continue;
+        if (ASYNC_PENDING_PATTERN.test(entry.name)) {
+          await unlink(join(this.dir, entry.name));
+          continue;
+        }
         const ref = parseRef(entry.name);
         if (ref) refs.push(ref);
       }
@@ -845,5 +927,13 @@ export class FsCognitionTranscriptStore {
       // Directory not created yet — no transcripts.
       return [];
     }
+  }
+}
+
+function parseTranscript(serialized: string): CognitionRunTranscript {
+  try {
+    return JSON.parse(serialized) as CognitionRunTranscript;
+  } catch {
+    throw new Error("The stored background transcript is invalid.");
   }
 }

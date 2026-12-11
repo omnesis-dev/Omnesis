@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync, statSync } from "node:fs";
-import { readIMessageAttachment } from "./imessage-attachment-file.js";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -26,6 +25,7 @@ import {
   assertNever,
 } from "@omnesis/core";
 import { SourceId, ProviderId, isTransientSyncError } from "@omnesis/types";
+import { readIMessageAttachment } from "./imessage-attachment-file.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { parseAttributedBody } from "./imessage-attributed-body.js";
 import {

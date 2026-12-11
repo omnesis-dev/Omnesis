@@ -13,13 +13,13 @@ import {
   type SyncCursor,
   type SyncResult,
 } from "@omnesis/source-sdk";
-import type { DocumentInput } from "@omnesis/types";
-import { AppleIMessageSource } from "./imessage.js";
 import { resolveAttachmentConfig } from "@omnesis/core";
-import type { AppleProvider } from "./provider.js";
+import { AppleIMessageSource } from "./imessage.js";
 import { ChatDbFixture, imessageNs } from "./testing/imessage-chat-db.js";
 import { historicalIMessageCursors } from "./testing/imessage-upgrade-cursors.js";
 import { appleImessageStateSpec } from "./state.js";
+import type { AppleProvider } from "./provider.js";
+import type { DocumentInput } from "@omnesis/types";
 
 const PEER = "+15550100101";
 const SOURCE_ID = "apple-imessage:test@example.com";

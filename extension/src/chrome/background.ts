@@ -25,9 +25,11 @@ import {
   clearPushDataLoss,
   normalizeGatewayUrl,
   pair,
+  PairingKindMismatchError,
   PairingOutcomeUnknownError,
   readGatewayVersion,
 } from "../push/index.js";
+import { et } from "../i18n/index.js";
 import { hashText } from "../capture/content-hash.js";
 import {
   clearCachedPolicy,
@@ -793,6 +795,10 @@ function handlePairingState(
         // an HTTP verdict ends the attempt, and the next submit is a fresh one.
         if (!(error instanceof PairingOutcomeUnknownError)) {
           await chrome.storage.local.remove(PAIRING_ATTEMPT_KEY);
+        }
+        // Say what to do: the code is fine, it is just for another device.
+        if (error instanceof PairingKindMismatchError) {
+          throw new Error(et("chrome.pairing.wrongKind"), { cause: error });
         }
         throw error;
       }

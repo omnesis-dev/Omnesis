@@ -3,9 +3,9 @@
 
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 import { recordWatchLifecycle } from "../mcp/events/lifecycle.js";
 import { keeperEventsAfter } from "../mcp/events/store.js";
+import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 
 describe("watch lifecycle migration", () => {
   it("preserves log positions and outbox references while allowing pre-compilation receipts", () => {

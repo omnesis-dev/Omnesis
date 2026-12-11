@@ -3737,6 +3737,10 @@ const httpBackendConfig = z
     // against the Responses API on a "not a chat model" 404 (so Responses-only
     // models like o1-pro work without config). Set explicitly to pin one.
     protocol: z.enum(["chat-completions", "responses"]).optional(),
+    // Request non-thinking completions (`reasoning_effort: "none"`, no thinking
+    // block) on OpenAI-compatible servers that support it (e.g. RL rollouts).
+    // Fails open if the server rejects `reasoning_effort`.
+    disableThinking: z.boolean().optional(),
     // Optional operator-declared token ceilings keyed by exact served model id.
     // `/models` does not standardize these fields, so they are never inferred
     // from a model name.
@@ -3966,7 +3970,7 @@ const dictationSettings = z
 
 // Recorded conversations (experimental). `speakers` tells the voices of one
 // recording apart so the owner can say who each speaker is: `local` runs
-// sherpa-onnx on the gateway (its two models, about 46 MB, are downloaded
+// sherpa-onnx on the gateway (its voice models are downloaded
 // into the models directory on first use), `replay` is the test double.
 // `keepAudioDays` keeps each chunk's audio that long after it is transcribed,
 // for the portal to play; 0, the default, deletes it at once.
@@ -3979,6 +3983,12 @@ const dictationSettings = z
 // silences that long, each written as soon as it ends; 0 never splits.
 const recordingsSettings = z
   .object({
+    restoreReviewRequired: z
+      .boolean()
+      .optional()
+      .describe(
+        "Restored recording history remains inert until the owner reviews transcription, speaker models and audio deletion. Explicit false acknowledges those choices.",
+      ),
     speakers: z
       .enum(["off", "local", "replay"])
       .describe(

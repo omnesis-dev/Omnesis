@@ -1003,6 +1003,8 @@ export class AgentService {
   private readonly sessionRateLimitPatience = new Map<string, RateLimitPatience>();
   /** Per-caller event listeners (SSE clients). Outer key = callerId. */
   private readonly listeners = new Map<CallerId, Set<AgentEventListener>>();
+  /** How to end each listener's stream when this service is disposed. */
+  private readonly listenerEnds = new Map<AgentEventListener, () => void>();
   private readonly realtimeOwners = new Map<string, symbol>();
   private readonly voiceOwners = new Map<string, symbol>();
   private readonly voiceSubmissionIds = new Map<string, Set<string>>();
@@ -4258,8 +4260,23 @@ export class AgentService {
    * If the gap predates the buffer's oldest entry the missed events are
    * gone; `fn` is handed a single `agent.resync` control event (seq 0) and
    * the client reconciles from the persisted transcript instead.
+   *
+   * `onEnd` ends the subscriber's stream when this service is disposed — on
+   * shutdown, or when a model change replaces it with another service. No
+   * event reaches a disposed service's listeners again, so a stream left open
+   * would stay silent forever; ending it makes the client reconnect to the
+   * service that now answers. A subscription made while disposing ends at once.
    */
-  subscribe(callerId: CallerId, fn: AgentEventListener, sinceSeq?: number): () => void {
+  subscribe(
+    callerId: CallerId,
+    fn: AgentEventListener,
+    sinceSeq?: number,
+    onEnd?: () => void,
+  ): () => void {
+    if (this.disposing) {
+      onEnd?.();
+      return () => {};
+    }
     let set = this.listeners.get(callerId);
     if (!set) {
       set = new Set();
@@ -4275,7 +4292,9 @@ export class AgentService {
       this.replayFrom(sinceSeq, fn);
     }
     set.add(fn);
+    if (onEnd) this.listenerEnds.set(fn, onEnd);
     return () => {
+      this.listenerEnds.delete(fn);
       const s = this.listeners.get(callerId);
       if (!s) return;
       s.delete(fn);
@@ -4772,6 +4791,15 @@ export class AgentService {
     this.activeTurnCompletions.clear();
     this.conversationDeletionTombstones.clear();
     this.listeners.clear();
+    const ends = [...this.listenerEnds.values()];
+    this.listenerEnds.clear();
+    for (const end of ends) {
+      try {
+        end();
+      } catch (err) {
+        log.warn(`agent listener end threw: ${(err as Error).message ?? err}`);
+      }
+    }
     this.conversationListSnapshots.clear();
     this.eventBuffer.length = 0;
     if (turnSettlements.length === 0) await Promise.all(disposals);

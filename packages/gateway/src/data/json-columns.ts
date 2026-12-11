@@ -213,6 +213,14 @@ export const syncStateCursorCodec = makeCodec({
 });
 export type SyncStateCursor = z.infer<typeof cursorSchema>;
 
+/** sync_state.reset_cursor — one opaque pre-reset seed, never a resume position. */
+export const retainedSyncCursorCodec = makeCodec({
+  table: "sync_state",
+  column: "reset_cursor",
+  schema: cursorSchema,
+  fallback: () => ({}),
+});
+
 /**
  * sync_state.last_error_remediation — the structured remedy reported beside a
  * sync error. A row whose JSON no longer parses reads as no remedy: the

@@ -284,7 +284,9 @@ export class DirectMcpService {
               "Run a read-only DuckDB query for aggregates, trends, comparisons, or structured records. " +
               "Use only discovered tables and columns; keep date windows and maxRows bounded. " +
               "Operational SQLite, writes, file reads, and external access are unavailable."
-            : handle.description,
+            : name === "fetch_many"
+              ? `Read the full bodies of at most ${MAX_DIRECT_MCP_FETCH_DOCUMENTS} documents per call. Split larger reads into separate calls. Use document ids already returned by Omnesis; includeNeighbors optionally adds a bounded sample of connected documents.`
+              : handle.description,
         inputSchema,
       };
     });

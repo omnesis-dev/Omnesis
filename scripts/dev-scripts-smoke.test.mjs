@@ -1270,6 +1270,66 @@ setInterval(() => {}, 1000);`,
   }, 20_000);
 });
 
+// A boot that fails must explain itself in the job log: how long it waited,
+// whether the gateway is still running or how it exited, and its log's end.
+describe.skipIf(process.platform === "win32")("scripts/synth-gateway.sh failed boot report", () => {
+  function startWithFakeGateway(gatewayScript, readyTimeout) {
+    const root = tmpDir("omnesis-synth-boot-report-");
+    const configDir = join(root, "instance");
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "npx"), `#!/usr/bin/env bash\n${gatewayScript}\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "curl"), "#!/usr/bin/env bash\nprintf '000'\n", { mode: 0o755 });
+    const startedAt = Date.now();
+    return new Promise((resolve) =>
+      execFile(
+        bashExecutable(),
+        [join(repoRoot, "scripts/synth-gateway.sh"), "start", "--no-seed"],
+        {
+          env: {
+            ...process.env,
+            PATH: prependPath(bin),
+            OMNESIS_CONFIG_DIR: configDir,
+            OMNESIS_GATEWAY_PORT: "19992",
+            OMNESIS_SYNTH_READY_TIMEOUT: String(readyTimeout),
+          },
+          timeout: 20_000,
+        },
+        (err, stdout, stderr) =>
+          resolve({
+            code: err?.code ?? 0,
+            stderr,
+            elapsedMs: Date.now() - startedAt,
+            configDir,
+          }),
+      ),
+    );
+  }
+
+  it("says the gateway exited, with its status and log, instead of waiting out the budget", async () => {
+    const result = await startWithFakeGateway(
+      "echo 'Error: listen EADDRINUSE: address already in use 0.0.0.0:19992'\nexit 7",
+      60,
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.elapsedMs).toBeLessThan(15_000);
+    expect(result.stderr).toContain("SYNTH_GATEWAY_NOT_READY: the gateway exited before");
+    expect(result.stderr).toMatch(/gateway process: exited \(pid \d+\) with status 7 after \d+s/);
+    expect(result.stderr).toContain("listen EADDRINUSE: address already in use 0.0.0.0:19992");
+    expect(result.stderr).toContain("refusing to start the collector");
+    expect(existsSync(join(result.configDir, "collector.pid"))).toBe(false);
+  }, 30_000);
+
+  it("says the gateway is still running and prints its log when /health never answers", async () => {
+    const result = await startWithFakeGateway("echo 'still preparing the index'\nexec sleep 60", 1);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("did not return 200 within 1s");
+    expect(result.stderr).toMatch(/gateway process: still running \(pid \d+\) after \d+s/);
+    expect(result.stderr).toContain("still preparing the index");
+    expect(existsSync(join(result.configDir, "gateway.pid"))).toBe(false);
+  }, 30_000);
+});
+
 // pgrep and Unix process-group signals are the behavior under test.
 describe.skipIf(process.platform === "win32")("scripts/lib/safe_kill helper (C7)", () => {
   // safe_kill kills processes matching a pattern but (1) never the caller or its
@@ -2068,6 +2128,58 @@ describe("android.yml CI workflow structure (C20)", () => {
 });
 
 describe("release.yml verification permissions", () => {
+  it.each(
+    [
+      ["release.yml", "images"],
+      ["docker-publish.yml", "publish"],
+    ].flatMap(([workflowFile, jobName]) =>
+      ["historical", "current", "failing-helper"].map((tree) => ({ workflowFile, jobName, tree })),
+    ),
+  )(
+    "retains content-bound telemetry provenance without breaking historical release trees ($workflowFile/$tree)",
+    async ({ workflowFile, jobName, tree }) => {
+      const { parse } = await import("yaml");
+      const workflow = parse(
+        readFileSync(join(repoRoot, ".github/workflows", workflowFile), "utf8"),
+      );
+      const step = workflow.jobs[jobName].steps.find(
+        (candidate) => candidate.name === "Record content-bound telemetry build provenance",
+      );
+      const directory = tmpDir("omnesis-release-telemetry-step-");
+      if (tree !== "historical") {
+        mkdirSync(join(directory, "scripts/release"), { recursive: true });
+        writeFileSync(
+          join(directory, "scripts/release/telemetry-build.mjs"),
+          'import { writeFileSync } from "node:fs";\n' +
+            'writeFileSync("invocation.json", JSON.stringify(process.argv.slice(2)));\n' +
+            (tree === "failing-helper"
+              ? "process.exit(23);\n"
+              : 'writeFileSync("telemetry-proof.json", "invented proof");\n'),
+        );
+      }
+      const result = spawnSync(
+        bashExecutable(),
+        ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step.run],
+        {
+          cwd: directory,
+          env: { ...process.env, PATH: prependPath(dirname(process.execPath), process.env.PATH) },
+          encoding: "utf8",
+          timeout: 10000,
+        },
+      );
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(tree === "failing-helper" ? 23 : 0);
+      expect(existsSync(join(directory, "telemetry-proof.json"))).toBe(tree === "current");
+      if (tree === "historical") {
+        expect(existsSync(join(directory, "invocation.json"))).toBe(false);
+      } else {
+        expect(JSON.parse(readFileSync(join(directory, "invocation.json"), "utf8"))).toEqual([
+          "--write-proof",
+        ]);
+      }
+    },
+  );
+
   it("can read the full-validation evidence that gates a release tag", async () => {
     const { parse } = await import("yaml");
     const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
