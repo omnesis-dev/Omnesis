@@ -410,7 +410,10 @@ private struct DesktopAskContent: View {
                         ))
                         following = true
                         pinning = true
-                        scrollTarget = "chat-bottom"
+                        // The lazy bottom marker can still use estimated row heights. Let the native
+                        // document own this move so a later binding write cannot undo its real end.
+                        scrollTarget = nil
+                        DispatchQueue.main.async { [scroller] in _ = scroller.scrollToEnd() }
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityIdentifier("chat-jump-latest")
