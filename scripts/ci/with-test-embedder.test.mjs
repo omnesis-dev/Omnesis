@@ -373,7 +373,7 @@ test("a download that keeps stalling fails naming its URL, limit and attempts", 
 });
 
 test("retries a server error but not a missing file", async () => {
-  // See #1737 — HTTP status retries must not race a real filesystem stall timer.
+  // HTTP status retries must not race a real filesystem stall timer.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let retryScheduled;
   const retryReady = new Promise((resolve) => {
