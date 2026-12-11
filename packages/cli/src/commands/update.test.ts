@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { defineCommand, runCommand } from "citty";
 import { parse as parseYaml } from "yaml";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
@@ -1601,6 +1611,86 @@ describe("executing a host's plan", () => {
     expect(JSON.parse(state.store.read()!)).toEqual(
       completedSourceApplyState(rootDir, targetSha.stdout.trim()),
     );
+  });
+
+  test("a target started at the durable runtime boundary retains its exact source attestation", async () => {
+    const fixture = mkdtempSync(join(tmpdir(), "omnesis-update-attestation-"));
+    const configDir = join(fixture, "config");
+    const checkout = join(fixture, "source");
+    const entry = join(checkout, "probe.mjs");
+    const statePath = join(configDir, "update-state.json");
+    mkdirSync(configDir);
+    mkdirSync(checkout);
+    const coreEntry = createRequire(import.meta.url).resolve("@omnesis/core");
+    writeFileSync(
+      entry,
+      `import { runningSourceCommit } from ${JSON.stringify(pathToFileURL(coreEntry).href)};
+const startedAt = performance.timeOrigin;
+process.stdout.write(JSON.stringify({ startedAt, commit: runningSourceCommit(process.argv[2], import.meta.url, startedAt) }));
+`,
+    );
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", checkout, ...args], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=fixture", "-c", "user.email=fixture@example.org", "add", ".");
+    git(
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.org",
+      "commit",
+      "-q",
+      "-m",
+      "fixture",
+    );
+    const actualTarget = git("rev-parse", "HEAD");
+    const runner = fakeRunner(
+      successfulUpdate.map((value) =>
+        value === targetSha ? { code: 0, stdout: actualTarget + "\n" } : value,
+      ),
+    );
+    let atBoot: { startedAt: number; commit: string | null } | undefined;
+    let boundary: unknown;
+    let boundaryModifiedAt = 0;
+    try {
+      await updateSourceCheckout(
+        { rootDir: checkout, edge: false, dryRun: false, backup: false },
+        makeDeps(runner, {
+          roles: hostRoles({ gateway: supervised }),
+          applyState: {
+            read: () => (existsSync(statePath) ? readFileSync(statePath, "utf8") : null),
+            write: (state) =>
+              core.atomicWriteFileSync(statePath, serializeUpdateApplyState(state), {
+                mode: 0o600,
+              }),
+          },
+          restartService: async () => {
+            boundary = JSON.parse(readFileSync(statePath, "utf8"));
+            boundaryModifiedAt = statSync(statePath).mtimeMs;
+            atBoot = JSON.parse(
+              execFileSync(process.execPath, ["--import", "tsx", entry, configDir], {
+                encoding: "utf8",
+                timeout: 10_000,
+              }),
+            );
+          },
+        }),
+      );
+      expect(boundary).toMatchObject({ phase: "runtime-starting", targetCommit: actualTarget });
+      expect(boundaryModifiedAt).toBeLessThan(atBoot!.startedAt);
+      expect(atBoot?.commit).toBe(actualTarget);
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toMatchObject({
+        phase: "complete",
+        commit: actualTarget,
+      });
+      // A later completion cannot retroactively give an older process a new identity.
+      expect(statSync(statePath).mtimeMs).toBeGreaterThanOrEqual(atBoot!.startedAt);
+      expect(
+        core.runningSourceCommit(configDir, pathToFileURL(entry).href, atBoot!.startedAt),
+      ).toBeNull();
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 
   test.each([

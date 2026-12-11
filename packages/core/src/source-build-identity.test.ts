@@ -65,6 +65,72 @@ describe("runningSourceCommit", () => {
     ).toBeNull();
   });
 
+  test("attests the built runtime target, never its older completed baseline", () => {
+    const { configDir, sourceRoot, modulePath, statePath, commit } = fixture();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        version: 1,
+        method: "source",
+        rootDir: sourceRoot,
+        phase: "runtime-starting",
+        targetCommit: commit,
+        lastCompletedCommit: "1".repeat(40),
+      }),
+    );
+    expect(runningSourceCommit(configDir, pathToFileURL(modulePath).href, Date.now() + 1_000)).toBe(
+      commit,
+    );
+    // This process predates the newly published boundary and cannot adopt it.
+    expect(
+      runningSourceCommit(configDir, pathToFileURL(modulePath).href, performance.timeOrigin),
+    ).toBeNull();
+    const outside = join(configDir, "outside.mjs");
+    writeFileSync(outside, "");
+    expect(
+      runningSourceCommit(configDir, pathToFileURL(outside).href, Date.now() + 1_000),
+    ).toBeNull();
+  });
+
+  test.each(["applying", "rolling-back", "unknown"])("refuses an unbuilt %s state", (phase) => {
+    const { configDir, sourceRoot, modulePath, statePath, commit } = fixture();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        version: 1,
+        method: "source",
+        rootDir: sourceRoot,
+        phase,
+        targetCommit: commit,
+        lastCompletedCommit: commit,
+      }),
+    );
+    expect(
+      runningSourceCommit(configDir, pathToFileURL(modulePath).href, Date.now() + 1_000),
+    ).toBeNull();
+  });
+
+  test.each([
+    { targetCommit: "invalid", lastCompletedCommit: "1".repeat(40) },
+    { targetCommit: "1".repeat(40), lastCompletedCommit: "invalid" },
+    { targetCommit: "1".repeat(40), lastCompletedCommit: "2".repeat(40) },
+  ])("refuses malformed or mismatched runtime targets ($targetCommit)", (fields) => {
+    const { configDir, sourceRoot, modulePath, statePath } = fixture();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        version: 1,
+        method: "source",
+        rootDir: sourceRoot,
+        phase: "runtime-starting",
+        ...fields,
+      }),
+    );
+    expect(
+      runningSourceCommit(configDir, pathToFileURL(modulePath).href, Date.now() + 1_000),
+    ).toBeNull();
+  });
+
   test("refuses stale processes, modules outside the checkout, and malformed commits", () => {
     const { configDir, modulePath, statePath } = fixture();
     const future = new Date(Date.now() + 10_000);
