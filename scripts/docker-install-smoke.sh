@@ -506,7 +506,10 @@ const call=(method,path,data)=>new Promise((resolve,reject)=>{
 });
 if(process.argv[2]==='seed'){
  const content='Fictional continuity marker for a container upgrade.';
- await call('POST','/documents',{documents:[{providerId:'web',sourceId:'web',externalId:'https://upgrade-fixture.example/continuity',title:'Fictional upgrade marker',content,contentHash:createHash('sha256').update(content).digest('hex'),metadata:{},sourceCreatedAt:'2001-01-01T00:00:00.000Z',sourceUpdatedAt:'2001-01-01T00:00:00.000Z'}]});
+ const inserted=await call('POST','/documents',{documents:[{providerId:'web',sourceId:'web',externalId:'https://upgrade-fixture.example/continuity',title:'Fictional upgrade marker',content,contentHash:createHash('sha256').update(content).digest('hex'),metadata:{documentType:'webpage',sourceUrl:'https://upgrade-fixture.example/continuity'},sourceCreatedAt:'2001-01-01T00:00:00.000Z',sourceUpdatedAt:'2001-01-01T00:00:00.000Z'}]});
+ assert.equal(inserted.ingested,1,'Continuity fixture must commit through normal web ingestion');
+ assert.deepEqual(inserted.suppressed??[],[]);
+ assert.deepEqual(inserted.rejectedSourceIds??[],[]);
 }
 const result=await call('POST','/sql',{sql:"SELECT id, content_hash FROM documents WHERE provider_id = 'web' AND source_id = 'web' AND external_id = 'https://upgrade-fixture.example/continuity'"});
 assert.equal(result.rows.length,1);
