@@ -1943,7 +1943,7 @@ describe("OpenClaw plugin registration", () => {
   test.each(["context", "store", "unavailable"] as const)(
     "captures session identity from %s without accepting model routing",
     async (identitySource) => {
-      // See #1738 — identity assertions need an unelapsed default submission budget.
+      // identity assertions need an unelapsed default submission budget.
       vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
       const stateDir = mkdtempSync(join(tmpdir(), "omnesis-openclaw-ordinary-answer-"));
       tempDirs.push(stateDir);
