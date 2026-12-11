@@ -1264,7 +1264,7 @@ public final class AgentCoordinator {
     /// live turns already appended by SSE. The gateway cuts pages only at
     /// turn boundaries, so an assistant/tool-result group is never split.
     @discardableResult
-    public func loadOlderMessages() async -> Bool {
+    public func loadOlderMessages(beforePrepend: (@MainActor () -> Void)? = nil) async -> Bool {
         guard let client, let sessionId else { return false }
         guard let request = transcriptPaging.beginLoadMore() else { return false }
         do {
@@ -1284,6 +1284,7 @@ public final class AgentCoordinator {
                 idPrefix: prefix,
                 breakBefore: Self.briefTurnBreaks(origin: conversationOrigin, startIndex: loadedMessageStartIndex)
             )
+            beforePrepend?()
             turns.insert(
                 contentsOf: olderTurns,
                 at: 0

@@ -55,6 +55,103 @@ final class AskTranscriptScroller {
     private let observation: (@Sendable (DesktopChatScrollObservation) -> Void)?
     private var publicationQueued = false
     private var publishedSnapshot: AskTranscriptSnapshot?
+    private var prepend: Prepend?
+    private var movingPrepend = false
+
+    @MainActor private final class Prepend {
+        let id = UUID()
+        let anchor: AskTranscriptAnchor
+        let rows: AskTranscriptRows
+        var restoring = false
+        var correctionQueued = false
+        var corrected = false
+        weak var source: AskLiveScrollView?
+        weak var window: NSWindow?
+        weak var scroll: NSScrollView?
+        weak var document: NSView?
+        weak var clip: NSClipView?
+        let isCurrent: @MainActor () -> Bool
+
+        init(anchor: AskTranscriptAnchor, rows: AskTranscriptRows, source: AskLiveScrollView, isCurrent: @escaping @MainActor () -> Bool) {
+            self.anchor = anchor
+            self.rows = rows
+            self.source = source
+            window = source.window
+            scroll = source.enclosingScrollView
+            document = scroll?.documentView
+            clip = scroll?.contentView
+            self.isCurrent = isCurrent
+        }
+
+        func matches(_ controller: AskTranscriptScroller) -> Bool {
+            guard let source, let window, let scroll, let document, let clip else { return false }
+            return isCurrent() && controller.view === source && source.controller === controller
+                && source.window === window && source.enclosingScrollView === scroll
+                && scroll.documentView === document && scroll.contentView === clip
+        }
+    }
+
+    /// Captured immediately before the model inserts the page, so movement during HTTP waiting is respected.
+    func capturePrepend(rows: AskTranscriptRows, isCurrent: @escaping @MainActor () -> Bool) -> UUID? {
+        guard isCurrent(), !snapshot.liveScrolling, !snapshot.followsLatest,
+              let source = view, source.controller === self, source.window != nil,
+              let anchor = rows.capture(in: source) else { return nil }
+        let operation = Prepend(anchor: anchor, rows: rows, source: source, isCurrent: isCurrent)
+        prepend = operation
+        snapshot.following = false
+        snapshot.pinning = false
+        return operation.id
+    }
+
+    func restorePrepend(_ id: UUID, materialize: (String, UnitPoint) -> Void) {
+        guard let operation = prepend, operation.id == id, operation.matches(self),
+              let clip = operation.clip else { cancelPrepend(id)
+            return
+        }
+        // The signed anchor keeps the same row offset while the lazy stack materializes that turn.
+        let available = clip.bounds.height - operation.anchor.rowHeight
+        let y = abs(available) > 0.5 ? operation.anchor.viewportOffset / available : 0
+        operation.restoring = true
+        movingPrepend = true
+        materialize(operation.anchor.id, UnitPoint(x: 0.5, y: y))
+        movingPrepend = false
+        queuePrependCorrection()
+    }
+
+    func cancelPrepend(_ id: UUID? = nil) {
+        if id == nil || prepend?.id == id { prepend = nil }
+    }
+
+    private func queuePrependCorrection() {
+        guard let operation = prepend, operation.restoring, !operation.correctionQueued else { return }
+        operation.correctionQueued = true
+        DispatchQueue.main.async { [weak self] in
+            operation.correctionQueued = false
+            guard let self, self.prepend === operation, operation.restoring else { return }
+            guard operation.matches(self),
+                  let source = operation.source, let scroll = operation.scroll, let document = operation.document,
+                  let clip = operation.clip else { self.prepend = nil
+                return
+            }
+            guard let delta = operation.rows.originDelta(for: operation.anchor, in: source) else { self.prepend = nil
+                return
+            }
+            if abs(delta) <= 0.5 || operation.corrected { self.prepend = nil
+                return
+            }
+            let origin = clip.bounds.origin
+            let y = min(max(document.bounds.minY, origin.y + delta), max(document.bounds.minY, document.bounds.maxY - clip.bounds.height))
+            guard abs(y - origin.y) > 0.5 else { self.prepend = nil
+                return
+            }
+            operation.corrected = true
+            self.movingPrepend = true
+            clip.scroll(to: NSPoint(x: origin.x, y: y))
+            scroll.reflectScrolledClipView(clip)
+            self.movingPrepend = false
+            self.queuePrependCorrection()
+        }
+    }
 
     init(observation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil) {
         self.observation = observation
@@ -84,6 +181,13 @@ final class AskTranscriptScroller {
             displayScale: scale, target: .some(.none)
         ))
         guard let candidate else { return false }
+        if prepend != nil {
+            if !movingPrepend, let prior, candidate.sameSize(as: prior), candidate.contentEnd != prior.contentEnd {
+                cancelPrepend()
+            } else {
+                queuePrependCorrection()
+            }
+        }
         snapshot.geometry = candidate
         if !snapshot.liveScrolling {
             let atEnd = candidate.nearLatest ?? true
@@ -111,6 +215,7 @@ final class AskTranscriptScroller {
 
     func liveScrollChanged(_ live: Bool, from source: AskLiveScrollView) {
         guard view === source, source.controller === self else { return }
+        if live { cancelPrepend() }
         snapshot.liveScrolling = live
         if live { snapshot.pinning = false }
         if !live {
@@ -138,6 +243,7 @@ final class AskTranscriptScroller {
     }
 
     func jumpToLatest() {
+        cancelPrepend()
         observation?(DesktopChatScrollObservation(kind: .jumpRequest, target: .some(.none), requestedTarget: .bottom))
         snapshot.following = true
         snapshot.pinning = true
@@ -146,12 +252,14 @@ final class AskTranscriptScroller {
     }
 
     func beginReadingEarlier() {
+        cancelPrepend()
         snapshot.following = false
         snapshot.pinning = false
         publishSnapshot()
     }
 
     func resetConversation() {
+        cancelPrepend()
         let live = snapshot.liveScrolling
         snapshot = AskTranscriptSnapshot()
         snapshot.liveScrolling = live
@@ -165,13 +273,16 @@ final class AskTranscriptScroller {
     }
 
     func resetGeometry() {
+        cancelPrepend()
         snapshot.geometry = nil
         observation?(DesktopChatScrollObservation(kind: .apiReset))
         publishSnapshot()
     }
 
     func attachmentEnded(_ source: AskLiveScrollView) {
-        guard view === source, snapshot.liveScrolling else { return }
+        guard view === source else { return }
+        cancelPrepend()
+        guard snapshot.liveScrolling else { return }
         snapshot.following = snapshot.geometry?.nearLatest ?? snapshot.following
         snapshot.liveScrolling = false
         snapshot.pinning = false

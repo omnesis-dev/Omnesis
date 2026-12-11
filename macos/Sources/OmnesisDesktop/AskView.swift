@@ -77,6 +77,8 @@ private struct DesktopAskContent: View {
     @FocusState private var composerFocused: Bool
     @State private var scrollSnapshot = AskTranscriptSnapshot()
     @State private var scroller: AskTranscriptScroller
+    @State private var transcriptRows = AskTranscriptRows()
+    @State private var prependRequest: UUID?
 
     @MainActor init(
         context: DesktopAPIContext?,
@@ -267,12 +269,14 @@ private struct DesktopAskContent: View {
                     LazyVStack(alignment: .leading, spacing: 28) {
                         if engine.hasOlderMessages {
                             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
-                                .onAppear { Task { await engine.loadOlderMessages() } }
+                                .onAppear { Task { await loadEarlierMessages() } }
                                 .accessibilityLabel("Loading earlier messages")
                         }
                         if let origin = engine.conversationOrigin { AskOriginCard(origin: origin) }
                         ForEach(engine.turns) { turn in
-                            AskTurnView(turn: turn).id(turn.id)
+                            AskTurnView(turn: turn)
+                                .background(AskTranscriptRowMarker(id: turn.id, rows: transcriptRows))
+                                .id(turn.id)
                         }
                         if engine.workingIndicatorActive { AskWorkingIndicator().padding(.leading, 26) }
                         if !engine.planItems.isEmpty { AskPlanPanel(items: engine.planItems) }
@@ -284,6 +288,11 @@ private struct DesktopAskContent: View {
                 }
                 .accessibilityIdentifier("chat-transcript")
                 .onChange(of: engine.transcriptVersion) { scroller.transcriptChanged() }
+                .onChange(of: prependRequest) { _, request in
+                    guard let request else { return }
+                    prependRequest = nil
+                    scroller.restorePrepend(request) { id, anchor in proxy.scrollTo(id, anchor: anchor) }
+                }
                 .onChange(of: engine.pendingReadingAnchor, initial: true) {
                     // A reopened conversation starts at the top of the reply not yet read; a turn
                     // already in flight follows the bottom instead.
@@ -303,6 +312,24 @@ private struct DesktopAskContent: View {
                 }
             }.frame(height: 34).padding(.horizontal, 24).padding(.bottom, 8)
         }
+    }
+
+    private func loadEarlierMessages() async {
+        let engine = engine, session = engine.sessionId, context = context, store = store, scroller = scroller
+        let chat = chat, revision = chat.attachRevision
+        let current: @MainActor () -> Bool = {
+            engine.sessionId == session && chat.attachRevision == revision && store.apiContext === context && (context?.isCurrent ?? true)
+        }
+        var operation: UUID?
+        let loaded = await engine.loadOlderMessages(beforePrepend: {
+            guard current() else { return }
+            operation = scroller.capturePrepend(rows: transcriptRows, isCurrent: current)
+        })
+        guard let operation else { return }
+        guard loaded, current() else { scroller.cancelPrepend(operation)
+            return
+        }
+        prependRequest = operation
     }
 
     /// One plain sentence about the state of the conversation, when there is something to say.
