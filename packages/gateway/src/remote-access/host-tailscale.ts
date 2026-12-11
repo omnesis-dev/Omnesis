@@ -21,16 +21,17 @@
  */
 
 import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import {
   type TailscaleCliCandidate,
   tailscaleCliCandidates,
-  tailscaleCliEnv,
   tailscaleIsRunningStatus,
 } from "@omnesis/core";
 
-const execFileAsync = promisify(execFile);
+import {
+  assertProcessCleanupConfirmed,
+  hasUnconfirmedProcessCleanup,
+  processLauncher,
+} from "../process-launcher/index.js";
 const NOT_RUNNING =
   "Tailscale is installed on this computer but not running or not signed in. Open Tailscale and sign in.";
 const NOT_INSTALLED = "Tailscale is not installed on this computer.";
@@ -90,13 +91,25 @@ export type RunCli = (
   timeoutMs: number,
 ) => Promise<string>;
 
-const liveRun: RunCli = async (candidate, args, timeoutMs) =>
-  (
-    await execFileAsync(candidate.file, args, {
-      timeout: timeoutMs,
-      env: tailscaleCliEnv(candidate),
-    })
-  ).stdout;
+export const runHostTailscale: RunCli = async (candidate, args, timeoutMs) => {
+  const result = await processLauncher().run(candidate.file, args, {
+    timeoutMs,
+    ...(candidate.bundledApp ? { env: { TAILSCALE_BE_CLI: "1" } } : {}),
+  });
+  assertProcessCleanupConfirmed(result);
+  const stdout = Buffer.from(result.stdout).toString("utf8");
+  if (result.failure || result.exitCode !== 0) {
+    throw Object.assign(new Error(result.failureMessage || result.stderr || "Tailscale failed"), {
+      code:
+        result.failure === "spawn" && result.failureMessage?.includes("ENOENT")
+          ? "ENOENT"
+          : undefined,
+      stdout,
+      stderr: result.stderr,
+    });
+  }
+  return stdout;
+};
 
 /** The address the gateway listens on, as Tailscale should forward to it. */
 export function gatewayTarget(port: number): string {
@@ -219,7 +232,7 @@ export class HostTailscaleService {
   constructor(
     private readonly port: number,
     private readonly candidates: TailscaleCliCandidate[] = tailscaleCliCandidates(),
-    private readonly run: RunCli = liveRun,
+    private readonly run: RunCli = runHostTailscale,
     private readonly inContainer: boolean = existsSync("/.dockerenv"),
   ) {}
 
@@ -289,6 +302,7 @@ export class HostTailscaleService {
       await this.run(found.running.candidate, this.publishArgs(publicly, port), PUBLISH_TIMEOUT_MS);
       return { ok: true, url: addressOn(found.running.dnsName, port) };
     } catch (error) {
+      if (hasUnconfirmedProcessCleanup(error)) throw error;
       return { ok: false, reason: refusalReason(error), command: commandOn(port) };
     }
   }
@@ -318,6 +332,7 @@ export class HostTailscaleService {
           PUBLISH_TIMEOUT_MS,
         );
       } catch (error) {
+        if (hasUnconfirmedProcessCleanup(error)) throw error;
         // Name only the ports still on: one already off would fail the command.
         const command = ports
           .slice(index)
@@ -349,7 +364,8 @@ export class HostTailscaleService {
         await this.run(found.candidate, ["serve", "status", "--json"], STATUS_TIMEOUT_MS),
       ) as ServeConfig | null;
       return servedPorts(config ?? {}, found.dnsName, this.port);
-    } catch {
+    } catch (error) {
+      if (hasUnconfirmedProcessCleanup(error)) throw error;
       return null;
     }
   }
@@ -376,6 +392,7 @@ export class HostTailscaleService {
         const version = typeof status.Version === "string" ? status.Version.split("-")[0]! : null;
         if (dnsName) return { installed, running: { candidate, dnsName, version } };
       } catch (error) {
+        if (hasUnconfirmedProcessCleanup(error)) throw error;
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") installed = true;
       }
     }
