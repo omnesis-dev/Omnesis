@@ -92,7 +92,7 @@ jobs:
         run: echo "OMNESIS_GRADLE_OFFLINE=true" >> "$GITHUB_ENV"
 
       - name: Set up Node for the controlled repository fixture
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -177,7 +177,7 @@ jobs:
       # See #1741 — reuse the resolved SDK jars even when a PR has no cache entry.
       # Sequential execution also reuses compilation outputs; no shared-cache
       # write or dependency archive is needed between the build and live E2E.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
