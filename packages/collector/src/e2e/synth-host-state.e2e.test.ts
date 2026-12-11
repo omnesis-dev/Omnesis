@@ -20,7 +20,7 @@ vi.mock("node:fs/promises", async (original) => {
     ...actual,
     async readFile(...args: unknown[]) {
       const path = String(args[0]);
-      if (reads.armed && path.endsWith("/file-identities.json")) {
+      if (reads.armed && path.split(/[\\/]/u).at(-1) === "file-identities.json") {
         reads.paths.push(path);
         if (reads.paths.length === 2) reads.release();
         // Both real providers have begun reading before either can publish.
