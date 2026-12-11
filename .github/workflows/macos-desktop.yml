@@ -69,7 +69,7 @@ jobs:
       - name: Install build dependencies
         run: scripts/ci/npm-ci.sh
       - name: Test portable update observation on macOS
-        run: npm run test:unit:vitest -- packages/cli/src/desktop/update-observation.test.ts
+        run: exec node scripts/run-check.mjs unit packages/cli/src/desktop/update-observation.test.ts
       - name: Prepare verified Node process fixture
         run: node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out macos/.node-fixture --cache "$RUNNER_TEMP/desktop-node-cache"
       - name: Prepare pinned Codex Keychain process fixture
