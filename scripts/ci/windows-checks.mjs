@@ -34,6 +34,10 @@ export const INSTALLER_TEST_EXCLUSIONS = [
 // PRs keep native boundaries and runtime integration coverage. Expensive CLI
 // and service decision matrices run in the complete daily/manual unit lane.
 export const FOCUSED_UNIT_FILES = [
+  "scripts/instance-token.test.mjs",
+  "packages/gateway/src/http/routes/admin/managed-installation.test.ts",
+  "packages/core/src/source-build-identity.test.ts",
+  "packages/cli/src/commands/update.test.ts",
   "scripts/release/stage-runtime.test.mjs",
   "packages/gateway/src/data/migration-import-order.test.ts",
   "packages/providers/whatsapp/src/credential-state.test.ts",
