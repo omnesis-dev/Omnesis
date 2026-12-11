@@ -75,17 +75,8 @@ private struct DesktopAskContent: View {
 
     @State private var navigation = AskNavigation()
     @FocusState private var composerFocused: Bool
-    @State private var scrollGeometry: DesktopChatScrollGeometry?
-    @State private var scrollTarget: String? = "chat-bottom"
-    /// Whether the reader is following the latest message. Only the reader's own scrolling changes it, so a
-    /// layout change (rows measured, a resize, a header arriving) never counts as scrolling away.
-    @State private var following = true
-    @State private var liveScrolling = false
-    /// Set while the transcript itself is moving to the end, so its own scrolling is not read as the reader's.
-    @State private var pinning = false
-    /// The transcript's own scroll view, which knows the real end of its document.
-    @State private var scroller = AskTranscriptScroller()
-    private let scrollObservation: (@Sendable (DesktopChatScrollObservation) -> Void)?
+    @State private var scrollSnapshot = AskTranscriptSnapshot()
+    @State private var scroller: AskTranscriptScroller
 
     @MainActor init(
         context: DesktopAPIContext?,
@@ -94,42 +85,11 @@ private struct DesktopAskContent: View {
     ) {
         self.context = context
         self.chat = chat
-        self.scrollObservation = scrollObservation
+        _scroller = State(initialValue: AskTranscriptScroller(observation: scrollObservation))
     }
 
     private var engine: AgentCoordinator {
         chat.engine
-    }
-
-    private func followsLatest(_ context: DesktopChatScrollObservation.Kind) -> Bool {
-        let geometry = scrollGeometry
-        let follows = (following && !liveScrolling) || (geometry?.nearLatest ?? true)
-        scrollObservation?(DesktopChatScrollObservation(
-            kind: context, prior: geometry, followsLatest: follows, target: .init(scrollTarget)
-        ))
-        return follows
-    }
-
-    /// Scrolls to the end once the current layout pass has finished. A scroll made inside the pass that resized the
-    /// transcript lands against row heights SwiftUI is still estimating, and can stop short of the real end.
-    ///
-    /// The scroll view itself is moved to the end of its document. Asking SwiftUI to scroll to the bottom marker
-    /// uses where the marker was before the latest rows grew, so it can stop short again and again by the height of
-    /// the newest text, and it would undo the scroll view's own move to the end.
-    private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        DispatchQueue.main.async { [scroller] in
-            if !scroller.scrollToEnd() { proxy.scrollTo("chat-bottom", anchor: .bottom) }
-        }
-    }
-
-    private var transcriptPosition: Binding<String?> {
-        guard let scrollObservation else { return $scrollTarget }
-        return Binding(get: { scrollTarget }, set: { value, transaction in
-            scrollObservation(DesktopChatScrollObservation(
-                kind: .bindingWriteback, target: .init(scrollTarget), requestedTarget: .init(value)
-            ))
-            $scrollTarget.transaction(transaction).wrappedValue = value
-        })
     }
 
     var body: some View {
@@ -213,16 +173,8 @@ private struct DesktopAskContent: View {
                 do { try await Task.sleep(for: .seconds(supported ? 2 : 60)) } catch { return }
             }
         }
-        .onChange(of: chat.conversationId) {
-            scrollTarget = "chat-bottom"
-            following = true
-            scrollObservation?(DesktopChatScrollObservation(kind: .conversationReset))
-            scrollGeometry = nil
-        }
-        .onChange(of: store.api.map(ObjectIdentifier.init)) {
-            scrollObservation?(DesktopChatScrollObservation(kind: .apiReset))
-            scrollGeometry = nil
-        }
+        .onChange(of: chat.conversationId) { scroller.resetConversation() }
+        .onChange(of: store.api.map(ObjectIdentifier.init)) { scroller.resetGeometry() }
         .onChange(of: chat.opening) { if chat.opening { navigation.showsSources = false } }
         .onChange(of: chat.announcementRevision) { AccessibilityNotification.Announcement(chat.announcement).post() }
         .onChange(of: scenePhase, initial: true) {
@@ -325,95 +277,25 @@ private struct DesktopAskContent: View {
                         if engine.workingIndicatorActive { AskWorkingIndicator().padding(.leading, 26) }
                         if !engine.planItems.isEmpty { AskPlanPanel(items: engine.planItems) }
                         if engine.isResearchWorkspaceActive { AskResearchWorkspace(panels: engine.researchPanels) }
-                        Color.clear.frame(height: 1).id("chat-bottom")
                     }
-                    .scrollTargetLayout().padding(.horizontal, 32).padding(.vertical, 24)
-                    .onGeometryChange(for: DesktopChatScrollGeometry.self) { geometry in
-                        DesktopChatScrollGeometry(
-                            contentEnd: geometry.frame(in: .named("chat-scroll")).maxY,
-                            viewportHeight: geometry.bounds(of: .named("chat-scroll"))?.height,
-                            contentHeight: geometry.size.height
-                        )
-                    } action: { raw in
-                        let prior = scrollGeometry
-                        let raw = scroller.geometry ?? raw
-                        let candidate = raw.normalized(displayScale: displayScale)
-                        let decision: DesktopChatScrollObservation.Decision =
-                            candidate == nil ? .invalid : candidate == prior ? .unchanged : .assignmentRequested
-                        scrollObservation?(DesktopChatScrollObservation(
-                            kind: .geometry, raw: raw, prior: prior, candidate: candidate, decision: decision,
-                            displayScale: displayScale, target: .init(scrollTarget)
-                        ))
-                        if let candidate, candidate != prior { scrollGeometry = candidate }
-                        guard let candidate, !liveScrolling else { return }
-                        let atEnd = candidate.nearLatest ?? true
-                        if pinning {
-                            // Rows measured on the way down can leave the first move short; keep going to the end.
-                            if atEnd { pinning = false } else { scrollToEnd(proxy) }
-                        } else if let prior, candidate.sameSize(as: prior) {
-                            // Only the position moved, so the reader scrolled: by wheel or keyboard.
-                            if candidate.contentEnd != prior.contentEnd {
-                                following = atEnd
-                                if !atEnd, scrollTarget == "chat-bottom" { scrollTarget = nil }
-                            }
-                        } else if following {
-                            // The layout changed under a reader who follows the latest message. The position binding
-                            // may already name the bottom, so only an explicit scroll keeps the end in view, and it is
-                            // made even when this measurement reads as the end: rows not yet measured can make the
-                            // scroll view's own end differ from it.
-                            pinning = !atEnd
-                            scrollToEnd(proxy)
-                        }
-                    }
-                    .background(AskLiveScroll(
-                        scroller: scroller, followsEnd: { following && !liveScrolling },
-                        isPinning: { pinning && !liveScrolling }
-                    ) { live in
-                        liveScrolling = live
-                        if live { pinning = false }
-                        if !live {
-                            if let geometry = scroller.geometry?.normalized(displayScale: displayScale) {
-                                scrollGeometry = geometry
-                            }
-                            following = scrollGeometry?.nearLatest ?? following
-                            if !following, scrollTarget == "chat-bottom" { scrollTarget = nil }
-                        }
-                    })
+                    .padding(.horizontal, 32).padding(.vertical, 24)
+                    .background(AskLiveScroll(scroller: scroller, displayScale: displayScale) { scrollSnapshot = $0 })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
-                .scrollPosition(id: transcriptPosition, anchor: .bottom)
-                .accessibilityIdentifier("chat-transcript").coordinateSpace(name: "chat-scroll")
-                .onChange(of: engine.transcriptVersion) {
-                    if followsLatest(.streamEvaluation), scrollTarget != "chat-bottom" {
-                        scrollObservation?(DesktopChatScrollObservation(
-                            kind: .streamRequest, target: .init(scrollTarget), requestedTarget: .bottom
-                        ))
-                        scrollTarget = "chat-bottom"
-                    }
-                }
+                .accessibilityIdentifier("chat-transcript")
+                .onChange(of: engine.transcriptVersion) { scroller.transcriptChanged() }
                 .onChange(of: engine.pendingReadingAnchor, initial: true) {
                     // A reopened conversation starts at the top of the reply not yet read; a turn
                     // already in flight follows the bottom instead.
                     guard engine.pendingReadingAnchor != nil, let anchor = engine.takeReadingAnchor(), !engine.busy else { return }
-                    following = false
-                    pinning = false
-                    if scrollTarget == "chat-bottom" { scrollTarget = nil }
+                    scroller.beginReadingEarlier()
                     proxy.scrollTo(anchor, anchor: .top)
                 }
             }
             HStack {
                 Spacer()
-                if !followsLatest(.footerEvaluation) {
-                    Button("Jump to latest", systemImage: "arrow.down") {
-                        scrollObservation?(DesktopChatScrollObservation(
-                            kind: .jumpRequest, target: .init(scrollTarget), requestedTarget: .bottom
-                        ))
-                        following = true
-                        pinning = true
-                        // The lazy bottom marker can still use estimated row heights. Let the native
-                        // document own this move so a later binding write cannot undo its real end.
-                        scrollTarget = nil
-                        DispatchQueue.main.async { [scroller] in _ = scroller.scrollToEnd() }
+                if !scroller.followsLatest(.footerEvaluation, using: scrollSnapshot) {
+                    Button("Jump to latest", systemImage: "arrow.down") { scroller.jumpToLatest()
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityIdentifier("chat-jump-latest")

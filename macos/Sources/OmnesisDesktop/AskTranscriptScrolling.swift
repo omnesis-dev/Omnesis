@@ -34,59 +34,223 @@ struct DesktopChatScrollGeometry: Equatable, Sendable {
     }
 }
 
-/// Tells the transcript when the reader starts and stops scrolling it by hand: a trackpad or Magic Mouse gesture, or
-/// dragging the scroller. Placed inside the scroll view's content so it finds that scroll view and no other.
-///
-/// It also keeps the end of the transcript in view while it grows. The transcript's document can reach its new height after SwiftUI has
-/// measured the content and scrolled to the
-/// end, and SwiftUI then reports nothing further, which leaves the newest text below the window. So while the reader
-/// follows the latest message, every change in the document's height scrolls the scroll view itself to its end.
+struct AskTranscriptSnapshot: Equatable, Sendable {
+    var geometry: DesktopChatScrollGeometry?
+    var following = true
+    var liveScrolling = false
+    var pinning = false
+
+    var followsLatest: Bool {
+        (following && !liveScrolling) || (geometry?.nearLatest ?? true)
+    }
+}
+
+/// Owns native scroll policy synchronously; SwiftUI receives a read-only projection after layout completes.
+@MainActor
+final class AskTranscriptScroller {
+    private(set) weak var view: AskLiveScrollView?
+    private(set) var snapshot = AskTranscriptSnapshot()
+    private var displayScale: CGFloat = 1
+    private var snapshotChanged: ((AskTranscriptSnapshot) -> Void)?
+    private let observation: (@Sendable (DesktopChatScrollObservation) -> Void)?
+    private var publicationQueued = false
+    private var publishedSnapshot: AskTranscriptSnapshot?
+
+    init(observation: (@Sendable (DesktopChatScrollObservation) -> Void)? = nil) {
+        self.observation = observation
+    }
+
+    var followsEnd: Bool {
+        snapshot.following && !snapshot.liveScrolling
+    }
+
+    func attach(_ source: AskLiveScrollView, displayScale: CGFloat, snapshotChanged: @escaping (AskTranscriptSnapshot) -> Void) {
+        if let previous = view, previous !== source { attachmentEnded(previous) }
+        if view !== source { publishedSnapshot = nil }
+        view = source
+        self.displayScale = displayScale
+        self.snapshotChanged = snapshotChanged
+    }
+
+    @discardableResult
+    func observe(_ raw: DesktopChatScrollGeometry, from source: AskLiveScrollView, restoringAttachment: Bool = false) -> Bool {
+        guard view === source, source.controller === self else { return false }
+        let scale = source.window?.backingScaleFactor ?? displayScale
+        let prior = snapshot.geometry
+        let candidate = raw.normalized(displayScale: scale)
+        observation?(DesktopChatScrollObservation(
+            kind: .geometry, raw: raw, prior: prior, candidate: candidate,
+            decision: candidate == nil ? .invalid : candidate == prior ? .unchanged : .assignmentRequested,
+            displayScale: scale, target: .some(.none)
+        ))
+        guard let candidate else { return false }
+        snapshot.geometry = candidate
+        if !snapshot.liveScrolling {
+            let atEnd = candidate.nearLatest ?? true
+            if restoringAttachment {
+                // Covering and restoring this Ask page must preserve the reader's earlier follow choice.
+                if snapshot.following { snapshot.pinning = !atEnd
+                    requestEnd()
+                }
+            } else if let prior, candidate.sameSize(as: prior),
+                      let end = candidate.contentEnd, let previousEnd = prior.contentEnd, end > previousEnd, !atEnd {
+                snapshot.following = false
+                snapshot.pinning = false
+            } else if snapshot.pinning {
+                if atEnd { snapshot.pinning = false } else { requestEnd() }
+            } else if let prior, candidate.sameSize(as: prior) {
+                if candidate.contentEnd != prior.contentEnd { snapshot.following = atEnd }
+            } else if snapshot.following {
+                snapshot.pinning = !atEnd
+                requestEnd()
+            }
+        }
+        publishSnapshot()
+        return true
+    }
+
+    func liveScrollChanged(_ live: Bool, from source: AskLiveScrollView) {
+        guard view === source, source.controller === self else { return }
+        snapshot.liveScrolling = live
+        if live { snapshot.pinning = false }
+        if !live {
+            let scale = source.window?.backingScaleFactor ?? displayScale
+            if let geometry = source.geometry?.normalized(displayScale: scale) { snapshot.geometry = geometry }
+            snapshot.following = snapshot.geometry?.nearLatest ?? snapshot.following
+        }
+        publishSnapshot()
+    }
+
+    func followsLatest(_ kind: DesktopChatScrollObservation.Kind, using projection: AskTranscriptSnapshot? = nil) -> Bool {
+        let selected = projection ?? snapshot
+        observation?(DesktopChatScrollObservation(
+            kind: kind, prior: selected.geometry, followsLatest: selected.followsLatest, target: .some(.none)
+        ))
+        return selected.followsLatest
+    }
+
+    func transcriptChanged() {
+        guard !snapshot.liveScrolling, followsLatest(.streamEvaluation) else { return }
+        snapshot.following = true
+        observation?(DesktopChatScrollObservation(kind: .streamRequest, target: .some(.none), requestedTarget: .bottom))
+        requestEnd()
+        publishSnapshot()
+    }
+
+    func jumpToLatest() {
+        observation?(DesktopChatScrollObservation(kind: .jumpRequest, target: .some(.none), requestedTarget: .bottom))
+        snapshot.following = true
+        snapshot.pinning = true
+        requestEnd()
+        publishSnapshot()
+    }
+
+    func beginReadingEarlier() {
+        snapshot.following = false
+        snapshot.pinning = false
+        publishSnapshot()
+    }
+
+    func resetConversation() {
+        let live = snapshot.liveScrolling
+        snapshot = AskTranscriptSnapshot()
+        snapshot.liveScrolling = live
+        // An end move can be a no-op; retain a physical prior for the next reader input.
+        if let source = view, source.controller === self, let window = source.window {
+            snapshot.geometry = source.geometry?.normalized(displayScale: window.backingScaleFactor)
+        }
+        observation?(DesktopChatScrollObservation(kind: .conversationReset))
+        requestEnd()
+        publishSnapshot()
+    }
+
+    func resetGeometry() {
+        snapshot.geometry = nil
+        observation?(DesktopChatScrollObservation(kind: .apiReset))
+        publishSnapshot()
+    }
+
+    func attachmentEnded(_ source: AskLiveScrollView) {
+        guard view === source, snapshot.liveScrolling else { return }
+        snapshot.following = snapshot.geometry?.nearLatest ?? snapshot.following
+        snapshot.liveScrolling = false
+        snapshot.pinning = false
+        publishSnapshot()
+    }
+
+    func detach(_ source: AskLiveScrollView) {
+        guard view === source else { return }
+        attachmentEnded(source)
+        view = nil
+        snapshotChanged = nil
+        publishedSnapshot = nil
+    }
+
+    private func requestEnd() {
+        guard followsEnd, let source = view, let window = source.window,
+              let scroll = source.enclosingScrollView, let document = scroll.documentView else { return }
+        let clip = scroll.contentView
+        DispatchQueue.main.async { [weak self, weak source, weak window, weak scroll, weak document, weak clip] in
+            guard let self, let source, let window, let scroll, let document, let clip,
+                  self.view === source, source.controller === self, source.window === window,
+                  source.enclosingScrollView === scroll, scroll.documentView === document,
+                  scroll.contentView === clip, self.followsEnd else { return }
+            source.scrollToDocumentEnd()
+        }
+    }
+
+    private func publishSnapshot() {
+        guard !publicationQueued else { return }
+        publicationQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.publicationQueued = false
+            let projection = self.snapshot
+            guard let receive = self.snapshotChanged, projection != self.publishedSnapshot else { return }
+            self.publishedSnapshot = projection
+            receive(projection)
+        }
+    }
+}
+
+/// Reports geometry only from this transcript's own native scroll view.
 struct AskLiveScroll: NSViewRepresentable {
     let scroller: AskTranscriptScroller
-    let followsEnd: () -> Bool
-    let isPinning: () -> Bool
-    let changed: (Bool) -> Void
+    let displayScale: CGFloat
+    let snapshotChanged: (AskTranscriptSnapshot) -> Void
 
     func makeNSView(context _: Context) -> AskLiveScrollView {
         let view = AskLiveScrollView()
-        view.followsEnd = followsEnd
-        view.isPinning = isPinning
-        view.changed = changed
-        scroller.view = view
+        configure(view)
         return view
     }
 
     func updateNSView(_ view: AskLiveScrollView, context _: Context) {
-        view.followsEnd = followsEnd
-        view.isPinning = isPinning
-        view.changed = changed
-        scroller.view = view
-    }
-}
-
-/// Reaches the transcript's scroll view from the page, to move it to the end of its document.
-@MainActor
-final class AskTranscriptScroller {
-    weak var view: AskLiveScrollView?
-
-    var geometry: DesktopChatScrollGeometry? {
-        view?.geometry
+        configure(view)
     }
 
-    /// False when the transcript's scroll view is not there yet.
-    func scrollToEnd() -> Bool {
-        guard let view else { return false }
-        view.scrollToDocumentEnd()
-        return true
+    private func configure(_ view: AskLiveScrollView) {
+        let replacingController = view.controller !== scroller
+        if replacingController { view.controller?.detach(view) }
+        view.controller = scroller
+        scroller.attach(view, displayScale: displayScale, snapshotChanged: snapshotChanged)
+        view.refreshObservation(forcePrime: replacingController)
+    }
+
+    static func dismantleNSView(_ view: AskLiveScrollView, coordinator _: ()) {
+        view.controller?.detach(view)
+        view.controller = nil
     }
 }
 
 final class AskLiveScrollView: NSView {
-    var followsEnd: (() -> Bool)?
-    var isPinning: (() -> Bool)?
-    var changed: ((Bool) -> Void)?
+    weak var controller: AskTranscriptScroller?
     private var observers: [NSObjectProtocol] = []
-    private var documentBounds: CGRect?
+    private weak var observedWindow: NSWindow?
+    private weak var observedScroll: NSScrollView?
+    private weak var observedDocument: NSView?
+    private weak var observedClip: NSClipView?
+    private var needsAttachmentPrime = true
 
     var geometry: DesktopChatScrollGeometry? {
         guard let scroll = enclosingScrollView, let document = scroll.documentView else { return nil }
@@ -99,48 +263,89 @@ final class AskLiveScrollView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        observers = []
-        documentBounds = nil
-        guard window != nil, let scroll = enclosingScrollView else { return }
-        observers = [(NSScrollView.willStartLiveScrollNotification, true), (NSScrollView.didEndLiveScrollNotification, false)]
-            .map { name, live in
-                NotificationCenter.default.addObserver(forName: name, object: scroll, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.changed?(live) }
-                }
-            }
-        guard let document = scroll.documentView else { return }
-        document.postsFrameChangedNotifications = true
-        documentBounds = document.bounds
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification, object: document, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.documentResized() }
-        })
+        refreshObservation()
     }
 
-    private func documentResized() {
-        guard let scroll = enclosingScrollView, let document = scroll.documentView else { return }
-        let bounds = document.bounds
-        guard let previous = documentBounds, bounds != previous else {
-            documentBounds = bounds
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        refreshObservation()
+    }
+
+    func refreshObservation(forcePrime: Bool = false) {
+        guard let window, let scroll = enclosingScrollView, let document = scroll.documentView else {
+            endObservation()
             return
         }
-        documentBounds = bounds
-        // Preserve an existing end position or finish an explicit move to the end through late row measurements.
-        // A reader scrolling away cancels pinning and must not be pulled back by the resulting layout changes.
-        let clip = scroll.contentView.bounds
-        let gapBefore = document.isFlipped ? previous.maxY - clip.maxY : clip.minY - previous.minY
-        guard isPinning?() == true || gapBefore <= DesktopChatScrollGeometry.latestTolerance else { return }
-        scrollToDocumentEnd()
-        // SwiftUI can still place the content within the same update that resized the document; look again once
-        // it has finished.
-        DispatchQueue.main.async { [weak self] in self?.scrollToDocumentEnd() }
+        let clip = scroll.contentView
+        if observedWindow === window, observedScroll === scroll, observedDocument === document, observedClip === clip {
+            if forcePrime { needsAttachmentPrime = true
+                publishGeometry()
+            }
+            return
+        }
+        endObservation()
+        observedWindow = window
+        observedScroll = scroll
+        observedDocument = document
+        observedClip = clip
+        observers = [(NSScrollView.willStartLiveScrollNotification, true), (NSScrollView.didEndLiveScrollNotification, false)]
+            .map { name, live in
+                NotificationCenter.default.addObserver(forName: name, object: scroll, queue: .main) {
+                    [weak self, weak window, weak scroll, weak document, weak clip] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, self.matches(window: window, scroll: scroll, document: document, clip: clip) else { return }
+                        self.controller?.liveScrollChanged(live, from: self)
+                    }
+                }
+            }
+        clip.postsBoundsChangedNotifications = true
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+        ) { [weak self, weak window, weak scroll, weak document, weak clip] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.matches(window: window, scroll: scroll, document: document, clip: clip) else { return }
+                self.publishGeometry()
+            }
+        })
+        document.postsFrameChangedNotifications = true
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: document, queue: .main
+        ) { [weak self, weak window, weak scroll, weak document, weak clip] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.matches(window: window, scroll: scroll, document: document, clip: clip) else { return }
+                self.publishGeometry()
+            }
+        })
+        // Establish a prior physical position before any reader input or queued end move can occur.
+        publishGeometry()
     }
 
-    /// Moves the scroll view to the end of its document while the reader follows the latest message.
+    private func matches(window: NSWindow?, scroll: NSScrollView?, document: NSView?, clip: NSClipView?) -> Bool {
+        guard let window, let scroll, let document, let clip else { return false }
+        return self.window === window && enclosingScrollView === scroll && scroll.documentView === document && scroll.contentView === clip
+    }
+
+    private func endObservation() {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        observedWindow = nil
+        observedScroll = nil
+        observedDocument = nil
+        observedClip = nil
+        needsAttachmentPrime = true
+        controller?.attachmentEnded(self)
+    }
+
+    func publishGeometry() {
+        guard window != nil, let geometry else { return }
+        if controller?.observe(geometry, from: self, restoringAttachment: needsAttachmentPrime) == true {
+            needsAttachmentPrime = false
+        }
+    }
+
     func scrollToDocumentEnd() {
-        guard followsEnd?() == true, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+        guard let controller, controller.view === self, controller.followsEnd,
+              let scroll = enclosingScrollView, let document = scroll.documentView else { return }
         let clip = scroll.contentView
         let end = document.isFlipped ? max(document.bounds.minY, document.bounds.maxY - clip.bounds.height) : document.bounds.minY
         guard abs(clip.bounds.origin.y - end) > 0.5 else { return }
@@ -152,23 +357,16 @@ final class AskLiveScrollView: NSView {
         nil
     }
 
-    deinit {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-    }
+    deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 }
 
 struct DesktopChatScrollObservation: Sendable {
     enum Kind: String,
-        Sendable { case geometry, footerEvaluation, streamEvaluation, conversationReset, apiReset, bindingWriteback, streamRequest,
+        Sendable { case geometry, footerEvaluation, streamEvaluation, conversationReset, apiReset, streamRequest,
                     jumpRequest
     }
 
-    enum Target: String, Sendable {
-        case none, bottom, row
-        init(_ id: String?) {
-            self = id == nil ? .none : id == "chat-bottom" ? .bottom : .row
-        }
-    }
+    enum Target: String, Sendable { case none, bottom }
 
     enum Decision: String, Sendable { case invalid, unchanged, assignmentRequested }
     let kind: Kind
