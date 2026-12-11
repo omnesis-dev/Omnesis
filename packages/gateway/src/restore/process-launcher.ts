@@ -66,7 +66,13 @@ export async function runRestoreProcess(
   signal.addEventListener("abort", stop, { once: true });
   try {
     if (signal.aborted) stop();
-    await owner.ready;
+    try {
+      await owner.ready;
+    } catch (error) {
+      if (cancelled || signal.aborted)
+        throw new DOMException("Backup restore was cancelled", "AbortError");
+      throw error;
+    }
     if (!cancelled) {
       const header = Buffer.alloc(4);
       header.writeUInt32BE(frame.length);

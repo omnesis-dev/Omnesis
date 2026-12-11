@@ -5,7 +5,7 @@ import { closeSync, constants, lstatSync, openSync, realpathSync, rmSync } from 
 import { resolve } from "node:path";
 import CipherDatabase from "better-sqlite3-multiple-ciphers";
 import { WatchStateStore } from "@omnesis/watch";
-import { fsyncFileSync } from "@omnesis/core";
+import { windowsPrivateInputIdentitySync, fsyncFileSync } from "@omnesis/core";
 import {
   openEncryptedSqlite,
   sqliteFileLooksPlaintext,
@@ -218,7 +218,10 @@ export function rebuildRestoredWatchDatabase(
 function identifier(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
+// Windows uses native owner/DACL and no-reparse proof. These snapshots bracket
+// SQLite access; they do not hold a file handle throughout the SQLite operation.
 function privateFile(path: string): string {
+  if (process.platform === "win32") return windowsPrivateInputIdentitySync(path);
   const info = lstatSync(path, { bigint: true });
   if (
     !info.isFile() ||

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import {
   generateInstallRootKey,
+  inspectWindowsPrivatePathSync,
   openSecretFileValueAsync,
   produceEncryptedArtifact,
   sealSecretFileValueAsync,
@@ -77,7 +78,12 @@ test("validates and rekeys history without importing queued actions, provider st
   expect(restored.callerId).toBe("restored-history");
   for (const key of ["controls", "token", "providerState", "terminalFailure"])
     expect(restored[key]).toBeUndefined();
-  expect((await stat(f.targetPath)).mode & 0o077).toBe(0);
+  if (process.platform === "win32")
+    expect(inspectWindowsPrivatePathSync(f.targetPath, "file")).toEqual({
+      private: true,
+      fixed: false,
+    });
+  else expect((await stat(f.targetPath)).mode & 0o077).toBe(0);
 });
 
 test("supported origin anchors retain hidden seed boundaries; unknown anchors never become ordinary chats", async () => {

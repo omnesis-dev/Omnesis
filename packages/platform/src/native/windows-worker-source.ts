@@ -93,7 +93,10 @@ public static class WindowsWorker {
     } else if(action=="regular-prefix") {
       OmnesisPrivateFile.ReadRegularPrefix(Text(data,"path",null),Number(data,"limit"));
     } else if(action=="read") {
-      OmnesisPrivateFile.Read(Text(data,"path",null),Number(data,"limit"),Text(data,"exactBasename",""),Text(data,"exactParentBasename",""));
+      OmnesisPrivateFile.Read(Text(data,"path",null),Number(data,"limit"),Text(data,"exactBasename",""),Text(data,"exactParentBasename",""),Flag(data,"privateInput",false));
+    } else if(action=="input-identity") {
+      if(Console.OpenStandardInput().ReadByte()!=-1) throw new InvalidDataException();
+      Console.Out.Write("{\"identity\":\""+OmnesisPrivateFile.InputIdentity(Text(data,"path",null))+"\"}");
     } else if(action=="delete") {
       OmnesisPrivateFile.DeleteExact(Text(data,"path",null),Text(data,"exactBasename",""),Text(data,"exactParentBasename",""));
     } else if(action=="cleanup") {
