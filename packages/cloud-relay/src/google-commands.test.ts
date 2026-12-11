@@ -423,6 +423,63 @@ test("CLI Google pairing refuses an unrelated admin token before OAuth and fence
   expect(await readFile(tokenFile, "utf8")).toBe("manual-new-token\n");
 });
 
+test("an existing CLI token is refused before its private bytes or OAuth are accessed", async () => {
+  const tokenFile = join(dir, "token");
+  await writeFile(tokenFile, "invented-existing-token\n");
+  const original = core.readSecretTextFileSync;
+  const read = vi.spyOn(core, "readSecretTextFileSync").mockImplementation((path, options) => {
+    if (path === tokenFile)
+      throw Object.assign(new Error("Invented private read refusal"), { code: "EPRIVATE" });
+    return original(path, options);
+  });
+  const pair = vi.fn(),
+    confirm = vi.fn();
+  await expect(
+    runGoogleDevicePairing(
+      {
+        OMNESIS_CONFIG_DIR: dir,
+        OMNESIS_CLOUD_RELAY_GOOGLE_DESKTOP_CLIENT_ID: "invented-desktop-client",
+      },
+      { pair, confirm },
+    ),
+  ).rejects.toMatchObject({ code: "CLOUD_CLIENT_TOKEN_COLLISION" });
+  expect(read.mock.calls.some(([path]) => path === tokenFile)).toBe(false);
+  expect(pair).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(await readFile(tokenFile, "utf8")).toBe("invented-existing-token\n");
+});
+
+test("CLI pairing keeps observed absence and refuses a token created during OAuth", async () => {
+  const tokenFile = join(dir, "token"),
+    pairingFile = join(dir, "cloud-relay/cli-device.json");
+  const read = vi.spyOn(core, "readSecretTextFileSync");
+  const pair = vi.fn(async () => {
+    expect(read.mock.calls.some(([path]) => path === tokenFile)).toBe(false);
+    await writeFile(tokenFile, "invented-later-token\n");
+    return {
+      gatewayUrl: vectors.gateway.publicOrigin,
+      gatewayFingerprint: "a".repeat(64),
+      gatewayCertificate: vectors.gateway.certificate,
+      token: "invented-paired-token",
+      kind: "cli" as const,
+      deviceId: vectors.gateway.gatewayId,
+      scopes: ["read:all"],
+    };
+  });
+  await expect(
+    runGoogleDevicePairing(
+      {
+        OMNESIS_CONFIG_DIR: dir,
+        OMNESIS_CLOUD_RELAY_GOOGLE_DESKTOP_CLIENT_ID: "invented-desktop-client",
+      },
+      { pair, confirm: vi.fn(async () => true) },
+    ),
+  ).rejects.toMatchObject({ code: "CLOUD_CLIENT_TOKEN_COLLISION" });
+  expect(pair).toHaveBeenCalledOnce();
+  expect(await readFile(tokenFile, "utf8")).toBe("invented-later-token\n");
+  await expect(readFile(pairingFile)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 test("a separate process publishing a fresh admin credential cannot be clobbered by CLI Google pairing", async () => {
   const { execFileSync } = await import("node:child_process");
   const { readdir } = await import("node:fs/promises");
