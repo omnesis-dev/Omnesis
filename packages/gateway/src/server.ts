@@ -26,6 +26,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
 import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
@@ -885,8 +886,7 @@ export function createServer(
     opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0")
       ? new PairingQrService({
           pairingKind: () => null,
-          discoverIdentities: async () =>
-            (await import("@omnesis/core")).discoverNetworkIdentities(),
+          discoverIdentities: discoverGatewayNetworkIdentities,
           listenPort: opts.port,
           advertisedLocalName: opts.advertisedPairingHost,
           hostNames: opts.pairingHostNames,
