@@ -82,7 +82,7 @@ export default defineSource({
     fakeLocalFlow("antigravity", universeAccounts("antigravity")[0] ?? "synthetic"),
   async create(options) {
     const sessions = loadSessions();
-    const root = materializeSyntheticFiles(options.host?.stateDir, "antigravity", [
+    const root = materializeSyntheticFiles(options.host, "antigravity", [
       { path: "conversation_summaries.db", content: "" },
       ...sessions.map((session) => ({
         path: `brain/${session.id}/.system_generated/logs/transcript_full.jsonl`,

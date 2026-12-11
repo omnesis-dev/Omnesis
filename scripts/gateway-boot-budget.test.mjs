@@ -284,8 +284,8 @@ describe("every E2E test that boots a gateway in its body", () => {
   };
 
   /**
-   * Milliseconds, with the shared budget substituted; undefined when not a plain
-   * sum or product. A conditional, such as a per-platform allowance, counts as
+   * A finite lower bound in milliseconds, with the shared budget substituted.
+   * Unknown expressions fail closed. A conditional, such as a per-platform allowance, counts as
    * its smaller branch, so the limit has to cover the boots on every platform.
    */
   const evaluate = (expr, consts, seen = new Set()) => {
@@ -296,7 +296,10 @@ describe("every E2E test that boots a gateway in its body", () => {
       if (whenTrue === undefined || whenFalse === undefined) return undefined;
       return Math.min(whenTrue, whenFalse);
     }
-    if (ts.isNumericLiteral(expr)) return Number(expr.text);
+    if (ts.isNumericLiteral(expr)) {
+      const value = Number(expr.text);
+      return Number.isFinite(value) ? value : undefined;
+    }
     if (ts.isCallExpression(expr) && expr.expression.getText() === "gatewayBootBudgetMs")
       return budgetMs;
     if (ts.isIdentifier(expr) && consts.has(expr.text) && !seen.has(expr.text)) {
@@ -306,11 +309,45 @@ describe("every E2E test that boots a gateway in its body", () => {
       const left = evaluate(expr.left, consts, seen);
       const right = evaluate(expr.right, consts, seen);
       if (left === undefined || right === undefined) return undefined;
-      if (expr.operatorToken.kind === ts.SyntaxKind.PlusToken) return left + right;
-      if (expr.operatorToken.kind === ts.SyntaxKind.AsteriskToken) return left * right;
+      const value =
+        expr.operatorToken.kind === ts.SyntaxKind.PlusToken
+          ? left + right
+          : expr.operatorToken.kind === ts.SyntaxKind.AsteriskToken
+            ? left * right
+            : undefined;
+      return Number.isFinite(value) ? value : undefined;
     }
     return undefined;
   };
+
+  it.each([
+    ["process.platform === 'win32' ? 500 : 25", 25],
+    ["process.platform === 'win32' ? 25 : 500", 25],
+    ["12_000 * (platform ? 500 : 25)", 300_000],
+    ["gatewayBootBudgetMs() + (platform ? 90_000 : 10_000)", budgetMs + 10_000],
+    ["platform ? (other ? 80 : 20) : 50", 20],
+    ["platform ? 500 : unknownBudget", undefined],
+    ["platform ? unknownBudget : 500", undefined],
+    ["platform ? 500 : -25", undefined],
+    ["1e309", undefined],
+    ["1e308 * 1e308", undefined],
+    ["0 * 1e309", undefined],
+    ["platform ? 25 : 1e309", undefined],
+  ])("uses the smallest proven budget for %s", (source, expected) => {
+    const sf = ts.createSourceFile("budget.ts", source, ts.ScriptTarget.Latest, true);
+    expect(evaluate(sf.statements[0].expression, new Map())).toBe(expected);
+  });
+
+  it("does not let a long platform budget hide an insufficient branch", () => {
+    const sf = ts.createSourceFile(
+      "budget.ts",
+      "gatewayBootBudgetMs() + (platform ? 90_000 : 0)",
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    expect(evaluate(sf.statements[0].expression, new Map())).toBe(budgetMs);
+    expect(evaluate(sf.statements[0].expression, new Map())).not.toBeGreaterThan(budgetMs);
+  });
 
   const bootsIn = (body) => {
     const harnesses = new Set();

@@ -84,7 +84,7 @@ export default defineSource({
   authFlow: async () => fakeLocalFlow("codex", universeAccounts("codex")[0] ?? "synthetic"),
   async create(options) {
     const root = materializeSyntheticFiles(
-      options.host?.stateDir,
+      options.host,
       "codex",
       loadSessions().map((session) => ({
         path: `sessions/${session.id}.jsonl`,

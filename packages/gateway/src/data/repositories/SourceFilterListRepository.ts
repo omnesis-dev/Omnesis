@@ -617,7 +617,9 @@ export function getFilterListDescendants(
 ): { ids: string[]; truncated: boolean } {
   const bound = Math.max(1, Math.floor(limit));
   // `UNION` keeps each id once, which is also what ends the walk on a list
-  // whose parents loop.
+  // whose parents loop. `CROSS JOIN` keeps `below` outermost in the recursive
+  // step, so each step is one seek of a node's children by parent; left to the
+  // planner, the step scans every item of the list per node, quadratic in its size.
   const rows = db
     .prepare<[FilterListKey & { itemId: string }], { id: string }>(
       `WITH RECURSIVE
@@ -635,8 +637,8 @@ export function getFilterListDescendants(
            UNION
            SELECT i.item_id
              FROM below
-             JOIN list
-             JOIN source_filter_items i INDEXED BY idx_source_filter_items_parent
+             CROSS JOIN list
+             CROSS JOIN source_filter_items i INDEXED BY idx_source_filter_items_parent
                ON i.source_id = list.source_id AND i.field = list.field
               AND i.device_id = list.device_id AND i.generation = list.generation
             WHERE i.parent_id = below.id

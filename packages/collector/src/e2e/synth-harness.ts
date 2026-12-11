@@ -49,6 +49,7 @@ import {
   hostingDeviceKinds,
   loadUniverse,
   sourceHostAssignments,
+  SYNTHETIC_INPUTS_DIR_ENV,
   type UniverseDeviceEntry,
   type UniverseMultiDeviceMode,
 } from "@omnesis/providers-synth-common";
@@ -563,6 +564,9 @@ export class SyntheticE2EHarness {
     // packages cache the active universe on first call, so this needs to
     // happen before the harness's dynamic source-descriptors import.
     process.env.OMNESIS_SYNTH_UNIVERSE = this.universe;
+    // Collectors hosting one account read the same invented input files, at
+    // the same paths, while each keeps its own state under `collectors/<id>`.
+    process.env[SYNTHETIC_INPUTS_DIR_ENV] = join(this.configDir, "synthetic-inputs");
   }
 
   async start(): Promise<void> {
@@ -817,7 +821,8 @@ export class SyntheticE2EHarness {
           gateway,
           engine,
           // Each simulated collector owns its configuration home. Hosts of
-          // one account must not share credentials, journals or fixture files.
+          // one account must not share credentials or journals; their invented
+          // input files are shared through the synthetic inputs directory.
           configDir: collectorConfigDir,
           ingestionContext: this.ingestionContext,
           ...(this.sourceMediaProcessing
@@ -1740,6 +1745,9 @@ export class SyntheticE2EHarness {
     for (const device of this.devices) {
       device.ws?.disconnect();
       device.engine.stopSyncLoop();
+    }
+    if (process.env[SYNTHETIC_INPUTS_DIR_ENV] === join(this.configDir, "synthetic-inputs")) {
+      delete process.env[SYNTHETIC_INPUTS_DIR_ENV];
     }
     let failed = false,
       failure: unknown;
