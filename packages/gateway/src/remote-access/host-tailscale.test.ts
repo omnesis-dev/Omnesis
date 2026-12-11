@@ -15,7 +15,6 @@ import {
   runHostTailscale,
 } from "./host-tailscale.js";
 
-
 const cli = { file: "tailscale", bundledApp: false };
 const running = JSON.stringify({
   BackendState: "Running",
