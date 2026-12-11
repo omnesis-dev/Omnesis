@@ -19,6 +19,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // See #1764 — cold Central downloads can exhaust retries before tests.
         mavenCentral()
     }
 }

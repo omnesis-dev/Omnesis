@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { afterEach, describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parse } from "yaml";
+import {
+  assertResolution,
+  includedModules,
+  pinnedDistribution,
+  repositoryServer,
+  transportInit,
+} from "./gradle-repository-fixture.mjs";
+
+const checksum = "1".repeat(64);
+const properties = `distributionUrl=https\\://services.gradle.org/distributions/gradle-8.11.1-bin.zip\ndistributionSha256Sum=${checksum}\n`;
+const servers = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+async function serve(scenario) {
+  const server = await repositoryServer();
+  servers.push(server);
+  server.select(scenario);
+  return server;
+}
+const artifactPath = "dev/omnesis/fixture/runtime-probe/1.0.0/runtime-probe-1.0.0.jar";
+
+describe("controlled Gradle repository fixture", () => {
+  test("the committed wrapper pins the official distribution used by the fixture", () => {
+    const committed = readFileSync(
+      resolve(import.meta.dirname, "../../android/gradle/wrapper/gradle-wrapper.properties"),
+      "utf8",
+    );
+    expect(pinnedDistribution(committed)).toEqual({
+      version: "8.11.1",
+      checksum: "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6",
+      directory: "gradle-8.11.1-bin",
+      slot: "bpt9gzteqjrbo1mjrsomdt32c",
+    });
+  });
+
+  test("Android CI prepares the pinned tools and runs the standalone fixture before its builds", () => {
+    const workflow = parse(
+      readFileSync(resolve(import.meta.dirname, "../../.github/workflows/android.yml"), "utf8"),
+    );
+    const steps = workflow.jobs["build-and-test"].steps;
+    const fixture = steps.findIndex(
+      (step) => step.run === "node scripts/ci/gradle-repository-fixture.mjs",
+    );
+    expect(fixture).toBeGreaterThan(0);
+    const preceding = steps.slice(0, fixture);
+    expect(
+      preceding.some(
+        (step) =>
+          step.uses?.startsWith("actions/setup-java@") && step.with["java-version"] === "17",
+      ),
+    ).toBe(true);
+    expect(
+      preceding.some(
+        (step) =>
+          step.uses?.startsWith("actions/setup-node@") && step.with["node-version"] === "24",
+      ),
+    ).toBe(true);
+    expect(
+      preceding.some((step) => step.run === "$GITHUB_WORKSPACE/scripts/ci/gradlew.sh --version"),
+    ).toBe(true);
+    expect(
+      steps.slice(fixture + 1).some((step) => step.run?.includes(":app:bundlePlayRelease")),
+    ).toBe(true);
+  });
+
+  test("uses the committed URL's exact prepared wrapper directory", () => {
+    expect(pinnedDistribution(properties)).toEqual({
+      version: "8.11.1",
+      checksum,
+      directory: "gradle-8.11.1-bin",
+      slot: "bpt9gzteqjrbo1mjrsomdt32c",
+    });
+    for (const invalid of [
+      properties.replace(/distributionSha256Sum=.+/, ""),
+      properties.replace("https", "http"),
+      properties.replace("services.gradle.org", "must-not-contact.invalid"),
+      properties.replace("-8.11.1-bin.zip", "-latest-bin.zip"),
+    ])
+      expect(() => pinnedDistribution(invalid)).toThrow();
+  });
+
+  test("refuses module paths that could leave the owned fixture", () => {
+    expect(includedModules('include(":app")\ninclude(":core-transport")')).toEqual([
+      "app",
+      "core-transport",
+    ]);
+    for (const name of [":../outside", "/outside", ":app/../../outside", ":"]) {
+      expect(() => includedModules(`include("${name}")`)).toThrow();
+    }
+  });
+
+  test("the init script fences both repository namespaces before resolution", () => {
+    const script = transportInit(18761);
+    expect(script).toContain("gradle.beforeSettings");
+    expect(script).toContain("settings.pluginManagement.repositories");
+    expect(script).toContain("settings.dependencyResolutionManagement.repositories");
+    expect(script).toContain("Fixture refused unknown repository");
+    expect(script).toContain("http://127.0.0.1:18761/");
+    for (const port of [0, -1, 65536, "18761"]) expect(() => transportInit(port)).toThrow();
+  });
+
+  test("serves distinct artifact provenance and the exact refusal status", async () => {
+    const server = await serve({ version: "1.0.0", mirror: { jar: 200 }, origin: { jar: 429 } });
+    const response = await fetch(`http://127.0.0.1:${server.port}/mirror/${artifactPath}`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    expect(response.status).toBe(200);
+    assertResolution({ exitCode: 0, bytes, expectedRole: "mirror", requests: server.requests });
+    expect(() =>
+      assertResolution({ exitCode: 0, bytes, expectedRole: "origin", requests: [] }),
+    ).toThrow();
+    expect((await fetch(`http://127.0.0.1:${server.port}/origin/${artifactPath}`)).status).toBe(
+      429,
+    );
+    expect(
+      (await fetch(`http://127.0.0.1:${server.port}/unrecognised/${artifactPath}`)).status,
+    ).toBe(403);
+  });
+
+  test("HEAD and missing metadata controls do not accidentally serve bytes", async () => {
+    const server = await serve({ version: "1.0.0", mirror: { jar: 200 } });
+    const head = await fetch(`http://127.0.0.1:${server.port}/mirror/${artifactPath}`, {
+      method: "HEAD",
+    });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-length")).not.toBe("0");
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+    expect(
+      (
+        await fetch(
+          `http://127.0.0.1:${server.port}/mirror/${artifactPath.replace(".jar", ".pom")}`,
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  test("cannot report a zero-artifact success or networked offline pass", () => {
+    expect(() =>
+      assertResolution({ exitCode: 0, bytes: undefined, expectedRole: "mirror", requests: [] }),
+    ).toThrow();
+    expect(() =>
+      assertResolution({ exitCode: 0, bytes: undefined, expectedRole: null, requests: [] }),
+    ).toThrow();
+    expect(() =>
+      assertResolution({
+        exitCode: 1,
+        bytes: Buffer.from("invented"),
+        expectedRole: null,
+        requests: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      assertResolution({
+        exitCode: 1,
+        bytes: undefined,
+        expectedRole: null,
+        requests: [{}],
+        offline: true,
+      }),
+    ).toThrow();
+    assertResolution({ exitCode: 1, bytes: undefined, expectedRole: null, requests: [] });
+  });
+
+  test("a setup failure cannot substitute for the expected repository refusal", () => {
+    const result = {
+      exitCode: 1,
+      bytes: undefined,
+      expectedRole: null,
+      requiredResponses: [{ role: "mirror", kind: "pom", status: 503 }],
+    };
+    expect(() => assertResolution({ ...result, requests: [] })).toThrow(
+      "Missing controlled repository response",
+    );
+    expect(() =>
+      assertResolution({ ...result, requests: [{ role: "origin", kind: "pom", status: 503 }] }),
+    ).toThrow();
+    assertResolution({ ...result, requests: [{ role: "mirror", kind: "pom", status: 503 }] });
+  });
+});
