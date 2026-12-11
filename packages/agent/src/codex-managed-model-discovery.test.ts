@@ -13,6 +13,16 @@ import {
   type ManagedCatalogPlatform,
 } from "./codex-managed-model-discovery.js";
 
+const nativePosix = process.platform === "darwin" || process.platform === "linux";
+const platformTestNames = {
+  publication: nativePosix
+    ? "POSIX catalog publication waits for physical discovery disposal"
+    : "Windows refuses unsupported managed discovery before opening or publishing a catalog",
+  existingCache: nativePosix
+    ? "POSIX discovery retries unchanged cache only after disposal"
+    : "Windows refuses managed discovery without deleting an existing vendor cache",
+};
+
 async function fixture() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-model-discovery-")));
   const configDir = join(root, "library"),
@@ -64,10 +74,11 @@ async function fixture() {
   };
 }
 
-test("catalog publication and cache cleanup wait for physical discovery disposal", async () => {
+test(platformTestNames.publication, async () => {
   const f = await fixture();
   try {
-    let disposed = false;
+    let disposed = false,
+      opened = 0;
     const platform: ManagedCatalogPlatform = {
       invocation: (command, args) => ({ command, args: [...args] }),
       previousSha256: async () => {
@@ -75,19 +86,33 @@ test("catalog publication and cache cleanup wait for physical discovery disposal
         return null;
       },
     };
-    const descriptor = await prepareManagedCodexModelCatalog({
+    const pending = prepareManagedCodexModelCatalog({
       ...f.options,
       platform,
-      open: async () => ({
-        request: async () => {
-          await writeFile(f.cache, f.bytes, { mode: 0o600 });
-          return { data: [{ model: "fixture-model" }] };
-        },
-        dispose: async () => {
-          disposed = true;
-        },
-      }),
+      open: async () => {
+        opened++;
+        return {
+          request: async () => {
+            await writeFile(f.cache, f.bytes, { mode: 0o600 });
+            return { data: [{ model: "fixture-model" }] };
+          },
+          dispose: async () => {
+            disposed = true;
+          },
+        };
+      },
     });
+    if (!nativePosix) {
+      await expect(pending).rejects.toThrow(/model discovery could not be isolated/u);
+      expect(opened).toBe(0);
+      expect(disposed).toBe(false);
+      await expect(access(f.cache)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(access(join(f.state, "model-catalogs"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      return;
+    }
+    const descriptor = await pending;
     const value = JSON.parse(await readFile(descriptor.path, "utf8"));
     expect(value.models[0]).toMatchObject({
       slug: "fixture-model",
@@ -118,7 +143,7 @@ test("catalog publication and cache cleanup wait for physical discovery disposal
   }
 });
 
-test("an unchanged cache is cleared only after disposal, then discovery is retried once", async () => {
+test(platformTestNames.existingCache, async () => {
   const f = await fixture();
   try {
     await writeFile(f.cache, f.bytes, { mode: 0o600 });
@@ -132,7 +157,7 @@ test("an unchanged cache is cleared only after disposal, then discovery is retri
         return attempt === 1 ? previous : null;
       },
     };
-    const descriptor = await prepareManagedCodexModelCatalog({
+    const pending = prepareManagedCodexModelCatalog({
       ...f.options,
       platform,
       open: async () => {
@@ -149,6 +174,17 @@ test("an unchanged cache is cleared only after disposal, then discovery is retri
         };
       },
     });
+    if (!nativePosix) {
+      await expect(pending).rejects.toThrow(/model discovery could not be isolated/u);
+      expect(attempt).toBe(0);
+      expect(disposed).toBe(0);
+      expect(await readFile(f.cache)).toEqual(f.bytes);
+      await expect(access(join(f.state, "model-catalogs"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      return;
+    }
+    const descriptor = await pending;
     expect(attempt).toBe(2);
     expect(descriptor.slugs).toEqual(["fixture-model"]);
   } finally {

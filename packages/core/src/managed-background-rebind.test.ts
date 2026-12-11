@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 const epoch = "a".repeat(64),
-  root = join("/example/runtime", epoch);
+  root = resolve("/example/runtime", epoch);
 const profile = {
-  configDir: "/example/library",
+  configDir: resolve("/example/library"),
   instance: `desktop-${"b".repeat(16)}`,
   secretService: `dev.omnesis.desktop.${"c".repeat(64)}`,
 };
@@ -32,7 +32,7 @@ async function fixture(extra: Record<string, unknown> = {}) {
   });
   return import("./managed-background-rebind.js");
 }
-test("binding and rebind factories pin target to captured epoch and exact old authenticated descriptor", async () => {
+test("mocked native binding factories pin the epoch and prior descriptor", async () => {
   const api = await fixture();
   const query = api.managedDesktopBackgroundBindingInvocation(profile, import.meta.url)!;
   expect(query.command).toBe(join(root, "runtime-exec"));

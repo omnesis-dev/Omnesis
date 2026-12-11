@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 
-const root = join("/example/runtime", "a".repeat(64));
+const root = resolve("/example/runtime", "a".repeat(64));
 const profile = {
-  configDir: "/example/library",
+  configDir: resolve("/example/library"),
   instance: "desktop-" + "b".repeat(16),
   secretService: "dev.omnesis.desktop." + "b".repeat(64),
 };
@@ -24,7 +24,7 @@ async function captured(extra: Record<string, unknown> = {}) {
   return import("./managed-background-nearby.js");
 }
 
-test("interactive query fixes native mode and exact captured epoch without an arbitrary command", async () => {
+test("mocked native controller encodes the fixed nearby query and epoch", async () => {
   const api = await captured();
   const invocation = api.managedDesktopNearbyInvocation(profile, import.meta.url)!;
   expect(invocation.command).toBe(join(root, "runtime-exec"));
