@@ -187,7 +187,8 @@ enum DesktopAccessibilityDriver {
         XCTAssertTrue(control.accessibilityPerformPress(), "The actual accessible action must be triggered")
     }
 
-    static func type(_ value: String, into identifier: String, in root: NSView) throws {
+    @discardableResult
+    static func type(_ value: String, into identifier: String, in root: NSView) throws -> NSTextField {
         let control = try element(identifier, in: root)
         guard control.isAccessibilityEnabled() else { throw Failure("The user control must be enabled") }
         control.object.setAccessibilityFocused?(true)
@@ -196,16 +197,39 @@ enum DesktopAccessibilityDriver {
         }
         let fields = descendants(root).compactMap { $0 as? NSTextField }
             .filter { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor }
-        // The production composer has one native editable field. Enter through its actual editor
-        // so AppKit sends the same edit notifications as user typing, rather than only changing AXValue.
-        guard fields.count == 1, let field = fields.first, let window = field.window else {
-            throw Failure("The identified user input has no unique editable native control")
+        guard let window = root.window else { throw Failure("The identified input has no owned window") }
+        let field: NSTextField
+        if let direct = control.object as? NSTextField, fields.contains(where: { $0 === direct }) {
+            field = direct
+        } else {
+            let identified = fields.filter { $0.accessibilityIdentifier() == identifier }
+            if identified.count == 1, let exact = identified.first {
+                field = exact
+            } else {
+                // SwiftUI may expose a forwarding AX element instead of the native field. Its
+                // actual focus must identify the exact owned first-responder editor and control.
+                guard control.object.isAccessibilityFocused?() == true,
+                      let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+                      editor.window === window else { throw Failure("The identified input did not acquire its owned editor") }
+                let owners = fields.filter { $0.window === window && $0.currentEditor() === editor }
+                guard owners.count == 1, let owner = owners.first else {
+                    throw Failure("The identified input has no unique owner for its focused editor")
+                }
+                field = owner
+            }
+        }
+        guard field.window === window, field.isDescendant(of: root) else {
+            throw Failure("The identified input belongs to another mounted window")
         }
         guard window.makeFirstResponder(field) else { throw Failure("The owned text control refused focus") }
         field.selectText(nil)
-        guard let editor = field.currentEditor() as? NSTextView else { throw Failure("The owned text editor is unavailable") }
+        guard let editor = field.currentEditor() as? NSTextView,
+              editor.isFieldEditor, editor.window === window, window.firstResponder === editor else {
+            throw Failure("The identified input has no actual owned first-responder editor")
+        }
         editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
         XCTAssertEqual(editor.string, value)
+        return field
     }
 
     static func contains(_ text: String, in root: NSView) throws -> Bool {

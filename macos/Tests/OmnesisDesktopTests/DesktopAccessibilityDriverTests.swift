@@ -18,6 +18,36 @@ private final class FixtureAccessibilityValue: NSObject {
 
 @MainActor
 final class DesktopAccessibilityDriverTests: XCTestCase {
+    func testTypingBindsTheNamedFieldAndLeavesItsAdjacentEditableDraftUntouched() async throws {
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 180))
+        let sidebar = NSTextField(string: "An unrelated fictional draft")
+        sidebar.setAccessibilityIdentifier("typing-sidebar")
+        sidebar.frame = NSRect(x: 20, y: 100, width: 200, height: 28)
+        let composer = NSTextField(string: "")
+        composer.setAccessibilityIdentifier("typing-composer")
+        composer.frame = NSRect(x: 20, y: 40, width: 400, height: 28)
+        root.addSubview(sidebar)
+        root.addSubview(composer)
+        let window = NSWindow(contentRect: root.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = root
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil
+            window.close()
+        }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try DesktopAccessibilityDriver.type("A fictional chosen question", into: "typing-composer", in: root)
+        XCTAssertEqual(sidebar.stringValue, "An unrelated fictional draft")
+        let editor = try XCTUnwrap(composer.currentEditor() as? NSTextView)
+        XCTAssertEqual(editor.string, "A fictional chosen question")
+        XCTAssertTrue(window.firstResponder === editor && editor.isFieldEditor && editor.window === window)
+        try DesktopAccessibilityDriver.type("A separate fictional search", into: "typing-sidebar", in: root)
+        XCTAssertEqual(composer.stringValue, "A fictional chosen question")
+        let searchEditor = try XCTUnwrap(sidebar.currentEditor() as? NSTextView)
+        XCTAssertEqual(searchEditor.string, "A separate fictional search")
+        XCTAssertTrue(window.firstResponder === searchEditor && searchEditor.isFieldEditor && searchEditor.window === window)
+    }
+
     func testPressUsesExactlyOneSupportedDispatchWithoutTogglingAgainOnFalse() {
         var presses = 0
         XCTAssertTrue(DesktopAccessibilityDriver.performOnePress(named: { presses += 1 }, direct: { presses += 1

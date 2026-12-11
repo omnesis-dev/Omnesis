@@ -336,6 +336,7 @@ private struct DesktopAskContent: View {
                         )
                     } action: { raw in
                         let prior = scrollGeometry
+                        let raw = scroller.geometry ?? raw
                         let candidate = raw.normalized(displayScale: displayScale)
                         let decision: DesktopChatScrollObservation.Decision =
                             candidate == nil ? .invalid : candidate == prior ? .unchanged : .assignmentRequested
@@ -351,7 +352,10 @@ private struct DesktopAskContent: View {
                             if atEnd { pinning = false } else { scrollToEnd(proxy) }
                         } else if let prior, candidate.sameSize(as: prior) {
                             // Only the position moved, so the reader scrolled: by wheel or keyboard.
-                            if candidate.contentEnd != prior.contentEnd { following = atEnd }
+                            if candidate.contentEnd != prior.contentEnd {
+                                following = atEnd
+                                if !atEnd, scrollTarget == "chat-bottom" { scrollTarget = nil }
+                            }
                         } else if following {
                             // The layout changed under a reader who follows the latest message. The position binding
                             // may already name the bottom, so only an explicit scroll keeps the end in view, and it is
@@ -361,10 +365,19 @@ private struct DesktopAskContent: View {
                             scrollToEnd(proxy)
                         }
                     }
-                    .background(AskLiveScroll(scroller: scroller, followsEnd: { following && !liveScrolling }) { live in
+                    .background(AskLiveScroll(
+                        scroller: scroller, followsEnd: { following && !liveScrolling },
+                        isPinning: { pinning && !liveScrolling }
+                    ) { live in
                         liveScrolling = live
                         if live { pinning = false }
-                        if !live { following = scrollGeometry?.nearLatest ?? following }
+                        if !live {
+                            if let geometry = scroller.geometry?.normalized(displayScale: displayScale) {
+                                scrollGeometry = geometry
+                            }
+                            following = scrollGeometry?.nearLatest ?? following
+                            if !following, scrollTarget == "chat-bottom" { scrollTarget = nil }
+                        }
                     })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
@@ -384,6 +397,7 @@ private struct DesktopAskContent: View {
                     guard engine.pendingReadingAnchor != nil, let anchor = engine.takeReadingAnchor(), !engine.busy else { return }
                     following = false
                     pinning = false
+                    if scrollTarget == "chat-bottom" { scrollTarget = nil }
                     proxy.scrollTo(anchor, anchor: .top)
                 }
             }
@@ -504,7 +518,10 @@ struct AskModelHeader: View {
         HStack(spacing: 6) {
             if let logoId = DesktopProviderMark.logoId(model.providerId),
                let mark = artwork.providerMark(logoId, dark: colorScheme == .dark) {
-                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: 12, height: 12)
+                Image(nsImage: mark).renderingMode(.template).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(
+                    width: 12,
+                    height: 12
+                )
             } else {
                 Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
             }
@@ -575,166 +592,6 @@ private struct AskOriginCard: View {
         default: state
         }
     }
-}
-
-struct DesktopChatScrollGeometry: Equatable, Sendable {
-    var contentEnd: CGFloat?
-    var viewportHeight: CGFloat?
-    var contentHeight: CGFloat?
-
-    /// Same viewport and content size, so any difference is the scroll position alone.
-    func sameSize(as other: Self) -> Bool {
-        viewportHeight == other.viewportHeight && contentHeight == other.contentHeight
-    }
-
-    /// How far above the end the transcript can rest and still count as showing the latest message.
-    static let latestTolerance: CGFloat = 44
-
-    var nearLatest: Bool? {
-        guard let contentEnd, let viewportHeight else { return nil }
-        return contentEnd <= viewportHeight + Self.latestTolerance
-    }
-
-    func normalized(displayScale: CGFloat) -> Self? {
-        guard let contentEnd, contentEnd.isFinite, let viewportHeight, viewportHeight.isFinite, viewportHeight > 0,
-              displayScale.isFinite, displayScale > 0 else { return nil }
-        let endPixels = contentEnd * displayScale, heightPixels = viewportHeight * displayScale
-        guard endPixels.isFinite, heightPixels.isFinite else { return nil }
-        let end = endPixels.rounded() / displayScale, height = heightPixels.rounded() / displayScale
-        guard end.isFinite, height.isFinite, height > 0 else { return nil }
-        let content = contentHeight.flatMap { $0.isFinite ? ($0 * displayScale).rounded() / displayScale : nil }
-        return Self(contentEnd: end, viewportHeight: height, contentHeight: content)
-    }
-}
-
-/// Tells the transcript when the reader starts and stops scrolling it by hand: a trackpad or Magic Mouse gesture, or
-/// dragging the scroller. Placed inside the scroll view's content so it finds that scroll view and no other.
-///
-/// It also keeps the end of the transcript in view while it grows. The transcript's document can reach its new height after SwiftUI has measured the content and scrolled to the
-/// end, and SwiftUI then reports nothing further, which leaves the newest text below the window. So while the reader
-/// follows the latest message, every change in the document's height scrolls the scroll view itself to its end.
-private struct AskLiveScroll: NSViewRepresentable {
-    let scroller: AskTranscriptScroller
-    let followsEnd: () -> Bool
-    let changed: (Bool) -> Void
-
-    func makeNSView(context _: Context) -> AskLiveScrollView {
-        let view = AskLiveScrollView()
-        view.followsEnd = followsEnd
-        view.changed = changed
-        scroller.view = view
-        return view
-    }
-
-    func updateNSView(_ view: AskLiveScrollView, context _: Context) {
-        view.followsEnd = followsEnd
-        view.changed = changed
-        scroller.view = view
-    }
-}
-
-/// Reaches the transcript's scroll view from the page, to move it to the end of its document.
-@MainActor
-private final class AskTranscriptScroller {
-    weak var view: AskLiveScrollView?
-
-    /// False when the transcript's scroll view is not there yet.
-    func scrollToEnd() -> Bool {
-        guard let view else { return false }
-        view.scrollToDocumentEnd()
-        return true
-    }
-}
-
-private final class AskLiveScrollView: NSView {
-    var followsEnd: (() -> Bool)?
-    var changed: ((Bool) -> Void)?
-    private var observers: [NSObjectProtocol] = []
-    private var documentHeight: CGFloat?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        observers = []
-        documentHeight = nil
-        guard window != nil, let scroll = enclosingScrollView else { return }
-        observers = [(NSScrollView.willStartLiveScrollNotification, true), (NSScrollView.didEndLiveScrollNotification, false)]
-            .map { name, live in
-                NotificationCenter.default.addObserver(forName: name, object: scroll, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.changed?(live) }
-                }
-            }
-        guard let document = scroll.documentView else { return }
-        document.postsFrameChangedNotifications = true
-        documentHeight = document.frame.height
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification, object: document, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.documentResized() }
-        })
-    }
-
-    private func documentResized() {
-        guard let scroll = enclosingScrollView, let document = scroll.documentView else { return }
-        let height = document.frame.height
-        guard let previous = documentHeight, height != previous else {
-            documentHeight = height
-            return
-        }
-        documentHeight = height
-        // Only a reader who was at the end before the change is kept there. Rows measured while a reader scrolls up
-        // also resize the document, and must not pull that reader back down.
-        let clip = scroll.contentView.bounds
-        let gapBefore = document.isFlipped ? previous - clip.maxY : clip.minY - document.bounds.minY
-        guard gapBefore <= DesktopChatScrollGeometry.latestTolerance else { return }
-        scrollToDocumentEnd()
-        // SwiftUI can still place the content within the same update that resized the document; look again once
-        // it has finished.
-        DispatchQueue.main.async { [weak self] in self?.scrollToDocumentEnd() }
-    }
-
-    /// Moves the scroll view to the end of its document while the reader follows the latest message.
-    func scrollToDocumentEnd() {
-        guard followsEnd?() == true, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
-        let clip = scroll.contentView
-        let end = document.isFlipped ? max(0, document.bounds.maxY - clip.bounds.height) : document.bounds.minY
-        guard abs(clip.bounds.origin.y - end) > 0.5 else { return }
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))
-        scroll.reflectScrolledClipView(clip)
-    }
-
-    override func hitTest(_: NSPoint) -> NSView? {
-        nil
-    }
-
-    deinit {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-    }
-}
-
-struct DesktopChatScrollObservation: Sendable {
-    enum Kind: String,
-        Sendable { case geometry, footerEvaluation, streamEvaluation, conversationReset, apiReset, bindingWriteback, streamRequest,
-                    jumpRequest
-    }
-
-    enum Target: String, Sendable {
-        case none, bottom, row
-        init(_ id: String?) {
-            self = id == nil ? .none : id == "chat-bottom" ? .bottom : .row
-        }
-    }
-
-    enum Decision: String, Sendable { case invalid, unchanged, assignmentRequested }
-    let kind: Kind
-    var raw: DesktopChatScrollGeometry?
-    var prior: DesktopChatScrollGeometry?
-    var candidate: DesktopChatScrollGeometry?
-    var decision: Decision?
-    var displayScale: CGFloat?
-    var followsLatest: Bool?
-    var target: Target?
-    var requestedTarget: Target?
 }
 
 #Preview("Ask empty · Light") {

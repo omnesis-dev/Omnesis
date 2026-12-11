@@ -63,10 +63,6 @@ final class DesktopChatReturnKeyTests: XCTestCase {
         throw URLError(.timedOut)
     }
 
-    private func descendants(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap { descendants($0) }
-    }
-
     func testReturnInTheOwnedFocusedComposerSendsExactlyOneRealRequestAndCompletes() async throws {
         let fixture = try await ScriptedAgentFixture.start()
         defer { fixture.writeEvidence(name: "hosted-return-http-status")
@@ -117,15 +113,17 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             try await wait { try await self.observedStatus(fixture.status()).streams == 1 }
             let question = "Summarize the fictional observatory notes."
             phase = .typeDraft
-            try DesktopAccessibilityDriver.type(question, into: "chat-input", in: hosting)
+            let sidebarDraft = try DesktopAccessibilityDriver.element("sidebar-conversations-search", in: hosting).accessibilityTextValue()
+            let field = try DesktopAccessibilityDriver.type(question, into: "chat-input", in: hosting)
+            XCTAssertEqual(
+                try DesktopAccessibilityDriver.element("sidebar-conversations-search", in: hosting).accessibilityTextValue(),
+                sidebarDraft,
+                "Typing into the composer must not change the adjacent conversation search"
+            )
             phase = .sendEnabled
             try await wait { try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled() }
             phase = .editorProof
-            let fields = descendants(hosting).compactMap { $0 as? NSTextField }.filter {
-                $0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.window === window
-            }
-            XCTAssertEqual(fields.count, 1)
-            let field = try XCTUnwrap(fields.first)
+            XCTAssertTrue(field.window === window && field.isDescendant(of: hosting), "The named composer owns the edited native field")
             let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
             XCTAssertEqual(editor.string, question)
             XCTAssertTrue(observed(.editorOwned, window.firstResponder === editor && editor.isFieldEditor && editor.window === window))
