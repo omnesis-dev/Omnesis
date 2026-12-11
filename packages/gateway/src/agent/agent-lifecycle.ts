@@ -514,7 +514,10 @@ export function createAgentService(
       );
       return {
         tools,
-        systemPrompt: `${base}\n\n${renderSourceRestrictedAnswerSection(permittedSourceTypes(authorization))}`,
+        systemPrompt: `${base}\n\n${renderSourceRestrictedAnswerSection(
+          permittedSourceTypes(authorization),
+          authorization.scopePolicies.length ? { hasSourceFilters: true } : undefined,
+        )}`,
       };
     },
     // v1 demo: every admin-scope WS client sees agent events; clients filter

@@ -25,6 +25,8 @@ export const OUTLOOK_EMAIL_OUTPUT_REVISION = 2;
 export const OUTLOOK_EMAIL_FOLDER_FIELD = "extra.folderId";
 
 export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
+  rereadLimit:
+    "A reread covers the folders currently available to the account, excluding Deleted Items and Junk Email and their subfolders. Messages outside those folders or your configured history cutoff are not refreshed.",
   documentTypes: ["email", "attachment"],
   // The sender and every To, Cc and Bcc recipient by lowercased address;
   // addresses and phone numbers in the body are mentions.

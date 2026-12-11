@@ -254,6 +254,7 @@ import {
   sessionCookieName,
 } from "./http/cookies.js";
 import { createConversationSearch } from "./sources/omnesis-chat/search.js";
+import type { AccessSummaryReads } from "./access/summary-reads.js";
 import type { SourceFilterReads } from "./http/services/SourceFilterService.js";
 import type { StorageAccounting } from "./storage/accounting.js";
 import type { StoragePressureManager } from "./storage/pressure.js";
@@ -324,7 +325,10 @@ export function createServer(
      * Read worker for the status cache's periodic refresh and for the replica
      * ledger reads of an analytics page. Absent, they read on the main handle.
      */
-    readPorts?: StatusCacheReads & AnalyticsReplicaReads & Partial<SourceFilterReads>;
+    readPorts?: StatusCacheReads &
+      AnalyticsReplicaReads &
+      Partial<SourceFilterReads> &
+      Partial<AccessSummaryReads>;
     /**
      * Optional metrics sink. When provided, every authenticated
      * request is recorded into the registry keyed by
@@ -947,7 +951,7 @@ export function createServer(
   // Single-writer gate. Falls back to directWriteGate(db) when the
   // caller didn't provide one.
   const w: WriteGate = opts?.writeGate ?? directWriteGate(db);
-  const accessService = new AccessService(db, w);
+  const accessService = new AccessService(db, w, opts?.readPorts);
 
   // An address the owner turned MCP off on serves none of MCP's paths; an agent the owner
   // connected there is told why.
@@ -1890,6 +1894,10 @@ export function createServer(
       () => labFeatureEnabled(db, "sourceFilters"),
       (sourceId) => accessService.hasSavedSourceFilters(sourceId),
       (sourceId) => opts?.syncStatus?.get(SourceId(sourceId))?.unitName,
+      (sourceId) => {
+        const report = opts?.syncStatus?.get(SourceId(sourceId));
+        return report?.state === "syncing" ? report.progress : undefined;
+      },
     ),
     access: accessService,
   });
@@ -2290,6 +2298,7 @@ export function createServer(
           searchPipeline: opts.searchPipeline,
           analyticsDb: opts.analyticsDb,
           syncStatus: opts.syncStatus,
+          summaryReads: opts.readPorts,
           personLookupGate: opts.personLookupGate,
           ...(opts.mentionWorthGateActive
             ? { mentionWorthGateActive: opts.mentionWorthGateActive }

@@ -5,6 +5,7 @@
 // and table, and a document's filter details and access view.
 
 export const filters = {
+  "filters.fields.ready": "Source filters are ready.",
   // Shared by the filter components
   "filters.common.loading": "Loading…",
   "filters.common.tryAgain": "Try again",
@@ -59,14 +60,17 @@ export const filters = {
   "filters.picker.allDevices": "All devices",
   "filters.picker.allItems": "All {nouns}",
   "filters.picker.choose": "Choose {nouns}",
+  "filters.picker.browse": "Browse {nouns}",
   "filters.picker.location": "Location",
   "filters.picker.selectThis": "Select this {noun}",
   "filters.picker.selectThisDevice": "Select this device",
-  "filters.picker.matching": { one: "{n} matching", other: "{n} matching" },
+  "filters.picker.matching": { one: "{n} matching document", other: "{n} matching documents" },
   "filters.picker.open": "Open {label}",
   "filters.picker.noMatch": "No {nouns} match this search.",
   "filters.picker.empty": "No {nouns} here.",
   "filters.picker.loadMore": "Load more",
+  "filters.picker.personScope": "Selecting a person includes all their known numbers and addresses that this source can match. The identifiers are saved with this filter; numbers or addresses learned later are not added automatically.",
+  "filters.identifier.exactOnly": "Adding an identifier matches only that number, address or domain. It does not include the person’s other identifiers.",
   "filters.picker.matchedBy": {
     one: "Matched by this address",
     other: "Matched by any of these {n} addresses",
@@ -88,10 +92,22 @@ export const filters = {
   "filters.identifier.checkError": "This could not be checked. Try again.",
 
   // components/source-filter-preview.js
+  "filters.preview.repairIdentifiers": "This saved filter can no longer be checked. Remove or replace its invalid identifiers. All content in this account stays hidden until it is repaired.",
   "filters.preview.countsUnavailable": "Counts could not be loaded.",
   "filters.preview.ariaLabel": "Filter preview",
   "filters.preview.shared": { one: "{n} shared", other: "{n} shared" },
   "filters.preview.hidden": { one: "{n} hidden", other: "{n} hidden" },
+
+  "filters.unchecked.hidden": {"one": "{n} item cannot be checked and will be hidden.", "other": "{n} items cannot be checked and will be hidden."},
+  "filters.unchecked.inspect": "Inspect hidden items",
+  "filters.unchecked.close": "Close hidden items",
+  "filters.unchecked.loadError": "Hidden items could not be loaded. Try again.",
+  "filters.unchecked.untitled": "Untitled document",
+  "filters.unchecked.older": "Older metadata",
+  "filters.unchecked.unknown": "Missing filter details",
+  "filters.unchecked.loading": "Loading hidden items…",
+  "filters.unchecked.empty": "No unchecked items remain for this filter.",
+  "filters.unchecked.more": "Show more items",
 
   // components/source-filter-state.js
   "filters.state.savedFilter": "Saved filter",
@@ -104,6 +120,7 @@ export const filters = {
   },
 
   // components/source-filter-table.js
+  "filters.table.unreadableIdentifiers": { one: "Cannot check saved identifier: {values}", other: "Cannot check saved identifiers: {values}" },
   "filters.table.counting": "Counting",
   "filters.table.countingRecords": "Counting…",
   "filters.table.ariaLabel": "Selected filters",

@@ -32,6 +32,7 @@
 //                  (both only for a source whose type lets several devices
 //                  contribute; the Device cell then lists one line per member)
 
+import { SourceFilterReadinessSummary } from "../components/source-filter-fields.js";
 import { html } from "htm/preact";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import {
@@ -842,6 +843,7 @@ export function SourcesView({ demo = false } = {}) {
         // Whether the gateway runs the Brain: experimental mode with its Lab
         // opt-in. Only then does a from-scratch resync mention it.
         brain: status.experimental === true && status.lab?.brain === true,
+        sourceFilters: status.experimental === true && status.lab?.sourceFilters === true,
       });
       setIndexStats(indexRes ?? null);
       dispatchError({ type: "refresh-succeeded" });
@@ -1015,6 +1017,7 @@ export function SourcesView({ demo = false } = {}) {
       <${SourceRow}
         key=${s.id}
         source=${s}
+        sourceFilters=${overall?.sourceFilters === true}
         label=${label}
         grouped=${grouped}
         busy=${busy[s.id]}
@@ -1319,6 +1322,7 @@ function SourceRow({
   source: s,
   label = sourceLabel(s.id),
   grouped = false,
+  sourceFilters = false,
   busy,
   importSpec,
   deviceById,
@@ -1369,6 +1373,7 @@ function SourceRow({
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
+        ${sourceFilters && !s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
       </td>
       <td class="source-num">
         ${fmtNumber(s.displayCount ?? s.documentCount)}

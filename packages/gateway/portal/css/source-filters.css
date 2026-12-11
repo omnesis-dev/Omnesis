@@ -369,8 +369,8 @@ p > .source-filter-spinner,
 }
 .source-filter-typed select {
   width: auto;
-  max-width: 142px;
-  flex: 0 1 auto;
+  max-width: 100%;
+  flex: 0 0 auto;
 }
 .source-filter-typed input {
   flex: 1;
@@ -491,17 +491,19 @@ p > .source-filter-spinner,
   color: var(--text-primary);
 }
 .source-filter-progress {
+  display: block;
+  box-sizing: border-box;
   width: 100%;
-  height: 6px;
+  height: 8px;
   appearance: none;
-  border: 0;
-  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 80%, var(--bg-primary));
+  border-radius: 4px;
   overflow: hidden;
-  background: var(--bg-primary);
+  background: color-mix(in srgb, var(--text-muted) 45%, var(--bg-primary));
   color: var(--accent);
 }
 .source-filter-progress::-webkit-progress-bar {
-  background: var(--bg-primary);
+  background: color-mix(in srgb, var(--text-muted) 45%, var(--bg-primary));
 }
 .source-filter-progress::-webkit-progress-value {
   background: var(--accent);
@@ -518,4 +520,59 @@ p > .source-filter-spinner,
   color: var(--text-secondary);
   font-size: 11px;
   white-space: nowrap;
+}
+
+.source-filter-options .filter-option-path {
+  display: block;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.source-filter-unchecked > button {
+  justify-self: start;
+  margin-block: 6px;
+}
+.source-filter-unchecked-records {
+  max-height: 280px;
+  overflow: auto;
+}
+.source-filter-unchecked-records ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.source-filter-unchecked-records li {
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+.source-filter-unchecked-records li span {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.source-filter-readiness {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  max-width: 42ch;
+}
+.source-filter-readiness {
+  margin-block: 6px;
+}
+.source-filter-readiness > div {
+  display: grid;
+  gap: 6px;
+}
+.source-filter-readiness p { margin: 0; }
+
+.filter-picker-search-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.filter-picker-search-row > label {
+  flex: 1;
+  min-width: 0;
+}
+.filter-picker-search-row > button {
+  flex: none;
 }

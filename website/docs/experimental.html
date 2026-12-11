@@ -315,11 +315,11 @@
           A record carries only the source's own ID for what it belongs to, such as a label, folder
           or repository ID, so a rename upstream changes nothing in a saved filter. Names, nesting
           and chat members come from per-account lists that each collector sends with its ordinary
-          syncs, only when they change; the gateway never asks a collector for them, and nothing is
-          stored per record for filtering. A collector on an older build cannot widen access: what
-          it writes counts as too old for any filter that needs a newer version, and it cannot
-          replace the description a newer build sent. An older editor cannot overwrite a filtered
-          boundary without its current filter revision.
+          syncs, only when they change; the gateway never asks a collector for them. Collectors send
+          these lists as account metadata, rather than repeating them on every record. A collector
+          on an older build cannot widen access: what it writes counts as too old for any filter
+          that needs a newer version, and it cannot replace the description a newer build sent. An
+          older editor cannot overwrite a filtered boundary without its current filter revision.
         </p>
 
         <h3 id="source-filters-resync">Existing records and resync</h3>
@@ -344,7 +344,9 @@
           search keeps working meanwhile (see
           <a href="sources#managing-sources">Managing sources</a>). No source has a separate pass
           for filters. A record still too old afterwards, such as one the source can no longer
-          supply, stays hidden from agents using the filter, and the editor counts it.
+          supply, stays hidden from agents using the filter. The editor explains the source’s reread
+          limits, counts those records and lets you inspect them. Readiness also appears on the
+          access level and Sources pages, so you can close the editor while a resync runs.
         </p>
 
         <h3 id="source-filters-editing">Editing a filter</h3>
@@ -354,24 +356,31 @@
           accounts, then customize the content allowed from an account. Choose the sharing rule,
           then build a table of selected items with a search for each kind of item the source lists,
           or a typed email address, domain or phone number, which the gateway reads into its own
-          form. Inside a folder tree each folder shows its own name, and empty folders are listed.
-          Match counts appear as they are counted; Apply never waits for them. Below the counts, the
-          builder says how many records stay hidden whatever the filter says: older records that
-          were not resynced, and records that cannot be matched to an item. A kind of item the
-          account cannot use yet says why instead of offering a search; an entry already saved on it
-          stays saved and enforced. Choosing all content removes that account's filter; it does not
-          block the account. Direct on a new level can use the same sources and filters as Answer;
-          saved capabilities stay independent unless you explicitly copy them. Review describes the
-          sharing rule and selected items. Editing a level shows the changed decisions before
-          saving. If another editor changes the level, your draft stays visible until you explicitly
-          reload and discard it.
+          form. Folder trees can be browsed from their roots; search results show the folder path,
+          and empty folders are listed. Match counts appear as they are counted; Apply never waits
+          for them. Below the counts, the builder says how many records stay hidden whatever the
+          filter says: older records that were not resynced, and records that cannot be matched to
+          an item. These records stay hidden even under “everything except” rules. Choose
+          <strong>Inspect hidden items</strong> to see them and the reason each cannot be checked. A
+          kind of item the account cannot use yet says why instead of offering a search; an entry
+          already saved on it stays saved and enforced. Choosing all content removes that account's
+          filter; it does not block the account. Direct on a new level can use the same sources and
+          filters as Answer; saved capabilities stay independent unless you explicitly copy them.
+          Review describes the sharing rule and selected items. Editing a level shows the changed
+          decisions before saving. If another editor changes the level, your draft stays visible
+          until you explicitly reload and discard it.
         </p>
         <p>
-          Search the stored catalogue or type a supported phone number, email address or domain.
-          Saved people are snapshots of those identifiers: merging contacts does not expand access.
-          Additional known addresses require an explicit addition. The editor shows item counts.
-          While an account's counts are still being worked out, the editor says it is counting and
-          reads them again by itself.
+          Search people who appear in the source, or type a supported phone number, email address or
+          domain. Selecting a person includes all their known numbers and addresses supported by
+          that source. The saved rule stores an explicit snapshot of those identifiers: later
+          contact merges or newly discovered identifiers do not change it. A manually entered number
+          or address matches only that identifier. If a saved identifier can no longer be checked,
+          its original value remains visible so you can remove or replace it. That account stays
+          hidden until the filter is repaired; other accounts keep their access. Match counts are
+          indexed documents; a conversation document may contain several messages. While an
+          account's counts are still being worked out, the editor says it is counting and reads them
+          again by itself.
         </p>
         <p>
           A document's filter details, in the portal and the mobile apps, show what a filter decides
@@ -388,17 +397,19 @@
 
         <h3 id="source-filters-sources">What each source can filter</h3>
         <p>
-          WhatsApp and iMessage filters can select conversations or people. Gmail filters can select
-          people, exact email domains or native labels; a label includes the labels nested in it.
-          Drive filters select folders and include their descendants and files added later. GitHub
-          and GitHub Commits filters select repositories, or an owner — a user or an organization —
-          together with every repository it holds, including ones added later. Google Calendar
-          filters select calendars or people: an event involves its organizer and its guests. An
-          event Google reports without its full guest list is hidden under a people filter. Google
-          Contacts filters select contact labels, including My Contacts and Starred. Outlook
-          Calendar filters select calendars, including ones shared in from another mailbox. Outlook
-          mail filters select people, exact email domains or mail folders; a folder includes the
-          folders nested in it. Deleted Items and Junk Email are not indexed, so they are not
+          WhatsApp and iMessage filters can select conversations or people. When WhatsApp lists both
+          a phone identifier and an internal identifier for the same conversation, a new selection
+          includes both explicitly; an existing saved selection keeps its exact IDs. Gmail filters
+          can select people, exact email domains or native labels; a label includes the labels
+          nested in it. Drive filters select folders and include their descendants and files added
+          later. GitHub and GitHub Commits filters select repositories, or an owner — a user or an
+          organization — together with every repository it holds, including ones added later. Google
+          Calendar filters select calendars or people: an event involves its organizer and its
+          guests. An event Google reports without its full guest list is hidden under a people
+          filter. Google Contacts filters select contact labels, including My Contacts and Starred.
+          Outlook Calendar filters select calendars, including ones shared in from another mailbox.
+          Outlook mail filters select people, exact email domains or mail folders; a folder includes
+          the folders nested in it. Deleted Items and Junk Email are not indexed, so they are not
           offered. Slack filters select channels, private channels, direct messages and group
           messages, archived ones included; the experimental Slack session source has none. Discord
           filters select a server with all its channels, or single channels; a channel includes the
@@ -459,7 +470,10 @@
           account contributes no analytics tables. Shared tables that also contain a filtered
           account are unavailable because their aggregates cannot be separated safely. Wiki context,
           graph context, message counts and temporal queries are omitted while a filter applies.
-          Your standing instructions still reach every run.
+          Your standing instructions still reach every run. Missing retrieval evidence means only
+          that the agent cannot see it; it does not establish that the item is absent from your
+          index. Direct’s <code>list_sources</code> reports the readable document count for a
+          filtered source and withholds its full count and date range.
         </p>
         <p>
           Under a filter, Answer records every document a run reads, including those read for
@@ -472,13 +486,31 @@
           call read the same way before returning its result.
         </p>
 
+        <p>
+          Filtered search candidate generation has a 30-second deadline, including worker queue
+          time. Set <code>gateway.searchWorker.filteredTimeoutMs</code> to change it. Ordinary
+          searches keep their existing behavior. The ANN stage widens its candidate set up to
+          <code>search.vector.filteredAnnMaxCandidates</code> (25,000 by default), then falls back
+          to an interruptible exact search instead of making an unbounded native call. Small
+          permitted sets use their complete allowlist directly. Filtered vector candidates must meet
+          <code>search.vector.filteredMinSimilarity</code> (cosine similarity 0.4 by default; set to
+          -1 to disable). Keyword matches remain eligible. A nonempty question does not fall back to
+          listing every permitted item when no relevant result is found. An admin token may run
+          read-only filter previews and inspect unchecked items; changing access still requires the
+          owner’s editor.
+        </p>
+
         <h3 id="source-filters-declaring">Declaring filterable items in a source</h3>
         <p>
           A filter can name only what a source declares. A source marks a field of its document
           description as filterable and says how its people are matched, then sends the list of what
           exists in each account for that field; shared code never infers source semantics from a
-          source name or display label. Sources without a declaration keep whole-account access.
-          This declaration contract is unstable;
+          source name or display label. A document profile may declare <code>rereadLimit</code>, a
+          short explanation of a history window or other limits on what a full resync can refresh.
+          Membership lists may mark proven aliases with <code>equivalentTo</code>; both IDs remain
+          listed, and a new picker selection saves them explicitly. Saved filters never expand when
+          aliases change. Sources without a declaration keep whole-account access. This declaration
+          contract is unstable;
           <a href="building-sources#describing-records">Describing your records</a> covers it with
           the rest of the source contract.
         </p>

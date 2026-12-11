@@ -258,7 +258,7 @@ export function describeFilterUpgrade({ universe, sources }: FilterUpgrade): voi
         expect(text.endsWith(cost!)).toBe(true);
         expect(await fieldCounts(harness, source.sourceId, source.field)).toMatchObject({
           tooOld: source.records.length,
-          tooOldText: `${source.records.length} older items could not be resynced and stay hidden from agents using this filter.`,
+          tooOldText: `${source.records.length} ${source.records.length === 1 ? "record was" : "records were"} not refreshed by the latest read and ${source.records.length === 1 ? "stays" : "stay"} hidden from agents using this filter.`,
         });
 
         const draft = draftRef(source);
@@ -319,7 +319,7 @@ export function describeFilterUpgrade({ universe, sources }: FilterUpgrade): voi
 
         expect(await fieldCounts(harness, source.sourceId, source.field)).toMatchObject({
           tooOld: gone.size,
-          tooOldText: `${gone.size} older ${gone.size === 1 ? "item" : "items"} could not be resynced and ${gone.size === 1 ? "stays" : "stay"} hidden from agents using this filter.`,
+          tooOldText: `${gone.size} ${gone.size === 1 ? "record was" : "records were"} not refreshed by the latest read and ${gone.size === 1 ? "stays" : "stay"} hidden from agents using this filter.`,
         });
         await expectFiltered(source, gone);
       }

@@ -232,12 +232,13 @@ describe("groups", () => {
   });
 });
 
-test("a chat that is neither a group nor one-to-one has no roster to rely on", () => {
-  store.addChats([{ jid: "status@broadcast", name: "status@broadcast", isGroup: false }]);
-
-  const item = list().get("status@broadcast");
-  expect(phones(item)).toEqual([`phone:${SELF}`]);
-  expect(item?.membersIncomplete).toBe(true);
+test("status feeds and placeholder phone chats are not offered as conversations", () => {
+  store.addChats([
+    { jid: "status@broadcast", name: "Status", isGroup: false },
+    { jid: "0@status", name: "Status", isGroup: false },
+    { jid: "0@s.whatsapp.net", name: "+0", isGroup: false },
+  ]);
+  expect([...list().keys()]).toEqual([]);
 });
 
 test("a chat WhatsApp announced is listed before any of its messages arrive", () => {
@@ -357,4 +358,17 @@ describe("the declaration", () => {
   test("states what a resync costs in one sentence", () => {
     expect(whatsappSource.resyncCost).toMatch(/already kept on this computer/);
   });
+});
+
+test("a proven phone/LID identity is declared once for new picker selections while keeping both stored ids", () => {
+  const phoneJid = `${DAVID.slice(1)}@s.whatsapp.net`;
+  store.addChats([
+    { jid: DAVID_LID, name: "David Lin", isGroup: false },
+    { jid: phoneJid, name: "David Lin", isGroup: false },
+  ]);
+  store.setLIDPhone(DAVID_LID, DAVID);
+  expect(list().get(DAVID_LID)?.equivalentTo).toBe(phoneJid);
+  expect(list().has(phoneJid)).toBe(true);
+  store.setLIDPhone(DAVID_LID, "+12025550188");
+  expect(list().get(DAVID_LID)?.equivalentTo).toBeUndefined();
 });

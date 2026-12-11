@@ -209,6 +209,8 @@ export const CONFIG_DEFAULTS = {
       relevanceBoostWeight: 0.3,
     },
     vector: {
+      filteredMinSimilarity: 0.4,
+      filteredAnnMaxCandidates: 25_000,
       hnswOverFetch: 10,
       alwaysOverFetch: true,
     },
@@ -268,6 +270,7 @@ export const CONFIG_DEFAULTS = {
     // Mirrors DEFAULTS.searchWorker* in the gateway's runtime-settings (config
     // can't import from gateway); the cross-check test pins the two together.
     searchWorker: {
+      filteredTimeoutMs: 30_000,
       cacheSizeBytes: 64 * 1024 * 1024,
     },
     minFreeDiskMb: 500,

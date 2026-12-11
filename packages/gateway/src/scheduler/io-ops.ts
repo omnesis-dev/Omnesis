@@ -517,6 +517,10 @@ const DEFAULT_BUDGET_MS = 200;
 const HEAVY_BUDGET_MS = 2_000;
 
 const USER_IO_READS: ReadonlySet<string> = new Set([
+  "io.smallAllowedDocumentIds",
+  "io.filterAccessOverview",
+  "io.filterVisibleCounts",
+  "io.sourceFilterUnchecked",
   "io.filterReadableDocumentIds",
   "io.sourceFilterEditor",
   "io.sourceFilterOptionsPage",

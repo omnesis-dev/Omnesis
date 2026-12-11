@@ -4,6 +4,11 @@
   "emails": [
     {
       "value": "0@s.whatsapp.net",
+      "paths": ["packages/providers/whatsapp/src/chat-list.test.ts"],
+      "reason": "Invented invalid placeholder JID used to verify it is omitted from the picker."
+    },
+    {
+      "value": "0@s.whatsapp.net",
       "paths": [
         "evals/universes/whatsapp-backfill/sources/whatsapp-messages/fake-corpus.json",
         "evals/universes/whatsapp-interrupted/sources/whatsapp-messages/fake-corpus.json",
@@ -2827,6 +2832,41 @@
     }
   ],
   "names": [
+    {
+      "value": "Remove Legacy",
+      "paths": ["packages/gateway/portal/js/components/source-filter-editor.test.ts"],
+      "reason": "Generated Remove button label for an invented legacy contact fixture."
+    },
+    {
+      "value": "Reading Ledger",
+      "paths": ["packages/gateway/src/http/services/SourceFilterService.test.ts"],
+      "reason": "Generated progress sentence for an invented source fixture."
+    },
+    {
+      "value": "Resyncing Ledger",
+      "paths": ["packages/gateway/src/http/services/SourceFilterService.test.ts"],
+      "reason": "Generated progress sentence for an invented source fixture."
+    },
+    {
+      "value": "Project Orion",
+      "paths": ["packages/gateway/portal/js/components/source-filter-editor.test.ts"],
+      "reason": "Invented folder name for path disambiguation."
+    },
+    {
+      "value": "Maya Elsewhere",
+      "paths": ["packages/gateway/src/access/filter-editor-reads.test.ts"],
+      "reason": "Invented unrelated directory entry for source scoping."
+    },
+    {
+      "value": "Maya Reeves",
+      "paths": ["packages/source-sdk/src/filter-lists.test.ts"],
+      "reason": "Invented identifier equivalence fixture."
+    },
+    {
+      "value": "Claude Code",
+      "paths": ["packages/gateway/portal/js/views/document-access.test.ts"],
+      "reason": "Public client application brand used to test logos independently of owner labels."
+    },
     {
       "value": "Riley Chen",
       "paths": [

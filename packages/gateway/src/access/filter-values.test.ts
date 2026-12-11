@@ -622,6 +622,21 @@ describe("writes outside a sync page", () => {
     expectConsistent();
   });
 
+  it("commits and yields between records within a drain slice", () => {
+    write([mail("m-1", { labelIds: ["l-1"] }), mail("m-2", {})], 3);
+    settleFilterValues(db);
+    db.prepare("UPDATE documents SET source_version = 4 WHERE source_id = ?").run(LEDGER);
+    const work = readFilterValueWork(db, 10);
+    expect(work).toHaveLength(2);
+    const partial = applyFilterValueWork(db, work, () => true);
+    expect(partial.applied).toBe(1);
+    expect(partial.remaining).toHaveLength(1);
+    expect(db.inTransaction).toBe(false);
+    expect(applyFilterValueWork(db, partial.remaining).applied).toBe(1);
+    expect(ready(LEDGER)).toBe(true);
+    expectConsistent();
+  });
+
   it("are not overwritten by rows cut from an older read", () => {
     write([mail("m-1", { labelIds: ["l-1"] })], 3);
     db.prepare("UPDATE documents SET source_version = 3 WHERE id = ?").run(idOf("m-1"));
@@ -708,4 +723,21 @@ describe("an upgrade", () => {
     ]);
     expectConsistent();
   });
+});
+
+it("does not reuse people rows from the identifier reader that accepted encoded whitespace", () => {
+  write([mail("mail-reader-upgrade", { labelIds: [] })], 3);
+  settleFilterValues(db);
+  expect(ready(LEDGER)).toBe(true);
+  // The fixture declaration’s digest before the people reader carried its
+  // revision. Stored rows under it are not evidence for this reader.
+  const legacyDigest = "63769ef36550f06701335489d15f598c";
+  db.prepare("UPDATE document_filter_value_sources SET declaration = ? WHERE source_id = ?").run(
+    legacyDigest,
+    LEDGER,
+  );
+  expect(ready(LEDGER)).toBe(false);
+  settleFilterValues(db);
+  expect(ready(LEDGER)).toBe(true);
+  expectConsistent();
 });

@@ -49,6 +49,19 @@ const analyticsSchema: AnalyticsTableSchema = {
 };
 
 describe("validateDocumentEventProfile", () => {
+  it("accepts a bounded provider reread explanation and rejects malformed text", () => {
+    expect(() =>
+      validateDocumentEventProfile(
+        profile({ rereadLimit: "Retained records outside the history window are not reread." }),
+        "test",
+      ),
+    ).not.toThrow();
+    for (const rereadLimit of ["", "x".repeat(1001), "One\ntwo"])
+      expect(() => validateDocumentEventProfile(profile({ rereadLimit }), "test")).toThrow(
+        /rereadLimit/,
+      );
+  });
+
   it("accepts a fully populated declaration", () => {
     expect(() => validateDocumentEventProfile(profile(), "test")).not.toThrow();
   });

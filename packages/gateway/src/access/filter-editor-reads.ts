@@ -19,15 +19,30 @@
  * bounded.
  */
 
+import { deviceNames, fieldOptions } from "./filter-list-options.js";
+import { personOptions } from "./filter-person-options.js";
+import {
+  type FilterOptions,
+  type FilterOptionsRequest,
+  type FilterOptionsCursor as Cursor,
+} from "./filter-picker-types.js";
+export { shortFilterLabel } from "./filter-list-options.js";
+export { filterPersonIdentifiers } from "./filter-person-options.js";
+export {
+  FILTER_OPTIONS_PAGE,
+  type FilterOption,
+  type FilterOptions,
+  type FilterOptionsRequest,
+} from "./filter-picker-types.js";
+
 import { createHash } from "node:crypto";
-import { canonicalFilterIdentifier, normalizeEmail, storedSpellings } from "@omnesis/core";
+import { canonicalFilterIdentifier, storedSpellings } from "@omnesis/core";
 import {
   sourceTypeOf,
   type FilterIdentifier,
   type FilterRef,
   type SourceFilter,
 } from "@omnesis/types";
-import { escapeLike } from "../data/repositories/person-match.js";
 import { filterFieldsFor, type SourceFilterFields } from "./filter-fields.js";
 import { getFilterListAncestors, getFilterListItems } from "./filter-lists.js";
 import { filterPersonKey, registerFilterSqlFunctions } from "./filter-people.js";
@@ -49,11 +64,12 @@ import {
   filterValuePersonCountsSql,
 } from "./filter-value-sql.js";
 import { filterValueDeclaration, filterValuesReady } from "./filter-values.js";
-import { SOURCE_FILTER_MAX_ENTRIES, sourceFilterEntryCount } from "./scope-policy.js";
+import {
+  SOURCE_FILTER_MAX_ENTRIES,
+  sourceFilterEntryCount,
+  hasUnreadableFilterIdentifiers,
+} from "./scope-policy.js";
 import type { Db } from "../data/types.js";
-
-/** Entries on one page. */
-export const FILTER_OPTIONS_PAGE = 50;
 
 export type FilterEditorResult<T> =
   | { ok: true; value: T }
@@ -62,45 +78,9 @@ export type FilterEditorResult<T> =
       error: "source-not-found" | "unsupported-field" | "invalid-cursor" | "invalid-filter";
     };
 
-export interface FilterOptionsRequest {
-  sourceId: string;
-  /** A declared field's path, or `$people`. */
-  field: string;
-  /** Text to search names for. Empty browses. */
-  q?: string;
-  /** Tree only: list what sits directly under this node. Absent lists the top level. */
-  parentId?: string;
-  /** For a field whose ids belong to a device: the device to list. */
-  device?: string;
-  cursor?: string;
-}
-
-export interface FilterOption {
-  /** What a filter saves when this entry is picked. */
-  ref: FilterRef;
-  /** The full name: for the filter table and for search results. */
-  label: string;
-  /** The last part of the name: for a row shown under its parent in the picker. */
-  shortLabel: string;
-  /** Records a share-only filter holding only this entry would share. */
-  count: number;
-  parentId?: string;
-  /** Tree only. */
-  hasChildren?: boolean;
-  /** Tree only: how many nodes sit above this one in the list. */
-  depth?: number;
-  /** People only: the person the identifiers were taken from. */
-  personId?: string;
-}
-
-export interface FilterOptions {
-  sourceId: string;
-  field: string;
-  items: FilterOption[];
-  nextCursor?: string;
-}
-
 export interface FilterPreview {
+  /** A retained identifier cannot be checked by this build; owner repair is required. */
+  needsRepair?: boolean;
   sourceId: string;
   /** Records of the account. */
   total: number;
@@ -119,6 +99,8 @@ export interface FilterPreview {
 /** A saved filter entry, named for display. */
 export interface SavedFilterEntry {
   ref: FilterRef;
+  /** Retained values the current reader cannot judge; owner repair only. */
+  unreadableIdentifiers?: string[];
   /** The full name: from the account's list, the saved entry, or the id when neither has one. */
   label: string;
   /**
@@ -154,7 +136,16 @@ export function savedFilterEntries(
       WHERE source_id = ? AND field = ? AND device_id = ? AND generation > 0`,
   );
   return refs.map((ref): SavedFilterEntry => {
-    if (ref.capability === "person") return { ref, label: ref.label };
+    if (ref.capability === "person") {
+      const unreadableIdentifiers = ref.identifiers
+        .filter((identifier) => !canonicalFilterIdentifier(identifier.type, identifier.value))
+        .map((identifier) => identifier.value);
+      return {
+        ref,
+        label: ref.label,
+        ...(unreadableIdentifiers.length ? { unreadableIdentifiers } : {}),
+      };
+    }
     if (ref.id === "" && ref.device !== undefined) {
       return { ref, label: deviceNames(db, [ref.device]).get(ref.device) ?? ref.device };
     }
@@ -178,12 +169,6 @@ export function savedFilterEntries(
 }
 
 // ── Cursors ─────────────────────────────────────────────────────────────────
-
-interface Cursor {
-  label: string;
-  device: string;
-  id: string;
-}
 
 /** A cursor is only good for the listing it came from. */
 function cursorScope(request: FilterOptionsRequest): string {
@@ -230,25 +215,6 @@ function decodeCursor(raw: string | undefined, scope: string): Cursor | null {
 function sourceFields(db: Db, sourceId: string): SourceFilterFields | null {
   const exists = db.prepare<[string], { one: number }>("SELECT 1 AS one FROM sources WHERE id = ?");
   return exists.get(sourceId) ? filterFieldsFor(db, sourceTypeOf(sourceId)) : null;
-}
-
-/**
- * The last part of a name whose beginning is the name of the node above it:
- * `~/work/atlas-api` under `~/work` is `atlas-api`. A name that does not
- * continue its parent's with a separator is shown whole.
- */
-export function shortFilterLabel(label: string, parentLabel: string | undefined): string {
-  if (!parentLabel || !label.startsWith(parentLabel)) return label;
-  const rest = label.slice(parentLabel.length);
-  const trimmed = rest.replace(/^[/\\:]+/, "");
-  return trimmed !== "" && trimmed !== rest ? trimmed : label;
-}
-
-function deviceNames(db: Db, ids: readonly string[]): Map<string, string> {
-  const names = new Map<string, string>();
-  const read = db.prepare<[string], { name: string }>("SELECT name FROM devices WHERE id = ?");
-  for (const id of ids) names.set(id, read.get(id)?.name ?? id);
-  return names;
 }
 
 /** The people-keys of a person entry, with every spelling a stored record may hold. */
@@ -364,16 +330,32 @@ function countEntries(
   return counts;
 }
 
-// ── Options ─────────────────────────────────────────────────────────────────
-
-interface ItemRow {
-  device: string;
-  id: string;
-  label: string;
-  parentId: string | null;
-  parentLabel: string | null;
-  children: number;
+/** Count an equivalent group as a union, including records carrying several ids. */
+export function countFilterOptionEntries(
+  db: Db,
+  sourceId: string,
+  fields: SourceFilterFields,
+  refs: readonly FilterRef[],
+  groups?: readonly (readonly FilterRef[])[],
+): number[] {
+  const counts = countFilterEntries(db, sourceId, fields, refs);
+  groups?.forEach((group, index) => {
+    if (group.length <= 1) return;
+    const compiled = compileSourceFilter(
+      {
+        sourceId,
+        audience: { accessLevel: "picker-preview", capability: "direct" },
+        rules: [{ action: "share", match: [...group] }],
+        otherwise: "hide",
+      },
+      fields,
+    );
+    counts[index] = countFilterVerdicts(db, compiled, fields).R;
+  });
+  return counts;
 }
+
+// ── Options ─────────────────────────────────────────────────────────────────
 
 /**
  * A page of the entries a field offers, with the count of each. Without
@@ -401,11 +383,12 @@ export function readFilterOptions(
         : fieldOptions(db, request, fields, after);
     if (!page) return { ok: false, error: "unsupported-field" };
     if (options.withCounts !== false) {
-      const counts = countFilterEntries(
+      const counts = countFilterOptionEntries(
         db,
         request.sourceId,
         fields,
         page.items.map((item) => item.ref),
+        page.items.map((item) => [item.ref, ...(item.relatedRefs ?? [])]),
       );
       page.items.forEach((item, index) => {
         item.count = counts[index]!;
@@ -421,238 +404,6 @@ export function readFilterOptions(
       },
     };
   })();
-}
-
-interface OptionsPage {
-  items: FilterOption[];
-  next?: Cursor;
-}
-
-function fieldOptions(
-  db: Db,
-  request: FilterOptionsRequest,
-  fields: SourceFilterFields,
-  after: Cursor | null,
-): OptionsPage | null {
-  const probe = compileFieldProbe(request.sourceId, fields, request.field);
-  if (probe.unusable !== null) return null;
-  const detail = probe.details[0] as FieldDetail;
-  const capability = detail.spec.capability;
-  const tree = capability === "tree";
-  const deviceScoped = detail.spec.scope === "device";
-  const query = (request.q ?? "").trim();
-
-  let device = deviceScoped ? request.device : "";
-  if (deviceScoped && device === undefined) {
-    const listed = db
-      .prepare<[string, string], { device_id: string }>(
-        `SELECT device_id FROM source_filter_lists
-          WHERE source_id = ? AND field = ? AND generation > 0 ORDER BY device_id`,
-      )
-      .all(request.sourceId, request.field)
-      .map((row) => row.device_id);
-    if (listed.length === 1) {
-      // One device: its level is not shown, and every entry still names it.
-      device = listed[0];
-    } else if (query === "" && request.parentId === undefined) {
-      // The devices are the top level.
-      const names = deviceNames(db, listed);
-      const rows = listed
-        .map((id) => ({ id, label: names.get(id) ?? id }))
-        .sort(
-          (a, b) =>
-            a.label.localeCompare(b.label, "en", { sensitivity: "base" }) || (a.id < b.id ? -1 : 1),
-        )
-        .filter(
-          (row) =>
-            !after || row.label > after.label || (row.label === after.label && row.id > after.id),
-        );
-      const shown = rows.slice(0, FILTER_OPTIONS_PAGE);
-      const last = shown[shown.length - 1];
-      return {
-        items: shown.map((row) => ({
-          ref: { capability, field: request.field, id: "", device: row.id },
-          label: row.label,
-          shortLabel: row.label,
-          count: 0,
-          ...(tree ? { hasChildren: true, depth: 0 } : {}),
-        })),
-        ...(rows.length > FILTER_OPTIONS_PAGE && last
-          ? { next: { label: last.label, device: "", id: last.id } }
-          : {}),
-      };
-    }
-  }
-
-  const params: Record<string, string | number | null> = {
-    sourceId: request.sourceId,
-    field: request.field,
-    device: device ?? null,
-    pattern: `%${escapeLike(query.toLowerCase())}%`,
-    parentId: request.parentId ?? null,
-    afterLabel: after?.label ?? null,
-    afterDevice: after?.device ?? "",
-    afterId: after?.id ?? "",
-    limit: FILTER_OPTIONS_PAGE + 1,
-  };
-  // Browsing a tree lists one level; a search, and a plain list, read the whole list.
-  const level =
-    tree && query === ""
-      ? request.parentId === undefined
-        ? `AND (i.parent_id IS NULL OR NOT EXISTS (
-             SELECT 1 FROM source_filter_items p
-              WHERE p.source_id = i.source_id AND p.field = i.field AND p.device_id = i.device_id
-                AND p.generation = i.generation AND p.item_id = i.parent_id))`
-        : "AND i.parent_id = @parentId"
-      : "";
-  const rows = db
-    .prepare<[typeof params], ItemRow>(
-      `SELECT i.device_id AS device, i.item_id AS id, i.label AS label, i.parent_id AS parentId,
-              (SELECT p.label FROM source_filter_items p
-                WHERE p.source_id = i.source_id AND p.field = i.field AND p.device_id = i.device_id
-                  AND p.generation = i.generation AND p.item_id = i.parent_id) AS parentLabel,
-              EXISTS (SELECT 1 FROM source_filter_items c INDEXED BY idx_source_filter_items_parent
-                       WHERE c.source_id = i.source_id AND c.field = i.field AND c.device_id = i.device_id
-                         AND c.generation = i.generation AND c.parent_id = i.item_id) AS children
-         FROM source_filter_lists l
-         JOIN source_filter_items i
-           ON i.source_id = l.source_id AND i.field = l.field AND i.device_id = l.device_id
-          AND i.generation = l.generation
-        WHERE l.source_id = @sourceId AND l.field = @field AND l.generation > 0
-          AND (@device IS NULL OR l.device_id = @device)
-          AND lower(i.label) LIKE @pattern ESCAPE '\\'
-          ${level}
-          AND (@afterLabel IS NULL
-               OR i.label COLLATE NOCASE > @afterLabel
-               OR (i.label COLLATE NOCASE = @afterLabel
-                   AND (i.device_id > @afterDevice
-                        OR (i.device_id = @afterDevice AND i.item_id > @afterId))))
-        ORDER BY i.label COLLATE NOCASE, i.device_id, i.item_id
-        LIMIT @limit`,
-    )
-    .all(params);
-  const shown = rows.slice(0, FILTER_OPTIONS_PAGE);
-  const last = shown[shown.length - 1];
-  const browsing = tree && query === "";
-  return {
-    items: shown.map((row) => {
-      const key = { sourceId: request.sourceId, field: request.field, deviceId: row.device };
-      return {
-        ref: {
-          capability,
-          field: request.field,
-          id: row.id,
-          ...(deviceScoped ? { device: row.device } : {}),
-        },
-        label: row.label,
-        // Under its parent in the picker a row needs only its own name; a
-        // search result stands alone and keeps the whole one.
-        shortLabel: browsing
-          ? shortFilterLabel(row.label, row.parentLabel ?? undefined)
-          : row.label,
-        count: 0,
-        ...(row.parentId !== null && row.parentLabel !== null ? { parentId: row.parentId } : {}),
-        ...(tree
-          ? {
-              hasChildren: row.children === 1,
-              depth: getFilterListAncestors(db, key, row.id).ids.length,
-            }
-          : {}),
-      };
-    }),
-    ...(rows.length > FILTER_OPTIONS_PAGE && last
-      ? { next: { label: last.label, device: last.device, id: last.id } }
-      : {}),
-  };
-}
-
-/**
- * The identifiers a filter can name a known person by: every address and
- * number of the person and of the people merged into them, of the kinds the
- * source declares. `null` when there are more than a filter may hold, so a
- * partial identity is never offered as the whole one.
- */
-export function filterPersonIdentifiers(
-  db: Db,
-  personId: string,
-  kinds: readonly string[],
-): FilterIdentifier[] | null {
-  const rows = db
-    .prepare<[string, string], { alias_type: string; alias: string }>(
-      `WITH RECURSIVE members(id) AS (
-         SELECT id FROM people WHERE id = ?
-         UNION SELECT p.id FROM people p JOIN members m ON p.merged_into = m.id
-       )
-       SELECT DISTINCT a.alias_type, a.alias FROM person_aliases a JOIN members m ON m.id = a.person_id
-        WHERE a.alias_type IN (SELECT value FROM json_each(?))
-        ORDER BY a.alias_type, a.alias LIMIT ${SOURCE_FILTER_MAX_ENTRIES + 1}`,
-    )
-    .all(personId, JSON.stringify(kinds.filter((kind) => kind === "email" || kind === "phone")));
-  if (rows.length > SOURCE_FILTER_MAX_ENTRIES) return null;
-  const found = new Map<string, FilterIdentifier>();
-  for (const row of rows) {
-    const type = row.alias_type === "email" ? "email" : "phone";
-    const identifier = canonicalFilterIdentifier(type, row.alias);
-    if (identifier) found.set(filterPersonKey(identifier.type, identifier.value), identifier);
-  }
-  return [...found.values()].sort(
-    (left, right) =>
-      left.type.localeCompare(right.type) ||
-      (left.value < right.value ? -1 : left.value > right.value ? 1 : 0),
-  );
-}
-
-function personOptions(
-  db: Db,
-  request: FilterOptionsRequest,
-  fields: SourceFilterFields,
-  after: Cursor | null,
-): OptionsPage | null {
-  if (fields.state !== "declared" || fields.person?.state !== "ready") return null;
-  const kinds = fields.person.filter.identifiers;
-  const query = (request.q ?? "").trim();
-  const params = {
-    name: `%${escapeLike(query.toLowerCase())}%`,
-    alias: `%${escapeLike(normalizeEmail(query))}%`,
-    afterLabel: after?.label ?? null,
-    afterId: after?.id ?? "",
-    limit: FILTER_OPTIONS_PAGE + 1,
-  };
-  const rows = db
-    .prepare<[typeof params], { id: string; label: string }>(
-      `SELECT p.id AS id, p.canonical_name AS label FROM people p
-        WHERE p.merged_into IS NULL
-          AND (lower(p.canonical_name) LIKE @name ESCAPE '\\'
-               OR EXISTS (SELECT 1 FROM person_aliases a
-                           WHERE a.person_id = p.id AND lower(a.alias) LIKE @alias ESCAPE '\\'))
-          AND (@afterLabel IS NULL
-               OR p.canonical_name COLLATE NOCASE > @afterLabel
-               OR (p.canonical_name COLLATE NOCASE = @afterLabel AND p.id > @afterId))
-        ORDER BY p.canonical_name COLLATE NOCASE, p.id
-        LIMIT @limit`,
-    )
-    .all(params);
-  const shown = rows.slice(0, FILTER_OPTIONS_PAGE);
-  const last = shown[shown.length - 1];
-  const items: FilterOption[] = [];
-  for (const row of shown) {
-    const identifiers = filterPersonIdentifiers(db, row.id, kinds);
-    // Someone this source cannot name, or with too many identifiers to hold, is not offered.
-    if (!identifiers || identifiers.length === 0) continue;
-    items.push({
-      ref: { capability: "person", label: row.label, identifiers },
-      label: row.label,
-      shortLabel: row.label,
-      count: 0,
-      personId: row.id,
-    });
-  }
-  return {
-    items,
-    ...(rows.length > FILTER_OPTIONS_PAGE && last
-      ? { next: { label: last.label, device: "", id: last.id } }
-      : {}),
-  };
 }
 
 // ── Preview ─────────────────────────────────────────────────────────────────
@@ -683,7 +434,8 @@ export function readFilterPreview(
     } catch {
       return { ok: false, error: "invalid-filter" };
     }
-    if (compiled.unusable !== null) return { ok: false, error: "invalid-filter" };
+    if (compiled.unusable !== null && !hasUnreadableFilterIdentifiers(filter))
+      return { ok: false, error: "invalid-filter" };
     registerFilterSqlFunctions(db);
     const totals = countFilterVerdicts(db, compiled, fields);
     const refs = filter.rules[0].match;
@@ -696,6 +448,9 @@ export function readFilterPreview(
       ok: true,
       value: {
         sourceId,
+        ...(compiled.unusable !== null && hasUnreadableFilterIdentifiers(filter)
+          ? { needsRepair: true }
+          : {}),
         total: totals.total,
         visible: totals.R,
         hidden: totals.total - totals.R,

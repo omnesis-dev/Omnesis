@@ -152,6 +152,14 @@ export async function collectFilterList(
     items.push(item);
   }
   assertTree(items, seen);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const item of items) {
+    if (
+      item.equivalentTo !== undefined &&
+      (!byId.has(item.equivalentTo) || byId.get(item.equivalentTo)?.equivalentTo !== undefined)
+    )
+      throw new FilterListError(`item "${item.id}" must name a listed, non-equivalent item`);
+  }
   return items.sort((a, b) => compare(a.id, b.id));
 }
 
@@ -168,6 +176,7 @@ export function filterListDigest(canonicalItems: readonly FilterListItem[]): str
     ];
     // Added only when set, so a list without the flag keeps its digest.
     if (item.membersIncomplete) entry.push("members-incomplete");
+    if (item.equivalentTo !== undefined) entry.push(["equivalent-to", item.equivalentTo]);
     hash.update(JSON.stringify(entry));
     hash.update("\n");
   }
@@ -255,7 +264,7 @@ function canonicalItem(raw: FilterListItem): FilterListItem {
   if (typeof raw !== "object" || raw === null) {
     throw new FilterListError("a list item must be an object");
   }
-  const { id, label, parentId, members, membersIncomplete } = raw;
+  const { id, label, parentId, equivalentTo, members, membersIncomplete } = raw;
   if (typeof id !== "string" || id.length === 0 || id.length > FILTER_LIST_LIMITS.idLength) {
     throw new FilterListError(
       `an item id must be a string of 1 to ${FILTER_LIST_LIMITS.idLength} characters`,
@@ -280,6 +289,16 @@ function canonicalItem(raw: FilterListItem): FilterListItem {
     label: label.slice(0, FILTER_LIST_LIMITS.labelLength),
   };
   if (parentId !== undefined) item.parentId = parentId;
+  if (equivalentTo !== undefined) {
+    if (
+      typeof equivalentTo !== "string" ||
+      equivalentTo.length === 0 ||
+      equivalentTo.length > FILTER_LIST_LIMITS.idLength ||
+      equivalentTo === id
+    )
+      throw new FilterListError(`item "${id}" has an unusable equivalent id`);
+    item.equivalentTo = equivalentTo;
+  }
   if (members !== undefined) item.members = canonicalMembers(id, members);
   if (membersIncomplete !== undefined) {
     if (typeof membersIncomplete !== "boolean") {

@@ -36,6 +36,8 @@ import {
 import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
+import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
+import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
 import { addRetainedSyncCursor } from "./migration-retained-sync-cursor.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
@@ -342,6 +344,18 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
         db.prepare("SELECT 1 FROM access_scope_policy_sources LIMIT 1").get() !== undefined;
       if (saved) initializeLabFlags(db, { sourceFilters: true });
     },
+  },
+  {
+    key: "2026-12-09-filter-list-equivalence",
+    description: "retain source-declared equivalent item ids for explicit picker selections",
+    invalidatesSourceCursors: false,
+    up: addFilterListEquivalence,
+  },
+  {
+    key: "2026-12-09-filter-identifier-projection",
+    description: "rebuild gated people filter projections with the revisioned identifier reader",
+    invalidatesSourceCursors: false,
+    up: invalidateFilterIdentifierProjections,
   },
   {
     key: "2026-12-09-retained-sync-cursor",

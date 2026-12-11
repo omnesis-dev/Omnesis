@@ -1252,3 +1252,75 @@ describe("SourceService.listSyncStatuses — the Brain's display rows", () => {
     expect(ids).toEqual(expect.arrayContaining(["brain-knowledge", "open-loops", "omnesis-notes"]));
   });
 });
+
+describe("filter rereads in source status", () => {
+  test("an open full read survives restart in status only after the filter Lab opt-in", () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    try {
+      const id = SourceId(seedSourceWithDocs());
+      db.prepare(
+        "INSERT INTO sync_state (source_id, device_id, last_synced_at) VALUES (?, '', '2027-01-01T00:00:00.000Z') ON CONFLICT(source_id, device_id) DO UPDATE SET last_synced_at = excluded.last_synced_at",
+      ).run(id);
+      db.prepare(
+        `INSERT INTO source_inventories (id, source_id, cursor_row, started_at, first_received_at, observed_at, min_source_version)
+                  VALUES ('reread-status', ?, '', '2027-01-01T00:00:00.000Z', 1, 1, 2)`,
+      ).run(id);
+      const service = makeService();
+      expect(service.syncStatusFor(id)?.state).toBe("synced");
+      db.prepare(
+        "INSERT INTO lab_features (id, enabled) VALUES ('sourceFilters', 1) ON CONFLICT(id) DO UPDATE SET enabled = 1",
+      ).run();
+      expect(service.syncStatusFor(id)?.state).toBe("syncing");
+      db.prepare(
+        `INSERT INTO source_inventories (id, source_id, cursor_row, started_at, first_received_at, observed_at, min_source_version)
+                  VALUES ('detached-reread-status', ?, 'detached-device', '2027-01-01T00:00:00.000Z', 1, 1, 2)`,
+      ).run(id);
+      db.prepare("UPDATE source_inventories SET full_read_at = 2 WHERE id = 'reread-status'").run();
+      expect(service.syncStatusFor(id)?.state).toBe("synced");
+      db.prepare(
+        "UPDATE sync_state SET source_version = 2, last_synced_at = NULL WHERE source_id = ?",
+      ).run(id);
+      db.prepare(
+        "INSERT INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 1) ON CONFLICT(source_id, device_id) DO UPDATE SET epoch = epoch + 1",
+      ).run(id);
+      expect(service.syncStatusFor(id)?.state).toBe("syncing");
+      db.prepare("UPDATE sources SET enabled = 0 WHERE id = ?").run(id);
+      expect(service.syncStatusFor(id)?.state).toBe("paused");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+test("a revoked member’s abandoned reread cannot keep its active sibling syncing", () => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  try {
+    const owner = createDevice(db, { name: "Fictional owner", kind: "collector" });
+    const member = createDevice(db, { name: "Fictional member", kind: "collector" });
+    const source = createSource(db, {
+      type: SourceType("tasks-synth"),
+      accountId: AccountId("local"),
+      deviceId: owner.id,
+      multiDeviceMode: "replicated",
+    });
+    if (!source) throw new Error("Expected fixture source");
+    addSourceMember(db, source.id, member.id);
+    for (const device of [owner, member])
+      db.prepare(
+        "INSERT INTO sync_state (source_id, device_id, source_version, last_synced_at) VALUES (?, ?, 3, '2027-01-01T00:00:00.000Z')",
+      ).run(source.id, device.id);
+    db.prepare(
+      "INSERT INTO lab_features (id, enabled) VALUES ('sourceFilters', 1) ON CONFLICT(id) DO UPDATE SET enabled = 1",
+    ).run();
+    db.prepare(
+      `INSERT INTO source_inventories (id, source_id, cursor_row, started_at, first_received_at, observed_at, min_source_version)
+      VALUES ('member-open-read', ?, ?, '2027-01-01T00:00:00.000Z', 1, 1, 3)`,
+    ).run(source.id, member.id);
+    const service = makeService();
+    expect(service.syncStatusFor(source.id)?.state).toBe("syncing");
+    db.prepare("UPDATE devices SET revoked_at = 1 WHERE id = ?").run(member.id);
+    expect(service.syncStatusFor(source.id)?.state).toBe("synced");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

@@ -8,6 +8,7 @@ import {
   filterIdentifierCheckBody,
   sourceFilterOptionsQuery,
   sourceFilterPreviewBody,
+  sourceFilterUncheckedBody,
 } from "../schemas/source-filters.js";
 import { BadRequestError } from "../errors.js";
 import type { SourceFilterService } from "../services/SourceFilterService.js";
@@ -25,8 +26,9 @@ function sourceId(value: string): string {
 /**
  * The owner's filter screens: the editor of one account and its picker, the
  * preview of a draft filter, the check of a typed identifier, and, per
- * document, its filter details and who can read it. Every route is the
- * owner's; an external agent's credential never reaches them.
+ * document, its filter details and who can read it. Read-only inspection
+ * accepts ordinary admin credentials; authoring and identifier checks require
+ * an owner editor. External Answer/Direct grants never reach these routes.
  */
 export function mountSourceFilterRoutes(
   app: RouteApp,
@@ -49,6 +51,10 @@ export function mountSourceFilterRoutes(
     c.header("Cache-Control", "no-store");
     return c.json(await deps.service.editor(sourceId(c.req.param("sourceId"))));
   });
+  app.get("/admin/access/source-filters/:sourceId/readiness", scope.admin(), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(await deps.service.readiness(sourceId(c.req.param("sourceId"))));
+  });
   app.get(
     "/admin/access/source-filters/:sourceId/options",
     scope.admin(),
@@ -65,12 +71,23 @@ export function mountSourceFilterRoutes(
   );
   app.post(
     "/admin/access/source-filters/:sourceId/preview",
-    editor,
+    scope.admin(),
     validateJson(sourceFilterPreviewBody),
     async (c) => {
       c.header("Cache-Control", "no-store");
       return c.json(
         await deps.service.preview(sourceId(c.req.param("sourceId")), c.req.valid("json").policy),
+      );
+    },
+  );
+  app.post(
+    "/admin/access/source-filters/:sourceId/unchecked",
+    scope.admin(),
+    validateJson(sourceFilterUncheckedBody),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(
+        await deps.service.unchecked(sourceId(c.req.param("sourceId")), c.req.valid("json")),
       );
     },
   );

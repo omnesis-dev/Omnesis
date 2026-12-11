@@ -2,11 +2,20 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import usearch from "usearch";
+import { EMBEDDING_DIM, getActiveIndexVersion, getIndexVersion } from "../indexer/db.js";
+import { DEFAULT_SEARCH_PARAMS, DEFAULT_VECTOR_CONFIG } from "./search-config.js";
+import { scopeSearchCheckpoint } from "./scope-authorization.js";
 import { buildMetadataFilter } from "./metadata.js";
 import { withDocIdRestriction } from "./docid-filter.js";
 import { visibleChunkClause } from "./visible-chunks.js";
 import type { Db } from "../data/types.js";
 import type { SearchCandidate, SearchFilters } from "./types.js";
+
+const MAX_BATCH_BYTES =
+  DEFAULT_SEARCH_PARAMS.candidateLimit *
+  DEFAULT_VECTOR_CONFIG.hnswOverFetch *
+  EMBEDDING_DIM *
+  Float32Array.BYTES_PER_ELEMENT;
 
 interface Row {
   rowid: number;
@@ -23,8 +32,8 @@ interface Row {
 }
 
 /**
- * Native ANN bindings cannot filter neighbours. Stream only SQL-authorized
- * vectors through bounded exact batches, retaining a bounded ranked head.
+ * Exact SIMD ranking for small permitted sets and the bounded ANN fallback.
+ * Read raw headers in pages, then authorize and score only one page at a time.
  * Hidden vectors never enter ranking and cannot consume its candidate budget.
  */
 export function scopedVectorCandidates(
@@ -33,12 +42,23 @@ export function scopedVectorCandidates(
   filters: SearchFilters,
   limit: number,
   documentIds?: readonly string[],
-  extra?: { sql: string; params: Array<string | number> },
+  boundedRowids?: readonly number[],
+  expectedModelId?: string | null,
 ): SearchCandidate[] {
   if (!query.length || !query.every(Number.isFinite) || limit < 1) return [];
+  if (query.byteLength > MAX_BATCH_BYTES)
+    throw new Error("Scoped vector exceeds the scoring buffer budget.");
+  const expectedVersion = getActiveIndexVersion(db);
+  const batchRows = Math.max(1, Math.min(256, Math.floor(MAX_BATCH_BYTES / query.byteLength)));
   const metadata = buildMetadataFilter({ ...filters, tags: undefined });
   const tags = (filters.tags ?? []).map(
     () => "EXISTS (SELECT 1 FROM json_each(c.tags) st WHERE lower(st.value)=?)",
+  );
+  const headerStatement = db.prepare<[number, number], { rowid: number }>(
+    "SELECT rowid FROM chunks WHERE rowid > ? ORDER BY rowid LIMIT ?",
+  );
+  const documentHeaders = db.prepare<[string, number, number], { rowid: number }>(
+    "SELECT rowid FROM chunks INDEXED BY idx_chunks_document WHERE document_id = ? AND rowid > ? ORDER BY rowid LIMIT ?",
   );
   return withDocIdRestriction(db, "c.document_id", documentIds, ({ clause, params }) => {
     const statement = db.prepare<
@@ -46,12 +66,14 @@ export function scopedVectorCandidates(
       Row
     >(`SELECT c.rowid,c.document_id,c.source_id,c.document_type,c.title,
       c.source_url,c.source_created_at,c.author,c.tags,c.relevance_score,c.embedding
-      FROM chunks c WHERE c.embedding IS NOT NULL AND ${visibleChunkClause("c")} AND ${metadata.clause}${clause}
-      ${tags.length ? `AND ${tags.join(" AND ")}` : ""} ${extra ? `AND (${extra.sql})` : ""}`);
+      FROM json_each(?) scope_rows CROSS JOIN chunks c ON c.rowid = scope_rows.value
+      WHERE c.embedding IS NOT NULL AND ${visibleChunkClause("c")} AND ${metadata.clause}${clause}
+      ${tags.length ? `AND ${tags.join(" AND ")}` : ""}`);
     let head: SearchCandidate[] = [];
     let batch: Row[] = [];
     const flush = () => {
       if (!batch.length) return;
+      scopeSearchCheckpoint(db);
       const matrix = new Float32Array(batch.length * query.length);
       for (let i = 0; i < batch.length; i++) {
         if (batch[i]!.embedding.length !== query.byteLength)
@@ -92,16 +114,53 @@ export function scopedVectorCandidates(
       head = head.slice(0, limit);
       batch = [];
     };
-    for (const row of statement.iterate(
-      ...metadata.params,
-      ...params,
-      ...(filters.tags ?? []).map((tag) => tag.toLowerCase()),
-      ...(extra?.params ?? []),
-    )) {
-      batch.push(row);
-      if (batch.length === 256) flush();
+    function* pages(): Generator<number[]> {
+      // A bounded indexed lookup already discovered the complete raw scope.
+      // Read only those primary keys; rediscovering them globally would turn a
+      // tiny source into a corpus scan despite the bounded scoring predicate.
+      if (boundedRowids !== undefined) {
+        for (let offset = 0; offset < boundedRowids.length; offset += batchRows) {
+          scopeSearchCheckpoint(db);
+          yield boundedRowids.slice(offset, offset + batchRows);
+        }
+        return;
+      }
+      for (const documentId of documentIds ? [...new Set(documentIds)] : [undefined]) {
+        let after = 0;
+        while (true) {
+          scopeSearchCheckpoint(db);
+          const page = (
+            documentId === undefined
+              ? headerStatement.all(after, batchRows)
+              : documentHeaders.all(documentId, after, batchRows)
+          ).map((row) => row.rowid);
+          if (!page.length) break;
+          after = page.at(-1)!;
+          yield page;
+        }
+      }
     }
-    flush();
+    for (const page of pages()) {
+      batch = db.transaction(() => {
+        const version = getActiveIndexVersion(db);
+        const active = version === null ? null : getIndexVersion(db, version);
+        if (
+          version !== expectedVersion ||
+          (version !== null && !active) ||
+          (active &&
+            (active.embed_dim !== query.length ||
+              (expectedModelId != null && active.embed_model !== expectedModelId)))
+        )
+          throw new Error("Exact vector snapshot belongs to a different embedding generation");
+        return statement.all(
+          JSON.stringify(page),
+          ...metadata.params,
+          ...params,
+          ...(filters.tags ?? []).map((tag) => tag.toLowerCase()),
+        );
+      })();
+      flush();
+    }
     head.forEach((row, i) => {
       row.rank = i + 1;
     });

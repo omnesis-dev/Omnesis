@@ -1281,6 +1281,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       cacheSizeBytes: runtime.searchWorkerCacheSizeBytes,
       concurrency: runtime.searchWorkerConcurrency,
       maxInflightBeforeFallback: runtime.searchWorkerMaxInflight,
+      filteredTimeoutMs: runtime.searchWorkerFilteredTimeoutMs,
       backgroundWorkerNice: runtime.backgroundWorkerNice,
       workerUrl: searchWorker.url,
       workerExecArgv: searchWorker.execArgv,

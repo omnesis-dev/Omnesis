@@ -162,6 +162,7 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
     // DEFAULTS (config can't import from gateway); pin the two together.
     expect(defAt("/gateway/searchWorker/maxInflightBeforeFallback")).toBeUndefined();
     expect(rt.searchWorkerMaxInflight).toBeUndefined();
+    expect(defAt("/gateway/searchWorker/filteredTimeoutMs")).toBe(rt.searchWorkerFilteredTimeoutMs);
     expect(defAt("/gateway/searchWorker/cacheSizeBytes")).toBe(rt.searchWorkerCacheSizeBytes);
 
     // indexer scalars
@@ -302,6 +303,12 @@ describe("CONFIG_DEFAULTS cross-check against live resolvers", () => {
 
   it("matches the exported search default constants", () => {
     expect(defAt("/search/vector/hnswOverFetch")).toBe(DEFAULT_VECTOR_CONFIG.hnswOverFetch);
+    expect(defAt("/search/vector/filteredAnnMaxCandidates")).toBe(
+      DEFAULT_VECTOR_CONFIG.filteredAnnMaxCandidates,
+    );
+    expect(defAt("/search/vector/filteredMinSimilarity")).toBe(
+      DEFAULT_VECTOR_CONFIG.filteredMinSimilarity,
+    );
     expect(defAt("/search/temporal/enabled")).toBe(DEFAULT_TEMPORAL_ENABLED);
     expect(defAt("/search/temporal/weight")).toBe(DEFAULT_TEMPORAL_WEIGHT);
     expect(defAt("/search/sourcePriors/bm25BypassRank")).toBe(

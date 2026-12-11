@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { getUncheckedFilterRecords } from "../api.js";
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t, tRich } from "../lib/i18n.js";
@@ -75,8 +76,8 @@ export function useSourceFilterPreview(sourceId, policy) {
       Math.max(250, currentState.retryAfterMs || COUNT_POLL_MS),
     );
     return () => clearTimeout(timer);
-  }, [identity, waiting, currentState.retryAfterMs]);
-  return { ...currentState, retry: () => setAttempt((value) => value + 1) };
+  }, [identity, waiting, currentState.retryAfterMs, attempt]);
+  return { ...currentState, policy, sourceId, retry: () => setAttempt((value) => value + 1) };
 }
 
 /** Counts that could not be loaded, with the one way to ask again. */
@@ -87,18 +88,64 @@ export function CountsUnavailable({ onRetry }) {
   >`;
 }
 
+/** Owner-only, paginated inspection of the current draft’s unchecked records. */
+function UncheckedRecords({ sourceId, policy }) {
+  const policyIdentity = JSON.stringify(policy);
+  const [page, setPage] = useState(null);
+  const [items, setItems] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [pending, setPending] = useState(true);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setPending(true);
+    setError("");
+    getUncheckedFilterRecords(sourceId, policy, page ? { after: page } : {}, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setItems((old) => page ? [...old, ...result.items] : result.items);
+        setNextCursor(result.nextCursor ?? null);
+        setPending(false);
+      })
+      .catch((reason) => {
+        if (controller.signal.aborted) return;
+        setError(filterApiError(reason, t("filters.unchecked.loadError")));
+        setPending(false);
+      });
+    return () => controller.abort();
+  }, [sourceId, policyIdentity, page, attempt]);
+  return html`<div class="source-filter-unchecked-records" aria-live="polite">
+    ${items.length ? html`<ul>${items.map((item) => html`<li key=${item.id}>
+      <a href=${`/portal/doc/${encodeURIComponent(item.id)}`} target="_blank" rel="noopener">${item.title || t("filters.unchecked.untitled")}</a>
+      <span>${t(item.reason === "older" ? "filters.unchecked.older" : "filters.unchecked.unknown")}</span>
+    </li>`)}</ul>` : null}
+    ${pending ? html`<p>${t("filters.unchecked.loading")}</p>` : error
+      ? html`<p role="alert">${error} <button type="button" class="btn-secondary" onClick=${() => setAttempt((n) => n + 1)}>${retryCountsLabel()}</button></p>`
+      : !items.length ? html`<p>${t("filters.unchecked.empty")}</p>` : null}
+    ${!pending && !error && nextCursor ? html`<button type="button" class="btn-secondary" onClick=${() => setPage(nextCursor)}>${t("filters.unchecked.more")}</button>` : null}
+  </div>`;
+}
+
 /**
  * The gateway's sentences about records a filter keeps hidden whatever it
  * says: those too old to carry what the filter needs, and those whose detail
  * is unknown. Each appears only when its count is not zero.
  */
-export function HiddenRecordLines({ data }) {
+export function HiddenRecordLines({ data, policy }) {
+  const [open, setOpen] = useState(false);
   const lines = [data?.tooOldText, data?.unmatchedText].filter(
     (line) => typeof line === "string" && line.trim(),
   );
-  return lines.length
-    ? html`<div class="source-filter-unchecked">${lines.map((line) => html`<p key=${line}>${line}</p>`)}</div>`
-    : null;
+  const unchecked = (data?.tooOld ?? 0) + (data?.unmatched ?? 0);
+  if (!unchecked && !lines.length && !data?.needsRepair) return null;
+  return html`<div class="source-filter-unchecked">
+    ${data?.needsRepair ? html`<p role="alert">${t("filters.preview.repairIdentifiers")}</p>` : null}
+    ${unchecked > 0 ? html`<p><strong>${t("filters.unchecked.hidden", { count: unchecked, n: formatNumber(unchecked) })}</strong></p>` : null}
+    ${lines.map((line) => html`<p key=${line}>${line}</p>`)}
+    ${policy && unchecked > 0 ? html`<button type="button" class="btn-secondary" aria-expanded=${open} onClick=${() => setOpen((value) => !value)}>${t(open ? "filters.unchecked.close" : "filters.unchecked.inspect")}</button>` : null}
+    ${open && policy ? html`<${UncheckedRecords} key=${JSON.stringify(policy)} sourceId=${data.sourceId} policy=${policy} />` : null}
+  </div>`;
 }
 
 /**
@@ -128,6 +175,6 @@ export function FilterPreview({ preview }) {
   if (!data) return null;
   return html`<section class="source-filter-preview" aria-label=${t("filters.preview.ariaLabel")}>
     <div class="source-filter-counts" role="status"><${SharedHiddenCounts} data=${data} /></div>
-    <${HiddenRecordLines} data=${data} />
+    <${HiddenRecordLines} data=${data} policy=${preview.policy} />
   </section>`;
 }

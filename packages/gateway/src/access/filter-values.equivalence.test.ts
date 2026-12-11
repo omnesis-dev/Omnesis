@@ -55,6 +55,8 @@ import {
   filterValuePersonCountsSql,
   filterValueVerdicts,
   filterValueVerdictsSql,
+  filterUncheckedRowsSql,
+  filterReadableRowsSql,
 } from "./filter-value-sql.js";
 import {
   filterValueDeclaration,
@@ -322,6 +324,28 @@ function valueVerdicts(db: Db, compiled: CompiledFilter, sourceId: string): Reco
   const sql = filterValueVerdictsSql(compiled, declaration)!;
   const [row] = rows<Parameters<typeof filterValueVerdicts>[1]>(db, sql);
   for (const [part, n] of Object.entries(row!)) if (n > 0) exercised.add(part);
+  const candidateSql = filterUncheckedRowsSql(compiled, declaration)!;
+  const candidates = rows<{ id: string; verdict: string }>(db, {
+    sql: `SELECT id, verdict FROM (${candidateSql.sql}) WHERE verdict IN ('O', 'U') ORDER BY id`,
+    params: candidateSql.params,
+  });
+  const readableSql = filterReadableRowsSql(compiled, declaration)!;
+  const readable = rows<{ id: string }>(db, {
+    sql: `SELECT d.id FROM (${readableSql.sql}) allowed CROSS JOIN documents d ON d.rowid = allowed.seq ORDER BY d.id`,
+    params: readableSql.params,
+  });
+  const actual = filterVerdictSql(compiled, { row: "d" });
+  const expected = rows<{ id: string; verdict: string }>(db, {
+    sql: `SELECT id, verdict FROM (SELECT d.id, (${actual.sql}) AS verdict FROM documents d WHERE d.source_id = ?) WHERE verdict IN ('O', 'U') ORDER BY id`,
+    params: [...actual.params, compiled.sourceId],
+  });
+  expect(candidates).toEqual(expected);
+  expect(readable).toEqual(
+    rows<{ id: string }>(db, {
+      sql: `SELECT id FROM (SELECT d.id, (${actual.sql}) AS verdict FROM documents d WHERE d.source_id = ?) WHERE verdict = 'R' ORDER BY id`,
+      params: [...actual.params, compiled.sourceId],
+    }),
+  );
   const verdicts = filterValueVerdicts(compiled, row!);
   for (const verdict of ["R", "H", "N", "O", "U"] as const) {
     if (verdicts[verdict] > 0) exercised.add(verdict);

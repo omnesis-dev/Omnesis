@@ -144,7 +144,7 @@ describe("a filter field becomes ready through a resync in place", () => {
     expect(await fieldCounts(harness, FILES, FOLDER)).toMatchObject({
       tooOld: 6,
       tooOldText:
-        "6 older items could not be resynced and stay hidden from agents using this filter.",
+        "6 records were not refreshed by the latest read and stay hidden from agents using this filter.",
     });
 
     const second = await resyncAndWatch(harness, FILES, FOLDER, { device: desktop });

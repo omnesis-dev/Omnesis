@@ -776,6 +776,12 @@ field promises is hidden, never guessed at. When a source declares either:
   name by a declared identifier, or whose roster it does not hold whole, sets
   `membersIncomplete`. The list's cost grows with the number of labels or
   folders, never with the number of records.
+- **Equivalent list ids.** `equivalentTo` is only for membership ids the
+  source can prove name the same item. Keep both ids in the list and point
+  at a listed item with no equivalence of its own. A new picker selection
+  saves all related ids explicitly; an existing saved ref never expands when
+  the list changes. Test contested identities, both stored ids, union counts
+  and an old single-id selection.
 - **Device scope.** `scope: "device"` is used exactly when an id only means
   something on the device that produced it (a path on disk), and only on a
   `partitioned` source; the definition refuses it otherwise.

@@ -100,7 +100,7 @@ export function SourceFilterTable({
           return html`<tr key=${scopeRefKey(ref)} class=${mark ? `is-${mark}` : undefined}>
             <td class="compact-filter-kind">${refTypeLabel(refField(editor, ref), ref, knownDepth(ref))}</td>
             <td class="compact-filter-value">
-              <span class="compact-filter-name">${label}</span>${mark ? html`<span class="compact-filter-diff">${mark === "added" ? t("filters.table.added") : t("filters.table.removed")}</span>` : null}${ambiguous ? html`<small class="compact-filter-ref">${t("filters.table.selectionId", { id: ref.id })}</small>` : null}${item?.missing ? html`<small>${missingEntryNote(item)}</small>` : display.unavailable ? html`<small>${pending ? t("filters.table.loadingName") : t("filters.table.nameUnavailableSaved")}</small>` : null}
+              <span class="compact-filter-name">${label}</span>${item?.unreadableIdentifiers?.length ? html`<small>${t("filters.table.unreadableIdentifiers", { count: item.unreadableIdentifiers.length, values: item.unreadableIdentifiers.join(", ") })}</small>` : null}${mark ? html`<span class="compact-filter-diff">${mark === "added" ? t("filters.table.added") : t("filters.table.removed")}</span>` : null}${ambiguous ? html`<small class="compact-filter-ref">${t("filters.table.selectionId", { id: ref.id })}</small>` : null}${item?.missing ? html`<small>${missingEntryNote(item)}</small>` : display.unavailable ? html`<small>${pending ? t("filters.table.loadingName") : t("filters.table.nameUnavailableSaved")}</small>` : null}
             </td>
             <td
               class="compact-filter-count"
