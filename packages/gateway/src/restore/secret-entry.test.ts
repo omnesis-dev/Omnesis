@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   generateInstallRootKey,
+  inspectWindowsPrivatePathSync,
   openSecretFileValueAsync,
   produceEncryptedArtifact,
 } from "@omnesis/core";
@@ -44,7 +45,12 @@ test("owned worker protects legacy prose from its first persisted output byte an
         scope: "config:OMNESIS.md",
       }),
     ).toBe(body.toString());
-    expect((await stat(targetPath)).mode & 0o077).toBe(0);
+    if (process.platform === "win32")
+      expect(inspectWindowsPrivatePathSync(targetPath, "file")).toEqual({
+        private: true,
+        fixed: false,
+      });
+    else expect((await stat(targetPath)).mode & 0o077).toBe(0);
     await expect(
       reconcileDesktopSecretEntry({ entry, targetPath }, new AbortController().signal),
     ).rejects.toThrow("could not be prepared safely");

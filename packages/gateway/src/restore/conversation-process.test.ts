@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   generateInstallRootKey,
+  inspectWindowsPrivatePathSync,
   openSecretFileValueAsync,
   produceEncryptedArtifact,
   sealSecretFileValueAsync,
@@ -69,7 +70,12 @@ test("the owned process authenticates both artifact layers and publishes only in
     ).toEqual({ id: "s_invented", messages: 1 });
     const sealed = await readFile(targetPath, "utf8");
     expect(sealed).not.toContain("Invented archived");
-    expect((await stat(targetPath)).mode & 0o077).toBe(0);
+    if (process.platform === "win32")
+      expect(inspectWindowsPrivatePathSync(targetPath, "file")).toEqual({
+        private: true,
+        fixed: false,
+      });
+    else expect((await stat(targetPath)).mode & 0o077).toBe(0);
     const restored = JSON.parse(
       await openSecretFileValueAsync(sealed, {
         rootKey: targetRootKey,

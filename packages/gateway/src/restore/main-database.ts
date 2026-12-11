@@ -133,101 +133,116 @@ export function reconcileRestoredMainDatabase(
     runPostMigrationSchemaSetup(db);
     output.pragma("foreign_keys = OFF");
     output.pragma("journal_mode = DELETE");
-    // Copy rows into our schema, never the foreign sqlite_master program.
-    // Suppress even trusted write producers while replaying historical records.
-    const triggers = output
-      .prepare<[], { name: string; sql: string }>(
-        "SELECT name,sql FROM sqlite_master WHERE type='trigger'",
-      )
-      .all();
-    for (const trigger of triggers) output.exec(`DROP TRIGGER ${identifier(trigger.name)}`);
-    const tables = desktopRestoreReviewedTables();
-    for (const name of tables) output.exec(`DELETE FROM ${identifier(name)}`);
-    for (const name of tables) {
-      const policy = desktopRestoreTablePolicy(name);
-      switch (policy) {
-        case "keep-target":
-          copyRows(target, output, name);
-          break;
-        case "import-data":
-        case "pause-data":
-        case "pause-sources":
-        case "review-memberships":
-          copyRows(source, output, name);
-          break;
-        case "discard-work":
-        case "rebuild-derived":
-        case "reconcile-devices":
-        case "reconcile-retirements":
-          break;
-        default:
-          assertNever(policy);
-      }
-    }
-    const devices = reconcileDevices(source, target, output);
-    reconcileRestoredRetirements(source, target, output);
-    const sourcesPaused = output.prepare("UPDATE sources SET enabled=0").run().changes;
-    output.exec("UPDATE knowledge_candidates SET decision_pending=0, reconsider_at=NULL");
-    output.exec(
-      "UPDATE note_agent_runs SET state='skipped',baseline=1,pending_mutations=0 WHERE state IN ('pending','running')",
-    );
-    const reviewTime = Date.now();
-    output
-      .prepare(
-        `INSERT INTO note_agent_runs(entry_id,input_text,state,run_after,created_at,updated_at,baseline)
+    // Reconstruct only this unpublished destination in one durable transaction.
+    // Migrations remain outside; nested trusted schema/table transactions use savepoints.
+    const restored = output
+      .transaction(
+        (
+          source: EncryptedSqliteDatabase,
+          target: EncryptedSqliteDatabase,
+          output: EncryptedSqliteDatabase,
+        ) => {
+          // Copy rows into our schema, never the foreign sqlite_master program.
+          // Suppress even trusted write producers while replaying historical records.
+          const triggers = output
+            .prepare<[], { name: string; sql: string }>(
+              "SELECT name,sql FROM sqlite_master WHERE type='trigger'",
+            )
+            .all();
+          for (const trigger of triggers) output.exec(`DROP TRIGGER ${identifier(trigger.name)}`);
+          const tables = desktopRestoreReviewedTables();
+          for (const name of tables) output.exec(`DELETE FROM ${identifier(name)}`);
+          for (const name of tables) {
+            const policy = desktopRestoreTablePolicy(name);
+            switch (policy) {
+              case "keep-target":
+                copyRows(target, output, name);
+                break;
+              case "import-data":
+              case "pause-data":
+              case "pause-sources":
+              case "review-memberships":
+                copyRows(source, output, name);
+                break;
+              case "discard-work":
+              case "rebuild-derived":
+              case "reconcile-devices":
+              case "reconcile-retirements":
+                break;
+              default:
+                assertNever(policy);
+            }
+          }
+          const devices = reconcileDevices(source, target, output);
+          reconcileRestoredRetirements(source, target, output);
+          const sourcesPaused = output.prepare("UPDATE sources SET enabled=0").run().changes;
+          output.exec("UPDATE knowledge_candidates SET decision_pending=0, reconsider_at=NULL");
+          output.exec(
+            "UPDATE note_agent_runs SET state='skipped',baseline=1,pending_mutations=0 WHERE state IN ('pending','running')",
+          );
+          const reviewTime = Date.now();
+          output
+            .prepare(
+              `INSERT INTO note_agent_runs(entry_id,input_text,state,run_after,created_at,updated_at,baseline)
       SELECT n.id,n.text,'skipped',?,?,?,1 FROM note_entries n
       WHERE n.from_owner=1 AND NOT EXISTS(SELECT 1 FROM note_agent_runs r WHERE r.entry_id=n.id)`,
+            )
+            .run(reviewTime, reviewTime, reviewTime);
+          output
+            .prepare(
+              "INSERT INTO note_agent_meta(key,value) VALUES('scanned',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            )
+            .run(new Date(reviewTime).toISOString());
+          output.exec(
+            "UPDATE voice_note_transcriptions SET next_attempt_at='9999-12-31T23:59:59.999Z'",
+          );
+          output.exec("UPDATE subscriptions SET status='paused' WHERE status='active'");
+          output.exec(
+            "UPDATE cognition_runs SET status='failed',failure_code='restored_history',last_error=NULL WHERE status IN ('pending','running')",
+          );
+          const targetLabs = { brain: false, tasks: false, watches: false };
+          for (const row of target
+            .prepare<[], { id: string; enabled: number }>("SELECT id,enabled FROM lab_features")
+            .all()) {
+            if (row.id === "brain" || row.id === "tasks" || row.id === "watches")
+              targetLabs[row.id] = row.enabled === 1;
+          }
+          // Restored records are reviewed before any autonomous processing. The
+          // caller retains prior target opt-ins in the confirmation/recovery journal.
+          output.exec("UPDATE lab_features SET enabled=0");
+          for (const trigger of triggers) output.exec(trigger.sql);
+          // Reinstall safe singleton/cache seeds without replaying any foreign DDL.
+          runSchemaSetup(db);
+          // Rebuild local epoch seeds and invalidate imported conversation seals with
+          // trusted revision/invalidation triggers active; no foreign proof is reused.
+          runPostMigrationSchemaSetup(db);
+          const foreignKeys = output.pragma("foreign_key_check");
+          if (
+            !Array.isArray(foreignKeys) ||
+            foreignKeys.length !== 0 ||
+            output.pragma("integrity_check", { simple: true }) !== "ok"
+          )
+            throw new Error("The restored database does not satisfy its storage constraints");
+          if (
+            (options.sourcePath !== undefined &&
+              sourceIdentity !== privateRegularFile(options.sourcePath)) ||
+            targetIdentity !== privateRegularFile(options.targetPath)
+          )
+            throw new Error("The library changed while its restore was being prepared");
+          const recordings = Number(
+            output.prepare("SELECT count(*) FROM recording_sessions").pluck().get(),
+          );
+          return { sourcesPaused, ...devices, targetLabs, recordings };
+        },
       )
-      .run(reviewTime, reviewTime, reviewTime);
-    output
-      .prepare(
-        "INSERT INTO note_agent_meta(key,value) VALUES('scanned',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-      )
-      .run(new Date(reviewTime).toISOString());
-    output.exec("UPDATE voice_note_transcriptions SET next_attempt_at='9999-12-31T23:59:59.999Z'");
-    output.exec("UPDATE subscriptions SET status='paused' WHERE status='active'");
-    output.exec(
-      "UPDATE cognition_runs SET status='failed',failure_code='restored_history',last_error=NULL WHERE status IN ('pending','running')",
-    );
-    const targetLabs = { brain: false, tasks: false, watches: false };
-    for (const row of target
-      .prepare<[], { id: string; enabled: number }>("SELECT id,enabled FROM lab_features")
-      .all()) {
-      if (row.id === "brain" || row.id === "tasks" || row.id === "watches")
-        targetLabs[row.id] = row.enabled === 1;
-    }
-    // Restored records are reviewed before any autonomous processing. The
-    // caller retains prior target opt-ins in the confirmation/recovery journal.
-    output.exec("UPDATE lab_features SET enabled=0");
-    for (const trigger of triggers) output.exec(trigger.sql);
-    // Reinstall safe singleton/cache seeds without replaying any foreign DDL.
-    runSchemaSetup(db);
-    // Rebuild local epoch seeds and invalidate imported conversation seals with
-    // trusted revision/invalidation triggers active; no foreign proof is reused.
-    runPostMigrationSchemaSetup(db);
-    const foreignKeys = output.pragma("foreign_key_check");
-    if (
-      !Array.isArray(foreignKeys) ||
-      foreignKeys.length !== 0 ||
-      output.pragma("integrity_check", { simple: true }) !== "ok"
-    )
-      throw new Error("The restored database does not satisfy its storage constraints");
-    if (
-      (options.sourcePath !== undefined &&
-        sourceIdentity !== privateRegularFile(options.sourcePath)) ||
-      targetIdentity !== privateRegularFile(options.targetPath)
-    )
-      throw new Error("The library changed while its restore was being prepared");
-    const recordings = Number(
-      output.prepare("SELECT count(*) FROM recording_sessions").pluck().get(),
-    );
+      .immediate(source, target, output);
     output.close();
     output = undefined;
     fsyncFileSync(options.destinationPath);
     if (sqliteFileLooksPlaintext(options.destinationPath))
       throw new Error("The restored database was not protected");
     completed = true;
-    return { sourcesPaused, ...devices, targetLabs, recordings };
+    return restored;
   } catch {
     throw new Error(
       "The backup data could not be reconciled with this installation's library authority",

@@ -20,6 +20,7 @@ import { afterEach, expect, test } from "vitest";
 import {
   GATEWAY_ANALYTICS_STORE_FILE,
   generateInstallRootKey,
+  inspectWindowsPrivatePathSync,
   produceEncryptedArtifact,
 } from "@omnesis/core";
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -332,8 +333,15 @@ test.each(["default", "16384"] as const)(
       expect(info.isSymbolicLink()).toBe(false);
       expect(info.nlink).toBe(1);
       expect(info.size).toBeLessThanOrEqual(16 * 1024 * 1024);
-      expect(info.uid).toBe(process.getuid!());
-      expect(info.mode & 0o777).toBe(0o600);
+      if (process.platform === "win32")
+        expect(inspectWindowsPrivatePathSync(path, "file")).toEqual({
+          private: true,
+          fixed: false,
+        });
+      else {
+        expect(info.uid).toBe(process.getuid!());
+        expect(info.mode & 0o777).toBe(0o600);
+      }
       for (const text of [
         "Invented staged analytics record",
         "Invented second analytics record",

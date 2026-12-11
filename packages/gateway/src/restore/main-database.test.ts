@@ -896,3 +896,35 @@ test("trigger-kept document counts travel with the restored documents and filter
     restored.close();
   }
 });
+
+test("late foreign-key validation discards every staging file and preserves both encrypted inputs", () => {
+  source.pragma("foreign_keys = OFF");
+  source
+    .prepare(
+      "INSERT INTO source_devices(source_id,device_id,added_at) VALUES ('source-invented','missing-fixture-device',1)",
+    )
+    .run();
+  expect(source.pragma("integrity_check", { simple: true })).toBe("ok");
+  expect(source.pragma("foreign_key_check")).not.toEqual([]);
+  source.close();
+  target.close();
+  const sourcePath = join(dir, "source.db"),
+    targetPath = join(dir, "target.db"),
+    destinationPath = join(dir, "destination.db");
+  const beforeSource = readFileSync(sourcePath),
+    beforeTarget = readFileSync(targetPath);
+  expect(() =>
+    reconcileRestoredMainDatabase({
+      sourcePath,
+      targetPath,
+      destinationPath,
+      sourceKey,
+      targetKey,
+      destinationKey,
+    }),
+  ).toThrow("The backup data could not be reconciled with this installation's library authority");
+  expect(readFileSync(sourcePath)).toEqual(beforeSource);
+  expect(readFileSync(targetPath)).toEqual(beforeTarget);
+  for (const suffix of ["", "-wal", "-shm", "-journal"])
+    expect(existsSync(destinationPath + suffix)).toBe(false);
+});
