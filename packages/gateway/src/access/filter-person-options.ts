@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /** Source-scoped People options with a fixed, validated identifier snapshot. */
-import { canonicalFilterIdentifier, normalizeEmail } from "@omnesis/core";
+import {
+  canonicalFilterIdentifier,
+  normalizeEmail,
+  readTypedFilterIdentifier,
+} from "@omnesis/core";
 import { personIdentifiers, type FilterIdentifier } from "@omnesis/types";
 import { escapeLike } from "../data/repositories/person-match.js";
 import {
@@ -48,6 +52,9 @@ export function filterPersonIdentifiers(
   for (const row of rows) {
     const type = row.alias_type === "email" ? "email" : "phone";
     const identifier = canonicalFilterIdentifier(type, row.alias);
+    // Offering only the remaining aliases could make a new hide-person rule
+    // miss this person's records. Keep saved identities intact; omit the option.
+    if (identifier && "error" in readTypedFilterIdentifier(type, identifier.value)) return null;
     if (identifier) found.set(filterPersonKey(identifier.type, identifier.value), identifier);
   }
   return [...found.values()].sort(

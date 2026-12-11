@@ -89,6 +89,12 @@ describe("the people-keys of a record", () => {
     ).toEqual(["email:maya@example.org"]);
   });
 
+  it("projects a saved percent-literal mailbox without decoding it", () => {
+    expect(
+      projectFilterPeople([{ role: "sender", emails: ["literal%20@example.org"] }], MAIL),
+    ).toEqual(["email:literal%20@example.org", "domain:example.org"]);
+  });
+
   it.each<[string, unknown]>([
     ["no list", undefined],
     ["null", null],
@@ -102,7 +108,6 @@ describe("the people-keys of a record", () => {
     ["a person with only a name", [{ role: "sender", name: "Maya Reeves" }]],
     ["a person with only a platform id", [{ role: "sender", lids: ["parley:1"] }]],
     ["an address that cannot be read", [{ role: "sender", emails: ["maya@example.org", "maya"] }]],
-    ["an encoded whitespace mailbox", [{ role: "sender", emails: ["maya%20@example.org"] }]],
     ["a national phone number", [{ role: "sender", phones: ["(555) 010-0123"] }]],
     ["an identifier that is not text", [{ role: "sender", emails: [42] }]],
     ["identifiers that are not a list", [{ role: "sender", emails: "maya@example.org" }]],

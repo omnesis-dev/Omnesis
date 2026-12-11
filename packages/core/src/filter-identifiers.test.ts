@@ -71,18 +71,31 @@ describe("canonical source-filter identifiers", () => {
     expect(value("email", raw)).toBe(expected);
   });
 
-  it.each([
-    "maya",
-    "@example.org",
-    "maya@",
-    "maya@localhost",
-    "maya reeves@example.org",
-    "%20maya@example.org",
-    "maya%0a@example.org",
-    "maya%09@example.org",
-    "",
-  ])("refuses %j as an email address", (raw) => {
-    expect(value("email", raw)).toBeNull();
+  it.each(["maya", "@example.org", "maya@", "maya@localhost", "maya reeves@example.org", ""])(
+    "refuses %j as an email address",
+    (raw) => {
+      expect(value("email", raw)).toBeNull();
+    },
+  );
+
+  it.each(["%20literal@example.org", "literal%0a@example.org", "literal%09@example.org"])(
+    "retains the saved literal %j while refusing it as a new typed identifier",
+    (raw) => {
+      expect(value("email", raw)).toBe(raw);
+      expect(storedSpellings(canonicalFilterIdentifier("email", raw)!)).toContain(raw);
+      expect(readTypedFilterIdentifier("email", raw)).toEqual({
+        error: FILTER_IDENTIFIER_ERRORS.email,
+      });
+    },
+  );
+
+  it("checks the mailbox after display-name parsing without decoding percent sequences", () => {
+    expect(readTypedFilterIdentifier("email", "Progress 100%20 <literal@example.org>")).toEqual({
+      identifier: { type: "email", value: "literal@example.org" },
+    });
+    expect(readTypedFilterIdentifier("email", "Literal <literal%0a@example.org>")).toEqual({
+      error: FILTER_IDENTIFIER_ERRORS.email,
+    });
   });
 
   it.each([

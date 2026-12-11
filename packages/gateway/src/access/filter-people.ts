@@ -248,8 +248,8 @@ export function registerFilterSqlFunctions(db: Db): void {
 export function encodeFilterPeopleSpec(spec: FilterPeopleSpec): string {
   return JSON.stringify({
     // The reader's meaning participates in corpus and index-copy digests, so
-    // a stricter identifier reader cannot reuse rows cut under older rules.
-    revision: 2,
+    // an identifier reader cannot reuse rows cut under different rules.
+    revision: 3,
     roles: spec.roles,
     kinds: spec.kinds,
     maxPeople: spec.maxPeople,
