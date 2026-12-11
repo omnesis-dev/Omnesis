@@ -31,6 +31,7 @@ import {
   type DeviceRecord,
   type Scope,
 } from "@omnesis/types";
+import { sourceContainerListState } from "../../domain/SourceContainers.js";
 import {
   getSource,
   getSourceMemberConfigOverride,
@@ -982,6 +983,11 @@ export class SourceService {
     // The stream is the device's cursor row: a hosting member's own id, the
     // shared row for an operator identity, and a refusal for a non-member.
     return this.cursorRowFor(rawId, auth);
+  }
+
+  containerListState(rawId: string, auth: { deviceId: DeviceId | null }) {
+    this.cursorRowFor(rawId, auth);
+    return sourceContainerListState(this.deps.db, rawId, this.streamFor(rawId, auth));
   }
 
   /** Ownership changes wait for admitted source writes to finish committing. */

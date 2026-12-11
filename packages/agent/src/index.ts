@@ -320,6 +320,8 @@ export type {
   RecordCitationResolved,
   RecordCitationRejection,
   ToolPorts,
+  SourceBrowseInput,
+  SourceBrowsePort,
   WatchPort,
   WatchPortNotify,
   WatchPortResult,

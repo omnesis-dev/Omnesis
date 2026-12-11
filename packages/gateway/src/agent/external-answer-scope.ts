@@ -4,12 +4,14 @@
 import { buildBuiltinTools, CitationReads } from "@omnesis/agent";
 import { permittedAnalyticsSourceIds } from "../access/permitted-sources.js";
 import { resolveSelfMemory } from "../brain/self-memory.js";
+import { createGatewaySourceBrowsePort } from "./source-browse-port.js";
 import {
   createGatewaySearchPort,
   createGatewayDocumentPort,
   createGatewayDocumentByUrlPort,
   createGatewaySqlPort,
 } from "./ports.js";
+import type { SourceBrowseReads } from "./source-browse-reads.js";
 import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
 import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 import type { AnalyticsDb } from "../analytics-db.js";
@@ -50,6 +52,7 @@ export function createExternalAnswerTools(deps: {
   knowledgeReads: boolean;
   allowVerifiedAnswers: boolean;
   scopeReads?: AnswerScopeReadObserver;
+  sourceBrowseReads?: SourceBrowseReads;
 }) {
   const {
     db,
@@ -62,6 +65,7 @@ export function createExternalAnswerTools(deps: {
   } = deps;
   const safeNames = new Set([
     "search_many",
+    "browse_source",
     "fetch_many",
     "lookup_document_by_url",
     "annotate_many",
@@ -95,6 +99,12 @@ export function createExternalAnswerTools(deps: {
     citationReads: new CitationReads(),
     experimental: false,
     ports: {
+      sourceBrowse: createGatewaySourceBrowsePort(
+        db,
+        authorization,
+        deps.scopeReads,
+        deps.sourceBrowseReads,
+      ),
       search: {
         ...search,
         async search(...args) {

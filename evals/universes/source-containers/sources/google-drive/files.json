@@ -1,0 +1,32 @@
+[
+  {
+    "externalId": "drive-file-1",
+    "name": "Observatory note 1.gdoc",
+    "mimeType": "application/vnd.google-apps.document",
+    "content": "CONTAINER_GOOGLE_DRIVE_PUBLIC_A",
+    "owner": "self",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "modifiedAt": "2026-12-01T11:00:00Z",
+    "parentIds": ["drive-observatory"]
+  },
+  {
+    "externalId": "drive-file-2",
+    "name": "Observatory note 2.gdoc",
+    "mimeType": "application/vnd.google-apps.document",
+    "content": "CONTAINER_GOOGLE_DRIVE_PUBLIC_B",
+    "owner": "self",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "modifiedAt": "2026-12-01T11:00:00Z",
+    "parentIds": ["drive-guides"]
+  },
+  {
+    "externalId": "drive-file-3",
+    "name": "Observatory note 3.gdoc",
+    "mimeType": "application/vnd.google-apps.document",
+    "content": "CONTAINER_GOOGLE_DRIVE_PRIVATE",
+    "owner": "self",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "modifiedAt": "2026-12-01T11:00:00Z",
+    "parentIds": ["drive-closed"]
+  }
+]

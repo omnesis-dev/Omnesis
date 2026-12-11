@@ -53,6 +53,8 @@ export interface HttpAgentBackendOptions {
   modelControls?: ModelControls;
   /** Assignment-scoped values saved by the user. */
   modelBehavior?: ModelBehaviorValues;
+  /** Send `reasoning_effort: "none"` and suppress `thinking` blocks (fails open). */
+  disableThinking?: boolean;
 }
 
 /**

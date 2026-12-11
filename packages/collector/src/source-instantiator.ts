@@ -722,6 +722,9 @@ async function setupSourceDefinition(
             conversational: def.conversational,
             selfIdentity: def.selfIdentity,
             unitName: def.unitName,
+            containerFields: (def.documentEventProfile?.metadataFields ?? [])
+              .filter((field) => field.filter?.capability === "tree")
+              .map((field) => field.path),
             instance,
             permissionRequirements: def.permissionRequirements,
             permissionScopeDigest: sourcePermissionScopeDigest(
@@ -1041,6 +1044,9 @@ async function setupProviderDefinition(
           conversational: sourceDef.conversational,
           selfIdentity: sourceDef.selfIdentity,
           unitName: sourceDef.unitName,
+          containerFields: (sourceDef.documentEventProfile?.metadataFields ?? [])
+            .filter((field) => field.filter?.capability === "tree")
+            .map((field) => field.path),
           instance,
           permissionRequirements: sourceDef.permissionRequirements ?? def.permissionRequirements,
           permissionScopeDigest: sourcePermissionScopeDigest(

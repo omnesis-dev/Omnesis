@@ -26,6 +26,7 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
@@ -2048,13 +2049,16 @@ export function createServer(
   const collectorDescriptors =
     opts?.collectorDescriptors ?? new CollectorDescriptorCache({ wsServer: () => opts?.wsServer });
   const watermarkService = new WatermarkService(db);
-  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService({
-    plan: opts?.ioGate?.planSourceUrlRecanonicalization
-      ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
-      : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
-    apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
-    finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
-  });
+  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService(
+    {
+      plan: opts?.ioGate?.planSourceUrlRecanonicalization
+        ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
+        : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
+      apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
+      finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
+    },
+    getUrlCanonicalizerSpecs,
+  );
 
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
@@ -2884,6 +2888,7 @@ export function createServer(
             approvalHookClosed = true;
             await approvalHook?.stop();
           }),
+          Promise.resolve().then(() => sourceUrlRecanonicalization.close()),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
           Promise.resolve().then(() => artifactDownloads?.close()),

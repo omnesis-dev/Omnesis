@@ -36,6 +36,7 @@ import {
 import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
+import { addRetainedSyncCursor } from "./migration-retained-sync-cursor.js";
 import { migrateWatchLifecycle } from "./migration-watch-lifecycle.js";
 import { addWatchApprovalNotificationReadiness } from "./migration-watch-approval-notifications.js";
 import { createMembershipInventoryTables } from "./migration-membership-inventories.js";
@@ -341,6 +342,13 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
         db.prepare("SELECT 1 FROM access_scope_policy_sources LIMIT 1").get() !== undefined;
       if (saved) initializeLabFlags(db, { sourceFilters: true });
     },
+  },
+  {
+    key: "2026-12-09-retained-sync-cursor",
+    description:
+      "retain one pre-reset cursor for a source's identity bootstrap until a new page commits",
+    invalidatesSourceCursors: false,
+    up: addRetainedSyncCursor,
   },
 ];
 

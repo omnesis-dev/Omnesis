@@ -2828,6 +2828,31 @@
   ],
   "names": [
     {
+      "value": "Riley Chen",
+      "paths": [
+        "evals/universes/source-containers/cast.json",
+        "evals/universes/source-containers/sources/discord/api.json",
+        "evals/universes/source-containers/sources/github-commits/commits.json",
+        "evals/universes/source-containers/sources/github/threads.json"
+      ],
+      "reason": "Invented source-container universe cast; identities use reserved example domains and fictional phone ranges, never corpus data."
+    },
+    {
+      "value": "Taylor Quinn",
+      "paths": ["evals/universes/source-containers/cast.json"],
+      "reason": "Invented source-container universe cast; reserved example address and fictional phone range, never corpus data."
+    },
+    {
+      "value": "Orchard Workshop",
+      "paths": ["packages/providers-synth/discord/src/index.test.ts"],
+      "reason": "Invented Discord guild label in a network-fenced synthetic provider test, not a real organization."
+    },
+    {
+      "value": "Rowan Hart",
+      "paths": ["packages/providers-synth/discord/src/index.test.ts"],
+      "reason": "Invented Discord author display name in the synthetic provider test, never corpus data."
+    },
+    {
       "value": "Confirm Claude",
       "paths": [
         "packages/collector/src/e2e/approval-hook-watches.e2e.test.ts",

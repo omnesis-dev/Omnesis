@@ -22,6 +22,9 @@
  *    reserve-then-run. Gated by the epic's operator directives (the
  *    `PHASE TWO` marker) — do not invoke it before the marker reads
  *    APPROVED.
+ *  - `--backend http --url <base> --model <id>`: generic unpriced
+ *    OpenAI-compatible endpoint (e.g. local vLLM or llama.cpp). Hard-refuses
+ *    under CI; never joins `test:*` or `checks:*`.
  *
  * Manual-invocation only: never part of `npm run test`, ci.yml, or any
  * hook (the epic's lane policy).
@@ -41,6 +44,7 @@ import {
 import { FROZEN_ARC_SEED } from "../../../packages/collector/src/e2e/briefs-arcs.js";
 import {
   assertDeepseekLaneAllowed,
+  assertHttpLaneAllowed,
   createMeteredRunGuard,
   defaultDurableLedgerPath,
   defaultOperatorConfigPath,
@@ -118,6 +122,22 @@ async function main(): Promise<void> {
       modelId: args.model ?? prices.model,
     };
     backendLabel = "deepseek";
+  } else if (args.backend === "http") {
+    // Refused FIRST — before anything network-shaped exists.
+    assertHttpLaneAllowed(process.env);
+    const apiKey = process.env.OMNESIS_BRIEFS_HTTP_API_KEY;
+    process.stdout.write(
+      `http backend at ${args.url!} (model ${args.model!}, apiKey ${apiKey ? "<redacted>" : "none"})\n`,
+    );
+    backendSpec = {
+      kind: "http",
+      backendName: "http",
+      url: args.url!,
+      ...(apiKey ? { apiKey } : {}),
+      modelId: args.model!,
+      priced: false,
+    };
+    backendLabel = `http:${args.model!}`;
   } else {
     backendSpec = { kind: "scripted", script: args.script };
     backendLabel = args.script === "saboteur" ? "scripted-saboteur" : "scripted";
@@ -128,7 +148,8 @@ async function main(): Promise<void> {
   // material for the Phase Two qualitative failure analysis.
   const runStamp = new Date().toISOString().replace(/[:.]/g, "-");
   const iterSlug = args.iter.replace(/[^A-Za-z0-9_.-]/g, "_");
-  const artifactsDir = join(EVALS_DIR, "runs", `${iterSlug}-${backendLabel}-${runStamp}`);
+  const backendSlug = backendLabel.replace(/[^A-Za-z0-9_.-]/g, "_");
+  const artifactsDir = join(EVALS_DIR, "runs", `${iterSlug}-${backendSlug}-${runStamp}`);
 
   const result = await runScorecard({
     gatewayMode: "experimental",
@@ -152,6 +173,7 @@ async function main(): Promise<void> {
     mix: result.mix,
     metrics: result.metrics,
     counts: result.counts,
+    tasks: result.tasks,
     prices,
     cumulativeSpendUsd,
     footprint: { sharedTotalLines: footprint.sharedTotalLines, base: footprint.base },

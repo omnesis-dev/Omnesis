@@ -19,6 +19,15 @@ import {
 } from "./answer-server.js";
 
 describe("Answer MCP privacy projection", () => {
+  it("advertises and renders pending receipts without private answer content", () => {
+    const pending = { status: "pending" as const, taskId: "task_fictional" };
+    expect(answerOutputSchema.safeParse(pending).success).toBe(true);
+    const result = answerToolResult(pending);
+    expect(result.structuredContent).toEqual(pending);
+    expect(result.content[0]?.text).toContain("get_answer_status");
+    expect(result.content[0]?.text).toContain("task_fictional");
+  });
+
   it("never exposes held answer content", () => {
     const result = answerToolResult({
       status: "approval_required",
