@@ -287,6 +287,7 @@ function runSchemaSetupInTxn(db: Db): void {
       source_id TEXT NOT NULL,
       device_id TEXT NOT NULL DEFAULT '',
       cursor TEXT NOT NULL DEFAULT '{}',
+      reset_cursor TEXT,
       last_synced_at TEXT,
       icon TEXT,
       label TEXT,

@@ -20,6 +20,7 @@ import type {
   DailyMix,
   ScorecardCounts,
   ScorecardMetrics,
+  ScorecardTaskMetrics,
 } from "../../../packages/collector/src/e2e/briefs-scorecard.js";
 
 // ── thresholds ──────────────────────────────────────────────────────────────
@@ -166,6 +167,7 @@ export interface ScorecardReport {
   estimatedUsdPerDay: number;
   priceModel: string;
   counts: ScorecardCounts;
+  tasks: ScorecardTaskMetrics[];
   cumulativeSpendUsd: number;
   footprint: { sharedTotalLines: number; base: string };
   verdict: Verdict;
@@ -181,6 +183,7 @@ export function assembleScorecard(input: {
   mix: DailyMix;
   metrics: ScorecardMetrics;
   counts: ScorecardCounts;
+  tasks?: ScorecardTaskMetrics[];
   prices: PriceSheet;
   cumulativeSpendUsd: number;
   footprint: { sharedTotalLines: number; base: string };
@@ -200,6 +203,10 @@ export function assembleScorecard(input: {
     malformed_tool_call_rate: m.malformedToolCallRate,
     malformed_tool_call_rate_raw: m.malformedToolCallRateRaw,
     scheduled_runs: m.scheduledRuns,
+    task_pass_rate: m.taskPassRate,
+    context_exhaustion_rate: m.contextExhaustionRate,
+    output_tokens_per_run: m.outputTokensPerRun,
+    tool_calls_per_run: m.toolCallsPerRun,
   };
   // Priced at the sheet's worst-case rates (all prompt tokens as cache
   // misses) — informational, deliberately conservative.
@@ -229,6 +236,7 @@ export function assembleScorecard(input: {
     estimatedUsdPerDay,
     priceModel: input.prices.model,
     counts: input.counts,
+    tasks: input.tasks ?? [],
     cumulativeSpendUsd: input.cumulativeSpendUsd,
     footprint: input.footprint,
     verdict,

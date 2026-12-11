@@ -230,15 +230,16 @@ export async function gatewayFetch(path: string, init: RequestInit = {}): Promis
     }
     url = `${GATEWAY_REQUEST_URL.replace(/\/+$/u, "")}${target.pathname}${target.search}`;
   }
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+    "User-Agent": CLI_USER_AGENT,
+  });
+  new Headers(init.headers).forEach((value, name) => headers.set(name, value));
   const res = await fetch(url, {
     ...init,
     ...(paired ? { redirect: "error" as const } : {}),
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      "User-Agent": CLI_USER_AGENT,
-      ...(init.headers ?? {}),
-    },
+    headers,
   });
   const refusal = await cloudflareAccessRefusal(url, res);
   if (refusal) {
