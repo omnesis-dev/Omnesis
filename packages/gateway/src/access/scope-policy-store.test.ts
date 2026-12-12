@@ -3,7 +3,6 @@
 
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
-import { setLabFlag } from "../lab/store.js";
 import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { runMigrations } from "../data/migrations.js";
 import { runSchemaSetup } from "../data/schema.js";
@@ -40,7 +39,6 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db);
-  setLabFlag(db, "sourceFilters", true);
   const device = createDevice(db, { name: "Synthetic collector", kind: "collector" }).id;
   const insert = db.prepare(
     "INSERT INTO sources (id, type, account_id, device_id, created_at, updated_at) VALUES (?, 'parley', ?, ?, 1, 1)",
@@ -270,7 +268,7 @@ describe("persistent per-source capability policies", () => {
     );
   });
 
-  test("policy edits require the experimental gate but stored filters survive its removal", () => {
+  test("an owner can remove a saved restriction with its current revision on a stable gateway", () => {
     const level = addFilter(create().id);
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     expect(getLevelCapabilities(db, level.id)[0]!.scopePolicies).toEqual([policy(level.id)]);
@@ -285,9 +283,9 @@ describe("persistent per-source capability policies", () => {
         },
         NOW + 2,
       ),
-    ).toEqual({ ok: false, error: "invalid-selection" });
+    ).toMatchObject({ ok: true });
+    expect(getLevelCapabilities(db, level.id)[0]!.scopePolicies).toEqual([]);
   });
-
   test("a stale filter revision is refused as stale, a real refusal as an invalid selection", () => {
     const level = addFilter(create().id);
     const save = (expectedFilterRevisions: { direct: number }, sourceId: string) =>
@@ -354,34 +352,16 @@ describe("persistent per-source capability policies", () => {
       expect(getLevelCapabilities(db, level.id)[0]!.scopePolicies).toEqual([]);
     });
 
-    test("a filter cannot be dropped while its source stays readable", () => {
-      const level = filtered({ mode: "allowlist", sourceIds: ["parley:one", "parley:two"] });
-      expect(save(level, { mode: "allowlist", sourceIds: ["parley:one"] }, [])).toEqual({
-        ok: false,
-        error: "invalid-selection",
-      });
-      expect(save(level, { mode: "all", sourceIds: [] }, [])).toEqual({
-        ok: false,
-        error: "invalid-selection",
-      });
-      expect(getLevelCapabilities(db, level.id)[0]!.scopePolicies).toEqual([policy(level.id)]);
-    });
-
-    test("a filter cannot be altered or added", () => {
+    test("a second account can be filtered without experimental mode", () => {
       const level = filtered({ mode: "all", sourceIds: [] });
-      const altered = { ...policy(level.id), otherwise: "share" as const };
-      expect(save(level, { mode: "all", sourceIds: [] }, [altered])).toEqual({
-        ok: false,
-        error: "invalid-selection",
-      });
       listChats("parley:two");
       const added = { ...policy(level.id), sourceId: "parley:two" };
-      expect(save(level, { mode: "all", sourceIds: [] }, [policy(level.id), added])).toEqual({
-        ok: false,
-        error: "invalid-selection",
-      });
+      expect(save(level, { mode: "all", sourceIds: [] }, [policy(level.id), added]).ok).toBe(true);
+      expect(getLevelCapabilities(db, level.id)[0]!.scopePolicies).toEqual([
+        policy(level.id),
+        added,
+      ]);
     });
-
     test("the filter of a source that no longer exists can be dropped", () => {
       const level = filtered({ mode: "all", sourceIds: [] });
       db.prepare("DELETE FROM sources WHERE id = 'parley:one'").run();

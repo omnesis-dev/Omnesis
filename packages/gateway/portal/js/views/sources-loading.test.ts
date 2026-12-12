@@ -84,8 +84,7 @@ test("internal datasets never request provider filter readiness after the Lab op
     }
     if (url === "/admin/sources") return Response.json({ items: [], internalSources: [{ id: "omnesis-notes" }] });
     if (url === "/status") return Response.json({
-      experimental: true,
-      lab: { sourceFilters: true },
+      experimental: false,
       documents: { total: 1, bySource: { "omnesis-notes": 1 } },
     });
     return Response.json({ items: [] });

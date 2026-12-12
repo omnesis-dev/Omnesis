@@ -35,7 +35,6 @@ import "./synth-env.js";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { filterFieldsFor } from "@omnesis/gateway/src/access/filter-fields.js";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { DriveTwinAccount, GmailTwinMailbox } from "@omnesis/provider-google-synth";
 
@@ -149,7 +148,6 @@ describe("filter details: Gmail labels and Drive folders reach the gateway's sto
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       universe: "e2e-minimal",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     harness.onStatusChange((change) => {

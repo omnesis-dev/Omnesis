@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { setLabFlag } from "../lab/store.js";
 import { createDevice } from "../data/repositories/DeviceRepository.js";
 import {
   sourceFilterPreviewBody,
@@ -43,7 +42,6 @@ beforeEach(() => {
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   fixture = openFilterFixture();
   const db = fixture.db;
-  setLabFlag(db, "sourceFilters", true);
   const device = createDevice(db, { name: "Fictional collector", kind: "collector" });
   for (const id of [SOURCE, SIBLING]) {
     db.prepare(

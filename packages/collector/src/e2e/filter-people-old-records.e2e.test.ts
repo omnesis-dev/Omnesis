@@ -53,7 +53,6 @@ import {
   versionsOf,
   type RecordSet,
 } from "./filter-e2e-reads.js";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { AuthorizedMcpClient, PortalSession } from "./mcp-oauth-helper.js";
 import type { ParsedIMessage } from "@omnesis/provider-apple/src/imessage-types.js";
@@ -229,7 +228,6 @@ describe("person and chat filters on chat records stored by the first builds", (
     harness = new SyntheticE2EHarness({
       gatewayMode: "synthetic-experimental",
       universe: "chat-filters",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     // Hosts that predate versions: every synced record is stored at 0.

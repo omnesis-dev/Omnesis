@@ -13,7 +13,7 @@ import {
   loginPortal,
   type AuthorizedMcpClient,
 } from "./mcp-oauth-helper.js";
-import { SOURCE_FILTERS_LAB, filterPolicy } from "./source-filter-corpus.js";
+import { filterPolicy } from "./source-filter-corpus.js";
 import { SOURCE_CONTAINER_CASES, type SourceContainerCase } from "./source-container-cases.js";
 
 interface Declaration {
@@ -455,7 +455,6 @@ describe("source-container names under explicit existing folder access filters",
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       universe: "source-containers",
-      labFeatures: SOURCE_FILTERS_LAB,
       extraInference: inference(model),
       extraGatewayEnv: { OMNESIS_INDEX_INTERVAL: "1s" },
     });

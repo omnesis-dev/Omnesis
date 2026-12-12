@@ -5,13 +5,11 @@ import Database from "better-sqlite3";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { runSchemaSetup } from "../data/schema.js";
-import { setLabFlag } from "../lab/store.js";
 import {
   AccessService,
   MAX_CONCURRENT_ACCESS_AUDIT_WRITES,
   MAX_PENDING_ACCESS_AUDIT_WRITES,
 } from "./service.js";
-import { createSourceFilterIndexingTable } from "./filter-indexing.js";
 import { registerOAuthClient } from "./store.js";
 import { OAUTH_OFFLINE_ACCESS_SCOPE } from "./oauth-scopes.js";
 import { MCP_ACCESS_SCOPE } from "./types.js";
@@ -202,27 +200,11 @@ describe("AccessService durable audit admission", () => {
 });
 
 describe("AccessService owner overview dispatch", () => {
-  test("keeps the ordinary reader path until the owner opts into filters", async () => {
-    createSourceFilterIndexingTable(db);
+  test("dispatches filter metadata reads to the reader without a Lab opt-in", async () => {
     const ordinary = new AccessService(db, {} as WriteGate).overview();
     const filterAccessOverview = vi.fn(async () => ordinary);
     const service = new AccessService(db, {} as WriteGate, { filterAccessOverview });
     await expect(service.overviewForRequest()).resolves.toEqual(ordinary);
-    expect(filterAccessOverview).not.toHaveBeenCalled();
-    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    try {
-      setLabFlag(db, "sourceFilters", true);
-      await expect(service.overviewForRequest()).resolves.toEqual(ordinary);
-      expect(filterAccessOverview).toHaveBeenCalledTimes(1);
-      // Saved filters keep indexing and enforcement active after the editor opt-in is off.
-      setLabFlag(db, "sourceFilters", false);
-      db.prepare(
-        "INSERT INTO source_filter_indexing (id, active, generation) VALUES (1, 1, 1)",
-      ).run();
-      await expect(service.overviewForRequest()).resolves.toEqual(ordinary);
-      expect(filterAccessOverview).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(filterAccessOverview).toHaveBeenCalledTimes(1);
   });
 });

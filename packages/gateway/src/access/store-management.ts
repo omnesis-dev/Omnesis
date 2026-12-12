@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
-import { labFeatureEnabled } from "../lab/store.js";
 import { privacyPolicyDeletionBlockedReason } from "../privacy/policy-history.js";
 import { filterFieldsFor } from "./filter-fields.js";
 
@@ -354,11 +353,6 @@ export function listAccessOverview(
     .all()
     .map(credentialFromRow);
   const levels = listAccessLevels(db, now);
-  const filtersEnabled = labFeatureEnabled(db, "sourceFilters");
-  const includeFilters =
-    filtersEnabled ||
-    levels.some((level) => level.rules.some((rule) => rule.scopePolicies?.length)) ||
-    grants.some((grant) => grant.capabilities.some((rule) => rule.scopePolicies?.length));
   const availableSources = db
     .prepare<[], { id: string; type: string; label: string | null; icon: string | null }>(
       `SELECT s.id, s.type,
@@ -374,12 +368,8 @@ export function listAccessOverview(
       name: source.label ?? source.type,
       icon: source.icon,
       available: true,
-      ...(includeFilters
-        ? {
-            sourceType: source.type,
-            filterable: sourceTypeIsFilterable(db, source.type),
-          }
-        : {}),
+      sourceType: source.type,
+      filterable: sourceTypeIsFilterable(db, source.type),
     }));
   const availableSourceIds = new Set(availableSources.map((source) => source.id));
   const missingReferencedSourceIds = [
@@ -400,7 +390,7 @@ export function listAccessOverview(
       deletionBlockedReason: privacyPolicyDeletionBlockedReason(db, family.id),
     }));
   return {
-    ...(includeFilters ? { sourceFilters: { enabled: filtersEnabled } } : {}),
+    sourceFilters: { enabled: true },
     sources: [
       ...availableSources,
       ...missingReferencedSourceIds.map((id) => ({

@@ -21,7 +21,6 @@ import {
   SCOPE_WRITE_ALL,
   type SourceFilter,
 } from "@omnesis/types";
-import { labFeatureEnabled, setLabFlag } from "../../lab/store.js";
 import { runMigrations } from "../../data/migrations.js";
 import { runSchemaSetup } from "../../data/schema.js";
 import { directWriteGate } from "../../write-gate.js";
@@ -112,7 +111,6 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db);
-  setLabFlag(db, "sourceFilters", true);
   const device = db.prepare("INSERT INTO devices(id,name,kind,paired_at) VALUES(?,?,?,1)");
   device.run(PHONE, "Invented phone", "ios");
   device.run(COLLECTOR, "Invented collector", "collector");
@@ -144,11 +142,7 @@ afterEach(() => {
 
 function app(auth: AuthContext | null, service?: SourceFilterService) {
   const access = new AccessService(db, directWriteGate(db));
-  service ??= new SourceFilterService(
-    directReadPort(SOURCE_FILTER_READS, db),
-    () => labFeatureEnabled(db, "sourceFilters"),
-    (id) => access.hasSavedSourceFilters(id),
-  );
+  service ??= new SourceFilterService(directReadPort(SOURCE_FILTER_READS, db));
   const value = strictRoute(new Hono<AppEnv>());
   value.onError((error, c) => {
     if (error instanceof HttpError) return errorResponse(c, error);
@@ -454,7 +448,7 @@ describe("what the routes return", () => {
   });
 });
 
-describe("saved filters and filter editing switched off", () => {
+describe("saved filters on stable gateways", () => {
   async function saveFilter() {
     const access = new AccessService(db, directWriteGate(db));
     const created = await access.createLevel({
@@ -469,7 +463,7 @@ describe("saved filters and filter editing switched off", () => {
     return created.value.rules[0]!.scopePolicies![0]!;
   }
 
-  test("an account with a saved filter stays inspectable when new editing is off", async () => {
+  test("both filtered and unfiltered accounts are available without experimental mode", async () => {
     await saveFilter();
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     const target = app(native);
@@ -484,7 +478,7 @@ describe("saved filters and filter editing switched off", () => {
           path: "/admin/access/source-filters/parley:other/options?field=extra.chatId",
         })
       ).status,
-    ).toBe(404);
+    ).toBe(200);
   });
 
   test("a gone account a saved filter still names answers 200, names its entries and counts nothing", async () => {
@@ -513,14 +507,11 @@ describe("saved filters and filter editing switched off", () => {
     ).toBe(404);
   });
 
-  test("filter editing switched off answers 404, and a missing read worker 503", async () => {
+  test("stable editing requires an available reader", async () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
-    expect((await send(app(native), ROUTES[2]!)).status).toBe(404);
+    expect((await send(app(native), ROUTES[2]!)).status).toBe(200);
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    const response = await send(
-      app(native, new SourceFilterService(undefined, () => true)),
-      ROUTES[1]!,
-    );
+    const response = await send(app(native, new SourceFilterService(undefined)), ROUTES[1]!);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: expect.stringContaining("read worker") });
   });
