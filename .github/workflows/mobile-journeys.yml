@@ -39,6 +39,15 @@ on:
     - cron: "17 3,15 * * *"
   workflow_dispatch:
     inputs:
+      candidate:
+        description: Exact main commit for mixed transport checks (empty keeps ordinary journeys)
+        type: string
+        default: ""
+      cohort:
+        description: Historical transport cohort
+        type: choice
+        options: [pilot, remaining, all]
+        default: pilot
       platforms:
         description: Which platforms' journeys to run
         type: choice
@@ -92,7 +101,7 @@ jobs:
 
   ios:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'android')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && !inputs.candidate && inputs.platforms != 'android')) }}
     # The project requires Xcode 26; provision an available iPhone simulator
     # for that Xcode rather than assuming the image has a particular name.
     runs-on: macos-26
@@ -194,7 +203,7 @@ jobs:
     # runner and time limit of their own. They build the app themselves, with
     # code coverage.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'android')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && !inputs.candidate && inputs.platforms != 'android')) }}
     runs-on: macos-26
     # About 5 min of setup, then a clean build and eight UI tests: 8 to 21 min
     # measured. A runner that fails to initialize costs about 3 min before its
@@ -277,7 +286,7 @@ jobs:
 
   android:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios')) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && !inputs.candidate && inputs.platforms != 'ios')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -418,3 +427,59 @@ jobs:
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
+  mixed:
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate != ''
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        release: ${{ fromJSON(inputs.cohort == 'pilot' && '["v0.7.0"]' || inputs.cohort == 'remaining' && '["v0.7.8","v0.8.0","v0.8.1"]' || '["v0.7.0","v0.7.8","v0.8.0","v0.8.1"]') }}
+        direction: [older-phone, older-gateway]
+        platform: ${{ fromJSON(inputs.platforms == 'ios' && '["ios"]' || inputs.platforms == 'android' && '["android"]' || '["android","ios"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
+    timeout-minutes: 65
+    env:
+      CANDIDATE: ${{ inputs.candidate }}
+      RELEASE: ${{ matrix.release }}
+      DIRECTION: ${{ matrix.direction }}
+      PLATFORM: ${{ matrix.platform }}
+      OMNESIS_RUNTIME_MODE: test
+      OMNESIS_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - if: matrix.platform == 'ios'
+        id: trust-assets
+        run: scripts/ci/ios-trust-asset-block.sh block
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - if: matrix.platform == 'android'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - if: matrix.platform == 'android'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-mixed-${{ runner.os }}-${{ runner.arch }}-${{ matrix.release }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+            gradle-journeys-${{ runner.os }}-${{ runner.arch }}-
+      - if: matrix.platform == 'ios'
+        run: brew install xcodegen
+      - name: Pair and exercise the shared live transport tests
+        run: bash scripts/ci/mixed-mobile.sh
+      - if: always() && steps.trust-assets.outcome == 'success'
+        run: scripts/ci/ios-trust-asset-block.sh report
+      - if: always() && steps.production-network.outcome == 'success'
+        run: scripts/ci/production-network.sh verify
