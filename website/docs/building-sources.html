@@ -128,7 +128,7 @@
             <li><a href="search">Search</a></li>
             <li><a href="agent">The agent</a></li>
             <li><a href="connect">Agents &amp; MCP</a></li>
-            <li><a href="apps">Mobile apps</a></li>
+            <li><a href="apps">Apps</a></li>
             <li><a href="notifications">Notifications</a></li>
             <li><a href="operating">Operating</a></li>
             <li><a href="security">Security</a></li>
@@ -269,13 +269,14 @@
           never contains scopes, credentials or API commands. Shared clients render the metadata
           without branching on a source name. Keep an existing legacy marker unchanged for older
           clients; the browser provider retains <code>browser-extension</code>. Clients that do not
-          support the content version refuse its actions. Content needs a valid marker; a declared
-          but unsupported guide never falls back to collector setup. Guide string limits use UTF-8
-          bytes across clients. The base text is English; <code>translations</code>, keyed by
-          language code, gives the same text in another interface language, with one label per link
-          and a note and pairing label exactly where the base has them. Links and the pairing device
-          kind always come from the base, and a client shows the English text when its language has
-          no matching translation.
+          support the content version refuse its actions; the Mac app offers web setup when an older
+          gateway supplies only a marker. Content needs a valid marker; a declared but unsupported
+          guide never falls back to collector setup. Guide string limits use UTF-8 bytes across
+          clients. The base text is English; <code>translations</code>, keyed by language code,
+          gives the same text in another interface language, with one label per link and a note and
+          pairing label exactly where the base has them. Links and the pairing device kind always
+          come from the base, and a client shows the English text when its language has no matching
+          translation.
         </p>
         <p>
           Give every source an <code>icon</code>: an SF Symbol name, a brand <code>color</code> and

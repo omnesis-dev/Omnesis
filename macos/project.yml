@@ -1,0 +1,210 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+name: OmnesisDesktop
+options:
+  bundleIdPrefix: dev.omnesis.desktop
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: targeted
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.9.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    ENABLE_HARDENED_RUNTIME: YES
+packages:
+  DesktopCore:
+    path: .
+  Omnesis:
+    path: ../ios
+targets:
+  OmnesisDesktop:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/OmnesisDesktop
+      - path: Resources
+    dependencies:
+      - package: DesktopCore
+        product: DesktopCore
+      - package: Omnesis
+        product: Omnesis
+      - target: OmnesisBackground
+        embed: false
+      - target: OmnesisRuntimeExec
+        embed: false
+      # Answers the Safari extension and the app on the capture Mach service.
+      - target: OmnesisSafariCapture
+        embed: false
+      # Captures the pages read in Safari, through this Mac's Safari capture agent.
+      - target: OmnesisSafariExtension
+        embed: true
+      - package: DesktopCore
+        product: SafariCaptureLink
+    settings:
+      base:
+        PRODUCT_NAME: Omnesis
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_MODULE_NAME: OmnesisDesktop
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop
+        INFOPLIST_FILE: Info.plist
+        COMBINE_HIDPI_IMAGES: YES
+    postBuildScripts:
+      - name: Embed background login item
+        script: |
+          set -eu
+          mkdir -p "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LoginItems"
+          ditto "$BUILT_PRODUCTS_DIR/OmnesisBackground.app" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LoginItems/OmnesisBackground.app"
+          mkdir -p "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources"
+          ditto "$BUILT_PRODUCTS_DIR/OmnesisRuntimeExec" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/runtime-exec"
+          ditto "$BUILT_PRODUCTS_DIR/OmnesisSafariCapture" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/MacOS/OmnesisSafariCapture"
+          # The capture agent's Mach service is named under the team's app group, so only a build
+          # signed by a team declares it; an unsigned build has no Safari capture.
+          agents="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchAgents"
+          rm -rf "$agents"
+          if [ -n "${DEVELOPMENT_TEAM:-}" ]; then
+            mkdir -p "$agents"
+            sed "s/\$(TeamIdentifierPrefix)/${DEVELOPMENT_TEAM}./" "$SRCROOT/LaunchAgents/dev.omnesis.desktop.capture.plist" > "$agents/dev.omnesis.desktop.capture.plist"
+          fi
+        inputFiles:
+          - $(BUILT_PRODUCTS_DIR)/OmnesisBackground.app
+          - $(BUILT_PRODUCTS_DIR)/OmnesisRuntimeExec
+          - $(BUILT_PRODUCTS_DIR)/OmnesisSafariCapture
+          - $(SRCROOT)/LaunchAgents/dev.omnesis.desktop.capture.plist
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LoginItems/OmnesisBackground.app
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/runtime-exec
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/OmnesisSafariCapture
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/dev.omnesis.desktop.capture.plist
+  OmnesisRuntimeExec:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/OmnesisRuntimeExec
+    dependencies:
+      - package: DesktopCore
+        product: DesktopCore
+    settings:
+      base:
+        PRODUCT_NAME: OmnesisRuntimeExec
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.runtime-exec
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+  # The Safari capture agent: launchd starts it on demand for the capture Mach service declared in
+  # LaunchAgents/dev.omnesis.desktop.capture.plist. Its signing identifier is what every client checks.
+  OmnesisSafariCapture:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/OmnesisSafariCapture
+    dependencies:
+      - package: DesktopCore
+        product: SafariCaptureService
+      - package: DesktopCore
+        product: SafariCaptureLink
+    settings:
+      base:
+        PRODUCT_NAME: OmnesisSafariCapture
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.capture
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+  OmnesisBackground:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/OmnesisBackground
+    dependencies:
+      - package: DesktopCore
+        product: DesktopCore
+      - package: DesktopCore
+        product: SafariCaptureLink
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.background
+        PRODUCT_NAME: OmnesisBackground
+        INFOPLIST_FILE: Background-Info.plist
+        SKIP_INSTALL: YES
+  # The Safari Web Extension embedded in Omnesis.app. Its JavaScript is the iPhone extension's, built
+  # from extension/src/safari by `npm run build:safari -w extension` and committed once under ios/;
+  # it holds no library address or credential. Its handler passes each message to this Mac's
+  # Safari capture agent, which sends the allow-listed request with a web-capture-only credential.
+  OmnesisSafariExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/OmnesisSafariExtension
+      # Flat on purpose: every file lands in the root of the extension bundle, where Safari reads
+      # manifest.json and resolves the paths it names.
+      - path: ../ios/Sources/OmnesisSafariExtension/Resources
+        buildPhase: resources
+    dependencies:
+      - package: DesktopCore
+        product: SafariCaptureLink
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.safari-extension
+        PRODUCT_NAME: OmnesisSafariExtension
+        INFOPLIST_FILE: Sources/OmnesisSafariExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: OmnesisSafariExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+  OmnesisAXControlFixture:
+    type: application
+    platform: macOS
+    sources:
+      - path: Tests/Fixtures/ExternalAXControlApp.swift
+    settings:
+      base:
+        PRODUCT_NAME: OmnesisAXControlFixture
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.ax-control-fixture
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+  OmnesisDesktopTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/OmnesisDesktopTests
+      - path: Tests/TestSupport
+    dependencies:
+      - target: OmnesisDesktop
+      - package: DesktopCore
+        product: DesktopCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.tests
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: DesktopTestHostSetup
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Omnesis.app/Contents/MacOS/Omnesis
+        BUNDLE_LOADER: $(TEST_HOST)
+  OmnesisDesktopUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: OmnesisDesktop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  OmnesisDesktop:
+    build:
+      targets:
+        OmnesisDesktop: all
+        OmnesisBackground: all
+        OmnesisSafariCapture: all
+        OmnesisSafariExtension: all
+        OmnesisAXControlFixture: [test]
+    test:
+      targets:
+        - name: OmnesisDesktopTests
+          parallelizable: false
+        - name: OmnesisDesktopUITests
+          parallelizable: false

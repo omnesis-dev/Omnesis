@@ -142,7 +142,7 @@
             <li><a href="search">Search</a></li>
             <li><a href="agent">The agent</a></li>
             <li><a href="connect">Agents &amp; MCP</a></li>
-            <li><a href="apps">Mobile apps</a></li>
+            <li><a href="apps">Apps</a></li>
             <li><a href="notifications">Notifications</a></li>
             <li><a href="operating">Operating</a></li>
             <li><a href="security">Security</a></li>
@@ -1026,11 +1026,46 @@ omnesis.example.com {
           pairing code is not spent by a refused redeem, so retry it once the token is fixed.
         </p>
 
+        <h2 id="mac-nearby">A Mac joined to your library</h2>
+        <p>
+          The Mac app can join a gateway installed from source on Linux or a gateway hosted by
+          another Mac. The app finds libraries through your Omnesis account, so the gateway must be
+          linked to that account, use encrypted storage, and support the app's connection protocol;
+          an unlinked gateway is not offered just because it is on the same network. Choose that
+          library in the app, and approve the Mac's separate library and collection access when
+          requested. Other collectors can keep using the same gateway.
+        </p>
+        <p>
+          If this Mac's saved library-access token is revoked, choose
+          <strong>Sign In Again</strong> in the app. Use the account linked to that library and
+          approve the Mac again when requested. The app keeps its collection connection, sources and
+          library data.
+        </p>
+        <p>
+          On the same network, the app uses Bonjour to find addresses for the library you already
+          connected. The server must still prove its saved identity before it receives a device
+          credential. A nearby advertisement cannot connect another library or approve a device.
+        </p>
+        <p>
+          If nearby discovery needs attention, open the Mac app's
+          <strong>Settings → General → Nearby connection</strong>. Allow Omnesis under
+          <strong>System Settings → Privacy &amp; Security → Local Network</strong>, then choose
+          <strong>Check again</strong>. Opening Settings alone does not verify access. A working
+          secure remote connection remains available when local discovery is denied or no nearby
+          address is found.
+        </p>
+
         <h2 id="collector">Collector on another machine</h2>
         <p>
           The installer runs a collector on the gateway machine, and it sets itself up: on first
           start it pairs using the <a href="./#devices-and-tokens">bootstrap admin token</a> and
           saves its own token to <code>~/.config/omnesis/collector-token</code>.
+        </p>
+        <p>
+          The Mac app can join a gateway on another machine; see
+          <a href="#mac-nearby">A Mac joined to your library</a>. A Linux collector can also pair
+          with a library hosted by the Mac app using the ordinary collector setup below. Each
+          collector connects directly to the gateway, rather than through another collector.
         </p>
         <p>
           A collector on a second machine, such as a Mac that has your Apple Notes while the gateway
@@ -1224,7 +1259,7 @@ omnesis.example.com {
           <code>android/local.push.properties</code> file that the build reads. The package id you
           choose there becomes the app's identity, so your build can be installed beside an official
           one; rebuild after changing it. Build steps are on
-          <a href="apps#getting-the-apps">Mobile apps</a>, and the Firebase values on
+          <a href="apps#getting-the-apps">Apps</a>, and the Firebase values on
           <a href="notifications#setup">Notifications → Direct setup</a>.
         </p>
         <p>
@@ -1614,6 +1649,36 @@ omnesis.example.com {
           app and capture starts. Closing the sheet changes nothing, and the button stays until you
           confirm. With a gateway older than the app, the section says it is waiting for a passkey
           instead; a phone paired with a code or QR code then gets the token on the home network.
+        </p>
+
+        <h3 id="safari-mac">Safari on a Mac</h3>
+        <p>
+          The Omnesis app for Mac contains the same Safari extension. It captures the pages you read
+          in Safari on that Mac into the Web Pages source, by the same rules and the same shared
+          capture settings, labelled with the Mac. Turning it on is optional: the app's Setup page
+          and <strong>Sources → More ways to collect</strong> offer
+          <strong>Capture pages you read in Safari</strong>, whose page opens Safari's extension
+          settings and ticks each step off as Safari reports it. <strong>Not now</strong> leaves it
+          off without counting against setup.
+        </p>
+        <ol>
+          <li>Click <strong>Open Safari Settings</strong> in the Mac app.</li>
+          <li>In Safari's list of extensions, tick <strong>Omnesis</strong>.</li>
+          <li>
+            Click the Omnesis button in Safari's toolbar and choose
+            <em>Always Allow on Every Website</em>, or allow sites one at a time when Safari asks.
+          </li>
+        </ol>
+        <p>
+          The extension holds no gateway address and no credential. It hands each page to the Mac
+          app's background service, which keeps running with no window open and sends the page with
+          a credential that can only add web pages, issued to this Mac's own device. On a Mac that
+          joined a library kept on another computer, the service sends to that library's own
+          address. Pages read while the library is out of reach wait in Safari and are sent when it
+          answers. Removing the Mac's device from the library, or removing Omnesis from the Mac,
+          leaves the extension nothing it can send with. As on a phone, once a passkey is confirmed
+          on a linked Omnesis account the library may ask for it before issuing that credential; the
+          page then shows <strong>Confirm</strong>.
         </p>
 
         <h2 id="agent-harness">Agent harness</h2>

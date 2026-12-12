@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+@testable import DesktopCore
+import XCTest
+
+final class UpdatePresentationTests: XCTestCase {
+    func testCodeCleanupTokenNeverBecomesAnUpdateOrRollbackConfirmation() throws {
+        let token = String(repeating: "b", count: 64)
+        let json = #"{"kind":"desktopUpdate","phase":"complete","currentVersion":"1.1.0","message":"Review app files","confirmationId":"\#(String(repeating: "a", count: 64))","codeCleanup":{"phase":"preview","confirmationId":"\#(token)","reclaimableBytes":1024,"removedBytes":0,"removedEpochs":0,"retainedEpochs":2}}"#
+        let value = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+        XCTAssertNil(value.confirmation)
+        XCTAssertEqual(value.codeCleanup?.confirmation, token)
+        let negative = json.replacingOccurrences(of: "\"removedBytes\":0", with: "\"removedBytes\":-1")
+        XCTAssertNil(try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(negative.utf8)).codeCleanup?.confirmation)
+    }
+
+    func testUpdateRepliesDoNotPretendToBeLibraryReadiness() throws {
+        let json = #"{"version":1,"id":"update","ok":true,"result":{"kind":"desktopUpdate","phase":"verified","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"Installer checked","confirmationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#
+        let envelope = try JSONDecoder().decode(BridgeEnvelope.self, from: Data(json.utf8))
+        XCTAssertNil(envelope.result)
+        XCTAssertEqual(envelope.update?.phase, .verified)
+        XCTAssertNotNil(envelope.update?.confirmation)
+    }
+
+    func testUntrustedConfirmationAndUnknownPhaseRefuseActions() throws {
+        let json = #"{"kind":"desktopUpdate","phase":"available","currentVersion":"1.0.0","message":"Update available","confirmationId":"not-a-bound-token"}"#
+        let value = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+        XCTAssertNil(value.confirmation)
+        XCTAssertThrowsError(try JSONDecoder().decode(
+            DesktopUpdatePresentation.self,
+            from: Data(json.replacingOccurrences(of: "available", with: "unknown-phase").utf8)
+        ))
+    }
+
+    func testPlatformInteractionRetainsReceiptBindingAndMeasuredProgress() throws {
+        let json = #"{"id":"platform","kind":"stageDesktopInstaller","receiptId":"fixture-receipt","oldEpoch":"old","candidateEpoch":"candidate","artifactSha256":"digest"}"#
+        let value = try JSONDecoder().decode(RuntimeInteraction.self, from: Data(json.utf8))
+        XCTAssertEqual(value.payload["receiptId"], .string("fixture-receipt"))
+        XCTAssertEqual(value.payload["candidateEpoch"], .string("candidate"))
+    }
+
+    func testEachUpdateStateOffersAtMostOneStepAndOnlyWithItsConfirmation() throws {
+        let token = String(repeating: "a", count: 64)
+        func action(_ phase: String, _ confirmation: String? = nil) throws -> DesktopUpdateAction? {
+            let id = confirmation.map { #","confirmationId":"\#($0)""# } ?? ""
+            let json = #"{"kind":"desktopUpdate","phase":"\#(phase)","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"m"\#(id)}"#
+            return try DesktopUpdateAction(JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8)))
+        }
+        XCTAssertEqual(try action("application-replaced")?.command, "updateApplyCurrent")
+        XCTAssertEqual(try action("application-replaced")?.title, "Finish Update")
+        XCTAssertEqual(try action("available", token)?.command, "updateApply")
+        XCTAssertEqual(try action("available", token)?.title, "Update to 1.1.0")
+        XCTAssertEqual(try action("verified", token)?.confirmation, token)
+        XCTAssertEqual(try action("candidate-started", token)?.command, "updateFinish")
+        for phase in ["available", "verified", "candidate-started"] {
+            XCTAssertNil(try action(phase), "\(phase) needs the runtime's confirmation")
+        }
+        for phase in ["application-older", "idle", "stopping", "backed-up", "installer-opened", "complete", "recovery-required", "resumed"] {
+            XCTAssertNil(try action(phase, token), "\(phase) offers no update step")
+        }
+    }
+
+    func testProgressNamesEachStepAndCountsTheDownload() throws {
+        XCTAssertEqual(DesktopUpdateProgress(["stage": .string("backup")])?.description, "Backing up your library…")
+        XCTAssertEqual(DesktopUpdateProgress(["stage": .string("switch")])?.stage, .switchVersion)
+        let download = DesktopUpdateProgress(["stage": .string("download"), "bytes": .number(1_000_000), "totalBytes": .number(4_000_000)])
+        XCTAssertEqual(download?.bytes, 1_000_000)
+        XCTAssertTrue(download?.description.hasPrefix("Downloaded") == true)
+        XCTAssertEqual(DesktopUpdateProgress(["stage": .string("download")])?.description, "Downloading the new version…")
+        XCTAssertNil(DesktopUpdateProgress(["stage": .string("unknown")]))
+        XCTAssertNil(DesktopUpdateProgress(["bytes": .number(1)]))
+        XCTAssertNil(DesktopUpdateProgress(["stage": .string("download"), "bytes": .number(-1)])?.bytes)
+    }
+
+    func testAStartedUpdateFinishesByItselfOnceWhenTheLibraryIsReady() throws {
+        let token = String(repeating: "a", count: 64)
+        let json = #"{"kind":"desktopUpdate","phase":"candidate-started","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"m","confirmationId":"\#(token)"}"#
+        let started = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+        XCTAssertEqual(DesktopUpdateAutomation.finishConfirmation(started, libraryReady: true, attempted: nil), token)
+        XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(started, libraryReady: false, attempted: nil))
+        XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(started, libraryReady: true, attempted: token), "Once per prepared update")
+        let complete = try JSONDecoder().decode(
+            DesktopUpdatePresentation.self,
+            from: Data(json.replacingOccurrences(of: "candidate-started", with: "complete").utf8)
+        )
+        XCTAssertNil(DesktopUpdateAutomation.finishConfirmation(complete, libraryReady: true, attempted: nil))
+    }
+
+    func testAHeldLibraryIsNamedByTheVersionItIsMovingTo() throws {
+        let json = #"{"kind":"desktopUpdate","phase":"application-replaced","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"m"}"#
+        let held = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.utf8))
+        XCTAssertEqual(held.heldTitle, "Omnesis was updated to 1.1.0")
+        XCTAssertNotNil(held.heldDetail)
+        let idle = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.replacingOccurrences(of: "application-replaced", with: "idle").utf8))
+        XCTAssertNil(idle.heldTitle)
+    }
+}

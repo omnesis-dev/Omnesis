@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+import os
+
+/// How many items each source holds and when it last brought something in, read from `GET /status`
+/// and resolved the way the web portal's Sources page resolves them.
+struct DesktopSourceCounts: Equatable {
+    var items: [String: Int] = [:]
+    var latestActivity: [String: Date] = [:]
+    /// How much of each source search can already find, 0–100. Absent while the library has nothing
+    /// of that source to index, or does not index at all.
+    var indexed: [String: Int] = [:]
+
+    static let empty = DesktopSourceCounts()
+
+    /// The portal's count priority: a descriptor's `primaryCount` wins; otherwise a unit count that
+    /// differs from the document count, then analytics rows, then documents.
+    static func resolve(documents: Int, units: Int?, analytics: Int?, primaryCount: String?) -> Int {
+        if primaryCount == "documents" { return documents }
+        if primaryCount == "analytics" { return analytics.flatMap { $0 >= 0 ? $0 : nil } ?? documents }
+        if let units, units > 0, units != documents { return units }
+        if let analytics, analytics > 0 { return analytics }
+        return documents
+    }
+}
+
+extension DesktopAPI {
+    func sourceCounts(sources: [DesktopSource], descriptors: [DesktopDescriptor]) async throws -> DesktopSourceCounts {
+        struct Status: Decodable {
+            struct Documents: Decodable {
+                let bySource: [String: Int]?
+                let unitCountBySource: [String: Int?]?
+            }
+
+            struct Activity: Decodable { let latestActivityAt: String? }
+            let documents: Documents?
+            let analyticsCountByType: [String: Int]?
+            let latestActivityBySource: [String: Activity]?
+        }
+        struct IndexStats: Decodable {
+            struct Source: Decodable {
+                let gatewayDocs: Int?
+                let percentIndexed: Double?
+            }
+
+            let enabled: Bool?
+            let bySource: [String: Source]?
+        }
+        let status: Status = try await request("GET", "status")
+        // Indexing is a detail of the table; a library that can't say leaves the column empty.
+        let index: IndexStats? = try? await request("GET", "index/stats")
+        var counts = DesktopSourceCounts()
+        for source in sources {
+            let analytics = status.analyticsCountByType?[source.id] ?? status.analyticsCountByType?[source.type]
+            counts.items[source.id] = DesktopSourceCounts.resolve(
+                documents: status.documents?.bySource?[source.id] ?? 0,
+                units: status.documents?.unitCountBySource?[source.id] ?? nil,
+                analytics: analytics,
+                primaryCount: descriptors.first(where: { $0.id == source.type })?.primaryCount
+            )
+            if let stamp = status.latestActivityBySource?[source.id]?.latestActivityAt,
+               let date = DesktopSourceText.date(stamp) { counts.latestActivity[source.id] = date }
+            if let index, index.enabled != false, let stats = index.bySource?[source.id],
+               (stats.gatewayDocs ?? 0) > 0, let percent = stats.percentIndexed {
+                counts.indexed[source.id] = Int(min(max(percent, 0), 100).rounded(.down))
+            }
+        }
+        return counts
+    }
+}
+
+/// What one source row says about its state: a badge and, when the person must act, the problem.
+struct DesktopSourceStatus: Equatable {
+    enum Problem: Equatable {
+        /// macOS (or another computer) does not let Omnesis read this source.
+        case access(deviceId: String?)
+        /// The account must be signed in again on this computer.
+        case signIn(deviceId: String)
+        /// Collection stopped for another reason.
+        case failed
+    }
+
+    let kind: DesktopStatusKind
+    let label: String
+    var problem: Problem?
+    var progress: Double?
+
+    var needsPerson: Bool {
+        problem != nil
+    }
+
+    /// `health` is nil until the first collection report arrives; the row then shows no badge yet.
+    static func make(source: DesktopSource, health: DesktopSourceHealth?, devices: [DesktopDevice]) -> Self? {
+        let policy = DesktopSourceActionPolicy(source: source, devices: devices)
+        if policy.historical { return Self(kind: .off, label: "History only") }
+        if !source.enabled { return Self(kind: .paused, label: "Paused") }
+        guard let health else { return nil }
+        let reports = health.members?.isEmpty == false ? health.members ?? [] : [health]
+        if let access = reports.first(where: \.needsAccessRecovery) {
+            let device = access.deviceId ?? (policy.members.count == 1 ? policy.members.first : nil)
+            return Self(kind: .attention, label: "Needs permission", problem: .access(deviceId: device))
+        }
+        let signIns = reports.filter(\.needsSignIn)
+        if !signIns.isEmpty {
+            // A report without a computer is never attributed to the source's owner when several report.
+            let repairable = signIns.lazy.compactMap { report -> (DesktopSourceHealth, String)? in
+                let device = report.deviceId ?? (reports.count == 1 ? source.deviceId : "")
+                return policy.canRepair(device) ? (report, device) : nil
+            }.first
+            let expiring = (repairable?.0 ?? signIns[0]).state == "auth-expiring"
+            return Self(
+                kind: .attention,
+                label: expiring ? "Sign in soon" : "Sign in again",
+                problem: repairable.map { .signIn(deviceId: $0.1) }
+            )
+        }
+        if reports.contains(where: { ["error", "stale"].contains($0.state) }) {
+            return Self(kind: .failed, label: "Error", problem: .failed)
+        }
+        if let syncing = reports.first(where: { $0.state == "syncing" }) {
+            return Self(kind: .working, label: "Collecting", progress: syncing.progress?.fraction)
+        }
+        switch health.state {
+        case "synced", "completed": return Self(kind: .ready, label: "Up to date")
+        case "idle": return Self(kind: .working, label: "Starting")
+        case "rate-limited": return Self(kind: .working, label: "Retrying soon")
+        case "paused": return Self(kind: .paused, label: "Paused")
+        case "unavailable": return Self(kind: .off, label: "Computer offline")
+        default: return reports.contains(where: { ["synced", "completed"].contains($0.state) })
+            ? Self(kind: .ready, label: "Up to date") : nil
+        }
+    }
+}
+
+/// Plain words for source pages: names, counts, times and computers, never internal identifiers.
+enum DesktopSourceText {
+    private static let logger = Logger(subsystem: "dev.omnesis.desktop", category: "sources")
+
+    /// The account a person recognises, or nil when the source has only an internal key.
+    static func account(_ source: DesktopSource, descriptor: DesktopDescriptor?) -> String? {
+        let value = source.accountId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value != "local", value != "default", value != source.type, value != descriptor?.id else { return nil }
+        return value
+    }
+
+    static func computer(_ id: String?, devices: [DesktopDevice], localId: String?, hosts: [DesktopDescriptor.Host] = []) -> String {
+        guard let id, !id.isEmpty else { return "Another computer" }
+        if id == localId { return "This Mac" }
+        return devices.first(where: { $0.id == id })?.name ?? hosts.first(where: { $0.id == id })?.name ?? "Another computer"
+    }
+
+    static func count(_ value: Int, unitName: String?) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        let number = formatter.string(from: NSNumber(value: value)) ?? String(value)
+        var unit = unitName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if unit.isEmpty { unit = "items" }
+        if value == 1, unit.hasSuffix("s"), !unit.hasSuffix("ss") { unit.removeLast() }
+        return "\(number) \(unit)"
+    }
+
+    static func relative(_ date: Date, now: Date = Date()) -> String {
+        if now.timeIntervalSince(date) < 60 { return "just now" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        formatter.dateTimeStyle = .named
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    static func date(_ stamp: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+    }
+
+    /// One plain sentence for a failed request. Messages Omnesis wrote for people pass through;
+    /// anything from the server or the network is logged and replaced with `fallback`.
+    static func plain(_ error: Error, fallback: String) -> String {
+        switch error {
+        case DesktopAPIError.message(let text):
+            return text
+        case DesktopAPIError.refusal(let status, let code, let message):
+            logger.error("Source request refused (\(status), \(code ?? "no code", privacy: .public)): \(message, privacy: .private)")
+            return fallback
+        case let urlError as URLError:
+            logger.error("Source request failed: \(urlError.code.rawValue)")
+            return "Omnesis can’t reach your library right now. Check that this Mac is online, then try again."
+        default:
+            logger.error("Source request failed: \(String(describing: error), privacy: .private)")
+            return fallback
+        }
+    }
+
+    /// Whether a failed read is worth repeating: the network, a timeout, rate limiting or a server fault.
+    /// A refusal the gateway meant, such as a missing flow or a rejected token, is final.
+    static func isTransient(_ error: Error) -> Bool {
+        switch error {
+        case is URLError:
+            true
+        case DesktopAPIError.refusal(let status, _, _):
+            status == 408 || status == 429 || status >= 500
+        default:
+            false
+        }
+    }
+
+    /// The wait before the next read after `failures` failed in a row: 1, 2, 4 and 8 seconds, then 10.
+    static func backoff(after failures: Int) -> Duration {
+        .seconds(min(10, 1 << min(max(failures - 1, 0), 4)))
+    }
+
+    /// Logs a provider's own failure text without showing it.
+    static func log(_ message: String) {
+        logger.error("Source sign-in failed: \(message, privacy: .private)")
+    }
+}

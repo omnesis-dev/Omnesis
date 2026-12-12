@@ -49,6 +49,7 @@ packages/agent-integration/ shared off-host integration runtime for OpenClaw and
 extension/             Chrome MV3 browser-capture extension — pairs as a `browser` device with a `write:web` token and pushes visited pages to the gateway-hosted `web` source; experimental Tell Omnesis notes and Find search require gateway `OMNESIS_EXPERIMENTAL=1` and use separately issued create-only and read credentials with independent capability discovery; store listing and privacy declarations under `extension/store/`, packaging in `extension/scripts/` (see docs/releasing.md); `extension/src/safari` is the same capture code built for Safari on iPhone, where it reaches the gateway only through the app (`npm --prefix extension run build:safari` writes the committed bundle under `ios/Sources/OmnesisSafariExtension/Resources/`)
 scripts/release/       publish pipeline — stage packages, transform src-pointing manifests to dist at publish time (see docs/releasing.md)
 ios/                   native iPhone app — pairs with the gateway, hosts Apple Health; embeds the Safari extension that captures pages read in Safari
+macos/                 native macOS app — read macos/AGENTS.md; portable managed lifecycle lives in packages/cli/src/desktop/, architecture in docs/desktop.md
 website/               static site Cloudflare publishes to omnesis.dev — landing page, public docs (website/docs/), privacy policy, installer mirror
 docs/                  internal design docs, process docs (e.g. issue-labels.md)
 ```
@@ -67,7 +68,7 @@ When you change user-visible behavior — defaults, CLI commands, source semanti
 | `website/docs/search.html`           | search pipeline and syntax, CLI query commands, delete, SQL analytics                                                                                    |
 | `website/docs/agent.html`            | built-in agent, memory, conversations, model assignment, standing instructions                                                                           |
 | `website/docs/connect.html`          | external agents: access levels, privacy policy, audit, answer API, bring-your-own-agent (MCP), OpenClaw and Hermes                                       |
-| `website/docs/apps.html`             | getting the apps, mobile-app usage, phone-only sources                                                                                                   |
+| `website/docs/apps.html`             | getting the apps, Mac and mobile-app usage, phone-only sources                                                                                           |
 | `website/docs/notifications.html`    | what sends a notification, private delivery, direct APNs/FCM setup, push status and repair                                                               |
 | `website/docs/operating.html`        | services, monitoring (status/doctor/logs), config, models, troubleshooting, CLI at a glance                                                              |
 | `website/docs/security.html`         | encryption at rest & keyring, security posture, hardened gateway, TLS lifecycle                                                                          |

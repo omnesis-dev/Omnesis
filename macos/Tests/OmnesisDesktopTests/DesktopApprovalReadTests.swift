@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+import Omnesis
+@testable import OmnesisDesktop
+import XCTest
+
+/// An invented library that answers the approval centre's reads from a table, and records them.
+private final class ApprovalLibraryProtocol: URLProtocol, @unchecked Sendable {
+    static let token = "invented-approval-token"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var routes: [String: String] = [:]
+    nonisolated(unsafe) private static var paths: [String] = []
+
+    static func serve(_ table: [String: String]) {
+        lock.withLock {
+            routes = table
+            paths = []
+        }
+    }
+
+    static var requested: [String] {
+        lock.withLock { paths }
+    }
+
+    override class func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let url = request.url, url.host == "library.example.test",
+              request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.token)" else {
+            client?.urlProtocol(self, didFailWithError: URLError(.userAuthenticationRequired))
+            return
+        }
+        let body = Self.lock.withLock {
+            Self.paths.append(url.path)
+            return Self.routes[url.path]
+        }
+        let response = HTTPURLResponse(url: url, statusCode: body == nil ? 404 : 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data((body ?? #"{"error":"not found"}"#).utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+@MainActor
+final class DesktopApprovalReadTests: XCTestCase {
+    private func context() throws -> DesktopAPIContext {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ApprovalLibraryProtocol.self]
+        let connection = try JSONDecoder().decode(
+            DesktopConnection.self,
+            from: Data(#"{"url":"https://library.example.test","token":"invented-approval-token"}"#.utf8)
+        )
+        return try DesktopAPIContext(api: DesktopAPI(connection: connection, sessionOverride: URLSession(configuration: configuration)), id: 1)
+    }
+
+    private func library(watches: Bool, tailscale: Bool) -> [String: String] {
+        let expires = Int64(Date().timeIntervalSince1970 * 1000) + 600_000
+        let isoExpiry = ISO8601DateFormatter().string(from: Date().addingTimeInterval(600))
+        return [
+            "/status": #"{"tailscaleEmbed":\#(tailscale),"lab":{"watches":\#(watches)}}"#,
+            "/admin/privacy/approvals": #"{"approvals":[],"totalCount":0}"#,
+            "/admin/access": #"{"principals":[],"sources":[],"policyFamilies":[],"pendingRequests":[{"id":"r1","clientName":"Invented assistant","createdAt":1,"expiresAt":\#(expires)}]}"#,
+            "/admin/cloud-pairing/requests": #"{"items":[]}"#,
+            "/admin/tailscale/join-requests": #"{"requests":[{"id":"j1","name":"studio-mac","kind":"collector","machine":"studio-mac","login":"maya@example.com","requestedAt":"2026-01-01T00:00:00Z","expiresAt":"\#(isoExpiry)"}]}"#,
+            "/admin/privacy/subscription-approvals": #"{"approvals":[{"id":"w1","subscriptionId":"s1","workflowHandle":"invented","integration":{"displayName":"Invented assistant","source":"token"},"status":"pending","interpretedCondition":{"summary":"A new invoice arrives","pushDetail":"existence"},"revisionId":"r","revision":1,"createdAt":1,"expiresAt":\#(expires)}],"totalCount":1}"#,
+            "/admin/watch/pending-decisions": #"{"total":2,"newWatches":1,"instructionChanges":1,"watchIds":["watch-2","watch-new"]}"#,
+            "/admin/watch/watches": #"{"watches":[{"id":"watch-1","name":"Quiet watch","status":"active","firings":0},{"id":"watch-2","name":"Invoices","status":"active","firings":3,"instructionsChange":{"id":"c7","requestedAt":"2026-01-01T00:00:00Z"}}]}"#,
+        ]
+    }
+
+    func testWatchesAreNeitherReadNorShownWhileTheLabKeepsThemOff() async throws {
+        ApprovalLibraryProtocol.serve(library(watches: false, tailscale: false))
+        let center = DesktopApprovalCenter()
+        center.notifier = RecordingApprovalNotifier()
+        await center.refresh(context: try context())
+        XCTAssertEqual(center.connections.map(\.id), ["r1"])
+        XCTAssertEqual(center.watchRequests, [])
+        XCTAssertEqual(center.watchChanges, [])
+        XCTAssertEqual(center.joinRequests, [], "No Tailscale device, no join requests")
+        let requested = ApprovalLibraryProtocol.requested
+        XCTAssertFalse(requested.contains { $0.hasPrefix("/admin/watch") || $0.hasPrefix("/admin/privacy/subscription") }, "\(requested)")
+        XCTAssertFalse(requested.contains("/admin/tailscale/join-requests"))
+    }
+
+    func testWatchRequestsChangesAndTailscaleJoinsAreReadWhereTheLibraryRunsThem() async throws {
+        ApprovalLibraryProtocol.serve(library(watches: true, tailscale: true))
+        let center = DesktopApprovalCenter()
+        center.notifier = RecordingApprovalNotifier()
+        await center.refresh(context: try context())
+        XCTAssertEqual(center.features, DesktopApprovalFeatures(tailscale: true, watches: true))
+        XCTAssertEqual(center.watchRequests.map(\.id), ["w1"])
+        XCTAssertEqual(center.watchChanges, [DesktopWatchChange(watchId: "watch-2", changeId: "c7", name: "Invoices")],
+                       "Only a watch with a decidable change waits")
+        XCTAssertEqual(center.joinRequests.map(\.id), ["j1"])
+        XCTAssertEqual(center.count, 4)
+    }
+
+    func testASignalReadsOnlyItsTopic() async throws {
+        ApprovalLibraryProtocol.serve(library(watches: true, tailscale: true))
+        let center = DesktopApprovalCenter()
+        center.notifier = RecordingApprovalNotifier()
+        let scope = try context()
+        await center.refresh(context: scope)
+        ApprovalLibraryProtocol.serve(library(watches: true, tailscale: true))
+        await center.receive(.changed(.access), context: scope)
+        XCTAssertEqual(ApprovalLibraryProtocol.requested, ["/admin/access"])
+        XCTAssertTrue(center.signalsHealthy(), "A signal proves the stream alive")
+    }
+
+    func testLabTurnedOffWithdrawsWatchNotifications() async throws {
+        ApprovalLibraryProtocol.serve(library(watches: true, tailscale: false))
+        let center = DesktopApprovalCenter()
+        let notifier = RecordingApprovalNotifier()
+        center.notifier = notifier
+        let scope = try context()
+        await center.refresh(context: scope)
+        ApprovalLibraryProtocol.serve(library(watches: false, tailscale: false))
+        await center.refresh(context: scope, forceFeatures: true)
+        XCTAssertEqual(center.watchRequests, [])
+        XCTAssertEqual(notifier.withdrawals.last?.keeping.filter { $0.kind == .watchRequest || $0.kind == .watchChange }, [])
+        XCTAssertTrue(notifier.withdrawals.last?.kinds.isSuperset(of: [.watchRequest, .watchChange]) == true)
+    }
+
+    // MARK: Signals and notifications
+
+    func testTheSignalParserReadsReadyChangedAndBeatAndSkipsUnknownTopics() {
+        var parser = DesktopApprovalSignalParser()
+        func frame(_ lines: [String]) -> [DesktopApprovalSignal] {
+            lines.compactMap { parser.consume(line: $0) }
+        }
+        XCTAssertEqual(frame(["event: ready", "data: {}", ""]), [.ready])
+        XCTAssertEqual(frame(["event: changed", #"data: {"topic":"watches"}"#, "\r"]), [.changed(.watches)])
+        XCTAssertEqual(frame(["event: changed", #"data: {"topic":"invented-topic"}"#, ""]), [])
+        XCTAssertEqual(frame(["event: beat", "data: {}", ""]), [.beat])
+        XCTAssertEqual(frame([": comment", ""]), [])
+    }
+
+    func testANotificationIdentifierNamesItsItemAndRoundTrips() {
+        for kind in DesktopApprovalKind.allCases {
+            let target = DesktopApprovalTarget(kind: kind, id: "id.with.dots-\(kind.rawValue)")
+            XCTAssertEqual(DesktopApprovalTarget(notificationIdentifier: target.notificationIdentifier), target)
+        }
+        XCTAssertNil(DesktopApprovalTarget(notificationIdentifier: "omnesis.other.answer.a1"))
+        XCTAssertNil(DesktopApprovalTarget(notificationIdentifier: "omnesis.approval.unknown.a1"))
+        XCTAssertNil(DesktopApprovalTarget(notificationIdentifier: "omnesis.approval.answer."))
+    }
+}

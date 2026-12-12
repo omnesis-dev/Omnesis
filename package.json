@@ -214,6 +214,14 @@
         "command": "node scripts/nx/run-full.mjs",
         "cache": false
       },
+      "nx-bundle-desktop-account": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-account",
+        "cache": false
+      },
+      "nx-bundle-desktop-runtime": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-runtime",
+        "cache": false
+      },
       "nx-bundle-source-lifecycle": {
         "command": "node scripts/nx/run-bundle.mjs source-lifecycle",
         "cache": false
@@ -252,6 +260,18 @@
       },
       "nx-bundle-ios-logic": {
         "command": "node scripts/nx/run-bundle.mjs ios-logic",
+        "cache": false
+      },
+      "nx-bundle-macos-logic": {
+        "command": "node scripts/nx/run-bundle.mjs macos-logic",
+        "cache": false
+      },
+      "nx-bundle-macos-test": {
+        "command": "node scripts/nx/run-bundle.mjs macos-test",
+        "cache": false
+      },
+      "nx-bundle-macos-build": {
+        "command": "node scripts/nx/run-bundle.mjs macos-build",
         "cache": false
       },
       "nx-bundle-ios-snapshot": {
