@@ -387,6 +387,20 @@ public struct SourceFilterEditor: Equatable, Sendable, Decodable {
         return shared
     }
 
+    /// New matches require the whole account, even when only some fields need a reread.
+    public var canChooseMatches: Bool {
+        connected && profile == "declared" && !fields.isEmpty && resync == nil && fields.allSatisfy(\.state.isReady)
+    }
+
+    /// A reread covers the whole account. Prefer its single progress report over per-field requests.
+    public var preparationState: FilterFieldState? {
+        if let resync { return resync.fieldState ?? .unsupported }
+        let states = fields.map(\.state)
+        return states.first { if case .resyncing = $0 { true } else { false } }
+            ?? states.first { if case .needsResync = $0 { true } else { false } }
+            ?? states.first { !$0.isReady }
+    }
+
     /// Whether one shared resync covers every field, so the picker shows it alone, without tabs.
     public var resyncCoversEveryField: Bool {
         guard let resync, resync.fieldState != nil else { return false }

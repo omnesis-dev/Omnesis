@@ -418,7 +418,7 @@ internal fun AccessProgressLine(text: String) {
 internal fun AccessProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     val colors = AccessUi.colors
     val shown = fraction.coerceIn(0f, 1f)
-    Box(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.divider)
+    Box(modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(colors.secondary.copy(alpha = .45f))
         .semantics { progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f) }) {
         Box(Modifier.fillMaxWidth(shown).fillMaxHeight().clip(CircleShape).background(colors.accent))
     }

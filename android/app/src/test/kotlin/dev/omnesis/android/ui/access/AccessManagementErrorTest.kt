@@ -76,7 +76,7 @@ class AccessManagementErrorTest {
         assertTrue(inUse.deleteError!!.contains("Move its connections and integrations off it first."))
         assertTrue(accessLevelDeleteError(GatewayException.ServerError(503, "unavailable")).contains("could not delete"))
         assertFalse(accessLevelDeleteError(GatewayException.ServerError(503, "unavailable")).contains("save"))
-        assertEquals("This device cannot manage access levels.", accessLevelDeleteError(GatewayException.Forbidden()))
+        assertEquals("This device cannot manage access levels. Open Settings → Access in the gateway portal.", accessLevelDeleteError(GatewayException.Forbidden()))
     }
     @Test fun failedReadsAreNotWordedAsFailedSaves() {
         val read = accessManagementError(GatewayException.ServerError(503, "unavailable"), reading = true)

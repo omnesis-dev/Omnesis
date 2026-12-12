@@ -93,6 +93,7 @@ let accessLevelInUseDeletionMessage = String(localized: "Move its connections an
 
 /// How a refused access-level deletion is presented. A level that is already gone needs no message.
 func accessLevelDeletionFailureMessage(_ error: Error) -> String? {
+    if error as? GatewayClient.Error == .forbidden { return accessLevelPortalGuidance }
     if error as? GatewayClient.Error == .notFound { return nil }
     if accessLevelMutationCode(error) == "level-in-use" { return accessLevelInUseDeletionMessage }
     return String(localized: "The access level could not be deleted.")

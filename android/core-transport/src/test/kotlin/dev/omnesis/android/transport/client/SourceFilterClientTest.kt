@@ -145,6 +145,26 @@ class SourceFilterClientTest {
         assertEquals("Hidden by: label Finance", audit.levels.first().direct.text)
         assertTrue(audit.levels.last().agents.isEmpty())
     }
+    @Test fun anUnfilteredEditUsesTheLegacyLevelShapeButTheFirstFilterKeepsItsRevision() = runTest {
+        val rule = AccessGrantRule.direct(AccessSourceBoundary(AccessSourceMode.ALL, emptyList())).copy(filterRevision = 0)
+        val update = AccessLevelUpdateBody("Reading", listOf(rule), 7, mapOf("direct" to 0))
+        val policy = SourceFilter("files:archive", FilterAudience("level-example", "direct"),
+            listOf(FilterRule(listOf(FilterRef.item(FilterRef.TREE, "extra.folderId", "workspace")), "share")), "hide")
+        for (filtered in listOf(false, true)) {
+            server.enqueue(MockResponse().setBody("""{"level":{"id":"level-example","name":"Reading","revision":8,"rules":[],"connectionCount":1}}"""))
+            client().updateAccessLevel("level-example", if (filtered) update.copy(rules = listOf(rule.copy(scopePolicies = listOf(policy)))) else update)
+            val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val wire = body.getValue("rules").jsonArray.single().jsonObject
+            if (filtered) {
+                assertEquals("0", body.getValue("expectedFilterRevisions").jsonObject.getValue("direct").jsonPrimitive.content)
+                assertEquals("0", wire.getValue("filterRevision").jsonPrimitive.content)
+                assertEquals(1, wire.getValue("scopePolicies").jsonArray.size)
+            } else {
+                assertEquals(setOf("name", "rules", "expectedRevision"), body.keys)
+                assertEquals(setOf("capability", "sources"), wire.keys)
+            }
+        }
+    }
     @Test fun staleUpdateCarriesRemovedCapabilityRevisionsWithoutRetrying() = runTest {
         server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"stale-filter-revision"}"""))
         try {

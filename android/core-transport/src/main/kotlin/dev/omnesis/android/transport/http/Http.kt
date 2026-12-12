@@ -264,9 +264,10 @@ suspend fun GatewayHttp.postSegments(segments: List<String>) {
 suspend inline fun <reified B> GatewayHttp.postJsonSegmentsDiscarding(
     segments: List<String>,
     body: B,
+    query: Map<String, String> = emptyMap(),
 ) {
     val payload = OmnesisJson.encodeToString(body).toRequestBody(JSON_MEDIA)
-    execute(newRequest(urlForSegments(segments)).post(payload).build())
+    execute(newRequest(urlForSegments(segments, query)).post(payload).build())
 }
 
 /** Empty-body POST with dynamic raw path segments encoded exactly once. */

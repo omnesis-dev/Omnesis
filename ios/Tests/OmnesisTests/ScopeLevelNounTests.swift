@@ -117,6 +117,23 @@ final class ScopeLevelNounTests: XCTestCase {
         XCTAssertTrue(running.settling)
     }
 
+    func testMatchingRequiresEveryFieldAndNoOutstandingAccountResync() {
+        let needs = FilterFieldState.needsResync(cost: nil, text: "Resync this account.")
+        let progress = FilterFieldState.resyncing(processed: 7, total: 20, text: "Reading.")
+        var editor = gmail(.ready, .ready, resync: nil)
+        XCTAssertTrue(editor.canChooseMatches)
+        editor.resync = .init(state: "resyncing", fields: ["extra.labelIds"], text: "Reading.", processed: 7, total: 20)
+        XCTAssertFalse(editor.canChooseMatches)
+        XCTAssertEqual(editor.preparationState, progress)
+        XCTAssertFalse(gmail(needs, .ready, resync: nil).canChooseMatches)
+        XCTAssertEqual(gmail(needs, progress, resync: nil).preparationState, progress)
+        XCTAssertFalse(gmail(.ready, .listPending(text: "Waiting."), resync: nil).canChooseMatches)
+        XCTAssertFalse(gmail(.unsupported, .ready, resync: nil).canChooseMatches)
+        editor.resync = nil
+        editor.fields = []
+        XCTAssertFalse(editor.canChooseMatches)
+    }
+
     func testWithoutASharedResyncEachFieldShowsItsOwnState() {
         let labels = FilterFieldState.needsResync(cost: nil, text: "Label filters need Gmail to be resynced.")
         let editor = gmail(labels, .ready, resync: nil)

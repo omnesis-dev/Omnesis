@@ -231,20 +231,22 @@ internal class FilterEditorState(val editor: FilterEditor?, val failure: Excepti
 internal val FilterFieldState.settling: Boolean get() = status == FilterFieldState.RESYNCING || status == FilterFieldState.LIST_PENDING
 
 @Composable
-internal fun rememberFilterEditor(session: FilterEditorSession, sourceId: String, active: Boolean = true): FilterEditorState {
+internal fun rememberFilterEditor(session: FilterEditorSession, sourceId: String, active: Boolean = true, requireFresh: Boolean = false): FilterEditorState {
     val known by session.editors.collectAsState()
+    // Reopening a filter must not offer another resync from a cached pre-start response.
+    var fresh by remember(session, sourceId, requireFresh) { mutableStateOf(!requireFresh) }
     var failure by remember(session, sourceId) { mutableStateOf<Exception?>(null) }
     var retry by remember(session, sourceId) { mutableIntStateOf(0) }
     var refresh by remember(session, sourceId) { mutableIntStateOf(0) }
     LaunchedEffect(session, sourceId, active, retry, refresh) {
         if (!active) return@LaunchedEffect
         failure = null
-        try { session.editor(sourceId) }
+        try { session.editor(sourceId); coroutineContext.ensureActive(); fresh = true }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { coroutineContext.ensureActive(); if (known[sourceId] == null) failure = error }
+        catch (error: Exception) { coroutineContext.ensureActive(); if (!fresh || known[sourceId] == null) failure = error }
     }
-    val editor = known[sourceId]
-    val waiting = editor != null && (editor.retryAfterMs != null || editor.fields.any { it.state.settling })
+    val editor = known[sourceId].takeIf { fresh }
+    val waiting = editor != null && (editor.retryAfterMs != null || editor.resync?.state == FilterFieldState.RESYNCING || editor.fields.any { it.state.settling })
     AccessAutoRefresh(active && waiting, editor?.retryAfterMs ?: ACCESS_REFRESH_INTERVAL_MILLIS) { refresh += 1 }
     return FilterEditorState(editor, failure, retry = { retry += 1 }, refresh = { refresh += 1 })
 }

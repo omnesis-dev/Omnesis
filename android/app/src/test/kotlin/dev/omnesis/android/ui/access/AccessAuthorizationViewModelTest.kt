@@ -154,6 +154,19 @@ class AccessAuthorizationViewModelTest {
         assertFalse(vm.state.value.deciding)
     }
 
+    @Test fun a_required_filter_review_sends_the_owner_to_the_portal_without_retrying() = runTest(dispatcher) {
+        loadReady()
+        gateway.decideBlock = { _, _ ->
+            gateway.decisionCalls++
+            throw GatewayException.ServerError(409, "source-filter-review-required")
+        }
+        vm.decide(true, validSelection())
+        advanceUntilIdle()
+        assertNull(vm.state.value.completion)
+        assertEquals(1, gateway.decisionCalls)
+        assertEquals("Review this connection’s source filters in the Omnesis portal before approving access.", vm.state.value.actionError)
+    }
+
     @Test fun already_decided_is_reconciled_before_claiming_success() = runTest(dispatcher) {
         loadReady()
         gateway.lookupBlock = { envelope(request(status = "approved")) }

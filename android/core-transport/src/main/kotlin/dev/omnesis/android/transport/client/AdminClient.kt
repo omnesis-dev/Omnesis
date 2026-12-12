@@ -243,7 +243,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.postJson<dev.omnesis.android.transport.dto.AccessLevelCreateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels", body).level
 
     suspend fun updateAccessLevel(id: String, body: dev.omnesis.android.transport.dto.AccessLevelUpdateBody) =
-        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body).level
+        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body.forGateway()).level
 
     /** `DELETE /admin/access/levels/{id}`. The gateway refuses a level that connections or integrations use with `level-in-use`. */
     suspend fun deleteAccessLevel(id: String) = http.deleteSegments(listOf("admin", "access", "levels", id))
@@ -296,6 +296,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.postJsonSegmentsDiscarding(
             listOf("admin", "access", "authorizations", id, "decision"),
             decision.toWireJson(),
+            query = mapOf("sourceFilterReview" to "1"),
         )
     }
 

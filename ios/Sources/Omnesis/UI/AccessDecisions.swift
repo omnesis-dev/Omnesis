@@ -411,3 +411,23 @@ func accessLevelSummaryLines(_ level: AccessLevelSummary, overview: AccessOvervi
             return fixed
         }
 }
+
+extension AccessConnectionChoice {
+    /// An existing grant may be returned without a named level. Show its filters even then,
+    /// including when Lab no longer permits authoring.
+    func approvalLines(overview: AccessOverview) -> [AccessDecisionLine] {
+        let level = reviewedLevel(overview: overview)
+        var lines = level.map { accessLevelSummaryLines($0, overview: overview) } ?? []
+        let rules = level?.rules ?? existingRules(overview: overview) ?? []
+        for rule in rules where !rule.scopePolicies.isEmpty {
+            let title = rule.capability == "answer" ? String(localized: "Answer filters") : String(localized: "Direct filters")
+            let entries = rule.scopePolicies.map { policy in
+                let source = overview.sources.first { $0.id == policy.sourceId }
+                let name = source.map(accessAccountLineText) ?? policy.sourceId
+                return name + " · " + accessBoundaryStatus(policy)
+            }
+            lines.append(AccessDecisionLine(title: title, value: entries.joined(separator: "\n"), fixed: true))
+        }
+        return lines
+    }
+}
