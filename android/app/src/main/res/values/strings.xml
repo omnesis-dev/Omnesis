@@ -284,6 +284,8 @@
     <!-- %1$s is the source's name, such as Gmail. -->
     <string name="access_filter_resync">Resync %1$s</string>
     <string name="access_filter_resyncing">Resyncing %1$s…</string>
+    <string name="access_filter_resync_unavailable">This gateway can’t resync this account in place. No resync started.</string>
+    <string name="access_filter_refresh">Refresh</string>
     <string name="access_filter_resync_failed">The resync could not be started. Try again.</string>
 
     <!-- Access filter picker: adding a typed address -->
