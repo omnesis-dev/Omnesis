@@ -7,11 +7,11 @@ import dev.omnesis.android.transport.dto.AnalyticsIngestBody
 import dev.omnesis.android.transport.dto.AnalyticsIngestResponse
 import dev.omnesis.android.transport.dto.SyncStateBody
 import dev.omnesis.android.transport.dto.SyncStateResponse
+import dev.omnesis.android.transport.dto.SyncStateWriteResponse
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.getJson
 import dev.omnesis.android.transport.http.postJson
-import kotlinx.serialization.json.JsonElement
 
 /**
  * The structured-source push surface: analytics ingest plus the opaque sync-state
@@ -37,7 +37,10 @@ class AnalyticsClient(private val http: GatewayHttp) {
 
     /** `POST /sync-state/:sourceId` — persist the cursor (+ optional display label/icon). */
     suspend fun setSyncState(sourceId: String, body: SyncStateBody) {
-        // Response shape isn't load-bearing; decode as a bare element and discard.
-        http.postJson<SyncStateBody, JsonElement>("sync-state/$sourceId", body)
+        val response = http.postJson<SyncStateBody, SyncStateWriteResponse>("sync-state/$sourceId", body)
+        if (!response.ok || response.rejected) {
+            // Retry from a fresh GET. Reposting this cursor with a newer epoch would undo a reset.
+            throw GatewayException.InvalidResponse("Sync progress was declined. Retry the sync.")
+        }
     }
 }

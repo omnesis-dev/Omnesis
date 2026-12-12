@@ -1351,6 +1351,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           because iOS suspended the app is sent again, never set aside.
         </p>
         <p>
+          If a resync starts while Android is uploading, the gateway can decline the older sync's
+          progress. Records may already have arrived. The phone reads the gateway's latest position
+          on the next sync and may send the same records again. This protection requires both the
+          app and gateway to support it.
+        </p>
+        <p>
           Activity still in progress is not an upload backlog. Android Activity Segments counts
           completed intervals ready for its next sync, not the raw transitions it keeps while
           waiting for an activity to end. An interval becomes ready when it ends or reaches the

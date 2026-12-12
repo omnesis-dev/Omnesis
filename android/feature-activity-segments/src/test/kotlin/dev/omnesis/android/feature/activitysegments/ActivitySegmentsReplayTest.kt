@@ -44,6 +44,8 @@ class ActivitySegmentsReplayTest {
     private var failDocuments = false
     private var failDocumentsAfter: Int? = null
     private var failCursor = false
+    private var epoch: Long? = null
+    private val cursorEpochs = mutableListOf<Long?>()
     private var rejectAnalytics: String? = null
     private val start = Instant.parse("2025-02-10T12:00:00Z").toEpochMilli()
 
@@ -55,7 +57,10 @@ class ActivitySegmentsReplayTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "GET") {
-                    return ok(buildJsonObject { put("cursor", cursor ?: JsonNull) }.toString())
+                    return ok(buildJsonObject {
+                        put("cursor", cursor ?: JsonNull)
+                        epoch?.let { put("wipeEpoch", it) }
+                    }.toString())
                 }
                 val body = OmnesisJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                 return when (request.path) {
@@ -81,6 +86,7 @@ class ActivitySegmentsReplayTest {
                     }
                     "/sync-state/android-activity-segments:local" -> {
                         if (failCursor) return MockResponse().setResponseCode(500).setBody("""{"error":"unavailable"}""")
+                        cursorEpochs += body["writeEpoch"]?.jsonPrimitive?.content?.toLong()
                         cursor = body["cursor"]!!.jsonObject
                         ok()
                     }
@@ -175,6 +181,14 @@ class ActivitySegmentsReplayTest {
         assertEquals(1, rows.size)
         assertEquals(1, docs.size)
         assertEquals(2, analyticsPushes)
+    }
+
+    @Test fun `replay pages and the final heartbeat echo the same generation from a null cursor`() = runTest {
+        epoch = 6L
+        history.upsertAll((0..200).map(::segment))
+        assertTrue(coordinator().syncNow() is ActivitySegmentsSyncCoordinator.SyncResult.Success)
+        assertEquals(listOf(200, 1), pageSizes)
+        assertEquals(listOf(6L, 6L, 6L), cursorEpochs)
     }
 
     @Test fun `history replay is bounded and resumes after process reconstruction`() = runTest {
