@@ -135,3 +135,43 @@ describe("getAdminSources", () => {
     expect(result.pendingRemovals).toEqual([]);
   });
 });
+
+describe("resync capability checks", () => {
+  const id = "notes:local";
+  test.each([
+    { items: [{ id }] },
+    { sources: [{ id }] },
+    { items: [{ id: "notes:other", resyncModes: ["in-place"] }] },
+    { items: [{ id, resyncModes: ["from-scratch"] }] },
+    { items: [{ id, resyncModes: "in-place" }] },
+  ])("a stale in-place choice never posts to an incompatible source %#", async (body) => {
+    const fetchMock = respond(200, body);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sourcesApi.resyncSource(id, { mode: "in-place" })).rejects.toThrow("Update the gateway");
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/admin/sources", expect.objectContaining({ method: "GET", cache: "no-store" }));
+  });
+
+  test("an old gateway cannot receive a partition resync even when the device still exists", async () => {
+    const fetchMock = respond(200, { items: [{ id, multiDeviceMode: "partitioned", members: ["dev-a"] }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sourcesApi.resyncSource(id, { mode: "in-place", deviceId: "dev-a" })).rejects.toThrow("Update the gateway");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a device that has left cannot receive a stale confirmation", async () => {
+    const fetchMock = respond(200, { items: [{ id, multiDeviceMode: "partitioned", members: ["dev-b"], resyncModes: ["in-place", "from-scratch"] }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sourcesApi.resyncSource(id, { mode: "from-scratch", deviceId: "dev-a" })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a current gateway receives exactly one scoped in-place request", async () => {
+    const fetchMock = respond(200, { items: [{ id, multiDeviceMode: "partitioned", members: ["dev-a"], resyncModes: ["in-place", "from-scratch"] }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await sourcesApi.resyncSource(id, { mode: "in-place", deviceId: "dev-a" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith("/admin/sources/notes%3Alocal/resync", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ deviceId: "dev-a", mode: "in-place" }),
+    }));
+  });
+});

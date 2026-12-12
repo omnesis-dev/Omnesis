@@ -70,9 +70,15 @@ describe("resyncOptions for the whole source", () => {
     expect(one.modes.map((m) => m.id)).toEqual([RESYNC_FROM_SCRATCH]);
     // No choice, so nothing to compare the one mode against.
     expect(one.footnote).toBeNull();
-    // A row the gateway named no modes for is offered both.
+    // Older gateways ignore the mode and can erase records on an in-place request.
     const { resyncModes: _resyncModes, ...unlisted } = source;
-    expect((resyncOptions({ source: unlisted, label }) as Options).modes).toHaveLength(2);
+    for (const device of [null, phone]) {
+      for (const multiDeviceMode of ["partitioned", "replicated"]) {
+        const options = resyncOptions({ source: { ...unlisted, multiDeviceMode }, label, device });
+        expect(options.modes).toEqual([]);
+        expect(options.footnote).toContain("Update the gateway");
+      }
+    }
   });
 });
 
