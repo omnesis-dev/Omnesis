@@ -13,7 +13,7 @@
     "@omnesis/core": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
-    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "@whiskeysockets/baileys": "7.1.1",
     "better-sqlite3": "^13.2.0",
     "better-sqlite3-multiple-ciphers": "13.0.3",
     "pino": "^10.4.0",

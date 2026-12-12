@@ -37,7 +37,7 @@
     "@omnesis/platform": "*",
     "@omnesis/types": "*",
     "@types/ws": "^8.18.2",
-    "openclaw": "2026.11.12"
+    "openclaw": "2026.12.4"
   },
   "files": [
     "dist",
