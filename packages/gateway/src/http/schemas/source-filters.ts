@@ -11,6 +11,10 @@ export const sourceFilterOptionsQuery = z.strictObject({
   parentId: z.string().min(1).max(512).optional(),
   device: z.string().min(1).max(512).optional(),
   cursor: z.string().min(1).max(8192).optional(),
+  includeRelatedRefs: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
 });
 export const sourceFilterPreviewBody = z.strictObject({ policy: storedSourceFilterSchema });
 export const filterIdentifierCheckBody = z.strictObject({

@@ -69,6 +69,7 @@ class SourceFilterClientTest {
         val options = client().filterOptions("files:one/account", "extra.projectDir", "Cedar & archive", "~/work", "dev_studio", "page+two")
         val request = server.takeRequest()
         assertTrue(request.path!!.contains("files:one%2Faccount/options") || request.path!!.contains("files%3Aone%2Faccount/options"))
+        assertEquals("true", request.requestUrl!!.queryParameter("includeRelatedRefs"))
         assertEquals("extra.projectDir", request.requestUrl!!.queryParameter("field"))
         assertEquals("Cedar & archive", request.requestUrl!!.queryParameter("q"))
         assertEquals("~/work", request.requestUrl!!.queryParameter("parentId"))
@@ -169,5 +170,52 @@ class SourceFilterClientTest {
             fail("A level in use must be refused")
         } catch (error: GatewayException.ServerError) { assertEquals(409, error.status) }
         assertEquals(2, server.requestCount)
+    }
+
+    @Test fun legacyOptionQueryFallbackRetainsAliasesAndNeverCachesGatewayVersion() = runTest {
+        val choices = """{"sourceId":"files:one","field":"extra.path","items":[{"ref":{"capability":"tree","field":"extra.path","id":"primary"},"relatedRefs":[{"capability":"tree","field":"extra.path","id":"alias"}],"label":"Workspace","path":["Root","Workspace"]}]}"""
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"Validation failed","code":"VALIDATION_ERROR","detail":[{"message":"Unrecognized key: includeRelatedRefs"}]}"""))
+        server.enqueue(MockResponse().setBody(choices))
+        val options = client().filterOptions("files:one", "extra.path")
+        assertEquals("true", server.takeRequest().requestUrl!!.queryParameter("includeRelatedRefs"))
+        assertNull(server.takeRequest().requestUrl!!.queryParameter("includeRelatedRefs"))
+        assertEquals("alias", options.items.single().relatedRefs!!.single().id)
+        assertEquals(listOf("Root", "Workspace"), options.items.single().path)
+        server.enqueue(MockResponse().setBody(choices))
+        client().filterOptions("files:one", "extra.path")
+        assertEquals("true", server.takeRequest().requestUrl!!.queryParameter("includeRelatedRefs"))
+    }
+    @Test fun optionFallbackDoesNotMaskOtherValidationOrServerFailures() = runTest {
+        for ((status, detail) in listOf(400 to "Unrecognized key: anotherField", 500 to "Unrecognized key: includeRelatedRefs")) {
+            server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":"$detail","code":"VALIDATION_ERROR"}"""))
+            try { client().filterOptions("files:one", "extra.path"); fail("Refusal was hidden") }
+            catch (expected: dev.omnesis.android.transport.GatewayException.ServerError) { assertEquals(status, expected.status) }
+            server.takeRequest()
+        }
+        for (status in listOf(401, 403)) {
+            server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":"Unrecognized key: includeRelatedRefs","code":"VALIDATION_ERROR"}"""))
+            try { client().filterOptions("files:one", "extra.path"); fail("Authorization refusal was hidden") }
+            catch (expected: GatewayException) { assertTrue(expected is GatewayException.Unauthorized || expected is GatewayException.Forbidden) }
+            server.takeRequest()
+        }
+        assertEquals(4, server.requestCount)
+    }
+    @Test fun repairPreviewAndUncheckedPagesKeepTheExactPolicyAndOpaqueCursor() = runTest {
+        val ref = FilterRef.person("Saved entry", listOf(FilterIdentifier("email", "saved%20@example.org")))
+        val policy = SourceFilter.empty("chat:one", "new", "answer").copy(rules = listOf(FilterRule(listOf(ref), "share")))
+        server.enqueue(MockResponse().setBody("""{"status":"ready","sourceId":"chat:one","total":2,"visible":0,"hidden":2,"unmatched":2,"needsRepair":true,"items":[{"ref":{"capability":"person","identifiers":[{"type":"email","value":"saved%20@example.org"}]},"label":"Saved entry","count":0,"unreadableIdentifiers":["saved%20@example.org"]}]}"""))
+        val preview = client().filterPreview(policy)
+        assertTrue(preview.needsRepair)
+        assertEquals(listOf("saved%20@example.org"), preview.items.single().unreadableIdentifiers)
+        server.takeRequest()
+        server.enqueue(MockResponse().setBody("""{"sourceId":"chat:one","items":[{"id":"record-1","title":"Fictional archive","reason":"older"}],"nextCursor":"opaque+cursor"}"""))
+        val first = client().filterUnchecked(policy)
+        assertEquals("opaque+cursor", first.nextCursor)
+        val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(OmnesisJson.encodeToJsonElement(SourceFilter.serializer(), policy), body.getValue("policy"))
+        server.enqueue(MockResponse().setBody("""{"sourceId":"chat:one","items":[]}"""))
+        client().filterUnchecked(policy, first.nextCursor)
+        val after = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("opaque+cursor", after.getValue("after").jsonPrimitive.content)
     }
 }

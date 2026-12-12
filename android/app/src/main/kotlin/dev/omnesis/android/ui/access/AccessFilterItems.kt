@@ -197,7 +197,23 @@ internal val PolicyPreviewState.counted: FilterPreview? get() = preview?.takeIf 
  * show them under the counts.
  */
 @Composable
-internal fun HiddenRecordLines(preview: FilterPreview) {
+internal fun HiddenRecordLines(preview: FilterPreview, session: FilterEditorSession? = null, policy: SourceFilter? = null) {
+    var inspecting by remember(session, policy) { mutableStateOf(false) }
+    if (preview.needsRepair) {
+        AccessGap(12.dp)
+        AccessNotice(stringResource(R.string.access_filter_repair_required), error = true)
+        preview.items.flatMap { it.unreadableIdentifiers.orEmpty() }.distinct().forEach {
+            Text(it, style = AccessType.RowSecondary, color = AccessUi.colors.danger)
+        }
+    }
+    val unchecked = preview.tooOld + preview.unmatched
+    if (unchecked > 0) {
+        AccessGap(12.dp)
+        AccessNotice(pluralStringResource(R.plurals.access_filter_unchecked_count, unchecked.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), accessCount(unchecked)))
+        if (session != null && policy != null) AccessTextAction(stringResource(R.string.access_filter_inspect)) { inspecting = true }
+    }
+    if (inspecting && session != null && policy != null) FilterUncheckedSheet(session, policy) { inspecting = false }
+
     listOfNotNull(preview.tooOldText, preview.unmatchedText).filter { it.isNotBlank() }.forEach { line ->
         AccessGap(12.dp)
         Text(line, style = AccessType.RowSecondary, color = AccessUi.colors.secondary)

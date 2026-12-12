@@ -13,7 +13,7 @@ struct SourceFilterPickerView: View {
     /// The account's fields and their states; nil while the editor is loading them.
     let editor: SourceFilterEditor?
     let selectedRefs: [ScopeRef]
-    let selected: (ScopeRef) -> Void
+    let selected: ([ScopeRef]) -> Void
     /// Opens the list of everything selected so far, when the host offers one.
     let manageSelection: (() -> Void)?
     /// Resyncs the account in place, for a field whose records predate it.
@@ -87,7 +87,7 @@ struct SourceFilterPickerView: View {
         resync: @escaping () -> Void = {},
         resyncStarting: Bool = false,
         resyncProblem: String? = nil,
-        selected: @escaping (ScopeRef) -> Void
+        selected: @escaping ([ScopeRef]) -> Void
     ) {
         let session = session.retained(for: source.id)
         let declarations = editor?.fields ?? []
@@ -320,7 +320,8 @@ struct SourceFilterPickerView: View {
         return AccessRow(last: last, dividerInset: AccessUI.controlSize + AccessUI.iconGap) {
             HStack(spacing: 12) {
                 checkButton(title, item: item).accessibilityLabel(String(localized: "Select \(title)"))
-                    .accessibilityValue(scopePickerAddressLine(item.ref) ?? "")
+                    .accessibilityValue(scopeGroupSelection(scopeOptionReferences(item), selected: selectedRefs) == .partial
+                        ? String(localized: "Partially selected") : (scopePickerAddressLine(item.ref) ?? ""))
                 if item.hasChildren == true, query.isEmpty {
                     Button { open(item) } label: {
                         Image(systemName: "chevron.right")
@@ -338,11 +339,16 @@ struct SourceFilterPickerView: View {
 
     /// The part of a row that selects an item: its checkbox, a title, and how many records the item matches.
     func checkButton(_ title: String, item: ScopeOption) -> some View {
-        Button { selected(item.ref) } label: {
+        let group = scopeOptionReferences(item)
+        let state = scopeGroupSelection(group, selected: selectedRefs)
+        return Button { selected(group) } label: {
             HStack(alignment: .center, spacing: AccessUI.iconGap) {
-                AccessControlMark(kind: .checkbox, selected: isSelected(item.ref))
+                AccessControlMark(kind: .checkbox, selected: state == .all, partial: state == .partial)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).accessText(.rowTitle).fontWeight(.regular).multilineTextAlignment(.leading)
+                    if !query.isEmpty, let path = scopeOptionPathHint(item) {
+                        Text(path).accessText(.rowSecondary, color: AccessUI.secondary).multilineTextAlignment(.leading)
+                    }
                     if let addresses = scopePickerAddressLine(item.ref) {
                         Text(addresses)
                             .accessText(.rowSecondary, color: AccessUI.secondary)
@@ -356,7 +362,7 @@ struct SourceFilterPickerView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected(item.ref) ? .isSelected : [])
+        .accessibilityAddTraits(state == .all ? .isSelected : [])
     }
 
     func isSelected(_ ref: ScopeRef) -> Bool {
@@ -542,7 +548,7 @@ extension SourceFilterPickerView {
             switch check {
             case .identifier(let identifier):
                 let ref = ScopeRef.person(label: identifier.value, identifiers: [identifier])
-                if !isSelected(ref) { selected(ref) }
+                if !isSelected(ref) { selected([ref]) }
                 typed = ""
                 enteringIdentifier = false
             case .problem(let sentence):

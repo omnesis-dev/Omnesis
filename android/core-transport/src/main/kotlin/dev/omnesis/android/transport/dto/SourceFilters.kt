@@ -199,6 +199,8 @@ val FilterRef.entryWeight: Int get() = if (isPerson) identifiers?.size ?: 0 else
     val depth: Int? = null,
     /** A person's row, for display only. */
     val personId: String? = null,
+    val relatedRefs: List<FilterRef>? = null,
+    val path: List<String>? = null,
 )
 
 /** `GET /admin/access/source-filters/:sourceId/options`: one page of a field's choices. */
@@ -222,6 +224,7 @@ val FilterRef.entryWeight: Int get() = if (isPerson) identifiers?.size ?: 0 else
     val depth: Int? = null,
     /** With [missing]: [NOT_IN_LIST] when the list no longer holds the entry, [LIST_GONE] when there is no list. */
     val reason: String? = null,
+    val unreadableIdentifiers: List<String>? = null,
 ) {
     companion object {
         const val NOT_IN_LIST = "not-in-list"
@@ -247,6 +250,7 @@ val FilterRef.entryWeight: Int get() = if (isPerson) identifiers?.size ?: 0 else
     val items: List<FilterPreviewItem> = emptyList(),
     /** False for an account that is gone: every count is 0 and only the entries' names mean anything. */
     val connected: Boolean = true,
+    val needsRepair: Boolean = false,
 ) {
     val pending: Boolean get() = status != "ready"
 }
@@ -265,3 +269,8 @@ val FilterRef.entryWeight: Int get() = if (isPerson) identifiers?.size ?: 0 else
     val expectedFilterRevisions: Map<String, Int>,
 )
 @Serializable data class AccessLevelReply(val level: AccessLevelSummary)
+
+/** Owner-only, read-only inspection of the records a filter cannot judge. */
+@Serializable data class FilterUncheckedBody(val policy: SourceFilter, val after: String? = null, val kind: String = "all")
+@Serializable data class FilterUncheckedRecord(val id: String, val title: String, val reason: String)
+@Serializable data class FilterUncheckedRecords(val sourceId: String, val items: List<FilterUncheckedRecord> = emptyList(), val nextCursor: String? = null)

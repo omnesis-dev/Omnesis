@@ -202,6 +202,39 @@ class AccessGalleryScreenshotTest {
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
     fun filterReviewRepositoriesLight() = render("filter_review_repositories", dark = false) { treeReview(repositories, northstar.ref) }
 
+    @Test fun filterInspectorDark() = render("filter_inspector", dark = true) { filterInspector() }
+    @Test fun filterInspectorLight() = render("filter_inspector", dark = false) { filterInspector() }
+    @Test fun filterRepairDark() = render("filter_repair", dark = true) { filterRepair() }
+    @Test fun filterRepairLight() = render("filter_repair", dark = false) { filterRepair() }
+
+    /** Both reasons and the next-page action of a populated, read-only inspection. */
+    private fun filterInspector() {
+        val gateway = object : FilterEditorGateway by fixture.gateway {
+            override suspend fun unchecked(policy: SourceFilter, after: String?) = FilterUncheckedRecords(policy.sourceId,
+                listOf(FilterUncheckedRecord("archive-plan", "Archive planning notes", "older"),
+                    FilterUncheckedRecord("import-summary", "Imported project summary", "unknown")), "next-page")
+        }
+        show { FilterUncheckedSheet(remember { gateway.editorSession() }, fixture.policy) {} }
+        compose.onNodeWithText("Archive planning notes").assertIsDisplayed()
+        compose.onNodeWithText("Imported project summary").assertIsDisplayed()
+        compose.onNodeWithText("Load more").assertIsDisplayed()
+        compose.onNodeWithText("Done").assertIsDisplayed()
+    }
+
+    /** A persisted identifier that cannot be matched, preserved for inspection and repair. */
+    private fun filterRepair() {
+        val raw = "saved%20@example.org"
+        val ref = FilterRef.person("Saved address", listOf(FilterIdentifier("email", raw)))
+        val policy = fixture.policy.copy(rules = listOf(FilterRule(listOf(ref), "hide")))
+        val gateway = object : FilterEditorGateway by fixture.gateway {
+            override suspend fun preview(policy: SourceFilter) = FilterPreview("ready", sourceId = policy.sourceId,
+                total = 120, visible = 0, hidden = 120, tooOld = 0, unmatched = 0, needsRepair = true,
+                items = listOf(FilterPreviewItem(ref, "Saved address", 0, unreadableIdentifiers = listOf(raw))))
+        }
+        filterReview(gateway, fixture.source, policy)
+        compose.onNodeWithText(raw).assertIsDisplayed()
+    }
+
     /** Shows what [state] puts on screen and captures the screen, with any dialog or menu over it. */
     @OptIn(ExperimentalRoborazziApi::class)
     private fun render(slug: String, dark: Boolean, state: () -> Unit) {

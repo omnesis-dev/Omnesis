@@ -55,6 +55,8 @@ export function fieldOptions(
   if (probe.unusable !== null) return null;
   const detail = probe.details[0] as FieldDetail;
   const capability = detail.spec.capability;
+  // A picker that saves one ref needs separate choices with counts for that ref alone.
+  const groupEquivalents = capability === "membership" && request.includeRelatedRefs === true;
   const tree = capability === "tree";
   const deviceScoped = detail.spec.scope === "device";
   const query = (request.q ?? "").trim();
@@ -122,9 +124,8 @@ export function fieldOptions(
                 AND p.generation = i.generation AND p.item_id = i.parent_id))`
         : "AND i.parent_id = @parentId"
       : "";
-  const equivalent =
-    capability === "membership"
-      ? `AND (i.equivalent_to IS NULL OR NOT EXISTS (
+  const equivalent = groupEquivalents
+    ? `AND (i.equivalent_to IS NULL OR NOT EXISTS (
     SELECT 1 FROM source_filter_items target
      WHERE target.source_id = i.source_id AND target.field = i.field AND target.device_id = i.device_id
        AND target.generation = i.generation AND target.item_id = i.equivalent_to
@@ -137,7 +138,7 @@ export function fieldOptions(
                AND sibling.device_id = target.device_id AND sibling.generation = target.generation
                AND sibling.equivalent_to = target.item_id LIMIT ${SOURCE_FILTER_MAX_ENTRIES})) < ${SOURCE_FILTER_MAX_ENTRIES}
   ))`
-      : "";
+    : "";
   const rows = db
     .prepare<[typeof params], ItemRow>(
       `SELECT i.device_id AS device, i.item_id AS id, i.label AS label, i.parent_id AS parentId,
@@ -155,7 +156,7 @@ export function fieldOptions(
           AND (@device IS NULL OR l.device_id = @device)
           AND (lower(i.label) LIKE @pattern ESCAPE '\\'
             ${
-              capability === "membership"
+              groupEquivalents
                 ? `OR EXISTS (SELECT 1 FROM source_filter_items alias
                WHERE alias.source_id = i.source_id AND alias.field = i.field AND alias.device_id = i.device_id
                  AND alias.generation = i.generation AND alias.equivalent_to = i.item_id
@@ -184,7 +185,7 @@ export function fieldOptions(
       const path = [...ancestors].reverse().map((id) => parents.get(id)?.label ?? id);
       if (tree) path.push(row.label);
       const equivalents =
-        capability === "membership" && row.equivalentTo === null
+        groupEquivalents && row.equivalentTo === null
           ? db
               .prepare<[string, string, string, string, number], { id: string }>(
                 `SELECT e.item_id AS id FROM source_filter_lists l

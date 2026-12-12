@@ -174,6 +174,22 @@ final class AccessLevelChangeReviewTests: XCTestCase {
         XCTAssertEqual(change.after.counts, "40 shared · 9 hidden")
     }
 
+    func testInspectionUsesEachSidesExactPolicyAndPreview() {
+        let beforePolicy = filesFilter
+        let afterPolicy = filter(files, [projects, jamie], share: false)
+        let beforePreview = ScopePreview(sourceId: files.id, total: 120, visible: 18, hidden: 102, tooOld: 2, items: [])
+        let afterPreview = ScopePreview(sourceId: files.id, total: 120, visible: 98, hidden: 22, unmatched: 3, items: [])
+        let review = reviewing([answer], totals: totals(
+            (beforePolicy, .init(shared: 18, hidden: 102, preview: beforePreview)),
+            (afterPolicy, .init(shared: 98, hidden: 22, preview: afterPreview))
+        )) { $0.setPolicy(afterPolicy, sourceId: files.id, capability: "answer") }
+        let change = review.accountChange("answer", sourceId: files.id)
+        XCTAssertEqual(change.before.policy, beforePolicy)
+        XCTAssertEqual(change.before.preview, beforePreview)
+        XCTAssertEqual(change.after.policy, afterPolicy)
+        XCTAssertEqual(change.after.preview, afterPreview)
+    }
+
     func testAFilterRemovedIsListedUnderBeforeAndTheAccountSharesAllContentAfter() {
         let review = reviewing([answer], totals: totals(counted(filesFilter, 18, 102))) {
             $0.setPolicy(nil, sourceId: files.id, capability: "answer")

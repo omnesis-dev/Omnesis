@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.*
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import org.junit.Rule
 import org.junit.Test
@@ -298,4 +299,82 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Change").assertIsEnabled()
     }
 
+    @Test fun uncheckedSummaryInspectsRealPagesAndRepairIdentifiersRemainVisible() {
+        val asked = mutableListOf<String?>()
+        val gateway = FakeFilterGateway(uncheckedFor = { policy, after ->
+            asked += after
+            if (after == null) FilterUncheckedRecords(policy.sourceId, listOf(FilterUncheckedRecord("older", "Archive one", "older")), "page-two")
+            else FilterUncheckedRecords(policy.sourceId, listOf(FilterUncheckedRecord("unknown", "Archive two", "unknown")))
+        })
+        val result = preview.copy(tooOld = 2, unmatched = 1, needsRepair = true,
+            items = listOf(FilterPreviewItem(ref, "Saved entry", 0, unreadableIdentifiers = listOf("saved%20@example.org"))))
+        compose.setContent { OmnesisTheme { androidx.compose.foundation.layout.Column { HiddenRecordLines(result, remember { gateway.editorSession() }, policy) } } }
+        compose.onNodeWithText("3 records cannot be checked and stay hidden.").assertExists()
+        compose.onNodeWithText("saved%20@example.org").assertExists()
+        compose.onNodeWithText("Inspect hidden records").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Archive one").assertExists()
+        compose.onNodeWithText("Not refreshed by the latest read").assertExists()
+        compose.onNodeWithText("Load more").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Archive two").assertExists()
+        compose.onNodeWithText("Filter details cannot be matched").assertExists()
+        assertEquals(listOf(null, "page-two"), asked)
+    }
+    @Test fun pickingAnEquivalentRowCompletesTheGroupOnlyAfterExplicitToggle() {
+        val saved = FilterRef.item(FilterRef.MEMBERSHIP, "extra.chatId", "old-id")
+        val primary = saved.copy(id = "new-id")
+        val gateway = FakeFilterGateway(editorFor = { editorWith(chats) }, optionsFor = {
+            FilterOptions(source.id, chats.field, listOf(FilterOption(primary, "Workshop", count = 2, relatedRefs = listOf(saved))))
+        })
+        var selected = emptyList<FilterRef>()
+        compose.setContent { OmnesisTheme { SourceFilterPicker(source, gateway, onClose = {}, initialSelection = listOf(saved)) { selected = it } } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Workshop").performClick()
+        compose.onNodeWithText("Review filter").performClick()
+        assertEquals(listOf(saved, primary), selected)
+    }
+    @Test fun inspectorAndOpenDocumentHideCachedContentWhenPairingChanges() {
+        val urls = mutableListOf<String>()
+        val gateway = FakeFilterGateway(
+            uncheckedFor = { draft, _ -> FilterUncheckedRecords(draft.sourceId, listOf(FilterUncheckedRecord("record-1", "Archive one", "older"))) },
+            documentFor = { id -> DocumentDetail(id, "fictional", source.id, externalId = "example", title = "Archive detail", content = "Private body\n\n[External reference](https://example.org/readonly)", sourceCreatedAt = "2026-01-01T00:00:00Z") },
+        )
+        compose.setContent {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides object : androidx.compose.ui.platform.UriHandler {
+                override fun openUri(uri: String) { urls += uri }
+            }) { OmnesisTheme { FilterUncheckedSheet(remember { gateway.editorSession() }, policy) {} } }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Archive one").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Private body", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Delete document").assertDoesNotExist()
+        compose.onNodeWithText("External reference").performScrollTo().performClick()
+        assertEquals(emptyList<String>(), urls)
+        compose.runOnIdle { gateway.pairingCurrent.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithText("Private body", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Archive one").assertDoesNotExist()
+        compose.onNodeWithText("Gateway pairing changed. Close this inspector and reopen Access.").assertExists()
+    }
+    @Test fun filterFooterActionsRemainInsideTheVisibleViewport() {
+        show(true)
+        compose.onNodeWithText("Continue").assertIsDisplayed()
+        reviewFilter()
+        compose.onNodeWithText("Apply filter").assertIsDisplayed()
+    }
+    @Test fun treeSearchResultsShowDistinctParentPaths() {
+        val field = readyField("extra.folderIds", FilterRef.TREE, "folder", "folders", picker = "tree")
+        val gateway = FakeFilterGateway(editorFor = { editorWith(field) }, optionsFor = {
+            FilterOptions(source.id, field.field, listOf(
+                FilterOption(FilterRef.item(FilterRef.TREE, field.field, "north"), "Reports", count = 1, path = listOf("North", "Reports")),
+                FilterOption(FilterRef.item(FilterRef.TREE, field.field, "south"), "Reports", count = 2, path = listOf("South", "Reports")),
+            ))
+        })
+        compose.setContent { OmnesisTheme { SourceFilterPicker(source, gateway, onClose = {}, state = remember { SourceFilterPickerState(field.field).apply { query = "Reports" } }) {} } }
+        compose.waitForIdle()
+        compose.onNodeWithText("North").assertIsDisplayed()
+        compose.onNodeWithText("South").assertIsDisplayed()
+    }
 }

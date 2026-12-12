@@ -77,4 +77,16 @@ class FilterEditorSessionTest {
         assertEquals("+15550100142", session.identifier("phone", "00 1 (555) 010-0142").identifier?.value)
         assertSame(session, session.editorSession())
     }
+    @Test fun uncheckedInspectionRejectsAnotherSourceAndUsesItsOwnPolicySnapshot() = runBlocking {
+        val seen = mutableListOf<Pair<SourceFilter, String?>>()
+        var wrong = false
+        val session = FilterEditorSession(FakeFilterGateway(uncheckedFor = { draft, after ->
+            seen += draft to after
+            FilterUncheckedRecords(if (wrong) "other" else draft.sourceId)
+        }))
+        session.unchecked(policy, "opaque-cursor")
+        assertEquals(listOf(policy to "opaque-cursor"), seen)
+        wrong = true
+        try { session.unchecked(policy); fail("Wrong source accepted") } catch (_: IllegalStateException) { }
+    }
 }

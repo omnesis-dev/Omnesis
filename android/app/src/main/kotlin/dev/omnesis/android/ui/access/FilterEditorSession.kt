@@ -23,6 +23,11 @@ internal data class FilterEntryHint(val label: String?, val depth: Int? = null, 
  * entries alike. Hints are presentation only; counts and states always come from a fresh response.
  */
 internal class FilterEditorSession(private val delegate: FilterEditorGateway) : FilterEditorGateway {
+    override val currentPairing get() = delegate.currentPairing
+    override fun isCurrent() = delegate.isCurrent()
+    override suspend fun document(id: String): DocumentDetail = admitted { delegate.document(id) }.also {
+        check(isCurrent() && it.id == id) { "Gateway pairing or document changed. Reopen this filter." }
+    }
     private val admission = Semaphore(2)
     private val mutableHints = MutableStateFlow<Map<Pair<String, String>, FilterEntryHint>>(emptyMap())
     private val mutableEditors = MutableStateFlow<Map<String, FilterEditor>>(emptyMap())
@@ -54,8 +59,11 @@ internal class FilterEditorSession(private val delegate: FilterEditorGateway) : 
     override suspend fun options(sourceId: String, field: String, query: String, parentId: String?, device: String?, cursor: String?): FilterOptions =
         admitted { delegate.options(sourceId, field, query, parentId, device, cursor) }.also { result ->
             check(result.sourceId == sourceId) { "The choices belong to another source. Reopen this filter." }
-            remember(sourceId, result.items.map { it.ref to FilterEntryHint(it.label, it.depth) })
+            remember(sourceId, result.items.flatMap { option -> option.selectionRefs.map { it to FilterEntryHint(option.label, option.depth) } })
         }
+    override suspend fun unchecked(policy: SourceFilter, after: String?): FilterUncheckedRecords = admitted { delegate.unchecked(policy, after) }.also {
+        check(it.sourceId == policy.sourceId) { "The records belong to another source. Reopen this filter." }
+    }
     override suspend fun identifier(type: String, value: String): FilterIdentifierCheck = admitted { delegate.identifier(type, value) }
     override suspend fun resync(sourceId: String) = admitted { delegate.resync(sourceId) }
 }

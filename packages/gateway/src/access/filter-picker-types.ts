@@ -17,6 +17,8 @@ export interface FilterOptionsRequest {
   /** For a field whose ids belong to a device: the device to list. */
   device?: string;
   cursor?: string;
+  /** This picker retains every reference in an equivalent-item selection. */
+  includeRelatedRefs?: boolean;
 }
 
 export interface FilterOption {

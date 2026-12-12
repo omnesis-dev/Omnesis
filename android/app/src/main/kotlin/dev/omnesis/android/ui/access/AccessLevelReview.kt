@@ -119,7 +119,7 @@ private fun ChangedAccounts(draft: AccessLevelDraft, overview: AccessOverview, c
         val after = change.after.filter?.let { rememberPolicyPreview(session, it) }
         accountChangeParts(change.before, change.after).forEach { part ->
             when (part) {
-                is AccountChangePart.Side -> AccessBeforeAfterRow(part.after, pill = true) { AccountSideValue(part.share, (if (part.after) after else before).takeIf { connected }, part.after) }
+                is AccountChangePart.Side -> AccessBeforeAfterRow(part.after, pill = true) { AccountSideValue(part.share, (if (part.after) after else before).takeIf { connected }, part.after, session) }
                 // One side's items align under that side's value; the merged list spans the row.
                 is AccountChangePart.Items -> Column(Modifier.padding(start = if (part.after == null) 0.dp else AccessUi.BeforeAfterLabelWidth)) {
                     part.items.forEachIndexed { itemIndex, item ->
@@ -143,13 +143,13 @@ private fun ChangedAccounts(draft: AccessLevelDraft, overview: AccessOverview, c
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccountSideValue(share: AccountShare, state: PolicyPreviewState?, after: Boolean) {
+private fun AccountSideValue(share: AccountShare, state: PolicyPreviewState?, after: Boolean, session: FilterEditorSession) {
     Column {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             state?.takeIf { it.policy.editable }?.let { Column(Modifier.align(Alignment.CenterVertically)) { PolicyCounts(it, after) } }
             Box(Modifier.align(Alignment.CenterVertically)) { AccessPill(share.status, share.tone) }
         }
-        state?.counted?.let { HiddenRecordLines(it) }
+        state?.counted?.let { HiddenRecordLines(it, session, state.policy) }
     }
 }
 

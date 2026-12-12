@@ -382,7 +382,7 @@ describe("the picker and the preview", () => {
       },
     });
     const service = new SourceFilterService(fake.port, filterEditing);
-    const request = { sourceId: SOURCE, field: "extra.labelIds" };
+    const request = { sourceId: SOURCE, field: "extra.labelIds", includeRelatedRefs: true };
     const first = await service.options(request);
     expect(first.items[0]?.relatedRefs).toEqual([ref("opaque")]);
     expect(fake.spies.sourceFilterEntryCounts).toHaveBeenCalledWith(

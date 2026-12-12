@@ -180,6 +180,7 @@ function cursorScope(request: FilterOptionsRequest): string {
         (request.q ?? "").trim(),
         request.parentId ?? null,
         request.device ?? null,
+        ...(request.includeRelatedRefs === true ? ["related-refs"] : []),
       ]),
     )
     .digest("hex");
