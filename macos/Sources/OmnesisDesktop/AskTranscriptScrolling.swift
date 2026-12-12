@@ -57,7 +57,6 @@ final class AskTranscriptScroller {
     private var publishedSnapshot: AskTranscriptSnapshot?
     private var prepend: Prepend?
     private var movingPrepend = false
-
     @MainActor private final class Prepend {
         let id = UUID()
         let anchor: AskTranscriptAnchor
@@ -65,6 +64,8 @@ final class AskTranscriptScroller {
         var restoring = false
         var correctionQueued = false
         var corrected = false
+        var renderingReady = false
+        var expectedTextParts: [String: Int] = [:]
         weak var source: AskLiveScrollView?
         weak var window: NSWindow?
         weak var scroll: NSScrollView?
@@ -103,19 +104,30 @@ final class AskTranscriptScroller {
         return operation.id
     }
 
-    func restorePrepend(_ id: UUID, materialize: (String, UnitPoint) -> Void) {
-        guard let operation = prepend, operation.id == id, operation.matches(self),
-              let clip = operation.clip else { cancelPrepend(id)
+    func preparePrepend(_ id: UUID, expecting textParts: [String: Int]) {
+        guard let operation = prepend, operation.id == id else { return }
+        operation.expectedTextParts = textParts
+    }
+
+    func restorePrepend(_ id: UUID) {
+        guard let operation = prepend, operation.id == id, operation.matches(self) else {
+            cancelPrepend(id)
             return
         }
-        // The signed anchor keeps the same row offset while the lazy stack materializes that turn.
-        let available = clip.bounds.height - operation.anchor.rowHeight
-        let y = abs(available) > 0.5 ? operation.anchor.viewportOffset / available : 0
         operation.restoring = true
-        movingPrepend = true
-        materialize(operation.anchor.id, UnitPoint(x: 0.5, y: y))
-        movingPrepend = false
-        queuePrependCorrection()
+        // Collect registrations after the eager prefix has entered its presentation pass.
+        DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.prepend === operation, operation.matches(self) else { return }
+                let ready = await operation.rows.settle(operation.expectedTextParts)
+                guard self.prepend === operation, operation.matches(self), ready else {
+                    self.cancelPrepend(id)
+                    return
+                }
+                operation.renderingReady = true
+                self.queuePrependCorrection()
+            }
+        }
     }
 
     func cancelPrepend(_ id: UUID? = nil) {
@@ -123,7 +135,7 @@ final class AskTranscriptScroller {
     }
 
     private func queuePrependCorrection() {
-        guard let operation = prepend, operation.restoring, !operation.correctionQueued else { return }
+        guard let operation = prepend, operation.restoring, operation.renderingReady, !operation.correctionQueued else { return }
         operation.correctionQueued = true
         DispatchQueue.main.async { [weak self] in
             operation.correctionQueued = false
@@ -133,6 +145,9 @@ final class AskTranscriptScroller {
                   let clip = operation.clip else { self.prepend = nil
                 return
             }
+            source.window?.contentView?.layoutSubtreeIfNeeded()
+            document.layoutSubtreeIfNeeded()
+            guard self.prepend === operation, operation.matches(self) else { return }
             guard let delta = operation.rows.originDelta(for: operation.anchor, in: source) else { self.prepend = nil
                 return
             }

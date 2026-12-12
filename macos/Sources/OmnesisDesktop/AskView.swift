@@ -266,15 +266,27 @@ private struct DesktopAskContent: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 28) {
+                    // Loaded cursor pages remain materialized so native row anchors survive a prepend.
+                    // Further pages are requested only when their header enters the viewport.
+                    VStack(alignment: .leading, spacing: 28) {
                         if engine.hasOlderMessages {
                             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
-                                .onAppear { Task { await loadEarlierMessages() } }
+                                .onGeometryChange(for: Bool.self) { geometry in
+                                    guard let height = geometry.bounds(of: .named("chat-scroll"))?.height, height > 0 else { return false }
+                                    let frame = geometry.frame(in: .named("chat-scroll"))
+                                    return frame.maxY > 0 && frame.minY < height
+                                } action: { visible in
+                                    if visible { Task { await loadEarlierMessages() } }
+                                }
                                 .accessibilityLabel("Loading earlier messages")
                         }
                         if let origin = engine.conversationOrigin { AskOriginCard(origin: origin) }
                         ForEach(engine.turns) { turn in
                             AskTurnView(turn: turn)
+                                .environment(
+                                    \.askTranscriptTextRegistration,
+                                    AskTranscriptTextRegistration(rowID: turn.id, rows: transcriptRows)
+                                )
                                 .background(AskTranscriptRowMarker(id: turn.id, rows: transcriptRows))
                                 .id(turn.id)
                         }
@@ -286,12 +298,12 @@ private struct DesktopAskContent: View {
                     .background(AskLiveScroll(scroller: scroller, displayScale: displayScale) { scrollSnapshot = $0 })
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
                 }
-                .accessibilityIdentifier("chat-transcript")
+                .accessibilityIdentifier("chat-transcript").coordinateSpace(name: "chat-scroll")
                 .onChange(of: engine.transcriptVersion) { scroller.transcriptChanged() }
                 .onChange(of: prependRequest) { _, request in
                     guard let request else { return }
                     prependRequest = nil
-                    scroller.restorePrepend(request) { id, anchor in proxy.scrollTo(id, anchor: anchor) }
+                    scroller.restorePrepend(request)
                 }
                 .onChange(of: engine.pendingReadingAnchor, initial: true) {
                     // A reopened conversation starts at the top of the reply not yet read; a turn
@@ -321,14 +333,28 @@ private struct DesktopAskContent: View {
             engine.sessionId == session && chat.attachRevision == revision && store.apiContext === context && (context?.isCurrent ?? true)
         }
         var operation: UUID?
+        var existingRows: Set<String> = []
         let loaded = await engine.loadOlderMessages(beforePrepend: {
             guard current() else { return }
+            existingRows = Set(engine.turns.map(\.id))
             operation = scroller.capturePrepend(rows: transcriptRows, isCurrent: current)
         })
         guard let operation else { return }
         guard loaded, current() else { scroller.cancelPrepend(operation)
             return
         }
+        let expected = Dictionary(uniqueKeysWithValues: engine.turns.prefix { !existingRows.contains($0.id) }.map { turn in
+            let textParts: Int = switch turn {
+            case .user: 0
+            case .assistant(let answer):
+                answer.parts.reduce(0) { count, part in
+                    if case .text = part { return count + 1 }
+                    return count
+                }
+            }
+            return (turn.id, textParts)
+        })
+        scroller.preparePrepend(operation, expecting: expected)
         prependRequest = operation
     }
 

@@ -8,10 +8,25 @@ import SwiftUI
 struct AskTranscriptAnchor {
     let id: String
     let viewportOffset: CGFloat
-    let rowHeight: CGFloat
 }
 
-/// Weak markers exist only for turns the lazy transcript has materialized.
+struct AskTranscriptTextRegistration {
+    let rowID: String
+    let rows: AskTranscriptRows
+}
+
+private struct AskTranscriptTextRegistrationKey: EnvironmentKey {
+    static let defaultValue: AskTranscriptTextRegistration? = nil
+}
+
+extension EnvironmentValues {
+    var askTranscriptTextRegistration: AskTranscriptTextRegistration? {
+        get { self[AskTranscriptTextRegistrationKey.self] }
+        set { self[AskTranscriptTextRegistrationKey.self] = newValue }
+    }
+}
+
+/// Weak markers identify the loaded transcript turns without retaining their native views.
 @MainActor
 final class AskTranscriptRows {
     private final class Marker {
@@ -21,14 +36,52 @@ final class AskTranscriptRows {
         }
     }
 
+    private final class Parser {
+        weak var value: DesktopAnswerParse?
+        let text: String
+        init(_ value: DesktopAnswerParse, text: String) {
+            self.value = value
+            self.text = text
+        }
+    }
+
     private var markers: [String: Marker] = [:]
+    private var parsers: [String: [ObjectIdentifier: Parser]] = [:]
+
+    func register(_ parser: DesktopAnswerParse, text: String, for rowID: String) {
+        parsers[rowID, default: [:]][ObjectIdentifier(parser)] = Parser(parser, text: text)
+    }
+
+    /// Every expected text part must have started its real parser before readiness can be established.
+    func settle(_ expected: [String: Int]) async -> Bool {
+        guard !expected.isEmpty else { return false }
+        var pending: [(row: String, parser: DesktopAnswerParse, text: String)] = []
+        for (row, count) in expected {
+            guard markers[row]?.view != nil else { return false }
+            let registered = parsers[row, default: [:]].values.compactMap { entry -> (DesktopAnswerParse, String)? in
+                entry.value.map { ($0, entry.text) }
+            }
+            guard registered.count == count else { return false }
+            pending.append(contentsOf: registered.map { (row, $0.0, $0.1) })
+        }
+        for entry in pending {
+            await entry.parser.settled()
+            guard entry.parser.parsed == entry.text,
+                  parsers[entry.row]?[ObjectIdentifier(entry.parser)]?.text == entry.text,
+                  markers[entry.row]?.view != nil else { return false }
+        }
+        return true
+    }
 
     fileprivate func register(_ view: AskTranscriptRowMarkerView, id: String) {
         markers[id] = Marker(view)
     }
 
     fileprivate func unregister(_ view: AskTranscriptRowMarkerView, id: String) {
-        if markers[id]?.view === view { markers.removeValue(forKey: id) }
+        if markers[id]?.view === view {
+            markers.removeValue(forKey: id)
+            parsers.removeValue(forKey: id)
+        }
     }
 
     func capture(in source: AskLiveScrollView) -> AskTranscriptAnchor? {
@@ -42,7 +95,7 @@ final class AskTranscriptRows {
                   frame.intersects(clip) else { continue }
             let offset = document.isFlipped ? frame.minY - clip.minY : clip.maxY - frame.maxY
             guard offset.isFinite else { continue }
-            visible.append((AskTranscriptAnchor(id: id, viewportOffset: offset, rowHeight: frame.height), clip.contains(frame)))
+            visible.append((AskTranscriptAnchor(id: id, viewportOffset: offset), clip.contains(frame)))
         }
         return visible.sorted {
             if $0.fullyVisible != $1.fullyVisible { return $0.fullyVisible }
@@ -50,7 +103,7 @@ final class AskTranscriptRows {
         }.first?.anchor
     }
 
-    /// The native owner adds this delta to its clip origin after materializing the captured turn.
+    /// The native owner adds this delta to its clip origin after the inserted text is rendered.
     func originDelta(for anchor: AskTranscriptAnchor, in source: AskLiveScrollView) -> CGFloat? {
         guard let scroll = source.enclosingScrollView, let document = scroll.documentView,
               let view = markers[anchor.id]?.view, let frame = frame(of: view, in: source, document: document) else { return nil }

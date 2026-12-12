@@ -9,11 +9,13 @@ import SwiftUI
 struct DesktopAnswerText: View {
     let text: String
     @State private var parse = DesktopAnswerParse()
+    @Environment(\.askTranscriptTextRegistration) private var transcriptRow
 
     var body: some View {
         // Asks for the text on every render. Several deltas can land in one frame, and a change handler
         // keyed on the text may see only some of them, which would leave the end of an answer unparsed.
         let _ = parse.want(text)
+        let _ = transcriptRow.map { $0.rows.register(parse, text: text, for: $0.rowID) }
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             ForEach(Array(parse.blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
@@ -168,7 +170,7 @@ final class DesktopAnswerParse {
         wanted = nil
     }
 
-    /// Resolves once the newest asked-for text is parsed. For tests.
+    /// Resolves once the newest asked-for text is parsed, including before a history page restores its viewport.
     func settled() async {
         await worker?.value
     }
