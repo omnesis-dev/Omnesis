@@ -211,7 +211,7 @@ async function mount(props: Record<string, unknown> = {}) {
     props.savedPolicy !== null &&
     host.textContent?.includes("What should be shared?")
   ) {
-    await act(async () => button("Continue").click());
+    await act(async () => button(host.textContent?.includes("View saved filter") ? "View saved filter" : "Continue").click());
   }
   await flushUI();
   await waitOptions();
@@ -391,7 +391,7 @@ test("each ready field gets its own search, named in the field's words, and peop
       (label) => label.textContent,
     ),
   ).toEqual(["Search rooms", "Search people", "Search folders"]);
-  expect(host.querySelector(".source-filter-typed > span")?.textContent).toBe(
+  expect(host.querySelector(".source-filter-typed > legend")?.textContent).toBe(
     "Add an email or phone number",
   );
   expect(api.getSourceFilterOptions).not.toHaveBeenCalled();
@@ -414,14 +414,14 @@ test.each([
   api.getSourceFilterEditor.mockResolvedValue(editorWith([{ ...roomField, state }, peopleField]));
   await mount();
   const block = host.querySelector<HTMLElement>('.source-filter-field-state[aria-label="Rooms"]')!;
-  expect(block.querySelector("strong")?.textContent).toBe("Rooms");
+  expect(block.getAttribute("aria-label")).toBe("Rooms");
   expect(block.querySelector(".source-filter-state p")?.textContent).toBe(text);
   expect(block.querySelector("button")?.textContent).toBe(resync ? "Resync Fictional account" : undefined);
   expect(searchOf("rooms")).toBeNull();
-  // The other field stays usable, and the saved entry on the waiting field stays saved.
-  expect(searchOf("people")).not.toBeNull();
+  // Preparation hides every new-entry control; the saved restriction remains inspectable.
+  expect(searchOf("people")).toBeNull();
   expect(host.querySelector(".compact-filter-table")?.textContent).toContain("Fictional room");
-  expect(button("Apply filter").disabled).toBe(false);
+  expect(button("Apply filter").disabled).toBe(true);
   expect(refreshControls()).toEqual([]);
 });
 
@@ -441,6 +441,8 @@ test("Resync starts an in-place resync, shows it starting, then the gateway's pr
     .mockResolvedValue(editorWith([{ ...roomField, state: resyncing }], { retryAfterMs: 200 }));
   await mount();
   await act(async () => button("Resync Fictional account").click());
+  expect(api.resyncSource).not.toHaveBeenCalled();
+  await act(async () => button("Start resync").click());
   expect(api.resyncSource).toHaveBeenCalledWith(source.id, { mode: "in-place" });
   expect(host.querySelector(".source-filter-state p")?.textContent).toBe("Resyncing Fictional account…");
   expect(host.querySelector(".source-filter-state button")).toBeNull();
@@ -463,7 +465,7 @@ test("Resync starts an in-place resync, shows it starting, then the gateway's pr
   expect(api.getSourceFilterEditor.mock.calls.length).toBeGreaterThan(reads);
 }, 10_000);
 
-test("an account's first read shows the gateway's count beside a spinner, with no bar and nothing to press", async () => {
+test("an account's first read shows the gateway's count with indeterminate progress and nothing to press", async () => {
   const reading = {
     status: "resyncing",
     processed: 602,
@@ -477,8 +479,7 @@ test("an account's first read shows the gateway's count beside a spinner, with n
   expect(host.querySelector(".source-filter-state p")?.textContent).toBe(
     "Reading the room archive for the first time: 602 rooms so far.",
   );
-  expect(host.querySelector(".source-filter-state .source-filter-spinner")).not.toBeNull();
-  expect(host.querySelector("progress.source-filter-progress")).toBeNull();
+  expect(host.querySelector("progress.source-filter-progress:not([value])")).not.toBeNull();
   expect(host.querySelector(".source-filter-state button")).toBeNull();
 });
 
@@ -488,6 +489,8 @@ test("a resync that cannot start says so and offers the button again", async () 
   api.resyncSource.mockRejectedValue(Object.assign(new Error("x"), { serverMessage: "Fictional is not connected." }));
   await mount();
   await act(async () => button("Resync Fictional account").click());
+  expect(api.resyncSource).not.toHaveBeenCalled();
+  await act(async () => button("Start resync").click());
   await flushUI();
   expect(host.querySelector(".source-filter-state [role='alert']")?.textContent).toBe(
     "Fictional is not connected.",
@@ -525,7 +528,7 @@ test("the account's resync is one block with the gateway's sentence and one butt
   expect(searchOf("people")).toBeNull();
   expect(searchOf("rooms")).toBeNull();
   expect(host.querySelector(".source-filter-typed")).toBeNull();
-  expect(searchOf("folders")).not.toBeNull();
+  expect(searchOf("folders")).toBeNull();
 });
 
 test("a running resync is one progress block; a field it does not cover keeps its own block", async () => {
@@ -623,6 +626,7 @@ test("a typed address is read by the gateway and added in its spelling; a refusa
       host,
     ),
   );
+  await flushUI();
   await act(async () => button("Continue").click());
   await flushUI();
   const input = host.querySelector<HTMLInputElement>("input[aria-label='Value']")!;
@@ -1186,7 +1190,7 @@ test("a known person's row shows the addresses they are matched by while pointed
 test("manual identifiers follow the source’s declared default kind", async () => {
   await act(async () => render(h(ExactIdentifierInput, { types: ["phone", "email"], onToggle: vi.fn() }), host));
   expect(host.querySelector("input")?.getAttribute("placeholder")).toBe("+15550100123");
-  expect(host.textContent).toContain("It does not include the person’s other identifiers.");
+  expect(host.textContent).toContain("Only this exact value is matched.");
 });
 
 test("picker results keep explicit checkbox labels and standalone folder paths", async () => {
@@ -1296,4 +1300,41 @@ test("a retained invalid identifier remains removable and shows a repair warning
   expect(host.textContent).not.toContain("Remove or replace its invalid identifiers.");
   await act(async () => button("Apply filter").click());
   expect(onApply.mock.calls[0]?.[0].rules[0].match).toEqual([validRef]);
+});
+
+test("a new restriction waits at the mode choice until every field is ready", async () => {
+  const needs = { status: "needs-resync", text: "Resync rooms to use filters." };
+  api.getSourceFilterEditor.mockResolvedValueOnce(editorWith([{ ...roomField, state: needs }, peopleField]))
+    .mockResolvedValue(editorWith([roomField, peopleField]));
+  await mount({ savedPolicy: null });
+  expect(host.querySelectorAll(".source-filter-mode input")).toHaveLength(1);
+  expect(host.textContent).toContain("hours or days");
+  expect(host.querySelector(".filter-builder-stage")).toBeNull();
+  await act(async () => button("Resync Fictional account").click());
+  expect(api.resyncSource).not.toHaveBeenCalled();
+  const start = button("Start resync");
+  await act(async () => { start.click(); start.click(); });
+  await flushUI();
+  expect(api.resyncSource.mock.calls).toEqual([[source.id, {mode:"in-place"}]]);
+  expect(host.querySelectorAll(".source-filter-mode input")).toHaveLength(3);
+  expect(host.querySelector(".filter-preparation")).toBeNull();
+  expect(api.getSourceFilterOptions).not.toHaveBeenCalled();
+});
+
+test("reopening during a resync hides cached actions and restores progress without restarting", async () => {
+  const pending = deferred<unknown>();
+  api.getSourceFilterEditor.mockResolvedValueOnce(editorWith([roomField])).mockReturnValueOnce(pending.promise);
+  await mount({ savedPolicy: null });
+  expect(host.querySelectorAll(".source-filter-mode input")).toHaveLength(3);
+  act(() => render(null, host));
+  await mount({ savedPolicy: null });
+  expect(host.querySelectorAll(".source-filter-mode input")).toHaveLength(1);
+  await act(async () => pending.resolve(editorWith([{ ...roomField, state: {
+    status: "resyncing", processed: 75, total: 300, text: "Reading rooms."
+  } }])));
+  await flushUI();
+  expect(host.querySelector("progress")?.getAttribute("value")).toBe("75");
+  expect(host.querySelector(".source-filter-state button")).toBeNull();
+  expect(host.querySelectorAll(".source-filter-mode input")).toHaveLength(1);
+  expect(api.resyncSource).not.toHaveBeenCalled();
 });
