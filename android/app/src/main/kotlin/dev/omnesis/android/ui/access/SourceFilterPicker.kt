@@ -31,8 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.annotation.StringRes
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -160,7 +158,7 @@ internal fun SourceFilterPicker(
     AccessAutoRefresh(ready && !picker.enteringIdentifier && page.loaded && pendingCounts != null && page.error == null, pendingCounts ?: ACCESS_REFRESH_INTERVAL_MILLIS) { page.poll++ }
     val title = capabilityTitle(capability)
     val account = source.accountName(nameFor)
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    AccessFullscreenDialog(onDismissRequest = ::back) {
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = colors.background) {
             AccessTaskScaffold(
                 title = if (compact && !picker.enteringIdentifier) "$title · ${account.source}" else stringResource(R.string.access_filter_title, title),
