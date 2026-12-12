@@ -1,6 +1,6 @@
-# Ephemeral history diagnostic only; this branch is not the candidate validation gate.
+# Ephemeral paired history readiness proof only; never the candidate validation gate.
 name: full-validation
-run-name: "History prepend diagnostic (${{ github.sha }})"
+run-name: "History readiness paired proof (${{ github.sha }})"
 on:
   workflow_dispatch:
     inputs:
@@ -88,22 +88,22 @@ jobs:
       - name: Generate native project
         working-directory: macos
         run: xcodegen generate
-      - name: Verify the frozen original history source before building
+      - name: Verify the frozen paired history source before building
         run: |
           python3 - <<'PYSOURCE'
           import hashlib, json, os, pathlib
           test = "macos/Tests/OmnesisDesktopTests/DesktopAskHistoryPrependTests.swift"
-          expected = "35b5d9fee897620846d7ca40d2994f6241f30f93031a13432c4ed9b4fbec46be"
-          paths = [test, "macos/Sources/OmnesisDesktop/AskTranscriptRows.swift", "macos/Sources/OmnesisDesktop/AskTranscriptScrolling.swift", ".github/workflows/full-validation.yml"]
+          expected = "99b0a6541ec7eb917a49e5f038f67db4942005d6243fa1df94730e2a9e6535b3"
+          paths = [test, "macos/Sources/OmnesisDesktop/AskTranscriptRows.swift", "macos/Sources/OmnesisDesktop/AskTranscriptScrolling.swift", "macos/Tests/Support/history-prepend-readiness-proof.mjs", ".github/workflows/full-validation.yml"]
           hashes = {path: hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest() for path in paths}
-          receipt = {"commit": os.environ["GITHUB_SHA"], "phase": "before-debug-build", "files": hashes, "expectedTestSHA256": expected, "originalTestUnchanged": hashes[test] == expected}
+          receipt = {"commit": os.environ["GITHUB_SHA"], "phase": "before-debug-build", "files": hashes, "expectedTestSHA256": expected, "frozenTestUnchanged": hashes[test] == expected}
           output = pathlib.Path("evidence/history-trace-source.json")
           output.parent.mkdir(parents=True, exist_ok=True)
           output.write_text(json.dumps(receipt) + "\n")
-          if not receipt["originalTestUnchanged"]:
-              raise SystemExit("The original history fixture source did not match its frozen hash")
+          if not receipt["frozenTestUnchanged"]:
+              raise SystemExit("The paired history fixture source did not match its frozen hash")
           PYSOURCE
-      - name: Build and exercise native application
+      - name: Build once and qualify both native history proof legs
         working-directory: macos
         env:
           DESKTOP_UI_TESTS: ${{ matrix.ui_tests }}
@@ -139,51 +139,18 @@ jobs:
           desktop_xcodebuild build-for-testing
           python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../evidence/readiness-diagnostics >/dev/null 2>&1 || true
           node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug"
-          test_scope=(-only-testing:OmnesisDesktopTests/DesktopAskHistoryPrependTests/testOlderHTTPPageKeepsTheSameEarlierMessageAtTheSameViewportPosition)
-          # A test that stops making progress fails on its own, with a spindump in the result bundle, and the
-          # remaining tests run in a fresh runner instead of the hang holding the job until its timeout. The
-          # slowest hosted tests take under 30 s on Intel; XCTest rounds allowances up to whole minutes.
-          test_timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300)
-          desktop_xcodebuild -resultBundlePath build/DesktopTests.xcresult "${test_timeouts[@]}" "${test_scope[@]}" test-without-building 2>&1 | tee build/history-trace.log
-      - name: Require the exact original history test to pass without a skip
-        if: always()
-        working-directory: macos
-        run: |
-          python3 - <<'PYQUAL'
-          import json, pathlib, subprocess, sys
-          directory = pathlib.Path("build/history-qualification")
-          directory.mkdir(parents=True, exist_ok=True)
-          receipt = {"selector": "OmnesisDesktopTests/DesktopAskHistoryPrependTests/testOlderHTTPPageKeepsTheSameEarlierMessageAtTheSameViewportPosition", "qualified": False}
-          try:
-              result = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", "build/DesktopTests.xcresult"], capture_output=True, timeout=30)
-              (directory / "summary.json").write_bytes(result.stdout[:1024 * 1024])
-              (directory / "tool-stderr.txt").write_bytes(result.stderr[:65536])
-              if result.returncode != 0 or len(result.stdout) > 1024 * 1024:
-                  raise ValueError("The bounded XCTest summary was unavailable")
-              summary = json.loads(result.stdout)
-              keys = ["totalTestCount", "passedTests", "failedTests", "skippedTests"]
-              if not all(type(summary.get(key)) is int for key in keys):
-                  raise ValueError("The XCTest summary counts were invalid")
-              counts = {key: summary[key] for key in keys}
-              receipt["counts"] = counts
-              receipt["qualified"] = list(counts.values()) == [1, 1, 0, 0]
-          except Exception as error:
-              receipt["reason"] = type(error).__name__
-          (directory / "receipt.json").write_text(json.dumps(receipt) + "\n")
-          if not receipt["qualified"]:
-              sys.exit("The exact original history test did not pass without a skip")
-          PYQUAL
+          node Tests/Support/history-prepend-readiness-proof.mjs
       - name: Upload native renders and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: history-prepend-diagnostic-${{ matrix.arch }}
+          name: history-readiness-paired-proof-${{ matrix.arch }}
           path: |
             /tmp/omnesis-macos-snapshots/
-            macos/build/DesktopTests.xcresult
+            macos/build/HistoryReadiness-negative.xcresult
+            macos/build/HistoryReadiness-positive.xcresult
+            macos/build/history-readiness-proof/
             macos/build/test-runner-signature-after.json
-            macos/build/history-trace.log
-            macos/build/history-qualification/
             evidence/readiness-diagnostics/
             evidence/history-trace-source.json
           if-no-files-found: warn

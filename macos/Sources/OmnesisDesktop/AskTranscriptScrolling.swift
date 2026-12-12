@@ -96,13 +96,9 @@ final class AskTranscriptScroller {
     func capturePrepend(rows: AskTranscriptRows, isCurrent: @escaping @MainActor () -> Bool) -> UUID? {
         guard isCurrent(), !snapshot.liveScrolling, !snapshot.followsLatest,
               let source = view, source.controller === self, source.window != nil,
-              let anchor = rows.capture(in: source) else {
-            print("HISTORY_TRACE capture-refused t=\(ProcessInfo.processInfo.systemUptime) current=\(isCurrent()) live=\(snapshot.liveScrolling) follows=\(snapshot.followsLatest)")
-            return nil
-        }
+              let anchor = rows.capture(in: source) else { return nil }
         let operation = Prepend(anchor: anchor, rows: rows, source: source, isCurrent: isCurrent)
         prepend = operation
-        print("HISTORY_TRACE captured t=\(ProcessInfo.processInfo.systemUptime) origin=\(operation.clip?.bounds.minY ?? -1) height=\(operation.document?.bounds.height ?? -1) offset=\(anchor.viewportOffset)")
         snapshot.following = false
         snapshot.pinning = false
         return operation.id
@@ -111,7 +107,6 @@ final class AskTranscriptScroller {
     func preparePrepend(_ id: UUID, expecting textParts: [String: Int]) {
         guard let operation = prepend, operation.id == id else { return }
         operation.expectedTextParts = textParts
-        print("HISTORY_TRACE prepared rows=\(textParts.count) parts=\(textParts.values.reduce(0, +))")
     }
 
     func restorePrepend(_ id: UUID) {
@@ -120,17 +115,11 @@ final class AskTranscriptScroller {
             return
         }
         operation.restoring = true
-        print("HISTORY_TRACE restoring t=\(ProcessInfo.processInfo.systemUptime)")
         // Collect registrations after the eager prefix has entered its presentation pass.
         DispatchQueue.main.async { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard self.prepend === operation, operation.matches(self) else {
-                    print("HISTORY_TRACE settle-not-entered same=\(self.prepend === operation) matches=\(operation.matches(self))")
-                    return
-                }
+                guard let self, self.prepend === operation, operation.matches(self) else { return }
                 let ready = await operation.rows.settle(operation.expectedTextParts)
-                print("HISTORY_TRACE settled t=\(ProcessInfo.processInfo.systemUptime) ready=\(ready) same=\(self.prepend === operation) matches=\(operation.matches(self))")
                 guard self.prepend === operation, operation.matches(self), ready else {
                     self.cancelPrepend(id)
                     return
@@ -142,7 +131,6 @@ final class AskTranscriptScroller {
     }
 
     func cancelPrepend(_ id: UUID? = nil) {
-        if let operation = prepend, id == nil || operation.id == id { print("HISTORY_TRACE cancel t=\(ProcessInfo.processInfo.systemUptime) ready=\(operation.renderingReady) corrected=\(operation.corrected) origin=\(operation.clip?.bounds.minY ?? -1)") }
         if id == nil || prepend?.id == id { prepend = nil }
     }
 
@@ -155,17 +143,14 @@ final class AskTranscriptScroller {
             guard operation.matches(self),
                   let source = operation.source, let scroll = operation.scroll, let document = operation.document,
                   let clip = operation.clip else { self.prepend = nil
-                print("HISTORY_TRACE correction-refused retired-binding")
                 return
             }
             source.window?.contentView?.layoutSubtreeIfNeeded()
             document.layoutSubtreeIfNeeded()
             guard self.prepend === operation, operation.matches(self) else { return }
             guard let delta = operation.rows.originDelta(for: operation.anchor, in: source) else { self.prepend = nil
-                print("HISTORY_TRACE correction-refused missing-delta")
                 return
             }
-            print("HISTORY_TRACE correcting t=\(ProcessInfo.processInfo.systemUptime) delta=\(delta) corrected=\(operation.corrected) origin=\(clip.bounds.minY) height=\(document.bounds.height)")
             if abs(delta) <= 0.5 || operation.corrected { self.prepend = nil
                 return
             }
@@ -176,9 +161,26 @@ final class AskTranscriptScroller {
             }
             operation.corrected = true
             self.movingPrepend = true
+            #if DEBUG
+            // Ephemeral CI proof only. This block is never part of the candidate patch.
+            let proofScope = ProcessInfo.processInfo.environment["OMNESIS_HISTORY_PREPEND_PROOF_SCOPE"] ==
+                "DesktopAskHistoryPrependTests/testOlderHTTPPageKeepsTheSameEarlierMessageAtTheSameViewportPosition"
+            let testsLoaded = NSClassFromString("XCTestCase") != nil
+            let requestedDisabled = ProcessInfo.processInfo.environment["OMNESIS_HISTORY_PREPEND_PROOF_DISABLE_RESTORE"] == "1"
+            let disabled = proofScope && testsLoaded && requestedDisabled
+            if !disabled { clip.scroll(to: NSPoint(x: origin.x, y: y)) }
+            #else
             clip.scroll(to: NSPoint(x: origin.x, y: y))
+            #endif
             scroll.reflectScrolledClipView(clip)
             self.movingPrepend = false
+            #if DEBUG
+            if proofScope {
+                print(
+                    "HISTORY_PROOF_NATIVE_RESTORE requestedDisabled=\(requestedDisabled) disabled=\(disabled) testsLoaded=\(testsLoaded) current=\(operation.matches(self)) before=\(origin.y) after=\(clip.bounds.minY) target=\(y) delta=\(delta)"
+                )
+            }
+            #endif
             self.queuePrependCorrection()
         }
     }
@@ -213,7 +215,6 @@ final class AskTranscriptScroller {
         guard let candidate else { return false }
         if prepend != nil {
             if !movingPrepend, let prior, candidate.sameSize(as: prior), candidate.contentEnd != prior.contentEnd {
-                print("HISTORY_TRACE observe-cancel t=\(ProcessInfo.processInfo.systemUptime) priorEnd=\(prior.contentEnd ?? -1) newEnd=\(candidate.contentEnd ?? -1) priorHeight=\(prior.viewportHeight ?? -1) newHeight=\(candidate.viewportHeight ?? -1)")
                 cancelPrepend()
             } else {
                 queuePrependCorrection()

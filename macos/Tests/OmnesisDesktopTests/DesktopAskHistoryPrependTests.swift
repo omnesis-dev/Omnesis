@@ -92,14 +92,38 @@ final class DesktopAskHistoryPrependTests: XCTestCase {
             (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
         }
         let pixel = 1 / window.backingScaleFactor
+        var readiness: [[String: Any]] = []
+        func recordReadiness(_ value: [String: Any]) {
+            if let previous = readiness.last, NSDictionary(dictionary: previous).isEqual(to: value) { return }
+            if readiness.count < 128 { readiness.append(value) } else { readiness[127] = value }
+        }
+        defer {
+            let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+                try JSONSerialization.data(withJSONObject: readiness, options: [.sortedKeys])
+                    .write(to: output.appendingPathComponent("chat-history-prepend-readiness.txt"))
+            } catch { XCTFail("The actual history presentation readiness evidence could not be retained") }
+        }
         func wait(_ stage: String, _ condition: () throws -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(15)
-            while try !condition(), ContinuousClock.now < deadline {
+            let started = ContinuousClock.now
+            let deadline = started + .seconds(15)
+            while ContinuousClock.now < deadline {
+                if try condition(), ContinuousClock.now < deadline,
+                   try condition(), ContinuousClock.now < deadline { return }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let reached = try condition() && ContinuousClock.now < deadline
-            XCTAssertTrue(reached, "The real history prepend must reach: " + stage)
-            if !reached { throw URLError(.timedOut) }
+            let elapsed = started.duration(to: .now).components
+            recordReadiness([
+                "stage": "wait timeout", "wait": stage,
+                "elapsedSeconds": Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
+            ])
+            XCTFail("The real history prepend must reach: " + stage)
+            throw URLError(.timedOut)
+        }
+        func renderedAnswers(_ prefix: String, count: Int, in elements: [DesktopAccessibilityDriver.Element]) -> Int {
+            let text = elements.flatMap { [$0.accessibilityLabel(), $0.accessibilityTextValue()].compactMap { $0 } }
+            return (0 ..< count).filter { index in text.contains { $0.contains("\(prefix) \(index).") } }.count
         }
         try await wait("initial overflow") {
             hosting.layoutSubtreeIfNeeded()
@@ -117,6 +141,12 @@ final class DesktopAskHistoryPrependTests: XCTestCase {
         func gap() -> CGFloat {
             guard let document = scroll.documentView else { return .infinity }
             return document.isFlipped ? document.bounds.maxY - clip.bounds.maxY : clip.bounds.minY - document.bounds.minY
+        }
+        try await wait("all initial answers actually rendered") {
+            let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+            let count = renderedAnswers("Current fictional answer", count: 18, in: elements)
+            recordReadiness(["stage": "initial answer presentation", "renderedAnswers": count, "expectedAnswers": 18])
+            return count == 18
         }
         try await wait("initial native end") { gap() <= 44 }
         let initialHeight = try XCTUnwrap(scroll.documentView).bounds.height
@@ -139,10 +169,13 @@ final class DesktopAskHistoryPrependTests: XCTestCase {
             [element.accessibilityLabel(), element.accessibilityTextValue()].compactMap { $0 }
                 .first { $0.hasPrefix("Current reader question ") }
         }
-        func questionFrame(_ label: String) throws -> CGRect? {
-            try DesktopAccessibilityDriver.elements(in: hosting).first {
+        func questionFrame(_ label: String, in elements: [DesktopAccessibilityDriver.Element]) -> CGRect? {
+            elements.first {
                 questionText($0) == label && $0.accessibilityFrame().intersects(viewport)
             }?.accessibilityFrame()
+        }
+        func questionFrame(_ label: String) throws -> CGRect? {
+            try questionFrame(label, in: DesktopAccessibilityDriver.elements(in: hosting))
         }
         let landmarks = try DesktopAccessibilityDriver.elements(in: hosting).compactMap { element -> (String, CGRect)? in
             guard let label = questionText(element) else { return nil }
@@ -152,6 +185,7 @@ final class DesktopAskHistoryPrependTests: XCTestCase {
         }.sorted { abs($0.1.midY - viewport.midY) < abs($1.1.midY - viewport.midY) }
         let landmark = try XCTUnwrap(landmarks.first, "An actual current message must be fully visible before the prepend")
         let before = try XCTUnwrap(questionFrame(landmark.0))
+        let beforeGap = gap()
         let oldCount = chat.engine.turns.count
         var older: [[String: Any]] = []
         for index in 0 ..< 12 {
@@ -164,7 +198,21 @@ final class DesktopAskHistoryPrependTests: XCTestCase {
         ]))
         try await wait("real older turns prepended") { chat.engine.turns.count == oldCount + 24 && !chat.engine.hasOlderMessages }
         try await wait("native document grew") { (scroll.documentView?.bounds.height ?? 0) > initialHeight }
-        try await Task.sleep(for: .milliseconds(100))
+        try await wait("older answers rendered and the actual reader viewport restored") {
+            // Read the real AX presentation before sampling the native viewport it can lay out.
+            let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+            let count = renderedAnswers("Older fictional answer", count: 12, in: elements)
+            let after = questionFrame(landmark.0, in: elements)
+            let actualGap = gap()
+            recordReadiness([
+                "stage": "older answer presentation and viewport", "renderedAnswers": count, "expectedAnswers": 12,
+                "beforeY": before.minY, "afterY": after?.minY as Any? ?? NSNull(),
+                "expectedNativeGap": beforeGap, "nativeGap": actualGap,
+                "nativeOriginY": clip.bounds.minY, "turnCount": chat.engine.turns.count,
+                "hasOlderMessages": chat.engine.hasOlderMessages,
+            ])
+            return count == 12 && after.map { abs($0.minY - before.minY) <= pixel } == true && abs(actualGap - beforeGap) <= pixel
+        }
         var observations: [[String: Any]] = []
         for _ in 0 ..< 3 {
             let after = try questionFrame(landmark.0)

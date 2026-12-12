@@ -54,33 +54,22 @@ final class AskTranscriptRows {
 
     /// Every expected text part must have started its real parser before readiness can be established.
     func settle(_ expected: [String: Int]) async -> Bool {
-        print("HISTORY_TRACE settle-start t=\(ProcessInfo.processInfo.systemUptime) rows=\(expected.count) parts=\(expected.values.reduce(0, +))")
         guard !expected.isEmpty else { return false }
         var pending: [(row: String, parser: DesktopAnswerParse, text: String)] = []
         for (row, count) in expected {
-            guard markers[row]?.view != nil else {
-                print("HISTORY_TRACE settle-refused missing-marker expected=\(expected.count) registeredMarkers=\(markers.count)")
-                return false
-            }
+            guard markers[row]?.view != nil else { return false }
             let registered = parsers[row, default: [:]].values.compactMap { entry -> (DesktopAnswerParse, String)? in
                 entry.value.map { ($0, entry.text) }
             }
-            guard registered.count == count else {
-                print("HISTORY_TRACE settle-refused parser-count expectedParts=\(count) actualParts=\(registered.count)")
-                return false
-            }
+            guard registered.count == count else { return false }
             pending.append(contentsOf: registered.map { (row, $0.0, $0.1) })
         }
         for entry in pending {
             await entry.parser.settled()
             guard entry.parser.parsed == entry.text,
                   parsers[entry.row]?[ObjectIdentifier(entry.parser)]?.text == entry.text,
-                  markers[entry.row]?.view != nil else {
-                print("HISTORY_TRACE settle-refused after-parser t=\(ProcessInfo.processInfo.systemUptime)")
-                return false
-            }
+                  markers[entry.row]?.view != nil else { return false }
         }
-        print("HISTORY_TRACE settle-ready t=\(ProcessInfo.processInfo.systemUptime) parsers=\(pending.count)")
         return true
     }
 
