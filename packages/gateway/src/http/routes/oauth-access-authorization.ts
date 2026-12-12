@@ -676,6 +676,7 @@ export function mountOAuthAuthorizationRoutes(
       const result = await access.decideAuthorizationRequest({
         approvalId: approvalId.data,
         decision: body.decision,
+        legacySourceReview: c.req.query("sourceFilterReview") !== "1",
         actorTokenId: c.get("auth").tokenId!,
         ...(body.decision === "approve" ? { selection: body.selection } : {}),
       });

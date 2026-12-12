@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setLabFlag } from "../lab/store.js";
 import { startFilterCopyGeneration } from "../indexer/filter-copy.js";
 import {
   reconcileSourceFilterIndexing,
@@ -73,7 +72,7 @@ afterEach(() => {
 });
 
 describe("source filter indexing", () => {
-  it("is off on a fresh database: records written queue nothing and get no rows", () => {
+  it("before startup reconciliation on an older database: records written queue nothing and get no rows", () => {
     expect(sourceFilterIndexingActive(db)).toBe(false);
     addRecord("doc-1");
     writeDocumentFilterValues(db, [
@@ -91,19 +90,16 @@ describe("source filter indexing", () => {
     expect(count("document_filter_records")).toBe(0);
   });
 
-  it("stays off with experimental mode alone, and off with the opt-in alone", () => {
-    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    expect(reconcileSourceFilterIndexing(db).active).toBe(false);
+  it("starts once on a stable gateway, even after a previous Lab opt-out", () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
-    setLabFlag(db, "sourceFilters", true);
-    expect(reconcileSourceFilterIndexing(db).active).toBe(false);
+    db.prepare("INSERT OR REPLACE INTO lab_features VALUES ('sourceFilters', 0)").run();
+    expect(reconcileSourceFilterIndexing(db)).toEqual({ active: true, generation: 1 });
+    expect(reconcileSourceFilterIndexing(db)).toEqual({ active: true, generation: 1 });
   });
-
   it("turning it on cuts every record written while it was off", () => {
     addRecord("doc-1");
     addRecord("doc-2");
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    setLabFlag(db, "sourceFilters", true);
     expect(reconcileSourceFilterIndexing(db)).toEqual({ active: true, generation: 1 });
     settleFilterValues(db);
     expect(count("document_filter_records")).toBe(2);
@@ -111,35 +107,28 @@ describe("source filter indexing", () => {
     expect(count("document_filter_value_queue")).toBe(1);
   });
 
-  it("a saved filter keeps it on after the opt-in is turned off; each restart starts a new generation", () => {
+  it("removing the last saved filter does not restart the index", () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    setLabFlag(db, "sourceFilters", true);
     reconcileSourceFilterIndexing(db);
     saveFilterRow();
-    setLabFlag(db, "sourceFilters", false);
     expect(reconcileSourceFilterIndexing(db)).toEqual({ active: true, generation: 1 });
 
     db.prepare("DELETE FROM access_scope_policy_sources").run();
-    expect(reconcileSourceFilterIndexing(db)).toEqual({ active: false, generation: 1 });
-    setLabFlag(db, "sourceFilters", true);
-    expect(reconcileSourceFilterIndexing(db)).toEqual({ active: true, generation: 2 });
-    expect(sourceFilterIndexingState(db).generation).toBe(2);
+    expect(reconcileSourceFilterIndexing(db)).toEqual({ active: true, generation: 1 });
+    expect(sourceFilterIndexingState(db).generation).toBe(1);
   });
 });
 
 describe("an account removed while indexing was off", () => {
   it("has its filter rows collected once indexing is on again", () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    setLabFlag(db, "sourceFilters", true);
     reconcileSourceFilterIndexing(db);
     addRecord("doc-1");
     settleFilterValues(db);
     expect(count("document_filter_slots")).toBeGreaterThan(0);
 
-    setLabFlag(db, "sourceFilters", false);
-    reconcileSourceFilterIndexing(db);
+    db.prepare("UPDATE source_filter_indexing SET active=0").run();
     db.prepare("DELETE FROM documents WHERE source_id = ?").run(SOURCE);
-    setLabFlag(db, "sourceFilters", true);
     reconcileSourceFilterIndexing(db);
     settleFilterValues(db);
 

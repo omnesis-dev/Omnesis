@@ -27,7 +27,6 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { FilingCabinet } from "@omnesis/provider-filing-synth";
 
@@ -119,7 +118,6 @@ describe("filter lists: a source's folders and groups reach the gateway's store"
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       universe: "filter-lists",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     harness.onStatusChange((change) => {

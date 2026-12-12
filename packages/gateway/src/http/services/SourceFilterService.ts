@@ -209,20 +209,12 @@ export class SourceFilterService {
 
   constructor(
     private readonly reads: Partial<SourceFilterReads> | undefined,
-    /** Whether the owner has turned on source filter editing (Omnesis Lab). */
-    private readonly authoringEnabled: () => boolean,
-    private readonly canInspectSavedSource: (sourceId: string) => boolean = () => false,
     /** The source's own word for what an account holds ("emails"), when known. */
     private readonly contentNoun: (sourceId: string) => string | undefined = () => undefined,
     private readonly readProgress: (
       sourceId: string,
     ) => { processed?: number; total?: number } | undefined = () => undefined,
   ) {}
-
-  private assertEditable(sourceId: string): void {
-    if (!this.authoringEnabled() && !this.canInspectSavedSource(sourceId))
-      throw new NotFoundError("Source filter editing is not enabled.");
-  }
 
   private port(): SourceFilterReads {
     const reads = this.reads;
@@ -285,7 +277,6 @@ export class SourceFilterService {
 
   /** Lightweight page status: no background field or preview counts. */
   async readiness(sourceId: string) {
-    this.assertEditable(sourceId);
     const structure = await this.interactive(() => this.port().sourceFilterEditor(sourceId));
     if (!structure) throw new NotFoundError("Source filter metadata was not found.");
     const fields = this.withProgress(sourceId, structure.sourceName, structure.fields);
@@ -303,7 +294,6 @@ export class SourceFilterService {
   }
 
   async editor(sourceId: string): Promise<SourceFilterEditorResponse> {
-    this.assertEditable(sourceId);
     const reads = this.port();
     const structure = await this.interactive(() => reads.sourceFilterEditor(sourceId));
     if (!structure) throw new NotFoundError("Source filter metadata was not found.");
@@ -346,7 +336,6 @@ export class SourceFilterService {
   }
 
   async options(request: FilterOptionsRequest): Promise<SourceFilterOptionsResponse> {
-    this.assertEditable(request.sourceId);
     const reads = this.port();
     const page = unwrap(await this.interactive(() => reads.sourceFilterOptionsPage(request)));
     const refs = page.items.map((item) => item.ref);
@@ -371,7 +360,6 @@ export class SourceFilterService {
   }
 
   async preview(sourceId: string, filter: SourceFilter): Promise<SourceFilterPreviewResponse> {
-    this.assertEditable(sourceId);
     const reads = this.port();
     const structure = await this.interactive(() => reads.sourceFilterEditor(sourceId));
     if (!structure) throw new NotFoundError("Source filter metadata was not found.");
@@ -392,7 +380,6 @@ export class SourceFilterService {
     sourceId: string,
     request: UncheckedFilterRequest,
   ): Promise<UncheckedFilterRecords> {
-    this.assertEditable(sourceId);
     const reads = this.port();
     if (!reads.sourceFilterUnchecked)
       throw new ServiceUnavailableError("Filter inspection requires an available read worker.");
@@ -412,12 +399,7 @@ export class SourceFilterService {
     const reads = this.port();
     const view = await this.interactive(() => reads.documentFilterDetails(documentId));
     if (!view) throw new NotFoundError("Document not found.");
-    const { sourceId, ...details } = view;
-    // Without filter editing, a document has no filter details to show
-    // unless its account already carries a saved filter; the clients then
-    // offer no "Who can read this" page for it.
-    if (!this.authoringEnabled() && !this.canInspectSavedSource(sourceId))
-      throw new NotFoundError("Source filter editing is not enabled.");
+    const { sourceId: _sourceId, ...details } = view;
     return details;
   }
 

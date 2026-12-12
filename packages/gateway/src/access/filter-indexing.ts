@@ -7,11 +7,7 @@
  * (`indexer/filter-copy.ts`), the stamped source version of a re-read record
  * and the lists collectors publish for a source's filterable fields.
  *
- * That work costs a pass over the whole corpus and a little on every write,
- * so it runs only while it can be used: while the owner has turned on source
- * filters in Omnesis Lab, or while any saved filter exists, since a saved
- * filter stays in force after the Lab opt-in is turned off.
- *
+ * Existing local records are prepared in the background without requesting a provider resync.
  * The answer is kept in a one-row table so that the SQL triggers on
  * `documents` and the indexer worker read the same thing. Each time it turns
  * on, the generation rises and every account's filter rows and index copy are
@@ -19,7 +15,6 @@
  * and until a pass finishes readers decide from the records themselves.
  */
 
-import { labFeatureEnabled } from "../lab/store.js";
 import type { Db } from "../data/types.js";
 
 export function createSourceFilterIndexingTable(db: Db): void {
@@ -52,34 +47,18 @@ export function sourceFilterIndexingActive(db: Db): boolean {
   return sourceFilterIndexingState(db).active;
 }
 
-function savedFilterExists(db: Db): boolean {
-  return (
-    db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'access_scope_policy_sources'",
-      )
-      .get() !== undefined &&
-    db.prepare("SELECT 1 FROM access_scope_policy_sources LIMIT 1").get() !== undefined
-  );
-}
-
-/**
- * Turn indexing on or off to match the Lab opt-in and the saved filters.
- * Run on the writer at startup and whenever a Lab choice changes.
- */
+/** Activate once at startup, including upgrades from an inactive index. */
 export function reconcileSourceFilterIndexing(db: Db): SourceFilterIndexingState {
   return db.transaction(() => {
-    const wanted = labFeatureEnabled(db, "sourceFilters") || savedFilterExists(db);
     const current = sourceFilterIndexingState(db);
-    if (wanted === current.active) return current;
-    const next = { active: wanted, generation: current.generation + (wanted ? 1 : 0) };
-    if (wanted) {
-      // Every account is cut again from its first record. Its state stays,
-      // so the pass still finds the rows of an account removed meanwhile.
-      db.prepare(
-        "UPDATE document_filter_value_sources SET declaration = '', pending_after = NULL",
-      ).run();
-    }
+    if (current.active) return current;
+    const next = { active: true, generation: current.generation + 1 };
+
+    // Every account is cut again from its first record. Its state stays,
+    // so the pass still finds the rows of an account removed meanwhile.
+    db.prepare(
+      "UPDATE document_filter_value_sources SET declaration = '', pending_after = NULL",
+    ).run();
     db.prepare(
       `INSERT INTO source_filter_indexing (id, active, generation) VALUES (1, ?, ?)
        ON CONFLICT(id) DO UPDATE SET active = excluded.active, generation = excluded.generation`,

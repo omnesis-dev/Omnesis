@@ -1254,8 +1254,8 @@ describe("SourceService.listSyncStatuses — the Brain's display rows", () => {
 });
 
 describe("filter rereads in source status", () => {
-  test("an open full read survives restart in status only after the filter Lab opt-in", () => {
-    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  test("an open full read survives restart in status without a filter Lab opt-in", () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     try {
       const id = SourceId(seedSourceWithDocs());
       db.prepare(
@@ -1266,10 +1266,6 @@ describe("filter rereads in source status", () => {
                   VALUES ('reread-status', ?, '', '2027-01-01T00:00:00.000Z', 1, 1, 2)`,
       ).run(id);
       const service = makeService();
-      expect(service.syncStatusFor(id)?.state).toBe("synced");
-      db.prepare(
-        "INSERT INTO lab_features (id, enabled) VALUES ('sourceFilters', 1) ON CONFLICT(id) DO UPDATE SET enabled = 1",
-      ).run();
       expect(service.syncStatusFor(id)?.state).toBe("syncing");
       db.prepare(
         `INSERT INTO source_inventories (id, source_id, cursor_row, started_at, first_received_at, observed_at, min_source_version)
@@ -1309,9 +1305,6 @@ test("a revoked member’s abandoned reread cannot keep its active sibling synci
       db.prepare(
         "INSERT INTO sync_state (source_id, device_id, source_version, last_synced_at) VALUES (?, ?, 3, '2027-01-01T00:00:00.000Z')",
       ).run(source.id, device.id);
-    db.prepare(
-      "INSERT INTO lab_features (id, enabled) VALUES ('sourceFilters', 1) ON CONFLICT(id) DO UPDATE SET enabled = 1",
-    ).run();
     db.prepare(
       `INSERT INTO source_inventories (id, source_id, cursor_row, started_at, first_received_at, observed_at, min_source_version)
       VALUES ('member-open-read', ?, ?, '2027-01-01T00:00:00.000Z', 1, 1, 3)`,

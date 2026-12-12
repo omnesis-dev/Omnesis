@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { canonicalFilterIdentifier } from "@omnesis/core";
-import { setLabFlag } from "../lab/store.js";
 import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { refreshFilterCopyDeclarations } from "../indexer/filter-copy.js";
 import { filterFieldsFor } from "./filter-fields.js";
@@ -113,7 +112,6 @@ test("retained rules survive an ordinary level Save while new literal authoring 
   const fixture = openFilterFixture();
   try {
     const { db } = fixture;
-    setLabFlag(db, "sourceFilters", true);
     const device = createDevice(db, { name: "Fictional collector", kind: "collector" });
     db.prepare(
       "INSERT INTO sources (id, type, account_id, device_id, created_at, updated_at) VALUES (?, 'ledger', 'literal-compat', ?, 1, 1)",

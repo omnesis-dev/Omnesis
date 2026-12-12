@@ -3,8 +3,7 @@
 
 /**
  * The owner's filter editor and the saving of filters, through the portal's
- * routes, real OAuth connections and a spawned gateway that is restarted with
- * filter editing switched off.
+ * routes, real OAuth connections and a stable gateway across a restart.
  *
  * The `repository-filters` universe has two GitHub sources on one computer.
  * Issues and pull requests are read by the current build, so their
@@ -23,10 +22,7 @@
  *   - a save that omits the level's filter revisions is refused instead of
  *     erasing its filters, and a filter cannot name an account the rule
  *     excludes;
- *   - after a restart with filter editing switched off, a saved filter is
- *     still enforced for a new credential, the editor still opens for the
- *     account it filters, and neither an older client nor an edit can change
- *     it.
+ *   - across restart, a saved filter is enforced until the owner edits it with its revision.
  */
 
 import "./synth-env.js";
@@ -292,7 +288,7 @@ describe("the filter editor, refused saves, owner-only routes and saved filters 
     expect(refused).toEqual({ status: 409, body: { error: "invalid-selection" } });
   });
 
-  test("after a restart with filter editing off, a saved filter holds for a new credential and nothing can change it", async () => {
+  test("a restart preserves the filter until an owner edits it with the current revision", async () => {
     const level = await levelFor(harness, approved);
     await closeConnection(approved);
     await closeFilterContext(context);
@@ -307,7 +303,7 @@ describe("the filter editor, refused saves, owner-only routes and saved filters 
     const saved = overview.levels.find((candidate) => candidate.id === level.id)!;
     expect(saved.rules).toEqual(level.rules);
 
-    // The editor still opens for the account a saved filter names, and for no other.
+    // Editors remain available on both accounts.
     const editor = await portalRequest(
       harness.gatewayUrl,
       portal,
@@ -315,13 +311,13 @@ describe("the filter editor, refused saves, owner-only routes and saved filters 
       `/admin/access/source-filters/${encodeURIComponent(THREADS)}`,
     );
     expect(editor.status).toBe(200);
-    const closed = await portalRequest(
+    const otherAccount = await portalRequest(
       harness.gatewayUrl,
       portal,
       "GET",
       `/admin/access/source-filters/${encodeURIComponent(COMMITS)}`,
     );
-    expect(closed.status).toBe(404);
+    expect(otherAccount.status).toBe(200);
 
     const legacy = await portalRequest(
       harness.gatewayUrl,
@@ -337,6 +333,14 @@ describe("the filter editor, refused saves, owner-only routes and saved filters 
     const direct = saved.rules.find((rule) => rule.capability === "direct")!;
     if (direct.capability !== "direct" || !direct.scopePolicies?.length)
       throw new Error("Missing saved filter");
+    afterRestart = await authorizeMcpClient(harness, {
+      ...names,
+      credentialLabel: "Credential after the restart",
+      existingGrantId: approved.grantId,
+    });
+    expect(await reads(afterRestart, threads.records.get("atlas-issue")!.id)).toBe(true);
+    expect(await reads(afterRestart, threads.records.get("garden-issue")!.id)).toBe(false);
+    expect(await reads(afterRestart, threads.records.get("sketches-issue")!.id)).toBe(false);
     const edit = await portalRequest(
       harness.gatewayUrl,
       portal,
@@ -357,15 +361,8 @@ describe("the filter editor, refused saves, owner-only routes and saved filters 
         ],
       },
     );
-    expect(edit.status).toBe(409);
-
-    afterRestart = await authorizeMcpClient(harness, {
-      ...names,
-      credentialLabel: "Credential after the restart",
-      existingGrantId: approved.grantId,
-    });
-    expect(await reads(afterRestart, threads.records.get("atlas-issue")!.id)).toBe(true);
-    expect(await reads(afterRestart, threads.records.get("garden-issue")!.id)).toBe(false);
-    expect(await reads(afterRestart, threads.records.get("sketches-issue")!.id)).toBe(false);
+    expect(edit.status).toBe(200);
+    expect(await reads(afterRestart, threads.records.get("atlas-issue")!.id)).toBe(false);
+    expect(await reads(afterRestart, threads.records.get("garden-issue")!.id)).toBe(true);
   }, 120_000);
 });

@@ -39,7 +39,6 @@ import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
 import { filterFieldsFor } from "@omnesis/gateway/src/access/filter-fields.js";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { GithubAccount } from "@omnesis/provider-github-synth";
 
@@ -184,7 +183,6 @@ describe("filter details: GitHub records carry their repository, and the list sa
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       universe: "repository-filters",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     harness.onStatusChange((change) => {

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { labFeatureEnabled } from "../lab/store.js";
-import { sourceFilterIndexingActive } from "./filter-indexing.js";
-import { hasSavedScopePolicySource } from "./scope-policy-source-index.js";
 import {
   agentDeviceAuthorizations,
   agentDeviceRevocationImpacts,
@@ -78,10 +75,6 @@ export class AccessService {
     private readonly writer: WriteGate,
     private readonly summaryReads?: Partial<AccessSummaryReads>,
   ) {}
-
-  hasSavedSourceFilters(sourceId: string): boolean {
-    return hasSavedScopePolicySource(this.reader, sourceId);
-  }
 
   isNativeAccessEditorDevice(deviceId: string): boolean {
     return !!this.reader
@@ -321,10 +314,7 @@ export class AccessService {
   /** Filter-enabled owner requests avoid materializing the overview on the event loop. */
   overviewForRequest() {
     if (!this.summaryReads?.filterAccessOverview) return Promise.resolve(this.overview());
-    return labFeatureEnabled(this.reader, "sourceFilters") ||
-      sourceFilterIndexingActive(this.reader)
-      ? this.summaryReads.filterAccessOverview()
-      : Promise.resolve(this.overview());
+    return this.summaryReads.filterAccessOverview();
   }
 
   /** The agent access requests waiting for the owner, without the rest of the overview. */

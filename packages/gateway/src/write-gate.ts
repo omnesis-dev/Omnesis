@@ -4141,7 +4141,6 @@ export function directWriteGate(db: Db): WriteGate {
     },
     setLabFlag: async (id, enabled) => {
       setLabFlag(db, id, enabled);
-      reconcileSourceFilterIndexing(db);
     },
     deleteDevAnnotation: async (id) => deleteDevAnnotation(db, id),
     beginAnswerTask: async (input) => beginAnswerTask(db, input),
