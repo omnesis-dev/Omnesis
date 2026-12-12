@@ -7,6 +7,57 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
 git rev-list --first-parent origin/main | grep -Fx "$CANDIDATE"
+prepare_ios() {
+  cd "$phone/ios"
+  echo 'DEVELOPMENT_TEAM = ' > Local.xcconfig
+  udid="$(node "$root/scripts/ci/prepare-ios-simulator.mjs")"
+  echo "OMNESIS_JOURNEY_IOS_UDID=$udid" >> "$GITHUB_ENV"
+  dest="platform=iOS Simulator,id=$udid"
+  xcodegen generate
+  export OMNESIS_IOS_PACKAGES_DIR="$scratch/packages"
+  "$phone/scripts/ci/resolve-ios-packages.sh" Omnesis
+  flags=(-clonedSourcePackagesDirPath "$OMNESIS_IOS_PACKAGES_DIR" -disableAutomaticPackageResolution)
+  node "$root/scripts/ci/wait-ios-destination.mjs" "$dest" "${flags[@]}"
+}
+
+if [[ "$RELEASE" == batch ]]; then
+  [[ "$PLATFORM" == ios && "$DIRECTION" == older-gateway ]]
+  case "$COHORT" in
+    remaining) releases=(v0.7.8 v0.8.0 v0.8.1) ;;
+    all) releases=(v0.7.0 v0.7.8 v0.8.0 v0.8.1) ;;
+    *) exit 2 ;;
+  esac
+  root="$PWD"
+  scratch="$(mktemp -d "${RUNNER_TEMP:?}/ios-batch.XXXXXXXX")"
+  phone="$scratch/phone"
+  git worktree add --detach "$phone" "$CANDIDATE"
+  prepare_ios
+  xcodebuild build-for-testing -project Omnesis.xcodeproj -scheme Omnesis -destination "$dest" \
+    "${flags[@]}" -derivedDataPath "$scratch/derived"
+  products="$scratch/derived/Build/Products"
+  find "$products" -type f \( -path '*/OmnesisTests.xctest/OmnesisTests' -o -path '*/Omnesis.app/Omnesis' -o -path '*/Omnesis.app/Omnesis.debug.dylib' \) \
+    -exec shasum -a 256 {} + > "$scratch/identity"
+  grep -F 'OmnesisTests.xctest/OmnesisTests' "$scratch/identity"
+  grep -F 'Omnesis.app/Omnesis' "$scratch/identity"
+  cd "$root"
+  failed=0
+  for release in "${releases[@]}"; do
+    echo "::group::Current iOS against $release"
+    # Reset both the app container and simulator keychain between pairings.
+    xcrun simctl shutdown "$udid"
+    xcrun simctl erase "$udid"
+    xcrun simctl boot "$udid"
+    xcrun simctl bootstatus "$udid" -b
+    if ! RELEASE="$release" IOS_BATCH="$scratch" IOS_UDID="$udid" bash scripts/ci/mixed-mobile.sh; then
+      echo "::error::Current iOS against $release failed"
+      failed=1
+    fi
+    echo "::endgroup::"
+  done
+  shasum -a 256 -c "$scratch/identity"
+  exit "$failed"
+fi
+
 case "$RELEASE" in
   v0.7.0) old=e5d983f12eaa9b7fb8158c23b413207f458140b2 ;;
   v0.7.8) old=262725707e839cf270c4c754e90a2fca14093e8c ;;
@@ -25,23 +76,29 @@ root="$PWD"
 scratch="$(mktemp -d "${RUNNER_TEMP:?}/mixed.XXXXXXXX")"
 phone="$scratch/phone"
 gateway="$scratch/gateway"
-git worktree add --detach "$phone" "$phone_sha"
+if [[ -n "${IOS_BATCH:-}" ]]; then
+  [[ "$PLATFORM" == ios && "$DIRECTION" == older-gateway ]]
+  phone="$IOS_BATCH/phone"
+  [[ "$(git -C "$phone" rev-parse HEAD)" == "$phone_sha" ]]
+else
+  git worktree add --detach "$phone" "$phone_sha"
+fi
 git worktree add --detach "$gateway" "$gateway_sha"
 (cd "$gateway" && scripts/ci/npm-ci.sh)
 
 # Select the historical suite by name. A removed or skipped test must fail.
 if [[ "$PLATFORM" == ios ]]; then
   source_file=ios/Tests/OmnesisTests/GatewayLiveE2ETests.swift
-  cd "$phone/ios"
-  echo 'DEVELOPMENT_TEAM = ' > Local.xcconfig
-  udid="$(node "$root/scripts/ci/prepare-ios-simulator.mjs")"
-  echo "OMNESIS_JOURNEY_IOS_UDID=$udid" >> "$GITHUB_ENV"
-  dest="platform=iOS Simulator,id=$udid"
-  xcodegen generate
-  export OMNESIS_IOS_PACKAGES_DIR="$scratch/packages"
-  "$phone/scripts/ci/resolve-ios-packages.sh" Omnesis
-  flags=(-clonedSourcePackagesDirPath "$OMNESIS_IOS_PACKAGES_DIR" -disableAutomaticPackageResolution)
-  node "$root/scripts/ci/wait-ios-destination.mjs" "$dest" "${flags[@]}"
+  if [[ -n "${IOS_BATCH:-}" ]]; then
+    cd "$phone/ios"
+    dest="platform=iOS Simulator,id=${IOS_UDID:?}"
+    flags=(-clonedSourcePackagesDirPath "$IOS_BATCH/packages" -disableAutomaticPackageResolution -derivedDataPath "$IOS_BATCH/derived")
+    action=test-without-building
+    shasum -a 256 -c "$IOS_BATCH/identity"
+  else
+    prepare_ios
+    action=test
+  fi
 elif [[ "$PLATFORM" == android ]]; then
   class=dev.omnesis.android.transport.e2e.GatewayLiveE2ETest
   source_file="android/core-transport/src/test/kotlin/${class//.//}.kt"
@@ -67,6 +124,10 @@ synth="$gateway/scripts/synth-gateway.sh"
 cleanup() {
   rm -f "$config"
   "$synth" stop >/dev/null
+  if [[ -n "${IOS_BATCH:-}" ]]; then
+    # Only the disposable gateway checkout. Each release gets its own state.
+    git -C "$root" worktree remove --force "$gateway"
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -102,7 +163,7 @@ node "$root/scripts/ci/native-e2e-pair.mjs" "$url" "$token" "$cert" "$PLATFORM" 
 
 if [[ "$PLATFORM" == ios ]]; then
   while read -r name; do flags+=("-only-testing:OmnesisTests/GatewayLiveE2ETests/$name"); done < "$scratch/names"
-  xcodebuild test -project Omnesis.xcodeproj -scheme Omnesis -destination "$dest" \
+  xcodebuild "$action" -project Omnesis.xcodeproj -scheme Omnesis -destination "$dest" \
     "${flags[@]}" -resultBundlePath "$scratch/live.xcresult"
   xcrun xcresulttool get test-results tests --path "$scratch/live.xcresult" > "$scratch/results.json"
   node --input-type=module - "$root" "$scratch" <<'JS'

@@ -488,15 +488,17 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        release: ${{ fromJSON(inputs.cohort == 'pilot' && '["v0.7.0"]' || inputs.cohort == 'remaining' && '["v0.7.8","v0.8.0","v0.8.1"]' || '["v0.7.0","v0.7.8","v0.8.0","v0.8.1"]') }}
+        # Group only runs explicitly selecting the current iOS app.
+        release: ${{ fromJSON(inputs.direction == 'older-gateway' && inputs.cohort != 'pilot' && '["batch"]' || inputs.cohort == 'pilot' && '["v0.7.0"]' || inputs.cohort == 'remaining' && '["v0.7.8","v0.8.0","v0.8.1"]' || '["v0.7.0","v0.7.8","v0.8.0","v0.8.1"]') }}
         direction: ${{ fromJSON(inputs.direction == 'older-phone' && '["older-phone"]' || inputs.direction == 'older-gateway' && '["older-gateway"]' || '["older-phone","older-gateway"]') }}
     runs-on: macos-26
-    timeout-minutes: 65
+    timeout-minutes: ${{ matrix.release == 'batch' && 115 || 65 }}
     env:
       CANDIDATE: ${{ inputs.candidate }}
       RELEASE: ${{ matrix.release }}
       DIRECTION: ${{ matrix.direction }}
       PLATFORM: ios
+      COHORT: ${{ inputs.cohort }}
       OMNESIS_RUNTIME_MODE: test
       OMNESIS_TELEMETRY: "off"
     steps:
