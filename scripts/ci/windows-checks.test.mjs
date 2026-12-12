@@ -131,6 +131,21 @@ describe("Windows CI coverage", () => {
     expect(config.jobs.windows.strategy["max-parallel"]).toBe(4);
   });
 
+  test("the aggregate deadline includes cold setup and every completed focused phase", () => {
+    const expression = workflow().jobs.windows["timeout-minutes"].slice(3, -2);
+    const minutes = (lane) => runInNewContext(expression, { matrix: { lane } });
+    // Observed hosted phases, not a per-test allowance: cold native setup,
+    // focused unit, spawned-gateway integration, and the private transport.
+    const measuredPhaseSeconds = [904, 1504, 194, 44];
+    const setupAndSuiteEnvelope = measuredPhaseSeconds.reduce((sum, seconds) => sum + seconds, 0);
+    expect(minutes("focused") * 60).toBeGreaterThanOrEqual(setupAndSuiteEnvelope + 10 * 60);
+    expect(minutes("focused")).toBeLessThanOrEqual(60);
+    expect(minutes("unit")).toBe(210);
+    expect(minutes("adapters")).toBe(60);
+    expect(minutes("e2e")).toBe(180);
+    expect(minutes("portal")).toBe(180);
+  });
+
   test("the complete unit lane configures real native ASR without expanding focused PR work", () => {
     const steps = workflow().jobs.windows.steps;
     const index = steps.findIndex(
