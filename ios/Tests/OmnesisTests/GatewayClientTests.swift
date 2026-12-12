@@ -157,6 +157,42 @@ final class GatewayClientTests: XCTestCase {
         XCTAssertNil(state)
     }
 
+    func testSourceIdentityNeverReadsOrWritesTheCursor() async throws {
+        let session = MockSession()
+        let base = try XCTUnwrap(URL(string: "https://localhost:18640"))
+        session.responder = { request in
+            self.makeResponse(status: 200, body: #"{"ok":true}"#, url: try XCTUnwrap(request.url))
+        }
+        let client = GatewayClient(baseURL: base, token: "fixture", session: session)
+        try await client.setSourceIdentity(sourceId: "photos:local", label: "Photos", icon: "image")
+
+        XCTAssertEqual(session.requests.count, 1)
+        let request = try XCTUnwrap(session.requests.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/sync-state/photos:local/meta")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+        let body = try XCTUnwrap(request.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["label", "icon", "family"])
+        XCTAssertEqual(json["label"] as? String, "Photos")
+        XCTAssertEqual(json["icon"] as? String, "image")
+        XCTAssertEqual(json["family"] as? [String: String], ["label": "Photos", "icon": "image"])
+    }
+
+    func testMissingMetadataRouteNeverFallsBackToSavingProgress() async throws {
+        let session = MockSession()
+        let base = try XCTUnwrap(URL(string: "https://localhost:18640"))
+        session.responder = { request in
+            self.makeResponse(status: 404, body: "{}", url: try XCTUnwrap(request.url))
+        }
+        let client = GatewayClient(baseURL: base, token: "fixture", session: session)
+        do {
+            try await client.setSourceIdentity(sourceId: "photos:local", label: "Photos", icon: "image")
+            XCTFail("Expected missing metadata route")
+        } catch GatewayClient.Error.notFound {}
+        XCTAssertEqual(session.requests.map { $0.url?.path }, ["/sync-state/photos:local/meta"])
+    }
+
     func testSetSyncStatePostsCursor() async throws {
         let session = MockSession()
         let base = try XCTUnwrap(URL(string: "http://mac.local:7600"))
