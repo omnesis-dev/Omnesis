@@ -3,6 +3,7 @@
 
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   clearSecretFileKeyCacheForTests,
@@ -94,7 +95,7 @@ test("an upgrade reports oversized legacy history and protects ordinary files wh
 
 test("a Brain transcript published during legacy conversion survives the upgrade pass", async () => {
   const { harness: h, configDir } = await protectedHarness(
-    "packages/collector/src/e2e/fixtures/content-protection-publication-entry.ts",
+    fileURLToPath(new URL("./fixtures/content-protection-publication-entry.ts", import.meta.url)),
   );
   const directory = join(configDir, "briefs", "transcripts");
   mkdirSync(directory, { recursive: true });
