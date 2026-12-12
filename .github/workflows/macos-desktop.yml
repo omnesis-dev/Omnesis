@@ -35,8 +35,9 @@ jobs:
             ui_tests: false
             system_icons: false
     runs-on: ${{ matrix.os }}
-    # The hosted Intel runner builds, tests and assembles the same app more slowly.
-    timeout-minutes: ${{ matrix.arch == 'x64' && 150 || 90 }}
+    # A cold Intel build includes analytics, both Swift configurations, Go and runtime qualification.
+    # Leave packaging its own budget after the native build and tests; command timeouts still apply.
+    timeout-minutes: ${{ matrix.arch == 'x64' && 210 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,17 +189,26 @@ jobs:
           fi
       - name: Assemble complete unsigned app and exercise bundled runtime
         run: |
+          package_phase() { printf 'desktop-package stage=%s at=%s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; }
           # Each job packages the app for its own architecture, so the Release build compiles that one only.
+          package_phase release-build
           xcodebuild -project macos/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop -configuration Release -destination 'platform=macOS' -derivedDataPath macos/build ONLY_ACTIVE_ARCH=YES CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
+          package_phase runtime-prepare
           node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos/build/Build/Products/Release/OmnesisRuntimeExec
+          package_phase runtime-smoke
           node scripts/desktop/smoke-runtime.mjs --runtime "$RUNNER_TEMP/desktop-runtime"
+          package_phase release-assembly
           node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+          package_phase release-archive
           ditto -c -k --keepParent "$RUNNER_TEMP/Omnesis.app" "$RUNNER_TEMP/Omnesis-unsigned.zip"
           # Keep the real Debug shell separate: development signing is not notarized Release qualification.
+          package_phase development-assembly
           mkdir "$RUNNER_TEMP/desktop-development"
           node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos/build/Build/Products/Debug/Omnesis.app --out "$RUNNER_TEMP/desktop-development/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+          package_phase development-archive
           ditto -c -k --keepParent "$RUNNER_TEMP/desktop-development/Omnesis.app" "$RUNNER_TEMP/Omnesis-development-unsigned.zip"
           cp macos/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"
+          package_phase complete
       - name: Upload unsigned build input (requires local signing)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
