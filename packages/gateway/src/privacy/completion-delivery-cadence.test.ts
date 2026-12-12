@@ -40,7 +40,7 @@ describe("approval completion scheduling", () => {
     }
   });
 
-  function fixture(withDecisionWake: boolean, failWake = false) {
+  function fixture() {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     vi.stubEnv("OMNESIS_SYNTHETIC", "0");
     const directory = mkdtempSync(join(tmpdir(), "omnesis-completion-cadence-"));
@@ -128,16 +128,11 @@ describe("approval completion scheduling", () => {
       return result;
     });
     stopPeriodic = () => periodic.stopAll();
-    const decisionWake = vi.fn(() => {
-      if (failWake) throw new Error("fictional wake failure");
-      periodic.kick(TASK_NAME);
-    });
     const privacyAdminService = new PrivacyAdminService({
       db,
       writeGate: writer,
       policyStore: new PrivacyPolicyStore(directory, { db, writeGate: writer }),
       now: () => Date.now(),
-      ...(withDecisionWake ? { onApprovalDecided: decisionWake } : {}),
     });
     const options = {
       writeGate: writer,
@@ -206,7 +201,6 @@ describe("approval completion scheduling", () => {
 
     return {
       calls,
-      decisionWake,
       enqueuePriorities,
       maxActiveDrains: () => maxActiveDrains,
       blockPrepare: () => {
@@ -230,116 +224,81 @@ describe("approval completion scheduling", () => {
     };
   }
 
-  it("leaves a newly approved answer pending until the idle tick when no decision wake is installed", async () => {
-    const f = fixture(false);
-    await vi.advanceTimersByTimeAsync(8_000);
-    expect(f.row()).toEqual({ status: "pending", attempts: 0 });
-    expect(f.calls).toEqual([]);
-    expect((await f.decide()).status).toBe(200);
-    await vi.advanceTimersByTimeAsync(29_999);
-    expect(f.calls).toEqual([]);
-    expect(f.row()).toEqual({ status: "pending", attempts: 0 });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
-    expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
-  });
-
-  it.each(["approve", "deny"] as const)(
-    "wakes the completion drain after %s commits without waiting for its idle timer",
-    async (action) => {
-      const f = fixture(true);
+  it.each([
+    ["http", "approve", "released"],
+    ["http", "deny", "denied"],
+    ["hook", "approve", "released"],
+    ["hook", "deny", "denied"],
+  ] as const)(
+    "keeps %s %s decisions on the existing idle cadence, including repeated decisions",
+    async (producer, action, status) => {
+      const f = fixture();
       await vi.advanceTimersByTimeAsync(8_000);
       expect(f.row()).toEqual({ status: "pending", attempts: 0 });
+      const decide = async () => {
+        if (producer === "hook") {
+          expect(await f.decideThroughHook(action)).toMatchObject({ status });
+        } else {
+          const response = await f.decide(action);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({ status });
+        }
+      };
+      await decide();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await decide();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await decide();
+      await vi.advanceTimersByTimeAsync(14_999);
       expect(f.calls).toEqual([]);
-      expect(f.decisionWake).not.toHaveBeenCalled();
-      const response = await f.decide(action);
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
-        status: action === "approve" ? "released" : "denied",
-      });
-      await vi.advanceTimersByTimeAsync(0);
+      expect(f.row()).toEqual({ status: "pending", attempts: 0 });
+      await vi.advanceTimersByTimeAsync(1);
       expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
       expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
-      expect(f.decisionWake).toHaveBeenCalledOnce();
       expect(f.enqueuePriorities).toEqual(["background", "background"]);
-    },
-  );
-
-  it.each(["approve", "deny"] as const)(
-    "wakes delivery after the approval hook commits %s through the shared service",
-    async (action) => {
-      const f = fixture(true);
-      await vi.advanceTimersByTimeAsync(8_000);
-      expect(f.calls).toEqual([]);
-      await expect(f.decideThroughHook(action)).resolves.toMatchObject({
-        status: action === "approve" ? "released" : "denied",
-      });
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(33_000);
       expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
-      expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
-      expect(f.decisionWake).toHaveBeenCalledOnce();
     },
   );
-
-  it("preserves the hook acknowledgement when its post-commit wake fails", async () => {
-    const f = fixture(true, true);
+  it("needs transport time in addition to the idle interval", async () => {
+    const f = fixture();
     await vi.advanceTimersByTimeAsync(8_000);
-    await expect(f.decideThroughHook()).resolves.toMatchObject({ status: "released" });
-    expect(f.decisionWake).toHaveBeenCalledOnce();
-    expect(f.row()).toEqual({ status: "pending", attempts: 0 });
+    const response = await f.decide();
+    expect(await response.json()).toMatchObject({ status: "released" });
+    f.blockPrepare();
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
-  });
-
-  it("does not wake delivery when the approval does not exist", async () => {
-    const f = fixture(true);
-    await vi.advanceTimersByTimeAsync(8_000);
-    expect((await f.decide("approve", "missing-approval")).status).toBe(404);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(f.decisionWake).not.toHaveBeenCalled();
-    expect(f.calls).toEqual([]);
-    expect(f.row()).toEqual({ status: "pending", attempts: 0 });
-  });
-
-  it("coalesces repeated terminal decisions without starting a second completion", async () => {
-    const f = fixture(true);
-    await vi.advanceTimersByTimeAsync(8_000);
-    expect((await f.decide()).status).toBe(200);
-    expect((await f.decide()).status).toBe(200);
+    expect(f.calls).toEqual(["answer-completion.prepare"]);
+    expect(f.row()).toEqual({ status: "claimed", attempts: 1 });
+    await vi.advanceTimersByTimeAsync(1);
+    f.releasePrepare();
     await vi.advanceTimersByTimeAsync(0);
     expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
     expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
-    expect(f.decisionWake).toHaveBeenCalledTimes(2);
-    expect(f.enqueuePriorities).toEqual(["background", "background"]);
   });
-
-  it("does not overlap an in-flight drain when another terminal decision wakes it", async () => {
-    const f = fixture(true);
+  it("leaves a held answer pending when a decision is missing", async () => {
+    const f = fixture();
     await vi.advanceTimersByTimeAsync(8_000);
+    expect((await f.decide("approve", "missing-approval")).status).toBe(404);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.calls).toEqual([]);
+    expect(f.row()).toEqual({ status: "pending", attempts: 0 });
+  });
+  it("does not overlap a drain when owner and hook decisions are repeated in flight", async () => {
+    const f = fixture();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect((await f.decide()).status).toBe(200);
     f.blockPrepare();
-    expect((await f.decide()).status).toBe(200);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(f.calls).toEqual(["answer-completion.prepare"]);
+    expect(await f.decideThroughHook()).toMatchObject({ status: "released" });
     expect((await f.decide()).status).toBe(200);
-    expect((await f.decide()).status).toBe(200);
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(f.calls).toEqual(["answer-completion.prepare"]);
     expect(f.maxActiveDrains()).toBe(1);
     f.releasePrepare();
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(0);
     expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
     expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
     expect(f.maxActiveDrains()).toBe(1);
-  });
-
-  it("keeps the committed decision successful when the wake fails and uses the normal periodic recovery", async () => {
-    const f = fixture(true, true);
-    await vi.advanceTimersByTimeAsync(8_000);
-    expect((await f.decide()).status).toBe(200);
-    expect(f.decisionWake).toHaveBeenCalledOnce();
-    expect(f.calls).toEqual([]);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
-    expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
   });
 });

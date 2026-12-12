@@ -661,8 +661,6 @@ export interface AgentLifecycleDeps {
   notifyPrivacyApproval?: (approvalId: string) => Promise<void>;
   /** Every newly held answer, as it is held; see AnswerService's `onApprovalHeld`. */
   onPrivacyApprovalHeld?: () => void;
-  /** A committed approval decision can make a native answer completion ready. */
-  onPrivacyApprovalDecided?: () => void;
   /** An answer's first disclosure to its agent; see AnswerService's `onEgressRecorded`. */
   onPrivacyEgressRecorded?: () => void;
   /** Best-effort push delivery for a turn that outlived its `notifyAfterMs` budget. */
@@ -985,7 +983,6 @@ export class AgentLifecycle {
         policyStore: privacyPolicyStore,
         writeGate: deps.writeGate,
         exchangeReads: deps.privacyExchangeReads,
-        onApprovalDecided: deps.onPrivacyApprovalDecided,
       }),
       disabledReason: undefined,
       agentConfig: {

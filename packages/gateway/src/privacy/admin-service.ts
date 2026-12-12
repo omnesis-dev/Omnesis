@@ -105,8 +105,6 @@ export interface PrivacyAdminServiceDeps {
   >;
   now?: () => number;
   releaseIdGen?: () => string;
-  /** Best-effort wake after a committed terminal approval decision. */
-  onApprovalDecided?: () => void;
   /**
    * Where the exchange pages are read. The gateway passes its read worker;
    * without one they read on `db`.
@@ -373,14 +371,14 @@ export class PrivacyAdminService {
     return getPrivacyApproval(this.deps.db, approvalId, this.now());
   }
 
-  async resolveApproval(
+  resolveApproval(
     approvalId: string,
     action: "approve" | "deny",
     requestContext: ApprovalResolutionRequestContext,
     expectedCandidateDigest?: string,
   ): Promise<AnswerResponse | null> {
     const tokenId = requestContext.tokenId ? TokenId(requestContext.tokenId) : null;
-    const response = await this.deps.writeGate.resolvePrivacyApproval({
+    return this.deps.writeGate.resolvePrivacyApproval({
       approvalId,
       action,
       ...(expectedCandidateDigest ? { expectedCandidateDigest } : {}),
@@ -392,18 +390,6 @@ export class PrivacyAdminService {
       releaseId: this.releaseIdGen(),
       now: this.now(),
     });
-    if (response && response.status !== "approval_required") {
-      try {
-        this.deps.onApprovalDecided?.();
-      } catch (error) {
-        // The decision is already committed; the periodic drain remains its
-        // recovery path if this best-effort wake is unavailable.
-        log.warn(
-          `Could not wake answer completion delivery: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-    return response;
   }
 
   listDecisions(limit: number): PrivacyDecisionSummary[] {

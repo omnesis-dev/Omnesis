@@ -56,6 +56,11 @@ const RELEASED_ANSWER =
   "The courier is Ridgeway Logistics.\n" +
   "Someone at Halden Press is expecting the pallet at the loading bay.";
 const execFileAsync = promisify(execFile);
+// See #1810 — completion waits include the idle cadence.
+// A held answer can wait for the completion worker's full 30-second idle
+// interval. Allow another 15 seconds for local transport and CI scheduling;
+// this is a bounded fixture wait, not a faster delivery promise.
+const NATIVE_COMPLETION_WAIT_MS = 30_000 + 15_000;
 
 describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
   let harness: SyntheticE2EHarness;
@@ -757,7 +762,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
         },
       );
       try {
-        await expect.poll(() => runs.length, { timeout: 30_000 }).toBe(1);
+        await expect.poll(() => runs.length, { timeout: NATIVE_COMPLETION_WAIT_MS }).toBe(1);
       } catch (cause) {
         const db = new Database(harness.getDbPath(), { readonly: true });
         try {
@@ -1071,7 +1076,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       };
       try {
         await expect
-          .poll(completionSnapshot, { timeout: 30_000 })
+          .poll(completionSnapshot, { timeout: NATIVE_COMPLETION_WAIT_MS })
           .toMatchObject({ runs: 2, completion: { status: "delivered", last_error: null } });
       } catch (error) {
         const inbox = new Database(join(stateDir, "omnesis", "integration.sqlite"), {
