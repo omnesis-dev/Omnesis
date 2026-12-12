@@ -335,10 +335,15 @@ final class DesktopAskStateTests: XCTestCase {
             reachedAtDeadline = nil
             try writeFacts("before-" + stage)
             let deadline = until ?? ContinuousClock.now + Self.stateDeadline
-            while !predicate(), ContinuousClock.now < deadline {
+            var reached = false
+            // A layout read can invalidate the next sample; retry within the same deadline.
+            while ContinuousClock.now < deadline {
+                if predicate(), predicate() { reached = true
+                    break
+                }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let reached = predicate() && ContinuousClock.now < deadline
+            reached = reached && ContinuousClock.now < deadline
             reachedAtDeadline = reached
             try writeFacts("after-" + stage)
             if !reached {
@@ -425,7 +430,9 @@ final class DesktopAskStateTests: XCTestCase {
                 document.isFlipped ? document.bounds.maxY - clip.bounds.maxY : clip.bounds.minY - document.bounds.minY
             }
             func isAtEnd() -> Bool {
-                remainingToEnd() <= 44 && (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) == nil
+                // Accessibility can realize lazy rows, so measure their physical end after the lookup.
+                let jumpAbsent = (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) == nil
+                return remainingToEnd() <= 44 && jumpAbsent
             }
             try await wait("native-end-after-initial-layout-or-resize", isAtEnd)
             let height = clip.bounds.height

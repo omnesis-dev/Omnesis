@@ -61,6 +61,11 @@ extension DesktopAskNativePositionTests {
         func jumpPresent() -> Bool {
             (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) != nil
         }
+        func atEnd(_ scroll: NSScrollView) -> Bool {
+            // Accessibility can realize lazy rows, so measure their physical end after the lookup.
+            let jumpAbsent = !jumpPresent()
+            return gap(scroll) <= 44 && jumpAbsent
+        }
         func record(_ stage: String) throws {
             facts.append([
                 "stage": stage,
@@ -76,10 +81,15 @@ extension DesktopAskNativePositionTests {
         }
         func wait(_ stage: String, _ condition: () throws -> Bool) async throws {
             let deadline = ContinuousClock.now + .seconds(15)
-            while try !condition(), ContinuousClock.now < deadline {
+            var reached = false
+            // A layout read can invalidate the next sample; retry within the same deadline.
+            while ContinuousClock.now < deadline {
+                if try condition(), try condition() { reached = true
+                    break
+                }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let reached = try condition() && ContinuousClock.now < deadline
+            reached = reached && ContinuousClock.now < deadline
             try record(stage)
             XCTAssertTrue(reached, "The real queued-end flow must reach: " + stage)
             if !reached { throw NSError(domain: "PendingEndFixture", code: 1) }
@@ -106,7 +116,7 @@ extension DesktopAskNativePositionTests {
             NotificationCenter.default.addObserver(forName: name, object: scroll, queue: .main) { _ in live.record() }
         }
         defer { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
-        try await wait("initial-native-end") { gap(scroll) <= 44 && !jumpPresent() }
+        try await wait("initial-native-end") { atEnd(scroll) }
         let clip = scroll.contentView
         let firstEarlier = max(0, clip.bounds.minY - clip.bounds.height / 2)
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: firstEarlier))
@@ -139,7 +149,7 @@ extension DesktopAskNativePositionTests {
         }
         XCTAssertEqual(live.value, 0, "Native clip input must not synthesize live-scroll notifications")
         try DesktopAccessibilityDriver.press("chat-jump-latest", in: hosting)
-        try await wait("next-actual-jump-reaches-native-end") { gap(scroll) <= 44 && !jumpPresent() }
+        try await wait("next-actual-jump-reaches-native-end") { atEnd(scroll) }
         XCTAssertEqual(live.value, 0)
     }
 }
