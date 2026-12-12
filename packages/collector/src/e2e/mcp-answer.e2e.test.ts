@@ -663,7 +663,6 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
   }, 120_000);
 
   test("delivers an approved chat answer to the original OpenClaw session after a plugin restart", async () => {
-    // See #1810 — retain the delivery stage when a restarted plugin does not resume.
     const enrolled = await pairedIntegrationAuthorization("openclaw", "approval restart");
     const stateDir = integrationHome("openclaw", enrolled);
     const sessionKey = "agent:main:telegram:dm:fictional-approval";

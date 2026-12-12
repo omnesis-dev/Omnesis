@@ -3166,6 +3166,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     previewStore,
     localMcp: () => localMcp.state(),
     portalSignals,
+    onPrivacyApprovalDecided: () => scheduler.kickPeriodic("privacy.completionDeliveryDrain"),
     onDoctorCleanupOwner: (owner) => {
       doctorCleanupOwner = owner;
     },
