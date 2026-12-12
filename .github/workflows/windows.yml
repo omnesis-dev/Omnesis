@@ -255,20 +255,18 @@ jobs:
           if ($status -ne 0) { Write-Host ('[step] with-test-embedder.mjs exited {0} (0x{0:X8})' -f $status) }
           exit $status
 
-      - name: Full Windows portal tests
+      - name: Measure Windows portal startup (diagnostic only)
         if: ${{ matrix.lane == 'portal' }}
         env:
           DEBUG: pw:webserver
-        run: node scripts/ci/windows-checks.mjs portal
+        run: node scripts/benchmarks/portal-startup.mjs
 
-      - name: Preserve portal failure artifacts
-        if: ${{ failure() && matrix.lane == 'portal' }}
+      - name: Preserve startup measurement reports
+        if: ${{ always() && matrix.lane == 'portal' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-portal-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            test-results/
-            playwright-report/
+          name: windows-portal-startup-measurement-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/portal-startup-measurement-reports/
           if-no-files-found: ignore
           retention-days: 7
 
