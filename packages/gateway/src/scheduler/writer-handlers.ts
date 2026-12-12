@@ -1923,15 +1923,13 @@ export const writerHandlers = {
   ): { openedEpisode: boolean } => recordAgentMessage(db, conversationId, now),
   "conversationReadState.forget": (db: Db, conversationIds: readonly string[]): void =>
     forgetConversationReadState(db, conversationIds),
-  // Each Lab write, including the one every startup makes, also brings filter
-  // indexing in line with the effective opt-in and the saved filters.
+  // The startup writer also activates the local filter index on upgraded stores.
   "lab.initialize": (db: Db, flags: Partial<LabFlags>) => {
     initializeLabFlags(db, flags);
     reconcileSourceFilterIndexing(db);
   },
   "lab.set": (db: Db, id: LabFeatureId, enabled: boolean) => {
     setLabFlag(db, id, enabled);
-    reconcileSourceFilterIndexing(db);
   },
   "devAnnotations.create": (db: Db, input: CreateDevAnnotationInput, now: number) =>
     createDevAnnotation(db, input, now),

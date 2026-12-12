@@ -7,7 +7,6 @@ import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { DeviceId, Scope, TokenId, type SourceFilter } from "@omnesis/types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { setLabFlag } from "../../lab/store.js";
 
 import {
   createCorpusAuthorization,
@@ -50,8 +49,6 @@ const NOTES = "fictional-notes:vault";
 
 /** Keys no response carried before source filters existed. */
 const FILTER_KEYS = [
-  "sourceFilters",
-  "sourceType",
   "scopes",
   "scopeReadiness",
   "filterRevision",
@@ -86,7 +83,6 @@ beforeEach(() => {
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
   runMigrations(db as unknown as Database.Database);
-  setLabFlag(db as unknown as Database.Database, "sourceFilters", true);
   commitPrivacyPolicy(db, {
     policy: "# Test policy\n\nAllow fictional summaries.\n",
     digest: "a".repeat(64),
@@ -249,7 +245,7 @@ describe("an install that never saved a source filter", () => {
     ).toEqual([{ capability: "direct", source_mode: "denylist", source_ids: `["${NOTES}"]` }]);
   });
 
-  test("the overview and the authorization look-up carry no key an older client never saw", async () => {
+  test("the overview adds filter availability without changing unfiltered grant rules", async () => {
     const first = await startRequest();
     await decide(first.approvalId, {
       kind: "new-connection",
@@ -271,9 +267,9 @@ describe("an install that never saved a source filter", () => {
       const keys = keysOf(body);
       expect(FILTER_KEYS.filter((key) => keys.has(key))).toEqual([]);
     }
-    // A source is still described by the four fields it always had.
+    expect(overview.body.sourceFilters).toEqual({ enabled: true });
     expect(Object.keys(overview.body.sources[0]).sort()).toEqual(
-      ["available", "icon", "id", "name"].sort(),
+      ["available", "icon", "id", "name", "filterable", "sourceType"].sort(),
     );
   });
 

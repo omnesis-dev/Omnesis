@@ -17,10 +17,7 @@
 # high port with its own config dir and is stopped on exit.
 #
 # iOS runs `MobileJourneyUITests` and then `SourceFilterFolderGestureUITests`
-# on the simulator named by OMNESIS_JOURNEY_IOS_SIMULATOR. Source-filter
-# authoring is experimental, so that second class runs after the gateway is
-# restarted on the same corpus with OMNESIS_EXPERIMENTAL=1; the main journeys
-# keep the gateway the environment asks for. Android needs an emulator already
+# on the simulator named by OMNESIS_JOURNEY_IOS_SIMULATOR. Android needs an emulator already
 # booted and visible to adb — the CI lane boots one; locally, start your AVD
 # first — and runs `:app:connectedPlayDebugAndroidTest`, which holds only the
 # journeys.
@@ -616,12 +613,8 @@ if [[ "$PLATFORM" == android ]]; then
   exit
 fi
 
-# Source filters also need their own Lab choice. A source sends the lists its
-# filters pick from on its next sync once that choice is on, so every source
-# syncs now instead of at its interval.
-enable_source_filters() {
-  curl -skf -m 20 -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-    -X PUT --data '{"enabled":true}' "$URL/admin/lab/sourceFilters" >/dev/null
+# Publish lists before the filter journeys.
+sync_filter_lists() {
   local source_id
   for source_id in $(curl -skf -m 20 -H "Authorization: Bearer $TOKEN" "$URL/admin/sources" |
     python3 -c "import sys,json; print('\n'.join(s['id'] for s in json.load(sys.stdin)['items']))"); do
@@ -630,25 +623,14 @@ enable_source_filters() {
   done
 }
 
-# Source-filter authoring is experimental, so its journeys need a gateway
-# started with the gate on; the main journeys run on the gateway the
-# environment asks for. A full run restarts the gateway between the two on the
-# corpus it already indexed, so nothing is seeded or embedded twice.
-IOS_EXPERIMENTAL_CLASS=SourceFilterFolderGestureUITests
+IOS_FILTER_CLASS=SourceFilterFolderGestureUITests
 only="${OMNESIS_JOURNEY_ONLY:-}"
-if [[ "$only" != "$IOS_EXPERIMENTAL_CLASS"* ]]; then
-  start_gateway
-  wait_for_corpus
+start_gateway
+wait_for_corpus
+if [[ "$only" != "$IOS_FILTER_CLASS"* ]]; then
   run_ios stable MobileJourneyUITests
 fi
-if [[ -z "$only" ]]; then
-  "$ROOT/scripts/synth-gateway.sh" stop >>"$ARTIFACTS/gateway-start.log" 2>&1
-  OMNESIS_EXPERIMENTAL=1 start_gateway --no-seed
-elif [[ "$only" == "$IOS_EXPERIMENTAL_CLASS"* ]]; then
-  OMNESIS_EXPERIMENTAL=1 start_gateway
-fi
-if [[ -z "$only" || "$only" == "$IOS_EXPERIMENTAL_CLASS"* ]]; then
-  wait_for_corpus
-  enable_source_filters
-  run_ios experimental "$IOS_EXPERIMENTAL_CLASS"
+if [[ -z "$only" || "$only" == "$IOS_FILTER_CLASS"* ]]; then
+  sync_filter_lists
+  run_ios filters "$IOS_FILTER_CLASS"
 fi

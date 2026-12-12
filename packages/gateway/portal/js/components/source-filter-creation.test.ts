@@ -10,7 +10,6 @@ import { runSchemaSetup } from "../../../src/data/schema.js";
 import { createDevice } from "../../../src/data/repositories/DeviceRepository.js";
 import { createAccessLevel } from "../../../src/access/store-levels.js";
 import { publishList, publishProfile } from "../../../src/access/filter-test-utils.js";
-import { setLabFlag } from "../../../src/lab/store.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 const api = vi.hoisted(() => ({
   decideAccessAuthorization: vi.fn(),
@@ -43,10 +42,9 @@ const saved = {
 let db: Database.Database;
 let host: HTMLElement | undefined;
 beforeEach(() => {
-  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
   db = new Database(":memory:");
   runSchemaSetup(db);
-  setLabFlag(db, "sourceFilters", true);
   const device = createDevice(db, { name: "Fictional collector", kind: "collector" }).id;
   db.prepare(
     "INSERT INTO sources(id,type,account_id,device_id,created_at,updated_at) VALUES('fictional:one','fictional','one',?,1,1)",
@@ -113,7 +111,6 @@ test("new consent and management authorities use fresh revision/audience at the 
 });
 
 test("a cleared nonzero overlay can seed a fresh unfiltered level with authoring off", () => {
-  vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
   const state = { direct: { ...saved, scopePolicies: [] } };
   expect(newAuthorityFilterError(state, false)).toBeNull();
   const rules = serializeNewAuthorityRules(state);
@@ -129,19 +126,11 @@ test("a cleared nonzero overlay can seed a fresh unfiltered level with authoring
 });
 
 test.each([false, null, undefined])(
-  "filtered new authority is blocked without stripping restrictions when authoring is %s",
+  "portal blocks filtered creation without stripping restrictions when an older gateway reports authoring as %s",
   (enabled) => {
     const state = { direct: saved };
     expect(newAuthorityFilterError(state, enabled)).toContain("Choose an existing access level");
     expect(state.direct.scopePolicies).toEqual([policy]);
-    vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
-    expect(
-      createAccessLevel(db, {
-        name: "Fictional refused copy",
-        rules: serializeNewAuthorityRules(state),
-        actorTokenId: "owner",
-      }),
-    ).toEqual({ ok: false, error: "invalid-selection" });
   },
 );
 

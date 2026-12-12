@@ -148,7 +148,6 @@ function reads() {
 }
 
 /** Whether filter editing is on: these tests switch it with experimental mode. */
-const filterEditing = (): boolean => process.env.OMNESIS_EXPERIMENTAL === "1";
 
 beforeEach(() => {
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
@@ -174,14 +173,14 @@ afterEach(() => vi.unstubAllEnvs());
 describe("the editor", () => {
   test("page readiness never starts whole-account count passes", async () => {
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     expect((await service.readiness(SOURCE)).fields).toHaveLength(structure.fields.length);
     expect(fake.spies.sourceFilterFieldCounts).not.toHaveBeenCalled();
   });
 
   test("returns at once with counts pending, then ready once the background pass lands", async () => {
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     const first = await service.editor(SOURCE);
     expect(first).toMatchObject({
       sourceId: SOURCE,
@@ -215,7 +214,7 @@ describe("the editor", () => {
 
   test("takes the counts again when the account changes", async () => {
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     await service.editor(SOURCE);
     for (const pass of fake.fieldCounts) pass.pass.resolve(counts(1));
     await settle();
@@ -231,7 +230,7 @@ describe("the editor", () => {
   test("runs at most two background passes at once and starts the rest on a later request", async () => {
     structure.fields.push(field("extra.tagIds"));
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     await service.editor(SOURCE);
     expect(fake.fieldCounts.map((pass) => pass.field)).toEqual([
       "extra.labelIds",
@@ -258,7 +257,7 @@ describe("the editor", () => {
   test("retries a failed pass on the next request", async () => {
     structure.fields = [field("extra.labelIds")];
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     await service.editor(SOURCE);
     fake.fieldCounts[0]!.pass.reject(new Error("Synthetic worker failure"));
     await settle();
@@ -276,7 +275,7 @@ describe("the editor", () => {
   test("uses the source's live processed count and never invents a total", async () => {
     const fake = reads();
     structure.fields[0]!.state = { status: "resyncing", processed: 1, total: null, text: "" };
-    const service = new SourceFilterService(fake.port, filterEditing, undefined, undefined, () => ({
+    const service = new SourceFilterService(fake.port, undefined, () => ({
       processed: 23,
       total: 900,
     }));
@@ -300,7 +299,7 @@ describe("the editor", () => {
       }),
     ];
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing, undefined, () => "entries");
+    const service = new SourceFilterService(fake.port, () => "entries");
     const editor = await service.editor(SOURCE);
     expect(editor.resync).toMatchObject({
       state: "needs-resync",
@@ -329,7 +328,7 @@ describe("the editor", () => {
       fields: [field("extra.labelIds", { state: { status: "disconnected", text: "Gone." } })],
     };
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     const editor = await service.editor(SOURCE);
     expect(editor).toMatchObject({
       connected: false,
@@ -348,7 +347,7 @@ describe("the editor", () => {
 describe("the picker and the preview", () => {
   test("options list at once with null counts, then the counts", async () => {
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     const request = { sourceId: SOURCE, field: "extra.labelIds" };
     const first = await service.options(request);
     expect(first.items.map((item) => item.count)).toEqual([null, null]);
@@ -381,7 +380,7 @@ describe("the picker and the preview", () => {
         ],
       },
     });
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     const request = { sourceId: SOURCE, field: "extra.labelIds", includeRelatedRefs: true };
     const first = await service.options(request);
     expect(first.items[0]?.relatedRefs).toEqual([ref("opaque")]);
@@ -397,7 +396,7 @@ describe("the picker and the preview", () => {
 
   test("a preview is pending, then ready for the same draft, and a new draft takes its own pass", async () => {
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     expect(await service.preview(SOURCE, draft("L-1"))).toEqual({
       status: "pending",
       retryAfterMs: FILTER_COUNTS_RETRY_MS,
@@ -417,7 +416,7 @@ describe("the picker and the preview", () => {
 
   test("a preview the read refuses is a 400 naming the problem", async () => {
     const fake = reads();
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     await service.preview(SOURCE, draft("L-1"));
     fake.previews[0]!.pass.resolve({ ok: false, error: "invalid-filter" });
     await settle();
@@ -434,7 +433,7 @@ describe("limits and availability", () => {
       pending.push(read);
       return read.promise;
     });
-    const service = new SourceFilterService(fake.port, filterEditing);
+    const service = new SourceFilterService(fake.port);
     const calls = [1, 2, 3, 4].map(() => service.editor(SOURCE));
     await expect(service.editor(SOURCE)).rejects.toMatchObject({ status: 503 });
     expect(fake.spies.sourceFilterEditor).toHaveBeenCalledTimes(4);
@@ -448,25 +447,17 @@ describe("limits and availability", () => {
       expect(result.sourceId).toBe(SOURCE);
   });
 
-  test("without a read worker the screens are unavailable, and without filter editing they are not found", async () => {
-    await expect(
-      new SourceFilterService(undefined, filterEditing).editor(SOURCE),
-    ).rejects.toMatchObject({
+  test("without a read worker the screens are unavailable", async () => {
+    await expect(new SourceFilterService(undefined).editor(SOURCE)).rejects.toMatchObject({
       status: 503,
     });
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
     const fake = reads();
-    await expect(
-      new SourceFilterService(fake.port, filterEditing).editor(SOURCE),
-    ).rejects.toMatchObject({
-      status: 404,
-    });
-    const saved = new SourceFilterService(fake.port, filterEditing, (id) => id === SOURCE);
-    expect((await saved.editor(SOURCE)).sourceId).toBe(SOURCE);
+    expect((await new SourceFilterService(fake.port).editor(SOURCE)).sourceId).toBe(SOURCE);
   });
 
   test("the identifier check returns the canonical identifier or the sentence to show", () => {
-    const service = new SourceFilterService(undefined, filterEditing);
+    const service = new SourceFilterService(undefined);
     expect(service.identifier("phone", "00 1 (555) 010-0142")).toEqual({
       identifier: { type: "phone", value: "+15550100142" },
     });
@@ -480,8 +471,6 @@ test("provider progress never borrows a total measured in documents", async () =
   structure.fields[0]!.state = { status: "resyncing", processed: 600, total: 900, text: "" };
   const service = new SourceFilterService(
     reads().port,
-    filterEditing,
-    undefined,
     () => "messages",
     () => ({ processed: 23 }),
   );
@@ -498,11 +487,6 @@ test("after restart document-version progress is named as documents even for a m
   structure.fields = [
     field("extra.labelIds", { state: { status: "resyncing", processed: 62, total: 90, text: "" } }),
   ];
-  const response = await new SourceFilterService(
-    reads().port,
-    filterEditing,
-    undefined,
-    () => "messages",
-  ).readiness(SOURCE);
+  const response = await new SourceFilterService(reads().port, () => "messages").readiness(SOURCE);
   expect(response.resync?.text).toBe("Resyncing Ledger: 62 of about 90 documents.");
 });

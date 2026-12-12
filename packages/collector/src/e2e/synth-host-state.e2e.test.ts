@@ -5,7 +5,6 @@ import "./synth-env.js";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { SyntheticE2EHarness } from "./synth-harness.js";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 
 const reads = vi.hoisted(() => ({
   armed: false,
@@ -37,7 +36,6 @@ beforeAll(async () => {
   harness = new SyntheticE2EHarness({
     gatewayMode: "synthetic-experimental",
     universe: "folder-filters",
-    labFeatures: SOURCE_FILTERS_LAB,
   });
   await harness.start();
 }, 240_000);

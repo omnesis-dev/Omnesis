@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ClientAssertionVerifier } from "../../access/client-assertion.js";
 import { PARLEY_PROFILE, publishProfile, publishList } from "../../access/filter-test-utils.js";
-import { setLabFlag } from "../../lab/store.js";
 import { AccessService } from "../../access/service.js";
 import { createExecutionBinding } from "../../access/store.js";
 import { authorizeInteractiveAccess } from "../../access/test-utils.js";
@@ -1317,7 +1316,6 @@ describe("MCP OAuth access routes", () => {
 
   test("an older phone cannot approve a filtered account missing from its review", async () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    setLabFlag(db, "sourceFilters", true);
     const device = createDevice(db, { name: "Synthetic collector", kind: "collector" }).id;
     const sourceId = "parley:one";
     db.prepare(
@@ -1348,7 +1346,6 @@ describe("MCP OAuth access routes", () => {
     });
     expect(created.response.status).toBe(201);
     const { level } = created.body as { level: { id: string; revision: number } };
-    setLabFlag(db, "sourceFilters", false);
     const registration = await registerClient();
     async function approve(selection: unknown) {
       const started = await app.request(authorizationUrl(registration.client_id, "state-review"));

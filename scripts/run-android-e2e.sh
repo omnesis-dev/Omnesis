@@ -19,8 +19,7 @@ export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-/tmp/omnesis-android-e2e}"
 # bind its port exits at once.
 export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-16700}"
 export OMNESIS_SYNTH_UNIVERSE="${OMNESIS_SYNTH_UNIVERSE:-e2e-minimal}"
-# The task transport case opts into its Lab feature, and the access-level case
-# turns on Source filters in the Lab below.
+# The task transport case opts into its Lab feature.
 export OMNESIS_EXPERIMENTAL=1
 
 URL="https://localhost:${OMNESIS_GATEWAY_PORT}"
@@ -72,11 +71,7 @@ fi
 
 TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
 
-# The access-level case authors source filters, which need their own Lab choice.
-curl -skf -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -X PUT --data '{"enabled":true}' "${URL}/admin/lab/sourceFilters" >/dev/null
-# Filter lists reach the gateway on each source's next sync once the opt-in
-# is on, so sync every source now instead of waiting for its interval.
+# Publish the filter lists before the access-level cases.
 for source_id in $(curl -skf -H "Authorization: Bearer $TOKEN" "${URL}/admin/sources" |
   python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(s['id'] for s in d.get('items', d.get('sources', []))))"); do
   curl -sk -o /dev/null -H "Authorization: Bearer $TOKEN" -X POST \
