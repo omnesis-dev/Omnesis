@@ -252,7 +252,7 @@ class AdminClientTest {
             ),
         )
         server.takeRequest().also {
-            assertEquals("/admin/access/authorizations/approval%2Fexample/decision", it.path)
+            assertEquals("/admin/access/authorizations/approval%2Fexample/decision?sourceFilterReview=1", it.path)
             assertEquals(
                 OmnesisJson.parseToJsonElement(
                     """{"decision":"approve","selection":{"kind":"connect","credentialLabel":"Northstar Assistant","rules":[{"capability":"direct","sources":{"mode":"allowlist","sourceIds":["notes:fictional"]}}]}}""",

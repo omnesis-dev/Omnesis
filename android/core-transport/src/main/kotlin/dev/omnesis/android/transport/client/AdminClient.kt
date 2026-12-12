@@ -296,6 +296,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.postJsonSegmentsDiscarding(
             listOf("admin", "access", "authorizations", id, "decision"),
             decision.toWireJson(),
+            query = mapOf("sourceFilterReview" to "1"),
         )
     }
 

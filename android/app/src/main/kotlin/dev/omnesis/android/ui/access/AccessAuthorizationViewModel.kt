@@ -504,6 +504,12 @@ class AccessAuthorizationViewModel @Inject constructor(
             refreshStaleChoices(current)
             return
         }
+        if (code == "source-filter-review-required") {
+            _state.update {
+                it.copy(deciding = false, actionError = "Review this connection’s source filters in the Omnesis portal before approving access.")
+            }
+            return
+        }
         if (code == "level-name-taken") {
             // The name is asked on the Connection step, so that is where it is corrected.
             _state.update {
