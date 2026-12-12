@@ -46,6 +46,51 @@ class PushRefusalLedgerTest {
     }
 
     @Test
+    fun `a reset starts a fresh budget for the same page`() {
+        repeat(RefusalPolicy.MAX_REFUSALS) { ledger().noteRefusal("page-1", t0, writeEpoch = 0) }
+        val later = t0.plus(RefusalPolicy.GRACE)
+        assertTrue(ledger().noteRefusal("page-1", later, writeEpoch = 0))
+        assertFalse(ledger().noteRefusal("page-1", later, writeEpoch = 1))
+        ledger().clearRun("page-1", writeEpoch = 0)
+        assertEquals(1, ledger().openRun?.count)
+        ledger().clearRun("page-1", writeEpoch = 1)
+        assertNull(ledger().openRun)
+    }
+
+    @Test
+    fun `a restart between writes cannot transfer an exhausted refusal budget to a new generation`() {
+        repeat(RefusalPolicy.MAX_REFUSALS) { ledger().noteRefusal("page-1", t0, writeEpoch = 0) }
+        val original = store.toMap()
+        val later = t0.plus(RefusalPolicy.GRACE)
+        for (interruption in 1..3) {
+            store.clear()
+            store.putAll(original)
+            var writes = 0
+            val device = PushRefusalLedger(
+                sourceId = "example-source:local",
+                keyPrefix = "omnesis.example.push",
+                read = { store[it] },
+                write = { key, value ->
+                    if (++writes <= interruption) store[key] = checkNotNull(value)
+                },
+            )
+            device.noteRefusal("page-1", later, writeEpoch = 1)
+            assertFalse(ledger().noteRefusal("page-1", later, writeEpoch = 1))
+        }
+    }
+
+    @Test
+    fun `confirming a skip does not clear a later refusal`() {
+        val ledger = ledger()
+        repeat(RefusalPolicy.MAX_REFUSALS) { ledger.noteRefusal("page-1", t0) }
+        val first = ledger.openRun
+        ledger.noteRefusal("page-2", t0)
+        val marker = ledger.recordSkipped("page-1", t0, first)
+        assertEquals(RefusalPolicy.MAX_REFUSALS, marker.refusals)
+        assertEquals("page-2", ledger.openRun?.unitKey)
+    }
+
+    @Test
     fun `time alone never spends the budget`() {
         val l = ledger()
         assertFalse(l.noteRefusal("page-1", t0))

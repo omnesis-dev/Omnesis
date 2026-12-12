@@ -9,6 +9,7 @@ import dev.omnesis.android.transport.DeliveryEvidence
 import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
 import dev.omnesis.android.transport.LiveSyncPass
+import dev.omnesis.android.transport.RefusalRun
 import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.gatewayConnectionAdvice
 import dev.omnesis.android.transport.RetryOutcome
@@ -206,8 +207,30 @@ class HealthSyncCoordinator(
 
         reporter.begin()
         var processed = 0
+        var writeEpoch: Long? = null
+        val pendingSkips = mutableListOf<PendingSkip>()
+        suspend fun save(cursor: HealthCursor) {
+            persistCursor(cursor, writeEpoch)
+            // A refused cursor leaves the old unit eligible for replay.
+            for (skip in pendingSkips) {
+                val marker = settings.pushRefusals.recordSkipped(skip.description, skip.at, skip.run)
+                Log.w("Omnesis:health", "Skipped ${marker.unit} after ${marker.refusals} refusals")
+            }
+        }
+
+        suspend fun savePartial(cursor: HealthCursor) {
+            try {
+                save(cursor)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the original page failure or pause. The next pass reads the saved position.
+            }
+        }
+
         try {
             val existing = analytics.getSyncState(SOURCE_ID)
+            writeEpoch = existing?.wipeEpoch
             val loaded = HealthCursor.fromJsonElement(existing?.cursor)
 
             val outcome = sourceFactory().sync(loaded, reporter) { page ->
@@ -227,7 +250,9 @@ class HealthSyncCoordinator(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (classifyGatewayFailure(e) == GatewayFailureKind.PERMANENT) giveUpOrRethrow(page.unit, e)
+                    if (classifyGatewayFailure(e) == GatewayFailureKind.PERMANENT) {
+                        giveUpOrRethrow(page.unit, writeEpoch, pendingSkips)
+                    }
                     throw e
                 }
                 // The gateway can accept the request (200) yet decline this
@@ -237,7 +262,7 @@ class HealthSyncCoordinator(
                 resp.rejected.firstOrNull { it.sourceId == SOURCE_ID }?.let {
                     throw SourceRejectedException(it.reason)
                 }
-                settings.pushRefusals.clearRun(page.unit.key)
+                settings.pushRefusals.clearRun(page.unit.key, writeEpoch)
                 settings.pushRefusals.blocked = false
                 processed += page.records.size + page.deletedIds.size
             }
@@ -248,7 +273,7 @@ class HealthSyncCoordinator(
             // The gateway's last-synced time and the source's label/icon come
             // from this row, so a pass that moved nothing still writes it —
             // otherwise a pass where every type was skipped reads as never synced.
-            persistCursor(outcome.cursor)
+            save(outcome.cursor)
 
             if (outcome.failed.isNotEmpty()) {
                 val message = "Health Connect could not read: ${outcome.failed.joinToString()}. " +
@@ -266,18 +291,19 @@ class HealthSyncCoordinator(
             // partial cursor (pages up to — but not including — the rejected
             // one). Handle it specially: it's not an error.
             (e.cause as? SourceRejectedException)?.let {
-                return handleRejection(it.reason, partialCursor = e.cursor)
+                if (it.reason == "paused") savePartial(e.cursor)
+                return handleRejection(it.reason)
             }
             // Every page handed to onPage is already uploaded, so the
             // partially-advanced cursor is safe — and valuable: persist it
             // FIRST so the next pass doesn't re-read uploaded history, then
             // surface the failure.
-            runCatching { persistCursor(e.cursor) }
+            savePartial(e.cursor)
             emitError(e)
             noteAuthorityRefusal(e.cause ?: e)
             return classify(e.cause ?: e)
         } catch (e: SourceRejectedException) {
-            return handleRejection(e.reason, partialCursor = null)
+            return handleRejection(e.reason)
         } catch (e: Exception) {
             emitError(e)
             noteAuthorityRefusal(e)
@@ -300,6 +326,8 @@ class HealthSyncCoordinator(
     }
 
 
+    private data class PendingSkip(val description: String, val at: Instant, val run: RefusalRun?)
+
     /**
      * Count one refusal against the unit the refused page came from and, once
      * the run is exhausted, throw [HealthPageGivenUpException] so the sync
@@ -312,11 +340,10 @@ class HealthSyncCoordinator(
      * Health Connect: the marker is what says a re-sync of the source would
      * recover them.
      */
-    private fun giveUpOrRethrow(unit: HealthSyncUnit, cause: Exception) {
+    private fun giveUpOrRethrow(unit: HealthSyncUnit, writeEpoch: Long?, pendingSkips: MutableList<PendingSkip>) {
         val now = clock()
-        if (!settings.pushRefusals.noteRefusal(unit.key, now)) return
-        val marker = settings.pushRefusals.recordSkipped(unit.description, now)
-        Log.w("Omnesis:health", "Skipped ${marker.unit} after ${marker.refusals} refusals: ${cause.message}")
+        if (!settings.pushRefusals.noteRefusal(unit.key, now, writeEpoch)) return
+        pendingSkips += PendingSkip(unit.description, now, settings.pushRefusals.openRun)
         throw HealthPageGivenUpException(unit)
     }
 
@@ -326,19 +353,19 @@ class HealthSyncCoordinator(
      * `removed` disables syncing locally (the gateway already deleted the row
      * and won't resurrect it) so the source stops producing.
      */
-    private suspend fun handleRejection(reason: String, partialCursor: HealthCursor?): SyncResult {
+    private fun handleRejection(reason: String): SyncResult {
         if (reason == "paused") {
-            if (partialCursor != null) runCatching { persistCursor(partialCursor) }
             return SyncResult.SourcePaused("Health Connect is paused in Omnesis")
         }
         settings.healthConnectEnabled = false
         return SyncResult.SourceRemoved("Health Connect was removed in Omnesis")
     }
 
-    private suspend fun persistCursor(cursor: HealthCursor) {
+    private suspend fun persistCursor(cursor: HealthCursor, writeEpoch: Long?) {
         analytics.setSyncState(
             SOURCE_ID,
             SyncStateBody(
+                writeEpoch = writeEpoch,
                 cursor = cursor.toJsonElement(),
                 label = SOURCE_LABEL,
                 icon = HEALTH_CONNECT_ICON_DATA_URI,

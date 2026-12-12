@@ -337,6 +337,27 @@ class ActivitySegmentsSyncCoordinatorTest {
     }
 
     @Test
+    fun `a declined cursor cannot consume buffered events even when both uploads succeeded`() = runTest {
+        buffer.insertAll(queuedPair())
+        enqueueOk("""{"cursor":{"lastConsumedId":0},"wipeEpoch":4}""")
+        enqueueOk(); enqueueOk(); enqueueOk("""{"ok":false,"rejected":true}""")
+        val result = coordinator().syncNow()
+        assertTrue(result is ActivitySegmentsSyncCoordinator.SyncResult.Failed && result.retryable)
+        assertEquals(2, buffer.readAll().size)
+        assertEquals(3, writeRequestCount)
+        takeWriteRequest(); takeWriteRequest()
+        assertEquals("4", body(takeWriteRequest())["writeEpoch"]!!.jsonPrimitive.content)
+
+        enqueueOk("""{"cursor":{"lastConsumedId":0},"wipeEpoch":5}""")
+        enqueueOk(); enqueueOk(); enqueueOk()
+        assertEquals(ActivitySegmentsSyncCoordinator.SyncResult.Success(2), coordinator().syncNow())
+        assertEquals(6, writeRequestCount)
+        takeWriteRequest(); takeWriteRequest()
+        assertEquals("5", body(takeWriteRequest())["writeEpoch"]!!.jsonPrimitive.content)
+        assertTrue(buffer.readAll().isEmpty())
+    }
+
+    @Test
     fun `a failed cursor write retains the raw events for an idempotent retry`() = runTest {
         buffer.insertAll(queuedPair())
         enqueueOk(); enqueueOk()
