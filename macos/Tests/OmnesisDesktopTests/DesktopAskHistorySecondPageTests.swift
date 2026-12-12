@@ -291,6 +291,7 @@ final class DesktopAskHistorySecondPageTests: XCTestCase {
         XCTAssertEqual(landmarkTurns.count, 1, "The visible fictional question identifies exactly one retained turn")
         let landmarkTurn = try XCTUnwrap(landmarkTurns.first)
         let beforeSecondPage = try XCTUnwrap(questionFrame(landmark.0))
+        let beforeSecondPageGap = try endGap()
         let firstPageHeight = try document().bounds.height
         try record("second-page-pending-reader-at-retained-first-page-question")
         try XCTUnwrap(secondRequest).complete(olderMessages("Second older", multipartFirstAnswer: true), nextCursor: nil, messageCount: 84)
@@ -299,7 +300,24 @@ final class DesktopAskHistorySecondPageTests: XCTestCase {
             return chat.engine.turns.count == 84 && !chat.engine.hasOlderMessages && exhaustedHeader
         }
         try await wait("multipart second page grew the actual native document") { try document().bounds.height > firstPageHeight }
-        try await Task.sleep(for: .milliseconds(100))
+        var previousRestorationY: CGFloat?
+        var previousRestorationGap: CGFloat?
+        try await wait("multipart second prepend restores the actual reader viewport") {
+            let restoredFrame = try questionFrame(landmark.0)
+            let restoredGap = try endGap()
+            if restoredFrame?.minY != previousRestorationY || restoredGap != previousRestorationGap {
+                facts.append([
+                    "stage": "multipart viewport readiness", "beforeY": beforeSecondPage.minY,
+                    "afterY": restoredFrame?.minY as Any? ?? NSNull(),
+                    "expectedNativeGap": beforeSecondPageGap, "nativeGap": restoredGap,
+                    "nativeOriginY": clip.bounds.minY,
+                ])
+                previousRestorationY = restoredFrame?.minY
+                previousRestorationGap = restoredGap
+            }
+            guard let restoredFrame else { return false }
+            return abs(restoredFrame.minY - beforeSecondPage.minY) <= pixel && abs(restoredGap - beforeSecondPageGap) <= pixel
+        }
         stage = "multipart second prepend retains the same first-page question at the same pixel"
         for _ in 0 ..< 3 {
             let after = try questionFrame(landmark.0)

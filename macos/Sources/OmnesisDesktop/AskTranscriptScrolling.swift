@@ -425,14 +425,17 @@ final class AskLiveScrollView: NSView {
                 }
             }
         clip.postsBoundsChangedNotifications = true
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
-        ) { [weak self, weak window, weak scroll, weak document, weak clip] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.matches(window: window, scroll: scroll, document: document, clip: clip) else { return }
-                self.publishGeometry()
-            }
-        })
+        clip.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            observers.append(NotificationCenter.default.addObserver(
+                forName: name, object: clip, queue: .main
+            ) { [weak self, weak window, weak scroll, weak document, weak clip] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.matches(window: window, scroll: scroll, document: document, clip: clip) else { return }
+                    self.publishGeometry()
+                }
+            })
+        }
         document.postsFrameChangedNotifications = true
         observers.append(NotificationCenter.default.addObserver(
             forName: NSView.frameDidChangeNotification, object: document, queue: .main
