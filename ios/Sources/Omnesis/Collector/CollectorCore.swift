@@ -463,9 +463,6 @@ public actor CollectorCore {
                 }
             }
             lastSyncAt[source.id] = Date()
-        } catch is GatewayClient.CursorRejected {
-            // A reset superseded this pass. Leave progress unset for the next wake.
-            wasCancelled = true
         } catch {
             // NSURLErrorCancelled (-999) means iOS suspended the process
             // mid-request (typical when an HKObserver background wake
@@ -480,13 +477,11 @@ public actor CollectorCore {
             let nsError = error as NSError
             let isCancelled = nsError.domain == NSURLErrorDomain
                 && nsError.code == NSURLErrorCancelled
-            if isCancelled || error is CancellationError {
+            // A gateway reset also interrupts the pass. The next wake
+            // refreshes its position without reporting this pass as complete.
+            if isCancelled || error is CancellationError || error is GatewayClient.CursorRejected {
                 wasCancelled = true
-                log
-                    .notice(
-                        // swiftlint:disable:next line_length
-                        "Sync for \(source.id, privacy: .private) cancelled mid-request (likely background suspension); leaving state unchanged for retry"
-                    )
+                log.notice("Sync for \(source.id, privacy: .private) interrupted; retrying on the next wake")
             } else {
                 errorMessage = String(describing: error)
                 log.error("Sync failed for \(source.id, privacy: .private): \(String(describing: error), privacy: .private)")

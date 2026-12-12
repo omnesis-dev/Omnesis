@@ -42,8 +42,11 @@ final class CursorEpochTests: XCTestCase {
         let store = CursorStore(gateway: gateway)
         let lifecycle = LifecycleLog()
         let core = CollectorCore(
-            gateway: gateway, buffer: buffer, cursorStore: store,
-            uploader: Uploader(gateway: gateway, buffer: buffer), sources: [source],
+            gateway: gateway,
+            buffer: buffer,
+            cursorStore: store,
+            uploader: Uploader(gateway: gateway, buffer: buffer),
+            sources: [source],
             onLifecycle: { await lifecycle.record($0) }
         )
         var writes = 0
