@@ -42,7 +42,7 @@ on:
       platforms:
         description: Which platforms' journeys to run
         type: choice
-        options: [both, ios, android, metadata]
+        options: [both, ios, android, metadata, replay]
         default: both
 
 # A newer push to a pull request replaces its run. Non-PR commits get separate
@@ -92,7 +92,7 @@ jobs:
 
   ios:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'android')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'replay' && inputs.platforms != 'android')) }}
     # The project requires Xcode 26; provision an available iPhone simulator
     # for that Xcode rather than assuming the image has a particular name.
     runs-on: macos-26
@@ -194,7 +194,7 @@ jobs:
     # runner and time limit of their own. They build the app themselves, with
     # code coverage.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'android')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'replay' && inputs.platforms != 'android')) }}
     runs-on: macos-26
     # About 5 min of setup, then a clean build and eight UI tests: 8 to 21 min
     # measured. A runner that fails to initialize costs about 3 min before its
@@ -277,7 +277,7 @@ jobs:
 
   android:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'ios')) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'replay' && inputs.platforms != 'ios')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -471,5 +471,52 @@ jobs:
           node scripts/ci/verify-mobile-meta.mjs
           git -C historical diff --exit-code HEAD -- packages package-lock.json
           echo "Verified paired iOS metadata on $EXPECTED"
+      - if: always() && steps.production-network.outcome == 'success'
+        run: scripts/ci/production-network.sh verify
+
+  replay:
+    if: github.event_name == 'workflow_dispatch' && inputs.platforms == 'replay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        gateway:
+          - 49c4dcc3d089b8384120dbf7a2ef5f5aa458753a
+          - 9fab2e764efb446fba2ce1addbbeaf8c1aa6c142
+    env:
+      OMNESIS_RUNTIME_MODE: test
+      OMNESIS_TELEMETRY: "off"
+      OMNESIS_E2E_DISABLE_ICON_FETCH: "1"
+      OMNESIS_E2E_DISABLE_RELEASE_CHECK: "1"
+      EXPECTED: ${{ matrix.gateway }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ matrix.gateway }}
+          path: historical
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - working-directory: historical
+        run: scripts/ci/npm-ci.sh
+      - name: Verify phone replay across resets
+        run: |
+          set -euo pipefail
+          unset OMNESIS_CLOUD_RELAY_URL
+          cd historical
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+          file=packages/collector/src/e2e/phone-replay-diagnostic.e2e.test.ts
+          [[ ! -e "$file" ]]
+          cp "../$file" "$file"
+          npm run test:e2e -- "$file"
+          git diff --exit-code HEAD -- packages package-lock.json
       - if: always() && steps.production-network.outcome == 'success'
         run: scripts/ci/production-network.sh verify
