@@ -156,7 +156,10 @@ class AccessAuthorizationViewModelTest {
 
     @Test fun a_required_filter_review_sends_the_owner_to_the_portal_without_retrying() = runTest(dispatcher) {
         loadReady()
-        gateway.decideBlock = { _, _ -> throw GatewayException.ServerError(409, "source-filter-review-required") }
+        gateway.decideBlock = { _, _ ->
+            gateway.decisionCalls++
+            throw GatewayException.ServerError(409, "source-filter-review-required")
+        }
         vm.decide(true, validSelection())
         advanceUntilIdle()
         assertNull(vm.state.value.completion)
