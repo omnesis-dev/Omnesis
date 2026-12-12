@@ -9,6 +9,13 @@ extension AdminClient {
     /// source indexed first. Only a gateway whose source listing carries
     /// `resyncModes` reads the mode; an older one ignores it and deletes.
     public func resyncSource(sourceId: String, mode: SourceResyncMode) async throws {
+        // A gateway can change at the same address while the confirmation is open.
+        // Check this account again before either the filter editor or Sources asks for an in-place read.
+        if mode == .inPlace {
+            let source = try await listSources(fresh: true).first { $0.id == sourceId }
+            guard source?.resyncModes?.contains(mode.rawValue) == true else { throw SourceResyncError.notOffered }
+            try Task.checkCancellation()
+        }
         struct Body: Encodable { let mode: String }
         let encodedId = sourceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sourceId
         _ = try await dispatch(

@@ -2706,10 +2706,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   is empty until it finishes, and items you had deleted one by one come back. Use it
                   when the indexed data must be rebuilt. The CLI asks before a from-scratch resync;
                   pass <code>--yes</code> in scripts. <strong>Resync</strong> on a source's page in
-                  the mobile apps offers the same two ways, in place selected. Pages captured by the
-                  browser extension cannot be resynced, because the gateway has nowhere to fetch
-                  them again from. A phone source has no Resync in the portal: resync it from the
-                  CLI or the mobile apps, and the phone sends its data again.
+                  the mobile apps offers the same two ways when supported. Before starting an
+                  in-place resync, the app checks that the gateway still offers it for that account.
+                  If it cannot confirm support, nothing starts. Update the gateway and reopen the
+                  account before trying again. Pages captured by the browser extension cannot be
+                  resynced, because the gateway has nowhere to fetch them again from. A phone source
+                  has no Resync in the portal: resync it from the CLI or the mobile apps, and the
+                  phone sends its data again.
                 </td>
               </tr>
               <tr>
