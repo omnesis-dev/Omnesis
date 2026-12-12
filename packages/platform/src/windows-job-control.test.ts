@@ -24,7 +24,10 @@ s.on('data',bytes=>{
    if(c.mode==='crash')process.exit(19);
   });
  }else if(c.mode==='cancel'&&bytes.length===1&&bytes[0]===1){
-  process.exitCode=7;s.write(Buffer.from([2]),()=>s.end());
+  process.exitCode=7;s.write(Buffer.from([2]),error=>{
+   if(error)process.exit(21);
+   process.stdout.write('joined:'+Date.now()+'\n');s.end();
+  });
  }
 });
 `;
@@ -140,6 +143,27 @@ it("cancels cooperatively once and preserves the helper's drained exit status", 
   expect(helper.child.kill("SIGTERM")).toBe(true);
   await value.closed;
   expect(await helper.exit).toEqual({ code: 7, signal: null });
+});
+it("observes a helper's completed join before fallback after a blocked check phase", async () => {
+  const value = control(),
+    helper = await launch(value, "cancel");
+  await helper.ready;
+  let cancelledAt = 0;
+  await new Promise<void>((resolve) =>
+    setImmediate(() => {
+      cancelledAt = Date.now();
+      helper.child.kill("SIGKILL");
+      // The helper remains runnable while this owner cannot dispatch pipe I/O.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
+      resolve();
+    }),
+  );
+  const failure = await value.closed.catch((error: unknown) => error);
+  const exit = await helper.exit;
+  const joinedAt = Number(/^joined:(\d+)$/mu.exec(helper.output())?.[1]);
+  expect(joinedAt, helper.output()).toBeLessThan(cancelledAt + 1_000);
+  expect(failure).toBeUndefined();
+  expect(exit).toEqual({ code: 7, signal: null });
 });
 it("an abort before authentication never permits payload start", async () => {
   const value = control(),
