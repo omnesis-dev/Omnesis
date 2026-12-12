@@ -14,8 +14,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { cacheManifest, copyCache, phaseSnapshot } from "../benchmarks/portal-startup.mjs";
+import { dirname, join } from "node:path";
+import {
+  cacheManifest,
+  copyCache,
+  measurementDirectories,
+  phaseSnapshot,
+} from "../benchmarks/portal-startup.mjs";
 
 const directories = [];
 function directory() {
@@ -25,6 +30,22 @@ function directory() {
 }
 afterEach(() => {
   for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+test("config and isolated transform temp retain the original Playwright parent context", () => {
+  const root = directory(),
+    originalTemporary = join(root, "system-temp");
+  mkdirSync(originalTemporary, { mode: 0o700 });
+  const first = measurementDirectories(join(root, "runner-temp"), originalTemporary, 1);
+  const second = measurementDirectories(join(root, "runner-temp"), originalTemporary, 2);
+  for (const layout of [first, second]) {
+    expect(dirname(layout.configuration)).toBe(originalTemporary);
+    expect(dirname(layout.temporary)).toBe(originalTemporary);
+    expect(existsSync(layout.configuration)).toBe(true);
+    expect(existsSync(layout.temporary)).toBe(true);
+  }
+  expect(first.configuration).not.toBe(second.configuration);
+  expect(first.temporary).not.toBe(second.temporary);
 });
 
 test("each boot starts with the same captured transform bytes without modifying the source", () => {

@@ -173,11 +173,32 @@ function readPhases(signal) {
   });
 }
 
-async function measure(runWindowsJob, number, scratch, reports, baseline, cacheNames) {
+export function measurementDirectories(scratch, originalTemporary, number) {
   const label = `boot-${String(number).padStart(2, "0")}`;
-  const directory = join(scratch, label),
-    temporary = join(directory, "tmp");
-  mkdirSync(temporary, { recursive: true, mode: 0o700 });
+  const directory = join(scratch, label);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // Match the ordinary Playwright fixture's immediate Windows parent policy.
+  // POSIX mode bits do not make nested runner-scratch directories private there.
+  const temporary = mkdtempSync(join(originalTemporary, "omnesis-portal-transform-"));
+  const configuration = mkdtempSync(join(originalTemporary, "omnesis-playwright-"));
+  return { directory, temporary, configuration };
+}
+
+async function measure(
+  runWindowsJob,
+  number,
+  scratch,
+  reports,
+  baseline,
+  cacheNames,
+  originalTemporary,
+) {
+  const label = `boot-${String(number).padStart(2, "0")}`;
+  const { directory, temporary, configuration } = measurementDirectories(
+    scratch,
+    originalTemporary,
+    number,
+  );
   const cache = cacheNames.map((name) => copyCache(join(baseline, name), join(temporary, name)));
   const controller = new AbortController();
   const samples = [],
@@ -278,8 +299,8 @@ async function measure(runWindowsJob, number, scratch, reports, baseline, cacheN
           TMP: temporary,
           TEMP: temporary,
           DEBUG: "pw:webserver",
-          OMNESIS_CONFIG_DIR: join(directory, "config"),
-          OMNESIS_PORTAL_TEST_CONFIG_DIR: join(directory, "config"),
+          OMNESIS_CONFIG_DIR: configuration,
+          OMNESIS_PORTAL_TEST_CONFIG_DIR: configuration,
           OMNESIS_PORTAL_TEST_PORT: "17800",
           OMNESIS_RUNTIME_MODE: "test",
           OMNESIS_TELEMETRY: "off",
@@ -378,7 +399,17 @@ export async function main() {
   const results = [];
   try {
     for (let number = 1; number <= RUNS; number++) {
-      results.push(await measure(runWindowsJob, number, scratch, reports, baseline, cacheNames));
+      results.push(
+        await measure(
+          runWindowsJob,
+          number,
+          scratch,
+          reports,
+          baseline,
+          cacheNames,
+          originalTemporary,
+        ),
+      );
       process.stdout.write(`Measured portal startup ${number}/${RUNS}; no correctness verdict\n`);
     }
   } finally {
