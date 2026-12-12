@@ -15,6 +15,7 @@ import {
   retireReplacedSignIns,
   selectionHasUsableAnswer,
 } from "./store-decisions.js";
+import { getGrantCapabilities } from "./store-rules.js";
 import { isLevelNameConflict } from "./store-level-writes.js";
 import {
   appendAudit,
@@ -347,6 +348,14 @@ export function decideAuthorizationRequest(
           ...(decision.levelId ? { levelId: decision.levelId } : {}),
         });
         if (!resolved) throw new DecisionRefusedError("inactive-grant");
+        // Check the resolved grant in this transaction so existing levels, replacements
+        // and device-bound reconnects all use the rules that would actually be granted.
+        if (
+          input.legacySourceReview &&
+          getGrantCapabilities(db, resolved.grantId).some((rule) => rule.scopePolicies?.length)
+        ) {
+          throw new DecisionRefusedError("source-filter-review-required");
+        }
         credentialId = randomUUID();
         db.prepare(
           `INSERT INTO principal_credentials (
