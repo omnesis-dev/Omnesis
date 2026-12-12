@@ -601,9 +601,25 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
         await options.fill("#exclusion-input", fixtureHost);
         await options.check("#exclusion-purge");
         await options.click("#exclusion-form button[type=submit]");
+        // See #1809 — retain the page's save result when exclusion rendering fails.
         await expect
-          .poll(() => options.locator("#exclusions").textContent(), { timeout: 20_000 })
-          .toContain(fixtureHost);
+          .poll(
+            () =>
+              options.evaluate(() => ({
+                exclusions: document.querySelector("#exclusions")?.textContent ?? null,
+                status: document.querySelector("#status")?.textContent ?? null,
+                statusKind: document.querySelector("#status")?.className ?? null,
+                input: (document.querySelector("#exclusion-input") as HTMLInputElement | null)
+                  ?.value,
+              })),
+            { timeout: 20_000 },
+          )
+          .toEqual({
+            exclusions: expect.stringContaining(fixtureHost),
+            status: expect.any(String),
+            statusKind: expect.any(String),
+            input: expect.any(String),
+          });
         expect(await options.locator("#status").textContent()).toMatch(/2 captured pages deleted/);
         await options.close();
 
