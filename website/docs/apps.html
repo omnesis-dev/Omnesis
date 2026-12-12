@@ -1369,6 +1369,13 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           set-aside batch as data that did not make it.
         </p>
 
+        <p>
+          If you request a resync during an iPhone or iPad sync, the gateway can reject progress
+          from the earlier pass. The app then stops reading and checks the gateway again on the next
+          sync. Uploads already queued on the phone can still arrive. With an older gateway that
+          accepts late progress, wait for the phone to finish syncing before requesting a resync.
+        </p>
+
         <h2 id="support">Mobile app support</h2>
         <p>
           When you <a href="./#help">ask for help</a> with a mobile-app issue, include the platform,

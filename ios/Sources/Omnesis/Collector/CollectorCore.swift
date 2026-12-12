@@ -395,7 +395,10 @@ public actor CollectorCore {
                 try await prepareSource?(source.id, source.multiDeviceMode)
                 preparedSourceIds.insert(source.id)
             }
-            var cursor = try await source.beginPass(cursor: cursorStore.load(for: source.id, refresh: true))
+            // Quote the epoch observed with this cursor on every page, even
+            // when a concurrent reset has already advanced the gateway.
+            let position = try await cursorStore.loadPosition(for: source.id, refresh: true)
+            var cursor = try await source.beginPass(cursor: position.cursor)
             passCursor = cursor
             var pages = 0
             // Cap to avoid runaway loops while a malformed source keeps
@@ -439,7 +442,8 @@ public actor CollectorCore {
                 try await cursorStore.save(
                     sourceId: source.id,
                     cursor: result.cursor,
-                    label: source.displayName
+                    label: source.displayName,
+                    writeEpoch: position.epoch
                 )
 
                 await emitProgress(Progress(
@@ -459,6 +463,9 @@ public actor CollectorCore {
                 }
             }
             lastSyncAt[source.id] = Date()
+        } catch is GatewayClient.CursorRejected {
+            // A reset superseded this pass. Leave progress unset for the next wake.
+            wasCancelled = true
         } catch {
             // NSURLErrorCancelled (-999) means iOS suspended the process
             // mid-request (typical when an HKObserver background wake
