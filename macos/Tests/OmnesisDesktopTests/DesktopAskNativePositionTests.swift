@@ -64,12 +64,18 @@ final class DesktopAskNativePositionTests: XCTestCase {
             return document.isFlipped ? document.bounds.maxY - target.contentView.bounds.maxY : target.contentView.bounds.minY - document
                 .bounds.minY
         }
+        func atEnd(_ target: NSScrollView) throws -> Bool {
+            // Accessibility can update row layout, so measure the physical end after the lookup.
+            let jump = try jumpPresent()
+            return gap(target) <= 44 && !jump
+        }
         func record(_ stage: String) throws {
-            try facts.append([
+            let jump = try jumpPresent()
+            facts.append([
                 "stage": stage, "nativeEndGap": scroll.map(gap) as Any? ?? NSNull(),
                 "nativeOriginY": scroll?.contentView.bounds.minY as Any? ?? NSNull(),
                 "documentHeight": scroll?.documentView?.bounds.height as Any? ?? NSNull(),
-                "jumpPresent": jumpPresent(), "liveNotificationCount": live.value,
+                "jumpPresent": jump, "liveNotificationCount": live.value,
             ])
             let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -79,10 +85,15 @@ final class DesktopAskNativePositionTests: XCTestCase {
         }
         func wait(_ stage: String, _ predicate: () throws -> Bool) async throws {
             let deadline = ContinuousClock.now + .seconds(15)
-            while try !predicate(), ContinuousClock.now < deadline {
+            var reached = false
+            // A layout read can invalidate the next sample; retry within the same deadline.
+            while ContinuousClock.now < deadline {
+                if try predicate(), try predicate() { reached = true
+                    break
+                }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let reached = try predicate() && ContinuousClock.now < deadline
+            reached = reached && ContinuousClock.now < deadline
             try record(stage)
             XCTAssertTrue(reached, "The actual native viewport must reach: " + stage)
             if !reached { throw NSError(domain: "NativePositionFixture", code: 1) }
@@ -94,8 +105,8 @@ final class DesktopAskNativePositionTests: XCTestCase {
         let transcript = try DesktopAccessibilityDriver.element("chat-transcript", in: hosting)
         let pixel = 1 / window.backingScaleFactor
         let matches = scrollViews(hosting).filter { candidate in
-            let frame = window.convertToScreen(candidate.convert(candidate.bounds, to: nil))
             let ax = transcript.accessibilityFrame()
+            let frame = window.convertToScreen(candidate.convert(candidate.bounds, to: nil))
             return candidate.window === window && abs(frame.minX - ax.minX) <= pixel && abs(frame.minY - ax.minY) <= pixel &&
                 abs(frame.width - ax.width) <= pixel && abs(frame.height - ax.height) <= pixel
         }
@@ -110,7 +121,7 @@ final class DesktopAskNativePositionTests: XCTestCase {
             NotificationCenter.default.addObserver(forName: name, object: target, queue: .main) { _ in live.record() }
         }
         defer { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
-        try await wait("native-end-before-clip-scroll") { try gap(target) <= 44 && !jumpPresent() }
+        try await wait("native-end-before-clip-scroll") { try atEnd(target) }
         let originBeforeScroll = target.contentView.bounds.minY
         let document = try XCTUnwrap(target.documentView)
         let clip = target.contentView
@@ -122,7 +133,8 @@ final class DesktopAskNativePositionTests: XCTestCase {
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: earlierY))
         target.reflectScrolledClipView(clip)
         try await wait("native-clip-scroll-stops-following") {
-            try abs(target.contentView.bounds.minY - originBeforeScroll) > 44 && gap(target) > 44 && jumpPresent()
+            let jump = try jumpPresent()
+            return abs(target.contentView.bounds.minY - originBeforeScroll) > 44 && gap(target) > 44 && jump
         }
         XCTAssertEqual(live.value, 0, "This is the non-wheel producer; do not fake live-scroll notifications")
         let originBeforeGrowth = target.contentView.bounds.minY
@@ -136,6 +148,7 @@ final class DesktopAskNativePositionTests: XCTestCase {
         }
         for _ in 0 ..< 3 {
             try await Task.sleep(for: .milliseconds(20))
+            let jump = try jumpPresent()
             XCTAssertEqual(
                 target.contentView.bounds.minY,
                 originBeforeGrowth,
@@ -143,11 +156,11 @@ final class DesktopAskNativePositionTests: XCTestCase {
                 "Tail growth must not pull the reader back to the newest answer"
             )
             XCTAssertGreaterThan(gap(target), 44)
-            XCTAssertTrue(try jumpPresent())
+            XCTAssertTrue(jump)
         }
         try record("earlier-position-retained-through-stream-growth")
         XCTAssertEqual(live.value, 0)
         try DesktopAccessibilityDriver.press("chat-jump-latest", in: hosting)
-        try await wait("actual-jump-returns-to-native-end") { try gap(target) <= 44 && !jumpPresent() }
+        try await wait("actual-jump-returns-to-native-end") { try atEnd(target) }
     }
 }

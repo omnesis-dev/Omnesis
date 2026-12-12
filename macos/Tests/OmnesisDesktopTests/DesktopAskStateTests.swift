@@ -430,7 +430,7 @@ final class DesktopAskStateTests: XCTestCase {
                 document.isFlipped ? document.bounds.maxY - clip.bounds.maxY : clip.bounds.minY - document.bounds.minY
             }
             func isAtEnd() -> Bool {
-                // Accessibility can realize lazy rows, so measure their physical end after the lookup.
+                // Accessibility can update row layout, so measure the physical end after the lookup.
                 let jumpAbsent = (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) == nil
                 return remainingToEnd() <= 44 && jumpAbsent
             }

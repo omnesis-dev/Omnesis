@@ -62,7 +62,7 @@ extension DesktopAskNativePositionTests {
             (try? DesktopAccessibilityDriver.element("chat-jump-latest", in: hosting)) != nil
         }
         func atEnd(_ scroll: NSScrollView) -> Bool {
-            // Accessibility can realize lazy rows, so measure their physical end after the lookup.
+            // Accessibility can update row layout, so measure the physical end after the lookup.
             let jumpAbsent = !jumpPresent()
             return gap(scroll) <= 44 && jumpAbsent
         }
