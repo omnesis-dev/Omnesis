@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -1614,7 +1615,7 @@ describe("executing a host's plan", () => {
   });
 
   test("a target started at the durable runtime boundary retains its exact source attestation", async () => {
-    const fixture = mkdtempSync(join(tmpdir(), "omnesis-update-attestation-"));
+    const fixture = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-update-attestation-")));
     const configDir = join(fixture, "config");
     const checkout = join(fixture, "source");
     const entry = join(checkout, "probe.mjs");
