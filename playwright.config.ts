@@ -71,10 +71,13 @@ export default defineConfig({
   webServer: {
     // Boot the real gateway under tsx — the same `npm run gateway` entrypoint
     // dev uses. NOT bun: there is no bun on the dev box or the CI runner.
-    command: "node --import tsx packages/gateway/src/index.ts",
+    command:
+      "node --import tsx --import ./scripts/lib/portal-startup-observer.mjs packages/gateway/src/index.ts",
+    stdout: "pipe",
     env: {
       OMNESIS_GATEWAY_PORT: String(port),
       OMNESIS_LOG_LEVEL: "warn",
+      OMNESIS_PORTAL_TEST_STARTUP_DIAGNOSTICS: "1",
       OMNESIS_CONFIG_DIR: tempDir,
       OMNESIS_DB_PATH: join(tempDir, "omnesis.db"),
       OMNESIS_ANALYTICS_DB_PATH: join(tempDir, "analytics.db"),
