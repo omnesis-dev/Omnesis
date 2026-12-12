@@ -42,7 +42,7 @@ on:
       platforms:
         description: Which platforms' journeys to run
         type: choice
-        options: [both, ios, android]
+        options: [both, ios, android, metadata]
         default: both
 
 # A newer push to a pull request replaces its run. Non-PR commits get separate
@@ -92,7 +92,7 @@ jobs:
 
   ios:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'android')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'android')) }}
     # The project requires Xcode 26; provision an available iPhone simulator
     # for that Xcode rather than assuming the image has a particular name.
     runs-on: macos-26
@@ -194,7 +194,7 @@ jobs:
     # runner and time limit of their own. They build the app themselves, with
     # code coverage.
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'android')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'pull_request' && needs.changes.outputs.ios == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'android')) }}
     runs-on: macos-26
     # About 5 min of setup, then a clean build and eight UI tests: 8 to 21 min
     # measured. A runner that fails to initialize costs about 3 min before its
@@ -277,7 +277,7 @@ jobs:
 
   android:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'ios')) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.android == 'true') || (github.event_name == 'workflow_dispatch' && inputs.platforms != 'metadata' && inputs.platforms != 'ios')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -418,3 +418,58 @@ jobs:
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
+  metadata:
+    if: github.event_name == 'workflow_dispatch' && inputs.platforms == 'metadata'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        gateway:
+          - e5d983f12eaa9b7fb8158c23b413207f458140b2 # v0.7.0
+          - 262725707e839cf270c4c754e90a2fca14093e8c # v0.7.8
+          - 7a27fdedb9b7685e059cabb2240a9ff9f7eada62 # v0.8.0
+          - 2ae3aa097c6ab49dc8dedc65a514c7f8e2062913 # v0.8.1
+          - 49c4dcc3d089b8384120dbf7a2ef5f5aa458753a
+    env:
+      OMNESIS_RUNTIME_MODE: test
+      OMNESIS_TELEMETRY: "off"
+      OMNESIS_E2E_DISABLE_ICON_FETCH: "1"
+      OMNESIS_E2E_DISABLE_RELEASE_CHECK: "1"
+      OMNESIS_GATEWAY_PORT: "18647"
+      OMNESIS_SYNTH_UNIVERSE: e2e-minimal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ matrix.gateway }}
+          path: historical
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - working-directory: historical
+        run: scripts/ci/npm-ci.sh
+      - name: Verify phone metadata without touching the cursor
+        env:
+          EXPECTED: ${{ matrix.gateway }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unset OMNESIS_CLOUD_RELAY_URL
+          [[ "$(git -C historical rev-parse HEAD)" == "$EXPECTED" ]]
+          export OMNESIS_CONFIG_DIR="$(mktemp -d "$RUNNER_TEMP/metadata.XXXXXXXX")"
+          trap 'historical/scripts/synth-gateway.sh stop >/dev/null' EXIT
+          historical/scripts/synth-gateway.sh start --no-seed >"$OMNESIS_CONFIG_DIR/startup.log" 2>&1
+          node scripts/ci/verify-mobile-meta.mjs
+          git -C historical diff --exit-code HEAD -- packages package-lock.json
+          echo "Verified paired iOS metadata on $EXPECTED"
+      - if: always() && steps.production-network.outcome == 'success'
+        run: scripts/ci/production-network.sh verify
