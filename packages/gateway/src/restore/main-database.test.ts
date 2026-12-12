@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, chmodSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DeviceId, SourceId, SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import {
   openEncryptedSqlite,
@@ -13,7 +13,7 @@ import {
   type EncryptedSqliteDatabase,
 } from "../sqlite-encryption.js";
 import { runSchemaSetup } from "../data/schema.js";
-import { runMigrations } from "../data/migrations.js";
+import * as migrations from "../data/migrations.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { createDatabase } from "../db.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
@@ -111,7 +111,7 @@ function create(name: string, key: Buffer | null): EncryptedSqliteDatabase {
   db.pragma("journal_mode = MEMORY");
   db.pragma("synchronous = OFF");
   runSchemaSetup(db as unknown as Db);
-  runMigrations(db as unknown as Db);
+  migrations.runMigrations(db as unknown as Db);
   runPostMigrationSchemaSetup(db as unknown as Db);
   chmodSync(join(dir, name), 0o600);
   return db;
@@ -704,6 +704,26 @@ test("completed and unfinished recording blobs and metadata survive reconstructi
   }
 });
 
+// See #1821 — committing every schema step to disk can exhaust the voice test's
+// budget on Windows. Only the new, empty fixture uses an in-memory journal
+// during migration. Restore the original settings before reconstructing data.
+function migrateVoiceFixture(db: Db, run: () => void): void {
+  expect(db.name).toBe(join(dir, "destination.db"));
+  const journal = db.pragma("journal_mode", { simple: true });
+  const synchronous = Number(db.pragma("synchronous", { simple: true }));
+  expect(journal).toBe("delete");
+  try {
+    db.pragma("journal_mode = MEMORY");
+    db.pragma("synchronous = OFF");
+    run();
+  } finally {
+    db.pragma(`synchronous = ${synchronous}`);
+    db.pragma("journal_mode = DELETE");
+    expect(db.pragma("synchronous", { simple: true })).toBe(synchronous);
+    expect(db.pragma("journal_mode", { simple: true })).toBe(journal);
+  }
+}
+
 test.each([false, true])(
   "keeps destination voice enrollment without importing the backup's owner identity (target enrolled: %s)",
   (enrolled) => {
@@ -731,14 +751,23 @@ test.each([false, true])(
     target.close();
     const sourceBefore = readFileSync(join(dir, "source.db"));
     const targetBefore = readFileSync(join(dir, "target.db"));
-    reconcileRestoredMainDatabase({
-      sourcePath: join(dir, "source.db"),
-      targetPath: join(dir, "target.db"),
-      destinationPath: join(dir, "destination.db"),
-      sourceKey,
-      targetKey,
-      destinationKey,
-    });
+    const migrate = migrations.runMigrations;
+    const spy = vi
+      .spyOn(migrations, "runMigrations")
+      .mockImplementationOnce((db, options) => migrateVoiceFixture(db, () => migrate(db, options)));
+    try {
+      reconcileRestoredMainDatabase({
+        sourcePath: join(dir, "source.db"),
+        targetPath: join(dir, "target.db"),
+        destinationPath: join(dir, "destination.db"),
+        sourceKey,
+        targetKey,
+        destinationKey,
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
     expect(readFileSync(join(dir, "source.db"))).toEqual(sourceBefore);
     expect(readFileSync(join(dir, "target.db"))).toEqual(targetBefore);
     expect(sqliteFileLooksPlaintext(join(dir, "destination.db"))).toBe(false);
