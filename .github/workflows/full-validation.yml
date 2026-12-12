@@ -1,284 +1,193 @@
+# Ephemeral history diagnostic only; this branch is not the candidate validation gate.
 name: full-validation
-
-run-name: "full-validation (${{ github.event_name }}${{ github.event_name == 'workflow_dispatch' && format(', lanes: {0}', inputs.lanes) || '' }})"
-
-# Main pushes run every Linux lane. Scheduled runs sweep every lane twice daily;
-# manual runs default to the same full sweep, on any branch: a patch release
-# cut on a release branch is validated by dispatching one there. Pull requests
-# into main or a release branch run the affected lanes, including macOS
-# whenever the scope planner selects it. Every main push keeps its own run; the
-# README badge combines completed Linux and full verdicts.
-#
-# Pull requests — fork pull requests included, once a maintainer approves the
-# run — execute with the plain `pull_request` trigger: a read-only token and no
-# secrets. No job in this suite reads a secret; keep it that way, and never
-# move a job that runs pull-request code to `pull_request_target`.
+run-name: "History prepend diagnostic (${{ github.sha }})"
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main, "release/**"]
-  schedule:
-    - cron: "17 1,13 * * *"
   workflow_dispatch:
     inputs:
       lanes:
-        description: Which validation lanes to run
+        description: Diagnostic workflow compatibility input
         type: choice
         options: [all, linux]
         default: all
-
-# A newer push to a pull request replaces its run: only the newest revision
-# can merge. Every push to `main` keeps its own run, keyed by commit, so a burst
-# of merges leaves no commit of `main` untested and a red verdict names the
-# merge that caused it.
-concurrency:
-  group: >-
-    full-validation-${{ github.event_name == 'pull_request'
-    && format('pr-{0}', github.event.pull_request.number)
-    || format('{0}-{1}-{2}-{3}', github.event_name, github.ref, github.sha, inputs.lanes || 'all') }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
-
+concurrency:
+  group: history-prepend-diagnostic-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
-  # Which lanes this run executes (scripts/nx/ci-scope.mjs). Main pushes run
-  # every Linux lane; schedules and full manual runs execute every lane. A pull request runs the Node lanes the Nx affected plan selects
-  # for its merge commit — the same plan as `npm run checks:plan` — the Android
-  # lane when that plan selects an Android bundle, and the native, install,
-  # Docker, harness and security lanes whose paths it touches. A shared input
-  # (lockfile, manifests, root configs, workflows, packages/core, the check
-  # runners), an unsupported path, or a planner failure runs every Linux lane.
-  # The macOS lanes (the macOS Node lane, the Swift linters, iOS, the Android
-  # screenshots, the Mac installer) run on a pull request only for the paths
-  # they cover, never for a shared input: GitHub gives the repository only a
-  # few macOS runners at a time, and main sweeps them twice daily. The one
-  # exception is iOS, which also runs when the plan selects an iOS bundle for
-  # a gateway wire path the app decodes.
-  scope:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      scope: ${{ steps.scope.outputs.scope }}
-      projects: ${{ steps.scope.outputs.projects }}
-      changed_files: ${{ steps.scope.outputs.changed_files }}
-      e2e_matrix: ${{ steps.scope.outputs.e2e_matrix }}
-      unit: ${{ steps.scope.outputs.unit }}
-      portal: ${{ steps.scope.outputs.portal }}
-      embedder: ${{ steps.scope.outputs.embedder }}
-      node_macos: ${{ steps.scope.outputs.node_macos }}
-      desktop: ${{ steps.scope.outputs.desktop }}
-      knip: ${{ steps.scope.outputs.knip }}
-      apple: ${{ steps.scope.outputs.apple }}
-      swift_lint: ${{ steps.scope.outputs.swift_lint }}
-      android: ${{ steps.scope.outputs.android }}
-      android_render: ${{ steps.scope.outputs.android_render }}
-      docker_image: ${{ steps.scope.outputs.docker_image }}
-      docker_smoke: ${{ steps.scope.outputs.docker_smoke }}
-      install_smoke: ${{ steps.scope.outputs.install_smoke }}
-      installer_coverage: ${{ steps.scope.outputs.installer_coverage }}
-      installer_release_skew: ${{ steps.scope.outputs.installer_release_skew }}
-      topology: ${{ steps.scope.outputs.topology }}
-      docker_security: ${{ steps.scope.outputs.docker_security }}
-      harness: ${{ steps.scope.outputs.harness }}
-      security_static: ${{ steps.scope.outputs.security_static }}
+  history-prepend:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: macos-26-intel
+            ui_tests: false
+            system_icons: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 210
+    env:
+      NODE_ENV: test
+      OMNESIS_RUNTIME_MODE: test
+      OMNESIS_TELEMETRY: "0"
+      TEST_RUNNER_NODE_ENV: test
+      TEST_RUNNER_OMNESIS_RUNTIME_MODE: test
+      TEST_RUNNER_OMNESIS_TELEMETRY: "0"
     steps:
-      # A pull request's revision is its merge commit, whose first parent is the
-      # base branch it merges into: the plan diffs the two.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          cache: ${{ github.event_name == 'pull_request' && 'npm' || '' }}
-
-      # Nx and the bundle matcher only; nothing here builds or runs product code.
-      - name: Install planner dependencies
-        if: ${{ github.event_name == 'pull_request' }}
-        run: npm ci --ignore-scripts --no-audit --no-fund
-
-      - id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          LANES: ${{ inputs.lanes || 'all' }}
-        run: node scripts/nx/ci-scope.mjs
-
-  node:
-    needs: scope
-    uses: ./.github/workflows/ci.yml
-    with:
-      target_sha: ${{ github.sha }}
-      scope: ${{ needs.scope.outputs.scope }}
-      projects: ${{ needs.scope.outputs.projects }}
-      changed_files: ${{ needs.scope.outputs.changed_files }}
-      e2e_matrix: ${{ needs.scope.outputs.e2e_matrix }}
-      run_unit: ${{ needs.scope.outputs.unit == 'true' }}
-      run_portal: ${{ needs.scope.outputs.portal == 'true' }}
-      run_embedder: ${{ needs.scope.outputs.embedder == 'true' }}
-      run_macos: ${{ needs.scope.outputs.node_macos == 'true' }}
-
-  knip:
-    needs: scope
-    if: ${{ needs.scope.outputs.knip == 'true' }}
-    uses: ./.github/workflows/knip.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  swift:
-    needs: scope
-    if: ${{ needs.scope.outputs.swift_lint == 'true' }}
-    uses: ./.github/workflows/swiftlint.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  ios:
-    needs: scope
-    if: ${{ needs.scope.outputs.apple == 'true' }}
-    uses: ./.github/workflows/ios.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  desktop:
-    needs: scope
-    if: ${{ needs.scope.outputs.desktop == 'true' }}
-    uses: ./.github/workflows/macos-desktop.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  android:
-    needs: scope
-    if: ${{ needs.scope.outputs.android == 'true' }}
-    uses: ./.github/workflows/android.yml
-    with:
-      target_sha: ${{ github.sha }}
-      run_render: ${{ needs.scope.outputs.android_render == 'true' }}
-
-  docker-smoke:
-    needs: scope
-    if: ${{ needs.scope.outputs.docker_smoke == 'true' }}
-    uses: ./.github/workflows/docker-smoke.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  install-smoke:
-    needs: scope
-    if: ${{ needs.scope.outputs.install_smoke == 'true' }}
-    uses: ./.github/workflows/install-smoke.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  # omnesis.dev serves main's installer, which installs the newest release:
-  # every CLI call it makes has to be one that release accepts.
-  installer-release-skew:
-    needs: scope
-    if: ${{ needs.scope.outputs.installer_release_skew == 'true' }}
-    uses: ./.github/workflows/installer-release-skew.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  topology:
-    needs: scope
-    if: ${{ needs.scope.outputs.topology == 'true' }}
-    uses: ./.github/workflows/topology-e2e.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  installer-coverage:
-    needs: scope
-    if: ${{ needs.scope.outputs.installer_coverage == 'true' }}
-    uses: ./.github/workflows/installer-coverage.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  harness:
-    needs: scope
-    if: ${{ needs.scope.outputs.harness == 'true' }}
-    uses: ./.github/workflows/harness-conformance.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  docker-security:
-    needs: scope
-    if: ${{ needs.scope.outputs.docker_security == 'true' }}
-    uses: ./.github/workflows/docker-e2e.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  docker-image:
-    needs: scope
-    if: ${{ needs.scope.outputs.docker_image == 'true' }}
-    uses: ./.github/workflows/docker.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  security-static:
-    needs: scope
-    if: ${{ needs.scope.outputs.security_static == 'true' }}
-    uses: ./.github/workflows/security-static.yml
-    with:
-      target_sha: ${{ github.sha }}
-
-  # One result for the whole suite: green only when every lane succeeded. On a
-  # lane whose scope switch is explicitly off may be skipped by design;
-  # for any lane the scope selected, a skip is a failure.
-  verdict:
-    if: ${{ !cancelled() }}
-    needs:
-      - scope
-      - node
-      - knip
-      - swift
-      - ios
-      - desktop
-      - android
-      - docker-smoke
-      - install-smoke
-      - installer-coverage
-      - installer-release-skew
-      - topology
-      - harness
-      - docker-security
-      - docker-image
-      - security-static
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Aggregate lanes
-        env:
-          RESULTS_JSON: ${{ toJSON(needs) }}
+          ref: ${{ github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - name: Show native toolchain
         run: |
-          node -e '
-            const results = JSON.parse(process.env.RESULTS_JSON);
-            const switches = {
-              knip: "knip",
-              swift: "swift_lint",
-              ios: "apple",
-              desktop: "desktop",
-              android: "android",
-              "docker-smoke": "docker_smoke",
-              "install-smoke": "install_smoke",
-              "installer-coverage": "installer_coverage",
-              "installer-release-skew": "installer_release_skew",
-              topology: "topology",
-              harness: "harness",
-              "docker-security": "docker_security",
-              "docker-image": "docker_image",
-              "security-static": "security_static",
-            };
-            const scopedOut = (id) => id in switches && results.scope.outputs[switches[id]] === "false";
-            const failed = Object.entries(results).filter(([id, {result}]) =>
-              result !== "success" && !(result === "skipped" && scopedOut(id)));
-            const lines = Object.entries(results).map(([id, value]) => `| ${id} | ${value.result} |`);
-            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-              ["## Full validation", "", `Scope: ${results.scope.outputs.scope ?? "unknown"}`, "", "| Lane | Result |", "| --- | --- |", ...lines, ""].join("\n"));
-            if (failed.length) {
-              console.error(`Lanes without success: ${failed.map(([id, value]) => `${id}=${value.result}`).join(", ")}`);
-              process.exit(1);
-            }
-          '
+          xcodebuild -version
+          swift --version
+      - name: Read pinned runtime version
+        id: runtime
+        run: |
+          echo "node=$(python3 -c 'import json; print(json.load(open("scripts/desktop/node-runtime.json"))["version"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          cache: npm
+      - name: Verify runner architecture
+        env:
+          EXPECTED_NODE_ARCH: ${{ matrix.arch }}
+        run: |
+          actual_arch=$(node -p process.arch)
+          if [ "$actual_arch" != "$EXPECTED_NODE_ARCH" ]; then
+            printf 'Expected Node architecture %s, observed %s\n' "$EXPECTED_NODE_ARCH" "$actual_arch" >&2
+            exit 1
+          fi
+      - name: Install build dependencies
+        run: scripts/ci/npm-ci.sh
+      - name: Prepare verified Node process fixture
+        run: node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out macos/.node-fixture --cache "$RUNNER_TEMP/desktop-node-cache"
+      - name: Prepare pinned Codex Keychain process fixture
+        run: node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out macos/.codex-keychain-fixture --cache "$RUNNER_TEMP/desktop-codex-cache"
+      - name: Prepare production backend composition fixture
+        run: node scripts/desktop/codex-backend-test-fixture.mjs --out macos/.codex-backend-fixture
+      - name: Restore SwiftPM packages
+        id: swiftpm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            macos/.build/repositories
+            macos/.build/checkouts
+            macos/.build/workspace-state.json
+            macos/Package.resolved
+          key: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('macos/Package.swift') }}
+          restore-keys: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Resolve SwiftPM packages
+        run: scripts/ci/resolve-swift-packages.sh macos
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate native project
+        working-directory: macos
+        run: xcodegen generate
+      - name: Verify the frozen original history source before building
+        run: |
+          python3 - <<'PYSOURCE'
+          import hashlib, json, os, pathlib
+          test = "macos/Tests/OmnesisDesktopTests/DesktopAskHistoryPrependTests.swift"
+          expected = "35b5d9fee897620846d7ca40d2994f6241f30f93031a13432c4ed9b4fbec46be"
+          paths = [test, "macos/Sources/OmnesisDesktop/AskTranscriptRows.swift", "macos/Sources/OmnesisDesktop/AskTranscriptScrolling.swift", ".github/workflows/full-validation.yml"]
+          hashes = {path: hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest() for path in paths}
+          receipt = {"commit": os.environ["GITHUB_SHA"], "phase": "before-debug-build", "files": hashes, "expectedTestSHA256": expected, "originalTestUnchanged": hashes[test] == expected}
+          output = pathlib.Path("evidence/history-trace-source.json")
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(receipt) + "\n")
+          if not receipt["originalTestUnchanged"]:
+              raise SystemExit("The original history fixture source did not match its frozen hash")
+          PYSOURCE
+      - name: Build and exercise native application
+        working-directory: macos
+        env:
+          DESKTOP_UI_TESTS: ${{ matrix.ui_tests }}
+          NODE_ENV: test
+          TEST_RUNNER_NODE_ENV: test
+          # xcodebuild hands TEST_RUNNER_-prefixed variables to the hosted tests without the prefix.
+          TEST_RUNNER_OMNESIS_SYSTEM_ICONS: ${{ matrix.system_icons && 'available' || 'unavailable' }}
+        run: |
+          set -euo pipefail
+          desktop_xcodebuild() {
+            xcodebuild \
+            -project OmnesisDesktop.xcodeproj \
+            -scheme OmnesisDesktop \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM='' \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=YES \
+            "$@"
+          }
+          collect_runner_signature() {
+            status=$?
+            trap - EXIT
+            node Tests/Support/normalize-test-runner-signature.mjs --inspect-products "$PWD/build/Build/Products/Debug" > build/test-runner-signature-after.json || true
+            cat build/test-runner-signature-after.json
+            exit "$status"
+          }
+          trap collect_runner_signature EXIT
+          desktop_xcodebuild build-for-testing
+          python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../evidence/readiness-diagnostics >/dev/null 2>&1 || true
+          node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug"
+          test_scope=(-only-testing:OmnesisDesktopTests/DesktopAskHistoryPrependTests/testOlderHTTPPageKeepsTheSameEarlierMessageAtTheSameViewportPosition)
+          # A test that stops making progress fails on its own, with a spindump in the result bundle, and the
+          # remaining tests run in a fresh runner instead of the hang holding the job until its timeout. The
+          # slowest hosted tests take under 30 s on Intel; XCTest rounds allowances up to whole minutes.
+          test_timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300)
+          desktop_xcodebuild -resultBundlePath build/DesktopTests.xcresult "${test_timeouts[@]}" "${test_scope[@]}" test-without-building 2>&1 | tee build/history-trace.log
+      - name: Require the exact original history test to pass without a skip
+        if: always()
+        working-directory: macos
+        run: |
+          python3 - <<'PYQUAL'
+          import json, pathlib, subprocess, sys
+          directory = pathlib.Path("build/history-qualification")
+          directory.mkdir(parents=True, exist_ok=True)
+          receipt = {"selector": "OmnesisDesktopTests/DesktopAskHistoryPrependTests/testOlderHTTPPageKeepsTheSameEarlierMessageAtTheSameViewportPosition", "qualified": False}
+          try:
+              result = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", "build/DesktopTests.xcresult"], capture_output=True, timeout=30)
+              (directory / "summary.json").write_bytes(result.stdout[:1024 * 1024])
+              (directory / "tool-stderr.txt").write_bytes(result.stderr[:65536])
+              if result.returncode != 0 or len(result.stdout) > 1024 * 1024:
+                  raise ValueError("The bounded XCTest summary was unavailable")
+              summary = json.loads(result.stdout)
+              keys = ["totalTestCount", "passedTests", "failedTests", "skippedTests"]
+              if not all(type(summary.get(key)) is int for key in keys):
+                  raise ValueError("The XCTest summary counts were invalid")
+              counts = {key: summary[key] for key in keys}
+              receipt["counts"] = counts
+              receipt["qualified"] = list(counts.values()) == [1, 1, 0, 0]
+          except Exception as error:
+              receipt["reason"] = type(error).__name__
+          (directory / "receipt.json").write_text(json.dumps(receipt) + "\n")
+          if not receipt["qualified"]:
+              sys.exit("The exact original history test did not pass without a skip")
+          PYQUAL
+      - name: Upload native renders and test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: history-prepend-diagnostic-${{ matrix.arch }}
+          path: |
+            /tmp/omnesis-macos-snapshots/
+            macos/build/DesktopTests.xcresult
+            macos/build/test-runner-signature-after.json
+            macos/build/history-trace.log
+            macos/build/history-qualification/
+            evidence/readiness-diagnostics/
+            evidence/history-trace-source.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: scripts/ci/production-network.sh verify
