@@ -136,6 +136,7 @@ export const FOCUSED_UNIT_FILES = [
   "packages/core/src/sqlite-snapshot-races.test.ts",
   "packages/gateway/src/sqlite-windows-wal-recovery.test.ts",
   "packages/gateway/src/near-dupes/NearDupDfStagingWorker.test.ts",
+  "packages/gateway/src/near-dupes/cpu-signing-equivalence.test.ts",
   "packages/core/src/sqlite-snapshot.test.ts",
   "packages/core/src/collector-pairing-state.test.ts",
   "evals/briefs/src/deepseek-lane.test.ts",
