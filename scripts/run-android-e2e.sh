@@ -86,12 +86,39 @@ FINGERPRINT="$(openssl x509 -fingerprint -sha256 -noout -in "$OMNESIS_CONFIG_DIR
 
 # Wait for at least one document to be ingested so search has something to return.
 echo "→ Waiting for the universe to ingest…"
+# See #1814 — refuse an empty corpus before pairing or running product assertions.
+ingestion_ready=0
 for _ in $(seq 1 90); do
   total=$(curl -sk -H "Authorization: Bearer $TOKEN" "${URL}/status" \
     | python3 -c "import sys,json; print(json.load(sys.stdin).get('documents',{}).get('total',0))" 2>/dev/null || echo 0)
-  [[ "${total:-0}" -ge 1 ]] && { echo "  ingested ${total} documents."; break; }
+  [[ "${total:-0}" -ge 1 ]] && { ingestion_ready=1; echo "  ingested ${total} documents."; break; }
   sleep 1
 done
+if [[ "$ingestion_ready" != 1 ]]; then
+  echo "No documents were ingested before the readiness deadline; refusing to pair or run Android suites." >&2
+  # Keep only capacity facts, excluding retention rules, source IDs and paths.
+  curl -skf -m 5 --max-filesize 65536 -H "Authorization: Bearer $TOKEN" "${URL}/admin/storage" |
+    python3 -c '
+import json, math, sys
+try:
+    raw = sys.stdin.buffer.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("oversized response")
+    pressure = json.loads(raw)["pressure"]
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    numeric = lambda d, keys: {k: d[k] for k in keys if k in d and number(d[k])}
+    result = numeric(pressure, ["measuredAt", "usageBytes", "validUntil"])
+    state = pressure.get("state")
+    result["state"] = state if state in ("normal", "warning", "blocked", "unknown") else "unknown"
+    result["reasons"] = [r for r in pressure.get("reasons", [])[:4] if r in ("quota", "disk-used", "disk-reserve", "measurement")]
+    result["policy"] = numeric(pressure.get("policy", {}), ["maxBytes", "maxDiskUsedPercent", "resumeMarginPercent", "measurementMaxAgeMs", "measurementIntervalMs", "minFreeBytes"])
+    result["volumes"] = [numeric(v, ["totalBytes", "availableBytes"]) for v in pressure.get("volumes", [])[:16]]
+    print("Storage pressure: " + json.dumps(result, allow_nan=False))
+except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+    sys.exit("Storage pressure diagnostics unavailable")
+' >&2 || echo "Storage pressure diagnostics unavailable" >&2
+  exit 1
+fi
 
 # The first suite reads the source catalogue, which the gateway gathers from
 # its collector; wait until that answers too.
