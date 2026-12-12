@@ -57,9 +57,7 @@ struct SourceFilterFieldStateView: View {
                         Button("Cancel", role: .cancel) {}
                         Button("Start resync", action: resync)
                     } message: {
-                        Text(
-                            "Rereading the whole account can take hours or days. Your sharing settings stay in effect."
-                        )
+                        Text(String(localized: "Rereading the whole account can take hours or days. Your sharing settings stay in effect."))
                     }
                 AccessProblemText(text: problem, top: 0)
             default:
