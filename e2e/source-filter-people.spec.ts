@@ -175,13 +175,17 @@ test("people search rows keep a small counting spinner and show a person's addre
   await expect(card.locator("li")).toHaveText(["jamie@example.io"]);
   await expect(rows.nth(1).locator("input")).toHaveAttribute("aria-describedby", /.+/);
 
-  // A narrow window has no room beside the list: the card goes under its row.
+  // A narrow window has no room beside the list: the card fits above or below its row without covering it.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.mouse.move(0, 0);
   await rows.nth(0).hover();
   await expect(card).toContainText("Maya Reeves");
   const rowBox = (await rows.nth(0).boundingBox())!;
-  expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
+  const narrowCard = (await card.boundingBox())!;
+  expect(narrowCard.y).toBeGreaterThanOrEqual(0);
+  expect(narrowCard.y + narrowCard.height).toBeLessThanOrEqual(844);
+  if (rowBox.y > 844 / 2) expect(narrowCard.y + narrowCard.height).toBeLessThanOrEqual(rowBox.y);
+  else expect(narrowCard.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
   await page.setViewportSize({ width: 1280, height: 720 });
 
   if (process.env.OMNESIS_GALLERY_DIR) {

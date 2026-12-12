@@ -272,24 +272,31 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
     .getByRole("button", { name: "Change Fictional project account content", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Everything except matching content", { exact: false }).check();
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-  // Labels wait for a resync; the owner starts it from here and watches it run.
-  const labelState = dialog.locator('.source-filter-field-state[aria-label="Labels"]');
+  const exclude = dialog.getByLabel("Everything except matching content", { exact: false });
+  const labelState = dialog.locator(".filter-preparation");
   await expect(labelState).toContainText(
     "Label filters need Fictional project account to be resynced.",
   );
   await expect(dialog.getByRole("searchbox", { name: "Search labels", exact: true })).toHaveCount(
     0,
   );
+  await expect(exclude).toHaveCount(0);
+  await expect(dialog.getByRole("searchbox")).toHaveCount(0);
   await labelState
     .getByRole("button", { name: "Resync Fictional project account", exact: true })
     .click();
+  expect(resyncs).toEqual([]);
+  await labelState.getByRole("button", { name: "Start resync", exact: true }).click();
   await expect(labelState).toContainText("Resyncing Fictional project account: 212 of about 900.", {
     timeout: 15_000,
   });
   await expect(labelState.locator("progress")).toHaveAttribute("value", "212");
   expect(resyncs).toEqual([{ mode: "in-place" }]);
+  await expect(exclude).toHaveCount(0);
+  labels = { status: "ready" };
+  await expect(exclude).toBeVisible({ timeout: 15_000 });
+  await exclude.check();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
   // A typed address goes through the gateway: refused with its sentence, then added in its spelling.
   await dialog.getByLabel("Value", { exact: true }).fill("not an address");
   await dialog.getByRole("button", { name: "Add", exact: true }).click();

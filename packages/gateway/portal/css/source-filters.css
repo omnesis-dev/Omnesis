@@ -151,7 +151,7 @@ p > .source-filter-spinner,
   outline-offset: 2px;
 }
 .guided-filter-editor :is(input[type="search"], .source-filter-typed input, select) {
-  border-color: color-mix(in srgb, var(--text-secondary) 60%, var(--bg-primary));
+  border-color: color-mix(in srgb, var(--text-secondary) 85%, var(--bg-primary));
 }
 
 .source-filter-actions {
