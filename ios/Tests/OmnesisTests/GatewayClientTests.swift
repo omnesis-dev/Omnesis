@@ -161,7 +161,7 @@ final class GatewayClientTests: XCTestCase {
         let session = MockSession()
         let base = try XCTUnwrap(URL(string: "https://localhost:18640"))
         session.responder = { request in
-            self.makeResponse(status: 200, body: #"{"ok":true}"#, url: try XCTUnwrap(request.url))
+            try self.makeResponse(status: 200, body: #"{"ok":true}"#, url: XCTUnwrap(request.url))
         }
         let client = GatewayClient(baseURL: base, token: "fixture", session: session)
         try await client.setSourceIdentity(sourceId: "photos:local", label: "Photos", icon: "image")
@@ -183,7 +183,7 @@ final class GatewayClientTests: XCTestCase {
         let session = MockSession()
         let base = try XCTUnwrap(URL(string: "https://localhost:18640"))
         session.responder = { request in
-            self.makeResponse(status: 404, body: "{}", url: try XCTUnwrap(request.url))
+            try self.makeResponse(status: 404, body: "{}", url: XCTUnwrap(request.url))
         }
         let client = GatewayClient(baseURL: base, token: "fixture", session: session)
         do {
