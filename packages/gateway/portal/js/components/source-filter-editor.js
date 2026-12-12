@@ -15,7 +15,6 @@ import { FilterPreview, retryCountsLabel, useSourceFilterPreview } from "./sourc
 import { rememberScopeLabels, useScopeLabelGeneration } from "./source-filter-labels.js";
 import {
   FilterFieldState,
-  fieldReady,
   filterApiError,
   resyncForFilters,
   useSourceFilterEditor,
@@ -53,6 +52,8 @@ export function SourceFilterEditor({
   const [step, setStep] = useState("mode");
   const [mode, setMode] = useState(savedPolicy ? policyFilterMode(savedPolicy) : "all");
   const [openField, setOpenField] = useState(null);
+  const submitting = useRef(false);
+  const [confirming, setConfirming] = useState(false);
   const [resync, setResync] = useState({ starting: false, error: "" });
   const heading = useRef(null);
   const pickerMemory = useRef(new Map());
@@ -88,22 +89,35 @@ export function SourceFilterEditor({
   const error = mode === "all" ? null : filterDraftError(draft);
   // A gone account's fields wait on nothing the owner can do; its notice says so once.
   const waiting = connected ? waitingFieldGroups(editor) : [];
-  const covered = new Set(waiting.flatMap((group) => group.fields.map((field) => field.field)));
-  const ready = (editor?.fields ?? []).filter(
-    (field) => fieldReady(field) && !covered.has(field.field),
-  );
+  const ready = connected && !waiting.length ? (editor?.fields ?? []) : [];
+  const filtersReady = ready.length > 0;
+  const needsSync = waiting.some((group) => group.state.status === "needs-resync");
+  // A saved restriction remains a draft until the owner explicitly replaces or removes it.
+  const preparation = html`<div class="filter-preparation">
+    ${!connected ? profileNotice : fields.error
+      ? html`<div class="source-filter-count-error" role="status"><p>${fields.error}</p><button type="button" class="btn-secondary" onClick=${fields.reload}>${retryCountsLabel()}</button></div>`
+      : !editor ? html`<p role="status">${t("filters.common.loading")}</p>` : profileNotice}
+    ${waiting.map((group) => html`<section class="source-filter-field-state" key=${group.key} aria-label=${group.name}>
+      <${FilterFieldState} source=${source} state=${group.state} starting=${resync.starting} error=${resync.error} onResync=${() => setConfirming(true)} confirming=${confirming} onCancel=${() => setConfirming(false)} onConfirm=${() => startResync()} />
+    </section>`)}
+  </div>`;
   const identifiers = ready.find((field) => field.capability === "person")?.identifiers ?? [];
   // A resync the owner started shows as starting until the gateway reports it.
   useEffect(() => {
-    if (resync.starting && !waiting.some((group) => group.state.status === "needs-resync"))
+    if (!needsSync) { submitting.current = false; setConfirming(false); }
+    if (resync.starting && !needsSync)
       setResync({ starting: false, error: "" });
   }, [editor]);
   const startResync = async () => {
+    if (submitting.current || !needsSync) return;
+    submitting.current = true;
+    setConfirming(false);
     setResync({ starting: true, error: "" });
     try {
       await resyncForFilters(source);
       fields.reload();
     } catch (failure) {
+      submitting.current = false;
       setResync({
         starting: false,
         error: filterApiError(failure, t("filters.editor.resyncError")),
@@ -119,7 +133,7 @@ export function SourceFilterEditor({
     selected.length > 0 &&
     selected.length < (savedPolicy.rules?.[0]?.match?.length ?? 0);
   // Counts never hold back Apply: the gateway checks the filter when the level is saved.
-  const applyBlocked = connected ? Boolean(error) : !narrowed;
+  const applyBlocked = connected ? !filtersReady || Boolean(error) : !narrowed;
   const title = readOnly
     ? t("filters.editor.titleSaved")
     : step === "mode"
@@ -173,7 +187,7 @@ export function SourceFilterEditor({
                   ["all", t("filters.editor.modeAll"), t("filters.editor.modeAllDetail")],
                   ["only", t("filters.editor.modeOnly"), t("filters.editor.modeOnlyDetail")],
                   ["except", t("filters.editor.modeExcept"), t("filters.editor.modeExceptDetail")],
-                ].map(
+                ].filter(([id]) => id === "all" || filtersReady).map(
                   ([id, label, detail]) =>
                     html`<label
                       ><input
@@ -184,6 +198,8 @@ export function SourceFilterEditor({
                       /><span><strong>${label}</strong><small>${detail}</small></span></label
                     >`,
                 )}
+                ${!filtersReady ? preparation : null}
+                ${!filtersReady && savedPolicy && mode !== "all" ? html`<p class="source-filter-mode-note">${t("filters.editor.savedKept")}</p>` : null}
                 ${savedPolicy && mode === "all" ? html`<p class="source-filter-mode-note">${t("filters.editor.removesSaved")}</p>` : null}
               </div>`
             : null
@@ -192,17 +208,9 @@ export function SourceFilterEditor({
           step === "builder" || readOnly
             ? html`<div class="filter-builder-stage">
                 ${!readOnly ? html`<div class="filter-builder-inputs">
+                      ${!filtersReady ? preparation : null}
                       ${
-                        !connected
-                          ? profileNotice
-                          : fields.error
-                            ? html`<div class="source-filter-count-error" role="status"><p>${fields.error}</p><button type="button" class="btn-secondary" onClick=${fields.reload}>${retryCountsLabel()}</button></div>`
-                            : !editor
-                              ? html`<p role="status">${t("filters.common.loading")}</p>`
-                              : profileNotice
-                      }
-                      ${
-                        ready.length
+                        filtersReady
                           ? html`<div class="filter-builder-searches">
                               ${ready.map(
                                 (field) =>
@@ -223,33 +231,19 @@ export function SourceFilterEditor({
                             </div>`
                           : null
                       }
-                      ${identifiers.length ? html`<${ExactIdentifierInput} types=${identifiers} selected=${selected} onToggle=${toggle} />` : null}
-                      ${waiting.map(
-                        (group) =>
-                          html`<section class="source-filter-field-state" key=${group.key} aria-label=${group.name}>
-                            <strong>${group.name}</strong>
-                            <${FilterFieldState}
-                              source=${source}
-                              state=${group.state}
-                              starting=${resync.starting}
-                              error=${resync.error}
-                              onResync=${startResync}
-                            />
-                          </section>`,
-                      )}
+                      ${filtersReady && identifiers.length ? html`<${ExactIdentifierInput} types=${identifiers} selected=${selected} onToggle=${toggle} />` : null}
                     </div>` : null}
                 <div class="filter-selection-heading">
                   <strong>${t("filters.editor.selectedHeading")}</strong
                   ><span>${t("filters.editor.selectedCount", { count: selected.length, n: formatNumber(selected.length) })}</span>
                 </div>
-                <${SourceFilterTable}
+                ${selected.length ? html`<${SourceFilterTable}
                   source=${source}
                   refs=${selected}
                   items=${freshItems}
                   pending=${connected && preview.pending}
-                  onRemove=${readOnly ? undefined : (ref) => toggle(ref)}
-                />
-                ${!selected.length && ready.length ? html`<p class="filter-selection-empty">${t("filters.editor.searchAbove")}</p>` : null}
+                  onRemove=${readOnly || (connected && !filtersReady) ? undefined : (ref) => toggle(ref)}
+                />` : html`<p class="filter-selection-empty">${t("filters.editor.searchAbove")}</p>`}
                 ${selected.length && connected ? html`<${FilterPreview} preview=${preview} />` : null}
                 ${!readOnly && connected && error && selected.length ? html`<p class="access-field-error" role="alert">${error}</p>` : null}
               </div>`
@@ -282,9 +276,10 @@ export function SourceFilterEditor({
                     ? html`<button
                         type="button"
                         class="btn-primary"
-                        onClick=${() => setStep("builder")}
+                        disabled=${!filtersReady && connected && !savedPolicy}
+                        onClick=${() => { if (filtersReady || savedPolicy || !connected) setStep("builder"); }}
                       >
-                        ${t("filters.editor.continue")}
+                        ${!filtersReady && savedPolicy && !fields.pending ? t("filters.editor.viewSaved") : t("filters.editor.continue")}
                       </button>`
                     : html`<button
                         type="button"
