@@ -24,6 +24,27 @@ final class AccessClientTests: XCTestCase {
 
     private let baseURL = URL(string: "https://gateway.example")!
 
+    func testOnlyLegacyWatchOffersNeedAHealthVersion() async {
+        let session = MockSession()
+        let client = AccessClient(baseURL: baseURL, token: "example", session: session)
+        let disabled = await client.offerWatchGrants(enabled: false, nativeEditing: false)
+        let current = await client.offerWatchGrants(enabled: true, nativeEditing: true)
+        XCTAssertFalse(disabled)
+        XCTAssertTrue(current)
+        XCTAssertTrue(session.requests.isEmpty)
+        for version in ["0.7.0", "0.8.1", "0.9.0", "0.10.0", "1.0.0", "unknown"] {
+            session.responseBody = #"{"version":"\#(version)"}"#
+            let offered = await client.offerWatchGrants(enabled: true, nativeEditing: false)
+            XCTAssertEqual(offered, !["0.7.0", "0.8.1"].contains(version))
+        }
+        XCTAssertEqual(session.requests.count, 6)
+        XCTAssertTrue(session.requests.allSatisfy { $0.url?.path == "/health" && $0.value(forHTTPHeaderField: "Authorization") == nil })
+        session.status = 503
+        session.responseBody = #"{"version":"0.8.1"}"#
+        let unavailable = await client.offerWatchGrants(enabled: true, nativeEditing: false)
+        XCTAssertTrue(unavailable)
+    }
+
     func testLookupUsesPairedBearerAndCodeOnly() async throws {
         let session = MockSession()
         session.responseBody = """

@@ -413,9 +413,10 @@ extension AccessAuthorizationSheet {
             // The overview contains client-independent authority choices, but
             // is intentionally fetched only after the code resolved.
             let loadedOverview = try await client.overview()
+            let watches = await offerWatchGrants(client)
             guard generation == ownedGeneration else { return }
             request = loadedRequest
-            openChoices(request: loadedRequest, overview: loadedOverview, lookup: envelope)
+            openChoices(request: loadedRequest, overview: loadedOverview, lookup: envelope, watches: watches)
         } catch {
             guard generation == ownedGeneration else { return }
             lookupError = accessAuthorizationLookupFailure(error, key: key)
@@ -542,10 +543,19 @@ extension AccessAuthorizationSheet {
             actionChoiceRefresh = .failed
             return
         }
+        let watches = await offerWatchGrants(client)
         let previous = choice
-        openChoices(request: request, overview: refreshed, lookup: lookup)
+        openChoices(request: request, overview: refreshed, lookup: lookup, watches: watches)
         choice = choice?.keepingNames(from: previous)
         actionChoiceRefresh = .refreshed
+    }
+
+    @MainActor
+    private func offerWatchGrants(_ client: AccessClient) async -> Bool {
+        await client.offerWatchGrants(
+            enabled: store.watchesEnabled,
+            nativeEditing: store.statusSnapshot?.capabilities.supportsAccessLevelEditing == true
+        )
     }
 
     /// Open the wizard on what a lookup proposes, over the overview taken
@@ -554,7 +564,8 @@ extension AccessAuthorizationSheet {
     private func openChoices(
         request: AccessAuthorizationRequest,
         overview loaded: AccessOverview,
-        lookup envelope: AccessAuthorizationLookupEnvelope
+        lookup envelope: AccessAuthorizationLookupEnvelope,
+        watches: Bool
     ) {
         let opening = AccessAuthorizationOpening(
             request: request,
@@ -562,7 +573,7 @@ extension AccessAuthorizationSheet {
             connection: envelope.connection,
             reconnect: envelope.reconnect,
             nowMillis: Int64(Date().timeIntervalSince1970 * 1000),
-            offerWatches: store.watchesEnabled
+            offerWatches: watches
         )
         reconnect = envelope.reconnect
         choice = opening.choice
