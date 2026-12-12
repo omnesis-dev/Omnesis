@@ -127,10 +127,13 @@ function fixture(overrides: Partial<CloudRelayManagerOptions> = {}) {
   return { options, close, renew, stop, register, discover, prepare };
 }
 async function idle() {
-  await vi.waitFor(async () => {
-    const status = await manager!.status();
-    expect(status.can.reconnect || status.enrollment.state === "failed").toBe(true);
-  });
+  // Launch installs this promise before returning and clears it in finally.
+  // Join the actual operation under the test deadline. Polling status gave
+  // even a healthy registration only one second to finish on a busy runner.
+  const service = manager!;
+  await service["pending"];
+  const status = await service.status();
+  expect(status.can.reconnect || status.enrollment.state === "failed").toBe(true);
 }
 const input = { relayUrl: "https://relay.example.test", termsAccepted: true };
 /** What a gateway that registered with the relay before keeps saying so. */
