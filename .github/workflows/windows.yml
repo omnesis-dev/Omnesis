@@ -248,12 +248,19 @@ jobs:
         run: |
           $checkArgs = @('scripts/ci/with-test-embedder.mjs', 'scripts/ci/windows-checks.mjs', 'e2e')
           if ($env:SHARD) { $checkArgs += "--shard=$env:SHARD" }
-          node @checkArgs
-          $status = $LASTEXITCODE
-          # A native crash ends Node without a JavaScript message; name the
-          # process's own status, such as 0xC0000374 for heap corruption.
-          if ($status -ne 0) { Write-Host ('[step] with-test-embedder.mjs exited {0} (0x{0:X8})' -f $status) }
-          exit $status
+          $rounds = 1
+          if ($env:OMNESIS_WINDOWS_E2E_FILES -eq '["packages/collector/src/e2e/browser-extension.e2e.test.ts"]') { $rounds = 10 }
+          for ($round = 1; $round -le $rounds; $round++) {
+            Write-Host "[reproduction] browser exclusion trial $round/$rounds"
+            node @checkArgs
+            $status = $LASTEXITCODE
+            # Stop at the first failure; these are reproduction trials, not retries to get green.
+            if ($status -ne 0) {
+              Write-Host ('[step] with-test-embedder.mjs exited {0} (0x{0:X8})' -f $status)
+              exit $status
+            }
+          }
+          exit 0
 
       - name: Full Windows portal tests
         if: ${{ matrix.lane == 'portal' }}

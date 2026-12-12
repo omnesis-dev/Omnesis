@@ -9,7 +9,14 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { chromium, type BrowserContext, type Page, type Worker } from "playwright";
+import {
+  chromium,
+  type BrowserContext,
+  type Page,
+  type Request as BrowserRequest,
+  type Response as BrowserResponse,
+  type Worker,
+} from "playwright";
 import { DWELL_MS, MUTATION_DEBOUNCE_MS } from "@omnesis/extension/capture/lifecycle";
 import { TEST_EXTENSION_ID } from "@omnesis/extension/scripts/test-manifest";
 import { untilPageVisits } from "./page-visits.js";
@@ -595,6 +602,36 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
     "an exclusion made on the options page lands on the gateway and blocks capture",
     async () => {
       const fixtureHost = new URL(FIXTURE_ORIGIN).hostname;
+      const startedAt = Date.now();
+      const requests: Array<{ phase: string; elapsedMs: number; status?: number; error?: string }> =
+        [];
+      const isEdit = (request: BrowserRequest) =>
+        request.method() === "POST" &&
+        request.url().endsWith("/web-capture-policy/excluded-domains");
+      const recordRequest = (request: BrowserRequest) => {
+        if (isEdit(request) && requests.length < 16)
+          requests.push({ phase: "request", elapsedMs: Date.now() - startedAt });
+      };
+      const recordResponse = (response: BrowserResponse) => {
+        if (isEdit(response.request()) && requests.length < 16)
+          requests.push({
+            phase: "response",
+            elapsedMs: Date.now() - startedAt,
+            status: response.status(),
+          });
+      };
+      const recordFailure = (request: BrowserRequest) => {
+        if (!isEdit(request) || requests.length >= 16) return;
+        const error = request.failure()?.errorText ?? "";
+        requests.push({
+          phase: "request-failed",
+          elapsedMs: Date.now() - startedAt,
+          error: /^net::ERR_[A-Z_]+$/.test(error) ? error : "browser-request-failed",
+        });
+      };
+      context.on("request", recordRequest);
+      context.on("response", recordResponse);
+      context.on("requestfailed", recordFailure);
       try {
         const options = await openPage(optionsUrl);
         await options.locator("#exclusion-form").waitFor({ state: "visible", timeout: 20_000 });
@@ -655,7 +692,14 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
           excludedDomains: string[];
         };
         expect(cleared.excludedDomains).toEqual([]);
+      } catch (cause) {
+        throw new Error(`Browser exclusion save diagnostics: ${JSON.stringify(requests)}`, {
+          cause,
+        });
       } finally {
+        context.off("request", recordRequest);
+        context.off("response", recordResponse);
+        context.off("requestfailed", recordFailure);
         // The exclusion is shared state the next tests capture under; undo it
         // through the gateway even when an assertion above failed, so one
         // failure here cannot also fail every later capture on this domain.
