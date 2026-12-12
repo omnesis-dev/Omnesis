@@ -74,7 +74,8 @@ export default defineConfig({
     command: "node --import tsx packages/gateway/src/index.ts",
     env: {
       OMNESIS_GATEWAY_PORT: String(port),
-      OMNESIS_LOG_LEVEL: "warn",
+      // See #1811 — retain startup progress when the health probe never becomes ready.
+      OMNESIS_LOG_LEVEL: "info",
       OMNESIS_CONFIG_DIR: tempDir,
       OMNESIS_DB_PATH: join(tempDir, "omnesis.db"),
       OMNESIS_ANALYTICS_DB_PATH: join(tempDir, "analytics.db"),

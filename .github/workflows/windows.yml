@@ -257,6 +257,8 @@ jobs:
 
       - name: Full Windows portal tests
         if: ${{ matrix.lane == 'portal' }}
+        env:
+          DEBUG: pw:webserver
         run: node scripts/ci/windows-checks.mjs portal
 
       - name: Preserve portal failure artifacts
