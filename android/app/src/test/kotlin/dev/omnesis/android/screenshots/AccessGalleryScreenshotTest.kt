@@ -316,7 +316,7 @@ class AccessGalleryScreenshotTest {
     }
     /** An account's choices while its fields stand in [states] instead of being ready. */
     private fun stateOf(account: AccessSourceInstance, states: Map<String, FilterFieldState>) = show {
-        SourceFilterPicker(account, fixture.gatewayFor(states = mapOf(account.id to states)), onClose = {}, state = remember { SourceFilterPickerState(states.keys.first()) },
+        SourceFilterEditor(account, fixture.level.id, "answer", null, true, fixture.gatewayFor(states = mapOf(account.id to states)), onClose = {},
             icon = fixture.icons(account.id), nameFor = fixture.names) {}
     }
 
