@@ -70,7 +70,9 @@ assert.equal((await call(path, { ...meta, cursor: fresh.cursor ?? {} })).ok, tru
 const legacy = await call(path);
 assert.deepEqual(legacy.cursor, {});
 assert.ok(legacy.lastSyncedAt);
-assert.equal((await call(path, { cursor: { page: 42 } })).ok, true);
+assert.ok(Number.isSafeInteger(legacy.wipeEpoch) && legacy.wipeEpoch >= 0);
+const progress = { cursor: { page: 42 }, label: identity.label, writeEpoch: legacy.wipeEpoch };
+assert.equal((await call(path, progress)).ok, true);
 const before = await call(path);
 assert.equal((await call(path + "/meta", meta)).ok, true);
 const after = await call(path);

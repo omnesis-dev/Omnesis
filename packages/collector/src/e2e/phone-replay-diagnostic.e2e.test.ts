@@ -11,6 +11,7 @@ for (const [universe, source] of [
   ["partitioned", "android-call-log:android-synth-johnsmith"],
   ["replicated", "apple-health:ios-synth-johnsmith"],
 ] as const) {
+  if (process.env.PHONE_UNIVERSE !== universe) continue;
   describe(universe, () => {
     let harness: SyntheticE2EHarness;
     let phone: HarnessDevice;

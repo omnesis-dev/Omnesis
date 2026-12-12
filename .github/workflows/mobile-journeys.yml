@@ -516,7 +516,9 @@ jobs:
           file=packages/collector/src/e2e/phone-replay-diagnostic.e2e.test.ts
           [[ ! -e "$file" ]]
           cp "../$file" "$file"
-          npm run test:e2e -- "$file"
+          # Synthetic providers cache the first active universe per process.
+          PHONE_UNIVERSE=partitioned npm run test:e2e -- "$file"
+          PHONE_UNIVERSE=replicated npm run test:e2e -- "$file"
           git diff --exit-code HEAD -- packages package-lock.json
       - if: always() && steps.production-network.outcome == 'success'
         run: scripts/ci/production-network.sh verify
