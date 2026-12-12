@@ -375,12 +375,14 @@
           domain. Selecting a person includes all their known numbers and addresses supported by
           that source. The saved rule stores an explicit snapshot of those identifiers: later
           contact merges or newly discovered identifiers do not change it. A manually entered number
-          or address matches only that identifier. If a saved identifier can no longer be checked,
-          its original value remains visible so you can remove or replace it. That account stays
-          hidden until the filter is repaired; other accounts keep their access. Match counts are
-          indexed documents; a conversation document may contain several messages. While an
-          account's counts are still being worked out, the editor says it is counting and reads them
-          again by itself.
+          or address matches only that identifier. Saved literal addresses keep their exact matching
+          meaning. New selections reject suspicious percent-encoded address spellings; an unchanged
+          saved filter can still be saved with other access changes. If a saved identifier can no
+          longer be checked, its original value remains visible so you can remove or replace it.
+          That account stays hidden until the filter is repaired; other accounts keep their access.
+          Match counts are indexed documents; a conversation document may contain several messages.
+          While an account's counts are still being worked out, the editor says it is counting and
+          reads them again by itself.
         </p>
         <p>
           A document's filter details, in the portal and the mobile apps, show what a filter decides

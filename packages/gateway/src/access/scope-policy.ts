@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import * as z from "zod/v4";
-import { FILTER_IDENTIFIER_ERRORS, canonicalFilterIdentifier } from "@omnesis/core";
+import {
+  FILTER_IDENTIFIER_ERRORS,
+  canonicalFilterIdentifier,
+  readTypedFilterIdentifier,
+} from "@omnesis/core";
 import { compileSourceFilter } from "./filter-sql.js";
 import type { SourceFilterFields } from "./filter-fields.js";
 import type { FilterIdentifier, FilterRef, SourceFilter } from "@omnesis/types";
@@ -121,13 +125,13 @@ function sourceFilterSchemaFor(ref: z.ZodType<FilterRef>) {
     .transform((filter) => filter as SourceFilter);
 }
 
-/** New writes validate each identifier with this build's reader. */
+/** Canonical transport shape, including literals retained by an existing rule. */
 export const sourceFilterSchema = sourceFilterSchemaFor(filterRefSchema);
 
 /**
  * Persisted and read-only drafts retain bounded identifiers this build cannot
  * read. The compiler then denies that source, while the owner can inspect and
- * remove the original entry. New writes still use sourceFilterSchema.
+ * remove the original entry. New authoring is checked by parseSourceFilter.
  */
 export const storedSourceFilterSchema = sourceFilterSchemaFor(storedFilterRefSchema);
 
@@ -150,6 +154,15 @@ export function hasUnreadableFilterIdentifiers(filter: SourceFilter): boolean {
  */
 export function parseSourceFilter(input: unknown, fields: SourceFilterFields): SourceFilter {
   const filter = sourceFilterSchema.parse(input);
+  for (const rule of filter.rules) {
+    for (const ref of rule.match) {
+      if (ref.capability !== "person") continue;
+      for (const identifier of ref.identifiers) {
+        const result = readTypedFilterIdentifier(identifier.type, identifier.value);
+        if ("error" in result) throw new Error(result.error);
+      }
+    }
+  }
   const compiled = compileSourceFilter(filter, fields);
   if (compiled.unusable !== null)
     throw new Error(`This filter cannot be applied to this source: ${compiled.unusable}.`);

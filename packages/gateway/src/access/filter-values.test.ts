@@ -725,7 +725,7 @@ describe("an upgrade", () => {
   });
 });
 
-it("does not reuse people rows from the identifier reader that accepted encoded whitespace", () => {
+it("does not reuse people rows from an unstamped identifier reader", () => {
   write([mail("mail-reader-upgrade", { labelIds: [] })], 3);
   settleFilterValues(db);
   expect(ready(LEDGER)).toBe(true);

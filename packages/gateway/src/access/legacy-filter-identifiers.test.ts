@@ -90,7 +90,7 @@ function filter(value: string): SourceFilter {
   };
 }
 
-test.each(["%20legacy@example.org", "legacy%0a@example.org"])(
+test.each(["not-a-mailbox", "missing-domain@"])(
   "retains legacy %j for owner repair and denies only its source",
   (value) => {
     const db = fixture.db;
