@@ -141,7 +141,7 @@
     "patch-package": "^8.0.1",
     "prettier": "3.10.1",
     "tsx": "^4.19.0",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "typescript-eslint": "^8.18.0",
     "vitest": "^5.0.1"
   },
