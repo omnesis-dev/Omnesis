@@ -428,22 +428,22 @@ jobs:
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
 
-  mixed:
-    if: github.event_name == 'workflow_dispatch' && inputs.candidate != ''
+  mixed-android:
+    name: mixed (${{ matrix.release }}, ${{ matrix.direction }}, android)
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate != '' && inputs.platforms != 'ios'
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         release: ${{ fromJSON(inputs.cohort == 'pilot' && '["v0.7.0"]' || inputs.cohort == 'remaining' && '["v0.7.8","v0.8.0","v0.8.1"]' || '["v0.7.0","v0.7.8","v0.8.0","v0.8.1"]') }}
         direction: [older-phone, older-gateway]
-        platform: ${{ fromJSON(inputs.platforms == 'ios' && '["ios"]' || inputs.platforms == 'android' && '["android"]' || '["android","ios"]') }}
-    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
       CANDIDATE: ${{ inputs.candidate }}
       RELEASE: ${{ matrix.release }}
       DIRECTION: ${{ matrix.direction }}
-      PLATFORM: ${{ matrix.platform }}
+      PLATFORM: android
       OMNESIS_RUNTIME_MODE: test
       OMNESIS_TELEMETRY: "off"
     steps:
@@ -453,30 +453,61 @@ jobs:
           fetch-depth: 0
       - id: production-network
         run: scripts/ci/production-network.sh isolate
-      - if: matrix.platform == 'ios'
-        id: trust-assets
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          # Restore the ordinary Linux cache as a starting point only. The historical client may need older dependencies.
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', '.github/workflows/android.yml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-
+            gradle-journeys-${{ runner.os }}-${{ runner.arch }}-
+      - name: Pair and exercise the shared live transport tests
+        run: bash scripts/ci/mixed-mobile.sh
+      - if: always() && steps.production-network.outcome == 'success'
+        run: scripts/ci/production-network.sh verify
+
+  mixed-ios:
+    name: mixed (${{ matrix.release }}, ${{ matrix.direction }}, ios)
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate != '' && inputs.platforms != 'android'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        release: ${{ fromJSON(inputs.cohort == 'pilot' && '["v0.7.0"]' || inputs.cohort == 'remaining' && '["v0.7.8","v0.8.0","v0.8.1"]' || '["v0.7.0","v0.7.8","v0.8.0","v0.8.1"]') }}
+        direction: [older-phone, older-gateway]
+    runs-on: macos-26
+    timeout-minutes: 65
+    env:
+      CANDIDATE: ${{ inputs.candidate }}
+      RELEASE: ${{ matrix.release }}
+      DIRECTION: ${{ matrix.direction }}
+      PLATFORM: ios
+      OMNESIS_RUNTIME_MODE: test
+      OMNESIS_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - id: trust-assets
         run: scripts/ci/ios-trust-asset-block.sh block
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
           package-manager-cache: false
-      - if: matrix.platform == 'android'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
-      - if: matrix.platform == 'android'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-mixed-${{ runner.os }}-${{ runner.arch }}-${{ matrix.release }}
-          restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
-            gradle-journeys-${{ runner.os }}-${{ runner.arch }}-
-      - if: matrix.platform == 'ios'
-        run: brew install xcodegen
+      - run: brew install xcodegen
       - name: Pair and exercise the shared live transport tests
         run: bash scripts/ci/mixed-mobile.sh
       - if: always() && steps.trust-assets.outcome == 'success'

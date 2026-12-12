@@ -58,7 +58,7 @@ cat "$scratch/names"
 export OMNESIS_CONFIG_DIR="$scratch/state" OMNESIS_GATEWAY_PORT=18643 OMNESIS_SYNTH_UNIVERSE=e2e-minimal
 export OMNESIS_E2E_DISABLE_ICON_FETCH=1 OMNESIS_E2E_DISABLE_RELEASE_CHECK=1
 unset OMNESIS_CLOUD_RELAY_URL OMNESIS_EXPERIMENTAL
-if [[ "$RELEASE" != v0.7.0 && ( "$DIRECTION" == older-phone || "$RELEASE" == v0.8.* ) ]]; then
+if [[ ( "$PLATFORM" == ios || "$RELEASE" != v0.7.0 ) && ( "$DIRECTION" == older-phone || "$RELEASE" == v0.8.* ) ]]; then
   export OMNESIS_EXPERIMENTAL=1
 fi
 config="/tmp/omnesis-$PLATFORM-e2e-config.json"
@@ -79,7 +79,13 @@ request() {
   curl --silent --show-error --fail --max-time 20 --cacert "$cert" -H "Authorization: Bearer $(cat "$token")" "$@"
 }
 if [[ "${OMNESIS_EXPERIMENTAL:-}" == 1 ]]; then
-  request -X PUT -H 'Content-Type: application/json' --data '{"enabled":true}' "$url/admin/lab/tasks" >/dev/null
+  # v0.7.0 exercises privacy approvals but has no Tasks journey.
+  if [[ "$RELEASE" != v0.7.0 ]]; then
+    request -X PUT -H 'Content-Type: application/json' --data '{"enabled":true}' "$url/admin/lab/tasks" >/dev/null
+  fi
+  if [[ "$PLATFORM" == ios ]]; then
+    request -X PUT -H 'Content-Type: application/json' --data '{"enabled":true}' "$url/admin/lab/watches" >/dev/null
+  fi
 fi
 # Require nonempty synthetic data, a resolved person, and a ready collector.
 ready=0
