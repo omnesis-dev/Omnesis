@@ -172,9 +172,9 @@ class AccessGalleryScreenshotTest {
     fun approvalReviewDark() = render("approval_review", dark = true) { approval(AccessAuthorizationStep.REVIEW) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h950dp-xxhdpi")
     fun approvalReviewLight() = render("approval_review", dark = false) { approval(AccessAuthorizationStep.REVIEW) }
-    @Test @Config(sdk = [34], qualifiers = "w393dp-h960dp-xxhdpi")
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h1080dp-xxhdpi")
     fun approvalReviewExistingDark() = render("approval_review_existing", dark = true) { approval(AccessAuthorizationStep.REVIEW, existing = true) }
-    @Test @Config(sdk = [34], qualifiers = "w393dp-h960dp-xxhdpi")
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h1080dp-xxhdpi")
     fun approvalReviewExistingLight() = render("approval_review_existing", dark = false) { approval(AccessAuthorizationStep.REVIEW, existing = true) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
     fun documentDetailsDark() = render("document_details", dark = true) { documentDetails() }
