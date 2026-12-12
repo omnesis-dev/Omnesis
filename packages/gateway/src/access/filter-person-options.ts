@@ -77,14 +77,22 @@ function sourcePersonLabel(
   const keys = new Set(
     identifiers.map((identifier) => filterPersonKey(identifier.type, identifier.value)),
   );
+  // Seek this identity's memberships, then sample the first eight stored rows.
+  // Pick their ids before reading metadata so neither a sort nor a different
+  // join order turns one label lookup into a scan of the account's documents.
   const rows = db
     .prepare<[string, string], { metadata: string }>(
       `WITH RECURSIVE identities(id) AS (
        SELECT ? UNION SELECT child.id FROM people child JOIN identities parent ON child.merged_into = parent.id
+     ), source_documents AS MATERIALIZED (
+       SELECT dp.document_id, dp.rowid AS ordinal FROM identities identity
+       CROSS JOIN document_people dp INDEXED BY idx_document_people_person_source
+         ON dp.person_id = identity.id AND dp.source_id = ?
+       WHERE EXISTS (SELECT 1 FROM documents present WHERE present.id = dp.document_id)
+       ORDER BY dp.rowid LIMIT 8
      )
-     SELECT d.metadata FROM identities identity
-       JOIN document_people dp ON dp.person_id = identity.id AND dp.source_id = ?
-       JOIN documents d ON d.id = dp.document_id LIMIT 8`,
+     SELECT d.metadata FROM source_documents picked
+       CROSS JOIN documents d ON d.id = picked.document_id ORDER BY picked.ordinal`,
     )
     .all(personId, sourceId);
   for (const row of rows) {
