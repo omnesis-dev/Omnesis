@@ -22,8 +22,24 @@ import { Worker } from "node:worker_threads";
 import { LogLevel, setLogFile, setLogLevel } from "@omnesis/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { compileSourceFilter } from "../access/filter-sql.js";
 import { SearchWorkerPool } from "./search-pool.js";
+import type { ScopeSearchAuthorization } from "../search/scope-authorization.js";
 import type { CandidateGenRequest, CandidateGenResult } from "../search/candidate-gen.js";
+
+const FILTERED_AUTHORIZATION: ScopeSearchAuthorization = {
+  filters: [
+    compileSourceFilter(
+      {
+        sourceId: "ledger:fictional",
+        audience: { accessLevel: "direct", capability: "direct" },
+        rules: [{ action: "share", match: [] }],
+        otherwise: "hide",
+      },
+      { state: "no-profile" },
+    ),
+  ],
+};
 
 const WORKER = new URL(
   `data:text/javascript,${encodeURIComponent(`
@@ -33,7 +49,7 @@ const WORKER = new URL(
     const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     parentPort.on("message", (msg) => {
       switch (msg.type) {
-        case "init": post({ type: "ready" }); break;
+        case "init": if (msg.configDir.endsWith("slow-init")) block(100); post({ type: "ready" }); break;
         case "call": {
           const text = msg.request.bm25Text;
           say("took " + text);
@@ -77,11 +93,15 @@ describe("SearchWorkerPool — callers that give up", () => {
   const poolLog = (): string => readFileSync(logPath, "utf8");
   const logged = (line: string) => () => poolLog().includes(line);
 
-  const start = async (concurrency: number): Promise<SearchWorkerPool> => {
+  const start = async (
+    concurrency: number,
+    filteredTimeoutMs?: number,
+  ): Promise<SearchWorkerPool> => {
     pool = new SearchWorkerPool({
       indexDbPath: join(dir, "index.db"),
       configDir: dir,
       concurrency,
+      filteredTimeoutMs,
       workerUrl: WORKER,
       workerExecArgv: [],
     });
@@ -101,6 +121,53 @@ describe("SearchWorkerPool — callers that give up", () => {
     pool = undefined;
     setLogFile(null);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a filtered call has a deadline while ordinary calls keep their existing budget", async () => {
+    const p = await start(1, 30);
+    const first = p.candidateGen(call("unfiltered", 150));
+    await waitFor("the first call to start", logged("took unfiltered:150"));
+    const queued = p.candidateGen({
+      ...call("filtered"),
+      scopeAuthorization: FILTERED_AUTHORIZATION,
+    });
+    await expect(queued).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(textOf(await first)).toBe("unfiltered:150");
+    expect(
+      textOf(
+        await p.candidateGen({ ...call("source-only", 60), scopeAuthorization: { filters: [] } }),
+      ),
+    ).toBe("source-only:60");
+    expect(poolLog()).not.toContain("took filtered");
+
+    const running = p.candidateGen({
+      ...call("running", 150),
+      scopeAuthorization: FILTERED_AUTHORIZATION,
+    });
+    await expect(running).rejects.toMatchObject({ name: "TimeoutError" });
+    await waitFor("the timed out worker to finish", logged("finished running:150 cancelled=true"));
+    expect(textOf(await p.candidateGen(call("after")))).toBe("after:0");
+  });
+
+  test("the filtered deadline includes waiting for a starting worker", async () => {
+    pool = new SearchWorkerPool({
+      indexDbPath: join(dir, "index.db"),
+      configDir: join(dir, "slow-init"),
+      concurrency: 1,
+      filteredTimeoutMs: 20,
+      startWaitMs: 1000,
+      workerUrl: WORKER,
+      workerExecArgv: [],
+    });
+    const started = pool.start();
+    const request = {
+      ...call("never-started"),
+      scopeAuthorization: FILTERED_AUTHORIZATION,
+    } satisfies CandidateGenRequest;
+    await expect(pool.candidateGen(request)).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(pool.isStarting).toBe(true);
+    await started;
+    expect(poolLog()).not.toContain("took never-started");
   });
 
   test("a queued call whose caller gives up is rejected at once with the signal's reason and never sent", async () => {

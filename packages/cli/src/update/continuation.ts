@@ -120,7 +120,7 @@ export interface ContinuationOffer {
  * updater then finishes the update itself.
  */
 export interface UpdateContinuation extends ContinuationOffer {
-  version: 1;
+  version: 1 | 2;
   id: string;
   /** The lock owner id the offering process held when it wrote the offer. */
   lockId: string;
@@ -371,7 +371,7 @@ export function parseUpdateContinuation(raw: string | null): UpdateContinuation 
   } catch {
     return null;
   }
-  if (!isRecord(value) || value.version !== 1) return null;
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2)) return null;
   if (typeof value.id !== "string" || !UUID_PATTERN.test(value.id)) return null;
   if (typeof value.lockId !== "string" || !LOCK_ID_PATTERN.test(value.lockId)) return null;
   if (value.state !== "offered" && value.state !== "accepted") return null;
@@ -397,7 +397,7 @@ export function parseUpdateContinuation(raw: string | null): UpdateContinuation 
     return null;
   }
   return {
-    version: 1,
+    version: value.version,
     id: value.id,
     lockId: value.lockId,
     state: value.state,

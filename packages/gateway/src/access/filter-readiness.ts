@@ -41,6 +41,7 @@ import {
   listSourceFullReads,
   listSourceOpenReads,
 } from "../data/repositories/SourceInventoryRepository.js";
+import { getSourceDocumentProfile } from "../data/repositories/SourceDocumentProfileRepository.js";
 import { filterFieldsFor } from "./filter-fields.js";
 import { FILTER_PEOPLE_FIELD, compileFieldProbe } from "./filter-sql.js";
 import { countFilterVerdicts } from "./filter-value-sql.js";
@@ -65,7 +66,7 @@ export type FilterFieldState =
    * `total` is `null` on a first read: nothing has been read in full before,
    * so there is no size to compare with.
    */
-  | { status: "resyncing"; processed: number; total: number | null }
+  | { status: "resyncing"; processed: number; total: number | null; unitName?: string }
   /** The account must be resynced; `cost` is the source's own sentence about what that takes. */
   | { status: "needs-resync"; cost: string | null }
   /** The account is read; the list of what exists for the field has not arrived. */
@@ -145,7 +146,21 @@ export function readSourceFilterReadiness(db: Db, sourceId: string): SourceFilte
             WHERE source_id = ? AND (last_synced_at IS NOT NULL OR source_version > 0)`,
         )
         .all(sourceId)
+        .filter((row) => cursorRows.includes(row.device_id))
         .map((row) => [row.device_id, row.source_version]),
+    );
+    // Reset cursors retain their reported version but have no successful
+    // page yet. This durable intent survives closing the editor and restart.
+    const pendingReads = new Set(
+      db
+        .prepare<[string], { device_id: string }>(
+          `SELECT device_id FROM sync_state WHERE source_id = ?
+           AND last_synced_at IS NULL AND source_version > 0 AND cursor = '{}'
+           AND EXISTS (SELECT 1 FROM source_wipe_epoch e WHERE e.source_id = sync_state.source_id
+                         AND e.device_id = sync_state.device_id AND e.epoch > 0)`,
+        )
+        .all(sourceId)
+        .map((row) => row.device_id),
     );
     const fullReads = new Map(
       listSourceFullReads(db, sourceId).map((read) => [read.cursorRow, read.minSourceVersion]),
@@ -186,7 +201,12 @@ export function readSourceFilterReadiness(db: Db, sourceId: string): SourceFilte
           // writes the field or by one whose first sync is starting: the
           // read the field needs is under way.
           if (
-            unread.every((row) => !rowVersions.has(row) || (openReads.get(row) ?? -1) >= minVersion)
+            unread.every(
+              (row) =>
+                !rowVersions.has(row) ||
+                pendingReads.has(row) ||
+                (openReads.get(row) ?? -1) >= minVersion,
+            )
           ) {
             const processed = versionCounts
               .filter((row) => row.sourceVersion >= currentVersion)
@@ -331,4 +351,10 @@ export function filterAccountLabel(db: Db, sourceId: string, sourceName: string)
     if (label && label.toLowerCase() !== name) return label;
   }
   return null;
+}
+
+/** Provider-owned explanation of records a reread cannot refresh. */
+export function filterRereadLimit(db: Db, sourceId: string): string | null {
+  const sentence = getSourceDocumentProfile(db, sourceTypeOf(sourceId))?.rereadLimit;
+  return typeof sentence === "string" && sentence.trim() ? sentence : null;
 }

@@ -48,7 +48,7 @@ export default defineSource({
   authFlow: async () =>
     fakeLocalFlow("local-files", universeAccounts("local-files")[0] ?? "synthetic"),
   async create(options) {
-    const root = materializeSyntheticFiles(options.host?.stateDir, "local-files", loadFiles());
+    const root = materializeSyntheticFiles(options.host, "local-files", loadFiles());
     return realSource.create!({ ...options, config: { roots: [root], exclude: [] } });
   },
 });

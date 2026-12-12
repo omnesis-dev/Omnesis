@@ -57,6 +57,7 @@ import {
   createGatewaySqlPort,
   createGatewayTrailPort,
 } from "./ports.js";
+import type { AccessSummaryReads } from "../access/summary-reads.js";
 import type { AnalyticsDb } from "../analytics-db.js";
 import type { PersonLookupGate } from "../domain/person-lookup.js";
 import type { SearchPipeline } from "../search/pipeline.js";
@@ -284,7 +285,9 @@ export class DirectMcpService {
               "Run a read-only DuckDB query for aggregates, trends, comparisons, or structured records. " +
               "Use only discovered tables and columns; keep date windows and maxRows bounded. " +
               "Operational SQLite, writes, file reads, and external access are unavailable."
-            : handle.description,
+            : name === "fetch_many"
+              ? `Read the full bodies of at most ${MAX_DIRECT_MCP_FETCH_DOCUMENTS} documents per call. Split larger reads into separate calls. Use document ids already returned by Omnesis; includeNeighbors optionally adds a bounded sample of connected documents.`
+              : handle.description,
         inputSchema,
       };
     });
@@ -580,6 +583,7 @@ function safeDirectToolErrorMessage(code: string): string {
 }
 
 export interface GatewayDirectMcpDeps {
+  summaryReads?: Partial<AccessSummaryReads>;
   db: Database.Database;
   searchPipeline: SearchPipeline;
   analyticsDb: AnalyticsDb;
@@ -694,8 +698,13 @@ export function createGatewayDirectMcpService(deps: GatewayDirectMcpDeps): Direc
     },
     (authorization, scopeReads) => buildHandles(authorization, scopeReads),
     (id) => labFeatureEnabled(deps.db, id),
-    (authorization) =>
-      Promise.resolve(directSourceCoverage(deps.db, deps.syncStatus, authorization)),
+    async (authorization) => {
+      const visibleCounts =
+        authorization?.scopePolicies.length && deps.summaryReads?.filterVisibleCounts
+          ? await deps.summaryReads.filterVisibleCounts(authorization.scopePolicies)
+          : undefined;
+      return directSourceCoverage(deps.db, deps.syncStatus, authorization, visibleCounts);
+    },
     (authorization) => {
       const capture = createScopeReleaseCapture(deps.db, authorization);
       return {

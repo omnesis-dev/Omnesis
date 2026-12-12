@@ -228,7 +228,7 @@ test("a linked parent directory is reported without encrypting outside originals
   symlinkSync(outside, join(configDir, "briefs"));
   const status = await protectManagedHistory(configDir);
   expect(status.problems).toEqual([
-    expect.objectContaining({ code: "linked-directory", path: "briefs/transcripts" }),
+    expect.objectContaining({ code: "linked-directory", path: join("briefs", "transcripts") }),
   ]);
   expect(JSON.parse(readFileSync(original, "utf8"))).toEqual(transcript());
 });

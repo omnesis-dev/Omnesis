@@ -72,7 +72,7 @@ async function show(props: Record<string, unknown>) {
   await act(async () => {
     render(h(SourceFilterTable, { source, ...props }), host);
   });
-  await act(async () => {});
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 const column = (selector: string) =>
   [...host.querySelectorAll(selector)].map((element) => element.textContent);

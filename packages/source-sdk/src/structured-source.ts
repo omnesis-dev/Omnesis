@@ -514,6 +514,8 @@ const DOCUMENT_FIELD_SEMANTICS_TYPE: Readonly<
  * generic fields every document has.
  */
 export interface DocumentEventProfile {
+  /** Why a full reread can leave retained records untouched; shown in filter readiness. */
+  rereadLimit?: string;
   /**
    * Document types this source emits, most characteristic first. Values are
    * the source's own `metadata.documentType`; `KNOWN_DOCUMENT_TYPES` covers
@@ -1473,6 +1475,14 @@ export function validateDocumentEventProfile(
   if (!profile) return;
   const where = `${contextLabel}: documentEventProfile`;
 
+  if (
+    profile.rereadLimit !== undefined &&
+    (typeof profile.rereadLimit !== "string" ||
+      !profile.rereadLimit.trim() ||
+      profile.rereadLimit.length > 1000 ||
+      /[\r\n]/.test(profile.rereadLimit))
+  )
+    throw new Error(`${where} rereadLimit must be a nonempty sentence of at most 1000 characters.`);
   const types = profile.documentTypes ?? [];
   if (types.length > DOCUMENT_PROFILE_MAX_TYPES) {
     throw new Error(`${where} declares more than ${DOCUMENT_PROFILE_MAX_TYPES} document types.`);

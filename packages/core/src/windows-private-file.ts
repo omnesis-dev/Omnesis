@@ -16,6 +16,8 @@ export {
   writeWindowsPrivateFileAtomic,
   writeWindowsPrivateFileAtomicSync,
   inspectWindowsPrivatePaths,
+  windowsPrivateInputIdentitySync,
+  readWindowsPrivateInputStream,
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
   secureWindowsPrivatePathSync,

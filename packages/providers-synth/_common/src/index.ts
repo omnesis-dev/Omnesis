@@ -78,7 +78,12 @@ export {
   type UniverseIssue,
 } from "./universe.js";
 
-export { materializeSyntheticFiles, universeAccounts, type SyntheticFile } from "./files.js";
+export {
+  SYNTHETIC_INPUTS_DIR_ENV,
+  materializeSyntheticFiles,
+  universeAccounts,
+  type SyntheticFile,
+} from "./files.js";
 
 export { sourceFixtureClock, type SourceFixtureClock } from "./fixture-clock.js";
 

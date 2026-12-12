@@ -131,6 +131,21 @@ describe("Windows CI coverage", () => {
     expect(config.jobs.windows.strategy["max-parallel"]).toBe(4);
   });
 
+  test("the aggregate deadline includes cold setup and every completed focused phase", () => {
+    const expression = workflow().jobs.windows["timeout-minutes"].slice(3, -2);
+    const minutes = (lane) => runInNewContext(expression, { matrix: { lane } });
+    // Observed hosted phases, not a per-test allowance: cold native setup,
+    // focused unit, spawned-gateway integration, and the private transport.
+    const measuredPhaseSeconds = [904, 1504, 194, 44];
+    const setupAndSuiteEnvelope = measuredPhaseSeconds.reduce((sum, seconds) => sum + seconds, 0);
+    expect(minutes("focused") * 60).toBeGreaterThanOrEqual(setupAndSuiteEnvelope + 10 * 60);
+    expect(minutes("focused")).toBeLessThanOrEqual(60);
+    expect(minutes("unit")).toBe(210);
+    expect(minutes("adapters")).toBe(60);
+    expect(minutes("e2e")).toBe(180);
+    expect(minutes("portal")).toBe(180);
+  });
+
   test("the complete unit lane configures real native ASR without expanding focused PR work", () => {
     const steps = workflow().jobs.windows.steps;
     const index = steps.findIndex(
@@ -265,9 +280,17 @@ describe("Windows CI coverage", () => {
   test("focused runtime coverage names existing suites and real gateway/collector integration", () => {
     for (const file of [...FOCUSED_UNIT_FILES, ...FOCUSED_E2E_FILES])
       expect(existsSync(file), file).toBe(true);
-    const [unit, e2e] = windowsCheckTasks("focused");
+    const [unit, incremental, e2e] = windowsCheckTasks("focused");
     expect(unit).toEqual(["scripts/run-check.mjs", "unit", ...FOCUSED_UNIT_FILES]);
     expect(e2e).toEqual(["scripts/run-check.mjs", "e2e", ...FOCUSED_E2E_FILES]);
+    const incrementalFile = "packages/providers/apple/src/imessage-incremental.test.ts";
+    expect(incremental.slice(0, 3)).toEqual(["scripts/run-check.mjs", "unit", incrementalFile]);
+    expect(incremental).toHaveLength(4);
+    expect(incremental[3]).toMatch(/^--testNamePattern=/u);
+    const title = incremental[3].slice("--testNamePattern=".length);
+    expect(title).toContain("cycle over several pages");
+    expect(readFileSync(incrementalFile, "utf8")).toContain(JSON.stringify(title));
+    expect(FOCUSED_UNIT_FILES).not.toContain(incrementalFile);
     expect(FOCUSED_UNIT_FILES).toContain(
       "packages/source-sdk/src/local-agent-session-file-close.test.ts",
     );
@@ -354,6 +377,23 @@ describe("Windows CI coverage", () => {
       "packages/core/src/child-termination.test.ts",
       "packages/collector/src/e2e/subprocess-reaper.test.ts",
       "packages/providers/local-files",
+    ])
+      expect(FOCUSED_UNIT_FILES).toContain(file);
+  });
+
+  test("focused Windows checks include managed-policy refusal and portable native-context fixtures", () => {
+    for (const file of [
+      "packages/agent/src/codex-diagnostics.test.ts",
+      "packages/agent/src/codex-managed-auth.test.ts",
+      "packages/agent/src/codex-managed-model-catalog.test.ts",
+      "packages/agent/src/codex-managed-model-discovery.test.ts",
+      "packages/agent/src/codex-managed-process.test.ts",
+      "packages/core/src/codex-paths.test.ts",
+      "packages/core/src/managed-background-nearby-invocation.test.ts",
+      "packages/core/src/managed-background-rebind.test.ts",
+      "packages/core/src/managed-background.test.ts",
+      "packages/core/src/managed-data-authority.test.ts",
+      "packages/gateway/src/models/codex-managed-auth.test.ts",
     ])
       expect(FOCUSED_UNIT_FILES).toContain(file);
   });

@@ -175,6 +175,8 @@ const ROUTES: Call[] = [
   },
   { method: "GET", path: "/admin/documents/team-day/filter-details" },
   { method: "GET", path: "/admin/documents/team-day/access" },
+  { method: "GET", path: `/admin/access/source-filters/${SOURCE}/readiness` },
+  { method: "POST", path: `/admin/access/source-filters/${SOURCE}/unchecked`, body: { policy } },
 ];
 
 function send(target: Hono<AppEnv>, call: Call, headers: Record<string, string> = {}) {
@@ -220,8 +222,8 @@ describe("who may call the owner's filter routes", () => {
     },
   );
 
-  test("a portal change needs its synchronizer token, and a phone that is not the owner's is refused", async () => {
-    const preview = ROUTES[2]!;
+  test("identifier changes need owner-editor authority and portal CSRF", async () => {
+    const preview = ROUTES[3]!;
     expect((await send(app(portal), preview)).status).toBe(403);
     expect((await send(app(portal), preview, { "X-Omnesis-CSRF": "incorrect" })).status).toBe(403);
     expect((await send(app({ ...native, scopes: [SCOPE_READ] }), preview)).status).toBe(403);
@@ -232,6 +234,14 @@ describe("who may call the owner's filter routes", () => {
 });
 
 describe("what the routes return", () => {
+  test("an ordinary admin token may preview and inspect without owner-editor authority", async () => {
+    const admin = { ...native, deviceId: null };
+    expect((await send(app(admin), ROUTES[2]!)).status).toBe(200);
+    expect((await send(app(admin), ROUTES.at(-1)!)).status).toBe(200);
+    expect((await send(app(admin), ROUTES[3]!)).status).toBe(403);
+    expect((await send(app({ ...admin, scopes: [SCOPE_READ] }), ROUTES[2]!)).status).toBe(403);
+  });
+
   test("the editor answers at once, then with its counts", async () => {
     const target = app(native);
     const first = (await (await send(target, ROUTES[0]!)).json()) as Record<string, any>;
@@ -373,6 +383,47 @@ describe("what the routes return", () => {
     });
   });
 
+  test("only pickers that retain related references receive grouped choices and union counts", async () => {
+    publishList(db, { sourceId: SOURCE, field: "extra.chatId" }, [
+      { id: "c-team", label: "Studio team" },
+      { id: "c-opaque", label: "Studio team", equivalentTo: "c-team" },
+    ]);
+    insertDocument(db, {
+      id: "opaque-day",
+      sourceId: SOURCE,
+      metadata: { documentType: "day", people: [], extra: { chatId: "c-opaque" } },
+    });
+    const target = app(native);
+    const choices = (suffix = "") =>
+      untilReady(() =>
+        send(target, {
+          method: "GET",
+          path: `/admin/access/source-filters/${SOURCE}/options?field=extra.chatId${suffix}`,
+        }),
+      );
+    for (const suffix of ["", "&includeRelatedRefs=false"]) {
+      const page = await choices(suffix);
+      expect(page.items).toHaveLength(2);
+      expect(page.items.map((item: { ref: { id: string } }) => item.ref.id)).toEqual([
+        "c-opaque",
+        "c-team",
+      ]);
+      expect(
+        page.items.every(
+          (item: { count: number; relatedRefs?: unknown }) =>
+            item.count === 1 && item.relatedRefs === undefined,
+        ),
+      ).toBe(true);
+    }
+    const grouped = await choices("&includeRelatedRefs=true");
+    expect(grouped.items).toHaveLength(1);
+    expect(grouped.items[0]).toMatchObject({
+      ref: { id: "c-team" },
+      relatedRefs: [{ id: "c-opaque" }],
+      count: 2,
+    });
+  });
+
   test("a request is checked before anything is read", async () => {
     const target = app(native);
     for (const invalid of [
@@ -395,6 +446,7 @@ describe("what the routes return", () => {
         path: `/admin/access/source-filters/${source}/options?${query}`,
       });
     expect((await options("field=extra.unknown")).status).toBe(400);
+    expect((await options("field=extra.chatId&includeRelatedRefs=1")).status).toBe(400);
     expect((await options("kind=conversation")).status).toBe(400);
     expect((await options("field=extra.chatId&cursor=not-a-cursor")).status).toBe(400);
     expect((await options("field=extra.chatId", "invalid:too:many")).status).toBe(400);

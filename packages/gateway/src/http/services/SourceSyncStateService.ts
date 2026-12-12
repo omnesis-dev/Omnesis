@@ -4,6 +4,8 @@
 import { SourceId, sourceAccountOf } from "@omnesis/types";
 import { BadRequestError } from "../errors.js";
 import { getSyncState, getWipeEpoch } from "../../db.js";
+import { getRetainedSyncCursor } from "../../data/repositories/SyncStateRepository.js";
+import { syncStateCursorCodec } from "../../data/json-columns.js";
 import { isSourceRemoved } from "../../data/repositories/SourceRepository.js";
 import { normalizeSourceMetaIcons } from "../../icon-normalizer.js";
 import { invalidateUrlPatternCache } from "../../links.js";
@@ -135,6 +137,21 @@ export class SourceSyncStateService {
   /** One row of a source's sync state: `""` (shared) or a member device's own. */
   getState(sourceId: string, deviceId = "") {
     return getSyncState(this.deps.db, sourceId, deviceId);
+  }
+
+  /** Identity hints survive an in-place reset without becoming a resume checkpoint. */
+  getBootstrapState(sourceId: string, deviceId = ""): SyncCursor | null {
+    const own = this.getState(sourceId, deviceId);
+    const state = own ?? (deviceId ? this.getState(sourceId, "") : null);
+    if (!state) return null;
+    // An invalidated retained seed must never look like a fresh installation,
+    // even when a migration kept the last-sync timestamp beside an empty cursor.
+    const retained = getRetainedSyncCursor(this.deps.db, sourceId, own ? deviceId : "");
+    if (state.last_synced_at !== null) {
+      const active = syncStateCursorCodec.parse(state.cursor, { rowId: sourceId });
+      return Object.keys(active).length === 0 && retained ? retained : active;
+    }
+    return retained;
   }
 
   /** Current write epoch of one cursor row (0 if never claimed or wiped). */

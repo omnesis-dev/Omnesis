@@ -299,7 +299,10 @@ collector    omnesis-collector.service                running        41283</pre>
         <p>
           During shutdown the gateway refuses new requests and disconnects WebSocket clients;
           requests already in flight get a short window to finish. Clients reconnect once it is
-          back.
+          back. Collectors request background repair of stored source URLs when they reconnect;
+          concurrent requests share a sweep using the latest source declarations. Existing API
+          callers still wait for a completed repair and receive its counts unless they explicitly
+          request background mode with <code>?background=true</code>.
         </p>
         <p>
           Collector shutdown refuses new source-management commands, cancels history imports, and
@@ -1835,6 +1838,12 @@ omnesis storage cancel JOB_ID --yes</pre>
         </p>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
+        <p>
+          Send JSON API request bodies with a single JSON <code>Content-Type</code>, such as
+          <code>application/json</code>. When body validation fails with an ambiguous or unsupported
+          media type, the 400 error names the header. JSON parameters, including quoted profile
+          values, remain supported.
+        </p>
         <p>
           Start with <code>omnesis doctor</code>: it names most problems and the fix for each. Then
           check sources, the daemons and their logs.

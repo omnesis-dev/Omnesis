@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { chmodSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   clearSecretFileKeyCacheForTests,
@@ -44,8 +45,9 @@ function transcript(finalText = "Invented observatory result"): CognitionRunTran
   };
 }
 
-async function protectedHarness() {
+async function protectedHarness(gatewayEntry?: string) {
   harness = new E2EHarness({
+    ...(gatewayEntry ? { gatewayEntry } : {}),
     extraGatewayEnv: { OMNESIS_SECRET_STORE: "file" },
     readGatewayToken: (configDir) =>
       readSecretTextFile(join(configDir, "token"), { configDir, backend: "file" }),
@@ -92,33 +94,28 @@ test("an upgrade reports oversized legacy history and protects ordinary files wh
 });
 
 test("a Brain transcript published during legacy conversion survives the upgrade pass", async () => {
-  const { harness: h, configDir } = await protectedHarness();
+  const { harness: h, configDir } = await protectedHarness(
+    fileURLToPath(new URL("./fixtures/content-protection-publication-entry.ts", import.meta.url)),
+  );
   const directory = join(configDir, "briefs", "transcripts");
   mkdirSync(directory, { recursive: true });
   const path = join(directory, "2-fixture-run-a1.json");
   writeFileSync(path, JSON.stringify(transcript("x".repeat(4 * 1024 * 1024))));
-  const store = new FsCognitionTranscriptStore(directory, { configDir, backend: "file" });
-  let wrote = false;
-  let writeError: unknown;
-  const observer = watch(directory, (_event, name) => {
-    if (name !== "2-fixture-run-a1.json.protecting" || wrote) return;
-    wrote = true;
-    try {
-      store.save(transcript("New completed Brain result"));
-    } catch (error) {
-      writeError = error;
-    }
-  });
+  let store: FsCognitionTranscriptStore | undefined;
   try {
     await h.start();
     await protectionComplete(h);
-    expect(writeError).toBeUndefined();
-    expect(wrote).toBe(true);
+    const publication = JSON.parse(
+      readFileSync(join(configDir, "content-protection-publication-result.json"), "utf8"),
+    ) as { wrote: boolean; stagedDuringPublication: boolean; writeError?: string };
+    expect(publication.writeError).toBeUndefined();
+    expect(publication.wrote).toBe(true);
+    expect(publication.stagedDuringPublication).toBe(true);
+    store = new FsCognitionTranscriptStore(directory, { configDir, backend: "file" });
     expect(store.load("2-fixture-run-a1.json")).toEqual(transcript("New completed Brain result"));
     expect(isEncryptedSecretFile(readFileSync(path, "utf8"))).toBe(true);
   } finally {
-    observer.close();
-    await store.close();
+    await store?.close();
   }
 });
 

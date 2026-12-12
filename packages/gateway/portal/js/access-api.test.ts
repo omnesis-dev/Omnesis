@@ -32,7 +32,7 @@ describe("delegated access API wrappers", () => {
     const policy={sourceId:"fictional:account/one",audience:{accessLevel:"new",capability:"direct"},rules:[{action:"share",match:[{capability:"tree",field:"extra.folderId",id:"folder/root"}]}],otherwise:"hide"};
     await previewSourceFilter("fictional:account/one",policy,controller.signal);
     const get=fetchMock.mock.calls[1] as unknown as [string,RequestInit];
-    expect(get[0]).toBe("/admin/access/source-filters/fictional%3Aaccount%2Fone/options?field=extra.folderId&q=%2B1+project&parentId=folder%2Froot&cursor=opaque-cursor");
+    expect(get[0]).toBe("/admin/access/source-filters/fictional%3Aaccount%2Fone/options?field=extra.folderId&q=%2B1+project&parentId=folder%2Froot&cursor=opaque-cursor&includeRelatedRefs=true");
     expect(get[1].signal).toBe(controller.signal);
     const post=fetchMock.mock.calls[2] as unknown as [string,RequestInit];
     expect(post[0]).toBe("/admin/access/source-filters/fictional%3Aaccount%2Fone/preview");

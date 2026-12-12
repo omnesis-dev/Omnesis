@@ -123,6 +123,7 @@ const GUARDED_WORKFLOWS = [
   "install-e2e.yml",
 ];
 const EXEMPT = {
+  "android.yml": { "live-gateway-e2e": "compares two job outcome strings only" },
   "ci.yml": { privacy: "scans the checkout's text only" },
   "mobile-journeys.yml": { changes: "reads the diff only" },
   "installer-coverage.yml": {

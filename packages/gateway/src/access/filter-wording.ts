@@ -88,8 +88,8 @@ export function accessReasonText(reason: AccessReason, capability: AccessCapabil
 /** How many records are too old for a filter, as the filter review says it. */
 export function tooOldCountText(records: number): string {
   return records === 1
-    ? "1 older item could not be resynced and stays hidden from agents using this filter."
-    : `${count(records)} older items could not be resynced and stay hidden from agents using this filter.`;
+    ? "1 record was not refreshed by the latest read and stays hidden from agents using this filter."
+    : `${count(records)} records were not refreshed by the latest read and stay hidden from agents using this filter.`;
 }
 
 /** How many records cannot be placed for a field, as the filter review says it. */
@@ -116,9 +116,9 @@ function capitalized(text: string): string {
 /**
  * How far a read of the whole account has got. A resync compares with the
  * size of the account's previous full read: "Resyncing Gmail: 212 of about
- * 900.". A first read has no such size, so it gives the count alone:
- * "Reading Gmail for the first time: 602 emails so far.". `contentNoun` is
- * the source's own word for what it holds; without it the count is of items.
+ * 900 documents.". A read with no reliable comparison total gives its
+ * processed count alone. `contentNoun` names the unit measured: documents
+ * from stored versions, or the provider's own unit for a live progress report.
  */
 function readProgressText(
   sourceName: string,
@@ -126,18 +126,24 @@ function readProgressText(
   total: number | null,
   contentNoun?: string,
 ): string {
+  const documentNoun = (n: number) => (n === 1 ? "document" : "documents");
   if (total !== null)
-    return `Resyncing ${sourceName}: ${count(processed)} of about ${count(total)}.`;
-  if (processed < 1) return `Reading ${sourceName} for the first time.`;
-  const noun = processed < 2 ? "item" : (contentNoun ?? "items");
-  return `Reading ${sourceName} for the first time: ${count(processed)} ${noun} so far.`;
+    return `Resyncing ${sourceName}: ${count(processed)} of about ${count(total)}${contentNoun ? ` ${contentNoun === "documents" ? documentNoun(total) : contentNoun}` : ""}.`;
+  if (processed < 1) return `Reading ${sourceName}: waiting for records.`;
+  const noun =
+    contentNoun === "documents"
+      ? documentNoun(processed)
+      : processed < 2
+        ? "item"
+        : (contentNoun ?? "items");
+  return `Reading ${sourceName}: ${count(processed)} ${noun} so far; total unknown.`;
 }
 
 /** The sentence a filter editor shows for a field that cannot be used yet. */
 export function filterFieldStateText(
   state:
     | { status: "needs-resync"; cost: string | null }
-    | { status: "resyncing"; processed: number; total: number | null }
+    | { status: "resyncing"; processed: number; total: number | null; unitName?: string }
     | { status: "collector-behind"; devices: ReadonlyArray<{ name: string }> }
     | { status: "gateway-behind" }
     | { status: "list-pending" },
@@ -148,7 +154,12 @@ export function filterFieldStateText(
     case "needs-resync":
       return needsResyncText(kind, context.sourceName, state.cost);
     case "resyncing":
-      return readProgressText(context.sourceName, state.processed, state.total);
+      return readProgressText(
+        context.sourceName,
+        state.processed,
+        state.total,
+        state.unitName ?? "documents",
+      );
     case "collector-behind":
       return `Update Omnesis on ${nameList(state.devices.map((device) => device.name))} to use these filters.`;
     case "gateway-behind":

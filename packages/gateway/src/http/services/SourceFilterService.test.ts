@@ -172,6 +172,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the editor", () => {
+  test("page readiness never starts whole-account count passes", async () => {
+    const fake = reads();
+    const service = new SourceFilterService(fake.port, filterEditing);
+    expect((await service.readiness(SOURCE)).fields).toHaveLength(structure.fields.length);
+    expect(fake.spies.sourceFilterFieldCounts).not.toHaveBeenCalled();
+  });
+
   test("returns at once with counts pending, then ready once the background pass lands", async () => {
     const fake = reads();
     const service = new SourceFilterService(fake.port, filterEditing);
@@ -266,6 +273,21 @@ describe("the editor", () => {
     });
   });
 
+  test("uses the source's live processed count and never invents a total", async () => {
+    const fake = reads();
+    structure.fields[0]!.state = { status: "resyncing", processed: 1, total: null, text: "" };
+    const service = new SourceFilterService(fake.port, filterEditing, undefined, undefined, () => ({
+      processed: 23,
+      total: 900,
+    }));
+    const response = await service.editor(SOURCE);
+    expect(response.fields[0]!.state).toMatchObject({
+      status: "resyncing",
+      processed: 23,
+      total: null,
+    });
+  });
+
   test("polls while a resync runs and says one sentence for every field waiting on it", async () => {
     structure.fields = [
       field("extra.labelIds", {
@@ -338,6 +360,39 @@ describe("the picker and the preview", () => {
     expect(second.items.map((item) => item.count)).toEqual([7, 0]);
     expect(second.retryAfterMs).toBeUndefined();
     expect(fake.spies.sourceFilterEntryCounts).toHaveBeenCalledTimes(1);
+  });
+
+  test("equivalent options keep their explicit refs through the asynchronous union count", async () => {
+    const fake = reads();
+    fake.spies.sourceFilterOptionsPage.mockResolvedValue({
+      ok: true,
+      value: {
+        sourceId: SOURCE,
+        field: "extra.labelIds",
+        stamp: structure.stamp,
+        items: [
+          {
+            ref: ref("phone"),
+            relatedRefs: [ref("opaque")],
+            label: "Workshop",
+            shortLabel: "Workshop",
+            count: 0,
+          },
+        ],
+      },
+    });
+    const service = new SourceFilterService(fake.port, filterEditing);
+    const request = { sourceId: SOURCE, field: "extra.labelIds", includeRelatedRefs: true };
+    const first = await service.options(request);
+    expect(first.items[0]?.relatedRefs).toEqual([ref("opaque")]);
+    expect(fake.spies.sourceFilterEntryCounts).toHaveBeenCalledWith(
+      SOURCE,
+      [ref("phone")],
+      [[ref("phone"), ref("opaque")]],
+    );
+    fake.entryCounts[0]!.pass.resolve([3]);
+    await settle();
+    expect((await service.options(request)).items[0]?.count).toBe(3);
   });
 
   test("a preview is pending, then ready for the same draft, and a new draft takes its own pass", async () => {
@@ -419,4 +474,35 @@ describe("limits and availability", () => {
       error: "Enter a valid phone number. Include the international country code.",
     });
   });
+});
+
+test("provider progress never borrows a total measured in documents", async () => {
+  structure.fields[0]!.state = { status: "resyncing", processed: 600, total: 900, text: "" };
+  const service = new SourceFilterService(
+    reads().port,
+    filterEditing,
+    undefined,
+    () => "messages",
+    () => ({ processed: 23 }),
+  );
+  const response = await service.readiness(SOURCE);
+  expect(response.fields[0]!.state).toMatchObject({
+    processed: 23,
+    total: null,
+    unitName: "messages",
+  });
+  expect(response.resync?.text).toBe("Reading Ledger: 23 messages so far; total unknown.");
+});
+
+test("after restart document-version progress is named as documents even for a messaging source", async () => {
+  structure.fields = [
+    field("extra.labelIds", { state: { status: "resyncing", processed: 62, total: 90, text: "" } }),
+  ];
+  const response = await new SourceFilterService(
+    reads().port,
+    filterEditing,
+    undefined,
+    () => "messages",
+  ).readiness(SOURCE);
+  expect(response.resync?.text).toBe("Resyncing Ledger: 62 of about 90 documents.");
 });

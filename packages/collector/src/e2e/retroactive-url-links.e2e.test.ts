@@ -284,60 +284,73 @@ describe("retroactive URL links across synthetic source arrival orders", () => {
     await expectState(scenario, { targetSourceId: OWNER, sameResourceCount: 0 });
   });
 
-  test("recanonicalizes through the real reader-worker boundary using data-only rules", async () => {
-    const rawUrl = "https://review.example.com/u/0/item/transport-check";
-    const canonicalUrl = "https://review.example.com/item/transport-check";
+  test("two reconnecting collectors repair URLs through reader workers with the latest declarations", async () => {
+    const streams = [
+      { device: collector, host: "review.example.com", id: "canonicalizer-worker-first" },
+      { device: traversalCollector, host: "notes.example.org", id: "canonicalizer-worker-second" },
+    ];
     await harness.pushDocuments(
       collector,
-      [
-        {
-          sourceId: OWNER,
-          externalId: "canonicalizer-worker-transport",
-          title: "Synthetic canonicalizer transport check",
-          content: "Invented document used to exercise reader-worker transport.",
-          metadata: { documentType: "pull-request", sourceUrl: rawUrl },
+      streams.map(({ host, id }) => ({
+        sourceId: OWNER,
+        externalId: id,
+        title: "Synthetic canonicalizer transport check",
+        content: "Invented document used to exercise concurrent reader-worker repair.",
+        metadata: {
+          documentType: "pull-request",
+          sourceUrl: `https://${host}/u/0/item/transport-check`,
         },
-      ],
+      })),
       { token: harness.bootstrapToken },
     );
 
-    const declarations = await fetch(`${harness.gatewayUrl}/admin/link-declarations`, {
-      method: "POST",
-      headers: headers(collector.token),
-      body: JSON.stringify({
-        canonicalizers: [
-          {
-            hosts: ["review.example.com"],
-            rules: [
+    await Promise.all(
+      streams.map(async ({ device, host }) => {
+        const declarations = await fetch(`${harness.gatewayUrl}/admin/link-declarations`, {
+          method: "POST",
+          headers: headers(device.token),
+          body: JSON.stringify({
+            canonicalizers: [
               {
-                match: "^https://review\\.example\\.com/u/\\d+/(.*)$",
-                replacement: "https://review.example.com/$1",
+                hosts: [host],
+                rules: [
+                  {
+                    match: "^https://[^/]+/u/[0-9]+/(.*)$",
+                    replacement: `https://${host}/$1`,
+                  },
+                ],
               },
             ],
-          },
-        ],
-        traversalHubPrefixes: ["synth-bookmarks"],
-        fallbackRepresentationPrefixes: ["web"],
-        referenceOnlyPrefixes: ["synth-bookmarks"],
-        patterns: GITHUB_PATTERNS,
+            traversalHubPrefixes: [],
+            fallbackRepresentationPrefixes: ["web"],
+            referenceOnlyPrefixes: [],
+            patterns: GITHUB_PATTERNS,
+          }),
+        });
+        expect(declarations.status).toBe(200);
+        const recompute = await fetch(
+          `${harness.gatewayUrl}/admin/url-canonicalizers/recompute-source-urls?background=true`,
+          { method: "POST", headers: headers(device.token), body: "{}" },
+        );
+        expect(recompute.status, await recompute.text()).toBe(202);
       }),
-    });
-    expect(declarations.status).toBe(200);
-
-    const recompute = await fetch(
-      `${harness.gatewayUrl}/admin/url-canonicalizers/recompute-source-urls`,
-      { method: "POST", headers: headers(), body: "{}" },
     );
-    expect(recompute.status, await recompute.text()).toBe(200);
 
     const db = new Database(harness.getDbPath(), { readonly: true });
     try {
-      const row = db
-        .prepare<[string], { source_url: string }>(
-          "SELECT source_url FROM documents WHERE external_id = ?",
-        )
-        .get("canonicalizer-worker-transport");
-      expect(row?.source_url).toBe(canonicalUrl);
+      for (const { host, id } of streams) {
+        await expect
+          .poll(
+            () =>
+              db
+                .prepare<[string], { source_url: string }>(
+                  "SELECT source_url FROM documents WHERE external_id = ?",
+                )
+                .get(id)?.source_url,
+            { timeout: 15_000 },
+          )
+          .toBe(`https://${host}/item/transport-check`);
+      }
     } finally {
       db.close();
     }

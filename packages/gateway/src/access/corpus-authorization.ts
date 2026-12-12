@@ -3,7 +3,7 @@
 
 import { createHash } from "node:crypto";
 
-import { canonicalSourceFilters, sourceFilterSchema } from "./scope-policy.js";
+import { canonicalSourceFilters, storedSourceFilterSchema } from "./scope-policy.js";
 import { encodeStoredScopePolicies, decodeStoredScopePolicies } from "./scope-policy-encoding.js";
 import type { SourceFilter } from "@omnesis/types";
 import type { AccessGrantCapability } from "./types.js";
@@ -136,7 +136,7 @@ function buildAuthorization(input: SerializedCorpusAuthorization): CorpusAuthori
     throw new Error("Only Answer and Direct authorize corpus reads.");
   }
   const scopePolicies = canonicalSourceFilters(
-    (input.scopePolicies ?? []).map((policy) => sourceFilterSchema.parse(policy)),
+    (input.scopePolicies ?? []).map((policy) => storedSourceFilterSchema.parse(policy)),
   );
   if (scopePolicies.length && filterRevision === 0) throw new Error("Filters require a revision.");
   if (scopePolicies.some((policy) => policy.audience.capability !== input.capability))

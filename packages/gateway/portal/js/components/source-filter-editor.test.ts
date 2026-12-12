@@ -11,12 +11,13 @@ const api = vi.hoisted(() => ({
   previewSourceFilter: vi.fn(),
   checkFilterIdentifier: vi.fn(),
   resyncSource: vi.fn(),
+  getUncheckedFilterRecords: vi.fn(),
 }));
 vi.mock("../api.js", () => api);
 // @ts-expect-error — portal modules are plain JavaScript.
 import { SourceFilterEditor } from "./source-filter-editor.js";
 // @ts-expect-error — portal modules are plain JavaScript.
-import { SourceFilterPicker, personCardPlacement } from "./source-filter-picker.js";
+import { SourceFilterPicker, ExactIdentifierInput, personCardPlacement } from "./source-filter-picker.js";
 // @ts-expect-error — portal modules are plain JavaScript.
 import { LevelDecisionSummary } from "../views/access/level-review.js";
 // @ts-expect-error — portal modules are plain JavaScript.
@@ -247,7 +248,7 @@ test("the selected table, counts and the gateway's hidden-record sentence, with 
   expect(host.querySelector(".source-filter-counts")?.textContent).toContain("12 shared8 hidden");
   expect(
     [...host.querySelectorAll(".source-filter-unchecked p")].map((line) => line.textContent),
-  ).toEqual(["3 records can’t be matched to a room and stay hidden."]);
+  ).toEqual(["3 items cannot be checked and will be hidden.", "3 records can’t be matched to a room and stay hidden."]);
   expect(host.textContent).not.toContain("Review this filter");
   expect(host.textContent).not.toMatch(/finish syncing|couldn.t be checked|Preparing/u);
   expect(host.querySelectorAll("details")).toHaveLength(0);
@@ -264,6 +265,7 @@ test("both hidden-record sentences show when both counts are not zero, and neith
   expect(
     [...host.querySelectorAll(".source-filter-unchecked p")].map((line) => line.textContent),
   ).toEqual([
+    "315 items cannot be checked and will be hidden.",
     "312 older items could not be resynced and stay hidden from agents using this filter.",
     "3 records can’t be matched to a room and stay hidden.",
   ]);
@@ -281,6 +283,8 @@ test("counts the gateway is still working out show Counting… and are asked for
   api.previewSourceFilter
     .mockReset()
     .mockResolvedValueOnce({ status: "pending", retryAfterMs: 300 })
+    .mockResolvedValueOnce({ status: "pending", retryAfterMs: 300 })
+    .mockResolvedValueOnce({ status: "pending", retryAfterMs: 300 })
     .mockImplementation(async (id: string, p: typeof policy) => readyPreview(id, p));
   await mount({ onApply });
   expect(host.querySelector(".source-filter-pending")?.textContent).toBe("Counting…");
@@ -291,7 +295,11 @@ test("counts the gateway is still working out show Counting… and are asked for
     await new Promise((resolve) => setTimeout(resolve, 350));
   });
   await flushUI();
-  expect(api.previewSourceFilter).toHaveBeenCalledTimes(2);
+  for (let poll = 0; poll < 2; poll++) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    await flushUI();
+  }
+  expect(api.previewSourceFilter).toHaveBeenCalledTimes(4);
   expect(api.previewSourceFilter.mock.calls[1]![1]).toEqual(api.previewSourceFilter.mock.calls[0]![1]);
   expect(host.querySelector(".source-filter-counts")?.textContent).toContain("12 shared");
   await act(async () => button("Apply filter").click());
@@ -682,18 +690,18 @@ test("the picker of a tree browses level by level, short names inside, full name
     expect.any(AbortSignal),
   );
   expect([...picker.querySelectorAll(".source-filter-options li label")].map((row) => row.textContent)).toEqual([
-    "atlas-api4 matching",
-    "empty-drafts0 matching",
+    "atlas-api4 matching documents",
+    "empty-drafts0 matching documents",
   ]);
   expect(picker.querySelector(".source-filter-select-location span")?.textContent).toBe("Select this folder");
-  expect(picker.querySelector(".source-filter-select-location small")?.textContent).toBe("4 matching");
+  expect(picker.querySelector(".source-filter-select-location small")?.textContent).toBe("4 matching documents");
   // The hint about what selecting includes sits under the location, above the row it explains.
   expect(
     [...picker.querySelectorAll(".source-filter-results > *")].map((element) => element.className),
   ).toEqual(expect.arrayContaining(["source-filter-breadcrumbs", "filter-option-hint", "source-filter-select-location"]));
   await type(search, "atlas");
   await waitOptions();
-  expect(picker.querySelector(".source-filter-options li label")?.textContent).toBe("~/work/atlas-api4 matching");
+  expect(picker.querySelector(".source-filter-options li label")?.textContent).toBe("~/work/atlas-api4 matching documents");
   expect(picker.querySelector(".source-filter-breadcrumbs")).toBeNull();
 });
 
@@ -786,11 +794,11 @@ test("a tree whose levels have their own names says which level a saved entry an
   await waitOptions();
   const picker = search.closest(".source-filter-picker")!;
   expect(picker.querySelector(".source-filter-breadcrumbs")?.textContent).toContain("All owners");
-  expect(picker.querySelector(".source-filter-options small")?.textContent).toBe("5 matching");
+  expect(picker.querySelector(".source-filter-options small")?.textContent).toBe("5 matching documents");
   await act(async () => picker.querySelector<HTMLButtonElement>('button[aria-label="Open northstar-labs"]')!.click());
   await waitOptions();
   expect(picker.querySelector(".source-filter-select-location span")?.textContent).toBe("Select this owner");
-  expect(picker.querySelector(".source-filter-options small")?.textContent).toBe("2 matching");
+  expect(picker.querySelector(".source-filter-options small")?.textContent).toBe("2 matching documents");
   expect(picker.querySelector(".source-filter-options li label span")?.textContent).toBe("atlas-api");
 });
 
@@ -1100,13 +1108,13 @@ test("rows still being counted are counted again without losing the pages alread
   await flushUI();
   const rows = () =>
     [...picker.querySelectorAll(".source-filter-options li")].map((row) => row.textContent?.trim());
-  expect(rows()).toEqual(["first-page-room3 matching", "second-page-room"]);
+  expect(rows()).toEqual(["first-page-room3 matching documents", "second-page-room"]);
   counted = true;
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
   });
   await flushUI();
-  expect(rows()).toEqual(["first-page-room3 matching", "second-page-room7 matching"]);
+  expect(rows()).toEqual(["first-page-room3 matching documents", "second-page-room7 matching documents"]);
   expect(picker.querySelector(".source-filter-spinner")).toBeNull();
 });
 
@@ -1172,4 +1180,120 @@ test("a known person's row shows the addresses they are matched by while pointed
   // An address typed by hand is its own row label, so it has nothing more to show.
   await act(async () => void address.dispatchEvent(new window.Event("mouseenter")));
   expect(card()).toBeNull();
+});
+
+
+test("manual identifiers follow the source’s declared default kind", async () => {
+  await act(async () => render(h(ExactIdentifierInput, { types: ["phone", "email"], onToggle: vi.fn() }), host));
+  expect(host.querySelector("input")?.getAttribute("placeholder")).toBe("+15550100123");
+  expect(host.textContent).toContain("It does not include the person’s other identifiers.");
+});
+
+test("picker results keep explicit checkbox labels and standalone folder paths", async () => {
+  api.getSourceFilterOptions.mockResolvedValue({ sourceId: source.id, items: [{
+    ref: { capability: "tree", field: folderField.field, id: "archive" },
+    label: "Archive", shortLabel: "Archive", path: ["My files", "Project Orion", "Archive"], count: 3,
+  }] });
+  await act(async () => render(h(SourceFilterPicker, { source, editor: editorWith([folderField]), field: folderField, selected: [], onToggle: vi.fn() }), host));
+  const search = host.querySelector("input[type=search]") as HTMLInputElement;
+  await act(async () => { search.value = "Archive"; search.dispatchEvent(new window.Event("input", { bubbles: true })); });
+  await waitOptions();
+  expect(host.querySelector("input[type=checkbox]")?.getAttribute("aria-label")).toBe("My files / Project Orion / Archive");
+  expect(host.querySelector(".filter-option-path")?.textContent).toBe("My files / Project Orion");
+});
+
+test("the owner can inspect unchecked items with their reasons and load the next page", async () => {
+  api.getUncheckedFilterRecords.mockReset()
+    .mockResolvedValueOnce({ sourceId: source.id, items: [{ id: "old-note", title: "Quarterly notes", reason: "older" }], nextCursor: "next-page" })
+    .mockResolvedValueOnce({ sourceId: source.id, items: [{ id: "missing-note", title: "Garden checklist", reason: "unknown" }] });
+  await mount();
+  await act(async () => button("Inspect hidden items").click());
+  await flushUI();
+  expect(host.textContent).toContain("Quarterly notes");
+  expect(host.textContent).toContain("Older metadata");
+  expect(host.querySelector('a[href="/portal/doc/old-note"]')).not.toBeNull();
+  await act(async () => button("Show more items").click());
+  await flushUI();
+  expect(host.textContent).toContain("Garden checklist");
+  expect(host.textContent).toContain("Missing filter details");
+  expect(api.getUncheckedFilterRecords.mock.calls[1]![2]).toEqual({ after: "next-page" });
+  await act(async () => button("Close hidden items").click());
+  expect(host.querySelector(".source-filter-unchecked-records")).toBeNull();
+});
+
+
+test("picking an equivalent group expands explicitly; an old single-id selection stays partial until picked", async () => {
+  const root = room("phone-chat");
+  const alias = room("opaque-chat");
+  const toggle = vi.fn();
+  api.getSourceFilterOptions.mockResolvedValue({ sourceId: source.id, items: [{
+    ref: root, relatedRefs: [alias], label: "Maya Reeves", shortLabel: "Maya Reeves", count: 2,
+  }] });
+  await act(async () => render(h(SourceFilterPicker, { source, editor: editorWith([roomField]), field: roomField, selected: [root], onToggle: toggle }), host));
+  await waitOptions();
+  const checkbox = host.querySelector("input[type=checkbox]") as HTMLInputElement;
+  expect(checkbox.getAttribute("aria-checked")).toBe("mixed");
+  expect(toggle).not.toHaveBeenCalled();
+  await act(async () => { checkbox.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  expect(toggle.mock.calls.map(([ref]) => ref)).toEqual([alias]);
+});
+
+
+test("unchecked inspection reports a failed load and retries without changing the filter", async () => {
+  api.getUncheckedFilterRecords.mockReset()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ sourceId: source.id, items: [{ id: "recovered-note", title: "Garden checklist", reason: "unknown" }] });
+  const onApply = vi.fn();
+  await mount({ onApply });
+  await act(async () => button("Inspect hidden items").click());
+  await flushUI();
+  expect(host.querySelector(".source-filter-unchecked-records [role=alert]")).not.toBeNull();
+  await act(async () => button("Try again").click());
+  await flushUI();
+  expect(host.textContent).toContain("Garden checklist");
+  expect(onApply).not.toHaveBeenCalled();
+});
+
+
+test("picker counts continue polling through several pending replies before displaying real counts", async () => {
+  let attempts = 0;
+  api.getSourceFilterOptions.mockImplementation(async () => {
+    attempts++;
+    return { sourceId: source.id, items: [{ ref: room("waiting"), label: "Workshop", shortLabel: "Workshop", count: attempts < 4 ? null : 7 }], ...(attempts < 4 ? { retryAfterMs: 25 } : {}) };
+  });
+  await act(async () => render(h(SourceFilterPicker, { source, editor: editorWith([roomField]), field: roomField, selected: [], onToggle: vi.fn() }), host));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 450)); });
+  await flushUI();
+  // Each async render arms the next timer; allow all four cycles to settle.
+  for (let i = 0; i < 4 && attempts < 4; i++) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+  }
+  expect(attempts).toBeGreaterThanOrEqual(4);
+  expect(host.textContent).toContain("7 matching documents");
+  expect(host.querySelector(".source-filter-spinner")).toBeNull();
+});
+
+
+test("a retained invalid identifier remains removable and shows a repair warning", async () => {
+  const legacyRef = { capability: "person", label: "Legacy contact", identifiers: [{ type: "email", value: "%20legacy@example.org" }] };
+  const validRef = { capability: "person", label: "hidden@example.org", identifiers: [{ type: "email", value: "hidden@example.org" }] };
+  const saved = { ...policy, rules: [{ action: "hide", match: [legacyRef, validRef] }], otherwise: "share" };
+  api.previewSourceFilter.mockImplementation(async (id: string, draft: typeof saved) => ({
+    ...readyPreview(id, policy), needsRepair: draft.rules[0].match.some((ref) => ref.identifiers[0]?.value === "%20legacy@example.org"),
+    visible: 0, hidden: 20, unmatched: 20,
+    items: draft.rules[0].match.map((ref) => ({ ref, label: ref.label, count: 0, ...(ref.identifiers[0]?.value === "%20legacy@example.org" ? { unreadableIdentifiers: ["%20legacy@example.org"] } : {}) })),
+  }));
+  const onApply = vi.fn();
+  await mount({ savedPolicy: saved, onApply });
+  expect(host.textContent).toContain("Legacy contact");
+  expect(host.textContent).toContain("Cannot check saved identifier: %20legacy@example.org");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Remove or replace its invalid identifiers.");
+  const remove = host.querySelector<HTMLButtonElement>('button[aria-label="Remove Legacy contact"]');
+  expect(remove).not.toBeNull();
+  await act(async () => remove!.click());
+  await flushUI();
+  expect(host.textContent).not.toContain("Legacy contact");
+  expect(host.textContent).not.toContain("Remove or replace its invalid identifiers.");
+  await act(async () => button("Apply filter").click());
+  expect(onApply.mock.calls[0]?.[0].rules[0].match).toEqual([validRef]);
 });

@@ -124,6 +124,11 @@ export function readTypedFilterIdentifier(
   raw: string,
 ): { identifier: FilterIdentifier } | { error: string } {
   const identifier = canonicalFilterIdentifier(type, raw);
+  // Authoring is stricter than interpreting already saved literals. Never
+  // decode a percent sequence into a different mailbox or change enforcement
+  // of a persisted rule when refusing a suspicious new spelling.
+  if (identifier?.type === "email" && /%(?:0[0-9a-f]|1[0-9a-f]|20|7f)/i.test(identifier.value))
+    return { error: FILTER_IDENTIFIER_ERRORS.email };
   return identifier ? { identifier } : { error: FILTER_IDENTIFIER_ERRORS[type] };
 }
 

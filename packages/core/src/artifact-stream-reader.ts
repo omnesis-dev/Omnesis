@@ -4,6 +4,7 @@
 import { createDecipheriv, timingSafeEqual, type DecipherGCM } from "node:crypto";
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
+import { readWindowsPrivateInputStream } from "./windows-private-file.js";
 import {
   MAGIC,
   MAX_ARTIFACT_HEADER_BYTES,
@@ -67,6 +68,15 @@ async function* readFileArtifact(
   try {
     options.signal.throwIfAborted();
     const bound = resourceBound(options.maxBytes);
+    if (process.platform === "win32") {
+      const reading = decryptEncryptedArtifactStream(
+        readWindowsPrivateInputStream(path, { maxBytes: bound, signal: options.signal }),
+        options,
+      );
+      for await (const block of reading) yield block;
+      authenticated(reading.authentication());
+      return;
+    }
     file = await open(
       path,
       constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
@@ -112,9 +122,8 @@ async function* readFileArtifact(
     file = undefined;
     options.signal.throwIfAborted();
     authenticated(proof);
-  } catch {
-    if (options.signal.aborted) options.signal.throwIfAborted();
-    throw new Error("The encrypted artifact could not be authenticated");
+  } catch (error) {
+    throw authenticationFailure(error, options.signal);
   } finally {
     await file?.close();
   }
@@ -176,13 +185,22 @@ async function* readStreamArtifact(
     bytes += final.length;
     if (final.length) yield final;
     authenticated({ bytes, scope });
-  } catch {
-    if (options.signal.aborted) options.signal.throwIfAborted();
-    throw new Error("The encrypted artifact could not be authenticated");
+  } catch (error) {
+    throw authenticationFailure(error, options.signal);
   } finally {
     key?.fill(0);
     decipher?.destroy();
   }
+}
+/** Private input exceptions may contain paths; retain only physical-cleanup evidence. */
+function authenticationFailure(error: unknown, signal: AbortSignal): Error {
+  const failure = new Error("The encrypted artifact could not be authenticated");
+  if (error && typeof error === "object" && Object.hasOwn(error, "cleanupFailure"))
+    return Object.assign(failure, {
+      cleanupFailure: (error as { cleanupFailure: unknown }).cleanupFailure,
+    });
+  signal.throwIfAborted();
+  return failure;
 }
 function resourceBound(value = 1024 ** 4): number {
   if (!Number.isSafeInteger(value) || value <= 0)

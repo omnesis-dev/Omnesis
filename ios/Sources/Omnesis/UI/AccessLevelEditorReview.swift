@@ -80,15 +80,23 @@ extension AccessLevelEditorView {
             AccessAccountLine(source: source).padding(.bottom, 10)
             VStack(alignment: .leading, spacing: 8) {
                 AccessBeforeAfterLine(side: .before) { sideValue(change.before, color: AccessUI.secondary) }
-                AccessUndecidedLines(lines: change.before.undecided, leading: AccessUI.beforeAfterLabelWidth)
+                unchecked(change.before)
                 sideItems(change.before.items, capability: capability, source: source)
                 AccessBeforeAfterLine(side: .after) { sideValue(change.after, color: Theme.textPrimary) }
-                AccessUndecidedLines(lines: change.after.undecided, leading: AccessUI.beforeAfterLabelWidth)
+                unchecked(change.after)
                 sideItems(change.after.items, capability: capability, source: source)
             }
             if !change.merged.isEmpty {
                 referenceRows(change.merged, capability: capability, source: source).padding(.top, 6)
             }
+        }
+    }
+
+    @ViewBuilder private func unchecked(_ side: AccessAccountSide) -> some View {
+        if let policy = side.policy, let preview = side.preview {
+            SourceFilterUncheckedSummary(policy: policy, preview: preview).padding(.leading, AccessUI.beforeAfterLabelWidth)
+        } else {
+            AccessUndecidedLines(lines: side.undecided, leading: AccessUI.beforeAfterLabelWidth)
         }
     }
 
@@ -134,6 +142,13 @@ extension AccessLevelEditorView {
         AccessLevelNameField(name: $draft.name, problem: nameProblem)
         Color.clear.frame(height: 10)
         AccessDecisionRows(lines: decisions.wrappedValue.decisionLines) { edit($0) }
+        ForEach(draft.serializedRules.flatMap(\.scopePolicies), id: \.self) { policy in
+            if let preview = scopeTotals[canonicalAccessPolicy(policy)]?.preview,
+               preview.needsRepair == true || preview.tooOld + preview.unmatched > 0 {
+                if let source = overview.sources.first(where: { $0.id == policy.sourceId }) { AccessAccountLine(source: source) }
+                SourceFilterUncheckedSummary(policy: policy, preview: preview)
+            }
+        }
     }
 
     /// Who the saved change reaches, and when it takes effect for them.

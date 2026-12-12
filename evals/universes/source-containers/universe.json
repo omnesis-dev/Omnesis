@@ -1,0 +1,81 @@
+{
+  "name": "source-containers",
+  "description": "Invented source-owned folders and memberships across every tree-capable source, including per-device streams and stored offline navigation.",
+  "cast": "cast.json",
+  "agentDemos": null,
+  "devices": [
+    {
+      "id": "laptop",
+      "name": "Invented observatory laptop",
+      "kind": "collector"
+    },
+    {
+      "id": "desktop",
+      "name": "Invented observatory desktop",
+      "kind": "collector"
+    }
+  ],
+  "multiDeviceModes": {
+    "claude-code": "partitioned",
+    "local-files": "partitioned"
+  },
+  "sources": [
+    {
+      "descriptorId": "gmail",
+      "accountIds": ["riley.chen@example.org"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "google-drive",
+      "accountIds": ["riley.chen@example.org"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "outlook-email",
+      "accountIds": ["riley.chen@example.net"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "github",
+      "accountIds": ["riley-observatory"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "github-commits",
+      "accountIds": ["riley-observatory"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "discord",
+      "accountIds": ["discord-observatory"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "local-files",
+      "accountIds": ["local-files-observatory"],
+      "device": "laptop",
+      "members": ["desktop"]
+    },
+    {
+      "descriptorId": "claude-code",
+      "accountIds": ["claude-code-observatory"],
+      "device": "laptop",
+      "members": ["desktop"]
+    },
+    {
+      "descriptorId": "codex",
+      "accountIds": ["codex-observatory"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "pi",
+      "accountIds": ["pi-observatory"],
+      "device": "laptop"
+    },
+    {
+      "descriptorId": "antigravity",
+      "accountIds": ["antigravity-observatory"],
+      "device": "laptop"
+    }
+  ]
+}

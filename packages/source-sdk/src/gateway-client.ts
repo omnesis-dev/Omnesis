@@ -584,6 +584,16 @@ export interface GatewayClient {
 
   /** Get the last sync state for a source */
   getSyncState(sourceId: SourceId): Promise<SyncState | null>;
+  /**
+   * Read committed state retained for source initialization, including the state
+   * before an in-place reset. Identity hints only: never use this as the next
+   * sync checkpoint. Optional on older gateways and host implementations.
+   * A gateway without retention can lend an existing checkpoint or prove an
+   * untouched stream with a null checkpoint, null last-sync time and epoch 0.
+   * Empty or ambiguous reset state requires a gateway update before identities
+   * can be initialized.
+   */
+  getSourceBootstrapState?(sourceId: SourceId): Promise<SyncCursor | null>;
   /** Resume an initial enumeration whose first cursor page was interrupted. */
   getInitialSourceInventory?(sourceId: SourceId): Promise<InitialSourceInventory | undefined>;
   /**
@@ -604,6 +614,15 @@ export interface GatewayClient {
    * gateway does not store lists, and none should be sent.
    */
   getFilterListDigests?(sourceId: SourceId): Promise<Record<string, string> | undefined>;
+
+  /** Declared source-container fields and their persisted list digests, independent of filter indexing. */
+  getSourceContainerListState?(sourceId: SourceId): Promise<
+    | {
+        fields: string[];
+        digests: Record<string, string>;
+      }
+    | undefined
+  >;
 
   /**
    * Claim a new per-source write epoch. Optional for compatibility with older
@@ -796,8 +815,10 @@ export interface GatewayClient {
    * currently-registered canonicalizers. Idempotent. Useful right after
    * `setUrlCanonicalizers` for installs whose documents were ingested
    * before the canonicalizers were known.
+   * Waits for completion unless background mode is explicitly requested.
+   * Older gateways may still wait when background mode is requested.
    */
-  recomputeSourceUrls(): Promise<void>;
+  recomputeSourceUrls(options?: { background?: boolean }): Promise<void>;
 
   /**
    * Atomic per-page sync write. Bundles upserts +

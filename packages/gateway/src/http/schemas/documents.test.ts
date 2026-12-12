@@ -343,3 +343,38 @@ describe("saying what a snapshot covers", () => {
     ).toBe(false);
   });
 });
+
+it("keeps optional source-declared equivalence on sync lists and accepts older lists without it", () => {
+  const base = {
+    providerId: "example:local",
+    sourceId: "example:local",
+    cursor: {},
+    hasMore: false,
+  };
+  const publication = {
+    field: "extra.chatId",
+    digest: "a".repeat(64),
+    part: 0,
+    final: true,
+    items: [
+      { id: "phone-chat", label: "Workshop" },
+      { id: "opaque-chat", label: "Workshop", equivalentTo: "phone-chat" },
+    ],
+  };
+  expect(
+    upsertWithCursorBody.parse({ ...base, filterLists: [publication] }).filterLists?.[0]?.items[1]
+      ?.equivalentTo,
+  ).toBe("phone-chat");
+  expect(
+    upsertWithCursorBody.safeParse({
+      ...base,
+      filterLists: [{ ...publication, items: [{ id: "old-chat", label: "Workshop" }] }],
+    }).success,
+  ).toBe(true);
+  expect(
+    upsertWithCursorBody.safeParse({
+      ...base,
+      filterLists: [{ ...publication, items: [{ id: "a", label: "Workshop", equivalentTo: 42 }] }],
+    }).success,
+  ).toBe(false);
+});

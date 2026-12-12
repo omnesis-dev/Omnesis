@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { createServer as httpsServer } from "node:https";
 import { request, Agent } from "node:http";
 import { once } from "node:events";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { expect, test, vi, afterEach } from "vitest";
 import { fixture, echoGateway, tlsFiles, listen, closeServer } from "../test/support.js";
 import { createRelayClientProxy } from "./client-proxy.js";
@@ -27,6 +28,7 @@ test("same-LAN adapter sends HTTP and WebSocket directly; unreachable LAN falls 
   let relayConnections = 0;
   f.relay.dataServer.on("connection", () => relayConnections++);
   const adapters: ReturnType<typeof createRelayClientProxy>[] = [];
+  const unreachable = createNetServer();
   try {
     await f.tunnel(gateway.url);
     const baseline = relayConnections;
@@ -61,13 +63,19 @@ test("same-LAN adapter sends HTTP and WebSocket directly; unreachable LAN falls 
     expect(String((await once(ws, "message"))[0])).toBe("synthetic-private-websocket");
     ws.terminate();
     expect(relayConnections).toBe(baseline);
-    // A known closed port gives a real TCP refusal before any request body is written.
-    const closed = httpsServer();
-    const closedUrl = await listen(closed);
-    const closedPort = Number(new URL(closedUrl).port);
-    await closeServer(closed);
+    // The home address answers the TLS hello with a TCP reset, so no request byte reaches it.
+    // The test holds the port: one it merely closed could be taken by any server another test
+    // file starts meanwhile, and a peer that is not the gateway does not count as unreachable.
+    let unreachableDials = 0;
+    unreachable.on("connection", (socket) => {
+      unreachableDials++;
+      socket.once("data", () => socket.resetAndDestroy());
+    });
+    unreachable.listen(0, "127.0.0.1");
+    await once(unreachable, "listening");
+    const unreachablePort = (unreachable.address() as AddressInfo).port;
     const fallback = createRelayClientProxy(
-      { ...options, directCandidates: [{ address: "192.168.1.20", port: closedPort }] },
+      { ...options, directCandidates: [{ address: "192.168.1.20", port: unreachablePort }] },
       { connect: localDial },
     );
     adapters.push(fallback);
@@ -82,6 +90,7 @@ test("same-LAN adapter sends HTTP and WebSocket directly; unreachable LAN falls 
       ).text(),
     ).toBe("fallback-body");
     expect(relayConnections).toBe(baseline + 1);
+    expect(unreachableDials).toBe(1);
     expect(gateway.requests.filter((row) => row.body.toString() === "fallback-body")).toHaveLength(
       1,
     );
@@ -134,6 +143,7 @@ test("same-LAN adapter sends HTTP and WebSocket directly; unreachable LAN falls 
     expect(relayConnections).toBe(before);
   } finally {
     for (const adapter of adapters) await adapter.close();
+    unreachable.close();
     await f.close();
     await gateway.close();
   }

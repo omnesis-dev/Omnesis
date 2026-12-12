@@ -42,6 +42,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +88,10 @@ import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.document.DocumentDetailViewModel.DocumentBundle
 import dev.omnesis.android.ui.document.DocumentDetailViewModel.SourceDisplayLookup
 import dev.omnesis.android.ui.sources.NOTES_SOURCE_ID
+private object ReadOnlyDocumentUriHandler : UriHandler {
+    override fun openUri(uri: String) = Unit
+}
+
 @Composable
 fun DocumentDetailScreen(
     onBack: () -> Unit,
@@ -137,6 +144,7 @@ fun DocumentDetailContent(
     state: Loadable<DocumentDetail>,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    readOnly: Boolean = false,
 ) {
     val mapped: Loadable<DocumentBundle> = when (state) {
         Loadable.Loading -> Loadable.Loading
@@ -155,7 +163,10 @@ fun DocumentDetailContent(
             ),
         )
     }
-    DocumentDetailContent(state = mapped, onBack = onBack, onRetry = onRetry)
+    // Markdown and inspector URLs use this handler too, independently of toolbar actions.
+    CompositionLocalProvider(LocalUriHandler provides if (readOnly) ReadOnlyDocumentUriHandler else LocalUriHandler.current) {
+        DocumentDetailContent(state = mapped, onBack = onBack, onRetry = onRetry, readOnly = readOnly, canOpenLink = { !readOnly })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,6 +195,7 @@ fun DocumentDetailContent(
     canOpenLink: (String) -> Boolean = { true },
     onOpenLinks: (List<String>) -> Unit = {},
     onOpenAccess: (String) -> Unit = {},
+    readOnly: Boolean = false,
 ) {
     val c = OmTheme.colors
     val bundle = (state as? Loadable.Content)?.value
@@ -231,7 +243,7 @@ fun DocumentDetailContent(
                             tint = if (bundle != null) c.accent else c.accent.copy(alpha = 0.4f),
                         )
                     }
-                    if (openUrls.isNotEmpty()) {
+                    if (openUrls.isNotEmpty() && !readOnly) {
                         IconButton(onClick = { onOpenLinks(openUrls) }) {
                             Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open in source", tint = c.accent)
                         }
@@ -243,7 +255,7 @@ fun DocumentDetailContent(
                     // source + paired) — never a dead action. A non-Notes
                     // internal document gets no action at all.
                     val manageNotesUrl = doc?.let(manageNotesUrlFor)
-                    if (manageNotesUrl != null) {
+                    if (manageNotesUrl != null && !readOnly) {
                         IconButton(
                             onClick = { onManageNotes(manageNotesUrl) },
                             enabled = bundle != null,
@@ -254,7 +266,7 @@ fun DocumentDetailContent(
                                 tint = if (bundle != null) c.accent else c.accent.copy(alpha = 0.4f),
                             )
                         }
-                    } else if (doc?.isInternal != true) {
+                    } else if (doc?.isInternal != true && !readOnly) {
                         IconButton(
                             onClick = { showDeleteConfirm = true },
                             enabled = bundle != null && !deleting,

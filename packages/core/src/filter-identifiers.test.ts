@@ -78,6 +78,26 @@ describe("canonical source-filter identifiers", () => {
     },
   );
 
+  it.each(["%20literal@example.org", "literal%0a@example.org", "literal%09@example.org"])(
+    "retains the saved literal %j while refusing it as a new typed identifier",
+    (raw) => {
+      expect(value("email", raw)).toBe(raw);
+      expect(storedSpellings(canonicalFilterIdentifier("email", raw)!)).toContain(raw);
+      expect(readTypedFilterIdentifier("email", raw)).toEqual({
+        error: FILTER_IDENTIFIER_ERRORS.email,
+      });
+    },
+  );
+
+  it("checks the mailbox after display-name parsing without decoding percent sequences", () => {
+    expect(readTypedFilterIdentifier("email", "Progress 100%20 <literal@example.org>")).toEqual({
+      identifier: { type: "email", value: "literal@example.org" },
+    });
+    expect(readTypedFilterIdentifier("email", "Literal <literal%0a@example.org>")).toEqual({
+      error: FILTER_IDENTIFIER_ERRORS.email,
+    });
+  });
+
   it.each([
     ["example.org", "example.org"],
     ["EXAMPLE.Org", "example.org"],

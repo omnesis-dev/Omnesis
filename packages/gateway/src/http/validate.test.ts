@@ -15,6 +15,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { observeMalformedJson, validateJson } from "./validate.js";
 import { HttpError, errorResponse } from "./errors.js";
+import { tlsRenewBody } from "./schemas/admin.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 function makeApp<T extends z.ZodTypeAny>(schema: T) {
@@ -137,23 +138,77 @@ describe("validateJson", () => {
     expect(observed).toEqual(['{"x":42']);
   });
 
-  test("missing Content-Type with malformed body short-circuits as missing fields", async () => {
-    // Hono's validator skips JSON parse when content-type is absent or
-    // non-JSON. In that case `value` defaults to {} and the schema fails on
-    // missing fields — rendered through our 400 envelope. This documents
-    // the boundary so route authors know to set Content-Type.
-    const app = makeApp(z.object({ x: z.number() }));
-    const res = await app.request("/echo", {
+  test("a plain-text body reports its unsupported Content-Type", async () => {
+    const response = await makeApp(z.object({ x: z.number() })).request("/echo", {
       method: "POST",
       body: "garbage",
     });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as {
-      error: string;
-      detail: Array<{ path: string }>;
-    };
-    expect(body.error).toBe("Validation failed");
-    expect(body.detail[0].path).toBe("/x");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "Expected a single JSON Content-Type (application/json).",
+    });
+  });
+
+  test.each(["application/json, application/json", "text/plain", "application/json, text/plain"])(
+    "reports an ambiguous or unsupported Content-Type when body validation fails: %s",
+    async (contentType) => {
+      const response = await makeApp(z.object({ x: z.number() })).request("/echo", {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body: JSON.stringify({ x: 42 }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: "Expected a single JSON Content-Type (application/json).",
+      });
+    },
+  );
+
+  test.each([undefined, "text/plain", "application/json, application/json"])(
+    "preserves successful optional and defaulted bodies for Content-Type %s",
+    async (contentType) => {
+      const request = {
+        method: "POST",
+        ...(contentType === undefined ? {} : { headers: { "Content-Type": contentType } }),
+        body: JSON.stringify({ force: true }),
+      };
+      // The real POST /admin/tls/renew schema has no required body fields.
+      // Hono previously supplied {} for non-JSON bodies; its handler defaults force to false.
+      const optional = await makeApp(tlsRenewBody).request("/echo", request);
+      expect(optional.status).toBe(200);
+      expect(await optional.json()).toEqual({});
+      const defaulted = await makeApp(z.object({ force: z.boolean().default(false) })).request(
+        "/echo",
+        request,
+      );
+      expect(defaulted.status).toBe(200);
+      expect(await defaulted.json()).toEqual({ force: false });
+    },
+  );
+
+  test.each([
+    'application/json; profile="urn:example:a,b"',
+    'application/vnd.example+json; charset=utf-8; profile="urn:example:a,b"',
+  ])("preserves JSON parameter handling for %s", async (contentType) => {
+    const app = makeApp(z.object({ x: z.number() }));
+    const valid = await app.request("/echo", {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: JSON.stringify({ x: 42 }),
+    });
+    expect(valid.status).toBe(200);
+    expect(await valid.json()).toEqual({ x: 42 });
+    const invalid = await app.request("/echo", {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: JSON.stringify({ x: "not-a-number" }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({
+      error: "Validation failed",
+      code: "VALIDATION_ERROR",
+      detail: [{ path: "/x" }],
+    });
   });
 
   test("schemas with .transform() produce the transformed value at the handler", async () => {

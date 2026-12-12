@@ -77,3 +77,35 @@ test("the real process refuses an incomplete frame when its parent closes stdin"
     await owner.stop();
   }
 });
+
+test.each([true, false])(
+  "readiness rejection preserves cancellation=%s and always joins the actual child",
+  async (cancelled) => {
+    const controller = new AbortController();
+    const readiness = Promise.withResolvers<void>();
+    const startupError = new Error("Windows process helper exited before starting the program");
+    let owned: ReturnType<typeof spawnOwnedChildProcess> | undefined;
+    const pending = runRestoreProcess({}, controller.signal, {
+      entry: fixture("process.stdin.resume();setInterval(()=>{},1000)"),
+      spawn: (...args) => {
+        owned = spawnOwnedChildProcess(...args);
+        return {
+          child: owned.child,
+          ready: readiness.promise,
+          joined: owned.joined,
+          get joinedConfirmed() {
+            return owned!.joinedConfirmed;
+          },
+          stop: () => owned!.stop(),
+        };
+      },
+    });
+    const rejected = cancelled
+      ? expect(pending).rejects.toMatchObject({ name: "AbortError" })
+      : expect(pending).rejects.toBe(startupError);
+    if (cancelled) controller.abort();
+    readiness.reject(startupError);
+    await rejected;
+    expect(owned?.joinedConfirmed).toBe(true);
+  },
+);

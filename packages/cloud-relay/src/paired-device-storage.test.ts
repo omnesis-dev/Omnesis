@@ -135,8 +135,18 @@ describe("scoped paired-device storage", () => {
     );
     await writeSecretTextFile(path, JSON.stringify({ value: "x".repeat(65_537) }), scope);
     await expect(readPrivateJson(path, scope)).rejects.toThrow(/too large/);
-    await writeFile(path, "x".repeat(131_073));
-    await expect(readPrivateJson(path, scope)).rejects.toThrow(/too large/);
+    const oversized = "x".repeat(131_073);
+    await writeFile(path, oversized);
+    const refused = readPrivateJson(path, scope);
+    if (process.platform === "win32") {
+      // The held native read rejects the serialized length before consuming private bytes.
+      await expect(refused).rejects.toMatchObject({
+        code: "EPRIVATE",
+        stage: "validate",
+        nativeCode: 5377,
+      });
+    } else await expect(refused).rejects.toThrow(/too large/);
+    await expect(refused).rejects.not.toThrow(oversized);
   });
 
   test("legacy no-options records retain their original plaintext representation", async () => {

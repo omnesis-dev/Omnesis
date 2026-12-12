@@ -1959,6 +1959,10 @@ export class DocumentService {
     return this.sourceSyncState.getState(sourceId, deviceId);
   }
 
+  getSourceBootstrapState(sourceId: string, deviceId = "") {
+    return this.sourceSyncState.getBootstrapState(sourceId, deviceId);
+  }
+
   getInitialSourceInventory(sourceId: string, cursorRow = "") {
     return getInitialSourceInventory(this.deps.db, sourceId, cursorRow);
   }

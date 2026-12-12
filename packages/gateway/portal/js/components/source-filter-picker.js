@@ -273,7 +273,16 @@ export function SourceFilterPicker({
   const many = fieldNoun(field, true);
   const matching = (count) => t("filters.picker.matching", { count, n: formatNumber(count) });
   const keys = new Set(selected.map(scopeRefKey));
-  const openable = (item) => browsable && !query && (item.hasChildren || isDeviceRef(item.ref));
+  const optionRefs = (item) => [item.ref, ...(item.relatedRefs ?? [])];
+  const selectedOption = (item) => optionRefs(item).every((ref) => keys.has(scopeRefKey(ref)));
+  const partialOption = (item) => !selectedOption(item) && optionRefs(item).some((ref) => keys.has(scopeRefKey(ref)));
+  const toggleOption = (item) => {
+    const remove = selectedOption(item);
+    for (const ref of optionRefs(item)) {
+      if (remove || !keys.has(scopeRefKey(ref))) onToggle(ref, { ...item, ref });
+    }
+  };
+  const openable = (item) => browsable && (item.hasChildren || isDeviceRef(item.ref));
   return html`<section
     class=${`source-filter-picker${overlay ? " source-filter-picker-overlay" : ""}`}
     aria-label=${t("filters.picker.choose", { nouns: many })}
@@ -309,7 +318,7 @@ export function SourceFilterPicker({
       }
     }}
   >
-    <label class="source-filter-search"
+    <div class="filter-picker-search-row"><label class="source-filter-search"
       >${fieldSearchPrompt(field)}<input
         type="search"
         value=${query}
@@ -324,6 +333,8 @@ export function SourceFilterPicker({
           onOpen?.();
         }}
     /></label>
+    ${browsable ? html`<button type="button" class="btn-secondary" onClick=${() => { navigate([]); onOpen?.(); }}>${t("filters.picker.browse", { nouns: many })}</button>` : null}
+    </div>
     <div class="source-filter-results" id=${resultsId} hidden=${overlay && !open} ref=${results}>
       ${
         browsable && !query
@@ -335,6 +346,7 @@ export function SourceFilterPicker({
               ${location ? html`<label class="source-filter-select-location"><input type="checkbox" checked=${keys.has(scopeRefKey(location.ref))} disabled=${disabled} onChange=${() => onToggle(location.ref, location.item)} /><span>${selectThis(location.ref, location.item.depth)}</span>${Number.isFinite(location.item.count) ? html`<small>${matching(location.item.count)}</small>` : null}</label>` : null}`
           : null
       }
+      ${field.capability === "person" ? html`<p class="filter-option-hint">${t("filters.picker.personScope")}</p>` : null}
       ${visible.pending ? html`<p role="status">${t("filters.common.loading")}</p>` : null}
       ${
         visible.error
@@ -368,13 +380,16 @@ export function SourceFilterPicker({
             <label
               ><input
                 type="checkbox"
-                checked=${keys.has(scopeRefKey(item.ref))}
+                checked=${selectedOption(item)}
+                ref=${(input) => { if (input) input.indeterminate = partialOption(item); }}
+                aria-checked=${partialOption(item) ? "mixed" : undefined}
                 disabled=${disabled}
+                aria-label=${item.path?.join(" / ") || label}
                 aria-describedby=${shown ? cardId : undefined}
-                onChange=${() => onToggle(item.ref, item)}
-              /><span>${label}</span>${Number.isFinite(item.count) ? html`<small>${matching(item.count)}</small>` : html`<${CountSpinner} />`}</label
+                onChange=${() => toggleOption(item)}
+              /><span>${label}${query && item.path?.length > 1 ? html`<small class="filter-option-path">${item.path.slice(0, -1).join(" / ")}</small>` : null}</span>${Number.isFinite(item.count) ? html`<small>${matching(item.count)}</small>` : html`<${CountSpinner} />`}</label
             >
-            ${openable(item) ? html`<button type="button" class="btn-tiny" aria-label=${t("filters.picker.open", { label })} onClick=${() => navigate([...trail, { ref: item.ref, label, item }])}><span aria-hidden="true">›</span></button>` : null}
+            ${openable(item) ? html`<button type="button" class="btn-tiny" aria-label=${t("filters.picker.open", { label })} onClick=${() => navigate([...(query ? [] : trail), { ref: item.ref, label, item }])}><span aria-hidden="true">›</span></button>` : null}
           </li>`;
         })}
       </ul>
@@ -447,8 +462,9 @@ export function ExactIdentifierInput({
   onToggle,
   disabled = false,
 }) {
-  const types = ["email", "domain", "phone"].filter((item) => declaredTypes.includes(item));
-  const prompt = IDENTIFIER_PROMPTS[types.join(" ")]?.() ?? "";
+  const types = declaredTypes.filter((item) => Object.hasOwn(IDENTIFIER_CHOICES, item));
+  const promptKey = ["email", "domain", "phone"].filter((item) => types.includes(item)).join(" ");
+  const prompt = IDENTIFIER_PROMPTS[promptKey]?.() ?? "";
   const [type, setType] = useState(types[0]);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
@@ -477,6 +493,7 @@ export function ExactIdentifierInput({
   };
   if (!types.length) return null;
   return html`<div class="source-filter-exact">
+    <p class="filter-option-hint">${t("filters.identifier.exactOnly")}</p>
     <fieldset class="source-filter-typed" disabled=${disabled}>
       <legend class="sr-only">${prompt}</legend>
       <span>${prompt}</span>

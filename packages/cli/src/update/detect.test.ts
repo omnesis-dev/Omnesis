@@ -1721,6 +1721,40 @@ describe("source apply completion evidence", () => {
     ).toMatchObject({ complete: false, previousCommit: previous, recovery: "none" });
   });
 
+  test("runtime-starting retains the target as recovery baseline without claiming readiness", () => {
+    const state = {
+      version: 1,
+      method: "source",
+      rootDir,
+      phase: "runtime-starting",
+      targetCommit: target,
+      lastCompletedCommit: previous,
+    };
+    expect(parseUpdateApplyState(JSON.stringify(state))).toEqual(state);
+    expect(assessSourceApplyEvidence(rootDir, target, target, JSON.stringify(state))).toMatchObject(
+      {
+        complete: false,
+        previousCommit: target,
+        recovery: "forward-repair",
+      },
+    );
+    const docker = {
+      version: 1,
+      method: "docker",
+      projectDir: "/cfg",
+      phase: "runtime-starting",
+      targetTag: "0.5.0",
+      lastCompletedTag: "0.4.0",
+    };
+    expect(
+      assessDockerApplyEvidence("/cfg", "0.5.0", "0.5.0", JSON.stringify(docker), null),
+    ).toMatchObject({
+      complete: false,
+      previousTag: "0.5.0",
+      recovery: "forward-repair",
+    });
+  });
+
   test("matching HEAD without a completion record is an unrecorded apply", () => {
     expect(assessSourceApplyEvidence(rootDir, target, target, null)).toMatchObject({
       complete: false,

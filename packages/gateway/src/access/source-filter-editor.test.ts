@@ -6,6 +6,7 @@ import { summarizeResync } from "../http/services/SourceFilterService.js";
 import {
   LEDGER_PROFILE,
   folder,
+  insertDocument,
   label,
   openFilterFixture,
   person,
@@ -17,7 +18,10 @@ import {
 } from "./filter-test-utils.js";
 import { accountResyncText, filterFieldStateText } from "./filter-wording.js";
 import {
+  readDocumentAccessAudit,
   readSourceFilterEditor,
+  readSourceFilterFieldCounts,
+  sourceFilterStamp,
   readSourceFilterPreview,
   type FilterEditorField,
 } from "./source-filter-editor.js";
@@ -52,6 +56,27 @@ beforeEach(() => {
 });
 
 afterEach(() => fixture.close());
+
+describe("provider reread explanations", () => {
+  test("field counts and preview explain retained records a reread cannot refresh", () => {
+    const rereadLimit = "Only the configured history window is reread.";
+    const before = sourceFilterStamp(db, LEDGER);
+    publishProfile(db, "ledger", 5, { ...LEDGER_PROFILE, rereadLimit });
+    expect(sourceFilterStamp(db, LEDGER)).not.toBe(before);
+    insertDocument(db, {
+      id: "retained-old",
+      sourceId: LEDGER,
+      version: 0,
+      metadata: { extra: { labelIds: ["L-finance"] } },
+    });
+    expect(readSourceFilterFieldCounts(db, LEDGER, "extra.labelIds")?.tooOldText).toContain(
+      rereadLimit,
+    );
+    const preview = readSourceFilterPreview(db, LEDGER, shareOnly(LEDGER, [label("L-finance")]));
+    if (!preview.ok) throw new Error("expected preview");
+    expect(preview.value.tooOldText).toContain(rereadLimit);
+  });
+});
 
 describe("naming saved entries in a preview", () => {
   test("a tree entry carries its depth; a list entry and a missing one say what they are", () => {
@@ -210,7 +235,7 @@ describe("the account's resync sentence", () => {
     ).toEqual({
       state: "resyncing",
       fields: ["extra.labelIds"],
-      text: "Resyncing mailbox: 212,000 of about 900,000.",
+      text: "Resyncing mailbox: 212,000 of about 900,000 documents.",
       processed: 212_000,
       total: 900_000,
     });
@@ -237,25 +262,25 @@ describe("the account's resync sentence", () => {
     ).toEqual({
       state: "resyncing",
       fields: ["extra.labelIds"],
-      text: "Reading mailbox for the first time: 602 emails so far.",
+      text: "Reading mailbox: 602 documents so far; total unknown.",
       processed: 602,
     });
     expect(summarizeResync("mailbox", [field("extra.labelIds", "label", reading(1_250))])).toEqual(
-      expect.objectContaining({ text: "Reading mailbox for the first time: 1,250 items so far." }),
+      expect.objectContaining({ text: "Reading mailbox: 1,250 documents so far; total unknown." }),
     );
     expect(
       summarizeResync("mailbox", [field("extra.labelIds", "label", reading(1))], "emails")?.text,
-    ).toBe("Reading mailbox for the first time: 1 item so far.");
+    ).toBe("Reading mailbox: 1 document so far; total unknown.");
     // Before the first page has been stored there is nothing to count.
     expect(
       summarizeResync("mailbox", [field("extra.labelIds", "label", reading(0))], "emails")?.text,
-    ).toBe("Reading mailbox for the first time.");
+    ).toBe("Reading mailbox: waiting for records.");
     expect(
       filterFieldStateText(reading(602), {
         sourceName: "mailbox",
         noun: { one: "label", many: "labels" },
       }),
-    ).toBe("Reading mailbox for the first time: 602 items so far.");
+    ).toBe("Reading mailbox: 602 documents so far; total unknown.");
   });
 
   test("a resync of an account read in full before keeps its earlier size as the total", () => {
@@ -267,6 +292,25 @@ describe("the account's resync sentence", () => {
         total: 900,
         contentNoun: "emails",
       }),
-    ).toBe("Resyncing mailbox: 212 of about 900.");
+    ).toBe("Resyncing mailbox: 212 of about 900 emails.");
   });
+});
+
+test("document access identifies an integration by its declared harness despite an owner rename", () => {
+  insertDocument(db, {
+    id: "fixture-audit-document",
+    sourceId: LEDGER,
+    metadata: { documentType: "entry", extra: {} },
+  });
+  db.prepare(
+    "INSERT INTO access_levels (id, name, revision, created_at, updated_at) VALUES ('fixture-level', 'Research', 1, 1, 1)",
+  ).run();
+  db.prepare(
+    "UPDATE devices SET access_level_id = 'fixture-level', name = 'Renamed helper', capabilities = ? WHERE id = ?",
+  ).run(JSON.stringify({ agentIntegration: { harness: "hermes" } }), LAPTOP);
+  expect(
+    readDocumentAccessAudit(db, "fixture-audit-document", 10)?.levels.find(
+      (level) => level.id === "fixture-level",
+    )?.agents,
+  ).toMatchObject([{ name: "Renamed helper", app: "hermes", kind: "device" }]);
 });

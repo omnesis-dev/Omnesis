@@ -17,6 +17,33 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 
 const roots: string[] = [];
+const nativePosix = process.platform === "darwin" || process.platform === "linux";
+const platformName = process.platform === "win32" ? "Windows" : process.platform;
+const platformTestNames = {
+  operation: nativePosix
+    ? "POSIX operation context preserves FD7 and refuses closed authority"
+    : `${platformName} refuses a POSIX native DATA descriptor before operation startup`,
+  catalogDiscovery: nativePosix
+    ? "POSIX catalog discovery retains native data-consumer authority through wrapping"
+    : `${platformName} refuses a POSIX DATA lease before catalog discovery`,
+  handoff: nativePosix
+    ? "POSIX execve retains PID but requires reacquired data authority"
+    : `${platformName} refuses the unsupported execve handoff without producing authority`,
+  processCertificate: nativePosix
+    ? "POSIX scoped process certificate refuses a different managed profile"
+    : `${platformName} refuses POSIX DATA before a process certificate can authorize a profile`,
+  recovery: nativePosix
+    ? "POSIX key recovery remains control-only without inherited DATA"
+    : `${platformName} constructs control-only recovery and refuses inherited POSIX DATA`,
+};
+
+function refusesUnavailableDataAuthority(result: ReturnType<typeof run>): boolean {
+  if (nativePosix) return false;
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("The managed data authority descriptor is unavailable");
+  expect(result.stdout).toBe("");
+  return true;
+}
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -72,7 +99,7 @@ test("bare Node source controller emits only the fixed operation invocation and 
     closeSync(f.fd);
   }
 });
-test("operation context preserves FD7 through owned stdio and argv, and refuses a closed authority", () => {
+test(platformTestNames.operation, () => {
   const f = fixture();
   const operationId = "00000000-0000-4000-8000-000000000001";
   try {
@@ -91,6 +118,7 @@ test("operation context preserves FD7 through owned stdio and argv, and refuses 
     `,
       f.fd,
     );
+    if (refusesUnavailableDataAuthority(result)) return;
     expect(result.status, result.stderr).toBe(0);
     const output = JSON.parse(result.stdout);
     expect(output.stdio).toEqual(["pipe", "pipe", "pipe", "ipc", "ignore", "ignore", "ignore", 7]);
@@ -119,7 +147,7 @@ test("metadata without the native inherited descriptor is never authority", () =
   }
 });
 
-test("catalog discovery requires native data-consumer authority and keeps its fixed prefix through wrapping", () => {
+test(platformTestNames.catalogDiscovery, () => {
   const f = fixture();
   try {
     const refused = run(`
@@ -137,6 +165,7 @@ test("catalog discovery requires native data-consumer authority and keeps its fi
     `,
       f.fd,
     );
+    if (refusesUnavailableDataAuthority(result)) return;
     expect(result.status, result.stderr).toBe(0);
     const invocation = JSON.parse(result.stdout);
     expect(invocation.command).toBe(launcher);
@@ -151,7 +180,7 @@ test("catalog discovery requires native data-consumer authority and keeps its fi
   }
 });
 
-test("Node execve keeps PID identity but a native handoff must reacquire inherited data authority", () => {
+test(platformTestNames.handoff, () => {
   const f = fixture();
   try {
     const probe = `import {fstatSync} from 'node:fs';let retained=false;try{const info=fstatSync(7,{bigint:true});retained=info.dev.toString()===${JSON.stringify(f.lease.device)}&&info.ino.toString()===${JSON.stringify(f.lease.inode)}}catch{}process.stdout.write(JSON.stringify({retained,pid:process.pid}));`;
@@ -159,6 +188,12 @@ test("Node execve keeps PID identity but a native handoff must reacquire inherit
       `const pid=process.pid;const next=${JSON.stringify(probe)}+"if(process.pid!=="+pid+")process.exit(2);";process.execve(process.execPath,[process.execPath,'--input-type=module','-e',next],process.env);`,
       f.fd,
     );
+    if (!nativePosix) {
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM");
+      expect(result.stdout).toBe("");
+      return;
+    }
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout).retained).toBe(false);
   } finally {
@@ -166,7 +201,7 @@ test("Node execve keeps PID identity but a native handoff must reacquire inherit
   }
 });
 
-test("the scoped process certificate cannot authorize a caller's different managed profile", () => {
+test(platformTestNames.processCertificate, () => {
   const f = fixture();
   try {
     writeFileSync(
@@ -188,6 +223,7 @@ test("the scoped process certificate cannot authorize a caller's different manag
     `,
       f.fd,
     );
+    if (refusesUnavailableDataAuthority(result)) return;
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe("bound");
   } finally {
@@ -195,7 +231,7 @@ test("the scoped process certificate cannot authorize a caller's different manag
   }
 });
 
-test("key recovery factory is control-only and never accepts inherited shared or exclusive DATA", () => {
+test(platformTestNames.recovery, () => {
   const f = fixture();
   const context = {
     version: 1,
@@ -223,6 +259,7 @@ test("key recovery factory is control-only and never accepts inherited shared or
       `,
         f.fd,
       );
+      if (data && refusesUnavailableDataAuthority(result)) continue;
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toBe(data ? "" : "--key-recovery");
     }

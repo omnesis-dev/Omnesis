@@ -5,7 +5,7 @@ import {
   SOURCE_FILTER_MAX_ENTRIES,
   canonicalSourceFilters,
   sourceFilterEntryCount,
-  sourceFilterSchema,
+  storedSourceFilterSchema,
 } from "./scope-policy.js";
 import type { SourceFilter } from "@omnesis/types";
 
@@ -24,7 +24,7 @@ export function encodeStoredScopePolicies(filters: readonly SourceFilter[]): Sto
   }));
 }
 
-/** Saved filters stay strict; the protocol marker is understood only at persistence boundaries. */
+/** Saved shapes stay strict; unreadable identifiers remain present for fail-closed enforcement. */
 export function decodeStoredScopePolicies(value: unknown): SourceFilter[] {
   if (!Array.isArray(value) || value.length > SOURCE_FILTER_MAX_ENTRIES)
     throw new Error("Invalid stored source filters.");
@@ -34,7 +34,7 @@ export function decodeStoredScopePolicies(value: unknown): SourceFilter[] {
     const { minimumProtocol, ...filter } = item as Record<string, unknown>;
     if (minimumProtocol !== undefined && minimumProtocol !== SCOPE_POLICY_STORAGE_PROTOCOL)
       throw new Error("Unsupported source filter storage protocol.");
-    return sourceFilterSchema.parse(filter);
+    return storedSourceFilterSchema.parse(filter);
   });
   if (sourceFilterEntryCount(filters) > SOURCE_FILTER_MAX_ENTRIES)
     throw new Error(`Stored source filters exceed ${SOURCE_FILTER_MAX_ENTRIES} entries.`);

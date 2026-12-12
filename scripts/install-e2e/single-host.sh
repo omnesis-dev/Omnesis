@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Adrien Conrath
 #
-# Single-host install → update → rollback, under the host's real supervisor
+# Single-host install → update → forward repair, under the host's real supervisor
 # (systemd user units on Linux, launchd in the login session on macOS).
 #
 #   E2E_WORK=<scratch dir> scripts/install-e2e/single-host.sh
@@ -19,7 +19,8 @@
 #    backup by default, no new doctor failures, and the Tailscale helper rebuilt
 #    at the new version.
 # 4. vN+2, whose gateway exits during boot, is published; `omnesis update` must
-#    fail, roll back to vN+1, and leave both daemons serving it.
+#    fail and retain vN+2 without starting the older reader. A subsequent good
+#    release repairs forward, retaining the same documents and collector device.
 #
 # Runs on a disposable CI machine: it installs into $HOME and registers real
 # user services. Do not run it on a machine you use.
@@ -110,7 +111,7 @@ probe compare --before "$E2E_WORK/before.json" --after "$E2E_WORK/updated.json" 
 [ "$(json_get "$E2E_WORK/before.json" 'j.preUpdateBackups')" = "$(json_get "$E2E_WORK/updated.json" 'j.preUpdateBackups')" ] || die "the default update created a pre-update backup"
 endgroup
 
-group "A broken vN+2 must roll back"
+group "A broken vN+2 must require forward repair"
 V_N2="$(fixture next-version --remote "$REMOTE")"
 fixture release --remote "$REMOTE" --version "$V_N2" --base "v$V_N1" --break gateway-boot >"$E2E_WORK/release-n2.json"
 set +e
@@ -118,22 +119,40 @@ set +e
 status=${PIPESTATUS[0]}
 set -e
 [ "$status" -ne 0 ] || die "updating to the broken v$V_N2 reported success"
-grep -q "Rolled back to" "$E2E_WORK/broken-update.log" || die "the failed update did not report a rollback"
-# The broken release builds; what has to trip the rollback is its gateway
-# failing to serve, not a failed build.
-if grep -q "npm run build\` failed" "$E2E_WORK/broken-update.log"; then
-  die "v$V_N2 failed to build, so the boot-failure rollback was not exercised"
+grep -q "repair forward" "$E2E_WORK/broken-update.log" || die "the failed update did not require forward repair"
+if grep -q "Rolled back to" "$E2E_WORK/broken-update.log"; then
+  die "the failed runtime update selected an older reader"
 fi
-probe health --url "$GATEWAY_URL" --expect-version "$V_N1" --timeout 180 >/dev/null
-expect_tailscale_helper "$V_N1"
+# The target must have built and reached its first gateway start attempt.
+if grep -q "npm run build\` failed" "$E2E_WORK/broken-update.log"; then
+  die "v$V_N2 failed to build, so the runtime boundary was not exercised"
+fi
 N1_COMMIT="$(json_get "$E2E_WORK/release-n1.json" 'j.commit')"
-[ "$(git -C "$SOURCE_DIR" rev-parse HEAD)" = "$N1_COMMIT" ] || die "the checkout is not back on v$V_N1"
-[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.phase')" = complete ] || die "update state is not complete after the rollback"
-[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.commit')" = "$N1_COMMIT" ] || die "update state does not name v$V_N1"
-wait_collector_live "$GATEWAY_URL" "$COLLECTOR"
-snapshot_with_hit rolled-back "$GATEWAY_URL"
-probe compare --before "$E2E_WORK/updated.json" --after "$E2E_WORK/rolled-back.json" \
-  --expect-version "$V_N1" --expect-restart gateway --expect-title "$SEARCH_TITLE"
+N2_COMMIT="$(json_get "$E2E_WORK/release-n2.json" 'j.commit')"
+[ "$(git -C "$SOURCE_DIR" rev-parse HEAD)" = "$N2_COMMIT" ] || die "the broken target checkout was not retained"
+[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.phase')" = runtime-starting ] || die "the runtime boundary was not retained"
+[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.targetCommit')" = "$N2_COMMIT" ] || die "the runtime boundary names another target"
+[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.lastCompletedCommit')" = "$N1_COMMIT" ] || die "the healthy baseline was incorrectly advanced"
+if probe health --url "$GATEWAY_URL" --expect-version "$V_N1" --timeout 3 >/dev/null 2>&1; then
+  die "an older gateway reader was restarted after the target launch"
+fi
 endgroup
 
-log "install v$V_N → update v$V_N1 → broken v$V_N2 rolled back: all held"
+group "Repair forward with a good vN+3"
+V_N3="$(fixture next-version --remote "$REMOTE")"
+fixture release --remote "$REMOTE" --version "$V_N3" --base "v$V_N1" >"$E2E_WORK/release-n3.json"
+"$OMNESIS" update --yes 2>&1 | tee "$E2E_WORK/forward-repair.log" | redact
+probe health --url "$GATEWAY_URL" --expect-version "$V_N3" --timeout 180 >/dev/null
+expect_tailscale_helper "$V_N3"
+N3_COMMIT="$(json_get "$E2E_WORK/release-n3.json" 'j.commit')"
+[ "$(git -C "$SOURCE_DIR" rev-parse HEAD)" = "$N3_COMMIT" ] || die "the forward repair did not retain its target"
+[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.phase')" = complete ] || die "forward repair did not complete"
+[ "$(json_get "$CONFIG_DIR/update-state.json" 'j.commit')" = "$N3_COMMIT" ] || die "completed repair names another target"
+wait_collector_live "$GATEWAY_URL" "$COLLECTOR"
+redacted "$OMNESIS" sources sync "$SOURCE_ID" --wait --timeout 300 || die "the vault did not sync after forward repair"
+snapshot_with_hit repaired "$GATEWAY_URL"
+probe compare --before "$E2E_WORK/updated.json" --after "$E2E_WORK/repaired.json" \
+  --expect-version "$V_N3" --expect-restart gateway,collector --expect-title "$SEARCH_TITLE"
+endgroup
+
+log "install v$V_N → update v$V_N1 → broken v$V_N2 held → forward repair v$V_N3: all held"

@@ -1,0 +1,23 @@
+{
+  "self": "p_riley",
+  "people": [
+    {
+      "id": "p_riley",
+      "name": "Riley Chen",
+      "emails": ["riley.chen@example.org", "riley.chen@example.net"],
+      "phones": ["+15550100217"],
+      "extra": {
+        "githubLogin": "riley-observatory"
+      }
+    },
+    {
+      "id": "p_taylor",
+      "name": "Taylor Quinn",
+      "emails": ["taylor.quinn@example.org"],
+      "phones": ["+15550100218"],
+      "extra": {
+        "githubLogin": "taylor-observatory"
+      }
+    }
+  ]
+}

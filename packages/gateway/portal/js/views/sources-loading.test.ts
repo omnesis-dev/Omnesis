@@ -74,3 +74,26 @@ test("a failed required read cancels its still-pending siblings", async () => {
   expect(host.textContent).toContain("503");
   expect(host.textContent).not.toContain("Loading sources…");
 });
+
+test("internal datasets never request provider filter readiness after the Lab opt-in", async () => {
+  const readinessRequests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("/source-filters/")) {
+      readinessRequests.push(url);
+      return Response.json({ error: "Source filter metadata was not found" }, { status: 404 });
+    }
+    if (url === "/admin/sources") return Response.json({ items: [], internalSources: [{ id: "omnesis-notes" }] });
+    if (url === "/status") return Response.json({
+      experimental: true,
+      lab: { sourceFilters: true },
+      documents: { total: 1, bySource: { "omnesis-notes": 1 } },
+    });
+    return Response.json({ items: [] });
+  }));
+  await act(async () => render(h(SourcesView, { demo: true }), host));
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(host.querySelector(".source-row-v2")?.textContent).toContain("omnesis-notes");
+  expect(readinessRequests).toEqual([]);
+  expect(host.querySelector(".source-filter-readiness")).toBeNull();
+  expect(host.textContent).not.toContain("Source filter metadata was not found");
+});

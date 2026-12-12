@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import * as fs from "node:fs";
 import * as child from "node:child_process";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -14,12 +14,12 @@ vi.mock("node:child_process", async (original) => ({
   spawnSync: vi.fn(),
 }));
 const scope = {
-  configDir: "/example/library",
+  configDir: resolve("/example/library"),
   instance: `desktop-${"a".repeat(16)}`,
   secretService: `dev.omnesis.desktop.${"b".repeat(64)}`,
 };
 const epoch = "c".repeat(64);
-const root = join("/example/runtime", epoch);
+const root = resolve("/example/runtime", epoch);
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
@@ -69,7 +69,7 @@ test("headless/source ignores forged native hints and cannot assert background o
   );
   expect(child.spawnSync).not.toHaveBeenCalled();
 });
-test("fixed native client binds current epoch/scope and exact restore tuple without environment commands", async () => {
+test("mocked native client binds the current scope and restore tuple", async () => {
   const { background, context, node } = await fixture();
   const activation = {
     operationId: "00000000-0000-4000-8000-000000000002",

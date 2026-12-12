@@ -12,8 +12,14 @@ internal class FakeFilterGateway(
     private val editorFor: suspend (String) -> FilterEditor = { error("No editor expected") },
     private val optionsFor: suspend (FilterOptionsRequest) -> FilterOptions = { FilterOptions(it.sourceId, it.field) },
     private val previewFor: suspend (SourceFilter) -> FilterPreview = { error("No preview expected") },
+    private val uncheckedFor: suspend (SourceFilter, String?) -> FilterUncheckedRecords = { policy, _ -> FilterUncheckedRecords(policy.sourceId) },
+    private val documentFor: suspend (String) -> DocumentDetail = { error("No document read expected") },
+    val pairingCurrent: kotlinx.coroutines.flow.MutableStateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true),
     private val identifierFor: suspend (String, String) -> FilterIdentifierCheck = { _, _ -> error("No address check expected") },
 ) : FilterEditorGateway {
+    override val currentPairing get() = pairingCurrent
+    override fun isCurrent() = pairingCurrent.value
+    override suspend fun document(id: String): DocumentDetail = documentFor(id)
     val resynced = mutableListOf<String>()
     val optionRequests = mutableListOf<FilterOptionsRequest>()
     var editorReads = 0
@@ -21,6 +27,7 @@ internal class FakeFilterGateway(
     override suspend fun editor(sourceId: String): FilterEditor { editorReads++; return editorFor(sourceId) }
     override suspend fun options(sourceId: String, field: String, query: String, parentId: String?, device: String?, cursor: String?): FilterOptions =
         FilterOptionsRequest(sourceId, field, query, parentId, device, cursor).also { optionRequests += it }.let { optionsFor(it) }
+    override suspend fun unchecked(policy: SourceFilter, after: String?): FilterUncheckedRecords = uncheckedFor(policy, after)
     override suspend fun preview(policy: SourceFilter): FilterPreview { assertProviderWirePolicy(policy); return previewFor(policy) }
     override suspend fun identifier(type: String, value: String): FilterIdentifierCheck = identifierFor(type, value)
     override suspend fun resync(sourceId: String) { resynced += sourceId }

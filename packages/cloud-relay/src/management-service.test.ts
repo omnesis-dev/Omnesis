@@ -3891,13 +3891,27 @@ test("disabling joins a noncooperative periodic route probe and cannot overlap a
     setTunnel(f, "online");
     await vi.advanceTimersByTimeAsync(30_000);
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+    // Keep native persistence's watchdog frozen until shutdown reaches the physical probe join.
+    let enteredJoin!: () => void;
+    const joining = new Promise<void>((resolve) => {
+      enteredJoin = resolve;
+    });
+    const originalJoin = PublicRouteProbe.prototype.join;
+    vi.spyOn(PublicRouteProbe.prototype, "join").mockImplementation(function (
+      this: PublicRouteProbe,
+    ) {
+      enteredJoin();
+      return originalJoin.call(this);
+    });
     const stopped = manager.disable().then(() => {
       settled = true;
     });
+    await joining;
     await vi.waitFor(() => expect(probe.mock.calls[1]?.[1].aborted).toBe(true));
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(90_000);
     expect(probe).toHaveBeenCalledTimes(2);
+    expect(settled).toBe(false);
     release(true);
     await stopped;
     expect((await manager.status()).publicMcp.checkedAt).toBeUndefined();

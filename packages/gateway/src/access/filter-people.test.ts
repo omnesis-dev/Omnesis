@@ -89,6 +89,12 @@ describe("the people-keys of a record", () => {
     ).toEqual(["email:maya@example.org"]);
   });
 
+  it("projects a saved percent-literal mailbox without decoding it", () => {
+    expect(
+      projectFilterPeople([{ role: "sender", emails: ["literal%20@example.org"] }], MAIL),
+    ).toEqual(["email:literal%20@example.org", "domain:example.org"]);
+  });
+
   it.each<[string, unknown]>([
     ["no list", undefined],
     ["null", null],

@@ -357,3 +357,32 @@ describe("withFilterLists", () => {
     expect(() => withFilterLists(instance(), { "": () => [] })).toThrow(FilterListError);
   });
 });
+
+describe("source-declared equivalent item ids", () => {
+  it("preserves equivalence and includes it in the digest without changing ordinary lists", async () => {
+    const root = { id: "phone-chat", label: "Maya Reeves" };
+    const alias = { id: "opaque-chat", label: "Maya Reeves", equivalentTo: root.id };
+    const items = await collect([root, alias]);
+    expect(items.find((item) => item.id === alias.id)?.equivalentTo).toBe(root.id);
+    expect(filterListDigest(items)).not.toBe(
+      filterListDigest(await collect([root, { id: alias.id, label: alias.label }])),
+    );
+    expect(splitFilterList("extra.chatId", items)[0]?.items).toEqual(items);
+  });
+  it("refuses dangling, self-referential, chained and cyclic equivalence", async () => {
+    for (const items of [
+      [{ id: "a", label: "A", equivalentTo: "absent" }],
+      [{ id: "a", label: "A", equivalentTo: "a" }],
+      [
+        { id: "a", label: "A", equivalentTo: "b" },
+        { id: "b", label: "B", equivalentTo: "a" },
+      ],
+      [
+        { id: "a", label: "A", equivalentTo: "b" },
+        { id: "b", label: "B", equivalentTo: "c" },
+        { id: "c", label: "C" },
+      ],
+    ])
+      await expect(collect(items)).rejects.toThrow(FilterListError);
+  });
+});

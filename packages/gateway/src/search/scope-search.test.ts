@@ -13,8 +13,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import usearch from "usearch";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createDatabase } from "../db.js";
+import { filterReadableDocumentIds } from "../access/filter-decision.js";
 import { filterFieldsFor } from "../access/filter-fields.js";
 import { compileSourceFilter } from "../access/filter-sql.js";
 import {
@@ -30,26 +32,34 @@ import {
   refreshFilterListCopy,
   writeFilterCopyBatch,
 } from "../indexer/filter-copy.js";
-import { createIndexDatabase, upsertChunks, setActiveIndexVersion } from "../indexer/db.js";
+import {
+  EMBEDDING_DIM,
+  createIndexDatabase,
+  upsertChunks,
+  setActiveIndexVersion,
+} from "../indexer/db.js";
 import { SearchWorkerPool } from "../workers/search-pool.js";
+import relevanceFixture from "./scope-relevance-fixture.json" with { type: "json" };
 import {
   withScopeSearchAuthorization,
   type ScopeSearchAuthorization,
 } from "./scope-authorization.js";
+import { LexicalIndex } from "./lexical-index.js";
 import { bm25Search } from "./bm25.js";
-import { targetLexicalVersion } from "./lexical-versions.js";
 import { browseByRecency } from "./browse.js";
 import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
 import { hnswSearchCandidates } from "./vector-hnsw.js";
 import { temporalLaneCandidates } from "./temporal-lane.js";
 import {
+  DEFAULT_SEARCH_PARAMS,
+  DEFAULT_VECTOR_CONFIG,
   resolveSearchSettings,
   resolveDiversityConfig,
   resolveSourcePriorsConfig,
   resolveVectorConfig,
 } from "./search-config.js";
 import { FilteredSearchUnavailableError, SearchPipeline } from "./pipeline.js";
-import type { CandidateGenRequest } from "./candidate-gen.js";
+import { runCandidateGen, type CandidateGenRequest } from "./candidate-gen.js";
 import type { Db } from "../data/types.js";
 
 const SOURCE = "ledger:northstar";
@@ -170,34 +180,37 @@ function pipeline() {
   return value;
 }
 
-test("every candidate lane applies the filters before ranking and skips the unfiltered rankers", () => {
+test("every candidate lane authorizes its ranked pool, including memory BM25 and widening ANN", () => {
   for (let i = 0; i < 12; i++) document(`hidden-${i}`, ["L-secret"]);
   document("allowed", ["L-public"], { embedding: new Float32Array([0.8, 0.2, 0, 0]) });
   sync();
   withScopeSearchAuthorization(index, authorization(), () => {
-    const rank = vi.fn(() => {
-      throw new Error("Memory ranker must not consume a filtered pool");
-    });
+    const ranker = LexicalIndex.build(index);
+    const rank = vi.spyOn(ranker, "rank");
     const lexical = bm25Search(index, "telescope", {}, 1, {
-      ranker: { rank, rules: targetLexicalVersion() },
+      ranker,
     });
     expect(lexical.candidates.map((item) => item.documentId)).toEqual(["allowed"]);
-    expect(rank).not.toHaveBeenCalled();
+    expect(lexical.ranker).toBe("memory");
+    expect(rank).toHaveBeenCalled();
     expect(browseByRecency(index, {}, undefined, 1).map((item) => item.documentId)).toEqual([
       "allowed",
     ]);
     expect(
-      boundedExactVectorCandidates(index, vector, {}, 1, 1)?.map((item) => item.documentId),
+      boundedExactVectorCandidates(index, vector, {}, 1, 50)?.map((item) => item.documentId),
     ).toEqual(["allowed"]);
-    const search = vi.fn(() => {
-      throw new Error("Unfiltered ANN must not consume a filtered candidate budget");
-    });
+    const rowids = index
+      .prepare<[], { rowid: number }>("SELECT rowid FROM chunks ORDER BY rowid")
+      .all();
+    const search = vi.fn((_query: Float32Array, k: number) =>
+      rowids.slice(0, k).map(({ rowid }) => ({ key: BigInt(rowid), distance: 0 })),
+    );
     expect(
       hnswSearchCandidates({ search, maybeRefresh() {}, size: () => 13 }, index, vector, {}, 1).map(
         (item) => item.documentId,
       ),
     ).toEqual(["allowed"]);
-    expect(search).not.toHaveBeenCalled();
+    expect(search.mock.calls.map(([, k]) => k)).toEqual([10, 13]);
     const temporal = temporalLaneCandidates(
       index,
       undefined,
@@ -373,3 +386,598 @@ test("filtered exact vectors keep the embedding generation guard during same-dim
     ).toEqual(["one"]);
   });
 });
+
+test("large scoped sets use ANN instead of reading every permitted embedding", () => {
+  for (let i = 0; i < 20; i++) document(`entry-${i}`);
+  document("hidden-neighbour", ["L-secret"]);
+  sync();
+  withScopeSearchAuthorization(index, authorization(), () => {
+    expect(index.inTransaction).toBe(false);
+    expect(boundedExactVectorCandidates(index, vector, {}, 2, 5)).toBeNull();
+    const rowids = index
+      .prepare<[], { rowid: number }>("SELECT rowid FROM chunks ORDER BY rowid DESC")
+      .all();
+    const search = vi.fn((_query: Float32Array, k: number) =>
+      rowids.slice(0, k).map(({ rowid }) => ({ key: BigInt(rowid), distance: 0 })),
+    );
+    const hits = hnswSearchCandidates(
+      { search, maybeRefresh() {}, size: () => 21 },
+      index,
+      vector,
+      {},
+      2,
+    );
+    expect(search).toHaveBeenCalled();
+    expect(hits).toHaveLength(2);
+    expect(hits.every((hit) => hit.documentId !== "hidden-neighbour")).toBe(true);
+  });
+});
+
+test("filtered native batches check cancellation and release authorization after failure", () => {
+  document("allowed");
+  sync();
+  const stopped = new Error("request deadline");
+  expect(() =>
+    withScopeSearchAuthorization(
+      index,
+      authorization(),
+      () => boundedExactVectorCandidates(index, vector, {}, 5, 50),
+      () => {
+        throw stopped;
+      },
+    ),
+  ).toThrow(stopped);
+  expect(index.inTransaction).toBe(false);
+  expect(offered()).toEqual(["allowed"]);
+});
+
+test("an ungranted source is refused without a search worker or candidate work", async () => {
+  document("allowed");
+  sync();
+  const result = await pipeline().search(
+    { text: "telescope", filters: { sourceIds: [WHOLE] } },
+    { sourceIds: [SOURCE], scopePolicies: [policy] },
+  );
+  expect(result.results).toEqual([]);
+  expect(result.stages).toBeUndefined();
+});
+
+test("a permission change after allowlist resolution is checked again before lexical hits are offered", () => {
+  document("became-hidden");
+  document("allowed");
+  sync();
+  const ranker = LexicalIndex.build(index);
+  const original = ranker.rank.bind(ranker);
+  vi.spyOn(ranker, "rank").mockImplementation((...args) => {
+    relabel("became-hidden", ["L-secret"]);
+    sync();
+    return original(...args);
+  });
+  withScopeSearchAuthorization(index, authorization(), () => {
+    expect(
+      bm25Search(index, "telescope", {}, 10, { ranker }).candidates.map((hit) => hit.documentId),
+    ).toEqual(["allowed"]);
+  });
+});
+
+test("a generation flip during filtered ANN widening is refused before embedding bytes are read", () => {
+  document("allowed");
+  sync();
+  index
+    .prepare(
+      "INSERT INTO index_versions(version,state,embed_model,embed_dim,created_at) VALUES(1,'active','old-model',4,'2026-01-01')",
+    )
+    .run();
+  setActiveIndexVersion(index, 1);
+  const rowid = index.prepare<[], { rowid: number }>("SELECT rowid FROM chunks").get()!.rowid;
+  const search = vi.fn(() => {
+    index.prepare("UPDATE index_versions SET embed_model='new-model' WHERE version=1").run();
+    return [{ key: BigInt(rowid), distance: 0 }];
+  });
+  withScopeSearchAuthorization(index, authorization(), () => {
+    expect(() =>
+      hnswSearchCandidates({ search, maybeRefresh() {}, size: () => 1 }, index, vector, {}, 1, {
+        expectedModelId: "old-model",
+      }),
+    ).toThrow("different embedding generation");
+  });
+  expect(index.inTransaction).toBe(false);
+});
+
+test("a permission-resolution cancellation is not swallowed into an expensive FTS fallback", () => {
+  document("allowed");
+  sync();
+  const ranker = LexicalIndex.build(index);
+  const reason = new Error("permission deadline");
+  expect(() =>
+    withScopeSearchAuthorization(
+      index,
+      authorization(),
+      () => bm25Search(index, "telescope", {}, 10, { ranker }),
+      () => {
+        throw reason;
+      },
+    ),
+  ).toThrow(reason);
+});
+
+test("memory ranking authorizes only query-matched chunks inside the requested source", () => {
+  document("allowed");
+  for (let i = 0; i < 30; i++) document(`other-source-${i}`, ["L-public"], { sourceId: WHOLE });
+  sync();
+  const ranker = LexicalIndex.build(index);
+  const original = ranker.rank.bind(ranker);
+  const inputs: number[][] = [];
+  vi.spyOn(ranker, "rank").mockImplementation((db, query, k, opts) => {
+    const authorize = opts?.filter?.authorizeRowids;
+    return original(db, query, k, {
+      ...opts,
+      filter: {
+        ...opts?.filter,
+        authorizeRowids: authorize
+          ? (rowids) => {
+              inputs.push([...rowids]);
+              return authorize(rowids);
+            }
+          : undefined,
+      },
+    });
+  });
+  withScopeSearchAuthorization(index, authorization(), () => {
+    expect(
+      bm25Search(index, "telescope", { sourceIds: [SOURCE] }, 10, { ranker }).candidates.map(
+        (hit) => hit.documentId,
+      ),
+    ).toEqual(["allowed"]);
+  });
+  expect(inputs).toHaveLength(1);
+  expect(inputs[0]).toHaveLength(1);
+});
+
+test("a filtered time window with unmatched text returns no unrelated recency fallback", () => {
+  document("allowed");
+  sync();
+  withScopeSearchAuthorization(index, authorization(), () => {
+    const lane = {
+      windows: [{ start: "2026-04-01", endExclusive: "2026-04-10" }],
+      eventDocumentIds: [],
+      text: "kumquat",
+      vector: null,
+      weight: 1,
+    };
+    expect(
+      temporalLaneCandidates(index, undefined, lane, {}, undefined, 10, { commonTokenThreshold: 0 })
+        .candidates,
+    ).toEqual([]);
+    expect(
+      temporalLaneCandidates(index, undefined, { ...lane, text: "" }, {}, undefined, 10, {
+        commonTokenThreshold: 0,
+      }).candidates.map((hit) => hit.documentId),
+    ).toEqual(["allowed"]);
+  });
+});
+
+function candidateRequest(queryVector: Float32Array, bm25Text: string): CandidateGenRequest {
+  const settings = resolveSearchSettings(undefined);
+  return {
+    mode: "hybrid",
+    bm25Text,
+    embedderPresent: true,
+    queryVector,
+    queryModelId: null,
+    embedMs: 0,
+    filters: {},
+    allowedDocumentIds: undefined,
+    candidateLimit: 5,
+    limit: 5,
+    settings,
+    vectorConfig: resolveVectorConfig(undefined),
+    sourcePriors: resolveSourcePriorsConfig(
+      undefined,
+      {},
+      { docCounts: [], rrfK: settings.params.rrfK },
+    ),
+    diversity: resolveDiversityConfig(undefined),
+    commonTokenThreshold: 0,
+    scopeAuthorization: authorization(),
+  };
+}
+
+test("scoped semantic search rejects unrelated real-model vectors while retaining relevant and lexical matches", () => {
+  document("forecast", ["L-public"], {
+    embedding: Float32Array.from(relevanceFixture.passageVector),
+  });
+  index
+    .prepare("UPDATE chunks SET content=? WHERE document_id=?")
+    .run(relevanceFixture.passage, "forecast");
+  sync();
+  const resources = {
+    indexDb: index,
+    usearchRead: {
+      maybeRefresh() {},
+      size: () => 1,
+      search: () => {
+        throw new Error("Small scope must use exact vectors");
+      },
+    },
+  };
+  const relevant = candidateRequest(
+    Float32Array.from(relevanceFixture.goldQueryVector),
+    "precipitation protection",
+  );
+  const unrelated = candidateRequest(
+    Float32Array.from(relevanceFixture.unrelatedQueryVector),
+    "itinerary conference",
+  );
+  expect(runCandidateGen(resources, relevant).results.map((hit) => hit.documentId)).toEqual([
+    "forecast",
+  ]);
+  expect(runCandidateGen(resources, unrelated).results).toEqual([]);
+  expect(
+    runCandidateGen(resources, {
+      ...unrelated,
+      vectorConfig: { ...unrelated.vectorConfig, filteredMinSimilarity: 0 },
+    }).results.map((hit) => hit.documentId),
+  ).toEqual(["forecast"]);
+  expect(
+    runCandidateGen(resources, { ...unrelated, bm25Text: "parasol" }).results.map(
+      (hit) => hit.documentId,
+    ),
+  ).toEqual(["forecast"]);
+  // Ordinary search keeps its existing model-independent nearest-neighbour behavior.
+  expect(
+    runCandidateGen(resources, { ...unrelated, scopeAuthorization: undefined }).results.map(
+      (hit) => hit.documentId,
+    ),
+  ).toEqual(["forecast"]);
+});
+
+test("a corpus-proven tiny permitted set exact-ranks a long document without scanning the global graph", () => {
+  for (let i = 0; i < 600; i++) document(`hidden-${i}`, ["L-secret"]);
+  document("allowed");
+  upsertChunks(
+    index,
+    Array.from({ length: 600 }, (_, i) => ({
+      id: `long-${i}`,
+      documentId: "allowed",
+      sourceId: SOURCE,
+      documentType: "entry",
+      chunkIndex: i + 1,
+      content: "observatory",
+      title: "allowed",
+      sourceCreatedAt: "2026-04-03T12:00:00Z",
+      embedding: vector,
+    })),
+  );
+  sync();
+  let checkpoints = 0;
+  withScopeSearchAuthorization(
+    index,
+    { ...authorization(), smallDocumentSet: true },
+    () => {
+      const results = boundedExactVectorCandidates(index, vector, {}, 5, 5, ["allowed"]);
+      expect(results).toHaveLength(5);
+      expect(results!.every((hit) => hit.documentId === "allowed")).toBe(true);
+    },
+    () => {
+      expect(index.inTransaction).toBe(false);
+      checkpoints++;
+    },
+  );
+  expect(checkpoints).toBeGreaterThan(3);
+});
+
+test("broad filtered ANN calls stop widening before a full-graph call and exact fallback preserves rare readable records", () => {
+  for (let i = 0; i < 40; i++) document(`hidden-${i}`, ["L-secret"]);
+  document("rare");
+  sync();
+  const rowids = index
+    .prepare<[], { rowid: number }>("SELECT rowid FROM chunks ORDER BY rowid")
+    .all();
+  const search = vi.fn((_query: Float32Array, k: number) =>
+    rowids.slice(0, k).map(({ rowid }) => ({ key: BigInt(rowid), distance: 0 })),
+  );
+  withScopeSearchAuthorization(index, authorization(), () => {
+    expect(
+      hnswSearchCandidates(
+        { search, maybeRefresh() {}, size: () => 1000000 },
+        index,
+        vector,
+        {},
+        5,
+        { filteredAnnMaxCandidates: 16 },
+      ).map((hit) => hit.documentId),
+    ).toEqual(["rare"]);
+  });
+  expect(Math.max(...search.mock.calls.map(([, k]) => k))).toBe(16);
+});
+
+test("the pipeline passes a bounded corpus allowlist to its real search worker", async () => {
+  document("allowed");
+  document("hidden", ["L-secret"]);
+  sync();
+  const search = pipeline();
+  const small = vi.fn(async () => ["allowed"]);
+  search.setFilterRecheckReads({
+    smallAllowedDocumentIds: small,
+    filterReadableDocumentIds: async (grant, ids) => [
+      ...filterReadableDocumentIds(corpus, grant, ids),
+    ],
+  });
+  const pool = await attachSearchPool(search);
+  const dispatched = vi.spyOn(pool, "candidateGen");
+  expect(
+    (
+      await search.search(
+        { text: "telescope", limit: 5 },
+        { sourceIds: [SOURCE], scopePolicies: [policy] },
+      )
+    ).results.map((hit) => hit.documentId),
+  ).toEqual(["allowed"]);
+  expect(small).toHaveBeenCalledOnce();
+  expect(dispatched.mock.calls[0]![0].allowedDocumentIds).toEqual(["allowed"]);
+  expect(dispatched.mock.calls[0]![0].scopeAuthorization?.smallDocumentSet).toBe(true);
+});
+
+test("a filtered worker deadline names the exceeded budget without falling back inline", async () => {
+  document("allowed");
+  sync();
+  const search = pipeline();
+  const pool = await attachSearchPool(search);
+  vi.spyOn(pool, "candidateGen").mockRejectedValueOnce(new DOMException("expired", "TimeoutError"));
+  await expect(
+    search.search({ text: "telescope" }, { sourceIds: [SOURCE], scopePolicies: [policy] }),
+  ).rejects.toMatchObject({
+    name: "TimeoutError",
+    message: expect.stringContaining("Try a narrower source or query"),
+  });
+});
+
+test("temporal vectors keep the validated main-vector model when the query model id is unspecified", () => {
+  document("allowed");
+  sync();
+  index
+    .prepare(
+      "INSERT INTO index_versions(version,state,embed_model,embed_dim,created_at) VALUES(1,'active','old-model',4,'2026-01-01')",
+    )
+    .run();
+  setActiveIndexVersion(index, 1);
+  const lane = {
+    windows: [{ start: "2026-04-01", endExclusive: "2026-04-10" }],
+    eventDocumentIds: [],
+    text: "telescope",
+    vector,
+    weight: 1,
+  };
+  const request: CandidateGenRequest = {
+    ...candidateRequest(vector, "telescope"),
+    get temporal() {
+      // Model publication races precisely with entry into the temporal lane.
+      index.prepare("UPDATE index_versions SET embed_model='new-model' WHERE version=1").run();
+      return lane;
+    },
+  };
+  expect(() =>
+    runCandidateGen(
+      {
+        indexDb: index,
+        usearchRead: {
+          maybeRefresh() {},
+          activeModelId: () => "old-model",
+          size: () => 1,
+          search: () => [],
+        },
+      },
+      request,
+    ),
+  ).toThrow("different embedding generation");
+});
+
+test("the complete streaming fallback stops between all-hidden pages without a held read transaction", () => {
+  for (let i = 0; i < 600; i++) document(`hidden-${i}`, ["L-secret"]);
+  document("allowed");
+  sync();
+  const search = vi.fn(() => []);
+  const reason = new Error("stream deadline");
+  let checks = 0;
+  expect(() =>
+    withScopeSearchAuthorization(
+      index,
+      authorization(),
+      () =>
+        hnswSearchCandidates(
+          { search, maybeRefresh() {}, size: () => 1000000 },
+          index,
+          vector,
+          {},
+          5,
+          { filteredAnnMaxCandidates: 8 },
+        ),
+      () => {
+        expect(index.inTransaction).toBe(false);
+        if (++checks === 3) throw reason;
+      },
+    ),
+  ).toThrow(reason);
+  expect(search).toHaveBeenCalledOnce();
+});
+
+test("high-dimensional exact batches retain the vector byte budget for a small long-document scope", () => {
+  const embedding = new Float32Array(EMBEDDING_DIM * 8);
+  embedding[0] = 1;
+  document("allowed", ["L-public"], { embedding });
+  upsertChunks(
+    index,
+    Array.from({ length: 100 }, (_, i) => ({
+      id: `wide-${i}`,
+      documentId: "allowed",
+      sourceId: SOURCE,
+      documentType: "entry",
+      chunkIndex: i + 1,
+      content: "observatory",
+      title: "allowed",
+      sourceCreatedAt: "2026-04-03T12:00:00Z",
+      embedding,
+    })),
+  );
+  sync();
+  const exact = vi.spyOn(usearch, "exactSearch");
+  try {
+    withScopeSearchAuthorization(index, { ...authorization(), smallDocumentSet: true }, () => {
+      expect(boundedExactVectorCandidates(index, embedding, {}, 3, 5, ["allowed"])).toHaveLength(3);
+    });
+    expect(exact.mock.calls.length).toBeGreaterThan(1);
+    const budget =
+      DEFAULT_SEARCH_PARAMS.candidateLimit *
+      DEFAULT_VECTOR_CONFIG.hnswOverFetch *
+      EMBEDDING_DIM *
+      Float32Array.BYTES_PER_ELEMENT;
+    expect(
+      exact.mock.calls.every(
+        ([matrix]) => matrix instanceof Float32Array && matrix.byteLength <= budget,
+      ),
+    ).toBe(true);
+  } finally {
+    exact.mockRestore();
+  }
+});
+
+/** A raw small source, without a corpus preflight, surrounded by unrelated chunks. */
+function rawSmallSource() {
+  document("raw-hidden", ["L-secret"]);
+  document("raw-allowed-a");
+  document("raw-allowed-b");
+  upsertChunks(
+    index,
+    Array.from({ length: 258 + 4096 }, (_, i) => ({
+      id: `raw-scope-${i}`,
+      documentId: i < 258 ? "raw-allowed-a" : `unrelated-${i}`,
+      sourceId: i < 258 ? SOURCE : WHOLE,
+      documentType: "entry",
+      chunkIndex: i + 1,
+      content: "invented observatory",
+      title: "Invented scope fixture",
+      sourceCreatedAt: "2026-04-03T12:00:00Z",
+      embedding: vector,
+    })),
+  );
+  sync();
+}
+
+test("raw small sources score only their bounded header IDs without a query-wide snapshot or corpus scan", () => {
+  rawSmallSource();
+  const prepare = index.prepare.bind(index);
+  let globalHeadersRead = 0;
+  const scoringPages: number[] = [];
+  const spy = vi.spyOn(index, "prepare").mockImplementation(((sql: string) => {
+    const statement = prepare(sql);
+    if (sql === "SELECT rowid FROM chunks WHERE rowid > ? ORDER BY rowid LIMIT ?") {
+      const all = statement.all.bind(statement);
+      vi.spyOn(statement, "all").mockImplementation((...params: unknown[]) => {
+        const rows = all(...params);
+        globalHeadersRead += rows.length;
+        return rows;
+      });
+    }
+    if (sql.includes("c.embedding") && sql.includes("CROSS JOIN chunks")) {
+      const all = statement.all.bind(statement);
+      vi.spyOn(statement, "all").mockImplementation((...params: unknown[]) => {
+        scoringPages.push((JSON.parse(String(params[0])) as number[]).length);
+        return all(...params);
+      });
+    }
+    return statement;
+  }) as typeof index.prepare);
+  let checkpoints = 0;
+  try {
+    const result = withScopeSearchAuthorization(
+      index,
+      authorization(), // No materialized smallDocumentSet and no documentIds.
+      () => boundedExactVectorCandidates(index, vector, { sourceIds: [SOURCE] }, 5, 500),
+      () => {
+        expect(index.inTransaction).toBe(false);
+        checkpoints++;
+      },
+    );
+    expect(result?.map((hit) => hit.chunkRowid)).toEqual([2, 3, 4, 5, 6]);
+    expect(result?.every((hit) => hit.documentId.startsWith("raw-allowed"))).toBe(true);
+    expect(globalHeadersRead).toBe(0);
+    expect(scoringPages).toEqual([256, 5]);
+    expect(checkpoints).toBeGreaterThanOrEqual(scoringPages.length);
+    expect(index.inTransaction).toBe(false);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("raw bounded vector scopes cancel between scoring pages after releasing the read snapshot", () => {
+  rawSmallSource();
+  const reason = new Error("bounded scope deadline");
+  const exact = vi.spyOn(usearch, "exactSearch");
+  try {
+    expect(() =>
+      withScopeSearchAuthorization(
+        index,
+        authorization(),
+        () => boundedExactVectorCandidates(index, vector, { sourceIds: [SOURCE] }, 5, 500),
+        () => {
+          expect(index.inTransaction).toBe(false);
+          if (exact.mock.calls.length === 1) throw reason;
+        },
+      ),
+    ).toThrow(reason);
+    expect(exact).toHaveBeenCalledOnce();
+    expect(index.inTransaction).toBe(false);
+  } finally {
+    exact.mockRestore();
+  }
+});
+
+test.each(["model", "dimension", "version"] as const)(
+  "raw bounded vector scopes check the %s guard on every scoring page",
+  (change) => {
+    rawSmallSource();
+    index
+      .prepare(
+        "INSERT INTO index_versions(version,state,embed_model,embed_dim,created_at) VALUES(1,'active','old-model',4,'2026-01-01'),(2,'ready','old-model',4,'2026-01-01')",
+      )
+      .run();
+    setActiveIndexVersion(index, 1);
+    const exact = vi.spyOn(usearch, "exactSearch");
+    try {
+      expect(() =>
+        withScopeSearchAuthorization(
+          index,
+          authorization(),
+          () =>
+            boundedExactVectorCandidates(
+              index,
+              vector,
+              { sourceIds: [SOURCE] },
+              5,
+              500,
+              undefined,
+              "old-model",
+            ),
+          () => {
+            expect(index.inTransaction).toBe(false);
+            if (exact.mock.calls.length !== 1) return;
+            if (change === "version") setActiveIndexVersion(index, 2);
+            else
+              index
+                .prepare(
+                  change === "model"
+                    ? "UPDATE index_versions SET embed_model='new-model' WHERE version=1"
+                    : "UPDATE index_versions SET embed_dim=8 WHERE version=1",
+                )
+                .run();
+          },
+        ),
+      ).toThrow("different embedding generation");
+      expect(exact).toHaveBeenCalledOnce();
+      expect(index.inTransaction).toBe(false);
+    } finally {
+      exact.mockRestore();
+    }
+  },
+);

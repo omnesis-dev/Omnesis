@@ -748,6 +748,7 @@ export {
 } from "./host-network.js";
 export {
   discoverNetworkIdentities,
+  tailscaleIdentitiesFromStatus,
   interfaceIdentities,
   realLanIpv4s,
   safeNetworkInterfaces,
@@ -1562,6 +1563,8 @@ export {
 } from "./owned-process-shutdown-fence.js";
 
 export {
+  windowsPrivateInputIdentitySync,
+  readWindowsPrivateInputStream,
   inspectWindowsPrivatePathSync,
   prepareWindowsPrivateStorageDirectorySync,
   inspectWindowsPrivatePaths,

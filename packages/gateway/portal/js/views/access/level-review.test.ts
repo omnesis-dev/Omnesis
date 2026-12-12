@@ -422,7 +422,12 @@ describe("a filter's items show under the side that holds them", () => {
     );
     const sides = [...host.querySelectorAll(".guided-change-pair > section")];
     expect(sides[0]!.querySelector(".source-filter-unchecked")).toBeNull();
-    expect(sides[1]!.querySelector(".source-filter-unchecked")?.textContent).toBe(tooOldText);
+    const unchecked = sides[1]!.querySelector(".source-filter-unchecked")!;
+    expect([...unchecked.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+      "3 items cannot be checked and will be hidden.",
+      tooOldText,
+    ]);
+    expect(unchecked.querySelector("button")?.textContent).toBe("Inspect hidden items");
   });
 
   test("a filter removed shows under Before, and After reads All content", async () => {

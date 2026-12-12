@@ -125,6 +125,7 @@
         "@omnesis/provider-codex",
         "@omnesis/provider-coinbase",
         "@omnesis/provider-discord",
+        "@omnesis/provider-discord-synth",
         "@omnesis/provider-slack",
         "@omnesis/provider-slack-synth",
         "@omnesis/provider-coinbase-synth",

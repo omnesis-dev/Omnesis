@@ -10,6 +10,7 @@ import {
   integrationAnswerConversationHandle,
   integrationAnswerRequestId,
   AnswerPendingError,
+  AnswerTaskPendingError,
   requestFiringAnswer,
   type AnswerWaitOptions,
   type AnswerPoster,
@@ -395,6 +396,39 @@ describe("requestFiringAnswer", () => {
         },
       ),
     ).rejects.toBeInstanceOf(AnswerPendingError);
+  });
+
+  test("retains the durable receipt at the whole deadline and polls by task ID", async () => {
+    let clock = 0;
+    const http = {
+      ...poster(async () => {
+        throw new AnswerTaskPendingError(1, "task_fictional");
+      }),
+      getTask: vi.fn(async () => {
+        throw new AnswerTaskPendingError(1, "task_fictional");
+      }),
+    };
+    await expect(
+      requestFiringAnswer(
+        http,
+        { endpoint: ENDPOINT, question: QUESTION },
+        {
+          now: () => clock,
+          sleep: async (ms) => {
+            clock += ms;
+          },
+          deadlineMs: 50,
+          pollIntervalMs: 20,
+          pollMaxIntervalMs: 20,
+        },
+      ),
+    ).rejects.toMatchObject({
+      name: "AnswerPendingError",
+      taskId: "task_fictional",
+      message: expect.stringContaining("task_fictional"),
+    });
+    expect(http.postJson).toHaveBeenCalledTimes(1);
+    expect(http.getTask).toHaveBeenCalledWith("task_fictional", undefined, { timeoutMs: 30 });
   });
 
   test("never lets a request budget outrun the deadline", async () => {

@@ -401,6 +401,10 @@ public struct SourceFilterEditor: Equatable, Sendable, Decodable {
 
 public struct ScopeOption: Codable, Equatable, Sendable {
     public var ref: ScopeRef
+    /// Additional exact references explicitly selected with this option.
+    public var relatedRefs: [ScopeRef]?
+    /// Full hierarchy for search results whose labels alone are ambiguous.
+    public var path: [String]?
     /// The full name: "~/work/atlas-api", "northstar-labs/atlas-api".
     public var label: String
     /// The last part of the name, for a row shown inside its parent: "atlas-api".
@@ -421,9 +425,13 @@ public struct ScopeOption: Codable, Equatable, Sendable {
         parentId: String? = nil,
         hasChildren: Bool? = nil,
         depth: Int? = nil,
-        personId: String? = nil
+        personId: String? = nil,
+        relatedRefs: [ScopeRef]? = nil,
+        path: [String]? = nil
     ) {
         self.ref = ref
+        self.relatedRefs = relatedRefs
+        self.path = path
         self.label = label
         self.shortLabel = shortLabel ?? label
         self.count = count
@@ -466,14 +474,24 @@ public struct ScopePreview: Codable, Equatable, Sendable {
         public var reason: String?
         /// How many nodes lie above the item in its tree, for a tree field.
         public var depth: Int?
+        public var unreadableIdentifiers: [String]?
 
-        public init(ref: ScopeRef, label: String, count: Int, missing: Bool? = nil, reason: String? = nil, depth: Int? = nil) {
+        public init(
+            ref: ScopeRef,
+            label: String,
+            count: Int,
+            missing: Bool? = nil,
+            reason: String? = nil,
+            depth: Int? = nil,
+            unreadableIdentifiers: [String]? = nil
+        ) {
             self.ref = ref
             self.label = label
             self.count = count
             self.missing = missing
             self.reason = reason
             self.depth = depth
+            self.unreadableIdentifiers = unreadableIdentifiers
         }
     }
 
@@ -485,6 +503,8 @@ public struct ScopePreview: Codable, Equatable, Sendable {
     public var unmatched: Int
     public var tooOldText: String?
     public var unmatchedText: String?
+    /// Only saved identifiers unreadable by this gateway require owner repair.
+    public var needsRepair: Bool?
     /// False for an account that is gone while a saved filter names it: every count is 0 and is not shown.
     public var connected: Bool
     public var items: [Item]
@@ -498,6 +518,7 @@ public struct ScopePreview: Codable, Equatable, Sendable {
         unmatched: Int = 0,
         tooOldText: String? = nil,
         unmatchedText: String? = nil,
+        needsRepair: Bool? = nil,
         connected: Bool = true,
         items: [Item]
     ) {
@@ -509,12 +530,13 @@ public struct ScopePreview: Codable, Equatable, Sendable {
         self.unmatched = unmatched
         self.tooOldText = tooOldText
         self.unmatchedText = unmatchedText
+        self.needsRepair = needsRepair
         self.connected = connected
         self.items = items
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sourceId, total, visible, hidden, tooOld, unmatched, tooOldText, unmatchedText, connected, items
+        case sourceId, total, visible, hidden, tooOld, unmatched, tooOldText, unmatchedText, needsRepair, connected, items
     }
 
     public init(from decoder: Decoder) throws {
@@ -528,6 +550,7 @@ public struct ScopePreview: Codable, Equatable, Sendable {
             unmatched: values.decodeIfPresent(Int.self, forKey: .unmatched) ?? 0,
             tooOldText: values.decodeIfPresent(String.self, forKey: .tooOldText),
             unmatchedText: values.decodeIfPresent(String.self, forKey: .unmatchedText),
+            needsRepair: values.decodeIfPresent(Bool.self, forKey: .needsRepair),
             connected: values.decodeIfPresent(Bool.self, forKey: .connected) ?? true,
             items: values.decode([Item].self, forKey: .items)
         )

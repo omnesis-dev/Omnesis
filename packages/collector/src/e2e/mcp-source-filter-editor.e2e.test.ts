@@ -148,7 +148,8 @@ describe("the filter editor, refused saves, owner-only routes and saved filters 
     expect(behind.counts).toMatchObject({
       status: "ready",
       tooOld: commits.records.size,
-      tooOldText: expect.stringMatching(/^6 older items/),
+      tooOldText:
+        "6 records were not refreshed by the latest read and stay hidden from agents using this filter.",
     });
 
     const client = context.direct[0]!;

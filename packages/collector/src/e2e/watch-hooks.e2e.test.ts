@@ -44,6 +44,7 @@ import {
 } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import { untilCompiled } from "./watch-create-helpers.js";
+import { taskFiringTarget } from "./watch-hook-firing-target.js";
 
 const EVENT = "omnesis.watch.fired";
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -320,9 +321,8 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
   }
 
   /**
-   * The firing the test's own mail made. The watch also fires on mail the corpus
-   * already holds, and those firings carry that mail's old dates; the detail
-   * lists the latest-dated first, so the test's mail, dated now, leads it.
+   * A firing noticed after the boundary. Historical corpus mail can be noticed
+   * in the same batch, so this does not identify the test's own pushed mail.
    */
   async function firingSince(watchId: string, since: number) {
     return (await firings(watchId)).find((firing) => firing.firedAt >= since);
@@ -698,18 +698,20 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
 
   test("a 429 is retried after Retry-After, and the allowed connection's question handles the firing", async () => {
     const pushedAt = Date.now();
+    const target = taskFiringTarget(async (id) =>
+      (await firings(taskId)).some(
+        (firing) => firing.firingId === id && firing.firedAt >= pushedAt,
+      ),
+    );
     trigger.state.script.push({
       status: 429,
       headers: { "Retry-After": "1" },
-      when: async (text) => {
-        const id = /firingId "([^"]+)"/u.exec(text)?.[1];
-        return id !== undefined && (await firingSince(taskId, pushedAt))?.firingId === id;
-      },
+      when: target.matches,
     });
     await pushMail("Your invoice is ready");
     const firingId = await waitFor(
-      "the firing for the pushed mail",
-      async () => (await firingSince(taskId, pushedAt))?.firingId,
+      "the actual firing selected for the scripted 429",
+      () => target.firingId,
       120_000,
     );
     const posts = await waitFor(
@@ -765,18 +767,20 @@ describe("a watch's own hook: a signed webhook, and a Claude scheduled task", ()
   test("a 500 is not sent again, and the owner is told the firing was not delivered", async () => {
     const before = trigger.state.posts.length;
     const pushedAt = Date.now();
+    const target = taskFiringTarget(async (id) =>
+      (await firings(taskId)).some(
+        (firing) => firing.firingId === id && firing.firedAt >= pushedAt,
+      ),
+    );
     trigger.state.script.push({
       status: 500,
-      when: async (text) => {
-        const id = /firingId "([^"]+)"/u.exec(text)?.[1];
-        return id !== undefined && (await firingSince(taskId, pushedAt))?.firingId === id;
-      },
+      when: target.matches,
     });
     await pushMail("Your subscription renews soon");
     const gaveUp = await waitFor(
       "the firing given up on",
       async () => {
-        const firing = await firingSince(taskId, pushedAt);
+        const firing = (await firings(taskId)).find((item) => item.firingId === target.firingId);
         return firing?.state === "gave_up" ? firing : undefined;
       },
       180_000,

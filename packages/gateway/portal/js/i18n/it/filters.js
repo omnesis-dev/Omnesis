@@ -5,6 +5,7 @@
 // and table, and a document's filter details and access view.
 
 export const filters = {
+  "filters.fields.ready": "I filtri della sorgente sono pronti.",
   // Shared by the filter components
   "filters.common.loading": "Caricamento…",
   "filters.common.tryAgain": "Riprova",
@@ -59,14 +60,17 @@ export const filters = {
   "filters.picker.allDevices": "Tutti i dispositivi",
   "filters.picker.allItems": "Tutto ({nouns})",
   "filters.picker.choose": "Scegli: {nouns}",
+  "filters.picker.browse": "Sfoglia {nouns}",
   "filters.picker.location": "Posizione",
   "filters.picker.selectThis": "Seleziona questo elemento ({noun})",
   "filters.picker.selectThisDevice": "Seleziona questo dispositivo",
-  "filters.picker.matching": { one: "{n} corrispondente", other: "{n} corrispondenti" },
+  "filters.picker.matching": { one: "{n} documento corrispondente", other: "{n} documenti corrispondenti" },
   "filters.picker.open": "Apri {label}",
   "filters.picker.noMatch": "Nessun risultato ({nouns}) per questa ricerca.",
   "filters.picker.empty": "Nessun elemento ({nouns}) qui.",
   "filters.picker.loadMore": "Carica altri",
+  "filters.picker.personScope": "Selezionare una persona include tutti i suoi numeri e indirizzi noti riconoscibili da questa sorgente. Gli identificatori vengono salvati nel filtro; quelli appresi in seguito non vengono aggiunti automaticamente.",
+  "filters.identifier.exactOnly": "Aggiungere un identificatore corrisponde solo a quel numero, indirizzo o dominio. Non include gli altri identificatori della persona.",
   "filters.picker.matchedBy": {
     one: "Corrisponde tramite questo indirizzo",
     other: "Corrisponde tramite uno qualsiasi di questi {n} indirizzi",
@@ -88,10 +92,22 @@ export const filters = {
   "filters.identifier.checkError": "Impossibile verificarlo. Riprova.",
 
   // components/source-filter-preview.js
+  "filters.preview.repairIdentifiers": "Questo filtro salvato non può più essere verificato. Rimuovi o sostituisci gli identificatori non validi. Tutti i contenuti di questo account restano nascosti finché il filtro non viene corretto.",
   "filters.preview.countsUnavailable": "Impossibile caricare i conteggi.",
   "filters.preview.ariaLabel": "Anteprima del filtro",
   "filters.preview.shared": { one: "{n} condiviso", other: "{n} condivisi" },
   "filters.preview.hidden": { one: "{n} nascosto", other: "{n} nascosti" },
+
+  "filters.unchecked.hidden": {"one": "{n} elemento non può essere verificato e sarà nascosto.", "other": "{n} elementi non possono essere verificati e saranno nascosti."},
+  "filters.unchecked.inspect": "Esamina gli elementi nascosti",
+  "filters.unchecked.close": "Chiudi gli elementi nascosti",
+  "filters.unchecked.loadError": "Impossibile caricare gli elementi nascosti. Riprova.",
+  "filters.unchecked.untitled": "Documento senza titolo",
+  "filters.unchecked.older": "Metadati precedenti",
+  "filters.unchecked.unknown": "Dettagli del filtro mancanti",
+  "filters.unchecked.loading": "Caricamento degli elementi nascosti…",
+  "filters.unchecked.empty": "Non rimangono elementi da verificare per questo filtro.",
+  "filters.unchecked.more": "Mostra altri elementi",
 
   // components/source-filter-state.js
   "filters.state.savedFilter": "Filtro salvato",
@@ -104,6 +120,7 @@ export const filters = {
   },
 
   // components/source-filter-table.js
+  "filters.table.unreadableIdentifiers": { one: "Identificatore salvato non verificabile: {values}", other: "Identificatori salvati non verificabili: {values}" },
   "filters.table.counting": "Conteggio in corso",
   "filters.table.countingRecords": "Conteggio in corso…",
   "filters.table.ariaLabel": "Filtri selezionati",

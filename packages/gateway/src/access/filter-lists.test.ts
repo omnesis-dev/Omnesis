@@ -313,3 +313,42 @@ describe("filterListDigestsFor", () => {
     expect(filterListDigestsFor(db, SOURCE, "")).toEqual({});
   });
 });
+
+it("keeps source equivalence for membership only, so older tree meaning is unchanged", async () => {
+  await publishFilterLists(
+    deps(),
+    SOURCE,
+    [
+      list("extra.labelIds", "e1", [
+        { id: "phone", label: "Workshop" },
+        { id: "opaque", label: "Workshop", equivalentTo: "phone" },
+      ]),
+    ],
+    HOLDER,
+  );
+  expect(
+    db
+      .prepare(
+        "SELECT equivalent_to FROM source_filter_items WHERE field = 'extra.labelIds' AND item_id = 'opaque'",
+      )
+      .get(),
+  ).toEqual({ equivalent_to: "phone" });
+  await publishFilterLists(
+    deps(),
+    SOURCE,
+    [
+      list("extra.directory", "e2", [
+        { id: "parent", label: "Projects" },
+        { id: "child", label: "Archive", parentId: "parent", equivalentTo: "parent" },
+      ]),
+    ],
+    HOLDER,
+  );
+  expect(
+    db
+      .prepare(
+        "SELECT equivalent_to FROM source_filter_items WHERE field = 'extra.directory' AND item_id = 'child'",
+      )
+      .get(),
+  ).toEqual({ equivalent_to: null });
+});

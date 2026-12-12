@@ -2,7 +2,16 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
@@ -12,6 +21,13 @@ import {
   managedCodexCatalogFromCache,
   sanitizeManagedCodexModelCatalog,
 } from "./codex-managed-model-catalog.js";
+
+const nativePosix = process.platform === "darwin" || process.platform === "linux";
+const platformTestNames = {
+  privateCatalog: nativePosix
+    ? "POSIX catalog reads hold private bounded bytes and reject aliases"
+    : "Windows rejects POSIX managed catalogs without reading or replacing their contents",
+};
 
 const model = (slug = "fixture-model", tool_mode: string | null = "code_mode_only") => ({
   slug,
@@ -97,7 +113,7 @@ test("unknown fields, versions and model fallback are refused without exposing c
   }
 });
 
-test("catalog reads hold private bounded bytes and reject final or parent aliases", async () => {
+test(platformTestNames.privateCatalog, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "omnesis-model-catalog-")));
   try {
     const directory = join(root, "catalog");
@@ -105,10 +121,20 @@ test("catalog reads hold private bounded bytes and reject final or parent aliase
     const file = join(directory, "models.json"),
       bytes = JSON.stringify({ models: [model()] });
     await writeFile(file, bytes, { mode: 0o600 });
-    expect((await readManagedCodexCatalogFile(file)).bytes.toString()).toBe(bytes);
+    if (nativePosix) expect((await readManagedCodexCatalogFile(file)).bytes.toString()).toBe(bytes);
+    else {
+      await expect(readManagedCodexCatalogFile(file)).rejects.toThrow(
+        /model metadata could not be isolated/u,
+      );
+      expect(await readFile(file, "utf8")).toBe(bytes);
+    }
     await symlink(file, join(root, "final.json"));
     await expect(readManagedCodexCatalogFile(join(root, "final.json"))).rejects.toThrow();
-    await symlink(directory, join(root, "alias"));
+    await symlink(
+      directory,
+      join(root, "alias"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
     await expect(readManagedCodexCatalogFile(join(root, "alias", "models.json"))).rejects.toThrow();
     await chmod(file, 0o644);
     await expect(readManagedCodexCatalogFile(file)).rejects.toThrow();

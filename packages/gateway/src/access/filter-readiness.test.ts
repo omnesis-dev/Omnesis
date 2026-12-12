@@ -188,6 +188,26 @@ describe("an account hosted by one device", () => {
     });
   });
 
+  it("keeps a requested reread running before its first page and across editor reads", () => {
+    cursor(LEDGER, "", 3);
+    read(LEDGER, "", 0, "full");
+    expect(states()["extra.folderIds"]).toMatchObject({ status: "needs-resync" });
+    db.prepare(
+      "UPDATE sync_state SET cursor = '{}', last_synced_at = NULL WHERE source_id = ?",
+    ).run(LEDGER);
+    db.prepare("INSERT INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 1)").run(
+      LEDGER,
+    );
+    for (let reopen = 0; reopen < 2; reopen++)
+      expect(states()["extra.folderIds"]).toEqual({ status: "resyncing", processed: 0, total: 0 });
+    cursor(LEDGER, "", 3);
+    read(LEDGER, "", 3, "open");
+    expect(states()["extra.folderIds"]).toMatchObject({ status: "resyncing" });
+    read(LEDGER, "", 3, "full");
+    publishEveryList();
+    expect(states()["extra.folderIds"]).toEqual({ status: "ready" });
+  });
+
   it("has no sentence to give when the source declares none", () => {
     db.prepare("UPDATE source_family_meta SET resync_cost = NULL").run();
     cursor(LEDGER, "", 3);
@@ -512,4 +532,21 @@ describe("what an account is called beside its source's name", () => {
     expect(filterAccountLabel(db, PHONE_ACCOUNT, "Parley")).toBe("+15550100123");
     expect(filterAccountLabel(db, "almanac", "Almanac")).toBeNull();
   });
+});
+
+it("does not let a detached cursor’s newer version erase active members’ progress", () => {
+  source(LEDGER, "dev-laptop", "partitioned", ["dev-laptop"]);
+  cursor(LEDGER, "dev-laptop", 3);
+  read(LEDGER, "dev-laptop", 1, "full");
+  read(LEDGER, "dev-laptop", 3, "open");
+  insertDocument(db, {
+    id: "active-record",
+    sourceId: LEDGER,
+    streamId: "dev-laptop",
+    version: 3,
+    metadata: { extra: {} },
+  });
+  cursor(LEDGER, "dev-desktop", 99);
+  read(LEDGER, "dev-desktop", 99, "open");
+  expect(states()["extra.labelIds"]).toMatchObject({ status: "resyncing", processed: 1, total: 1 });
 });

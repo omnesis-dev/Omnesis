@@ -122,6 +122,230 @@ describe("local-files sync", () => {
     expect(page.issues).toEqual([]);
   });
 
+  test("a fresh instance rereads original identities after a cursor reset and device renumbering", async () => {
+    write(root, "retained.txt", "Fictional retained content");
+    const stateDir = join(tmpDir, "state");
+    mkdirSync(stateDir);
+    const create = () =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: fakeSourceHost({ stateDir }),
+      });
+    let device = 77;
+    for (const method of ["statSync", "lstatSync", "fstatSync"] as const) {
+      const originalStat = fs[method];
+      vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+        const stat = Reflect.apply(originalStat, fs, args);
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+          dev: typeof stat.dev === "bigint" ? BigInt(device) : device,
+        });
+      }) as typeof originalStat);
+    }
+    const original = await (await create()).sync(null);
+    const cursor = original.cursor as LocalFilesSyncCursor;
+    // Installed identities must survive, including those minted by an older build.
+    const retained = Object.values(cursor.fileMap)[0]!;
+    retained.stableId = `ino:77:${retained.inode}`;
+    retained.device = 77;
+    await (await create()).sync(cursor);
+    device = 88;
+    const reread = await (await create()).sync(null);
+    expect(reread.documents).toHaveLength(1);
+    expect(reread.documents[0]!.externalId).toBe(retained.stableId);
+    expect(reread.documents[0]!.content).toBe(original.documents[0]!.content);
+    expect(reread.presentExternalIds).toEqual([retained.stableId]);
+    const unchanged = await (await create()).sync(reread.cursor);
+    expect(unchanged.documents).toEqual([]);
+  });
+
+  test("an uncommitted page retries the same identities after a collector restart", async () => {
+    write(root, "retained.txt", "Fictional retained file");
+    const create = () =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: fakeSourceHost({ stateDir: join(tmpDir, "state") }),
+      });
+    const committed = await (await create()).sync(null);
+    write(root, "added.txt", "Fictional newly added file");
+    const lost = await (await create()).sync(committed.cursor);
+    expect(lost.documents).toHaveLength(1);
+    const retry = await (await create()).sync(committed.cursor);
+    expect(retry.documents).toEqual(lost.documents);
+  });
+
+  test("a paged reread keeps identities across another reboot and cursor reset", async () => {
+    for (let i = 0; i < 123; i++) write(root, `note-${i}.txt`, `Fictional note ${i}`);
+    const create = () =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: fakeSourceHost({ stateDir: join(tmpDir, "state") }),
+      });
+    const read = async () => {
+      let cursor: LocalFilesSyncCursor | null = null;
+      const documents = [];
+      for (let page = 0; page < 10; page++) {
+        const result = await (await create()).sync(cursor);
+        documents.push(...result.documents);
+        if (!result.hasMore) return documents;
+        cursor = result.cursor;
+      }
+      throw new Error("File reread did not finish");
+    };
+    const first = await read();
+    expect(first).toHaveLength(123);
+    const again = await read();
+    expect(again).toHaveLength(123);
+    expect(again.map((doc) => [doc.title, doc.externalId])).toEqual(
+      first.map((doc) => [doc.title, doc.externalId]),
+    );
+  });
+
+  test("an unavailable extractor on reread retains an existing binary document's identity", async () => {
+    write(root, "report.pdf", "Fictional PDF bytes");
+    const create = (extract: boolean) =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: fakeSourceHost({
+          stateDir: join(tmpDir, "state"),
+          extractAttachment: async () =>
+            extract ? { text: "Fictional full OCR text", truncated: false } : null,
+        }),
+      });
+    const first = await (await create(true)).sync(null);
+    expect(first.documents).toHaveLength(1);
+    const reread = await (await create(false)).sync(null);
+    expect(reread.documents).toEqual([]);
+    expect(reread.presentExternalIds).toEqual([first.documents[0]!.externalId]);
+  });
+
+  test("a superseded read cannot replace a newer collector instance's identity journal", async () => {
+    write(root, "report.pdf", "Fictional PDF bytes");
+    let resume!: () => void;
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const create = (slow: boolean) =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: fakeSourceHost({
+          stateDir: join(tmpDir, "state"),
+          extractAttachment: async () => {
+            if (slow) {
+              started();
+              await new Promise<void>((resolve) => {
+                resume = resolve;
+              });
+            }
+            return { text: "Fictional full OCR text", truncated: false };
+          },
+        }),
+      });
+    const stale = (await create(true)).sync(null);
+    const refusal = expect(stale).rejects.toThrow("superseded");
+    await ready;
+    const current = await (await create(false)).sync(null);
+    resume();
+    await refusal;
+    const reread = await (await create(false)).sync(null);
+    expect(reread.documents[0]!.externalId).toBe(current.documents[0]!.externalId);
+  });
+
+  test("a moved binary keeps its record when extraction is unavailable on reread", async () => {
+    write(root, "report.pdf", "Fictional PDF bytes");
+    const create = (extract: boolean) =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: fakeSourceHost({
+          stateDir: join(tmpDir, "state"),
+          extractAttachment: async () =>
+            extract ? { text: "Fictional full OCR text", truncated: false } : null,
+        }),
+      });
+    const first = await (await create(true)).sync(null);
+    renameSync(join(root, "report.pdf"), join(root, "renamed.pdf"));
+    const reread = await (await create(false)).sync(null);
+    expect(reread.documents).toEqual([]);
+    expect(reread.presentExternalIds).toEqual([first.documents[0]!.externalId]);
+  });
+
+  test("initialization retains a legacy cursor independently of a later reset", async () => {
+    write(root, "retained.txt", "Fictional retained content");
+    const installed = await (await createInstance(root)).sync(null);
+    const cursor = installed.cursor as LocalFilesSyncCursor;
+    const entry = Object.values(cursor.fileMap)[0]!;
+    entry.device = 77;
+    entry.stableId = `ino:77:${entry.inode}`;
+    // Construction, not a sync, must retain the installed identity map.
+    const instance = await definition.create!({
+      accountId: "host",
+      sourceId,
+      providerId,
+      config: { roots: [root], exclude: [] },
+      host: {
+        ...fakeSourceHost({ stateDir: join(tmpDir, "state") }),
+        readSyncState: () => Promise.resolve({ e: 1, v: 1, s: sourceId, state: cursor }),
+      },
+    });
+    const reread = await instance.sync(null);
+    expect(reread.documents).toHaveLength(1);
+    expect(reread.documents[0]!.externalId).toBe(entry.stableId);
+  });
+
+  test("a non-null empty legacy checkpoint cannot be mistaken for a fresh installation", async () => {
+    write(root, "retained.txt", "Fictional retained content");
+    await expect(
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: {
+          ...fakeSourceHost({ stateDir: join(tmpDir, "state") }),
+          readSyncState: async () => ({}),
+        },
+      }),
+    ).rejects.toThrow("Saved file identities could not be restored");
+  });
+
+  test("a fresh empty folder commits a versioned identity map and initializes again", async () => {
+    const stateDir = join(tmpDir, "state");
+    const create = (saved: LocalFilesSyncCursor | null) =>
+      definition.create!({
+        accountId: "host",
+        sourceId,
+        providerId,
+        config: { roots: [root], exclude: [] },
+        host: { ...fakeSourceHost({ stateDir }), readSyncState: async () => saved },
+      });
+    const first = await (await create(null)).sync(null);
+    expect(first.documents).toEqual([]);
+    expect(first.hasMore).toBe(false);
+    expect(first.cursor).toMatchObject({ version: 1, fileMap: {} });
+    const restarted = await create(first.cursor as LocalFilesSyncCursor);
+    const second = await restarted.sync(null);
+    expect(second.documents).toEqual([]);
+    expect(second.cursor).toMatchObject({ version: 1, fileMap: {} });
+  });
+
   test("indexes text files and skips the deny-list", async () => {
     write(root, "Insurance/quote.txt", "Harbor quote number 42, valid 30 days.");
     write(root, "notes.md", "# heading\nsome personal notes");
@@ -406,6 +630,7 @@ describe("local-files sync", () => {
       providerId,
       config: { roots: [root], exclude: [] },
       host: fakeSourceHost({
+        stateDir: join(root, "..", "state"),
         extractAttachment: async () => ({ text: "Extracted PDF body text.", truncated: false }),
       }),
     });
@@ -437,7 +662,10 @@ describe("local-files sync", () => {
       sourceId,
       providerId,
       config: { roots: [root], exclude: [] },
-      host: fakeSourceHost({ extractAttachment: async () => null }),
+      host: fakeSourceHost({
+        stateDir: join(root, "..", "state"),
+        extractAttachment: async () => null,
+      }),
     });
     const first = await instance.sync(null);
     expect(first.documents.map((d) => d.title)).toEqual(["ok.txt"]);
@@ -457,6 +685,7 @@ describe("local-files sync", () => {
       providerId,
       config: { roots: [root], exclude: [] },
       host: fakeSourceHost({
+        stateDir: join(root, "..", "state"),
         extractAttachment: async (data) => {
           attempts.push(Buffer.from(data).toString("latin1"));
           return null;
@@ -765,6 +994,7 @@ describe("local-files sync", () => {
         providerId,
         config: { roots: [root], exclude: [] },
         host: fakeSourceHost({
+          stateDir: join(root, "..", "state"),
           extractAttachment: async () => ({ text: "The report body text.", truncated: false }),
         }),
       });

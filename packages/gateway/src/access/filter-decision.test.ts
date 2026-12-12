@@ -521,15 +521,15 @@ describe("what a grant shares besides its filters", () => {
 describe("wording", () => {
   it("counts the records too old for a filter, in the singular and the plural", () => {
     expect(tooOldCountText(1)).toBe(
-      "1 older item could not be resynced and stays hidden from agents using this filter.",
+      "1 record was not refreshed by the latest read and stays hidden from agents using this filter.",
     );
     expect(tooOldCountText(312)).toBe(
-      "312 older items could not be resynced and stay hidden from agents using this filter.",
+      "312 records were not refreshed by the latest read and stay hidden from agents using this filter.",
     );
     expect(tooOldCountText(0)).toBe(
-      "0 older items could not be resynced and stay hidden from agents using this filter.",
+      "0 records were not refreshed by the latest read and stay hidden from agents using this filter.",
     );
-    expect(tooOldCountText(212000)).toMatch(/^212,000 older items/);
+    expect(tooOldCountText(212000)).toMatch(/^212,000 records/);
   });
 
   it("counts the records that cannot be placed, with the source's own noun", () => {

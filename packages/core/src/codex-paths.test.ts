@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe("owned Codex homes", () => {
   test("the Keychain account is cli| and the first 16 hex of the home path's SHA-256", () => {
-    const home = "/Users/example/library/codex-home/desktop-0123456789abcdef";
+    const home = join(configDir(), "codex-home", "desktop-0123456789abcdef");
     const expected = createHash("sha256").update(home).digest("hex").slice(0, 16);
     expect(codexKeyringAccount(home)).toBe(`cli|${expected}`);
     expect(codexKeyringAccount(home)).toMatch(/^cli\|[a-f0-9]{16}$/u);

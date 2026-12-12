@@ -9,6 +9,7 @@ struct AccessFilterTotals: Equatable {
     var shared: Int
     var hidden: Int
     var undecided: [String] = []
+    var preview: ScopePreview?
 }
 
 /// What an account shares on one side of a change, as that side's Before or After line shows it.
@@ -25,6 +26,8 @@ struct AccessAccountSide: Equatable {
     /// The gateway's sentences for records this side's filter keeps hidden whatever it says, shown under its line as
     /// the filter editor's result shows them.
     var undecided: [String] = []
+    var policy: ScopePolicy?
+    var preview: ScopePreview?
 }
 
 /// One account whose share changed. A filter's items are shown under the side that holds them: when only one side
@@ -146,7 +149,9 @@ struct AccessLevelChangeReview {
             status: accessFilterModeStatus(policy),
             counts: counts,
             items: policy.rules.flatMap(\.match),
-            undecided: total?.undecided ?? []
+            undecided: total?.undecided ?? [],
+            policy: total?.preview == nil ? nil : policy,
+            preview: total?.preview
         )
         return (side, policy)
     }

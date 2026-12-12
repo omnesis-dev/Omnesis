@@ -18,6 +18,7 @@ import {
   type DeviceCapability,
   type DeviceId,
 } from "@omnesis/types";
+import { discoverGatewayNetworkIdentities } from "../../../remote-access/network-discovery.js";
 import { deviceNeedsPairing } from "../../services/StatusCache.js";
 import { scope } from "../../scope.js";
 import { validateJson, validateQuery } from "../../validate.js";
@@ -194,7 +195,7 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     systemTrustOrigins: systemTrustPairingOrigins,
     publiclyTrustedHosts: deps.publiclyTrustedPairingHosts,
     pairingKind: (code) => deps.pairingService.pendingPairingKind(code),
-    discoverIdentities: async () => (await import("@omnesis/core")).discoverNetworkIdentities(),
+    discoverIdentities: discoverGatewayNetworkIdentities,
     listenPort: deps.gatewayPort,
     advertisedLocalName: deps.advertisedPairingHost,
     certificateRenewsAt: deps.certificateRenewsAt,

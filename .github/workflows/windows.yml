@@ -52,7 +52,9 @@ jobs:
     name: ${{ matrix.name }}
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.lane != 'agents' }}
     runs-on: windows-latest
-    timeout-minutes: ${{ matrix.lane == 'focused' && 40 || matrix.lane == 'adapters' && 60 || matrix.lane == 'unit' && 210 || 180 }}
+    # Budget cold native setup, focused suites and final transport independently
+    # of test deadlines.
+    timeout-minutes: ${{ matrix.lane == 'focused' && 60 || matrix.lane == 'adapters' && 60 || matrix.lane == 'unit' && 210 || 180 }}
     # The full E2E suite runs one file at a time on a hosted Windows runner,
     # about 4.8 hours in all. Vitest shards by file count, not duration, so
     # four shards keep the heaviest one well inside the 180-minute job limit.

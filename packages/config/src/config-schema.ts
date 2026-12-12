@@ -251,6 +251,22 @@ const searchTemporal = z
 
 const searchVector = z
   .object({
+    filteredMinSimilarity: z
+      .number()
+      .min(-1)
+      .max(1)
+      .describe(
+        "Minimum cosine similarity for source-filtered vector candidates. Default 0.4; -1 disables the floor. Keyword matches remain eligible. Ordinary searches are unaffected.",
+      )
+      .optional(),
+    filteredAnnMaxCandidates: z
+      .number()
+      .int()
+      .positive()
+      .describe(
+        "Maximum ANN head for source-filtered searches before a cancellable exact fallback. Default 25000. This bounds each native ANN call without limiting readable results.",
+      )
+      .optional(),
     /** Over-fetch multiplier for HNSW post-filter. Default 10. */
     hnswOverFetch: z
       .number()
@@ -2039,6 +2055,14 @@ const gateway = z
      */
     searchWorker: z
       .object({
+        filteredTimeoutMs: z
+          .number()
+          .int()
+          .positive()
+          .describe(
+            "Deadline in milliseconds for source-filtered search candidate generation, including queue time. Default 30000. Unfiltered searches are unaffected.",
+          )
+          .optional(),
         concurrency: z
           .number()
           .int()
@@ -3737,6 +3761,10 @@ const httpBackendConfig = z
     // against the Responses API on a "not a chat model" 404 (so Responses-only
     // models like o1-pro work without config). Set explicitly to pin one.
     protocol: z.enum(["chat-completions", "responses"]).optional(),
+    // Request non-thinking completions (`reasoning_effort: "none"`, no thinking
+    // block) on OpenAI-compatible servers that support it (e.g. RL rollouts).
+    // Fails open if the server rejects `reasoning_effort`.
+    disableThinking: z.boolean().optional(),
     // Optional operator-declared token ceilings keyed by exact served model id.
     // `/models` does not standardize these fields, so they are never inferred
     // from a model name.

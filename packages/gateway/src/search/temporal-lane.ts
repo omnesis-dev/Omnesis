@@ -45,7 +45,9 @@
 import { activeLexicalRules } from "../indexer/lexical-index-store.js";
 import { visibleChunkClause } from "./visible-chunks.js";
 import { scopeSearchActive, withScopeSearchPredicate } from "./scope-authorization.js";
-import { scopedVectorCandidates } from "./scoped-vector.js";
+import { DEFAULT_VECTOR_CONFIG } from "./search-config.js";
+import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
+import { hnswSearchCandidates } from "./vector-hnsw.js";
 import { withDocIdRestriction } from "./docid-filter.js";
 import { buildMetadataFilter } from "./metadata.js";
 import { browseByRecency } from "./browse.js";
@@ -125,7 +127,13 @@ export function temporalLaneCandidates(
   filters: SearchFilters,
   allowedDocumentIds: readonly string[] | undefined,
   limit: number,
-  options: { commonTokenThreshold: number; ranker?: LexicalRanker },
+  options: {
+    commonTokenThreshold: number;
+    ranker?: LexicalRanker;
+    expectedModelId?: string | null;
+    filteredAnnMaxCandidates?: number;
+    filteredMinSimilarity?: number;
+  },
 ): { candidates: SearchCandidate[]; report: TemporalLaneReport } {
   const start = Date.now();
   const report: TemporalLaneReport = {
@@ -167,13 +175,35 @@ export function temporalLaneCandidates(
         const bm25 = bm25Search(db, lane.text, filters, limit, {
           documentIds: allowedDocumentIds,
           commonTokenThreshold: options.commonTokenThreshold,
+          ranker: options.ranker,
         }).candidates;
-        const vector = lane.vector
-          ? scopedVectorCandidates(db, lane.vector, filters, limit, allowedDocumentIds)
+        const rawVector = lane.vector
+          ? (boundedExactVectorCandidates(
+              db,
+              lane.vector,
+              filters,
+              limit,
+              limit * 10,
+              allowedDocumentIds,
+              options.expectedModelId,
+            ) ??
+            (usearch
+              ? hnswSearchCandidates(usearch, db, lane.vector, filters, limit, {
+                  documentIds: allowedDocumentIds,
+                  expectedModelId: options.expectedModelId,
+                  filteredAnnMaxCandidates: options.filteredAnnMaxCandidates,
+                })
+              : []))
           : [];
+        const vector = rawVector.filter(
+          (candidate) =>
+            candidate.score >=
+            (options.filteredMinSimilarity ?? DEFAULT_VECTOR_CONFIG.filteredMinSimilarity),
+        );
         report.bm25Candidates = bm25.length;
         report.vectorCandidates = vector.length;
         if (bm25.length || vector.length) return finish(fuseLaneLists(bm25, vector, limit));
+        if (lane.text.trim()) return finish([]);
         report.timeOrdered = true;
         const ids = withDocIdRestriction(
           db,
@@ -355,7 +385,13 @@ function rankedDocuments(
 function lexicalQuery(
   db: Db,
   text: string,
-  options: { commonTokenThreshold: number; ranker?: LexicalRanker },
+  options: {
+    commonTokenThreshold: number;
+    ranker?: LexicalRanker;
+    expectedModelId?: string | null;
+    filteredAnnMaxCandidates?: number;
+    filteredMinSimilarity?: number;
+  },
 ): string {
   // Stripping a time phrase can split a quoted phrase ("concert 22 May 2026"
   // leaves an unbalanced quote), so the lane ranks the words, never phrases.

@@ -13,6 +13,7 @@
  */
 
 import { CitationReads } from "./citation-reads.js";
+import { createBrowseSourceTool } from "./browse-source.js";
 import { createAnnotateManyTool } from "./annotate-many.js";
 import { createCiteRecordTool } from "./cite-record.js";
 import { createSpawnSubagentTool } from "./spawn-subagent.js";
@@ -107,6 +108,7 @@ export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
   // loads the doc body to obtain the canonical ref for the citation card.
   tools.push(createAnnotateManyTool({ port: opts.ports.document, citationReads }));
   tools.push(createPlanTool({ store: opts.planStore ?? new PlanStore() }));
+  if (opts.ports.sourceBrowse) tools.push(createBrowseSourceTool(opts.ports.sourceBrowse));
   if (opts.ports.trail) {
     tools.push(createTraceConnectionsTool({ port: opts.ports.trail }));
   }

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { resolveSearchSettings } from "../search-config.js";
+import { resolveVectorConfig, resolveSearchSettings } from "../search-config.js";
 import { RefCountStage } from "./ref-count-stage.js";
 import type { SearchStageContext } from "./stage.js";
 import type { LinkRefSource, SearchResultItem } from "../types.js";
@@ -33,7 +33,7 @@ function makeCtx(results: SearchResultItem[], linkRefSource?: LinkRefSource): Se
     limit: 10,
     candidateLimit: 50,
     results,
-    vectorConfig: { hnswOverFetch: 10, alwaysOverFetch: false },
+    vectorConfig: resolveVectorConfig({ vector: { hnswOverFetch: 10, alwaysOverFetch: false } }),
     sourcePriors: {} as SearchStageContext["sourcePriors"],
     diversity: { enabled: false, bucketBy: "type" },
     commonTokenThreshold: 0,

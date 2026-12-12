@@ -39,6 +39,7 @@ import {
   tag,
   type FilterFixture,
 } from "./filter-test-utils.js";
+import { SOURCE_FILTER_MAX_ENTRIES } from "./scope-policy.js";
 import type { Db } from "../data/types.js";
 import type { FilterRef, SourceFilter } from "@omnesis/types";
 
@@ -186,6 +187,15 @@ beforeEach(() => {
   knownPerson("person-maya-old", "M. Reeves", [["email", "maya.reeves@example.io"]], "person-maya");
   knownPerson("person-jamie", "Jamie Lopez", [["email", "jamie@example.io"]]);
   knownPerson("person-nameless", "Riverside Estate", [["name", "Riverside Estate"]]);
+  for (const [document, personId, role] of [
+    ["p1", "person-maya", "sender"],
+    ["p1", "person-jamie", "recipient"],
+    ["p2", "person-jamie", "sender"],
+    ["p3", "person-maya", "sender"],
+  ])
+    db.prepare(
+      "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES (?, ?, ?, ?)",
+    ).run(document, personId, role, LEDGER);
 });
 
 afterEach(() => fixture.close());
@@ -325,6 +335,10 @@ describe("a tree", () => {
 
   it("searches the whole tree and shows each result with its full name", () => {
     const { items } = options({ field: "extra.folderIds", q: "in" });
+    expect(items.map((item) => item.path)).toEqual([
+      ["My drive", "Finance"],
+      ["My drive", "Finance", "Invoices"],
+    ]);
     expect(items.map((item) => [item.label, item.shortLabel, item.depth])).toEqual([
       ["Finance", "Finance", 1],
       ["Invoices", "Invoices", 2],
@@ -420,6 +434,36 @@ describe("people", () => {
     expectCountsMatchTheCheck(LEDGER, items);
   });
 
+  it("excludes unrelated directory entries even when their names match", () => {
+    knownPerson("person-elsewhere", "Maya Elsewhere", [["email", "elsewhere@example.org"]]);
+    expect(options({ field: "$people", q: "Maya" }).items.map((item) => item.personId)).toEqual([
+      "person-maya",
+    ]);
+  });
+
+  it("uses the source’s named mention when the directory has only a number", () => {
+    db.prepare("UPDATE people SET canonical_name = ? WHERE id = 'person-maya'").run(MAYA);
+    db.prepare("UPDATE documents SET metadata = ? WHERE id = 'p3'").run(
+      JSON.stringify({
+        documentType: "entry",
+        people: [{ role: "sender", name: "Maya Reeves", phones: [MAYA] }],
+        extra: {},
+      }),
+    );
+    expect(options({ field: "$people", q: MAYA }).items[0]?.label).toBe("Maya Reeves");
+    expect(options({ field: "$people", q: "Maya Reeves" }).items[0]?.label).toBe("Maya Reeves");
+  });
+
+  it("finds a source participant through a merged identity", () => {
+    db.prepare("DELETE FROM document_people WHERE person_id = 'person-maya'").run();
+    db.prepare(
+      "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES ('p1', 'person-maya-old', 'sender', ?)",
+    ).run(LEDGER);
+    expect(options({ field: "$people", q: "Maya" }).items.map((item) => item.personId)).toEqual([
+      "person-maya",
+    ]);
+  });
+
   it("searches by name or by address", () => {
     expect(options({ field: "$people", q: "reev" }).items.map((item) => item.label)).toEqual([
       "Maya Reeves",
@@ -427,6 +471,9 @@ describe("people", () => {
     expect(
       options({ field: "$people", q: "JAMIE@example" }).items.map((item) => item.label),
     ).toEqual(["Jamie Lopez"]);
+    expect(
+      options({ field: "$people", q: "maya.reeves@example" }).items.map((item) => item.label),
+    ).toEqual(["Maya Reeves"]);
   });
 
   it("offers only the identifier kinds the source declares, and counts chat members", () => {
@@ -696,4 +743,171 @@ describe("the short name of an entry", () => {
   ])("%s under %s is %s", (name, parent, expected) => {
     expect(shortFilterLabel(name, parent)).toBe(expected);
   });
+});
+
+describe("equivalent membership ids", () => {
+  it("keeps every id selectable with its own count when the client saves one ref", () => {
+    publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
+      { id: "phone", label: "Fictional conversation" },
+      { id: "opaque", label: "Fictional conversation", equivalentTo: "phone" },
+    ]);
+    entry("chat-phone", { labelIds: ["phone"] });
+    entry("chat-opaque", { labelIds: ["opaque"] });
+    entry("chat-both", { labelIds: ["phone", "opaque"] });
+    for (const includeRelatedRefs of [undefined, false]) {
+      const page = options({ field: "extra.labelIds", includeRelatedRefs });
+      expect(page.items.map((item) => item.ref)).toEqual([label("opaque"), label("phone")]);
+      for (const item of page.items) {
+        expect(item.relatedRefs).toBeUndefined();
+        expect(item.count).toBe(2);
+        expect(item.count).toBe(sharedBy(LEDGER, item.ref));
+      }
+    }
+  });
+  it("offers one explicit group, counts its union, and leaves existing saved ids exact", () => {
+    publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
+      { id: "phone", label: "Maya Reeves" },
+      { id: "opaque", label: "Maya Reeves", equivalentTo: "phone" },
+    ]);
+    entry("chat-phone", { labelIds: ["phone"] });
+    entry("chat-opaque", { labelIds: ["opaque"] });
+    entry("chat-both", { labelIds: ["phone", "opaque"] });
+    const page = options({ field: "extra.labelIds", includeRelatedRefs: true });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      ref: label("phone"),
+      relatedRefs: [label("opaque")],
+      count: 3,
+    });
+    const old = readFilterPreview(db, LEDGER, shareOnly(LEDGER, [label("phone")]));
+    expect(old.ok && old.value.visible).toBe(2);
+    const grouped = readFilterPreview(
+      db,
+      LEDGER,
+      shareOnly(LEDGER, [label("phone"), label("opaque")]),
+    );
+    expect(grouped.ok && grouped.value.visible).toBe(3);
+  });
+  it("offers a dangling equivalent id on its own rather than making its records unselectable", () => {
+    publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
+      { id: "opaque", label: "Maya Reeves", equivalentTo: "absent" },
+    ]);
+    expect(
+      options({ field: "extra.labelIds", includeRelatedRefs: true }).items.map((item) => item.ref),
+    ).toEqual([label("opaque")]);
+  });
+  it("does not reuse a grouped cursor for individual choices", () => {
+    publishList(
+      db,
+      { sourceId: LEDGER, field: "extra.labelIds" },
+      Array.from({ length: 60 }, (_unused, index) => ({
+        id: `entry-${index}`,
+        label: `Entry ${String(index).padStart(2, "0")}`,
+      })),
+    );
+    const first = options({ field: "extra.labelIds", includeRelatedRefs: true });
+    expect(first.nextCursor).toBeDefined();
+    const next = readFilterOptions(db, {
+      sourceId: LEDGER,
+      field: "extra.labelIds",
+      cursor: first.nextCursor,
+    });
+    expect(next.ok).toBe(false);
+    if (!next.ok) expect(next.error).toBe("invalid-cursor");
+  });
+});
+
+it("malformed equivalence graphs remain individually selectable without any expansion", () => {
+  for (const items of [
+    [{ id: "a", label: "A", equivalentTo: "a" }],
+    [
+      { id: "a", label: "A", equivalentTo: "b" },
+      { id: "b", label: "B", equivalentTo: "a" },
+    ],
+    [
+      { id: "a", label: "A", equivalentTo: "b" },
+      { id: "b", label: "B", equivalentTo: "c" },
+      { id: "c", label: "C" },
+    ],
+  ]) {
+    publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, items);
+    const page = options({ field: "extra.labelIds", includeRelatedRefs: true });
+    expect(page.items).toHaveLength(items.length);
+    expect(page.items.every((item) => !item.relatedRefs?.length)).toBe(true);
+  }
+});
+
+it("groups exactly the selection bound and keeps every id independently selectable above it", () => {
+  const bound = SOURCE_FILTER_MAX_ENTRIES;
+  const related = Array.from({ length: bound }, (_unused, index) => ({
+    id: `alias-${String(index).padStart(3, "0")}`,
+    label: `Alias ${index}`,
+    equivalentTo: "root",
+  }));
+  const root = { id: "root", label: "Root" };
+  publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [
+    root,
+    ...related.slice(0, bound - 1),
+  ]);
+  const valid = options({ field: "extra.labelIds", includeRelatedRefs: true });
+  expect(valid.items).toHaveLength(1);
+  expect(valid.items[0]?.relatedRefs).toHaveLength(bound - 1);
+  publishList(db, { sourceId: LEDGER, field: "extra.labelIds" }, [root, ...related]);
+  const refs: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = readFilterOptions(
+      db,
+      {
+        sourceId: LEDGER,
+        field: "extra.labelIds",
+        includeRelatedRefs: true,
+        ...(cursor ? { cursor } : {}),
+      },
+      { withCounts: false },
+    );
+    expect(page.ok).toBe(true);
+    if (!page.ok) throw new Error("Expected a valid oversized-list page");
+    expect(page.value.items.every((item) => !item.relatedRefs?.length)).toBe(true);
+    refs.push(...page.value.items.map((item) => (item.ref as { id: string }).id));
+    cursor = page.value.nextCursor;
+  } while (cursor);
+  expect(new Set(refs)).toEqual(new Set([root.id, ...related.map((item) => item.id)]));
+});
+
+it("paginates by names learned from source mentions without skipping matches", () => {
+  for (let index = 0; index < 70; index++) {
+    const phone = `+1555010${String(index).padStart(4, "0")}`;
+    const id = `source-name-${index}`;
+    knownPerson(id, phone, [["phone", phone]]);
+    entry(
+      id,
+      {},
+      { people: [{ role: "sender", name: `Workshop participant ${index}`, phones: [phone] }] },
+    );
+    db.prepare(
+      "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES (?, ?, 'sender', ?)",
+    ).run(id, id, LEDGER);
+  }
+  const found: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = readFilterOptions(
+      db,
+      {
+        sourceId: LEDGER,
+        field: "$people",
+        q: "Workshop participant",
+        ...(cursor ? { cursor } : {}),
+      },
+      { withCounts: false },
+    );
+    expect(page.ok).toBe(true);
+    if (!page.ok) throw new Error("Expected source-name options");
+    expect(page.value.items.length).toBeLessThanOrEqual(FILTER_OPTIONS_PAGE);
+    found.push(...page.value.items.map((item) => item.personId!));
+    cursor = page.value.nextCursor;
+  } while (cursor);
+  expect(found).toHaveLength(70);
+  expect(new Set(found).size).toBe(70);
 });

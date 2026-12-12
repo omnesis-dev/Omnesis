@@ -3,7 +3,11 @@
 
 import usearch from "usearch";
 import { EMBEDDING_DIM, getActiveIndexVersion, getIndexVersion } from "../indexer/db.js";
-import { scopeSearchActive } from "./scope-authorization.js";
+import {
+  scopeSearchActive,
+  scopeSearchCheckpoint,
+  scopeSearchSmallDocumentSet,
+} from "./scope-authorization.js";
 import { scopedVectorCandidates } from "./scoped-vector.js";
 import { buildMetadataFilter, normalizeDateTo } from "./metadata.js";
 import { DEFAULT_SEARCH_PARAMS, DEFAULT_VECTOR_CONFIG } from "./search-config.js";
@@ -40,21 +44,61 @@ export function boundedExactVectorCandidates(
   documentIds?: readonly string[],
   expectedModelId?: string | null,
 ): SearchCandidate[] | null {
-  if (scopeSearchActive(db))
-    return db.transaction(() => {
-      const version = getActiveIndexVersion(db);
-      if (version !== null) {
-        const active = getIndexVersion(db, version);
-        if (
-          !active ||
-          active.embed_dim !== query.length ||
-          (expectedModelId != null && active.embed_model !== expectedModelId)
-        ) {
-          throw new Error("Exact vector snapshot belongs to a different embedding generation");
-        }
-      }
-      return scopedVectorCandidates(db, query, filters, limit, documentIds);
-    })();
+  if (scopeSearchActive(db)) {
+    if (limit < 1 || documentIds?.length === 0) return [];
+    const bound = Math.min(MAX_ROWS, Math.floor(candidateBudget));
+    if (
+      bound < 1 ||
+      !query.length ||
+      query.byteLength > MAX_VECTOR_BYTES ||
+      !query.every(Number.isFinite)
+    )
+      return null;
+    if (scopeSearchSmallDocumentSet(db) && documentIds && documentIds.length <= MAX_ROWS) {
+      return scopedVectorCandidates(
+        db,
+        query,
+        filters,
+        limit,
+        documentIds,
+        undefined,
+        expectedModelId,
+      );
+    }
+    if (
+      (documentIds?.length ?? 0) > MAX_ROWS ||
+      (filters.sourceIds?.length ?? 0) > MAX_ROWS ||
+      (filters.documentTypes?.length ?? 0) > MAX_ROWS
+    )
+      return null;
+    // Choose only one indexed scope for sizing. Secondary predicates belong to
+    // the bounded authorization page, never before its LIMIT.
+    const ids = documentIds?.length
+      ? documentIds
+      : filters.sourceIds?.length
+        ? filters.sourceIds
+        : filters.documentTypes;
+    const column = documentIds?.length
+      ? "document_id"
+      : filters.sourceIds?.length
+        ? "source_id"
+        : "document_type";
+    const scope = ids?.length ? `c.${column} IN (SELECT value FROM json_each(?))` : "1";
+    const headers = db
+      .prepare<unknown[], { rowid: number }>(`SELECT c.rowid FROM chunks c WHERE ${scope} LIMIT ?`)
+      .all(...(ids?.length ? [JSON.stringify(ids)] : []), bound + 1);
+    scopeSearchCheckpoint(db);
+    if (headers.length > bound || headers.length * query.byteLength > MAX_VECTOR_BYTES) return null;
+    return scopedVectorCandidates(
+      db,
+      query,
+      filters,
+      limit,
+      documentIds,
+      headers.map((row) => row.rowid),
+      expectedModelId,
+    );
+  }
   const bound = Math.min(MAX_ROWS, Math.floor(candidateBudget));
   if (bound < 1 || query.byteLength > MAX_VECTOR_BYTES || !query.length) return null;
   if (!query.every(Number.isFinite)) return null;

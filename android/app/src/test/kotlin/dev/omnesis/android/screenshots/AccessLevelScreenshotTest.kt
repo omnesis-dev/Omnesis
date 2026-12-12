@@ -113,10 +113,13 @@ class AccessLevelScreenshotTest {
 
         /** What each known selection of the WhatsApp filter hides, where selected items overlap. */
         private val hiddenByWhatsAppSelection = mapOf(setOf(workshop, maya) to 37L, setOf(maya, jamie) to 22L)
-        /** The sentences the gateway writes for the records a filter on each account keeps hidden. */
-        private val hiddenSentences = mapOf(
-            source.id to (null to "4 records can’t be matched to a chat and stay hidden."),
-            driveSource.id to ("6 older items could not be resynced and stay hidden from agents using this filter." to "2 records can’t be matched to a folder and stay hidden."),
+        /** The counts and matching explanations the gateway provides for unchecked records. */
+        private val hiddenCounts = mapOf(
+            source.id to FilterHiddenCounts("ready", unmatched = 4,
+                unmatchedText = "4 records can’t be matched to a chat and stay hidden."),
+            driveSource.id to FilterHiddenCounts("ready", tooOld = 6, unmatched = 2,
+                tooOldText = "6 older items could not be resynced and stay hidden from agents using this filter.",
+                unmatchedText = "2 records can’t be matched to a folder and stay hidden."),
         )
         /** Gmail's labels and people before the account was resynced, at the cost its source declares. */
         internal val gmailNeedsResync = mapOf(
@@ -151,9 +154,10 @@ class AccessLevelScreenshotTest {
                 val sum = matched.sumOf { listed.getValue(it).count!! }
                 val total = 120L
                 val hidden = if (policy.rules.single().action == "share") total - sum else hiddenByWhatsAppSelection[matched.toSet()] ?: sum
-                val (tooOld, unmatched) = hiddenSentences[account.id] ?: (null to null)
+                val unchecked = hiddenCounts[account.id]
                 if (!connected) return readyPreview(account.id, 0, 0, matched.map { FilterPreviewItem(it, listed.getValue(it).label, 0) }).copy(connected = false)
-                return readyPreview(account.id, total, total - hidden, matched.map { FilterPreviewItem(it, listed.getValue(it).label, listed.getValue(it).count!!) }, tooOld, unmatched)
+                return readyPreview(account.id, total, total - hidden, matched.map { FilterPreviewItem(it, listed.getValue(it).label, listed.getValue(it).count!!) }, unchecked?.tooOldText, unchecked?.unmatchedText)
+                    .copy(tooOld = unchecked?.tooOld ?: 0, unmatched = unchecked?.unmatched ?: 0)
             }
             override suspend fun options(sourceId: String, field: String, query: String, parentId: String?, device: String?, cursor: String?): FilterOptions {
                 val options = when (field) {

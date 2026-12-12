@@ -22,6 +22,8 @@ import type { Db } from "../data/types.js";
 export interface ScopeSearchAuthorization {
   /** The grant's filters, compiled by the caller against each source's declaration. */
   filters: readonly CompiledFilter[];
+  /** Corpus preflight proved the supplied document restriction is the complete small readable set. */
+  smallDocumentSet?: boolean;
   /** Sources a filtered search reads nothing from. */
   excludedSourceIds?: readonly string[];
 }
@@ -49,24 +51,34 @@ export function withScopeSearchPredicate<T>(db: Db, predicate: FilterSql, body: 
 }
 
 const contexts = new WeakMap<Db, ScopeSearchAuthorization>();
+const checkpoints = new WeakMap<Db, () => void>();
+/** Cooperatively stop expensive filtered work between bounded native calls. */
+export function scopeSearchCheckpoint(db: Db): void {
+  checkpoints.get(db)?.();
+}
 
-/** Run candidate generation for a filtered search inside one index snapshot. */
+/** Install request-local authorization; individual statements use short read snapshots. */
 export function withScopeSearchAuthorization<T>(
   db: Db,
   authorization: ScopeSearchAuthorization | undefined,
   body: () => T,
+  checkpoint: () => void = () => {},
 ): T {
   if (!authorization?.filters.length) return body();
   if (contexts.has(db)) throw new Error("Nested scope search authorization.");
   registerFilterSqlFunctions(db);
-  return db.transaction(() => {
-    contexts.set(db, authorization);
-    try {
-      return body();
-    } finally {
-      contexts.delete(db);
-    }
-  })();
+  contexts.set(db, authorization);
+  checkpoints.set(db, checkpoint);
+  try {
+    return body();
+  } finally {
+    contexts.delete(db);
+    checkpoints.delete(db);
+  }
+}
+
+export function scopeSearchSmallDocumentSet(db: Db): boolean {
+  return contexts.get(db)?.smallDocumentSet === true;
 }
 
 export function scopeSearchActive(db: Db): boolean {

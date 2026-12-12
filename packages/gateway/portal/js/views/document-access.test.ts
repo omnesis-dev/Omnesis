@@ -40,8 +40,8 @@ const audit = {
       id: "lvl-research",
       name: "Research assistant",
       agents: [
-        { id: "grt-aurora", name: "Aurora Planner", kind: "connection" },
-        { id: "dev-kitchen", name: "Kitchen speaker", kind: "device" },
+        { id: "grt-aurora", name: "Aurora Planner", kind: "connection", app: "Claude Code" },
+        { id: "dev-kitchen", name: "Kitchen speaker", kind: "device", app: "Hermes" },
       ],
       answer: { readable: false, code: "hidden-by-item", text: "Hidden by: chat Workshop planning" },
       direct: { readable: false, code: "account-not-shared", text: "This account is not shared" },
@@ -84,6 +84,8 @@ describe("Who can read this?", () => {
       "Aurora Planner",
       "Kitchen speakerIntegration",
     ]);
+    expect(research!.querySelector('.doc-access-agent img')?.getAttribute("src")).toBe("/portal/img/agents/claude.svg");
+    expect(research!.querySelectorAll('.doc-access-agent img')[1]?.getAttribute("src")).toBe("/portal/img/agents/hermes.png");
     // Readable is said in words and marked; a pill is muted only when the level does not grant it.
     const verdicts = (level: Element) =>
       [...level.querySelectorAll(".doc-access-verdict")].map((row) => [

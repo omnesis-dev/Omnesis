@@ -8,6 +8,7 @@ export const WINDOWS_PRIVATE_FILE_NATIVE_SOURCE =
 using System.ComponentModel;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -29,6 +30,10 @@ public static partial class OmnesisPrivateFile {
   [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr handle);
   [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr security,uint mode,uint flags,IntPtr template);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetFileInformationByHandle(SafeFileHandle handle,out Info info);
+  [StructLayout(LayoutKind.Sequential)] struct BasicInfo {
+    public long creation,access,write,change; public uint attributes;
+  }
+  [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetFileInformationByHandleEx(SafeFileHandle handle,int kind,out BasicInfo info,uint size);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetFileInformationByHandle(SafeFileHandle handle,int kind,IntPtr info,uint size);
   [StructLayout(LayoutKind.Sequential)] struct RenameIoStatus { public IntPtr status; public UIntPtr information; }
   [DllImport("ntdll.dll")] static extern int NtSetInformationFile(SafeFileHandle file,out RenameIoStatus io,IntPtr info,uint size,int kind);
@@ -199,18 +204,36 @@ public static partial class OmnesisPrivateFile {
       DeleteEntry(handle);
     }
   }
-  public static void Read(string path,long limit,string exact,string exactParent) {
+  static string StrictIdentity(SafeFileHandle handle) {
+    Info info=Information(handle,false);
+    if(info.links!=1) throw new UnauthorizedAccessException();
+    BasicInfo basic;Check(GetFileInformationByHandleEx(handle,0,out basic,40));
+    RawSecurityDescriptor security=Security(handle);
+    if(!Private(security,false)) throw new UnauthorizedAccessException();
+    byte[] descriptor=new byte[security.BinaryLength];security.GetBinaryForm(descriptor,0);
+    string fields=info.volume+":"+info.indexHigh+":"+info.indexLow+":"+info.creation+":"+basic.write+":"+basic.change+":"+info.sizeHigh+":"+info.sizeLow+":"+Convert.ToBase64String(descriptor);
+    using(SHA256 hash=SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(fields))).Replace("-","").ToLowerInvariant();
+  }
+  public static string InputIdentity(string path) {
+    Stage="identity";path=FullPath(path);
+    using(PinnedParent parent=new PinnedParent(path,false))
+    using(SafeFileHandle handle=RelativeOpen(parent.Handle,parent.Leaf,false,0x120080U,7U)) {
+      return StrictIdentity(handle);
+    }
+  }
+  public static void Read(string path,long limit,string exact,string exactParent,bool privateInput) {
     Stage="resolve";path=FullPath(path);Stage="open";
-    Stage="parent";using(PinnedParent parent=new PinnedParent(path,true)) {
-      // A missing leaf is still absent even below a broadly writable checkout.
-      // Existing files must pass the pinned parent's policy before any bytes.
+    Stage="parent";using(PinnedParent parent=new PinnedParent(path,!privateInput)) {
+      // Credential reads additionally require a private parent. Artifact inputs
+      // require a private leaf beneath retained, no-reparse parent handles.
       Stage="open";using(SafeFileHandle handle=RelativeOpen(parent.Handle,parent.Leaf,false,0x80120000U,1U)) {
-      Stage="parent";if(!Private(Security(parent.Handle),true)) throw new UnauthorizedAccessException();
+      Stage="parent";if(!privateInput && !Private(Security(parent.Handle),true)) throw new UnauthorizedAccessException();
       Stage="validate";Info info=Information(handle,false);
       if(info.sizeHigh>Int32.MaxValue) throw new InvalidDataException();
       long length=((long)info.sizeHigh<<32)|info.sizeLow;
       if(limit>=0 && length>limit) throw new InvalidDataException();
       RequirePrivate(handle); Stage="name";Names(path,exact,exactParent);
+      string identity=privateInput?StrictIdentity(handle):null;
       Stage="read";using(FileStream file=new FileStream(handle,FileAccess.Read)) {
         byte[] bytes=new byte[65536]; long remaining=length;
         Stream output=Console.OpenStandardOutput();
@@ -220,6 +243,10 @@ public static partial class OmnesisPrivateFile {
           output.Write(bytes,0,read); remaining-=read;
         }
         if(file.ReadByte()!=-1) throw new InvalidDataException();
+        if(privateInput) {
+          Stage="validate";
+          if(StrictIdentity(handle)!=identity) throw new UnauthorizedAccessException();
+        }
       }
       }
     }
@@ -415,6 +442,8 @@ if ($config.action -eq 'create' -or $config.action -eq 'atomic') {
   [OmnesisPrivateFile]::DeleteExact([string]$config.path,[string]$config.exactBasename,[string]$config.exactParentBasename)
 } elseif ($config.action -eq 'cleanup') {
   [OmnesisPrivateFile]::Cleanup([string]$config.path,[string]$config.identity)
+} elseif ($config.action -eq 'input-identity') {
+  [Console]::Out.Write((ConvertTo-Json -InputObject @{identity=[OmnesisPrivateFile]::InputIdentity([string]$config.path)} -Compress))
 } elseif ($config.action -eq 'inspect') {
   $results=@(foreach ($entry in $config.paths) {
     try {
@@ -423,7 +452,7 @@ if ($config.action -eq 'create' -or $config.action -eq 'atomic') {
     } catch { @{private=$false;fixed=$false;error='EPRIVATE'} }
   })
   [Console]::Out.Write((ConvertTo-Json -InputObject $results -Compress))
-} else { [OmnesisPrivateFile]::Read([string]$config.path,[long]$config.limit,[string]$config.exactBasename,[string]$config.exactParentBasename) }
+} else { [OmnesisPrivateFile]::Read([string]$config.path,[long]$config.limit,[string]$config.exactBasename,[string]$config.exactParentBasename,[bool]$config.privateInput) }
 } catch {
   $cause=$_.Exception
   $cleanupCode=$null

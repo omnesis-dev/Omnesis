@@ -16,6 +16,7 @@
  * chats and memberships.
  */
 
+import { canonicalFilterIdentifier } from "@omnesis/core";
 import { buildContactIndex } from "./contact-identity.js";
 import {
   whatsappChatLabel,
@@ -74,6 +75,13 @@ export function listWhatsAppChats(
   const items: FilterListItem[] = [];
   for (const chat of allChats.values()) {
     const jid = chat.jid;
+    // Status updates and invalid placeholder numbers are not conversations.
+    if (jid === "status@broadcast" || jid.endsWith("@status")) continue;
+    if (
+      jid.endsWith("@s.whatsapp.net") &&
+      !canonicalFilterIdentifier("phone", `+${bareJid(jid).split("@")[0]}`)
+    )
+      continue;
     const oneToOne = jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid");
     const group = jid.endsWith("@g.us");
     const memberJids = oneToOne ? [jid] : group ? (chat.participants ?? []) : [];
@@ -95,6 +103,13 @@ export function listWhatsAppChats(
       members,
       ...(incomplete ? { membersIncomplete: true } : {}),
     });
+  }
+  const listed = new Set(items.map((item) => item.id));
+  for (const item of items) {
+    if (!item.id.endsWith("@lid")) continue;
+    const phone = phoneOf(item.id);
+    const phoneJid = phone ? `${phone.slice(1)}@s.whatsapp.net` : undefined;
+    if (phoneJid && listed.has(phoneJid)) item.equivalentTo = phoneJid;
   }
   return items;
 }

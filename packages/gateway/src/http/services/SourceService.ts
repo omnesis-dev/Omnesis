@@ -31,6 +31,7 @@ import {
   type DeviceRecord,
   type Scope,
 } from "@omnesis/types";
+import { sourceContainerListState } from "../../domain/SourceContainers.js";
 import {
   getSource,
   getSourceMemberConfigOverride,
@@ -104,6 +105,8 @@ import {
   type DeletedDocumentPreviews,
 } from "../../document-deletion-cascade.js";
 import { isHiddenBrainSource } from "../../brain/system-sources.js";
+import { labFeatureEnabled } from "../../lab/store.js";
+import { listSourceOpenReads } from "../../data/repositories/SourceInventoryRepository.js";
 import { deriveDisplayStatus } from "../../sync-status.js";
 import { buildSourceNotices } from "../../source-notices.js";
 import {
@@ -982,6 +985,11 @@ export class SourceService {
     // The stream is the device's cursor row: a hosting member's own id, the
     // shared row for an operator identity, and a refusal for a non-member.
     return this.cursorRowFor(rawId, auth);
+  }
+
+  containerListState(rawId: string, auth: { deviceId: DeviceId | null }) {
+    this.cursorRowFor(rawId, auth);
+    return sourceContainerListState(this.deps.db, rawId, this.streamFor(rawId, auth));
   }
 
   /** Ownership changes wait for admitted source writes to finish committing. */
@@ -3217,6 +3225,7 @@ export class SourceService {
    * state, and a removed-but-still-running one has no registry entry.
    */
   listSyncStatuses(): DisplaySyncStatus[] {
+    const filtersEnabled = labFeatureEnabled(this.deps.db, "sourceFilters");
     const inMem = this.deps.syncStatus?.list() ?? [];
     const persisted = this.deps.statusCache.listSyncStates;
     const registered = this.deps.statusCache.listSources;
@@ -3264,6 +3273,7 @@ export class SourceService {
           registeredBy.get(sourceId),
           permissionBy.get(sourceId) ?? [],
           now,
+          filtersEnabled,
         ),
       );
     }
@@ -3325,6 +3335,7 @@ export class SourceService {
       registered,
       listMobilePermissionHealthForSource(this.deps.db, id),
       Date.now(),
+      labFeatureEnabled(this.deps.db, "sourceFilters"),
     );
   }
 
@@ -3344,6 +3355,7 @@ export class SourceService {
     registered: SourceRecord | undefined,
     permissions: readonly MobilePermissionReportRow[],
     now: number,
+    filtersEnabled: boolean,
   ): DisplaySyncStatus {
     const active = (deviceId: string | null | undefined) =>
       !deviceId || !isDeviceForgotten(this.deps.db, deviceId);
@@ -3371,6 +3383,53 @@ export class SourceService {
       now,
       registered?.enabled === true ? permission?.health : undefined,
     );
+    // Filter preparation can span several sync cycles and gateway restarts.
+    // Only the opted-in experiment reads inventory state on the status path.
+    const cursorAuthority =
+      filtersEnabled && registered
+        ? new Set(
+            hasPerDeviceCursor(this.modeFor(registered))
+              ? [
+                  registered.deviceId,
+                  ...listSourceMembers(this.deps.db, sourceId).map((member) => member.deviceId),
+                ].filter(
+                  (deviceId) =>
+                    active(deviceId) && getDevice(this.deps.db, deviceId)?.revokedAt === null,
+                )
+              : [""],
+          )
+        : new Set<string>();
+    const openReads = filtersEnabled
+      ? new Set(
+          listSourceOpenReads(this.deps.db, sourceId)
+            .map((read) => read.cursorRow)
+            .filter((row) => cursorAuthority.has(row) && active(row)),
+        )
+      : new Set<string>();
+    if (filtersEnabled) {
+      for (const row of rows) {
+        if (
+          !cursorAuthority.has(row.device_id) ||
+          row.last_synced_at !== null ||
+          row.source_version < 1
+        )
+          continue;
+        const reset = this.deps.db
+          .prepare<[string, string], { epoch: number }>(
+            "SELECT epoch FROM source_wipe_epoch WHERE source_id = ? AND device_id = ?",
+          )
+          .get(sourceId, row.device_id);
+        if ((reset?.epoch ?? 0) > 0) openReads.add(row.device_id);
+      }
+    }
+    const applyOpenRead = (display: DisplaySyncStatus, cursorRow?: string) => {
+      if (
+        (display.state === "synced" || display.state === "idle") &&
+        (cursorRow === undefined ? openReads.size > 0 : openReads.has(cursorRow))
+      )
+        display.state = "syncing";
+    };
+    applyOpenRead(status);
     const memberReports = (this.deps.syncStatus?.listMembers(sourceId) ?? []).filter(
       (row) => !row.deviceId || !isDeviceForgotten(this.deps.db, row.deviceId),
     );
@@ -3444,6 +3503,7 @@ export class SourceService {
         };
       });
       for (const member of status.members) {
+        applyOpenRead(member, member.deviceId);
         if (applyWireRefusal(member, member.deviceId!)) applyWireRefusal(status, member.deviceId!);
       }
       if (

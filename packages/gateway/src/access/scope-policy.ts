@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import * as z from "zod/v4";
-import { FILTER_IDENTIFIER_ERRORS, canonicalFilterIdentifier } from "@omnesis/core";
+import {
+  FILTER_IDENTIFIER_ERRORS,
+  canonicalFilterIdentifier,
+  readTypedFilterIdentifier,
+} from "@omnesis/core";
 import { compileSourceFilter } from "./filter-sql.js";
 import type { SourceFilterFields } from "./filter-fields.js";
 import type { FilterIdentifier, FilterRef, SourceFilter } from "@omnesis/types";
@@ -47,15 +51,25 @@ const fieldRef = (capability: "membership" | "tree") =>
       message: "An entry must name an item or a device.",
     });
 
-export const filterRefSchema = z.union([
-  fieldRef("membership"),
-  fieldRef("tree"),
+function filterRefSchemaFor(identifier: z.ZodType<FilterIdentifier>) {
+  return z.union([
+    fieldRef("membership"),
+    fieldRef("tree"),
+    z.strictObject({
+      capability: z.literal("person"),
+      label: z.string().trim().min(1).max(512),
+      identifiers: z.array(identifier).min(1).max(SOURCE_FILTER_MAX_ENTRIES),
+    }),
+  ]);
+}
+
+export const filterRefSchema = filterRefSchemaFor(filterIdentifierSchema);
+const storedFilterRefSchema = filterRefSchemaFor(
   z.strictObject({
-    capability: z.literal("person"),
-    label: z.string().trim().min(1).max(512),
-    identifiers: z.array(filterIdentifierSchema).min(1).max(SOURCE_FILTER_MAX_ENTRIES),
+    type: z.enum(["phone", "email", "domain"]),
+    value: z.string().max(512),
   }),
-]);
+);
 
 /** What one filter holds, counting each identifier of a person entry. */
 export function sourceFilterEntryCount(
@@ -83,30 +97,55 @@ export function sourceFilterEntryCount(
 }
 
 /** The two filter shapes, share-only and hide. Unknown fields fail rather than disappear. */
-export const sourceFilterSchema = z
-  .strictObject({
-    sourceId: stableId,
-    audience: z.strictObject({
-      accessLevel: stableId,
-      capability: z.enum(["direct", "answer"]),
-    }),
-    rules: z
-      .array(
-        z.strictObject({
-          match: z.array(filterRefSchema).max(SOURCE_FILTER_MAX_ENTRIES),
-          action: z.enum(["share", "hide"]),
-        }),
-      )
-      .length(1),
-    otherwise: z.enum(["share", "hide"]),
-  })
-  .refine((filter) => sourceFilterEntryCount([filter]) <= SOURCE_FILTER_MAX_ENTRIES, {
-    message: `A filter can contain at most ${SOURCE_FILTER_MAX_ENTRIES} identifiers or items.`,
-  })
-  .refine((filter) => filter.rules[0]?.action !== filter.otherwise, {
-    message: "Choose only these or everything except these.",
-  })
-  .transform((filter) => filter as SourceFilter);
+function sourceFilterSchemaFor(ref: z.ZodType<FilterRef>) {
+  return z
+    .strictObject({
+      sourceId: stableId,
+      audience: z.strictObject({
+        accessLevel: stableId,
+        capability: z.enum(["direct", "answer"]),
+      }),
+      rules: z
+        .array(
+          z.strictObject({
+            match: z.array(ref).max(SOURCE_FILTER_MAX_ENTRIES),
+            action: z.enum(["share", "hide"]),
+          }),
+        )
+        .length(1),
+      otherwise: z.enum(["share", "hide"]),
+    })
+    .refine((filter) => sourceFilterEntryCount([filter]) <= SOURCE_FILTER_MAX_ENTRIES, {
+      message: `A filter can contain at most ${SOURCE_FILTER_MAX_ENTRIES} identifiers or items.`,
+    })
+    .refine((filter) => filter.rules[0]?.action !== filter.otherwise, {
+      message: "Choose only these or everything except these.",
+    })
+
+    .transform((filter) => filter as SourceFilter);
+}
+
+/** Canonical transport shape, including literals retained by an existing rule. */
+export const sourceFilterSchema = sourceFilterSchemaFor(filterRefSchema);
+
+/**
+ * Persisted and read-only drafts retain bounded identifiers this build cannot
+ * read. The compiler then denies that source, while the owner can inspect and
+ * remove the original entry. New authoring is checked by parseSourceFilter.
+ */
+export const storedSourceFilterSchema = sourceFilterSchemaFor(storedFilterRefSchema);
+
+export function hasUnreadableFilterIdentifiers(filter: SourceFilter): boolean {
+  return filter.rules.some((rule) =>
+    rule.match.some(
+      (ref) =>
+        ref.capability === "person" &&
+        ref.identifiers.some(
+          (identifier) => !canonicalFilterIdentifier(identifier.type, identifier.value),
+        ),
+    ),
+  );
+}
 
 /**
  * Read a filter an owner saves: its shape, then every entry against what the
@@ -115,6 +154,15 @@ export const sourceFilterSchema = z
  */
 export function parseSourceFilter(input: unknown, fields: SourceFilterFields): SourceFilter {
   const filter = sourceFilterSchema.parse(input);
+  for (const rule of filter.rules) {
+    for (const ref of rule.match) {
+      if (ref.capability !== "person") continue;
+      for (const identifier of ref.identifiers) {
+        const result = readTypedFilterIdentifier(identifier.type, identifier.value);
+        if ("error" in result) throw new Error(result.error);
+      }
+    }
+  }
   const compiled = compileSourceFilter(filter, fields);
   if (compiled.unusable !== null)
     throw new Error(`This filter cannot be applied to this source: ${compiled.unusable}.`);

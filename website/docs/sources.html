@@ -1625,6 +1625,18 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             alias.
           </li>
           <li>
+            <strong>Identity across rereads.</strong> The collector keeps file identities in its
+            local source state, independently of the sync cursor. An in-place resync or a reboot
+            keeps those identities and the links to existing records. When the source is paused or
+            its collector is offline, the gateway retains its previous state so the collector can
+            restore identities before rereading. Keep the collector's state when moving or restoring
+            its installation. An unreadable or invalidated identity state stops initialization
+            instead of assigning replacement identities. With an older gateway, the collector can
+            import a committed checkpoint or initialize a source the gateway proves has never
+            written or reset. If that history is ambiguous, initialization asks for a gateway
+            update.
+          </li>
+          <li>
             <strong>Files it cannot read.</strong> A damaged PDF keeps the text of the pages that
             can be read. A file with no readable text at all — encrypted, corrupt, or a scan with
             OCR off — is set aside and tried again when it changes, or a day later.

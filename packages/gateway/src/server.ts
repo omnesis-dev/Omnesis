@@ -26,6 +26,8 @@ import {
   type DeviceId,
   type DeviceRecord,
 } from "@omnesis/types";
+import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
+import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { incompleteRequestBodyResponse, isIncompleteRequestBody } from "./http/incomplete-body.js";
 import { resolveRequestOAuthUrls } from "./http/oauth-request.js";
@@ -252,6 +254,7 @@ import {
   sessionCookieName,
 } from "./http/cookies.js";
 import { createConversationSearch } from "./sources/omnesis-chat/search.js";
+import type { AccessSummaryReads } from "./access/summary-reads.js";
 import type { SourceFilterReads } from "./http/services/SourceFilterService.js";
 import type { StorageAccounting } from "./storage/accounting.js";
 import type { StoragePressureManager } from "./storage/pressure.js";
@@ -322,7 +325,10 @@ export function createServer(
      * Read worker for the status cache's periodic refresh and for the replica
      * ledger reads of an analytics page. Absent, they read on the main handle.
      */
-    readPorts?: StatusCacheReads & AnalyticsReplicaReads & Partial<SourceFilterReads>;
+    readPorts?: StatusCacheReads &
+      AnalyticsReplicaReads &
+      Partial<SourceFilterReads> &
+      Partial<AccessSummaryReads>;
     /**
      * Optional metrics sink. When provided, every authenticated
      * request is recorded into the registry keyed by
@@ -884,8 +890,7 @@ export function createServer(
     opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0")
       ? new PairingQrService({
           pairingKind: () => null,
-          discoverIdentities: async () =>
-            (await import("@omnesis/core")).discoverNetworkIdentities(),
+          discoverIdentities: discoverGatewayNetworkIdentities,
           listenPort: opts.port,
           advertisedLocalName: opts.advertisedPairingHost,
           hostNames: opts.pairingHostNames,
@@ -946,7 +951,7 @@ export function createServer(
   // Single-writer gate. Falls back to directWriteGate(db) when the
   // caller didn't provide one.
   const w: WriteGate = opts?.writeGate ?? directWriteGate(db);
-  const accessService = new AccessService(db, w);
+  const accessService = new AccessService(db, w, opts?.readPorts);
 
   // An address the owner turned MCP off on serves none of MCP's paths; an agent the owner
   // connected there is told why.
@@ -1889,6 +1894,10 @@ export function createServer(
       () => labFeatureEnabled(db, "sourceFilters"),
       (sourceId) => accessService.hasSavedSourceFilters(sourceId),
       (sourceId) => opts?.syncStatus?.get(SourceId(sourceId))?.unitName,
+      (sourceId) => {
+        const report = opts?.syncStatus?.get(SourceId(sourceId));
+        return report?.state === "syncing" ? report.progress : undefined;
+      },
     ),
     access: accessService,
   });
@@ -2048,13 +2057,16 @@ export function createServer(
   const collectorDescriptors =
     opts?.collectorDescriptors ?? new CollectorDescriptorCache({ wsServer: () => opts?.wsServer });
   const watermarkService = new WatermarkService(db);
-  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService({
-    plan: opts?.ioGate?.planSourceUrlRecanonicalization
-      ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
-      : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
-    apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
-    finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
-  });
+  const sourceUrlRecanonicalization = new SourceUrlRecanonicalizationService(
+    {
+      plan: opts?.ioGate?.planSourceUrlRecanonicalization
+        ? (specs, cursor) => opts.ioGate!.planSourceUrlRecanonicalization(specs, cursor)
+        : async (specs, cursor) => planSourceUrlRecanonicalization(db, specs, cursor),
+      apply: (cursor, mutations) => w.applySourceUrlRecanonicalizationPage(cursor, mutations),
+      finish: (cursor) => w.finishSourceUrlRecanonicalization(cursor),
+    },
+    getUrlCanonicalizerSpecs,
+  );
 
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
@@ -2286,6 +2298,7 @@ export function createServer(
           searchPipeline: opts.searchPipeline,
           analyticsDb: opts.analyticsDb,
           syncStatus: opts.syncStatus,
+          summaryReads: opts.readPorts,
           personLookupGate: opts.personLookupGate,
           ...(opts.mentionWorthGateActive
             ? { mentionWorthGateActive: opts.mentionWorthGateActive }
@@ -2884,6 +2897,7 @@ export function createServer(
             approvalHookClosed = true;
             await approvalHook?.stop();
           }),
+          Promise.resolve().then(() => sourceUrlRecanonicalization.close()),
           Promise.resolve().then(() => brainAdmin.close()),
           Promise.resolve().then(() => analyticsRoutes.close()),
           Promise.resolve().then(() => artifactDownloads?.close()),

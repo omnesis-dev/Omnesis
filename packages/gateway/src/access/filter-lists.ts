@@ -175,6 +175,7 @@ function stagedRows(field: ReadyField, publication: FilterListPublication): Filt
       tree ? (item.parentId ?? null) : null,
       item.label,
       listsMembers && item.membersIncomplete === true,
+      tree ? null : (item.equivalentTo ?? null),
     ]);
     if (!listsMembers || !item.members) continue;
     for (const member of item.members) rows.push(["member", item.id, member.type, member.value]);

@@ -1024,8 +1024,13 @@ export const writerHandlers = {
     abandonPendingSourcePage(db, args),
   "db.revokeSyncAttempt": (db: Db, sourceId: string, expectedEpoch: number, cursorRow?: string) =>
     revokeSyncAttempt(db, sourceId, expectedEpoch, cursorRow ?? ""),
-  "db.resetMemberCursor": (db: Db, sourceId: string, deviceId: string): void => {
-    resetMemberCursor(db, sourceId, deviceId);
+  "db.resetMemberCursor": (
+    db: Db,
+    sourceId: string,
+    deviceId: string,
+    retainCursor = true,
+  ): void => {
+    resetMemberCursor(db, sourceId, deviceId, retainCursor);
   },
   "db.resetSourceCursors": (db: Db, sourceId: string, memberRows: boolean): void => {
     resetSourceCursors(db, sourceId, memberRows);

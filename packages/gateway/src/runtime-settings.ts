@@ -106,6 +106,8 @@ export interface ResolvedRuntimeSettings {
   searchWorkerMaxInflight: number | undefined;
   /** Page-cache budget (bytes) for each search-worker read handle. */
   searchWorkerCacheSizeBytes: number;
+  /** Deadline for filtered search candidates, including queue time. */
+  searchWorkerFilteredTimeoutMs: number;
   /**
    * Read-worker slots kept free of background compute so an interactive read
    * (browsePeople, lookupPeople, merge-candidates, doc-search) never waits
@@ -248,6 +250,7 @@ const DEFAULTS = {
   // inline would block the main event loop for its whole duration.
   searchWorkerMaxInflight: undefined,
   searchWorkerCacheSizeBytes: 64 * 1024 * 1024,
+  searchWorkerFilteredTimeoutMs: 30_000,
   // Keep 1 of the io pool's workers free of background compute (see
   // gateway.ioReservedUserSlots) so an interactive read always has a worker to
   // land on without waiting for an in-flight background scan to drain.
@@ -514,6 +517,8 @@ export function resolveRuntimeSettings(config: OmnesisConfig | undefined): Resol
       envIntPositive("OMNESIS_SEARCH_WORKER_MAX_INFLIGHT") ??
       config?.gateway?.searchWorker?.maxInflightBeforeFallback ??
       DEFAULTS.searchWorkerMaxInflight,
+    searchWorkerFilteredTimeoutMs:
+      config?.gateway?.searchWorker?.filteredTimeoutMs ?? DEFAULTS.searchWorkerFilteredTimeoutMs,
     searchWorkerCacheSizeBytes:
       config?.gateway?.searchWorker?.cacheSizeBytes ?? DEFAULTS.searchWorkerCacheSizeBytes,
     admission: {

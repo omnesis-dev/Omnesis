@@ -26,13 +26,20 @@ import type Database from "better-sqlite3";
 let db: Database.Database;
 let dir: string;
 let path: string;
+const servers: ReturnType<typeof createServer>[] = [];
+const configStores: ConfigStore[] = [];
 beforeEach(() => {
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "0");
   dir = mkdtempSync(join(tmpdir(), "omnesis-managed-routes-"));
   path = join(dir, "gateway.sqlite");
   db = createFreshTestDatabase(path);
 });
-afterEach(() => {
+afterEach(async () => {
+  try {
+    await Promise.all(servers.splice(0).map((server) => server.close()));
+  } finally {
+    for (const store of configStores.splice(0)) store.stop();
+  }
   db.close();
   rmSync(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
@@ -82,6 +89,7 @@ async function setup() {
     filePath: join(dir, "omnesis.json"),
     guard: ManagedInstallationService.forConfigDir(dir).configGuard,
   });
+  configStores.push(configStore);
   await configStore.load();
   const server = createServer(db, path, {
     configDir: dir,
@@ -89,6 +97,7 @@ async function setup() {
     tlsFingerprintSha256: "a".repeat(64),
     cloudRelayManagement: management as never,
   });
+  servers.push(server);
   const call = (route: string, init: { method?: string; body?: unknown; token?: string } = {}) =>
     server.request(route, {
       method: init.method ?? "GET",

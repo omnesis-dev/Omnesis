@@ -10,7 +10,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -65,9 +66,8 @@ internal fun SourceFilterPicker(
     val shared = editor?.resync
     val tabs = editor?.fields.orEmpty().filterNot { shared != null && it.field in shared.fields }
     LaunchedEffect(editor, tabs.map { it.field }) { if (editor != null) picker.settle(tabs) }
-    val original = remember(source.id, capability) { initialSelection.distinctBy(::filterRefKey).associateBy(::filterRefKey) }
-    val originalOrder = remember(source.id, capability) { original.keys.withIndex().associate { it.value to it.index } }
-    var refs by remember(source.id, capability) { mutableStateOf(initialSelection.distinctBy(::filterRefKey)) }
+    val originalOrder = remember(source.id, capability) { initialSelection.map(::filterRefKey).withIndex().associate { it.value to it.index } }
+    var refs by remember(source.id, capability) { mutableStateOf(initialSelection) }
     var viewing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val field = tabs.firstOrNull { it.field == picker.field }
@@ -76,11 +76,9 @@ internal fun SourceFilterPicker(
         val selection = value.distinctBy(::filterRefKey).sortedBy { originalOrder[filterRefKey(it)] ?: Int.MAX_VALUE }
         refs = selection; onSelectionChange?.invoke(selection)
     }
-    fun isSelected(ref: FilterRef) = refs.any { filterRefKey(it) == filterRefKey(ref) }
-    fun toggle(ref: FilterRef) {
-        val key = filterRefKey(ref)
-        setRefs(if (isSelected(ref)) refs.filterNot { filterRefKey(it) == key } else refs + (original[key] ?: ref))
-    }
+    fun isSelected(option: FilterOption) = option.selectedCount(refs) == option.selectionRefs.size
+    fun isPartial(option: FilterOption) = option.selectedCount(refs) in 1 until option.selectionRefs.size
+    fun toggle(option: FilterOption) = setRefs(toggleFilterOption(refs, option))
     fun back() { if (picker.enteringIdentifier) picker.enteringIdentifier = false else (onBack ?: onClose)() }
     var resyncRequested by remember(source.id) { mutableStateOf(false) }
     // After a resync is asked for, the account's fields are read again until the gateway reports it running.
@@ -162,8 +160,8 @@ internal fun SourceFilterPicker(
     AccessAutoRefresh(ready && !picker.enteringIdentifier && page.loaded && pendingCounts != null && page.error == null, pendingCounts ?: ACCESS_REFRESH_INTERVAL_MILLIS) { page.poll++ }
     val title = capabilityTitle(capability)
     val account = source.accountName(nameFor)
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = colors.background) {
+    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = colors.background) {
             AccessTaskScaffold(
                 title = if (compact && !picker.enteringIdentifier) "$title · ${account.source}" else stringResource(R.string.access_filter_title, title),
                 question = stringResource(if (picker.enteringIdentifier) addAddressLabel(addresses) else R.string.access_filter_question_choose),
@@ -227,12 +225,12 @@ internal fun SourceFilterPicker(
                             if (current != null) item(key = "current-folder") {
                                 val label = if (current.ref.isDevice) stringResource(R.string.access_filter_select_this_device)
                                     else stringResource(R.string.access_filter_select_this, (field.levelNoun(current.depth) ?: field.noun).one)
-                                ChoiceRow(label, isSelected(current.ref), picker.countOf(current), last = options.isEmpty() && addresses.isEmpty()) { toggle(current.ref) }
+                                ChoiceRow(label, isSelected(current), picker.countOf(current), last = options.isEmpty() && addresses.isEmpty(), partial = isPartial(current)) { toggle(current) }
                             }
                             itemsIndexed(options, key = { _, item -> filterRefKey(item.ref) }) { index, item ->
-                                ChoiceRow(if (browsing) item.shortLabel ?: item.label else item.label, isSelected(item.ref), item.count, detail = personAddressText(item.ref),
+                                ChoiceRow(if (browsing) item.shortLabel ?: item.label else item.label, isSelected(item), item.count, detail = item.ancestorHint().takeIf { field.tree && !browsing } ?: personAddressText(item.ref), partial = isPartial(item),
                                     last = index == options.lastIndex && more == null && addresses.isEmpty(),
-                                    open = if (item.hasChildren == true) { { picker.open(item) } } else null) { toggle(item.ref) }
+                                    open = if (item.hasChildren == true) { { picker.open(item) } } else null) { toggle(item) }
                             }
                             if (!picker.loading && picker.error == null && options.isEmpty() && current == null) item { Text(stringResource(if (picker.query.isBlank()) R.string.access_filter_choices_empty else R.string.access_filter_choices_no_match, field.noun.many), style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(vertical = 16.dp)) }
                             if (more != null) item { AccessTextAction(stringResource(R.string.access_filter_load_more), Modifier.fillMaxWidth().padding(vertical = 6.dp), enabled = !picker.loading) { page.cursor = more } }
@@ -304,14 +302,14 @@ private const val LOCATION_SEPARATOR = "›"
 
 /** One choice: a tick box, its name, how many records it matches (a spinner while counted), and for a folder with subfolders a way in. */
 @Composable
-private fun ChoiceRow(label: String, checked: Boolean, count: Long?, last: Boolean, detail: String? = null, open: (() -> Unit)? = null, toggle: () -> Unit) {
+private fun ChoiceRow(label: String, checked: Boolean, count: Long?, last: Boolean, detail: String? = null, partial: Boolean = false, open: (() -> Unit)? = null, toggle: () -> Unit) {
     val colors = AccessUi.colors
     val openDescription = stringResource(R.string.access_filter_open, label)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).toggleable(value = checked, role = Role.Checkbox, onValueChange = { toggle() }).padding(vertical = 14.dp),
+            Row(Modifier.weight(1f).triStateToggleable(state = if (partial) ToggleableState.Indeterminate else if (checked) ToggleableState.On else ToggleableState.Off, role = Role.Checkbox, onClick = toggle).padding(vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AccessCheckMark(checked)
+                AccessCheckMark(checked, partial = partial)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(label, style = AccessType.RowTitle.copy(fontWeight = FontWeight.Normal), color = colors.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (detail != null) Text(detail, style = AccessType.RowSecondary, color = colors.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
