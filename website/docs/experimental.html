@@ -345,25 +345,31 @@
           <a href="sources#managing-sources">Managing sources</a>). No source has a separate pass
           for filters. A record still too old afterwards, such as one the source can no longer
           supply, stays hidden from agents using the filter. The editor explains the source’s reread
-          limits, counts those records and lets you inspect them. Readiness also appears on the
-          access level and Sources pages, so you can close the editor while a resync runs.
+          limits, counts those records and lets you inspect them. Preparation progress appears in
+          the content editor and on the Sources page, so you can close the editor while a resync
+          runs.
         </p>
 
         <h3 id="source-filters-editing">Editing a filter</h3>
 
         <p>
           In Settings → Access, create an access level or change its data access. Select source
-          accounts, then customize the content allowed from an account. Choose the sharing rule,
-          then build a table of selected items with a search for each kind of item the source lists,
-          or a typed email address, domain or phone number, which the gateway reads into its own
-          form. Folder trees can be browsed from their roots; search results show the folder path,
-          and empty folders are listed. Match counts appear as they are counted; Apply never waits
-          for them. Below the counts, the builder says how many records stay hidden whatever the
-          filter says: older records that were not resynced, and records that cannot be matched to
-          an item. These records stay hidden even under “everything except” rules. Choose
+          accounts, then choose <strong>Change</strong> to customize the content allowed from an
+          account. If filters need preparation, this first screen explains what is needed and offers
+          the resync action. Confirm only when you are ready for a full reread, which can take hours
+          or days. Reopen <strong>Change</strong> to check progress. Until preparation finishes,
+          only <strong>All content</strong> is offered for a new selection. Existing saved filters
+          stay enforced and can still be viewed; they are removed only when you explicitly choose
+          all content. Once filters are ready, choose the sharing rule, then build a table of
+          selected items with a search for each kind of item the source lists, or a typed email
+          address, domain or phone number, which the gateway reads into its own form. Folder trees
+          can be browsed from their roots; search results show the folder path, and empty folders
+          are listed. Match counts appear as they are counted; Apply never waits for them. Below the
+          counts, the builder says how many records stay hidden whatever the filter says: older
+          records that were not resynced, and records that cannot be matched to an item. These
+          records stay hidden even under “everything except” rules. Choose
           <strong>Inspect hidden items</strong> to see them and the reason each cannot be checked. A
-          kind of item the account cannot use yet says why instead of offering a search; an entry
-          already saved on it stays saved and enforced. Choosing all content removes that account's
+          saved entry stays enforced during preparation. Choosing all content removes that account's
           filter; it does not block the account. Direct on a new level can use the same sources and
           filters as Answer; saved capabilities stay independent unless you explicitly copy them.
           Review describes the sharing rule and selected items. Editing a level shows the changed

@@ -103,6 +103,7 @@ const CHANGING = new Set(["resyncing", "list-pending"]);
 /** How long until the editor should be read again, or null when nothing in it is still changing. */
 export function editorPollDelay(editor, forced = false) {
   if (!editor) return null;
+  if (editor.resync?.state === "resyncing" && !editor.retryAfterMs) return EDITOR_POLL_MS;
   if (Number.isFinite(editor.retryAfterMs) && editor.retryAfterMs > 0) return editor.retryAfterMs;
   const changing = (editor.fields ?? []).some(
     (field) => CHANGING.has(field.state?.status) || field.counts?.status === "pending",
@@ -184,10 +185,11 @@ function drainEditorReads() {
 export function useSourceFilterEditor(sourceId, { watch = false, expectChange = false, summary = false, refreshKey } = {}) {
   const generation = useScopeLabelGeneration();
   const [version, setVersion] = useState(0);
+  const [observed, setObserved] = useState(null);
   const previousRefresh = useRef(refreshKey);
   const entry = sourceId ? editorEntry(sourceId, summary) : null;
   useEffect(() => {
-    const update = (changed) => { if (changed === entry) setVersion((value) => value + 1); };
+    const update = (changed) => { if (changed === entry) { setObserved(entry); setVersion((value) => value + 1); } };
     listeners.add(update);
     return () => listeners.delete(update);
   }, [entry]);
@@ -205,10 +207,13 @@ export function useSourceFilterEditor(sourceId, { watch = false, expectChange = 
     const timer = setTimeout(() => readEditor(entry), delay);
     return () => clearTimeout(timer);
   }, [entry, entry?.data, delay, version]);
+  // Reopening the dialog must not briefly offer actions from a previous read.
+  const refreshing = watch && !summary && observed !== entry;
+  const stale = watch && !summary && Boolean(entry?.error);
   return {
-    data: entry?.data ?? null,
-    error: entry?.data ? "" : (entry?.error ?? ""),
-    pending: Boolean(entry && !entry.data && !entry.error),
+    data: refreshing || stale ? null : (entry?.data ?? null),
+    error: refreshing || (!stale && entry?.data) ? "" : (entry?.error ?? ""),
+    pending: refreshing || Boolean(entry && !entry.data && !entry.error),
     reload: () => entry && readEditor(entry),
   };
 }
@@ -272,20 +277,24 @@ export function waitingFieldGroups(editor) {
  * too old for them. `state` is one field's state or the account's resync. `starting` is set once the owner has asked for that
  * resync and the gateway has not reported it running yet.
  */
-export function FilterFieldState({ source, state, starting = false, error = "", onResync }) {
+export function FilterFieldState({ source, state, starting = false, error = "", onResync, confirming, onConfirm, onCancel }) {
   const name = sourceLabel(source);
   if (state.status === "needs-resync" && !starting)
     return html`<div class="source-filter-state" role="status">
       <p>${state.text}</p>
       ${error ? html`<p class="access-field-error" role="alert">${error}</p>` : null}
-      <button type="button" class="btn-secondary" onClick=${onResync}>
+      <p class="filter-duration">${t("filters.fields.duration")}</p>
+      ${confirming ? html`<div class="filter-confirm">
+        <button type="button" class="btn-secondary" onClick=${onCancel}>${t("filters.editor.cancel")}</button>
+        <button type="button" class="btn-primary" onClick=${onConfirm}>${t("filters.fields.start")}</button>
+      </div>` : html`<button type="button" class="btn-secondary" onClick=${onResync}>
         ${t("filters.fields.resync", { source: name })}
-      </button>
+      </button>`}
     </div>`;
   // A first read has no total to measure against: its count is in the sentence.
   if (state.status === "resyncing" && state.total == null)
     return html`<div class="source-filter-state" role="status">
-      <p><span class="source-filter-spinner" aria-hidden="true"></span>${state.text}</p>
+      <p>${state.text}</p><progress class="source-filter-progress" aria-label=${state.text}></progress>
     </div>`;
   if (state.status === "resyncing")
     return html`<div class="source-filter-state" role="status">
@@ -306,7 +315,15 @@ export function FilterFieldState({ source, state, starting = false, error = "", 
 /** Start the in-place resync a field asked for. */
 export async function resyncForFilters(source) {
   const sourceId = accountIdOf(source);
-  const result = await resyncSource(sourceId, { mode: "in-place" });
+  const current = editorEntry(sourceId);
+  if (current.starting) return current.starting;
+  current.starting = resyncSource(sourceId, { mode: "in-place" });
+  let result;
+  try {
+    result = await current.starting;
+  } finally {
+    current.starting = null;
+  }
   // The modal reloads its full editor. The page has a separate summary
   // cache, which must begin watching this resync as well.
   for (const entry of editors.values()) {
@@ -317,7 +334,7 @@ export async function resyncForFilters(source) {
   return result;
 }
 
-/** Filter readiness remains visible while the owner does other work. */
+/** A source page shows preparation progress only while work remains. */
 export function SourceFilterReadinessSummary({ sourceId, refreshKey }) {
   const { data, error, reload } = useSourceFilterEditor(sourceId, { watch: true, summary: true, refreshKey });
   if (error) return html`<div class="source-filter-readiness" role="status">
@@ -325,14 +342,13 @@ export function SourceFilterReadinessSummary({ sourceId, refreshKey }) {
   </div>`;
   if (!data?.fields?.length) return null;
   const groups = waitingFieldGroups(data);
+  if (!groups.length) return null;
   return html`<div class="source-filter-readiness" role="status">
-    ${groups.length
-      ? groups.map((group) => html`<div key=${group.key}>
+    ${groups.map((group) => html`<div key=${group.key}>
           <p>${group.state.text}</p>
           ${group.state.status === "resyncing" && group.state.total != null
             ? html`<${ResyncProgress} processed=${group.state.processed} total=${group.state.total} label=${group.state.text} />`
             : null}
-        </div>`)
-      : html`<p>${t("filters.fields.ready")}</p>`}
+        </div>`)}
   </div>`;
 }
