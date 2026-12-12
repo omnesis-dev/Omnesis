@@ -20,6 +20,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.*
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsActions
+import org.junit.Assert.assertTrue
+import org.robolectric.shadows.ShadowDialog
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
@@ -360,9 +365,52 @@ class SourceFilterEditorTest {
     }
     @Test fun filterFooterActionsRemainInsideTheVisibleViewport() {
         show(true)
+        fun assertPlatformWindow() {
+            val window = requireNotNull(ShadowDialog.getLatestDialog().window)
+            assertEquals(WindowManager.LayoutParams.MATCH_PARENT, window.attributes.width)
+            assertEquals(WindowManager.LayoutParams.MATCH_PARENT, window.attributes.height)
+        }
+        assertPlatformWindow()
         compose.onNodeWithText("Continue").assertIsDisplayed()
-        reviewFilter()
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        assertPlatformWindow()
+        compose.onNodeWithText("Review filter").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertPlatformWindow()
         compose.onNodeWithText("Apply filter").assertIsDisplayed()
+    }
+    @Test fun filterFooterRespectsClampedPlatformWindow() {
+        show(true)
+        fun assertFooter(label: String) {
+            val window = requireNotNull(ShadowDialog.getLatestDialog().window)
+            val decor = window.decorView
+            val width = decor.resources.displayMetrics.widthPixels
+            // The platform can fit a floating window between bars while configuration still
+            // describes the whole display. Its incoming measure constraint is authoritative.
+            val height = decor.resources.displayMetrics.heightPixels * 3 / 4
+            compose.runOnIdle {
+                decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                decor.layout(0, 0, width, height)
+            }
+            compose.waitForIdle()
+            val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+            var target = text
+            while (!target.config.contains(SemanticsActions.OnClick)) target = requireNotNull(target.parent)
+            for ((part, bounds) in listOf("text" to text.boundsInWindow, "hit target" to target.boundsInWindow)) {
+                assertTrue("$label $part has visible area: $bounds", bounds.width > 0 && bounds.height > 0)
+                assertTrue("$label $part stays inside the $width x $height window: $bounds",
+                    bounds.left >= 0 && bounds.top >= 0 && bounds.right <= width && bounds.bottom <= height)
+            }
+        }
+        assertFooter("Continue")
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        assertFooter("Review filter")
+        compose.onNodeWithText("Review filter").performClick()
+        compose.waitForIdle()
+        assertFooter("Apply filter")
     }
     @Test fun treeSearchResultsShowDistinctParentPaths() {
         val field = readyField("extra.folderIds", FilterRef.TREE, "folder", "folders", picker = "tree")
