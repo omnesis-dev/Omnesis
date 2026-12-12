@@ -275,6 +275,12 @@
         <item quantity="other">%1$s and %2$d more</item>
     </plurals>
     <string name="access_filter_field_unavailable">This version of Omnesis can’t use this filter yet.</string>
+    <string name="access_filter_wait">Resync this account to filter its content. This can take hours or days.</string>
+    <string name="access_filter_preparation">Prepare filters</string>
+    <string name="access_filter_start">Start resync</string>
+    <string name="access_filter_duration">This rereads the whole account and may take hours or days. Search stays available. You can close this screen and return to check progress.</string>
+    <string name="access_filter_saved_kept">Your saved filter stays in effect until you change it.</string>
+    <string name="access_filter_remove_warning">Choosing all content removes your saved filter.</string>
     <!-- %1$s is the source's name, such as Gmail. -->
     <string name="access_filter_resync">Resync %1$s</string>
     <string name="access_filter_resyncing">Resyncing %1$s…</string>

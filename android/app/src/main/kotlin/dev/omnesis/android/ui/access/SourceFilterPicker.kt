@@ -60,9 +60,7 @@ internal fun SourceFilterPicker(
     val loaded = rememberFilterEditor(session, source.id)
     val editor = loaded.editor
     val picker = remember(source.id, capability) { state ?: SourceFilterPickerState() }
-    // Fields that wait on the same resync of the account are stated once, in the gateway's sentence, above the fields that can be picked from.
-    val shared = editor?.resync
-    val tabs = editor?.fields.orEmpty().filterNot { shared != null && it.field in shared.fields }
+    val tabs = editor?.takeIf { it.matchesReady }?.fields.orEmpty()
     LaunchedEffect(editor, tabs.map { it.field }) { if (editor != null) picker.settle(tabs) }
     val originalOrder = remember(source.id, capability) { initialSelection.map(::filterRefKey).withIndex().associate { it.value to it.index } }
     var refs by remember(source.id, capability) { mutableStateOf(initialSelection) }
@@ -78,10 +76,6 @@ internal fun SourceFilterPicker(
     fun isPartial(option: FilterOption) = option.selectedCount(refs) in 1 until option.selectionRefs.size
     fun toggle(option: FilterOption) = setRefs(toggleFilterOption(refs, option))
     fun back() { if (picker.enteringIdentifier) picker.enteringIdentifier = false else (onBack ?: onClose)() }
-    var resyncRequested by remember(source.id) { mutableStateOf(false) }
-    // After a resync is asked for, the account's fields are read again until the gateway reports it running.
-    AccessAutoRefresh(resyncRequested && editor?.fields?.any { it.state.status == FilterFieldState.NEEDS_RESYNC } == true) { loaded.refresh() }
-    val resync: suspend () -> Unit = { session.resync(source.id); resyncRequested = true; loaded.refresh() }
     val addresses = field?.identifiers.orEmpty().takeIf { field?.capability == FilterRef.PERSON && ready }.orEmpty()
     val withinLimits = SourceFilter.empty(source.id, NEW_ACCESS_LEVEL_ID, capability).copy(rules = listOf(FilterRule(refs, "hide"))).withinLimits
     var checking by remember { mutableStateOf(false) }
@@ -164,17 +158,21 @@ internal fun SourceFilterPicker(
                 title = if (compact && !picker.enteringIdentifier) "$title · ${account.source}" else stringResource(R.string.access_filter_title, title),
                 question = stringResource(if (picker.enteringIdentifier) addAddressLabel(addresses) else R.string.access_filter_question_choose),
                 primary = stringResource(if (picker.enteringIdentifier) R.string.access_filter_address_add else R.string.access_filter_review),
-                enabled = if (picker.enteringIdentifier) picker.typed.isNotBlank() && !checking else refs.isNotEmpty() && withinLimits,
+                enabled = ready && (if (picker.enteringIdentifier) picker.typed.isNotBlank() && !checking else refs.isNotEmpty() && withinLimits),
                 onPrimary = { if (picker.enteringIdentifier) addAddress() else selected(refs) },
-                leading = stringResource(R.string.access_action_back), onLeading = ::back, onCancel = onClose, scrollable = picker.enteringIdentifier || (field != null && !ready),
+                leading = stringResource(R.string.access_action_back), onLeading = ::back, onCancel = onClose, scrollable = picker.enteringIdentifier || editor?.matchesReady != true,
                 compactHeader = compact && !picker.enteringIdentifier, busy = checking,
                 account = { AccessAccountLine(account, icon) },
             ) {
-                if (picker.enteringIdentifier) {
+                if (editor?.matchesReady != true) {
+                    FilterPreparation(loaded, session, source.id, account.source)
+                } else if (picker.enteringIdentifier) {
                     if (addresses.size > 1) {
                         AccessKindTabs(addresses.map { it to stringResource(addressTitle(it)) }, picker.identifierType) { picker.identifierType = it; picker.typed = ""; picker.identifierError = null }
                         AccessGap(16.dp)
                     }
+                    AccessSectionHeading(stringResource(addressTitle(picker.identifierType)))
+                    AccessGap(AccessUi.HeadingGap)
                     AccessTextField(picker.typed, { picker.typed = it; picker.identifierError = null }, label = stringResource(addressTitle(picker.identifierType)), error = picker.identifierError)
                     if (picker.identifierError == null) {
                         AccessGap(12.dp)
@@ -182,25 +180,11 @@ internal fun SourceFilterPicker(
                             style = AccessType.RowSecondary, color = colors.secondary)
                     }
                 } else {
-                shared?.let {
-                    FilterFieldStateBlock(it.fieldState, account.source, onResync = resync)
-                    AccessGap(16.dp)
-                }
-                if (tabs.size > 1) {
-                    AccessKindTabs(tabs.map { it.field to it.title }, picker.field, picker::chooseField)
-                    AccessGap(16.dp)
-                }
-                val failure = loaded.failure
-                when {
-                    editor == null && failure != null -> {
-                        Text(accessManagementError(failure, reading = true), style = AccessType.RowSecondary, color = colors.danger)
-                        AccessTextAction(stringResource(R.string.access_action_try_again), onClick = loaded.retry)
+                    if (tabs.size > 1) {
+                        AccessKindTabs(tabs.map { it.field to it.title }, picker.field, picker::chooseField)
+                        AccessGap(16.dp)
                     }
-                    editor == null -> Box(Modifier.padding(vertical = 12.dp)) { AccessProgressLine(stringResource(R.string.access_state_loading)) }
-                    // An account with nothing to filter on says why, in the gateway's words.
-                    field == null -> editor.profileText?.let { AccessNotice(it) }
-                    !ready -> FilterFieldStateBlock(field.state, account.source, onResync = resync)
-                    else -> {
+                    if (field != null) {
                         AccessTextField(picker.query, { picker.query = it }, label = field.searchPrompt, search = true)
                         AccessGap(8.dp)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -220,6 +204,7 @@ internal fun SourceFilterPicker(
                         val current = opened
                         val more = picker.options?.nextCursor
                         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = picker.listState) {
+                            if (addresses.isNotEmpty()) item { AccessAddRow(stringResource(addAddressLabel(addresses))) { picker.enteringIdentifier = true } }
                             if (current != null) item(key = "current-folder") {
                                 val label = if (current.ref.isDevice) stringResource(R.string.access_filter_select_this_device)
                                     else stringResource(R.string.access_filter_select_this, (field.levelNoun(current.depth) ?: field.noun).one)
@@ -227,15 +212,13 @@ internal fun SourceFilterPicker(
                             }
                             itemsIndexed(options, key = { _, item -> filterRefKey(item.ref) }) { index, item ->
                                 ChoiceRow(if (browsing) item.shortLabel ?: item.label else item.label, isSelected(item), item.count, detail = item.ancestorHint().takeIf { field.tree && !browsing } ?: personAddressText(item.ref), partial = isPartial(item),
-                                    last = index == options.lastIndex && more == null && addresses.isEmpty(),
+                                    last = index == options.lastIndex && more == null,
                                     open = if (item.hasChildren == true) { { picker.open(item) } } else null) { toggle(item) }
                             }
                             if (!picker.loading && picker.error == null && options.isEmpty() && current == null) item { Text(stringResource(if (picker.query.isBlank()) R.string.access_filter_choices_empty else R.string.access_filter_choices_no_match, field.noun.many), style = AccessType.RowSecondary, color = colors.secondary, modifier = Modifier.padding(vertical = 16.dp)) }
                             if (more != null) item { AccessTextAction(stringResource(R.string.access_filter_load_more), Modifier.fillMaxWidth().padding(vertical = 6.dp), enabled = !picker.loading) { page.cursor = more } }
-                            if (addresses.isNotEmpty()) item { AccessAddRow(stringResource(addAddressLabel(addresses))) { picker.enteringIdentifier = true } }
                         }
                     }
-                }
                 }
             }
         }
@@ -251,6 +234,45 @@ internal fun SourceFilterPicker(
 /** How many pages of its parent's listing are read to find an opened item's count. */
 private const val MAX_PARENT_PAGES = 20
 
+internal val FilterEditor.matchesReady: Boolean
+    get() = connected && resync == null && fields.isNotEmpty() && fields.all { it.state.ready }
+
+/** Gate the whole account, including typed addresses, until every field can be used. */
+@Composable
+internal fun FilterPreparation(loaded: FilterEditorState, session: FilterEditorSession, id: String, source: String) {
+    val editor = loaded.editor
+    var requested by remember(session, id) { mutableStateOf(false) }
+    if (editor == null) {
+        val failure = loaded.failure
+        if (failure == null) AccessProgressLine(stringResource(R.string.access_state_loading))
+        else {
+            AccessNotice(accessManagementError(failure, reading = true), error = true)
+            AccessTextAction(stringResource(R.string.access_action_try_again), onClick = loaded.retry)
+        }
+        return
+    }
+    val blocked = editor.fields.map { it.state }.filterNot { it.ready }
+    val resync = editor.resync?.fieldState ?: blocked.firstOrNull { it.status == FilterFieldState.RESYNCING }
+        ?: blocked.firstOrNull { it.status == FilterFieldState.NEEDS_RESYNC }
+    AccessAutoRefresh(requested && resync?.status == FilterFieldState.NEEDS_RESYNC) { loaded.refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (resync != null) {
+            AccessSectionHeading(stringResource(R.string.access_filter_preparation))
+            if (resync.status == FilterFieldState.NEEDS_RESYNC) {
+                Text(stringResource(R.string.access_filter_wait), style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
+            }
+            FilterFieldStateBlock(resync, source) {
+                session.resync(id)
+                requested = true
+                loaded.refresh()
+            }
+        } else {
+            editor.profileText?.let { AccessNotice(it) }
+            blocked.distinctBy { it.text }.forEach { FilterFieldStateBlock(it, source) {} }
+        }
+    }
+}
+
 /**
  * Why a field cannot take new entries yet, in the gateway's words, where its choices would be: with the button that
  * resyncs the account when that is what it needs, a bar while the resync runs, and a spinner during an account's first
@@ -260,12 +282,13 @@ private const val MAX_PARENT_PAGES = 20
 internal fun FilterFieldStateBlock(state: FilterFieldState, source: String, onResync: suspend () -> Unit) {
     val colors = AccessUi.colors
     val scope = rememberCoroutineScope()
+    var confirming by remember(state.status) { mutableStateOf(false) }
     var starting by remember(state.status) { mutableStateOf(false) }
     var started by remember(state.status) { mutableStateOf(false) }
     var failed by remember(state.status) { mutableStateOf(false) }
     val text = state.text ?: stringResource(R.string.access_filter_field_unavailable)
     Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(14.dp)).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // A first read has no total to measure against: its count is in the sentence, beside a spinner.
         val firstRead = state.status == FilterFieldState.RESYNCING && state.total == null
         if (state.status == FilterFieldState.LIST_PENDING || firstRead) {
@@ -282,14 +305,26 @@ internal fun FilterFieldStateBlock(state: FilterFieldState, source: String, onRe
         if (state.status == FilterFieldState.NEEDS_RESYNC && (starting || started)) AccessProgressLine(stringResource(R.string.access_filter_resyncing, source))
         else if (state.status == FilterFieldState.NEEDS_RESYNC) {
             AccessSecondaryButton(stringResource(R.string.access_filter_resync, source)) {
-                starting = true; failed = false
-                scope.launch {
-                    try { onResync(); started = true }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { failed = true }
-                    finally { starting = false }
-                }
+                confirming = true
             }
+            if (confirming) AccessDialog(
+                title = stringResource(R.string.access_filter_resync, source),
+                confirm = stringResource(R.string.access_filter_start),
+                dismiss = stringResource(R.string.access_action_cancel),
+                onDismiss = { confirming = false },
+                onConfirm = {
+                    if (!confirming || starting) return@AccessDialog
+                    confirming = false
+                    starting = true
+                    failed = false
+                    scope.launch {
+                        try { onResync(); started = true }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { failed = true }
+                        finally { starting = false }
+                    }
+                },
+            ) { Text(stringResource(R.string.access_filter_duration), style = AccessType.Subtitle, color = colors.primary) }
             if (failed) Text(stringResource(R.string.access_filter_resync_failed), style = AccessType.RowSecondary, color = colors.danger)
         }
     }

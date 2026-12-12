@@ -142,8 +142,8 @@ class SourceFilterFlowInteractionTest {
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
             SourceFilterEditor(source, "level-example", "direct", null, true, undeclared, onClose = {}) { saved = it; saves++ }
         } } }
-        compose.onNodeWithText("Only matching content").performClick()
-        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Only matching content").assertDoesNotExist()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
         compose.onNodeWithText(text).assertExists()
     }
     @Test fun entriesTheListNoLongerHoldsSayWhyByTheGatewaysReason() {
