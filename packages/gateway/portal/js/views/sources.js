@@ -722,7 +722,7 @@ export function SourcesView({ demo = false } = {}) {
           joinCandidates: Array.isArray(r.joinCandidates) ? r.joinCandidates : undefined,
           enabled: r.enabled,
           pushBased: !!r.pushBased,
-          // The modes a resync of the whole source offers; absent, both.
+          // An absent list means the gateway has not advertised resync mode support.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
           // Whether the source has a setting to show; a gateway that does
           // not say leaves it absent, which reads as yes.

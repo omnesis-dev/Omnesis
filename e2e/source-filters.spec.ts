@@ -146,6 +146,11 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
     cost: "This reads about 900 messages a day.",
     text: "Label filters need Fictional project account to be resynced. Search keeps working meanwhile. This reads about 900 messages a day.",
   };
+  await page.route("**/admin/sources", (route) =>
+    route.fulfill({
+      json: { items: [{ id: sourceId, resyncModes: ["in-place", "from-scratch"] }] },
+    }),
+  );
   await page.route(`**/admin/sources/${encodeURIComponent(sourceId)}/resync`, async (route) => {
     resyncs.push(route.request().postDataJSON());
     labels = {
