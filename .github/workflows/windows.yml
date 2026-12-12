@@ -28,7 +28,7 @@ on:
         description: Validation coverage (daily runs always include every lane; agents runs only the native agent integrations)
         type: choice
         default: all
-        options: [all, unit, adapters, e2e, portal, agents]
+        options: [all, unit, adapters, e2e, portal, agents, restore-profile]
       e2e_files:
         description: Optional JSON array of E2E paths for manual e2e diagnosis (1–16 files)
         type: string
@@ -54,7 +54,7 @@ jobs:
     runs-on: windows-latest
     # Budget cold native setup, focused suites and final transport independently
     # of test deadlines.
-    timeout-minutes: ${{ matrix.lane == 'focused' && 60 || matrix.lane == 'adapters' && 60 || matrix.lane == 'unit' && 210 || 180 }}
+    timeout-minutes: ${{ matrix.lane == 'restore-profile' && 30 || matrix.lane == 'focused' && 60 || matrix.lane == 'adapters' && 60 || matrix.lane == 'unit' && 210 || 180 }}
     # The full E2E suite runs one file at a time on a hosted Windows runner,
     # about 4.8 hours in all. Vitest shards by file count, not duration, so
     # four shards keep the heaviest one well inside the 180-minute job limit.
@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"Windows focused","lane":"focused"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'unit' && '[{"name":"Windows unit","lane":"unit"},{"name":"Windows adapters","lane":"adapters"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'adapters' && '[{"name":"Windows adapters","lane":"adapters"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'e2e' && inputs.e2e_files != '' && '[{"name":"Windows E2E diagnosis","lane":"e2e"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'e2e' && '[{"name":"Windows E2E 1/4","lane":"e2e","shard":"1/4"},{"name":"Windows E2E 2/4","lane":"e2e","shard":"2/4"},{"name":"Windows E2E 3/4","lane":"e2e","shard":"3/4"},{"name":"Windows E2E 4/4","lane":"e2e","shard":"4/4"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'portal' && '[{"name":"Windows portal","lane":"portal"}]' || '[{"name":"Windows unit","lane":"unit"},{"name":"Windows adapters","lane":"adapters"},{"name":"Windows E2E 1/4","lane":"e2e","shard":"1/4"},{"name":"Windows E2E 2/4","lane":"e2e","shard":"2/4"},{"name":"Windows E2E 3/4","lane":"e2e","shard":"3/4"},{"name":"Windows E2E 4/4","lane":"e2e","shard":"4/4"},{"name":"Windows portal","lane":"portal"}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"Windows focused","lane":"focused"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'restore-profile' && '[{"name":"Windows restore phase diagnosis","lane":"restore-profile"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'unit' && '[{"name":"Windows unit","lane":"unit"},{"name":"Windows adapters","lane":"adapters"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'adapters' && '[{"name":"Windows adapters","lane":"adapters"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'e2e' && inputs.e2e_files != '' && '[{"name":"Windows E2E diagnosis","lane":"e2e"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'e2e' && '[{"name":"Windows E2E 1/4","lane":"e2e","shard":"1/4"},{"name":"Windows E2E 2/4","lane":"e2e","shard":"2/4"},{"name":"Windows E2E 3/4","lane":"e2e","shard":"3/4"},{"name":"Windows E2E 4/4","lane":"e2e","shard":"4/4"}]' || github.event_name == 'workflow_dispatch' && inputs.lane == 'portal' && '[{"name":"Windows portal","lane":"portal"}]' || '[{"name":"Windows unit","lane":"unit"},{"name":"Windows adapters","lane":"adapters"},{"name":"Windows E2E 1/4","lane":"e2e","shard":"1/4"},{"name":"Windows E2E 2/4","lane":"e2e","shard":"2/4"},{"name":"Windows E2E 3/4","lane":"e2e","shard":"3/4"},{"name":"Windows E2E 4/4","lane":"e2e","shard":"4/4"},{"name":"Windows portal","lane":"portal"}]') }}
     defaults:
       run:
         shell: pwsh
@@ -175,6 +175,20 @@ jobs:
       - name: Focused Windows runtime tests
         if: ${{ matrix.lane == 'focused' }}
         run: node scripts/ci/windows-checks.mjs focused
+
+      - name: Measure both unchanged voice restore cases and their fixtures
+        id: restore_profile
+        if: ${{ matrix.lane == 'restore-profile' }}
+        run: node --import tsx scripts/ci/restore-voice-profile.mjs
+
+      - name: Preserve the bounded restore diagnostic reports
+        if: ${{ always() && matrix.lane == 'restore-profile' && steps.restore_profile.outputs.evidence_directory != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: restore-voice-phase-report
+          path: ${{ steps.restore_profile.outputs.evidence_directory }}
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Verify real Go-to-Node private transport
         if: ${{ !cancelled() && (matrix.lane == 'focused' || matrix.lane == 'unit') && steps.dependencies.outcome == 'success' }}
