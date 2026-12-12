@@ -126,6 +126,8 @@ func accessAuthorizationDecisionMessage(
         return AccessAuthorizationCopy.phoneUnauthorized
     case "device-forbidden":
         return AccessAuthorizationCopy.phoneForbidden
+    case "source-filter-review-required":
+        return String(localized: "Review this connection’s source filters in the Omnesis portal before approving access.")
     case "invalid-input":
         return "Some values are invalid. Review the source selections."
     default:

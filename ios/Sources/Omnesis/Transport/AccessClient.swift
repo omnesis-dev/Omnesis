@@ -78,7 +78,7 @@ public final class AccessClient: Sendable {
         decision: AccessAuthorizationDecision
     ) async throws {
         let body = try encoder.encode(decision)
-        let path = "/admin/access/authorizations/\(percentEncode(approvalId))/decision"
+        let path = "/admin/access/authorizations/\(percentEncode(approvalId))/decision?sourceFilterReview=1"
         _ = try await dispatch(method: "POST", path: path, body: body)
     }
 

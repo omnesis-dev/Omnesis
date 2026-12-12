@@ -243,7 +243,7 @@ struct AccessAuthorizationSheet: View {
                 connection: choice?.review(overview: overview) ?? .legacy(request: request, reconnect: reconnect),
                 decisions: decisions.wrappedValue,
                 holdings: accessCapabilityHoldings(rules: choice?.existingRules(overview: overview) ?? []),
-                levelLines: choice?.reviewedLevel(overview: overview).map { accessLevelSummaryLines($0, overview: overview) } ?? [],
+                levelLines: choice?.approvalLines(overview: overview) ?? [],
                 // A decision is changed on its own screen, when this approval asks it.
                 change: { decision in if flow.contains(decision) { step = decision } }
             )
@@ -606,6 +606,15 @@ extension AccessAuthorizationSheet {
         previewRequest: PreviewMocks.accessCanonicalRequest,
         overview: PreviewMocks.accessCanonicalOverview,
         mode: .requestedReview
+    )
+    .environment(AppStore.preview())
+}
+
+#Preview("Review saved filters before connecting") {
+    AccessAuthorizationSheet(
+        previewRequest: PreviewMocks.accessCanonicalRequest,
+        overview: PreviewMocks.accessCanonicalOverview,
+        mode: .requestedExistingReview
     )
     .environment(AppStore.preview())
 }

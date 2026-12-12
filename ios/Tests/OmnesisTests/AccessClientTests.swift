@@ -148,6 +148,7 @@ final class AccessClientTests: XCTestCase {
             sent.url?.path,
             "/admin/access/authorizations/approval-example/decision"
         )
+        XCTAssertEqual(sent.url?.query, "sourceFilterReview=1")
         let object = try XCTUnwrap(
             try JSONSerialization.jsonObject(with: XCTUnwrap(sent.httpBody)) as? [String: Any]
         )

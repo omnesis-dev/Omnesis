@@ -326,6 +326,30 @@ final class AccessDecisionsTests: XCTestCase {
         XCTAssertTrue(lines.allSatisfy(\.fixed))
     }
 
+    func testExistingAndReplacementApprovalIdentifyFilteredAccountsEvenWithAuthoringOff() {
+        let fixtures = AccessConnectionFixtures()
+        let policy = filter(sources[1].id, level: fixtures.researchLevel.id)
+        let rules: [AccessGrantRule] = [
+            .answer(sources: .init(mode: .all, sourceIds: []), release: .unreviewed, scopePolicies: [policy]),
+        ]
+        let level = AccessConnectionFixtures.level(fixtures.researchLevel.id, name: "Research", rules: rules)
+        let grant = AccessConnectionFixtures.grant("grant-desk", rules: rules, levelId: level.id)
+        let principal = AccessConnectionFixtures.principal("principal-desk", name: "Desktop", grants: [grant])
+        let existing = fixtures.opened(fixtures.proposal(.existingLevel))
+        let replace = fixtures.opened(fixtures.proposal(.replace))
+        for levels in [[level], []] {
+            let loaded = AccessOverview(principals: [principal], sources: sources, policyFamilies: [], levels: levels)
+            for choice in levels.isEmpty ? [replace] : [existing, replace] {
+                let line = choice.approvalLines(overview: loaded).first { $0.title == "Answer filters" }
+                XCTAssertEqual(line?.value, "Files · reader@example.org · Share matching content · 1 item")
+                XCTAssertEqual(line?.fixed, true)
+            }
+        }
+        let refusal = GatewayClient.Error.serverError(status: 409, body: #"{"error":"source-filter-review-required"}"#)
+        let code = accessAuthorizationErrorCode(refusal)
+        XCTAssertTrue(accessAuthorizationDecisionMessage(errorCode: code, choiceRefresh: .notAttempted).contains("Omnesis portal"))
+    }
+
     func testTheInspectorShowsTimesAsDatesAndKeepsAnythingElse() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
         XCTAssertEqual(inspectorTimestamp("2026-03-14T09:12:00", timeZone: zone), "14 March 2026, 09:12")

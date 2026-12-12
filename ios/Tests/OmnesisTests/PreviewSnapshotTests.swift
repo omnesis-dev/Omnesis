@@ -11077,7 +11077,7 @@ final class PreviewSnapshotTests: XCTestCase {
         accessGalleryApproval("approval-permissions", mode: .requestedPermissions)
         accessGalleryApproval("approval-sources", mode: .requestedSources)
         accessGalleryApproval("approval-review", mode: .requestedReview, height: 915)
-        accessGalleryApproval("approval-review-existing", mode: .requestedExistingReview, height: 960)
+        accessGalleryApproval("approval-review-existing", mode: .requestedExistingReview, height: 1230)
     }
 
     private func accessGalleryApproval(_ slug: String, mode: AccessAuthorizationPreviewMode, height: CGFloat = 852) {
