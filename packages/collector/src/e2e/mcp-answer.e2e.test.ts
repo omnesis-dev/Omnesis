@@ -663,19 +663,29 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
   }, 120_000);
 
   test("delivers an approved chat answer to the original OpenClaw session after a plugin restart", async () => {
+    // See #1810 — retain the delivery stage when a restarted plugin does not resume.
     const enrolled = await pairedIntegrationAuthorization("openclaw", "approval restart");
     const stateDir = integrationHome("openclaw", enrolled);
     const sessionKey = "agent:main:telegram:dm:fictional-approval";
     const deliveryContext = { channel: "telegram", to: "fictional-recipient" };
     const runs: Array<{ sessionKey: string; message: string; deliver: boolean }> = [];
     let directSends = 0;
+    const integrationLogs: string[] = [];
+    const recordIntegrationLog = (message: string) => {
+      integrationLogs.push(
+        message.replace(/omn_[a-z]+_[A-Za-z0-9_-]+/g, "[credential]").slice(0, 1_024),
+      );
+      if (integrationLogs.length > 32) integrationLogs.shift();
+    };
 
     const startPlugin = async () => {
       const host = createFakeOpenClawHost({ runId: "fictional-approved-answer-run" });
+      const logger = { ...host.logger, warn: recordIntegrationLog, error: recordIntegrationLog };
       // Substitute only the external host. OAuth, task polling, the delivery
       // WebSocket and both plugin ledgers use their production implementations.
       const api = {
         ...host.api,
+        logger,
         runtime: {
           ...host.api.runtime,
           agent: {
@@ -713,7 +723,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       const service = host.services.find((candidate) => candidate.id === "omnesis-integration");
       const registered = host.tools.find((tool) => tool.options.name === "omnesis_answer");
       if (!service || !registered) throw new Error("Production OpenClaw plugin did not register.");
-      await service.start({ stateDir, logger: host.logger });
+      await service.start({ stateDir, logger });
       return { service, registered };
     };
 
@@ -747,7 +757,26 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
           method: "POST",
         },
       );
-      await expect.poll(() => runs.length, { timeout: 30_000 }).toBe(1);
+      try {
+        await expect.poll(() => runs.length, { timeout: 30_000 }).toBe(1);
+      } catch (cause) {
+        const db = new Database(harness.getDbPath(), { readonly: true });
+        try {
+          const delivery =
+            db
+              .prepare(
+                `SELECT status, attempts, next_attempt_at, last_error, created_at, updated_at
+               FROM answer_completion_deliveries WHERE task_id = ?`,
+              )
+              .get(taskId) ?? null;
+          throw new Error(
+            `Held answer continuation missing: ${JSON.stringify({ delivery, integrationLogs, observedAt: Date.now() }).replace(/omn_[a-z]+_[A-Za-z0-9_-]+/g, "[credential]")}`,
+            { cause },
+          );
+        } finally {
+          db.close();
+        }
+      }
       expect(runs[0]).toMatchObject({ sessionKey, deliver: true });
       expect(runs[0]?.message).toContain("NS-4827-ALPHA");
       expect(directSends).toBe(0);
