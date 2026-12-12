@@ -3,7 +3,7 @@
 
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,8 @@ beforeAll(() => {
       "1",
       "-subj",
       "/CN=localhost",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
     ],
     { stdio: "ignore", timeout: 10000 },
   );
@@ -50,7 +52,7 @@ async function fixtureServer(handler, operation) {
   const server = createServer(credentials, handler);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    return await operation(server.address().port);
+    return await operation(server.address().port, server);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -60,7 +62,11 @@ async function fixtureServer(handler, operation) {
 function failingChild(
   port,
   preload,
-  { phase = "failed workers:failed", evidence = Promise.resolve() } = {},
+  {
+    phase = "failed workers:failed",
+    evidence = Promise.resolve(),
+    cert = join(directory, "cert.pem"),
+  } = {},
 ) {
   const args = [
     ...(preload ? ["--import", observer] : []),
@@ -72,7 +78,7 @@ function failingChild(
     const child = spawn(process.execPath, args, {
       env: {
         ...process.env,
-        OMNESIS_PORTAL_TEST_STARTUP_DIAGNOSTICS: "1",
+        OMNESIS_PORTAL_TEST_STARTUP_CERT: cert,
         OMNESIS_GATEWAY_PORT: String(port),
       },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -203,7 +209,7 @@ describe("bounded portal startup diagnostics", () => {
           execArgv: ["--import", pathToFileURL(observer).href],
           env: {
             ...process.env,
-            OMNESIS_PORTAL_TEST_STARTUP_DIAGNOSTICS: "1",
+            OMNESIS_PORTAL_TEST_STARTUP_CERT: join(directory, "cert.pem"),
             OMNESIS_GATEWAY_PORT: String(port),
           },
           stdout: true,
@@ -214,6 +220,31 @@ describe("bounded portal startup diagnostics", () => {
       },
     );
     expect(probes).toBe(0);
+  });
+
+  test("waits for the isolated gateway certificate before sending HTTP", async () => {
+    const cert = join(directory, "starting.pem");
+    writeFileSync(cert, "");
+    let verified = false;
+    const requests = [];
+    await fixtureServer(
+      (_request, response) => {
+        requests.push(verified);
+        response.end(
+          JSON.stringify({ state: "failed", steps: [{ id: "workers", state: "failed" }] }),
+        );
+      },
+      async (port, server) => {
+        server.once("tlsClientError", () => {
+          writeFileSync(cert, credentials.cert);
+          verified = true;
+        });
+        const result = await failingChild(port, true, { cert });
+        expect(result.error.code).toBe(7);
+        expect(requests.length).toBeGreaterThan(0);
+        expect(requests.every(Boolean)).toBe(true);
+      },
+    );
   });
 
   test("an unavailable listener cannot keep the child alive", async () => {

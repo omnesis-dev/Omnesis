@@ -48,7 +48,11 @@ export function phaseProjection(value) {
 }
 
 /** A preload in the existing gateway process, with no child process or ownership changes. */
-export function observePortalStartup(port, emit = (line) => process.stdout.write(`${line}\n`)) {
+export function observePortalStartup(
+  port,
+  certPath,
+  emit = (line) => process.stdout.write(`${line}\n`),
+) {
   if (!Number.isInteger(port) || port < 17601 || port > 65535)
     throw new Error("Invalid portal test port");
   const started = performance.now();
@@ -73,15 +77,29 @@ export function observePortalStartup(port, emit = (line) => process.stdout.write
   }, budget.seconds * 1000);
   deadline.unref();
   write(`observer pid=${process.pid}; waiting for listener`);
+  const schedule = () => {
+    if (stopped) return;
+    next = setTimeout(poll, 1000);
+    next.unref();
+  };
   const poll = () => {
     if (stopped) return;
+    // The gateway creates the fixture certificate during boot. Never fall back
+    // to an unauthenticated listener while waiting for it to appear.
+    let ca;
+    try {
+      ca = readFileSync(certPath);
+    } catch {
+      schedule();
+      return;
+    }
     const req = request({
       hostname: "127.0.0.1",
       port,
       path: "/.well-known/omnesis-startup",
       method: "GET",
-      // The isolated Playwright gateway generates its own self-signed certificate.
-      rejectUnauthorized: false,
+      ca,
+      rejectUnauthorized: true,
       agent: false,
     });
     pending = req;
@@ -90,10 +108,7 @@ export function observePortalStartup(port, emit = (line) => process.stdout.write
     const finished = () => {
       clearTimeout(requestDeadline);
       if (pending === req) pending = undefined;
-      if (!stopped) {
-        next = setTimeout(poll, 1000);
-        next.unref();
-      }
+      schedule();
     };
     // A total request deadline also bounds a peer that continuously trickles bytes.
     requestDeadline = setTimeout(() => req.destroy(), 750);
@@ -136,6 +151,9 @@ export function observePortalStartup(port, emit = (line) => process.stdout.write
 
 // See #1811 — keep bounded phase evidence when Playwright's readiness wait fails.
 // The module prewarm worker inherits the gateway’s --import options.
-if (isMainThread && process.env.OMNESIS_PORTAL_TEST_STARTUP_DIAGNOSTICS === "1") {
-  observePortalStartup(Number(process.env.OMNESIS_GATEWAY_PORT));
+if (isMainThread && process.env.OMNESIS_PORTAL_TEST_STARTUP_CERT) {
+  observePortalStartup(
+    Number(process.env.OMNESIS_GATEWAY_PORT),
+    process.env.OMNESIS_PORTAL_TEST_STARTUP_CERT,
+  );
 }

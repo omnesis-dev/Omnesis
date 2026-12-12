@@ -77,7 +77,7 @@ export default defineConfig({
     env: {
       OMNESIS_GATEWAY_PORT: String(port),
       OMNESIS_LOG_LEVEL: "warn",
-      OMNESIS_PORTAL_TEST_STARTUP_DIAGNOSTICS: "1",
+      OMNESIS_PORTAL_TEST_STARTUP_CERT: join(tempDir, "tls", "cert.pem"),
       OMNESIS_CONFIG_DIR: tempDir,
       OMNESIS_DB_PATH: join(tempDir, "omnesis.db"),
       OMNESIS_ANALYTICS_DB_PATH: join(tempDir, "analytics.db"),

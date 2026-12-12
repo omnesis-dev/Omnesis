@@ -536,7 +536,7 @@ test("portal gateway settings are environment values, including paths containing
     expect(server.env).toMatchObject({
       OMNESIS_CONFIG_DIR: configDirectory,
       OMNESIS_GATEWAY_PORT: "17899",
-      OMNESIS_PORTAL_TEST_STARTUP_DIAGNOSTICS: "1",
+      OMNESIS_PORTAL_TEST_STARTUP_CERT: join(configDirectory, "tls", "cert.pem"),
       OMNESIS_DB_PATH: join(configDirectory, "omnesis.db"),
       OMNESIS_ANALYTICS_DB_PATH: join(configDirectory, "analytics.db"),
     });
