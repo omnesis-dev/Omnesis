@@ -408,6 +408,12 @@ export function windowsCheckTasks(lane, shard, files = []) {
     case "focused":
       return [
         ["scripts/run-check.mjs", "unit", ...FOCUSED_UNIT_FILES],
+        [
+          "scripts/run-check.mjs",
+          "unit",
+          "packages/providers/apple/src/imessage-incremental.test.ts",
+          "--testNamePattern=a cycle over several pages lists its ids at the end, even when its last page renders nothing",
+        ],
         ["scripts/run-check.mjs", "e2e", ...FOCUSED_E2E_FILES],
       ];
     case "unit":

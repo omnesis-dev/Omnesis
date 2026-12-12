@@ -265,9 +265,17 @@ describe("Windows CI coverage", () => {
   test("focused runtime coverage names existing suites and real gateway/collector integration", () => {
     for (const file of [...FOCUSED_UNIT_FILES, ...FOCUSED_E2E_FILES])
       expect(existsSync(file), file).toBe(true);
-    const [unit, e2e] = windowsCheckTasks("focused");
+    const [unit, incremental, e2e] = windowsCheckTasks("focused");
     expect(unit).toEqual(["scripts/run-check.mjs", "unit", ...FOCUSED_UNIT_FILES]);
     expect(e2e).toEqual(["scripts/run-check.mjs", "e2e", ...FOCUSED_E2E_FILES]);
+    const incrementalFile = "packages/providers/apple/src/imessage-incremental.test.ts";
+    expect(incremental.slice(0, 3)).toEqual(["scripts/run-check.mjs", "unit", incrementalFile]);
+    expect(incremental).toHaveLength(4);
+    expect(incremental[3]).toMatch(/^--testNamePattern=/u);
+    const title = incremental[3].slice("--testNamePattern=".length);
+    expect(title).toContain("cycle over several pages");
+    expect(readFileSync(incrementalFile, "utf8")).toContain(JSON.stringify(title));
+    expect(FOCUSED_UNIT_FILES).not.toContain(incrementalFile);
     expect(FOCUSED_UNIT_FILES).toContain(
       "packages/source-sdk/src/local-agent-session-file-close.test.ts",
     );
