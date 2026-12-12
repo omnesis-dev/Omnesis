@@ -354,7 +354,26 @@ describe("every source-owned tree on an ordinary stable gateway", () => {
           .map((device) => device.deviceId)
           .sort(),
       );
-      expect(rows[0]!.folder).toContain(current.label);
+      // Display labels retain case; compare the canonical container ids instead.
+      const published = db
+        .prepare<[string, string], { deviceId: string; folder: string; label: string }>(
+          `SELECT i.device_id AS deviceId, i.item_id AS folder, i.label
+           FROM source_filter_lists l JOIN source_filter_items i
+             ON i.source_id = l.source_id AND i.field = l.field
+               AND i.device_id = l.device_id AND i.generation = l.generation
+           WHERE l.source_id = ? AND l.field = ?`,
+        )
+        .all(sourceId, current.field)
+        .filter(
+          (item) =>
+            item.label === current.label ||
+            item.label.replaceAll("\\", "/").endsWith(`/${current.label}`),
+        );
+      const byDevice = (a: { deviceId: string }, b: { deviceId: string }) =>
+        a.deviceId.localeCompare(b.deviceId);
+      expect([...rows].sort(byDevice)).toEqual(
+        published.map(({ deviceId, folder }) => ({ deviceId, folder })).sort(byDevice),
+      );
       expect(new Set(rows.map((row) => row.folder)).size).toBe(1);
     } finally {
       db.close();
