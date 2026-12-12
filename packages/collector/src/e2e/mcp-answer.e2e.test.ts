@@ -56,6 +56,11 @@ const RELEASED_ANSWER =
   "The courier is Ridgeway Logistics.\n" +
   "Someone at Halden Press is expecting the pallet at the loading bay.";
 const execFileAsync = promisify(execFile);
+// See #1810 — completion waits include the idle cadence.
+// A held answer can wait for the completion worker's full 30-second idle
+// interval. Allow another 15 seconds for local transport and CI scheduling;
+// this is a bounded fixture wait, not a faster delivery promise.
+const NATIVE_COMPLETION_WAIT_MS = 30_000 + 15_000;
 
 describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
   let harness: SyntheticE2EHarness;
@@ -669,13 +674,22 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     const deliveryContext = { channel: "telegram", to: "fictional-recipient" };
     const runs: Array<{ sessionKey: string; message: string; deliver: boolean }> = [];
     let directSends = 0;
+    const integrationLogs: string[] = [];
+    const recordIntegrationLog = (message: string) => {
+      integrationLogs.push(
+        message.replace(/omn_[a-z]+_[A-Za-z0-9_-]+/g, "[credential]").slice(0, 1_024),
+      );
+      if (integrationLogs.length > 32) integrationLogs.shift();
+    };
 
     const startPlugin = async () => {
       const host = createFakeOpenClawHost({ runId: "fictional-approved-answer-run" });
+      const logger = { ...host.logger, warn: recordIntegrationLog, error: recordIntegrationLog };
       // Substitute only the external host. OAuth, task polling, the delivery
       // WebSocket and both plugin ledgers use their production implementations.
       const api = {
         ...host.api,
+        logger,
         runtime: {
           ...host.api.runtime,
           agent: {
@@ -713,7 +727,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       const service = host.services.find((candidate) => candidate.id === "omnesis-integration");
       const registered = host.tools.find((tool) => tool.options.name === "omnesis_answer");
       if (!service || !registered) throw new Error("Production OpenClaw plugin did not register.");
-      await service.start({ stateDir, logger: host.logger });
+      await service.start({ stateDir, logger });
       return { service, registered };
     };
 
@@ -747,7 +761,26 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
           method: "POST",
         },
       );
-      await expect.poll(() => runs.length, { timeout: 30_000 }).toBe(1);
+      try {
+        await expect.poll(() => runs.length, { timeout: NATIVE_COMPLETION_WAIT_MS }).toBe(1);
+      } catch (cause) {
+        const db = new Database(harness.getDbPath(), { readonly: true });
+        try {
+          const delivery =
+            db
+              .prepare(
+                `SELECT status, attempts, next_attempt_at, last_error, created_at, updated_at
+               FROM answer_completion_deliveries WHERE task_id = ?`,
+              )
+              .get(taskId) ?? null;
+          throw new Error(
+            `Held answer continuation missing: ${JSON.stringify({ delivery, integrationLogs, observedAt: Date.now() }).replace(/omn_[a-z]+_[A-Za-z0-9_-]+/g, "[credential]")}`,
+            { cause },
+          );
+        } finally {
+          db.close();
+        }
+      }
       expect(runs[0]).toMatchObject({ sessionKey, deliver: true });
       expect(runs[0]?.message).toContain("NS-4827-ALPHA");
       expect(directSends).toBe(0);
@@ -1043,7 +1076,7 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
       };
       try {
         await expect
-          .poll(completionSnapshot, { timeout: 30_000 })
+          .poll(completionSnapshot, { timeout: NATIVE_COMPLETION_WAIT_MS })
           .toMatchObject({ runs: 2, completion: { status: "delivered", last_error: null } });
       } catch (error) {
         const inbox = new Database(join(stateDir, "omnesis", "integration.sqlite"), {
