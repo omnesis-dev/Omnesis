@@ -449,8 +449,6 @@ export function createServer(
     agentDisabledReason?: string;
     /** Shared mutable deps object for agent routes. The caller mutates its properties to hot-swap the agent service at runtime without a restart. */
     agentRouteDeps?: import("./http/routes/agent.js").AgentRoutesDeps;
-    /** A committed approval decision can make a native answer completion ready. */
-    onPrivacyApprovalDecided?: () => void;
     /** Subscription service override (tests or a model-backed compiler). */
     subscriptionService?: SubscriptionService;
     /** Shared policy authority for fallback subscription wiring. */
@@ -2418,18 +2416,7 @@ export function createServer(
     }
   }
   opts?.onMcpHttpRuntime?.(mcpHttpRuntime);
-  mountPrivacyRoutes(app, agentDeps, () => {
-    portalSignals.publish("answers");
-    try {
-      opts?.onPrivacyApprovalDecided?.();
-    } catch (error) {
-      // The decision is already committed; the periodic drain remains its
-      // recovery path if this best-effort wake is unavailable.
-      log.warn(
-        `Could not wake answer completion delivery: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  });
+  mountPrivacyRoutes(app, agentDeps, () => portalSignals.publish("answers"));
   // OMNESIS.md. Defaulted from `configDir` the same way the privacy policy
   // store is below, so a server built with a config directory serves it
   // without the composition root having to pass the store twice.

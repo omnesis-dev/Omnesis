@@ -16,6 +16,7 @@ import { createServer } from "../server.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { directWriteGate } from "../write-gate.js";
 import { PrivacyAdminService } from "./admin-service.js";
+import { createApprovalHookAdapters } from "./approval-hook-adapters.js";
 import {
   AnswerCompletionDeliveryService,
   type AnswerCompletionTransport,
@@ -131,18 +132,18 @@ describe("approval completion scheduling", () => {
       if (failWake) throw new Error("fictional wake failure");
       periodic.kick(TASK_NAME);
     });
+    const privacyAdminService = new PrivacyAdminService({
+      db,
+      writeGate: writer,
+      policyStore: new PrivacyPolicyStore(directory, { db, writeGate: writer }),
+      now: () => Date.now(),
+      ...(withDecisionWake ? { onApprovalDecided: decisionWake } : {}),
+    });
     const options = {
       writeGate: writer,
-      agentRouteDeps: {
-        privacyAdminService: new PrivacyAdminService({
-          db,
-          writeGate: writer,
-          policyStore: new PrivacyPolicyStore(directory, { db, writeGate: writer }),
-        }),
-      },
-      ...(withDecisionWake ? { onPrivacyApprovalDecided: decisionWake } : {}),
+      agentRouteDeps: { privacyAdminService },
     };
-    // Exercise the real server's post-commit approval callback.
+    // Both owner HTTP decisions and hook decisions use this same service.
     const server = createServer(db, undefined, options);
     resources.app = server;
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -215,6 +216,12 @@ describe("approval completion scheduling", () => {
       },
       releasePrepare: () => releasePrepare?.(),
       row: () => db.prepare("SELECT status, attempts FROM answer_completion_deliveries").get(),
+      decideThroughHook: async (action: "approve" | "deny" = "approve") => {
+        const adapter = createApprovalHookAdapters({ privacyAdminService })[0]!;
+        const pending = await adapter.get("cadence-approval");
+        if (!pending) throw new Error("Fictional approval is missing");
+        return adapter.resolve(pending.id, action, pending);
+      },
       decide: (action: "approve" | "deny" = "approve", id = "cadence-approval") =>
         server.request(`/admin/privacy/approvals/${id}/${action}`, {
           method: "POST",
@@ -245,7 +252,11 @@ describe("approval completion scheduling", () => {
       expect(f.row()).toEqual({ status: "pending", attempts: 0 });
       expect(f.calls).toEqual([]);
       expect(f.decisionWake).not.toHaveBeenCalled();
-      expect((await f.decide(action)).status).toBe(200);
+      const response = await f.decide(action);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        status: action === "approve" ? "released" : "denied",
+      });
       await vi.advanceTimersByTimeAsync(0);
       expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
       expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
@@ -253,6 +264,32 @@ describe("approval completion scheduling", () => {
       expect(f.enqueuePriorities).toEqual(["background", "background"]);
     },
   );
+
+  it.each(["approve", "deny"] as const)(
+    "wakes delivery after the approval hook commits %s through the shared service",
+    async (action) => {
+      const f = fixture(true);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(f.calls).toEqual([]);
+      await expect(f.decideThroughHook(action)).resolves.toMatchObject({
+        status: action === "approve" ? "released" : "denied",
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.calls).toEqual(["answer-completion.prepare", "answer-completion.commit"]);
+      expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
+      expect(f.decisionWake).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("preserves the hook acknowledgement when its post-commit wake fails", async () => {
+    const f = fixture(true, true);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await expect(f.decideThroughHook()).resolves.toMatchObject({ status: "released" });
+    expect(f.decisionWake).toHaveBeenCalledOnce();
+    expect(f.row()).toEqual({ status: "pending", attempts: 0 });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.row()).toEqual({ status: "delivered", attempts: 1 });
+  });
 
   it("does not wake delivery when the approval does not exist", async () => {
     const f = fixture(true);

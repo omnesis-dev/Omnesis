@@ -1686,6 +1686,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
     notifyPrivacyApproval: (approvalId) => privacyApprovalNotifier.notify(approvalId),
     onPrivacyApprovalHeld: () => portalSignals.publish("answers"),
+    onPrivacyApprovalDecided: () => scheduler.kickPeriodic("privacy.completionDeliveryDrain"),
     onPrivacyEgressRecorded: () => portalSignals.publish("answers"),
     // Slow-answer push: an agent turn requested with `notifyAfterMs` that
     // outlives its budget delivers the finished answer over APNs.
@@ -3166,7 +3167,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     previewStore,
     localMcp: () => localMcp.state(),
     portalSignals,
-    onPrivacyApprovalDecided: () => scheduler.kickPeriodic("privacy.completionDeliveryDrain"),
     onDoctorCleanupOwner: (owner) => {
       doctorCleanupOwner = owner;
     },
