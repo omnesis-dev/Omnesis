@@ -18,6 +18,24 @@ private final class DesktopLiveScrollCounts: @unchecked Sendable {
     }
 }
 
+@MainActor
+private final class DesktopWheelMovement {
+    private let origin: CGFloat
+    private let pixel: CGFloat
+    private(set) var firstMovementUp: Bool?
+
+    init(distance: CGFloat, pixel: CGFloat) {
+        origin = distance
+        self.pixel = pixel
+    }
+
+    func observe(_ distance: CGFloat) {
+        if firstMovementUp == nil, abs(distance - origin) > pixel {
+            firstMovementUp = distance < origin
+        }
+    }
+}
+
 /// Local native input only: never posts events to the session or changes focus.
 @MainActor
 enum DesktopScrollInput {
@@ -174,6 +192,14 @@ enum DesktopScrollInput {
         func topDistance() -> CGFloat {
             document.isFlipped ? document.visibleRect.minY - document.bounds.minY : document.bounds.maxY - document.visibleRect.maxY
         }
+        let movement = DesktopWheelMovement(distance: topDistance(), pixel: 1 / window.backingScaleFactor)
+        let postedBoundsChanges = clip.postsBoundsChangedNotifications
+        clip.postsBoundsChangedNotifications = true
+        let movementObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { movement.observe(topDistance()) }
+        }
         func rectangle(_ rect: NSRect) -> [String: Double] {
             ["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)]
         }
@@ -236,7 +262,6 @@ enum DesktopScrollInput {
             ]) { _, new in new })
         }
         var beganDelivered = false, endedDelivered = false
-        var firstMovementUp: Bool?
         var outcome = "interrupted"
         defer {
             if beganDelivered, !endedDelivered {
@@ -248,12 +273,14 @@ enum DesktopScrollInput {
                 }
             }
             observers.forEach { NotificationCenter.default.removeObserver($0) }
+            NotificationCenter.default.removeObserver(movementObserver)
+            clip.postsBoundsChangedNotifications = postedBoundsChanges
             let record: [String: Any] = [
                 "outcome": outcome,
                 "plannedChangedPackets": changed.count,
                 "beganDelivered": beganDelivered,
                 "endedDelivered": endedDelivered,
-                "firstMovementUp": firstMovementUp as Any? ?? NSNull(),
+                "firstMovementUp": movement.firstMovementUp as Any? ?? NSNull(),
                 "liveScrollNotifications": counts.snapshot,
                 "packets": packets,
             ]
@@ -270,7 +297,6 @@ enum DesktopScrollInput {
         for packet in changed {
             try Task.checkCancellation()
             try require(ownsTarget(), "The local input target changed during gesture delivery")
-            let before = topDistance()
             try deliver(packet)
             try await Task.sleep(for: .milliseconds(16))
             let after = topDistance()
@@ -278,15 +304,27 @@ enum DesktopScrollInput {
             packets[packets.count - 1]["clipBoundsAfterYield"] = rectangle(clip.bounds)
             packets[packets.count - 1]["documentBoundsAfterYield"] = rectangle(document.bounds)
             packets[packets.count - 1]["visibleRectAfterYield"] = rectangle(document.visibleRect)
-            if firstMovementUp == nil, abs(after - before) > 1 / window.backingScaleFactor {
-                firstMovementUp = after < before
-                try require(firstMovementUp == true, "The first actual wheel movement was not toward the document top")
-            }
+            try require(movement.firstMovementUp != false, "The first actual wheel movement was not toward the document top")
         }
         try deliver(ended)
         endedDelivered = true
-        await Task.yield()
-        try require(firstMovementUp == true, "The local gesture produced no verified upward native movement")
+        // Packet pacing is not an AppKit completion signal: native movement may arrive after ended.
+        let deadline = ContinuousClock.now + .seconds(8)
+        while movement.firstMovementUp == nil || counts.snapshot["ended", default: 0] == 0 {
+            try Task.checkCancellation()
+            try require(
+                ownsTarget() && scroll.documentView === document && scroll.contentView === clip,
+                "The local input target changed while native scrolling completed"
+            )
+            try require(movement.firstMovementUp != false, "The first actual wheel movement was not toward the document top")
+            try require(ContinuousClock.now < deadline, "The local gesture did not complete its actual native movement")
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try require(
+            ownsTarget() && scroll.documentView === document && scroll.contentView === clip,
+            "The local input target changed while native scrolling completed"
+        )
+        try require(movement.firstMovementUp == true, "The local gesture produced no verified upward native movement")
         outcome = "delivered"
     }
 }
