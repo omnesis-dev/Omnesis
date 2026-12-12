@@ -90,8 +90,12 @@ public final class AccessClient: Sendable {
             let name: String
             let rules: [AccessGrantRule]
             let expectedRevision: Int
-            let expectedFilterRevisions: [String: Int]
+            let expectedFilterRevisions: [String: Int]?
         }
+        // Gateways predating filters reject unknown keys. Retain the concurrency check
+        // when adding the first filter or removing a previously filtered capability.
+        let checksFilters = expectedFilterRevisions.values.contains { $0 > 0 }
+            || rules.contains { !$0.scopePolicies.isEmpty || ($0.filterRevision ?? 0) > 0 }
         return try await saveLevel(
             method: "PATCH",
             path: "/admin/access/levels/\(percentEncode(id))",
@@ -99,7 +103,7 @@ public final class AccessClient: Sendable {
                 name: name,
                 rules: rules,
                 expectedRevision: expectedRevision,
-                expectedFilterRevisions: expectedFilterRevisions
+                expectedFilterRevisions: checksFilters ? expectedFilterRevisions : nil
             ))
         )
     }

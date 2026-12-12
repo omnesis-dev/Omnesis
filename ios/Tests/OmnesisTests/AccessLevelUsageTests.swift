@@ -119,7 +119,10 @@ final class AccessLevelUsageTests: XCTestCase {
         let inUse = GatewayClient.Error.serverError(status: 409, body: #"{"error":"level-in-use"}"#)
         XCTAssertEqual(accessLevelDeletionFailureMessage(inUse), "Move its connections and integrations off it first.")
         XCTAssertNil(accessLevelDeletionFailureMessage(GatewayClient.Error.notFound))
-        XCTAssertEqual(accessLevelDeletionFailureMessage(GatewayClient.Error.forbidden), "The access level could not be deleted.")
+        let guidance = "This gateway does not allow this phone to change access levels. Open Settings → Access in the Omnesis portal."
+        XCTAssertEqual(accessLevelDeletionFailureMessage(GatewayClient.Error.forbidden), guidance)
+        XCTAssertEqual(accessLevelSaveFailure(GatewayClient.Error.forbidden, isEditing: false), .refused(guidance))
+        XCTAssertEqual(accessLevelSaveFailure(GatewayClient.Error.forbidden, isEditing: true), .refused(guidance))
         XCTAssertEqual(
             accessLevelDeletionFailureMessage(GatewayClient.Error.serverError(status: 500, body: #"{"error":"level-in-use"}"#)),
             "The access level could not be deleted."

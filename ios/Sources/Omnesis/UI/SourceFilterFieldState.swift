@@ -16,9 +16,10 @@ struct SourceFilterFieldStateView: View {
     var starting = false
     var problem: String?
     let resync: () -> Void
+    @State private var confirmResync = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             switch state {
             case .listPending(let text):
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -46,7 +47,20 @@ struct SourceFilterFieldStateView: View {
                 .accessibilityElement(children: .combine)
             case .needsResync(_, let text):
                 sentence(text)
-                Button(sourceFilterResyncTitle(sourceName), action: resync).buttonStyle(AccessSecondaryButtonStyle())
+                Text(String(localized: "This can take hours or days. You can close this screen and return to check progress."))
+                    .accessText(.rowSecondary, color: AccessUI.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(sourceFilterResyncTitle(sourceName)) { confirmResync = true }
+                    .buttonStyle(AccessSecondaryButtonStyle())
+                    .padding(.top, 8)
+                    .alert("Resync this account?", isPresented: $confirmResync) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Start resync", action: resync)
+                    } message: {
+                        Text(
+                            "Rereading the whole account can take hours or days. Your sharing settings stay in effect."
+                        )
+                    }
                 AccessProblemText(text: problem, top: 0)
             default:
                 state.text.map(sentence)
@@ -122,7 +136,7 @@ struct SourceFilterRetryLine: View {
 }
 
 #if DEBUG
-#Preview("Needs a resync") {
+#Preview("Confirm a long account resync") {
     SourceFilterFieldStateView(
         state: .needsResync(cost: nil, text: "Label filters need Gmail to be resynced. Search keeps working meanwhile."),
         sourceName: "Gmail"

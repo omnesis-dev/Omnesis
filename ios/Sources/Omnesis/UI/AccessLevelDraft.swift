@@ -536,7 +536,12 @@ func accessLevelMutationCode(_ error: Error) -> String? {
 /// can act on, such as a filter entry on a field that is not ready.
 enum AccessLevelSaveFailure: Equatable { case nameTaken, levelInUse, missingLevel, revisionConflict, refused(String), other }
 
+/// A gateway can allow phone approvals while reserving access-level changes for its portal.
+let accessLevelPortalGuidance =
+    String(localized: "This gateway does not allow this phone to change access levels. Open Settings → Access in the Omnesis portal.")
+
 func accessLevelSaveFailure(_ error: Error, isEditing: Bool) -> AccessLevelSaveFailure {
+    if error as? GatewayClient.Error == .forbidden { return .refused(accessLevelPortalGuidance) }
     if isEditing, error as? GatewayClient.Error == .notFound { return .missingLevel }
     switch accessLevelMutationCode(error) {
     case "level-name-taken": return .nameTaken

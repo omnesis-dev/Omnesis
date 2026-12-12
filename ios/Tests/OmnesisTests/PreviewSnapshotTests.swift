@@ -11044,18 +11044,14 @@ final class PreviewSnapshotTests: XCTestCase {
         accessGallery("filter-needs-resync") {
             PreviewMocks.accessFilterEditor(
                 PreviewMocks.accessGmail,
-                policy: PreviewMocks.accessSharingPolicy(PreviewMocks.accessGmail, []),
-                step: .matches,
-                session: PreviewMocks.accessLabelSession
+                policy: nil
             )
         }
         accessGallery("filter-resyncing") {
             PreviewMocks.accessFilterEditor(
                 PreviewMocks.accessDrive,
-                policy: PreviewMocks.accessSharingPolicy(PreviewMocks.accessDrive, []),
-                editor: PreviewMocks.accessDriveResyncingEditor,
-                step: .matches,
-                session: PreviewMocks.accessDriveFolderSession
+                policy: PreviewMocks.accessDrivePolicy,
+                editor: PreviewMocks.accessDriveResyncingEditor
             )
         }
         accessGallery("filter-account-not-connected") {

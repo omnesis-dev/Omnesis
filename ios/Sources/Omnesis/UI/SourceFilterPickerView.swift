@@ -250,21 +250,6 @@ struct SourceFilterPickerView: View {
         if declaration?.isTree == true, query.isEmpty { folderLocation }
         let rows = pickerRows
         let offersIdentifier = !(declaration?.identifiers ?? []).isEmpty
-        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-            optionRow(row.option, last: index == rows.count - 1 && !offersIdentifier).id(row.id)
-        }
-        if let next = options?.nextCursor {
-            Button { Task { await load(cursor: next) } } label: {
-                Text(String(localized: "Load more")).accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .disabled(loading)
-        }
-        if !loading, error == nil, options?.items.isEmpty == true {
-            Text(scopePickerEmptyText(declaration?.noun.many ?? String(localized: "items"), searching: !query.isEmpty))
-                .accessText(.rowSecondary, color: AccessUI.secondary)
-                .padding(.vertical, 12)
-        }
         if offersIdentifier {
             Button { enteringIdentifier = true } label: {
                 HStack(spacing: AccessUI.iconGap) {
@@ -277,6 +262,21 @@ struct SourceFilterPickerView: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+        }
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            optionRow(row.option, last: index == rows.count - 1).id(row.id)
+        }
+        if let next = options?.nextCursor {
+            Button { Task { await load(cursor: next) } } label: {
+                Text(String(localized: "Load more")).accessText(.rowTitle, color: Theme.accent).frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .disabled(loading)
+        }
+        if !loading, error == nil, options?.items.isEmpty == true {
+            Text(scopePickerEmptyText(declaration?.noun.many ?? String(localized: "items"), searching: !query.isEmpty))
+                .accessText(.rowSecondary, color: AccessUI.secondary)
+                .padding(.vertical, 12)
         }
     }
 
@@ -504,6 +504,10 @@ extension SourceFilterPickerView {
                     selection: $identifierType
                 )
             }
+            Text(scopeIdentifierTypeName(identifierType))
+                .accessText(.rowTitle)
+                .accessibilityHidden(true)
+                .padding(.top, 4)
             TextField(identifierPlaceholder, text: $typed, prompt: Text(identifierPlaceholder).foregroundStyle(AccessUI.secondary))
                 .accessibilityLabel(scopeIdentifierTypeName(identifierType))
                 .textInputAutocapitalization(.never)
@@ -512,12 +516,15 @@ extension SourceFilterPickerView {
                 .modifier(AccessFieldChrome())
                 .onSubmit { Task { await addTyped() } }
             AccessProblemText(text: typedProblem, top: 0)
-            Text(String(localized: "Only content that matches exactly what you enter is matched."))
+            Text(String(localized: "This matches only the value you enter. A person includes all known identifiers for this source."))
                 .accessText(.rowSecondary, color: AccessUI.secondary)
             HStack(spacing: 24) {
                 Button { Task { await addTyped() } } label: {
                     let enabled = !typed.trimmingCharacters(in: .whitespaces).isEmpty && !checkingIdentifier
-                    Text(String(localized: "Add")).accessText(.button, color: enabled ? Theme.accent : AccessUI.muted).frame(minHeight: 44)
+                    Text(String(localized: "Add")).accessText(.button, color: enabled ? Theme.accent : AccessUI.muted).frame(
+                        minWidth: 44,
+                        minHeight: 44
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || checkingIdentifier)
@@ -569,7 +576,7 @@ extension SourceFilterPickerView {
     }.environment(AppStore.preview())
 }
 
-#Preview("Typed phone number refused") {
+#Preview("Exact phone number with validation error") {
     NavigationStack {
         SourceFilterPickerView(
             source: PreviewMocks.accessWhatsApp,
