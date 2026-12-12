@@ -248,5 +248,5 @@ internal fun rememberFilterEditor(session: FilterEditorSession, sourceId: String
     val editor = known[sourceId].takeIf { fresh }
     val waiting = editor != null && (editor.retryAfterMs != null || editor.resync?.state == FilterFieldState.RESYNCING || editor.fields.any { it.state.settling })
     AccessAutoRefresh(active && waiting, editor?.retryAfterMs ?: ACCESS_REFRESH_INTERVAL_MILLIS) { refresh += 1 }
-    return FilterEditorState(editor, failure, retry = { retry += 1 }, refresh = { refresh += 1 })
+    return FilterEditorState(editor, failure, retry = { fresh = false; retry += 1 }, refresh = { refresh += 1 })
 }

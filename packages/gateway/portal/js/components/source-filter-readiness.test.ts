@@ -30,7 +30,7 @@ const editor = (state: Record<string, unknown>) => ({
   retryAfterMs: 25,
 });
 
-test("the page keeps reread progress visible outside a modal and announces readiness", async () => {
+test("the source page shows reread progress only until filters are ready", async () => {
   api.getSourceFilterEditor.mockResolvedValueOnce(editor({ status: "resyncing", processed: 12, total: 50, text: "Reading archive: 12 of about 50." }))
     .mockResolvedValue(editor({ status: "ready" }));
   await act(async () => render(h(SourceFilterReadinessSummary, { sourceId: "fictional:archive" }), host));
@@ -39,7 +39,7 @@ test("the page keeps reread progress visible outside a modal and announces readi
   expect(host.querySelector("progress")?.getAttribute("value")).toBe("12");
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-  expect(host.textContent).toContain("Source filters are ready.");
+  expect(host.querySelector(".source-filter-readiness")).toBeNull();
   expect(host.querySelector("progress")).toBeNull();
 });
 
@@ -60,7 +60,7 @@ test("a temporary failed refresh keeps polling until the gateway reports readine
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   }
-  expect(host.textContent).toContain("Source filters are ready.");
+  expect(host.querySelector(".source-filter-readiness")).toBeNull();
   expect(api.getSourceFilterEditor.mock.calls.length).toBeGreaterThanOrEqual(3);
 });
 

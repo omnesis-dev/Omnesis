@@ -11041,6 +11041,9 @@ final class PreviewSnapshotTests: XCTestCase {
                 PreviewMocks.accessDrive, policy: PreviewMocks.accessDrivePolicy, preview: PreviewMocks.accessDrivePreview, step: .review
             )
         }
+        accessGallery("filter-resync-unavailable") {
+            PreviewMocks.accessFilterEditor(PreviewMocks.accessGmail, policy: nil, editorError: SourceResyncError.notOffered)
+        }
         accessGallery("filter-needs-resync") {
             PreviewMocks.accessFilterEditor(
                 PreviewMocks.accessGmail,

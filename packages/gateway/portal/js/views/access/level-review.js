@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { SourceFilterReadinessSummary } from "../../components/source-filter-fields.js";
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
 import {
@@ -143,7 +142,6 @@ function BoundaryLine({ rule, source, state, header = null }) {
         <${BoundaryPill} rule=${rule} source=${source} policy=${policy} active=${active} />
       </span>
     </div>
-    ${policy ? html`<${SourceFilterReadinessSummary} sourceId=${sourceId(source)} />` : null}
     ${counted ? html`<${HiddenRecordLines} data=${counted} policy=${policy} />` : null}`;
 }
 

@@ -115,8 +115,10 @@ class SourceFilterClientTest {
         assertTrue(server.takeRequest().path!!.endsWith("/admin/access/source-filters/identifiers"))
     }
     @Test fun aResyncInPlaceAsksForThatModeOnTheResyncRoute() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[{"id":"gmail:one","type":"gmail","resyncModes":["in-place"]}]}"""))
         server.enqueue(MockResponse().setBody("""{"mode":"in-place"}"""))
         client().resyncSource("gmail:one", ResyncMode.IN_PLACE)
+        assertEquals("/admin/sources", server.takeRequest().path)
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertTrue(request.path!!.endsWith("/resync"))

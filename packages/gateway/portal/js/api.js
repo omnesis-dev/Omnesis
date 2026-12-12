@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { t } from "./lib/i18n.js";
+import { offeredModes } from "./lib/resync-options.js";
 import { clearScopeLabels } from "./components/source-filter-labels.js";
 
 import { portalDeviceName, portalInstallId } from "./lib/storage.js";
@@ -1340,7 +1342,7 @@ export async function getAdminSources(signal) {
   // The canonical Page<T> shape — { items, pageInfo } — plus `pendingRemovals`,
   // the sources that have been removed but whose data is still being deleted.
   // Those have no `sources` row left to appear in `items`.
-  const data = await request("GET", "/admin/sources", { signal });
+  const data = await request("GET", "/admin/sources", { signal, cache: "no-store" });
   return {
     items: data.items ?? data.sources ?? [],
     pageInfo: data.pageInfo,
@@ -1420,10 +1422,19 @@ export const getSourceWatermark = (sourceId) =>
  * RESYNC_NOT_PER_DEVICE (a per-device resync on a source whose mode has no
  * per-device cursor) or RESYNC_PUSH_ONLY.
  */
-export const resyncSource = (sourceId, { deviceId, mode }) =>
-  request("POST", `/admin/sources/${encodeURIComponent(sourceId)}/resync`, {
+export async function resyncSource(sourceId, { deviceId, mode }) {
+  // A portal tab can outlive its gateway. Recheck before posting, including
+  // when a filter editor starts a resync without opening the source dialog.
+  const { items } = await getAdminSources();
+  const source = items.find((row) => row.id === sourceId);
+  const memberGone = deviceId !== undefined &&
+    (!deviceId || !Array.isArray(source?.members) || !source.members.includes(deviceId));
+  if (memberGone || !offeredModes(source, deviceId).includes(mode))
+    throw new Error(t("sources.resync.unavailable"));
+  return request("POST", `/admin/sources/${encodeURIComponent(sourceId)}/resync`, {
     body: deviceId ? { deviceId, mode } : { mode },
   });
+}
 
 export const removeAdminSource = (sourceId) =>
   request("DELETE", `/admin/sources/${encodeURIComponent(sourceId)}`);

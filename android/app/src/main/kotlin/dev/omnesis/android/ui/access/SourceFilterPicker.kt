@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.annotation.StringRes
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIconModel
+import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -242,6 +243,15 @@ internal val FilterEditor.matchesReady: Boolean
 internal fun FilterPreparation(loaded: FilterEditorState, session: FilterEditorSession, id: String, source: String) {
     val editor = loaded.editor
     var requested by remember(session, id) { mutableStateOf(false) }
+    var unavailable by remember(session, id) { mutableStateOf(false) }
+    if (unavailable) {
+        AccessNotice(stringResource(R.string.access_filter_resync_unavailable), error = true)
+        AccessTextAction(stringResource(R.string.access_filter_refresh)) {
+            unavailable = false
+            loaded.retry()
+        }
+        return
+    }
     if (editor == null) {
         val failure = loaded.failure
         if (failure == null) AccessProgressLine(stringResource(R.string.access_state_loading))
@@ -262,9 +272,13 @@ internal fun FilterPreparation(loaded: FilterEditorState, session: FilterEditorS
                 Text(stringResource(R.string.access_filter_wait), style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
             }
             FilterFieldStateBlock(resync, source) {
-                session.resync(id)
-                requested = true
-                loaded.refresh()
+                try {
+                    session.resync(id)
+                    requested = true
+                    loaded.refresh()
+                } catch (_: ResyncNotOffered) {
+                    unavailable = true
+                }
             }
         } else {
             editor.profileText?.let { AccessNotice(it) }

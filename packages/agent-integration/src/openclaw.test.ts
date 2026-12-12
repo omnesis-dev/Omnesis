@@ -150,7 +150,15 @@ describe("who owns an answer's identity", () => {
 });
 
 describe("answer completion transport during a rolling upgrade", () => {
-  async function setupCompletion(chat = false) {
+  async function setupCompletion(
+    chat = false,
+    duringStart?: (context: {
+      delivery: AnswerCompletionDelivery;
+      run: () => Promise<void>;
+      stateDir: string;
+      fake: ReturnType<typeof api>;
+    }) => Promise<void>,
+  ) {
     const stateDir = mkdtempSync(join(tmpdir(), "omnesis-openclaw-completion-transport-"));
     tempDirs.push(stateDir);
     mkdirSync(join(stateDir, "omnesis"));
@@ -189,7 +197,6 @@ describe("answer completion transport during a rolling upgrade", () => {
       start(context: { stateDir: string; logger: { warn(message: string): void } }): Promise<void>;
       stop(): Promise<void>;
     };
-    await service.start({ stateDir, logger: { warn: vi.fn() } });
     const routes = new OpenClawCompletionRoutes(
       join(stateDir, "omnesis", "answer-completion-routes.sqlite"),
     );
@@ -231,8 +238,105 @@ describe("answer completion transport during a rolling upgrade", () => {
       taskId: "task_completion",
       nativeConversationId: "native_completion",
     };
-    return { fake, service, delivery, stateDir, run: () => completionStarter!(delivery) };
+    const run = () => completionStarter!(delivery);
+    const starting = service.start({ stateDir, logger: { warn: vi.fn() } });
+    try {
+      await duringStart?.({ delivery, run, stateDir, fake });
+      await starting;
+    } catch (error) {
+      await starting.catch(() => {});
+      await service.stop();
+      throw error;
+    }
+    return { fake, service, delivery, stateDir, run };
   }
+
+  test("retries the same held chat completion after startup without losing or duplicating it", async () => {
+    let releaseHealth!: () => void;
+    const healthGate = new Promise<void>((resolve) => {
+      releaseHealth = resolve;
+    });
+    vi.spyOn(PinnedGatewayHttpClient.prototype, "requestJson").mockImplementation(async () => {
+      await healthGate;
+      return { status: "ok", experimental: false };
+    });
+    vi.spyOn(NativeAnswerMcpClient.prototype, "listTools").mockResolvedValue([]);
+    vi.spyOn(SerializedIntegrationAuthProvider.prototype, "renew").mockResolvedValue();
+    vi.spyOn(NativeAnswerMcpClient.prototype, "getTask").mockResolvedValue({
+      workflowId: "wf_fictional",
+      conversationId: "conv_fictional",
+      taskId: "task_completion",
+      status: "released",
+      releaseId: "release_fictional",
+      answer: "Fictional approved answer.",
+    });
+    let inbox: DurableIntegrationInbox | undefined;
+    try {
+      const { fake, service, delivery, run } = await setupCompletion(true, async (context) => {
+        inbox = new DurableIntegrationInbox(
+          join(context.stateDir, "omnesis", "integration.sqlite"),
+        );
+        try {
+          // The v4 delivery can arrive as soon as its socket connects, while
+          // the public capability probe still holds the service's current slot.
+          inbox.prepareAnswerCompletion(context.delivery);
+          await expect(
+            inbox.commitAnswerCompletion(context.delivery.deliveryId, context.run),
+          ).rejects.toThrow("integration service is not running");
+          expect(inbox.getAnswerCompletionState(context.delivery.deliveryId)).toBe("starting");
+          expect(context.fake.runtime.subagent.run).not.toHaveBeenCalled();
+        } finally {
+          releaseHealth();
+        }
+      });
+      try {
+        // The gateway already retries failed commits with this same identity.
+        // Preserve the finite ambiguous-start budget rather than refunding it.
+        await expect(
+          inbox!.commitAnswerCompletion(delivery.deliveryId, run),
+        ).resolves.toMatchObject({ status: "accepted", duplicate: false });
+        await expect(
+          inbox!.commitAnswerCompletion(delivery.deliveryId, run),
+        ).resolves.toMatchObject({ status: "accepted", duplicate: true });
+        expect(fake.runtime.subagent.run).toHaveBeenCalledTimes(1);
+        expect(fake.runtime.subagent.run).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionKey: "agent:main:telegram:dm:fictional",
+            idempotencyKey: `answer-completion:${delivery.deliveryId}`,
+            assertCurrent: expect.any(Function),
+          }),
+        );
+      } finally {
+        await service.stop();
+      }
+    } finally {
+      releaseHealth();
+      inbox?.close();
+    }
+  });
+
+  test("keeps stopped completion attempts bounded without invoking the native host", async () => {
+    vi.spyOn(NativeAnswerMcpClient.prototype, "listTools").mockResolvedValue([]);
+    vi.spyOn(PinnedGatewayHttpClient.prototype, "requestJson").mockResolvedValue({ status: "ok" });
+    vi.spyOn(SerializedIntegrationAuthProvider.prototype, "renew").mockResolvedValue();
+    const { fake, service, delivery, stateDir, run } = await setupCompletion(true);
+    await service.stop();
+    const inbox = new DurableIntegrationInbox(join(stateDir, "omnesis", "integration.sqlite"));
+    try {
+      inbox.prepareAnswerCompletion(delivery);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await expect(inbox.commitAnswerCompletion(delivery.deliveryId, run)).rejects.toThrow(
+          "integration service is not running",
+        );
+      }
+      await expect(inbox.commitAnswerCompletion(delivery.deliveryId, run)).rejects.toMatchObject({
+        name: "AmbiguousDeliveryError",
+      });
+      expect(fake.runtime.subagent.run).not.toHaveBeenCalled();
+    } finally {
+      inbox.close();
+    }
+  });
 
   test("retrieves a completion through the installation OAuth principal", async () => {
     const tokens: string[] = [];

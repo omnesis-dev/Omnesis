@@ -2692,7 +2692,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>Resync</td>
                 <td>
                   <strong>Resync…</strong>, or <code>omnesis sources resync &lt;id&gt;</code>.<br />
-                  Reads the source again from the start, in one of two ways.
+                  Reads the source again from the start, in one of two ways. If the gateway does not
+                  list the available modes, the portal blocks resync. Update the gateway and reload
+                  the portal before trying again.
                   <strong>In place</strong>, the default, deletes nothing: each item updates the
                   record already indexed, so records keep their place, items you deleted one by one
                   stay deleted, and search keeps working meanwhile. Use it to pick up anything a
@@ -2704,10 +2706,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   is empty until it finishes, and items you had deleted one by one come back. Use it
                   when the indexed data must be rebuilt. The CLI asks before a from-scratch resync;
                   pass <code>--yes</code> in scripts. <strong>Resync</strong> on a source's page in
-                  the mobile apps offers the same two ways, in place selected. Pages captured by the
-                  browser extension cannot be resynced, because the gateway has nowhere to fetch
-                  them again from. A phone source has no Resync in the portal: resync it from the
-                  CLI or the mobile apps, and the phone sends its data again.
+                  the mobile apps offers the same two ways when supported. Before starting an
+                  in-place resync, the app checks that the gateway still offers it for that account.
+                  If it cannot confirm support, nothing starts. Update the gateway and reopen the
+                  account before trying again. Pages captured by the browser extension cannot be
+                  resynced, because the gateway has nowhere to fetch them again from. A phone source
+                  has no Resync in the portal: resync it from the CLI or the mobile apps, and the
+                  phone sends its data again.
                 </td>
               </tr>
               <tr>
@@ -2955,7 +2960,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           and leaves the others alone. In place, that member's sync progress starts over and nothing
           is deleted. From scratch applies to a per-device source only: that member's data is
           deleted and synced again. A member of a shared source is always resynced in place, because
-          the data is shared; resync the whole source to rebuild it from scratch.
+          the data is shared. Resync the whole source to rebuild it from scratch. If the selected
+          device leaves while the dialog is open, the portal cancels the request.
         </p>
         <p>
           If shared members disagree about whether an item was deleted — one reports it gone while

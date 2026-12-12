@@ -5,7 +5,6 @@
 // and table, and a document's filter details and access view.
 
 export const filters = {
-  "filters.fields.ready": "I filtri della sorgente sono pronti.",
   // Shared by the filter components
   "filters.common.loading": "Caricamento…",
   "filters.common.tryAgain": "Riprova",
@@ -25,6 +24,8 @@ export const filters = {
   "filters.editor.modeExcept": "Tutto tranne i contenuti corrispondenti",
   "filters.editor.modeExceptDetail": "Continua per scegliere i filtri che stabiliscono quali contenuti non vengono mai condivisi.",
   "filters.editor.removesSaved": "In questo modo il filtro salvato per questo account viene rimosso.",
+  "filters.editor.viewSaved": "Visualizza filtro salvato",
+  "filters.editor.savedKept": "Il filtro salvato resta attivo. Scegli tutti i contenuti solo se vuoi rimuoverlo.",
   "filters.editor.selectedHeading": "Filtri selezionati",
   "filters.editor.selectedCount": { one: "{n} selezionato", other: "{n} selezionati" },
   "filters.editor.searchAbove": "Cerca qui sopra per scegliere i contenuti corrispondenti.",
@@ -48,6 +49,8 @@ export const filters = {
   "filters.fields.notInList": "Non più presente in questo account",
   "filters.fields.nameUnavailable": "Nome non disponibile",
   "filters.fields.loadError": "Impossibile caricare i filtri di questo account.",
+  "filters.fields.duration": "Una risincronizzazione completa può richiedere ore o giorni. Puoi chiudere la finestra e tornare per controllare i progressi. Le opzioni di filtro appariranno al termine.",
+  "filters.fields.start": "Avvia risincronizzazione",
   "filters.fields.resync": "Risincronizza {source}",
   "filters.fields.resyncing": "Risincronizzazione di {source}…",
 
@@ -70,7 +73,7 @@ export const filters = {
   "filters.picker.empty": "Nessun elemento ({nouns}) qui.",
   "filters.picker.loadMore": "Carica altri",
   "filters.picker.personScope": "Selezionare una persona include tutti i suoi numeri e indirizzi noti riconoscibili da questa sorgente. Gli identificatori vengono salvati nel filtro; quelli appresi in seguito non vengono aggiunti automaticamente.",
-  "filters.identifier.exactOnly": "Aggiungere un identificatore corrisponde solo a quel numero, indirizzo o dominio. Non include gli altri identificatori della persona.",
+  "filters.identifier.exactOnly": "Solo questo valore esatto viene incluso. Altri indirizzi e numeri restano separati.",
   "filters.picker.matchedBy": {
     one: "Corrisponde tramite questo indirizzo",
     other: "Corrisponde tramite uno qualsiasi di questi {n} indirizzi",

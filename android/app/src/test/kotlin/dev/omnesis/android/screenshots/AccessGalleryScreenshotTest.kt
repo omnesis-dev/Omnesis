@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.dto.*
 import dev.omnesis.android.ui.access.*
 import dev.omnesis.android.ui.common.Loadable
@@ -109,6 +110,8 @@ class AccessGalleryScreenshotTest {
     fun filterNeedsResyncDark() = render("filter_needs_resync", dark = true) { stateOf(fixture.gmailSource, fixture.gmailNeedsResync) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
     fun filterNeedsResyncLight() = render("filter_needs_resync", dark = false) { stateOf(fixture.gmailSource, fixture.gmailNeedsResync) }
+    @Test fun filterStaleDark() = staleResync(dark = true)
+    @Test fun filterStaleLight() = staleResync(dark = false)
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
     fun filterResyncingDark() = render("filter_resyncing", dark = true) { stateOf(fixture.driveSource, mapOf(AccessLevelScreenshotTest.DRIVE_FOLDERS to fixture.driveResyncing)) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
@@ -314,6 +317,26 @@ class AccessGalleryScreenshotTest {
         SourceFilterPicker(fixture.driveSource, fixture.gateway, onClose = {}, initialSelection = listOf(fixture.projects.ref),
             state = remember { SourceFilterPickerState(AccessLevelScreenshotTest.DRIVE_FOLDERS).apply { open(fixture.projects) } }, icon = fixture.icons(fixture.driveSource.id), nameFor = fixture.names) {}
     }
+    private fun staleResync(dark: Boolean) {
+        val account = fixture.gmailSource
+        val original = fixture.gatewayFor(states = mapOf(account.id to fixture.gmailNeedsResync))
+        val gateway = object : FilterEditorGateway by original {
+            override suspend fun resync(sourceId: String): Unit = throw ResyncNotOffered()
+        }
+        render("filter_stale", dark) {
+            show {
+                SourceFilterEditor(account, fixture.level.id, "answer", null, true, gateway, onClose = {},
+                    icon = fixture.icons(account.id), nameFor = fixture.names) {}
+            }
+            compose.onNodeWithText("Resync Gmail").performClick()
+            compose.onNodeWithText("Start resync").performClick()
+            compose.onNodeWithText("No resync started.", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Resync Gmail").assertDoesNotExist()
+        }
+        compose.onNodeWithText("Refresh").performClick()
+        compose.onNodeWithText("Resync Gmail").assertIsDisplayed()
+    }
+
     /** An account's choices while its fields stand in [states] instead of being ready. */
     private fun stateOf(account: AccessSourceInstance, states: Map<String, FilterFieldState>) = show {
         SourceFilterEditor(account, fixture.level.id, "answer", null, true, fixture.gatewayFor(states = mapOf(account.id to states)), onClose = {},

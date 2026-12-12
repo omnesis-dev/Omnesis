@@ -5,7 +5,6 @@
 // and table, and a document's filter details and access view.
 
 export const filters = {
-  "filters.fields.ready": "Source filters are ready.",
   // Shared by the filter components
   "filters.common.loading": "Loading…",
   "filters.common.tryAgain": "Try again",
@@ -25,6 +24,8 @@ export const filters = {
   "filters.editor.modeExcept": "Everything except matching content",
   "filters.editor.modeExceptDetail": "Continue to select filters that define which content never gets shared.",
   "filters.editor.removesSaved": "This removes the saved filter for this account.",
+  "filters.editor.viewSaved": "View saved filter",
+  "filters.editor.savedKept": "Your saved filter stays in effect. Choose all content only if you want to remove it.",
   "filters.editor.selectedHeading": "Selected filters",
   "filters.editor.selectedCount": { one: "{n} selected", other: "{n} selected" },
   "filters.editor.searchAbove": "Search above to choose matching content.",
@@ -48,6 +49,8 @@ export const filters = {
   "filters.fields.notInList": "No longer in this account",
   "filters.fields.nameUnavailable": "Name unavailable",
   "filters.fields.loadError": "This account’s filters could not be loaded.",
+  "filters.fields.duration": "A full resync can take hours or days. You can close this window and return to check progress. Matching options appear when it finishes.",
+  "filters.fields.start": "Start resync",
   "filters.fields.resync": "Resync {source}",
   "filters.fields.resyncing": "Resyncing {source}…",
 
@@ -70,7 +73,7 @@ export const filters = {
   "filters.picker.empty": "No {nouns} here.",
   "filters.picker.loadMore": "Load more",
   "filters.picker.personScope": "Selecting a person includes all their known numbers and addresses that this source can match. The identifiers are saved with this filter; numbers or addresses learned later are not added automatically.",
-  "filters.identifier.exactOnly": "Adding an identifier matches only that number, address or domain. It does not include the person’s other identifiers.",
+  "filters.identifier.exactOnly": "Only this exact value is matched. Other addresses and numbers stay separate.",
   "filters.picker.matchedBy": {
     one: "Matched by this address",
     other: "Matched by any of these {n} addresses",

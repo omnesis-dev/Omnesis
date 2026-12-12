@@ -48,6 +48,7 @@ struct SourceFilterEditorView: View {
         authoringEnabled: Bool,
         editor: SourceFilterEditor? = nil,
         preview: ScopePreview? = nil,
+        previewEditorError: Error? = nil,
         previewStep: ScopeFilterStep = .mode,
         previewSession: ScopePickerSession = .init(),
         client: AccessClient? = nil,
@@ -58,7 +59,8 @@ struct SourceFilterEditorView: View {
         _openedClient = State(initialValue: client)
         _step = State(initialValue: previewStep)
         _pickerSession = State(initialValue: previewSession)
-        _editor = State(initialValue: editor)
+        _editor = State(initialValue: previewEditorError == nil ? editor : nil)
+        _editorError = State(initialValue: previewEditorError)
         self.parentClient = client
         self.displayHints = displayHints
         self.hintsChanged = hintsChanged
@@ -463,7 +465,10 @@ extension SourceFilterEditorView {
                 Text(text).accessText(.rowSecondary, color: AccessUI.secondary)
             }
         } else if let editorError {
-            SourceFilterRetryLine(message: GatewayErrorView.classify(editorError).title) {
+            let message = editorError as? SourceResyncError == .notOffered
+                ? String(localized: "This gateway can’t resync this account in place. No resync started.")
+                : GatewayErrorView.classify(editorError).title
+            SourceFilterRetryLine(message: message) {
                 self.editorError = nil
                 editorGeneration += 1
             }
@@ -506,6 +511,10 @@ extension SourceFilterEditorView {
         do {
             try await admin.resyncSource(sourceId: source.id, mode: .inPlace)
             editorGeneration += 1
+        } catch SourceResyncError.notOffered {
+            resyncStarting = false
+            editor = nil
+            editorError = SourceResyncError.notOffered
         } catch {
             resyncStarting = false
             resyncProblem = GatewayErrorView.classify(error).title
@@ -554,6 +563,7 @@ extension PreviewMocks {
         policy: ScopePolicy?,
         editor: SourceFilterEditor? = nil,
         preview: ScopePreview? = nil,
+        editorError: Error? = nil,
         step: ScopeFilterStep = .mode,
         session: ScopePickerSession = .init(),
         authoringEnabled: Bool = true
@@ -567,6 +577,7 @@ extension PreviewMocks {
             authoringEnabled: authoringEnabled,
             editor: editor ?? accessEditors[source.id],
             preview: preview,
+            previewEditorError: editorError,
             previewStep: step,
             previewSession: session,
             displayHints: accessCanonicalLabels["answer:" + source.id] ?? []
@@ -587,6 +598,12 @@ extension PreviewMocks {
             step: .matches,
             session: PreviewMocks.accessFolderSession
         )
+    }.environment(AppStore.preview())
+}
+
+#Preview("In-place resync unavailable") {
+    NavigationStack {
+        PreviewMocks.accessFilterEditor(PreviewMocks.accessGmail, policy: nil, editorError: SourceResyncError.notOffered)
     }.environment(AppStore.preview())
 }
 

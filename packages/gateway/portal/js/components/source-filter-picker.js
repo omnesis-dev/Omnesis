@@ -493,11 +493,10 @@ export function ExactIdentifierInput({
   };
   if (!types.length) return null;
   return html`<div class="source-filter-exact">
-    <p class="filter-option-hint">${t("filters.identifier.exactOnly")}</p>
     <fieldset class="source-filter-typed" disabled=${disabled}>
-      <legend class="sr-only">${prompt}</legend>
-      <span>${prompt}</span>
+      <legend>${prompt}</legend>
       <select
+        hidden=${types.length === 1}
         aria-label=${t("filters.identifier.type")}
         value=${typedType}
         onChange=${(event) => {
@@ -527,6 +526,7 @@ export function ExactIdentifierInput({
         ${t("filters.identifier.add")}
       </button>
     </fieldset>
+    <p class="filter-option-hint">${t("filters.identifier.exactOnly")}</p>
     ${error ? html`<p class="access-field-error" role="alert">${error}</p>` : null}
   </div>`;
 }

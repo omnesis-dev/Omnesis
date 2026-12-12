@@ -63,7 +63,11 @@ public final class AdminClient: Sendable {
     // MARK: - Source registry
 
     public func listSources() async throws -> [SourceRecord] {
-        let (data, _) = try await dispatch(method: "GET", path: "/admin/sources", body: nil)
+        try await listSources(fresh: false)
+    }
+
+    func listSources(fresh: Bool) async throws -> [SourceRecord] {
+        let (data, _) = try await dispatch(method: "GET", path: "/admin/sources", body: nil, fresh: fresh)
         return try decodeOrThrow(Page<SourceRecord>.self, from: data).items
     }
 
@@ -286,9 +290,11 @@ public final class AdminClient: Sendable {
         let (data, _) = try await dispatch(method: "GET", path: "/portal/source-meta.json", body: nil)
         return try decodeOrThrow([String: SourceMeta].self, from: data)
     }
+}
 
-    // MARK: - Models
+// MARK: - Models
 
+extension AdminClient {
     /// `GET /admin/models` — assignments, model controls and saved behavior.
     public func modelOverview() async throws -> ModelsOverview {
         let (data, _) = try await dispatch(method: "GET", path: "/admin/models", body: nil)
@@ -582,9 +588,11 @@ public final class AdminClient: Sendable {
             body: nil
         )
     }
+}
 
-    // MARK: - Source actions
+// MARK: - Source actions
 
+extension AdminClient {
     /// Trigger a sync on the device hosting the given source.
     public func syncSource(sourceId: String) async throws {
         _ = try await dispatch(
@@ -705,13 +713,18 @@ public final class AdminClient: Sendable {
     func dispatch(
         method: String,
         path: String,
-        body: Data?
+        body: Data?,
+        fresh: Bool = false
     ) async throws
         -> (Data, HTTPURLResponse) {
         guard let requestURL = URL(string: path, relativeTo: baseURL)?.absoluteURL else {
             throw GatewayClient.Error.invalidURL
         }
         var request = URLRequest(url: requestURL)
+        if fresh {
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
+        }
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let pairingGeneration {
