@@ -40,11 +40,11 @@ import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmTheme
 
 /**
- * A lightweight Markdown renderer for agent/assistant text. Supports the subset the
- * harness actually emits — headings, bold/italic, inline code + fenced code blocks,
- * bullet/ordered lists, blockquotes, horizontal rules, and links — without pulling in a
- * heavyweight multiplatform parser. Block parsing is memoised on the source string so
- * streaming re-composition stays cheap.
+ * A lightweight Markdown renderer for agent/assistant and document text: headings,
+ * bold/italic, inline code + fenced code blocks, lists, blockquotes, rules, links and
+ * GFM tables. Simple embedded HTML tables use bounded, inert text cells; unsupported
+ * HTML stays literal. No HTML engine or resource loading is involved. Block parsing is
+ * memoised on the source string so streaming re-composition stays cheap.
  *
  * The inline scanner ([parseInline]) and block splitter ([parseMarkdownBlocks]) are pure
  * and unit-tested; only the rendering is Compose.
@@ -137,8 +137,8 @@ fun MarkdownText(
 }
 
 /**
- * A GFM table rendered as a fixed-column grid wrapped in a horizontal scroll, so a wide
- * table clips to the viewport rather than widening the whole transcript (the iOS
+ * A Markdown or inert HTML table rendered as a fixed-column grid in a horizontal scroll,
+ * so a wide table clips to the viewport rather than widening the whole transcript (the iOS
  * SQL-card approach). The header row is emphasised; rows are separated by hairlines.
  */
 @Composable
@@ -151,20 +151,20 @@ private fun MarkdownTable(table: MdBlock.Table, baseStyle: TextStyle, color: Col
             .border(1.dp, border, RoundedCornerShape(8.dp))
             .horizontalScroll(rememberScrollState()),
     ) {
-        TableRowView(table.headers, cols, baseStyle.copy(fontWeight = FontWeight.SemiBold), color, linkColor, MaterialTheme.colorScheme.surfaceVariant, copyableCode)
-        table.rows.forEach { row ->
-            HorizontalDivider(color = border)
-            TableRowView(row, cols, baseStyle, color, linkColor, Color.Transparent, copyableCode)
+        if (table.headers.isNotEmpty()) TableRowView(table.headers, cols, baseStyle.copy(fontWeight = FontWeight.SemiBold), color, linkColor, MaterialTheme.colorScheme.surfaceVariant, copyableCode, table.literalCells)
+        table.rows.forEachIndexed { index, row ->
+            if (index > 0 || table.headers.isNotEmpty()) HorizontalDivider(color = border)
+            TableRowView(row, cols, baseStyle, color, linkColor, Color.Transparent, copyableCode, table.literalCells)
         }
     }
 }
 
 @Composable
-private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color: Color, linkColor: Color, bg: Color, copyableCode: Boolean) {
+private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color: Color, linkColor: Color, bg: Color, copyableCode: Boolean, literalCells: Boolean) {
     Row(Modifier.background(bg)) {
         for (c in 0 until cols) {
             MarkdownInlineText(
-                text = parseInline(cells.getOrElse(c) { "" }, linkColor),
+                text = markdownTableCell(cells.getOrElse(c) { "" }, literalCells, linkColor),
                 copyableCode = copyableCode,
                 style = style,
                 color = color,
@@ -173,6 +173,9 @@ private fun TableRowView(cells: List<String>, cols: Int, style: TextStyle, color
         }
     }
 }
+
+internal fun markdownTableCell(text: String, literal: Boolean, linkColor: Color = Color.Unspecified): AnnotatedString =
+    if (literal) AnnotatedString(text) else parseInline(text, linkColor)
 
 private val TableCellWidth: Dp = 124.dp
 
@@ -202,7 +205,7 @@ sealed interface MdBlock {
             get() = info.isBlank() || info.split(Regex("\\s+"))[0].lowercase() in setOf("text", "plain", "plaintext", "txt")
     }
     data class Quote(val text: String) : MdBlock
-    data class Table(val headers: List<String>, val rows: List<List<String>>) : MdBlock
+    data class Table(val headers: List<String>, val rows: List<List<String>>, val literalCells: Boolean = false) : MdBlock
     data object Rule : MdBlock
 }
 
@@ -210,6 +213,7 @@ private val ORDERED = Regex("""^(\s*)(\d+)[.)]\s+(.*)$""")
 private val BULLET = Regex("""^(\s*)[-*+]\s+(.*)$""")
 private val HEADING = Regex("""^(#{1,6})\s+(.*)$""")
 private val FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
+private val HTML_TABLE_END = Regex("""</table\s*>\s*$""", RegexOption.IGNORE_CASE)
 private val TABLE_SEP_CELL = Regex("""^:?-+:?$""")
 
 /** A GFM table separator row: pipe-delimited cells of dashes (with optional `:` alignment). */
@@ -269,6 +273,20 @@ fun parseMarkdownBlocks(md: String): List<MdBlock> {
                 i++
             }
             out.add(MdBlock.Code(body.toString(), closed, fence.groupValues[2].trim()))
+            continue
+        }
+
+        if (MarkdownHtmlTable.starts(line)) {
+            flushParagraph()
+            // Consume the candidate once, including unsupported tables, without rescanning its rows.
+            val html = StringBuilder()
+            while (i < lines.size && html.length + lines[i].length + 1 <= MarkdownHtmlTable.maxChars) {
+                if (html.isNotEmpty()) html.append('\n')
+                html.append(lines[i++])
+                if (HTML_TABLE_END.containsMatchIn(lines[i - 1])) break
+            }
+            if (html.isEmpty()) html.append(lines[i++])
+            out.add(MarkdownHtmlTable.parse(html.toString()) ?: MdBlock.Paragraph(html.toString()))
             continue
         }
 
