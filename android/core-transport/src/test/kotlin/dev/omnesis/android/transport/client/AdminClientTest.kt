@@ -108,6 +108,17 @@ class AdminClientTest {
 
     private fun client() = AdminClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
 
+    @Test fun legacy_gateways_cannot_grant_watches_even_when_lab_watches_are_on() = runTest {
+        val gateway = GatewayClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
+        for ((version, supported) in listOf("0.7.0" to false, "0.8.1" to false, "0.9.0" to true, "0.10.0" to true, "1.0.0" to true, "unknown" to true)) {
+            server.enqueue(MockResponse().setBody("""{"version":"$version"}"""))
+            assertEquals(supported, gateway.supportsWatchGrants())
+            assertEquals("/health", server.takeRequest().path)
+        }
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertTrue(gateway.supportsWatchGrants())
+    }
+
     @Test fun model_behavior_patch_binds_values_to_the_current_assignment() = runTest {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
         client().saveModelBehavior(
