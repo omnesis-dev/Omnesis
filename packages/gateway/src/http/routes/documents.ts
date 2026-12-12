@@ -1492,14 +1492,11 @@ export function mountSyncStateRoutes(
       sourceId,
       cursor as SyncCursor,
       meta,
-      // A scoped writer — a phone holding `write:<source-type>` — does not
-      // take part in the attempt protocol and posts a bare cursor, so the
-      // gateway supplies the row's current epoch on its behalf. Quoting an
-      // absent epoch back at the fence would refuse every cursor write the
-      // phone makes after anything advanced it.
-      scopeSatisfies(auth.scopes, SCOPE_WRITE_ALL)
-        ? writeEpoch
-        : documentService.getWipeEpoch(sourceId, row),
+      // Respect the epoch the phone read, including zero. Only legacy
+      // scoped clients that omit it need the current epoch supplied here.
+      writeEpoch === undefined && !scopeSatisfies(auth.scopes, SCOPE_WRITE_ALL)
+        ? documentService.getWipeEpoch(sourceId, row)
+        : writeEpoch,
       row,
       meta.account
         ? sourceService.sourceAccountAuthority(sourceId, auth)
