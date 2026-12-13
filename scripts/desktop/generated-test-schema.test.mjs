@@ -20,7 +20,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
 
 const helper = fileURLToPath(
-  new URL("../../macos/Tests/Support/capture-generated-test-schema.py", import.meta.url),
+  new URL(
+    "../../macos-experimental/Tests/Support/capture-generated-test-schema.py",
+    import.meta.url,
+  ),
 );
 const posix = test.skipIf(process.platform === "win32");
 const roots = [];

@@ -47,17 +47,17 @@ export default tseslint.config(
       "ios/**",
 
       // Generated macOS builds and integrity-checked runtime fixtures. Keep the
-      // handwritten JavaScript under macos/ in the lint surface.
-      "macos/.build/**",
-      "macos/.swiftpm/**",
-      "macos/build/**",
-      "macos/DerivedData/**",
-      "macos/OmnesisDesktop.xcodeproj/**",
-      "macos/.node-fixture/**",
-      "macos/.codex-keychain-fixture/**",
-      "macos/.codex-backend-fixture/**",
-      "macos/.analytics-build-fixture/**",
-      "macos/.package-build-fixture/**",
+      // handwritten JavaScript under macos-experimental/ in the lint surface.
+      "macos-experimental/.build/**",
+      "macos-experimental/.swiftpm/**",
+      "macos-experimental/build/**",
+      "macos-experimental/DerivedData/**",
+      "macos-experimental/OmnesisDesktop.xcodeproj/**",
+      "macos-experimental/.node-fixture/**",
+      "macos-experimental/.codex-keychain-fixture/**",
+      "macos-experimental/.codex-backend-fixture/**",
+      "macos-experimental/.analytics-build-fixture/**",
+      "macos-experimental/.package-build-fixture/**",
       "evidence/**",
 
       // Kotlin / Android — handled by the Gradle toolchain; build dirs contain

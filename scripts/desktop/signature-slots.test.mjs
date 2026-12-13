@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test } from "vitest";
-import { inspectMachOEntitlementSlots } from "../../macos/Tests/Support/signature-slots.mjs";
+import { inspectMachOEntitlementSlots } from "../../macos-experimental/Tests/Support/signature-slots.mjs";
 const restricted = "com.apple.application-identifier";
 function thin(xml, der) {
   const blobs = [xml, der].map((payload, index) => {

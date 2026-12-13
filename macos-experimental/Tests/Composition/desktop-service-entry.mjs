@@ -77,7 +77,7 @@ async function verifyArtifact(root, manifest, signal) {
     manifest.kind !== "unsigned-native-qa-services" ||
     manifest.architecture !== process.arch ||
     manifest.nodeVersion !== process.versions.node ||
-    manifest.entry !== "service/macos/Tests/Composition/desktop-service-entry.mjs" ||
+    manifest.entry !== "service/macos-experimental/Tests/Composition/desktop-service-entry.mjs" ||
     !Array.isArray(manifest.inventory) ||
     manifest.inventory.length > 100000
   )

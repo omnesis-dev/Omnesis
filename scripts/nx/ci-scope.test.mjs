@@ -204,7 +204,7 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
   test.each([
     ["ios/Sources/Omnesis/App.swift", ["apple", "desktop", "swift_lint"]],
     ["scripts/ios-logic.sh", ["apple", "swift_lint"]],
-    ["macos/Sources/OmnesisDesktop/OmnesisApp.swift", ["desktop"]],
+    ["macos-experimental/Sources/OmnesisDesktop/OmnesisApp.swift", ["desktop"]],
     ["scripts/macos-logic.sh", ["desktop"]],
     ["android/app/src/main/java/dev/omnesis/Ui.kt", ["android", "android_render"]],
     [

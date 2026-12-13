@@ -375,7 +375,7 @@ const areas = [
       p === "packages/collector/src/e2e/released-gateway-current-collector.e2e.test.ts",
     bundles: ["desktop-runtime"],
   },
-  { test: (p) => p.startsWith("macos/"), bundles: ["macos-logic", "macos-test"] },
+  { test: (p) => p.startsWith("macos-experimental/"), bundles: ["macos-logic", "macos-test"] },
   { test: isDesktopNativeContract, bundles: ["macos-logic", "macos-test"] },
   {
     test: (p) =>

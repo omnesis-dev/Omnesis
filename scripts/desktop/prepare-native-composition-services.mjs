@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import { inventoryBundle, machoArchitectures } from "./native-inventory.mjs";
 import { NODE_RUNTIME } from "./node-runtime.mjs";
 import { prepareNativeCompositionFixture } from "./prepare-native-composition-fixture.mjs";
-import { parseCompositionResource } from "../../macos/Tests/Composition/desktop-native-entry.mjs";
-import { QA_SERVICE_MANIFEST_MAX_BYTES } from "../../macos/Tests/Composition/desktop-service-entry.mjs";
+import { parseCompositionResource } from "../../macos-experimental/Tests/Composition/desktop-native-entry.mjs";
+import { QA_SERVICE_MANIFEST_MAX_BYTES } from "../../macos-experimental/Tests/Composition/desktop-service-entry.mjs";
 
 // Matches DesktopCore RuntimeUsageLease.validatedManifest; module reads remain 1 MiB.
 const RUNTIME_MANIFEST_MAX_BYTES = 32 * 1024 * 1024;
@@ -30,7 +30,7 @@ const graph = Object.freeze([
 ]);
 const copies = Object.freeze([
   "scripts/desktop/fixture-openssl.mjs",
-  "macos/Tests/Composition/desktop-service-entry.mjs",
+  "macos-experimental/Tests/Composition/desktop-service-entry.mjs",
 ]);
 const externals = new Set(["@omnesis/core", "@omnesis/cloud-relay/runtime", "jose", "ws"]);
 const productionAdapters = Object.freeze([
@@ -326,7 +326,7 @@ export async function prepareNativeCompositionServices({ runtime, output, archit
       sqlite,
       runtimeManifestSha256: sha(manifestBytes),
       sources,
-      entry: "service/macos/Tests/Composition/desktop-service-entry.mjs",
+      entry: "service/macos-experimental/Tests/Composition/desktop-service-entry.mjs",
       crypto: { executable: "/usr/bin/openssl", required: ["req.addext", "x509.extfile"] },
       inventory,
     };

@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const IOS_PROJECT = "ios/project.yml";
-export const MACOS_PROJECT = "macos/project.yml";
+export const MACOS_PROJECT = "macos-experimental/project.yml";
 export const IOS_PLISTS = ["ios/Info.plist", "ios/Info-Demo.plist"];
 export const ANDROID_GRADLE = "android/app/build.gradle.kts";
 

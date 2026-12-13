@@ -109,7 +109,7 @@ else:
         os.write(fd, b'desktop-native-v1\\n')
     finally:
         os.close(fd)
-for name in ('macos', 'ios', 'evidence', 'package-source', 'package-cache'):
+for name in ('macos-experimental', 'ios', 'evidence', 'package-source', 'package-cache'):
     if (p / name).is_symlink():
         raise SystemExit('Desktop scratch subdirectories cannot be symbolic links')
     (p / name).mkdir(mode=0o700, exist_ok=True)
@@ -159,12 +159,12 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PAT
 cd "$1"
 if [ "$2" = logic ]; then
   if [ -n "\${6-}" ]; then
-    swift test --package-path macos --filter "$6"
+    swift test --package-path macos-experimental --filter "$6"
   else
-    swift test --package-path macos
+    swift test --package-path macos-experimental
   fi
 else
-  cd macos
+  cd macos-experimental
   xcodegen generate
   action=test
   configuration=Debug
@@ -264,7 +264,7 @@ export async function prepareNativeNodeFixture(
   if (!match) throw new Error("Desktop native checks require a supported macOS build host");
   return prepare({
     architecture: match[1] === "arm64" ? "arm64" : "x64",
-    output: join(sourceRoot, "macos/.node-fixture"),
+    output: join(sourceRoot, "macos-experimental/.node-fixture"),
     cache: join(homedir(), ".cache", "omnesis-desktop-node-test"),
   });
 }
@@ -289,10 +289,10 @@ export async function prepareNativeCodexFixture(
   if (!match) throw new Error("The native Codex test architecture could not be determined");
   const sdk = await prepare({
     architecture: match[1] === "arm64" ? "arm64" : "x64",
-    output: join(sourceRoot, "macos/.codex-keychain-fixture"),
+    output: join(sourceRoot, "macos-experimental/.codex-keychain-fixture"),
     cache: join(homedir(), ".cache", "omnesis-codex-keychain-test"),
   });
-  await prepareBackend({ output: join(sourceRoot, "macos/.codex-backend-fixture") });
+  await prepareBackend({ output: join(sourceRoot, "macos-experimental/.codex-backend-fixture") });
   return sdk;
 }
 
@@ -326,7 +326,7 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
     ".DS_Store",
   ];
   // The desktop package links the shared Swift client in ios/ in every lane.
-  for (const directory of ["macos", "ios"]) {
+  for (const directory of ["macos-experimental", "ios"]) {
     process.stdout.write(`Synchronizing native build inputs: ${directory}\n`);
     exec("rsync", [
       "-a",
@@ -341,7 +341,7 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
   if (options.package) {
     process.stdout.write("Extracting verified public package build fixture\n");
     remote(
-      `set -eu\ncd "$1"\nexec macos/.node-fixture/node macos/.package-build-fixture/extract.mjs --fixture macos/.package-build-fixture --out package-source/source\n`,
+      `set -eu\ncd "$1"\nexec macos-experimental/.node-fixture/node macos-experimental/.package-build-fixture/extract.mjs --fixture macos-experimental/.package-build-fixture --out package-source/source\n`,
       [options.worktree],
     );
   }
@@ -359,7 +359,7 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
     ]);
     if (options.package) {
       remote(
-        `set -eu\ncd "$1"\nexec macos/.node-fixture/node package-source/source/scripts/desktop/native-package.mjs --scratch "$PWD"\n`,
+        `set -eu\ncd "$1"\nexec macos-experimental/.node-fixture/node package-source/source/scripts/desktop/native-package.mjs --scratch "$PWD"\n`,
         [options.worktree],
       );
     }
@@ -389,13 +389,13 @@ if (isEntryScript(import.meta.url)) {
     await prepareNativeCodexFixture(options);
     if (options.buildOnly && !options.compileTests)
       await prepareAnalyticsNativeFixture({
-        output: join(root, "macos/.analytics-build-fixture"),
+        output: join(root, "macos-experimental/.analytics-build-fixture"),
         cache: join(homedir(), ".cache", "omnesis-desktop-analytics-sources"),
       });
     if (options.package)
       await preparePackageFixture({
         source: root,
-        output: join(root, "macos/.package-build-fixture"),
+        output: join(root, "macos-experimental/.package-build-fixture"),
       });
     runNativeCheck(options);
   } catch (error) {

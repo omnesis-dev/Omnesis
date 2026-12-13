@@ -314,7 +314,7 @@ project files, records the release's CLI surface in
 lockstep guard. It refuses when no pending
 changeset could produce the version you asked for, and it refuses when the
 changesets produce a different one — naming the version they do produce. The
-native files are `ios/project.yml` and `macos/project.yml` (`MARKETING_VERSION`), both iOS Info plists
+native files are `ios/project.yml` and `macos-experimental/project.yml` (`MARKETING_VERSION`), both iOS Info plists
 (`CFBundleShortVersionString`) and `android/app/build.gradle.kts`
 (`versionName`). Their build counters — `CURRENT_PROJECT_VERSION`,
 `CFBundleVersion`, `versionCode` — are deliberately untouched: they advance per

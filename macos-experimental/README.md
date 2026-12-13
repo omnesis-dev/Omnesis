@@ -1,4 +1,4 @@
-# Omnesis for Mac
+# Omnesis for Mac (experimental)
 
 The native macOS app presents your existing Omnesis library through the gateway's
 HTTP API. The desktop runtime owns a separate configuration and data directory;
@@ -109,16 +109,16 @@ flow.
 ## Build and test
 
 Use Node 24 for the portable runtime and Xcode 26 plus XcodeGen for the app.
-Generate the Xcode project with `cd macos && xcodegen generate`, then build the
+Generate the Xcode project with `cd macos-experimental && xcodegen generate`, then build the
 `OmnesisDesktop` scheme. Pure lifecycle/bridge models are a separate SwiftPM
 library. Its process tests use the same pinned standalone Node distribution as
 the app, prepared before tests run:
 
 ```sh
-node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out macos/.node-fixture
-node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out macos/.codex-keychain-fixture
-node scripts/desktop/codex-backend-test-fixture.mjs --out macos/.codex-backend-fixture
-swift test --package-path macos
+node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out macos-experimental/.node-fixture
+node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out macos-experimental/.codex-keychain-fixture
+node scripts/desktop/codex-backend-test-fixture.mjs --out macos-experimental/.codex-backend-fixture
+swift test --package-path macos-experimental
 ```
 
 UI tests use the generated Xcode project and a macOS destination. Admit builds
@@ -188,9 +188,9 @@ the matching runtime. After the native build, assemble a complete development ap
 on the target Mac with:
 
 ```sh
-node scripts/desktop/prepare-runtime.mjs --out /tmp/omnesis-runtime --cache /tmp/omnesis-runtime-build-cache --runtime-exec macos/build/Build/Products/Debug/OmnesisRuntimeExec
+node scripts/desktop/prepare-runtime.mjs --out /tmp/omnesis-runtime --cache /tmp/omnesis-runtime-build-cache --runtime-exec macos-experimental/build/Build/Products/Debug/OmnesisRuntimeExec
 node scripts/desktop/smoke-runtime.mjs --runtime /tmp/omnesis-runtime
-node scripts/desktop/assemble-app.mjs --runtime /tmp/omnesis-runtime --shell-app macos/build/Build/Products/Debug/Omnesis.app --out /tmp/Omnesis.app --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+node scripts/desktop/assemble-app.mjs --runtime /tmp/omnesis-runtime --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out /tmp/Omnesis.app --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
 ```
 
 To compile the native application and both hosted and external UI test bundles

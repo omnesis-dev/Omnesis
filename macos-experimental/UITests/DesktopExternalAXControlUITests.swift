@@ -60,7 +60,7 @@ final class DesktopExternalAXControlUITests: XCTestCase {
         }
         try owned(checkout, directory: true)
         var products = checkout
-        for part in ["macos", "build", "Build", "Products", "Debug"] {
+        for part in ["macos-experimental", "build", "Build", "Products", "Debug"] {
             products.appendPathComponent(part, isDirectory: true)
             try owned(products, directory: true)
         }
