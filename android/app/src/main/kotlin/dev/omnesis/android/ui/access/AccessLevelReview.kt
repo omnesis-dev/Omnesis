@@ -24,7 +24,7 @@ internal fun changeDescription(title: String): String =
 /** The level page: every decision of the level with what it holds, each opened by its "Change". */
 @Composable
 internal fun AccessLevelOverview(draft: AccessLevelDraft, overview: AccessOverview, change: (AccessLevelPage) -> Unit) {
-    val decisions = levelDecisions(draft.name, draft.serializedRules, overview, linked = draft.directLinked)
+    val decisions = levelDecisions(draft.name, draft.serializedRules, overview, linked = draft.directLinked, showWatches = draft.showsWatches)
     Column {
         decisions.forEachIndexed { index, decision ->
             AccessDecisionRow(decision, last = index == decisions.lastIndex, action = stringResource(R.string.access_action_change)) { change(decision.page) }
@@ -45,7 +45,7 @@ internal fun AccessLevelReview(
     if (draft.id == NEW_ACCESS_LEVEL_ID) {
         AccessNameField(draft, overview, update)
         AccessGap(12.dp)
-        AccessDecisionSummary(draft.serializedRules, overview, linked = draft.directLinked, change = change)
+        AccessDecisionSummary(draft.serializedRules, overview, linked = draft.directLinked, showWatches = draft.showsWatches, change = change)
         return
     }
     val changes = draft.changes(overview)
@@ -165,8 +165,8 @@ private fun ReviewedFilterItem(ref: FilterRef, source: AccessSourceInstance, edi
  * "Change" to the decisions it is offered for; [linked] is a level whose Direct uses Answer's sources.
  */
 @Composable
-internal fun AccessDecisionSummary(rules: List<AccessGrantRule>, overview: AccessOverview, linked: Boolean = false, change: ((AccessLevelPage) -> Unit)? = null) {
-    val decisions = levelDecisions("", rules, overview, linked).drop(1)
+internal fun AccessDecisionSummary(rules: List<AccessGrantRule>, overview: AccessOverview, linked: Boolean = false, showWatches: Boolean = false, change: ((AccessLevelPage) -> Unit)? = null) {
+    val decisions = levelDecisions("", rules, overview, linked, showWatches).drop(1)
     Column {
         decisions.forEachIndexed { index, decision ->
             AccessDecisionRow(decision, last = index == decisions.lastIndex, action = stringResource(R.string.access_action_change).takeIf { change != null }) { change?.invoke(decision.page) }

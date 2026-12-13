@@ -13,6 +13,13 @@ import dev.omnesis.android.transport.client.SearchClient
 import dev.omnesis.android.transport.client.TaskAction
 import dev.omnesis.android.transport.client.TaskView
 import dev.omnesis.android.transport.client.TasksClient
+import dev.omnesis.android.transport.dto.AccessAnswerRelease
+import dev.omnesis.android.transport.dto.AccessGrantRule
+import dev.omnesis.android.transport.dto.AccessLevelCreateBody
+import dev.omnesis.android.transport.dto.AccessLevelUpdateBody
+import dev.omnesis.android.transport.dto.AccessSourceBoundary
+import dev.omnesis.android.transport.dto.AccessSourceMode
+import dev.omnesis.android.transport.dto.AccessWatchApproval
 import dev.omnesis.android.transport.dto.CreateNoteBody
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.TaskMutationDto
@@ -510,6 +517,42 @@ class GatewayLiveE2ETest {
     fun access_grant_choices_decode() = runBlocking {
         val overview = admin.accessOverview()
         assertTrue("access source identities should be non-blank", overview.sources.all { it.id.isNotBlank() })
+    }
+
+    @Test
+    fun owner_can_ask_before_every_watch_switch_to_policy_and_remove_the_grant() = runBlocking {
+        val wasEnabled = admin.lab().features.first { it.id == "watches" }.enabled
+        if (!wasEnabled) admin.setLabFeature("watches", true)
+        try {
+            val rule = AccessGrantRule.answer(
+                AccessSourceBoundary(AccessSourceMode.ALL, emptyList()),
+                AccessAnswerRelease.unreviewed(),
+                AccessWatchApproval.ASK,
+            )
+            val level = admin.createAccessLevel(AccessLevelCreateBody("Watch approval ${UUID.randomUUID()}", listOf(rule)))
+            try {
+                suspend fun reopen() = admin.accessOverview().levels.single { it.id == level.id }
+                var current = reopen()
+                assertEquals(AccessWatchApproval.ASK, current.rules.single().watches)
+                for (mode in listOf(AccessWatchApproval.POLICY, AccessWatchApproval.OFF)) {
+                    val saved = current.rules.single()
+                    admin.updateAccessLevel(
+                        level.id,
+                        AccessLevelUpdateBody(
+                            current.name, listOf(saved.copy(watches = mode)), current.revision,
+                            mapOf("answer" to (saved.filterRevision ?: 0)),
+                        ),
+                    )
+                    current = reopen()
+                    assertEquals(mode, current.rules.single().watches)
+                    assertEquals(rule.release, current.rules.single().release)
+                }
+            } finally {
+                admin.deleteAccessLevel(level.id)
+            }
+        } finally {
+            if (!wasEnabled) admin.setLabFeature("watches", false)
+        }
     }
 
     @Test

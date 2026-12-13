@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -105,6 +106,8 @@ class HomeViewModel @Inject constructor(
     val modelHealth = session.modelHealth
     val experimentalEnabled: StateFlow<Boolean> = session.experimentalEnabled
     val lab = session.lab
+    suspend fun watchLaunchAllowed(): Boolean =
+        awaitWatchLaunch({ lab.value.watches }, session::awaitStatusProbe)
     val labAvailable = session.labAvailable
 
     /** The experimental Recordings entry: shown whenever the gateway speaks the recordings capability. */
@@ -398,7 +401,10 @@ class HomeViewModel @Inject constructor(
     /** One stream only while visible. Ready re-reads after reconnect; no push permission needed. */
     suspend fun observePrivacyApprovals() {
         var observedSession = session.session
-        combine(session.state, session.privacyRouteRevision) { _, revision -> session.session to revision }
+        // The first queue read can finish before status reveals Watches on a cold launch.
+        combine(session.state, session.privacyRouteRevision, lab.map { it.watches }.distinctUntilChanged()) { _, revision, _ ->
+            session.session to revision
+        }
             .collectLatest { (current, _) ->
                 if (observedSession !== current) {
                     observedSession = current

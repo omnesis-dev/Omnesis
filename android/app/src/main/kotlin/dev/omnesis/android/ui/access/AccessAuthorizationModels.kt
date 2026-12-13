@@ -73,7 +73,7 @@ internal data class AccessAuthorizationPosition(val step: AccessAuthorizationSte
 
 /**
  * Every screen this approval walks through, in order. Data & privacy asks the decisions the level editor asks of a
- * new level, one per screen: Answer's sources, Direct's sources, new sources, then how answers are released, each
+ * new level, one per screen: Answer's sources, Direct's sources, new sources, answer release, then watches, each
  * only where it applies.
  */
 internal fun authorizationPositions(form: AccessAuthorizationForm): List<AccessAuthorizationPosition> =
@@ -296,7 +296,7 @@ data class AccessAuthorizationForm(val level: AccessLevelDraft, val connection: 
             val permissions = prefill?.let { AccessLevelDraft.copying(it, overview) } ?: AccessLevelDraft.opening(null, overview)
             val level = (if (request.requiresAnswer) permissions.enabled(AccessCapability.ANSWER, true, overview) else permissions)
                 .copy(name = connection?.let { AccessConnectionChoice.defaultLevelName(request, it) }.orEmpty())
-            return AccessAuthorizationForm(level.copy(watchesOffered = offerWatches), choice)
+            return AccessAuthorizationForm(level.copy(watchesOffered = offerWatches || level.watches != AccessWatchApproval.OFF), choice)
         }
 
         /** The credential's label is the client's name, cut to what the gateway accepts. */

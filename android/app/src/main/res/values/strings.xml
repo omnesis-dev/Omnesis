@@ -161,7 +161,9 @@
     <string name="access_decision_release_unreviewed">Release without privacy review</string>
     <string name="access_decision_release_unreviewed_detail">The agent can only see data from allowed records, but no privacy reviewer checks the answer.</string>
     <string name="access_decision_watches">Watches</string>
-    <string name="access_decision_watches_toggle">Let agents keep watches</string>
+    <string name="access_flow_question_watches">Can agents keep watches?</string>
+    <string name="access_flow_watch_approval_off">No watches</string>
+    <string name="access_flow_watch_approval_off_detail">Agents cannot ask for ongoing alerts.</string>
     <string name="access_decision_policy_choose_label">Choose a privacy policy</string>
     <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
     <string name="access_decision_policy_field">Privacy policy: %1$s</string>
@@ -188,8 +190,8 @@
     <string name="access_flow_direct_same_as_answer">Use same sources and filters as Answer</string>
     <string name="access_flow_direct_own_list">Choose different sources</string>
     <!-- Access level flow: watches on the release step -->
-    <string name="access_flow_watches_detail">An agent can ask Omnesis to tell it when something happens.</string>
-    <string name="access_flow_watches_blocked_detail">Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer. Allow every source for Answer, without filters, and allow new sources automatically.</string>
+    <string name="access_flow_watches_detail">A watch tells an agent when something happens. Choose who approves each watch.</string>
+    <string name="access_flow_watches_blocked_detail">To allow watches, give Answer access to every source without filters and allow new sources automatically.</string>
     <string name="access_flow_watch_approval_policy">Follow the privacy policy</string>
     <string name="access_flow_watch_approval_policy_detail">Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</string>
     <string name="access_flow_watch_approval_ask">Ask me for every watch</string>

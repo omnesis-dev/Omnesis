@@ -69,6 +69,23 @@ class HomeScaffoldLaunchNavigationTest {
     }
 
     @Test
+    fun aSecondNotificationForTheSameWatchOpensItsOwnFiring() {
+        harness.gateway.statusJson = """{"documents":{"total":0,"bySource":{}},"experimental":true,"lab":{"watches":true}}"""
+        harness.composeShell()
+        harness.waitUntil { harness.viewModel.lab.value.watches }
+
+        for (key in listOf("watch-example:1", "watch-example:2")) {
+            harness.launchBus.postWatchFiring("watch-example", key)
+            harness.waitUntil {
+                harness.currentRoute == WATCH_DETAIL_ROUTE &&
+                    harness.nav.currentBackStackEntry?.arguments?.getString("firingKey") == key
+            }
+            assertEquals("agent", harness.nav.previousBackStackEntry?.destination?.route)
+            compose.runOnIdle { assertNull(harness.launchBus.watchFiring.value) }
+        }
+    }
+
+    @Test
     fun aWatchApprovalLaunchUsesTheSubscriptionReviewDestinationWithoutExperimentalMode() {
         harness.composeShell()
         harness.waitUntil { "/status" in harness.gateway.requestPaths }

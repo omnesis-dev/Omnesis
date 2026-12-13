@@ -15,6 +15,23 @@ import org.junit.Test
  * held answer: once per foreground, one at a time, never over another decision, in order.
  */
 class PendingDecisionOfferTest {
+    @Test fun aColdWatchTapWaitsForStatusAndStillRespectsTheLabGate() = kotlinx.coroutines.test.runTest {
+        var enabled = false
+        assertTrue(awaitWatchLaunch({ enabled }) { enabled = true })
+        assertTrue(awaitWatchLaunch({ enabled }) { error("An enabled watch should open immediately") })
+        assertFalse(awaitWatchLaunch({ false }) {})
+        assertFalse(awaitWatchLaunch({ false }) { kotlinx.coroutines.awaitCancellation() })
+    }
+
+    @Test fun aSecondFiringOrAnInstructionOfferReplacesTheSameWatchPage() {
+        fun route(from: String?, to: String?, offer: Boolean = false) =
+            decisionNavigation(WATCH_DETAIL_ROUTE, "w", WATCH_DETAIL_ROUTE, "w", from, to, targetOffersChange = offer)
+        assertEquals(DecisionNavigation.STAY, route("w:1", "w:1"))
+        assertEquals(DecisionNavigation.REPLACE, route("w:1", "w:2"))
+        assertEquals(DecisionNavigation.REPLACE, route(null, "w:2"))
+        assertEquals(DecisionNavigation.REPLACE, route(null, null, offer = true))
+    }
+
     @Test fun answersComeFirstThenWatchRequestsOldestFirstThenInstructionChanges() {
         val queue = pendingDecisionQueue(
             answers = listOf("answer-1"),

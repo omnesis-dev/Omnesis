@@ -175,6 +175,7 @@ internal fun AccessLevelDecisionControls(
             else AccessDataQuestion(draft, overview, AccessCapability.DIRECT, iconFor, nameFor, update, filter)
         AccessLevelPage.FUTURE -> AccessFutureQuestion(draft, overview, update)
         AccessLevelPage.RELEASE -> AccessReleaseQuestion(draft, overview, readPolicy = readPolicy, update = update)
+        AccessLevelPage.WATCHES -> AccessWatchesChoice(draft, update)
         AccessLevelPage.OVERVIEW, AccessLevelPage.REVIEW -> Unit
     }
 }
@@ -222,26 +223,18 @@ internal fun AccessReleaseQuestion(draft: AccessLevelDraft, overview: AccessOver
             update(draft.setRule(answer.copy(release = AccessAnswerRelease.unreviewed())).copy(requireAnswerPolicySelection = false))
         }
     }
-    if (draft.showsWatches) AccessWatchesChoice(draft, update)
 }
 
-/**
- * Whether Answer's connections may keep watches: ask Omnesis to tell them when something happens. Checking it lets the
- * privacy policy decide each watch, and the choice beneath it can instead bring every watch to the owner. Watches need
- * Answer over every source without filters, so the box is disabled, with the reason, while Answer is narrower and
- * watches are off; with watches on, a narrower Answer shows the step's error.
- */
+/** Keep the off choice available even when a narrower Answer invalidates a saved grant. */
 @Composable
 private fun AccessWatchesChoice(draft: AccessLevelDraft, update: (AccessLevelDraft) -> Unit) {
-    val keeps = draft.watches != AccessWatchApproval.OFF
-    val blocked = !keeps && !draft.answerReadsEverySource
-    AccessSectionHeading(stringResource(R.string.access_decision_watches), Modifier.padding(top = 24.dp))
+    val allowed = draft.answerReadsEverySource
     AccessOptions {
-        AccessToggleChoice(stringResource(R.string.access_decision_watches_toggle), if (blocked) WATCHES_BLOCKED_DETAIL else WATCHES_DETAIL, keeps, locked = blocked) {
-            update(draft.withWatches(if (it) AccessWatchApproval.POLICY else AccessWatchApproval.OFF))
-        }
-        if (keeps) WATCH_APPROVAL_OPTIONS.forEach { option ->
-            AccessChoice(option.title, option.detail, draft.watches == option.value) { update(draft.withWatches(option.value)) }
+        AccessDetailText(stringResource(if (allowed) R.string.access_flow_watches_detail else R.string.access_flow_watches_blocked_detail))
+        WATCH_APPROVAL_OPTIONS.forEach { option ->
+            AccessChoice(option.title, option.detail, draft.watches == option.value, enabled = allowed || option.value == AccessWatchApproval.OFF) {
+                update(draft.withWatches(option.value))
+            }
         }
     }
 }

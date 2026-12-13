@@ -29,6 +29,7 @@ import dev.omnesis.android.transport.dto.FilterRef
 import dev.omnesis.android.transport.dto.FilterRule
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.SourceFilter
+import dev.omnesis.android.transport.dto.StatusSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -455,7 +456,7 @@ class AccessConnectionChoiceTest {
         assertTrue(wire, wire.contains("\"watches\":\"policy\""))
     }
 
-    @Test fun the_box_writes_policy_and_unchecking_removes_the_field() {
+    @Test fun choosing_policy_writes_it_and_off_removes_the_field() {
         val form = everySource(AccessAuthorizationForm.initial(request(), overview(), proposal(), offerWatches = true))
         val checked = form.copy(level = form.level.withWatches(AccessWatchApproval.POLICY))
         val onWire = answerWire(newLevelRules(checked))
@@ -464,11 +465,11 @@ class AccessConnectionChoiceTest {
         assertFalse(off, off.contains("watches"))
     }
 
-    @Test fun the_choice_offers_policy_then_ask_and_sends_what_is_chosen() {
-        assertEquals(listOf(AccessWatchApproval.POLICY, AccessWatchApproval.ASK), WATCH_APPROVAL_OPTIONS.map { it.value })
-        assertEquals(listOf(R.string.access_flow_watch_approval_policy, R.string.access_flow_watch_approval_ask), WATCH_APPROVAL_OPTIONS.map { it.titleRes })
+    @Test fun the_choice_offers_off_policy_then_ask_and_sends_what_is_chosen() {
+        assertEquals(listOf(AccessWatchApproval.OFF, AccessWatchApproval.POLICY, AccessWatchApproval.ASK), WATCH_APPROVAL_OPTIONS.map { it.value })
+        assertEquals(listOf(R.string.access_flow_watch_approval_off, R.string.access_flow_watch_approval_policy, R.string.access_flow_watch_approval_ask), WATCH_APPROVAL_OPTIONS.map { it.titleRes })
         assertEquals(
-            listOf(R.string.access_flow_watch_approval_policy_detail, R.string.access_flow_watch_approval_ask_detail),
+            listOf(R.string.access_flow_watch_approval_off_detail, R.string.access_flow_watch_approval_policy_detail, R.string.access_flow_watch_approval_ask_detail),
             WATCH_APPROVAL_OPTIONS.map { it.detailRes },
         )
         val form = everySource(AccessAuthorizationForm.initial(request(), overview(), proposal(), offerWatches = true))
@@ -478,13 +479,40 @@ class AccessConnectionChoiceTest {
     }
 
     @Test fun the_review_line_says_who_approves_each_watch() {
-        assertNull(watchesReviewSummary(AccessWatchApproval.OFF))
+        assertEquals("No watches", watchesReviewSummary(AccessWatchApproval.OFF))
         assertEquals("Keeps watches your privacy policy allows.", watchesReviewSummary(AccessWatchApproval.POLICY))
         assertEquals("Keeps watches you approve.", watchesReviewSummary(AccessWatchApproval.ASK))
-        assertEquals("Privacy review · Everyday\nKeeps watches your privacy policy allows.", releaseSummary(watchesRules.single(), overview()))
+        assertEquals("Privacy review · Everyday", releaseSummary(watchesRules.single(), overview()))
     }
 
-    @Test fun the_box_is_offered_only_with_lab_watches_or_when_already_on() {
+    @Test fun watches_follow_release_in_settings_and_sign_in_and_are_reviewed_separately() {
+        val gateway = overview()
+        fun settings(json: String): AccessLevelDraft {
+            val status = OmnesisJson.decodeFromString(StatusSnapshot.serializer(), json)
+            return AccessLevelDraft.forSettings(null, gateway, status.effectiveLabFlags, status.accessLevelEditing)
+        }
+        // Pre-Lab experimental gateways and gateways with Lab but no editor cannot add grants here.
+        assertFalse(settings("""{"experimental":true}""").showsWatches)
+        assertFalse(settings("""{"lab":{"watches":true}}""").showsWatches)
+        assertFalse(settings("""{"lab":{"watches":false},"capabilities":{"accessLevelEditing":{"min":1,"max":1}}}""").showsWatches)
+        val fresh = settings("""{"lab":{"watches":true},"capabilities":{"accessLevelEditing":{"min":1,"max":1}}}""")
+        assertEquals(listOf(AccessLevelPage.RELEASE, AccessLevelPage.WATCHES, AccessLevelPage.REVIEW), fresh.createPages().takeLast(3))
+        assertFalse(AccessLevelPage.WATCHES in AccessLevelDraft.opening(null, gateway).createPages())
+
+        val form = AccessAuthorizationForm.initial(request(), gateway, proposal(), offerWatches = true)
+        assertEquals(listOf(AccessLevelPage.RELEASE, AccessLevelPage.WATCHES), authorizationPositions(form).mapNotNull { it.dataPage }.takeLast(2))
+
+        val saved = gateway.levels.first().copy(rules = watchesRules)
+        val editing = AccessLevelDraft.opening(saved, gateway)
+        val updated = editing.withWatches(AccessWatchApproval.ASK)
+        assertTrue(updated.isChangedFrom(saved))
+        assertEquals(AccessLevelPage.WATCHES, updated.changes(gateway).single().page)
+        val disabled = editing.withWatches(AccessWatchApproval.OFF)
+        assertTrue(disabled.showsWatches)
+        assertEquals(AccessLevelPage.WATCHES, disabled.changes(gateway).single().page)
+    }
+
+    @Test fun the_step_is_offered_only_with_lab_watches_or_when_already_on() {
         assertFalse(AccessAuthorizationForm.initial(request(), overview(), proposal()).level.showsWatches)
 
         val lab = AccessAuthorizationForm.initial(request(), overview(), proposal(), offerWatches = true).level
@@ -493,6 +521,7 @@ class AccessConnectionChoiceTest {
 
         val kept = AccessAuthorizationForm.initial(request(), overview(), proposal(match = match(levelId = null, rules = watchesRules))).level
         assertTrue("Watches already on can be turned off", kept.showsWatches)
+        assertTrue("Disabling a grant keeps the current page in the wizard", kept.withWatches(AccessWatchApproval.OFF).showsWatches)
     }
 
     @Test fun narrowing_or_filtering_answer_refuses_watches() {
@@ -507,7 +536,7 @@ class AccessConnectionChoiceTest {
                 authoringEnabled = true,
             ),
         )
-        assertEquals(WATCHES_NEED_ANSWER_MESSAGE, narrowed.level.pageError(AccessLevelPage.RELEASE, overview()))
+        assertEquals(WATCHES_NEED_ANSWER_MESSAGE, narrowed.level.pageError(AccessLevelPage.WATCHES, overview()))
         assertNull(narrowed.selection(request(), overview()))
         assertNull(narrowed.level.withWatches(AccessWatchApproval.OFF).watchesError)
 

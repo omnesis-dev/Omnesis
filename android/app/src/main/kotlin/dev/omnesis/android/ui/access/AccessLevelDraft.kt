@@ -136,7 +136,7 @@ data class AccessLevelDraft(
     fun withWatches(watches: AccessWatchApproval): AccessLevelDraft =
         rule(AccessCapability.ANSWER)?.let { setRule(it.copy(watches = watches)) } ?: this
     /**
-     * Whether the release step shows the watches option: beside Answer, when the gateway offers watches or the level
+     * Show the Watches step when the gateway offers watches or the level
      * keeps or kept them, so they can be seen and turned off.
      */
     val showsWatches: Boolean get() = rule(AccessCapability.ANSWER) != null && (watchesOffered || watches != AccessWatchApproval.OFF ||
@@ -165,6 +165,10 @@ data class AccessLevelDraft(
         return setRule(rule.copy(scopePolicies = policies))
     }
     companion object {
+        /** The native editor capability postdates watch grants. Lab Watches alone also exists on older gateways. */
+        internal fun forSettings(level: AccessLevelSummary?, overview: AccessOverview, lab: LabFlags, editingAvailable: Boolean) =
+            opening(level, overview).copy(watchesOffered = editingAvailable && lab.watches)
+
         /** The draft that edits [level], or the draft of a new level: Answer alone, reading no account yet. */
         fun opening(level: AccessLevelSummary?, overview: AccessOverview): AccessLevelDraft {
             val rules = level?.rules ?: listOf(startingAnswer(overview))
