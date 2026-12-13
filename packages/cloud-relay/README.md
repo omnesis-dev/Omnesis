@@ -423,14 +423,25 @@ renews routing sessions using its owner and TLS keys; Google is optional.
 Existing owners renew without another invitation.
 
 A relay can instead connect a new gateway from its owner's sign-in.
-`OMNESIS_CLOUD_RELAY_SIGNUP_POLICY` chooses who may create an account that way:
-`closed` keeps the signup routes closed and answers them with 403; `invite`
-creates one account per unused invite the operator signed; `open` lets anyone
-create one, up to the account capacity. Under `invite` and `open` an account
-that already exists may connect another gateway without an invite. Setting
-`OMNESIS_CLOUD_RELAY_INVITE_KEYS` alone selects `invite`; with neither setting
-the policy is `closed`. The public configuration advertises `signup` when the
-policy is not `closed`.
+`OMNESIS_CLOUD_RELAY_SIGNUP_POLICY` chooses who may create an account: `closed`
+creates none; `invite` creates one account per unused invite the operator
+signed; `open` lets anyone create one, up to the account capacity. The policy
+governs creating accounts only. Under every policy an account that already
+exists signs in, and connects another gateway without an invite, and a gateway
+already linked keeps its connection. The relay checks the policy inside the
+transaction that creates an account, whichever sign-in path asked for it.
+Setting `OMNESIS_CLOUD_RELAY_INVITE_KEYS` alone selects `invite`. A relay that
+sets neither, nor a sign-up flag, chooses no policy: it starts no sign-up from a
+gateway, answering those routes with 403, and says nothing about who may create
+an account, but a gateway its operator registered may still create one from its
+own page. The public configuration advertises `signup` once a policy is chosen.
+
+`GET /_relay/v3/signup/access` (public, `no-store`) tells gateways the policy
+before anyone signs in: `{"signup":{"inviteOnly":true}}` under `invite`,
+`{"signup":{"closed":true}}` under `closed` and `{}` under `open` or with no
+policy chosen. Gateways show it for at most thirty seconds, read it again
+whenever a connection starts, and ask for no invite where none is needed.
+
 Machines without a browser print a short code instead; the person enters it at
 `/_relay/connect`, which continues to the same sign-in page.
 `OMNESIS_CLOUD_RELAY_CONNECT_SHORT_URL` names a shorter address for that page
@@ -449,6 +460,36 @@ the proof once (`POST /_relay/account/api/portal/handoff`) and passes it to the
 portal in the URL fragment. The gateway verifies that proof itself and applies
 its own enrollment policy. `docs/device-enrollment.md` describes the exchange.
 
+#### Sign-up flag
+
+`OMNESIS_CLOUD_RELAY_SIGNUP_FLAGSHIP_FILE` lets a Cloudflare Flagship string
+flag decide the policy while the relay runs, so the operator changes it from
+Cloudflare without restarting the relay. The file is JSON readable only by the
+relay's user (mode 600, or the relay refuses to start) and holds only these
+fields:
+
+| Field       | Meaning                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `accountId` | The Cloudflare account that holds the Flagship app (32 lowercase hex characters).         |
+| `appId`     | The Flagship app's ID, a UUID.                                                            |
+| `token`     | An API token with the Flagship App Evaluate permission on that app.                       |
+| `flagKey`   | The string flag whose value is `closed`, `invite` or `open`. Defaults to `signup-policy`. |
+
+A request whose answer depends on the policy (the signup routes, the account
+page's session read and its sign-ins, and the Google return) asks the flag
+first, with a two-second limit. Requests at the same moment share one
+evaluation, and an answer is reused for five seconds, so a change of the flag
+applies within that and requests from the internet never make the relay call
+Cloudflare more often. Each answer becomes the relay's last known policy, kept
+in memory and in its database. While the flag cannot be read (Cloudflare
+unreachable, a refused token, an evaluation Flagship reports as an error, a
+value that is not a policy), the last known policy stays in force and the relay
+asks again after thirty seconds; a restart keeps it. A relay that never read
+the flag uses `OMNESIS_CLOUD_RELAY_SIGNUP_POLICY`, or `invite` when only invite
+keys are set. A flag requires `OMNESIS_CLOUD_RELAY_INVITE_KEYS`, since it may
+turn invite-only at any moment, and is refused with
+`OMNESIS_CLOUD_RELAY_LEGACY_ROUTES=1`.
+
 #### Invites
 
 An invite lets one person create one account. The operator signs invites
@@ -466,8 +507,8 @@ base64url. `signInvite` in `src/invites.ts` writes exactly this format.
 
 Any configured key's invites are accepted, so a new key can be added before an
 old one is removed; removing a key ends every invite it signed. The relay refuses
-to start with a malformed key, with keys under another policy, with the `invite`
-policy and no keys, and with any setting of the allowlist or Google Group gate
+to start with a malformed key, with the `invite` policy or a sign-up flag and no
+keys, and with any setting of the allowlist or Google Group gate
 it no longer has, naming that setting.
 
 The link a person is sent is `https://<relay>/invite#<token>`. The relay serves
@@ -485,11 +526,13 @@ account that exists, and its page says creating one needs an invite.
 
 `POST /_relay/v3/signup/invite` with `{"invite":"…"}` answers
 `{"status":"valid","expiresAt":…}` or `{"status":"invalid"|"expired"|"used"}`
-and uses nothing up. A gateway asks it before it starts connecting, and the
-invite page asks it from the relay's own origin; another origin is refused. The
-public `GET /_relay/v3/signup/access` answers `{"signup":{"inviteOnly":true}}`
-under the `invite` policy and `{}` otherwise, so a gateway that is not linked
-yet can say an invite is needed before anyone signs in.
+and uses nothing up. Under `open` every invite is valid, since anyone may create
+an account, so a link someone holds keeps working and is not used up; under
+`closed` the answer is `{"status":"closed"}`. A gateway asks it before it starts
+connecting, and the invite page asks it from the relay's own origin; another
+origin is refused. Invite keys are accepted under every policy, so the invite
+page is served whenever they are set, and it says what the policy in force
+means for the link.
 
 Moving a gateway that a Google identity registered before Omnesis accounts to an
 owner key requires proof of its exact current TLS key and certificate and, like

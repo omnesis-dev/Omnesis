@@ -5,11 +5,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { WatchEngine } from "./engine.js";
-import { WatchStateStore } from "./state.js";
 import { Ontology } from "../ontology/snapshot.js";
 import { watchDslSchema } from "../dsl/schema.js";
 import { validateWatch } from "../validator/validate.js";
+import { WatchStateStore } from "./state.js";
+import { WatchEngine } from "./engine.js";
 import type { JournalEvent } from "../journal/event.js";
 
 const DOC = "d1e2f3a4-0000-4000-8000-000000000001";

@@ -33,6 +33,11 @@ data class PushPlan(
     val relayUrl: String? = null,
     val reason: String? = null,
     val reasonCode: String? = null,
+    /**
+     * Who runs the gateway, on an unavailable plan: `operator` (the `omnesis` CLI is at hand) or
+     * `managed` (the desktop app runs it). Absent on older gateways, which are operator-run.
+     */
+    val installation: String? = null,
 )
 
 @Serializable

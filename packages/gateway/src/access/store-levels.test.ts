@@ -27,6 +27,7 @@ import {
   updateAccessGrant,
   updateAccessLevel,
 } from "./store.js";
+import { createCorpusAuthorization, externalAnswerOwnerId } from "./corpus-authorization.js";
 import { insertLevel, isLevelNameConflict } from "./store-level-writes.js";
 import { normalizeGrantRules } from "./store-rules.js";
 import {
@@ -608,6 +609,42 @@ describe("level names and use", () => {
 });
 
 describe("editing a level", () => {
+  test("actual OAuth token rotation preserves the durable Answer owner", () => {
+    const shared = level("synthetic answer access", ANSWER_RULES);
+    const connection = connectOnLevel("Fictional pending client", shared.id);
+    const original = lookupPrincipalAccessToken(
+      db,
+      connection.tokens.accessToken,
+      RESOURCE,
+      NOW + 11,
+    )!;
+    expect(
+      lookupPrincipalAccessToken(
+        db,
+        connection.tokens.accessToken,
+        RESOURCE,
+        original.expiresAt + 1,
+      ),
+    ).toBeNull();
+    const refreshed = refreshPrincipalAccessToken(
+      db,
+      { refreshToken: connection.tokens.refreshToken!, clientId: connection.clientId },
+      original.expiresAt + 1,
+    );
+    if (!refreshed.ok) throw new Error(`refresh failed: ${refreshed.error}`);
+    const current = lookupPrincipalAccessToken(
+      db,
+      refreshed.value.accessToken,
+      RESOURCE,
+      original.expiresAt + 2,
+    )!;
+    expect(current.accessTokenId).not.toBe(original.accessTokenId);
+    expect(current.credentialId).toBe(original.credentialId);
+    const before = createCorpusAuthorization(original, original.capabilities, "answer")!;
+    const after = createCorpusAuthorization(current, current.capabilities, "answer")!;
+    expect(externalAnswerOwnerId(after)).toBe(externalAnswerOwnerId(before));
+  });
+
   test("new rules reach every member, fencing their tokens, and a refresh carries the new rules", () => {
     const shared = level("Shared reading", DIRECT_RULES);
     const first = connectOnLevel("orbit desk", shared.id);

@@ -1,0 +1,1130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import DesktopCore
+import Observation
+import Omnesis
+import SwiftUI
+
+@MainActor @Observable
+final class DesktopStore {
+    enum Destination: String, CaseIterable, Identifiable {
+        case ask = "Ask", search = "Search", sources = "Sources", people = "People", notes = "Tell Omnesis",
+             devices = "Devices", assistants = "Assistants", audit = "Audit", setup = "Setup", settings = "Settings"
+        var id: Self {
+            self
+        }
+
+        var symbol: String {
+            switch self {
+            case .ask: "bubble.left.and.bubble.right"
+            case .search: "magnifyingglass"
+            case .sources: "square.stack.3d.up"
+            case .devices: "laptopcomputer.and.iphone"
+            case .assistants: "link"
+            case .people: "person.2"
+            case .notes: "mic"
+            case .audit: "checkmark.shield"
+            case .setup: "checklist"
+            case .settings: "gearshape"
+            }
+        }
+    }
+
+    var state = DesktopState(phase: .welcome) {
+        didSet {
+            stateReported = true
+            if state.canOpenLibrary { setupMemory.markCompleted() }
+            let identityChanged = oldValue.installationId != nil && oldValue.installationId != state.installationId
+            let roleChanged = oldValue.mode != nil && oldValue.mode != state.mode
+            if roleChanged, state.mode != nil { resetUpdateObservation() }
+            if let identity = state.installationId {
+                if let previous = updateInstallationId, previous != identity { resetUpdateObservation() }
+                updateInstallationId = identity
+            }
+            if let api, identityChanged || roleChanged || api.connection != state.connection {
+                configuredConnection = nil
+                self.api = nil
+            }
+            homeServices.receive(state)
+            refreshApplicationInstallation()
+            prerequisiteMonitor?.reconcile()
+        }
+    }
+
+    /// Whether the background service has said what state the library is in since this window opened.
+    private(set) var stateReported = false
+    /// Whether this Mac finished setup before, so a later launch opens on a short starting screen.
+    let setupMemory: DesktopSetupMemory
+    let homeServices = DesktopHomeServiceReadiness()
+    var destination: Destination? = .ask
+    var settingsTab = "general"
+    /// Settings shown over setup, before the library opens and the sidebar exists.
+    var presentSettings = false
+    private(set) var nativeOwnerReady = false
+    private(set) var applicationOwnership: DesktopBackgroundApplicationOrigin.Evidence?
+    private(set) var applicationInstallationCurrent = false
+    private var injectedNativeOwner = false
+    var backgroundStartupBlock: DesktopBackgroundObserver.StartupBlock? {
+        didSet {
+            guard backgroundStartupBlock != nil else { return }
+            nativeOwnerReady = false
+            automaticStartupTask?.cancel()
+            automaticStartupTask = nil
+            startupInstallation = nil
+            if !canRetainVerifiedReads() {
+                automaticStartup.bindInstallation(nil)
+                invalidateVerifiedReads()
+            }
+        }
+    }
+
+    var presentAccess = false
+    var accessFocus: DesktopAccessTarget?
+    var sourceSettingsFocus: DesktopAccessTarget?
+    let automaticStartup: DesktopAutomaticStartup
+    let serverPower: DesktopMacServerPowerFlow
+    let collectionAccess = DesktopCollectionAccessRegistry()
+    let collectionHealth = DesktopSourceHealthMonitor()
+    /// Answers, assistants, watches and devices waiting for the owner's decision.
+    let approvals = DesktopApprovalCenter()
+    /// Safari capture: the extension's state and the credential this Mac's background service holds.
+    let safariCapture = DesktopSafariCapture()
+    /// How every page names and draws a source, for the current library.
+    let sourceArtwork = DesktopSourceArtwork()
+    /// The Ask conversation for one library connection. The store owns it rather than the page: SwiftUI can build
+    /// the Ask page while a new window is still settling and then replace it, and a question placed by Ask Omnesis
+    /// or New Conversation must reach the composer the person actually sees. It is held with its context, so a later
+    /// context can never be mistaken for it.
+    @ObservationIgnored private var askChatSlot: (context: DesktopAPIContext?, chat: DesktopChat)?
+
+    func askChat(for context: DesktopAPIContext?) -> DesktopChat {
+        if let slot = askChatSlot, slot.context === context { return slot.chat }
+        let chat = DesktopChat()
+        askChatSlot = (context, chat)
+        return chat
+    }
+
+    private(set) var sourceContextRevision = 0 {
+        didSet { prerequisiteMonitor?.reconcile() }
+    }
+
+    private var prerequisiteMonitor: DesktopPrerequisiteMonitor?
+    private var sourceDrafts: [String: DesktopSourceFlow] = [:]
+    private let allowsAutomaticStartup: Bool
+    private var automaticStartupTask: Task<Void, Never>?
+    private var startupInstallation: String?
+    private var metadataGeneration = UUID()
+    private var sourceScopeDigest: String?
+    private var metadataTask: Task<Void, Never>?
+    private var metadataTaskID = UUID()
+    private(set) var sourceMetadataFailure: String?
+    var reviewModelsAfterRestore = false
+    var interaction: RuntimeInteraction?
+    /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
+    private(set) var accountProgress: DesktopAccountProgress?
+    /// Which stage of preparing the library runs now, while the runtime reports it.
+    private(set) var setupProgress: DesktopSetupProgress?
+    /// This session's finished account connection, so later screens can confirm it.
+    private(set) var accountConnected: DesktopAccountProgress?
+    /// Pages already opened for a connection: each is opened once, then on request.
+    private var openedAccountPages: Set<URL> = []
+    /// Opens a checked web page in the browser. Tests record it instead.
+    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Account pages open in the system's sign-in sheet over the window, not in a browser tab.
+    var openAccountPage: (URL) -> Void = { DesktopAccountSheet.shared.open($0) }
+    var closeAccountPage: () -> Void = { DesktopAccountSheet.shared.close() }
+    var failure: String?
+    var restartGeneration = 0
+    var update: DesktopUpdatePresentation?
+    /// The step the running update last reported.
+    var updateProgress: DesktopUpdateProgress?
+    /// Set when the app's own platform step failed, so its reason outlives the runtime's cancellation.
+    private var updatePlatformFailure: String?
+    /// This app was replaced by the new version and reopens as it once the runtime records the switch.
+    private var relaunchAfterUpdate = false
+    private var updateStatusRequested = false
+    private var updateStatusAttempts = 0
+    private var updateStatusNeedsRetry = false
+    private var updateStatusFailure: String?
+    /// Waiting projections may omit identity while the same installation changes versions.
+    private var updateInstallationId: String?
+    private var automaticUpdateFinish: String?
+    private var updateInstaller: DesktopUpdateInstaller?
+    private var updateInteractionTask: Task<Void, Never>?
+    private var cleaningUpdateInstaller = false
+    var presentRecovery = false
+    var recoveryImportOutcome: DesktopRecoveryImportOutcome?
+    var recoveryStatus: DesktopRecoveryStatus?
+    var recoveryDraft: DesktopRecoveryDraft?
+    var recoverySaved = false
+    var presentRemoval = false
+    var removalPlan: DesktopRemovalPlan?
+    var removalOutcome: DesktopRemovalOutcome?
+    private(set) var launchingRuntime = false
+    /// What startup is doing now, shown while `launchingRuntime` is true.
+    private(set) var startupStep: DesktopStartupStep?
+    private(set) var cancellingStartup = false
+    private(set) var shuttingDownRuntime = false
+    private(set) var runtimeCleanupFailure: String?
+    private(set) var startupCancelled = false
+    var busy: Bool {
+        requests.busy || launchingRuntime || cancellingStartup || shuttingDownRuntime || cleaningUpdateInstaller || automaticStartup.working
+    }
+
+    private var requests = BridgeCommandTracker()
+    private var statusTask: Task<Void, Never>?
+    private(set) var apiContext: DesktopAPIContext?
+    private(set) var apiContextEpoch: UInt64 = 0
+    private var drainingAPIContext: DesktopAPIContext?
+    var api: DesktopAPI? {
+        didSet {
+            if oldValue !== api {
+                let previousContext = apiContext ?? drainingAPIContext
+                previousContext?.invalidate()
+                apiContextEpoch += 1
+                apiContext = api.map { DesktopAPIContext(api: $0, id: apiContextEpoch, predecessor: previousContext) }
+                approvals.follow(apiContext)
+                safariCapture.follow(api)
+                drainingAPIContext = api == nil ? previousContext : nil
+                verifiedReadScope = nil
+                sources = []
+                sourceRemovals = []
+                devices = []
+                descriptors = []
+                sourceArtwork.reset()
+                collectionHealth.invalidate(clear: true)
+                sourcesLoaded = false
+                for draft in sourceDrafts.values {
+                    draft.invalidatePresentation()
+                }
+                sourceDrafts = [:]
+                sourceSettingsFocus = nil
+                accessFocus = nil
+                presentAccess = false
+                metadataGeneration = UUID()
+                sourceScopeDigest = nil
+                metadataTask?.cancel()
+                metadataTask = nil
+                metadataTaskID = UUID()
+                sourceMetadataFailure = nil
+                localDescriptors = []
+            }
+            rememberVerifiedReads()
+            prerequisiteMonitor?.reconcile()
+        }
+    }
+
+    var localCollectionSources: [DesktopSource] {
+        guard let local = api?.connection.collectorDeviceId else { return [] }
+        return sources.filter { $0.enabled && DesktopSourceActionPolicy(source: $0, devices: devices).members.contains(local) }
+    }
+
+    var requiredAccessTargets: [DesktopAccessTarget] {
+        guard let local = api?.connection.collectorDeviceId else { return [] }
+        return localCollectionSources
+            .filter { source in localDescriptors.first(where: { $0.id == source.type })?.permissionRequirements?.isEmpty != true }
+            .map { DesktopAccessTarget(descriptorId: $0.type, deviceId: local, sourceId: $0.id, accountId: $0.accountId, params: [:]) }
+    }
+
+    var permissionContext: String {
+        String(describing: api.map(ObjectIdentifier.init)) +
+            ":\(apiContextEpoch):\(state.installationId ?? ""):\(state.mode ?? ""):\(state.retired == true):\(sourceContextRevision):" +
+            requiredAccessTargets
+            .map(\.id).sorted()
+            .joined(separator: ":")
+    }
+
+    var sourceAccessReady: Bool {
+        guard sourcesLoaded, sources.isEmpty || state.usesLibraryOnly || api?.connection.collectorDeviceId != nil else { return false }
+        guard localSourceDescriptorsReady else { return false }
+        // Shown readiness: a routine recheck of allowed access does not turn Setup back to checking.
+        return requiredAccessTargets.isEmpty || (collectionAccess.context == permissionContext && collectionAccess.shownReady)
+    }
+
+    var localSourceDescriptorsReady: Bool {
+        sourcesLoaded && localCollectionSources.allSatisfy { source in localDescriptors.contains { $0.id == source.type } }
+    }
+
+    var installationIdentityReady: Bool {
+        state.installationId?.range(of: "^desktop-[a-f0-9]{16}$", options: .regularExpression) != nil
+    }
+
+    var localCollectionIdentityReady: Bool {
+        guard sourcesLoaded else { return false }
+        guard !sources.isEmpty, !state.usesLibraryOnly else { return true }
+        guard api?.connection.collectorDeviceId != nil else { return false }
+        guard !localCollectionSources.isEmpty else { return true }
+        return devices
+            .contains { $0.id == api?.connection.collectorDeviceId && $0.revokedAt == nil && $0.needsPairing != true && $0.online == true }
+    }
+
+    var startupRepairRequired: Bool {
+        !state.canOpenLibrary && state.retired != true && failure != nil &&
+            [.disabled, .approvalRequired].contains(automaticStartup.status)
+    }
+
+    var requiredSetupReady: Bool {
+        state.canOpenLibrary && state
+            .encrypted == true && installationIdentityReady && nativeOwnerReady && applicationInstallationCurrent &&
+            backgroundStartupBlock ==
+            nil && automaticStartup
+            .ready &&
+            (state.mode != "home" || (serverPower.satisfied && homeServices.storage == .ready && homeServices.route == .ready)) &&
+            sourceAccessReady && localCollectionIdentityReady && sourceConnectionsReady
+    }
+
+    var requiredSetupNeedsAction: Bool {
+        backgroundStartupBlock != nil || applicationOwnership?.installation == .recoveredVersionInstallNeeded ||
+            [.disabled, .approvalRequired, .unavailable].contains(automaticStartup.status) ||
+            (state.mode == "home" && serverPower.needsPerson) ||
+            (state.mode == "home" && (homeServices.storage == .blocked || homeServices.storage == .unavailable ||
+                    homeServices.route == .unavailable)) ||
+            collectionAccess.flows.values
+            .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
+            (sourcesLoaded && !localSourceDescriptorsReady) ||
+            (collectionHealth.loaded && (!sourceConnectionsReady || !localCollectionIdentityReady)) || collectionHealth
+            .failure != nil || sourceMetadataFailure != nil
+    }
+
+    var sourceConnectionsReady: Bool {
+        guard !localCollectionSources.isEmpty else { return true }
+        guard collectionHealth.loaded, collectionHealth.failure == nil, let local = api?.connection.collectorDeviceId else { return false }
+        return localCollectionSources.allSatisfy { source in
+            guard let report = collectionHealth.statuses[source.id] else { return false }
+            let members = report.members ?? []
+            let own = members.isEmpty ? report : members.first(where: { $0.deviceId == local })
+            guard let own,
+                  own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local]
+            else { return false }
+            return !own.needsSignIn && !own.needsAttention && ["idle", "syncing", "synced", "completed"].contains(own.state)
+        }
+    }
+
+    private(set) var sourcesLoaded = false
+    var sources: [DesktopSource] = []
+    var sourceRemovals: [DesktopPendingSourceRemoval] = []
+    var devices: [DesktopDevice] = []
+    var descriptors: [DesktopDescriptor] = []
+    private(set) var localDescriptors: [DesktopDescriptor] = []
+    private(set) var modelConfigurationRevision = 0
+    private var observedAnswerAssignment: ResolvedAssignment?
+    private var observedAnswerDisplay: ModelDisplay?
+    private let runtime: RuntimeBridge
+    private var startupTask: Task<Void, Never>?
+    private var startupGeneration = UUID()
+    private var startupCancellationTask: Task<Void, Never>?
+    private var shutdownTask: Task<Void, Error>?
+    private struct VerifiedReadScope {
+        let installationId: String
+        let connection: DesktopConnection
+    }
+
+    private var verifiedReadScope: VerifiedReadScope?
+    private var configuredConnection: DesktopConnection?
+    private var replyWaiter: DesktopBridgeReplyWaiter?
+
+    init(
+        startRuntime: Bool = true,
+        runtimeBridge: RuntimeBridge? = nil,
+        automaticStartup: DesktopAutomaticStartup? = nil,
+        serverPower: DesktopMacServerPowerFlow? = nil,
+        nativeOwnerVerified: Bool = false,
+        monitorPrerequisites: Bool? = nil,
+        monitoringIntervals: DesktopPrerequisiteMonitor.Intervals = .init(),
+        monitoringNotifications: NotificationCenter = .default,
+        setupMemory: DesktopSetupMemory? = nil
+    ) {
+        // Only the app's own store remembers setup across launches; tests and previews start clean.
+        self.setupMemory = setupMemory ?? DesktopSetupMemory(defaults: startRuntime ? .standard : nil)
+        self.allowsAutomaticStartup = startRuntime && automaticStartup == nil
+        self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
+        self.serverPower = serverPower ?? DesktopMacServerPowerFlow()
+        runtime = runtimeBridge ?? RuntimeBridge()
+        nativeOwnerReady = nativeOwnerVerified
+        injectedNativeOwner = nativeOwnerVerified
+        applicationInstallationCurrent = nativeOwnerVerified
+        replyWaiter = DesktopBridgeReplyWaiter { [weak self] name, params in
+            guard let self else { throw DesktopBridgeReplyWaiter.Failure("Reopen Omnesis to continue.") }
+            if let blocked = self.runtimeCleanupFailure { throw DesktopBridgeReplyWaiter.Failure(blocked) }
+            guard self.requests.canSubmit(name), !self.cleaningUpdateInstaller, !self.cancellingStartup, !self.shuttingDownRuntime else {
+                throw DesktopBridgeReplyWaiter.Failure("Wait for the current operation to finish, then try again.")
+            }
+            let id = try self.runtime.send(name, params: params)
+            self.requests.submitted(id: id, command: name)
+            return id
+        }
+        runtime.onEnvelope = { [weak self] in self?.receive($0) }
+        runtime.onApplicationOwnership = { [weak self] evidence in
+            guard let self else { return }
+            applicationOwnership = evidence
+            refreshApplicationInstallation()
+            if !applicationInstallationCurrent {
+                automaticStartupTask?.cancel()
+                automaticStartupTask = nil
+                startupInstallation = nil
+                self.automaticStartup.bindInstallation(nil)
+            }
+        }
+        runtime.onStartupBlocked = { [weak self] block in
+            self?.backgroundStartupBlock = block
+            self?.nativeOwnerReady = block == nil
+            self?.automaticStartup.refresh()
+        }
+        runtime.onStartupStep = { [weak self] step in
+            guard let self, launchingRuntime else { return }
+            startupStep = step
+        }
+        runtime.onFailure = { [weak self] message in self?.runtimeControlClosed(message, reportFailure: true) }
+        collectionHealth.onUpdate = { [weak self] in self?.applyCollectionHealthEvidence() }
+        if monitorPrerequisites ?? startRuntime {
+            prerequisiteMonitor = DesktopPrerequisiteMonitor(
+                store: self,
+                intervals: monitoringIntervals,
+                notifications: monitoringNotifications
+            )
+        }
+        approvals.pollsAutomatically = startRuntime
+        approvals.showDestination = { [weak self] in self?.destination = $0 }
+        safariCapture.isLive = startRuntime
+        if startRuntime { start() }
+    }
+
+    private func runtimeControlClosed(_ message: String, reportFailure: Bool) {
+        nativeOwnerReady = false
+        applicationOwnership = nil
+        applicationInstallationCurrent = false
+        automaticStartupTask?.cancel()
+        automaticStartupTask = nil
+        startupInstallation = nil
+        self.automaticStartup.bindInstallation(nil)
+        recoveryDraft = nil
+        interaction = nil
+        accountProgress = nil
+        setupProgress = nil
+        replyWaiter?.failAll(message)
+        resetUpdateObservation()
+        if reportFailure { failure = message }
+        requests = BridgeCommandTracker()
+        statusTask?.cancel()
+        statusTask = nil
+        if canRetainVerifiedReads() {
+            // A stopped control channel does not revoke this already verified HTTP read connection.
+            backgroundStartupBlock = backgroundStartupBlock ?? .helperUnavailable
+            return
+        }
+        configuredConnection = nil
+        api = nil
+        sources = []
+        sourceRemovals = []
+        devices = []
+        descriptors = []
+        state = DesktopState(
+            phase: .waiting,
+            mode: state.mode,
+            message: message,
+            homeName: state.homeName,
+            retired: state.retired,
+            retirement: state.retirement
+        )
+    }
+
+    private func recordRuntimeCleanupFailure() {
+        let message = BridgeLaunchError.cleanupUnconfirmed.localizedDescription
+        runtimeCleanupFailure = message
+        failure = message
+        if !canRetainVerifiedReads() {
+            state = DesktopState(
+                phase: .error,
+                mode: state.mode,
+                message: message,
+                homeName: state.homeName,
+                retired: state.retired,
+                retirement: state.retirement
+            )
+        }
+    }
+
+    func stopPrerequisiteMonitoring() async {
+        let monitor = prerequisiteMonitor
+        prerequisiteMonitor = nil
+        await monitor?.stop()
+    }
+
+    func cancelPrerequisiteMetadata() {
+        metadataGeneration = UUID()
+        metadataTask?.cancel()
+        sourcesLoaded = false
+    }
+
+    func applyCollectionHealthEvidence() {
+        guard collectionHealth.loaded, collectionHealth.failure == nil else { return }
+        for report in collectionHealth.statuses.values {
+            let members = report.members ?? []
+            for member in members.isEmpty ? [report] : members {
+                if ["synced", "completed"].contains(member.state), !member.needsAccessRecovery {
+                    for flow in collectionAccess.flows.values
+                        where flow.target?.sourceId == member.sourceId && flow.target?.deviceId == member.deviceId {
+                        flow.observeSuccessfulCollection()
+                    }
+                }
+                guard let evidence = member.remediation?.access, evidence.status == "denied",
+                      evidence.target == "unverified" else { continue }
+                for flow in collectionAccess.flows.values
+                    where flow.target?.sourceId == member.sourceId && flow.target?.deviceId == member.deviceId {
+                    flow.observeDenial(scopeDigest: evidence.scopeDigest, checkedAt: evidence.checkedAt)
+                }
+            }
+        }
+    }
+
+    func start() {
+        if let blocked = runtimeCleanupFailure { failure = blocked
+            return
+        }
+        guard !launchingRuntime, !cancellingStartup, !shuttingDownRuntime else { return }
+        let generation = UUID()
+        startupGeneration = generation
+        launchingRuntime = true
+        startupStep = nil
+        startupCancelled = false
+        startupTask = Task {
+            defer {
+                if startupGeneration == generation { launchingRuntime = false
+                    startupStep = nil
+                    startupTask = nil
+                }
+            }
+            do {
+                try await runtime.start()
+                try Task.checkCancellation()
+                guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
+                command("status")
+                startStatusUpdates()
+            } catch is CancellationError {
+                guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
+                failure = "Starting Omnesis was cancelled. Choose Retry when you’re ready."
+            } catch {
+                guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
+                automaticStartup.refresh()
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelStartup() async {
+        if let pending = startupCancellationTask { await pending.value
+            return
+        }
+        guard launchingRuntime, !shuttingDownRuntime else { return }
+        let generation = startupGeneration
+        let starting = startupTask
+        let status = statusTask
+        cancellingStartup = true
+        automaticStartupTask?.cancel()
+        automaticStartupTask = nil
+        startupInstallation = nil
+        automaticStartup.bindInstallation(nil)
+        statusTask = nil
+        status?.cancel()
+        starting?.cancel()
+        runtime.disconnect()
+        runtimeControlClosed("Omnesis is closing its background connection.", reportFailure: false)
+        let cancellation = Task { [self] in
+            defer {
+                if startupGeneration == generation { cancellingStartup = false
+                    startupCancellationTask = nil
+                }
+            }
+            await starting?.value
+            await status?.value
+            do { try await runtime.disconnectAndJoin() }
+            catch {
+                if startupGeneration == generation { recordRuntimeCleanupFailure() }
+                return
+            }
+            guard startupGeneration == generation, !shuttingDownRuntime else { return }
+            requests = BridgeCommandTracker()
+            configuredConnection = nil
+            api = nil
+            sources = []
+            sourceRemovals = []
+            devices = []
+            descriptors = []
+            interaction = nil
+            state = DesktopState(phase: .welcome)
+            startupCancelled = true
+        }
+        startupCancellationTask = cancellation
+        await cancellation.value
+    }
+
+    /// Joins this presentation's control channel and monitors, not the independent daemon.
+    func shutdownRuntime() async throws {
+        if let blocked = runtimeCleanupFailure { throw DesktopBridgeReplyWaiter.Failure(blocked) }
+        if let shutdownTask { try await shutdownTask.value
+            return
+        }
+        shuttingDownRuntime = true
+        let generation = startupGeneration
+        let starting = startupTask
+        let cancelling = startupCancellationTask
+        let status = statusTask
+        statusTask = nil
+        status?.cancel()
+        starting?.cancel()
+        runtime.disconnect()
+        runtimeControlClosed("Omnesis is closing its background connection.", reportFailure: false)
+        let shutdown = Task { [self] in
+            do {
+                await starting?.value
+                await cancelling?.value
+                await status?.value
+                try await runtime.disconnectAndJoin()
+                guard startupGeneration == generation else { throw CancellationError() }
+                await stopPrerequisiteMonitoring()
+            } catch {
+                if startupGeneration == generation {
+                    recordRuntimeCleanupFailure()
+                    shuttingDownRuntime = false
+                    shutdownTask = nil
+                }
+                throw error
+            }
+        }
+        shutdownTask = shutdown
+        try await shutdown.value
+    }
+
+    func command(_ name: String, params: [String: BridgeValue] = [:]) {
+        if let blocked = runtimeCleanupFailure { failure = blocked
+            return
+        }
+        guard !cancellingStartup, !shuttingDownRuntime, requests.canSubmit(name) else { return }
+        if name == "cancel" { updateInteractionTask?.cancel() }
+        if name.hasPrefix("update") { updateProgress = nil
+            updatePlatformFailure = nil
+        }
+        failure = nil
+        do {
+            let id = try runtime.send(name, params: params)
+            requests.submitted(id: id, command: name)
+        } catch { failure = error.localizedDescription }
+    }
+
+    /// Repeats a request on the person's behalf while a screen waits by itself. Nothing is sent while
+    /// another request, a question or startup is in progress, and a background service that is not
+    /// running yet is not a failure: waiting is the expected state, and the next attempt asks again.
+    /// A broken control channel still reports itself through the runtime's own failure callback.
+    @discardableResult func commandAutomatically(_ name: String) -> Bool {
+        guard runtimeCleanupFailure == nil, !busy, interaction == nil, requests.canPoll else { return false }
+        do {
+            let id = try runtime.send(name)
+            requests.submitted(id: id, command: name)
+            return true
+        } catch BridgeLaunchError.notRunning {
+            return false
+        } catch { failure = error.localizedDescription
+            return false
+        }
+    }
+
+    private func startStatusUpdates() {
+        guard statusTask == nil, runtimeCleanupFailure == nil, !cancellingStartup, !shuttingDownRuntime else { return }
+        statusTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard let self else { return }
+                guard self.runtimeCleanupFailure == nil, !self.cancellingStartup, !self.shuttingDownRuntime, self.interaction == nil,
+                      self.requests.canPoll else { continue }
+                do {
+                    let id = try self.runtime.send("status")
+                    self.requests.submitted(id: id, command: "status")
+                } catch { self.failure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func rememberVerifiedReads() {
+        guard nativeOwnerReady, backgroundStartupBlock == nil, originAllowsReads(state), state.canOpenLibrary, installationIdentityReady,
+              let identity = state.installationId, let connection = state.connection, api?.connection == connection else { return }
+        verifiedReadScope = VerifiedReadScope(installationId: identity, connection: connection)
+    }
+
+    private func originAllowsReads(_ proposed: DesktopState) -> Bool {
+        guard let evidence = applicationOwnership else { return injectedNativeOwner }
+        return evidence.state == .verified && evidence.installationId != nil && evidence.installationId == proposed.installationId
+    }
+
+    private func refreshApplicationInstallation() {
+        guard let evidence = applicationOwnership else { applicationInstallationCurrent = injectedNativeOwner
+            return
+        }
+        applicationInstallationCurrent = originAllowsReads(state) && evidence.installation == .current &&
+            evidence.presentation == .installedOrigin && evidence.originEpoch == evidence.codeEpoch
+    }
+
+    private func canRetainVerifiedReads(proposed: DesktopState? = nil) -> Bool {
+        guard let scope = verifiedReadScope, state.canOpenLibrary,
+              state.installationId == scope.installationId, state.connection == scope.connection,
+              api?.connection == scope.connection else { return false }
+        guard let proposed else { return true }
+        return proposed.retired != true && proposed.installationId == scope.installationId && proposed.connection == scope.connection
+    }
+
+    private func invalidateVerifiedReads(proposed: DesktopState? = nil) {
+        verifiedReadScope = nil
+        configuredConnection = nil
+        api = nil
+        state = DesktopState(
+            phase: .waiting,
+            mode: proposed?.mode ?? state.mode,
+            homeName: state.homeName,
+            retired: proposed?.retired ?? state.retired,
+            retirement: proposed?.retirement ?? state.retirement
+        )
+    }
+
+    private func receive(_ envelope: BridgeEnvelope) {
+        if let next = envelope.state ?? envelope.result, next.canOpenLibrary,
+           backgroundStartupBlock != nil || !nativeOwnerReady || !originAllowsReads(next) {
+            let message = "Finish the required background connection or recovery before confirming this Mac’s setup."
+            if !canRetainVerifiedReads(proposed: next) { invalidateVerifiedReads(proposed: next) }
+            if let id = envelope.id { requests.completed(id: id) }
+            replyWaiter?.failAll(message)
+            failure = message
+            return // A blocked new projection cannot open a different library or certify setup.
+        }
+        replyWaiter?.receive(envelope)
+        let command = envelope.id.flatMap { requests.command(for: $0) }
+        if let error = envelope.error {
+            // A refused platform step says why; the runtime only reports that it was cancelled.
+            failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
+            if command == "updateStatus" {
+                updateStatusNeedsRetry = true
+                updateStatusFailure = failure
+            }
+        }
+        if let id = envelope.id { requests.completed(id: id) }
+        if envelope.ok == true, command == "restart", envelope.result?.canOpenLibrary == true {
+            restartGeneration += 1
+        }
+        if envelope.ok == true, let command, command.hasPrefix("recovery") {
+            switch command {
+            case "recoveryImport":
+                guard let outcome = envelope.recoveryImportOutcome, outcome.verified else {
+                    failure = "Omnesis could not verify recovery. Keep your recovery file and try again."
+                    return
+                }
+                recoveryImportOutcome = outcome
+            case "recoveryStatus":
+                recoveryStatus = envelope.recoveryStatus
+                if recoveryStatus == nil { failure = "Omnesis could not check recovery protection." }
+            case "recoveryPrepare":
+                recoveryDraft = envelope.recoveryDraft
+                recoverySaved = false
+                if recoveryDraft == nil { failure = "Omnesis could not prepare recovery protection." }
+            case "recoveryCommit":
+                recoverySaved = envelope.recoveryCommit?.saved == true
+                if recoverySaved { recoveryDraft = nil }
+                else { failure = "Omnesis could not confirm that recovery protection was saved." }
+            case "recoveryCancel": recoveryDraft = nil
+            default: break
+            }
+        }
+        if command == "recoveryImport", envelope.ok == false {
+            failure = "Recovery was not completed. Unlock your Mac, check that the recovery file and code belong to this library, and try again. Keep your recovery file and code."
+        }
+        if command == "remove", envelope.ok == false { removalPlan = nil }
+        if envelope.ok == true, command == "removePreview" {
+            guard let plan = envelope.removalPlan else { failure = "Omnesis could not review this removal. Try again."
+                return
+            }
+            removalPlan = plan
+        }
+        if envelope.ok == true, command == "remove" {
+            guard let outcome = envelope.removalOutcome else { failure = "Omnesis could not confirm the removal outcome. Keep the app and try again."
+                return
+            }
+            automaticStartupTask?.cancel()
+            automaticStartupTask = nil
+            startupInstallation = nil
+            automaticStartup.bindInstallation(nil)
+            removalOutcome = outcome
+            removalPlan = nil
+            configuredConnection = nil
+            api = nil
+            sources = []
+            sourceRemovals = []
+            devices = []
+            descriptors = []
+            safariCapture.forget()
+            state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
+        }
+        if let command, command.hasPrefix("update"), envelope.ok == true {
+            if let update = envelope.update, update.verified { self.update = update
+                if command == "updateStatus" {
+                    updateStatusNeedsRetry = false
+                    if failure == updateStatusFailure { failure = nil }
+                    updateStatusFailure = nil
+                }
+                if update.phase == .installerOpened, relaunchAfterUpdate { reopenAsNewVersion() }
+            } else { update = nil
+                if command == "updateStatus" { updateStatusNeedsRetry = true }
+                failure = "Omnesis could not verify the update response. Check its status again before continuing."
+                if command == "updateStatus" { updateStatusFailure = failure }
+            }
+        }
+        if let prompt = envelope.interaction {
+            if prompt.kind == "desktopUpdateProgress" {
+                if let progress = DesktopUpdateProgress(prompt.payload) { updateProgress = progress }
+                self.command("respond", params: ["interactionId": .string(prompt.id), "value": .string("continue")])
+            } else if DesktopUpdateInteraction.supported.contains(prompt.kind) {
+                handleUpdateInteraction(prompt)
+            } else if prompt.kind == "ended" {
+                // A finished connection stays up until setup moves past the account step.
+                if accountProgress?.id == prompt.id, accountProgress?.finished != true {
+                    accountProgress = nil
+                    closeAccountPage()
+                }
+                if interaction?.id == prompt.id { interaction = nil }
+                if setupProgress?.id == prompt.id { setupProgress = nil }
+            } else if prompt.kind == "setupProgress" {
+                // A malformed report leaves the last one shown rather than a question with no answer.
+                if let progress = DesktopSetupProgress(prompt) { setupProgress = progress }
+            } else if prompt.kind == "accountConnect" {
+                showAccountProgress(prompt)
+            } else if prompt.kind == "openBrowser" {
+                // A page to look at, not a question: open it and let the operation go on.
+                if let url = prompt.url, openBrowser(url) {
+                    self.command("respond", params: ["interactionId": .string(prompt.id), "value": .string("continue")])
+                } else {
+                    let refusal = failure
+                    self.command("cancel", params: ["interactionId": .string(prompt.id)])
+                    failure = refusal ?? "Omnesis received an invalid link. Try again."
+                }
+            } else { interaction = prompt }
+        }
+        if let next = envelope.state ?? envelope.result {
+            state = next
+            if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
+            let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
+            automaticStartup.bindInstallation(identity)
+            if startupInstallation != identity {
+                automaticStartupTask?.cancel()
+                automaticStartupTask = nil
+                startupInstallation = identity
+            }
+            // A verified owned ready profile is durable evidence of the earlier explicit setup,
+            // including an interrupted first launch. The receipt precedes the OS request.
+            if allowsAutomaticStartup, applicationInstallationCurrent, automaticStartupTask == nil, let identity {
+                automaticStartupTask = Task {
+                    await automaticStartup.ensureForExplicitSetup(installationId: identity)
+                    if !Task.isCancelled, startupInstallation == identity { automaticStartupTask = nil }
+                }
+            }
+            if requests.canPoll { interaction = nil }
+            if next.phase == .error { failure = next.message }
+            if next.canOpenLibrary, let connection = next.connection, connection != configuredConnection {
+                configuredConnection = connection
+                do {
+                    api = try DesktopAPI(connection: connection)
+                    Task { await refresh() }
+                } catch { failure = error.localizedDescription
+                    configuredConnection = nil
+                    api = nil
+                }
+            } else if !next.canOpenLibrary {
+                verifiedReadScope = nil
+                configuredConnection = nil
+                api = nil
+                sources = []
+                sourceRemovals = []
+                devices = []
+                descriptors = []
+            }
+            rememberVerifiedReads()
+        }
+        continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
+    }
+
+    private func resetUpdateObservation() {
+        updateInteractionTask?.cancel()
+        update = nil
+        updateProgress = nil
+        updatePlatformFailure = nil
+        relaunchAfterUpdate = false
+        updateStatusRequested = false
+        updateStatusAttempts = 0
+        updateStatusNeedsRetry = false
+        if failure == updateStatusFailure { failure = nil }
+        updateStatusFailure = nil
+        updateInstallationId = nil
+        automaticUpdateFinish = nil
+    }
+
+    /// Failed observations retry on ordinary successful status polls, at most three times per
+    /// control-channel lifetime. A reply cannot trigger its own immediate retry loop.
+    private func continueUpdateAutomatically(after command: String?) {
+        let ready = state.canOpenLibrary && state.encrypted == true && backgroundStartupBlock == nil
+        let held = backgroundStartupBlock == .ownerMismatch || backgroundStartupBlock == .originRequired ||
+            (state.pending != nil && state.pending != "restore")
+        let retry = command == "status" && updateStatusNeedsRetry && updateStatusAttempts < 3
+        if update == nil, !updateStatusRequested || retry, ready || held {
+            if commandAutomatically("updateStatus") {
+                updateStatusRequested = true
+                updateStatusAttempts += 1
+                updateStatusNeedsRetry = false
+            }
+            return
+        }
+        guard !busy, interaction == nil,
+              let token = DesktopUpdateAutomation.finishConfirmation(update, libraryReady: ready, attempted: automaticUpdateFinish)
+        else { return }
+        automaticUpdateFinish = token
+        Task { await performUpdateCommand("updateFinish", params: ["confirmationId": .string(token)]) }
+    }
+
+    private func reopenAsNewVersion() {
+        relaunchAfterUpdate = false
+        Task {
+            do {
+                try await DesktopUpdateInstaller.openReplacedApplication(Bundle.main.bundleURL)
+                DesktopApplicationTermination.request()
+            } catch { failure = "Omnesis was updated. Quit Omnesis and open it again to finish." }
+        }
+    }
+
+    private func showAccountProgress(_ prompt: RuntimeInteraction) {
+        guard let progress = DesktopAccountProgress(prompt, previous: accountProgress) else {
+            command("cancel")
+            failure = "Omnesis received an invalid sign-in step. Try connecting again."
+            return
+        }
+        let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
+        if accountProgress?.id != progress.id { openedAccountPages = [] }
+        accountProgress = progress
+        if leftBrowser || progress.finished { closeAccountPage() }
+        if let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted { openAccountPageChecked(url) }
+        if progress.finished { accountConnected = progress }
+        // Back from the browser: bring Omnesis forward to show what happens next.
+        if leftBrowser || progress.finished { NSApplication.shared.activate() }
+    }
+
+    /// Opens the current step's page again, for a window closed too early.
+    func reopenAccountPage() {
+        if let url = accountProgress?.stage.browserURL { openAccountPageChecked(url) }
+    }
+
+    func cancelAccountConnection() {
+        command("cancel")
+        closeAccountPage()
+        accountProgress = nil
+    }
+
+    /// An account page must be HTTPS, like any page the app opens.
+    private func openAccountPageChecked(_ url: URL) {
+        guard url.scheme == "https", url.user == nil, url.password == nil else {
+            failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
+            return
+        }
+        openAccountPage(url)
+    }
+
+    func respond(_ value: String, interactionID: String) {
+        guard let prompt = interaction, prompt.id == interactionID else { return }
+        command("respond", params: ["interactionId": .string(prompt.id), "value": .string(value)])
+        interaction = nil
+    }
+
+    func cancelInteraction(_ interactionID: String) {
+        guard interaction?.id == interactionID else { return }
+        command("cancel")
+        interaction = nil
+    }
+
+    /// Turns collecting on or off for a Mac joined to a library elsewhere. Turning it on may sign this
+    /// Mac's collector in; turning it off expects the library's record of the collector already settled.
+    func setCollecting(_ collect: Bool) async throws {
+        // The reply is the new state, which `receive` applies like any other.
+        _ = try await request("setCollecting", params: ["collect": .bool(collect)])
+    }
+
+    func request(_ name: String, params: [String: BridgeValue] = [:]) async throws -> BridgeValue {
+        try Task.checkCancellation()
+        if let blocked = runtimeCleanupFailure { throw DesktopBridgeReplyWaiter.Failure(blocked) }
+        guard requests.canSubmit(name), !launchingRuntime, !cleaningUpdateInstaller, !cancellingStartup, !shuttingDownRuntime else {
+            throw DesktopBridgeReplyWaiter.Failure("Wait for the current operation to finish, then try again.")
+        }
+        guard let replyWaiter else { throw DesktopBridgeReplyWaiter.Failure("Reopen Omnesis to continue.") }
+        if name == "restoreApply" || name == "restoreRecover" {
+            configuredConnection = nil
+            api = nil
+            sources = []
+            devices = []
+            descriptors = []
+            state = DesktopState(phase: .waiting, mode: state.mode, message: "Restoring your library…", homeName: state.homeName)
+        }
+        return try await replyWaiter.request(name, params: params)
+    }
+
+    private func handleUpdateInteraction(_ prompt: RuntimeInteraction) {
+        guard let selected = runtime.selectedRuntime else {
+            command("cancel", params: ["interactionId": .string(prompt.id)])
+            return
+        }
+        if updateInstaller == nil { updateInstaller = DesktopUpdateInstaller(application: Bundle.main.bundleURL, runtime: selected) }
+        guard let installer = updateInstaller else { return }
+        updateInteractionTask?.cancel()
+        updateInteractionTask = Task {
+            do {
+                let reply = try await DesktopUpdateInteraction.respond(to: prompt, installer: installer)
+                try Task.checkCancellation()
+                if reply.relaunch { relaunchAfterUpdate = true }
+                command("respond", params: ["interactionId": .string(prompt.id), "value": reply.value])
+                if prompt.kind == "openPreviousDesktopApplication" { DesktopApplicationTermination.request() }
+            } catch {
+                guard !Task.isCancelled else { return }
+                updatePlatformFailure = error.localizedDescription
+                command("cancel", params: ["interactionId": .string(prompt.id)])
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    func cleanUpUpdateInstaller() async throws {
+        if updateInstaller == nil, let selected = runtime.selectedRuntime {
+            updateInstaller = DesktopUpdateInstaller(application: Bundle.main.bundleURL, runtime: selected)
+        }
+        try await updateInstaller?.cleanup()
+    }
+
+    func performUpdateCommand(_ name: String, params: [String: BridgeValue] = [:]) async {
+        guard !busy else { return }
+        if name == "updateFinish" {
+            cleaningUpdateInstaller = true
+            do { try await cleanUpUpdateInstaller() }
+            catch {
+                cleaningUpdateInstaller = false
+                failure = error.localizedDescription
+                return
+            }
+            cleaningUpdateInstaller = false
+        }
+        command(name, params: params)
+    }
+
+    /// Opens a web page after checking it is HTTPS (or plain HTTP on this Mac); false if refused.
+    @discardableResult func openBrowser(_ url: URL) -> Bool {
+        let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
+        guard url.scheme == "https" || (url.scheme == "http" && local),
+              url.user == nil, url.password == nil else {
+            failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
+            return false
+        }
+        openURL(url)
+        return true
+    }
+
+    func observeModelOverview(_ overview: ModelsOverview) {
+        let assignment = overview.inference.assignments["agent"]
+        let display = overview.assignmentDisplays["agent"]
+        guard assignment != observedAnswerAssignment || display != observedAnswerDisplay else { return }
+        observedAnswerAssignment = assignment
+        observedAnswerDisplay = display
+        modelConfigurationRevision += 1
+    }
+
+    func sourceDraft(_ descriptor: DesktopDescriptor, api: DesktopAPI) -> DesktopSourceFlow {
+        if let draft = sourceDrafts[descriptor.id], draft.api === api, !draft.complete { return draft }
+        let draft = DesktopSourceFlow(descriptor: descriptor, api: api)
+        let context = apiContext
+        draft.isCurrentAPI = { [weak self, weak api, weak context] in
+            api != nil && self?.api === api && context?.isCurrent == true
+        }
+        sourceDrafts[descriptor.id] = draft
+        return draft
+    }
+
+    func refreshPrerequisiteMetadata() async {
+        if let metadataTask { await metadataTask.value
+            return
+        }
+        let operation = UUID()
+        metadataTaskID = operation
+        let task = Task { await refresh(reportFailure: false) }
+        metadataTask = task
+        await task.value
+        if metadataTaskID == operation { metadataTask = nil }
+    }
+
+    func refresh(reportFailure: Bool = true) async {
+        guard let api else { return }
+        let operation = UUID()
+        metadataGeneration = operation
+        // The current lists stay shown while they are read again; a failed read clears them below.
+        do {
+            async let sourceRows = api.sourcePage()
+            async let deviceRows = api.devices()
+            async let sourceTypes = api.descriptors()
+            // What the library's sources pushed about themselves names the ones no collector describes;
+            // a library that can't say keeps the names it last gave.
+            async let pushedMeta = try? api.admin.fetchSourceMeta()
+            let result = try await (sourceRows, deviceRows, sourceTypes)
+            let meta = await pushedMeta
+            guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
+            let localSources = result.0.items.filter { source in
+                guard let local = api.connection.collectorDeviceId else { return false }
+                return source.enabled && DesktopSourceActionPolicy(source: source, devices: result.1).members.contains(local)
+            }
+            let selectedTypes: [DesktopDescriptor]
+            if let local = api.connection.collectorDeviceId, !localSources.isEmpty {
+                guard result.1.contains(where: { $0.id == local && $0.revokedAt == nil && $0.needsPairing != true }) else {
+                    throw DesktopAPIError.message("Repair this Mac’s collection connection before checking its source settings.")
+                }
+                selectedTypes = try await api.descriptors(deviceId: local)
+                guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
+            } else { selectedTypes = [] }
+            let scope = try DesktopSourcePermissionContext.digest(sources: result.0.items, devices: result.1, descriptors: selectedTypes)
+            sources = result.0.items
+            sourceRemovals = result.0.pendingRemovals ?? []
+            devices = result.1
+            descriptors = result.2
+            sourceArtwork.update(descriptors: result.2, sources: result.0.items)
+            if let meta { sourceArtwork.apply(meta: meta, for: api) }
+            localDescriptors = selectedTypes
+            sourcesLoaded = true
+            if sourceScopeDigest != scope { sourceScopeDigest = scope
+                sourceContextRevision += 1
+            }
+            sourceMetadataFailure = nil
+        } catch {
+            guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
+            sourcesLoaded = false
+            sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."
+            if reportFailure { failure = error.localizedDescription }
+        }
+    }
+
+    /// Shows Settings inside the one window, on `tab` when given.
+    func openSettings(_ tab: String? = nil) {
+        if let tab { settingsTab = tab }
+        if state.canOpenLibrary { destination = .settings } else { presentSettings = true }
+    }
+
+    func openPortal() {
+        command("openPortal")
+    }
+
+    static func preview(phase: DesktopPhase = .welcome) -> DesktopStore {
+        let store = DesktopStore(
+            startRuntime: false,
+            automaticStartup: DesktopAutomaticStartup(read: { .enabled }, register: {}, unregister: {}),
+            serverPower: DesktopMacServerPowerFlow(probe: { DesktopMacServerPowerObservation(status: .ready) }),
+            nativeOwnerVerified: true
+        )
+        store.state = DesktopState(phase: phase, message: phase == .waiting ? "Start Omnesis on your library server, then try again." : nil)
+        return store
+    }
+}

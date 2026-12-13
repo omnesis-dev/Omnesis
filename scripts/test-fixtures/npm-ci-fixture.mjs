@@ -26,9 +26,16 @@ export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
       { recursive: true },
     );
   }
-  const node = join(root, "runtime", "bin", process.platform === "win32" ? "node.exe" : "node");
-  mkdirSync(dirname(node), { recursive: true });
-  copyFileSync(process.execPath, node, constants.COPYFILE_FICLONE);
+  // Elsewhere a private copy of Node has no bundled headers beside it, so the
+  // bootstrap must prepare its own. Windows always prepares them, so it runs
+  // the installed Node instead: a host agent can still be reading a program
+  // the scratch folder just ran, which keeps that folder from being removed.
+  let node = process.execPath;
+  if (process.platform !== "win32") {
+    node = join(root, "runtime", "bin", "node");
+    mkdirSync(dirname(node), { recursive: true });
+    copyFileSync(process.execPath, node, constants.COPYFILE_FICLONE);
+  }
   const npm = join(root, "npm", "bin", "npm-cli.js");
   const gyp = join(root, "npm", "node_modules", "node-gyp", "bin", "node-gyp.js");
   mkdirSync(dirname(npm), { recursive: true });

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { describe, test, expect } from "vitest";
 import {
+  addTimeSettingsRefusal,
   containerFolderOutcome,
   experimentalLabelSuffix,
   extraPositionalArg,
@@ -249,5 +250,22 @@ describe("memberConfigForDescriptor", () => {
         { label: "research" },
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("addTimeSettingsRefusal", () => {
+  test("refuses settings beyond the form on a host that does not announce the settings contract", () => {
+    const old = { name: "desk-2", capabilities: {} };
+    expect(addTimeSettingsRefusal(old, ["maxAge"])).toContain("desk-2 runs a collector too old");
+    expect(addTimeSettingsRefusal({ name: "desk-2", capabilities: null }, ["maxAge"])).toContain(
+      "maxAge",
+    );
+  });
+
+  test("lets a current host, an empty request or an unlisted host through", () => {
+    const current = { name: "desk-2", capabilities: { sourceSettings: true } };
+    expect(addTimeSettingsRefusal(current, ["maxAge"])).toBeNull();
+    expect(addTimeSettingsRefusal({ name: "desk-2", capabilities: {} }, [])).toBeNull();
+    expect(addTimeSettingsRefusal(undefined, ["maxAge"])).toBeNull();
   });
 });

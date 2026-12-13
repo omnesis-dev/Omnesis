@@ -197,7 +197,10 @@ if (import.meta.main) {
     // pipe's buffer, so the exit waits for the last of it to be handed over.
     await new Promise((written) => process.stdout.write(text, written));
   }
-  // Command modules may open handles (timers, sockets) at import; the surface
-  // is complete, so nothing else is waited for.
+  // Flush the complete surface before exiting despite handles opened by command
+  // imports. A pipe may buffer a large surface after stdout.write returns.
+  await new Promise((done, reject) => {
+    process.stdout.write("", (error) => (error ? reject(error) : done()));
+  });
   process.exit(0);
 }

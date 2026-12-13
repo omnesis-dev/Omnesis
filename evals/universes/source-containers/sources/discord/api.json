@@ -1,0 +1,87 @@
+{
+  "bot": {
+    "id": "700000000000000019",
+    "username": "observatory-reader",
+    "bot": true
+  },
+  "guilds": [
+    {
+      "id": "700000000000000001",
+      "name": "Observatory",
+      "channels": [
+        {
+          "id": "700000000000000002",
+          "name": "Observatory",
+          "type": 4
+        },
+        {
+          "id": "700000000000000004",
+          "name": "planning",
+          "type": 0,
+          "parent_id": "700000000000000002"
+        },
+        {
+          "id": "700000000000000005",
+          "name": "guides",
+          "type": 0,
+          "parent_id": "700000000000000002"
+        }
+      ]
+    },
+    {
+      "id": "700000000000000007",
+      "name": "Closed lab",
+      "channels": [
+        {
+          "id": "700000000000000003",
+          "name": "Closed lab",
+          "type": 4
+        },
+        {
+          "id": "700000000000000006",
+          "name": "private",
+          "type": 0,
+          "parent_id": "700000000000000003"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": "1577278085529600001",
+      "channel_id": "700000000000000004",
+      "author": {
+        "id": "700000000000000018",
+        "username": "riley",
+        "global_name": "Riley Chen"
+      },
+      "content": "CONTAINER_DISCORD_PUBLIC_A",
+      "timestamp": "2026-12-01T11:00:00Z",
+      "type": 0
+    },
+    {
+      "id": "1577293185024000002",
+      "channel_id": "700000000000000005",
+      "author": {
+        "id": "700000000000000018",
+        "username": "riley",
+        "global_name": "Riley Chen"
+      },
+      "content": "CONTAINER_DISCORD_PUBLIC_B",
+      "timestamp": "2026-12-01T12:00:00Z",
+      "type": 0
+    },
+    {
+      "id": "1577308284518400003",
+      "channel_id": "700000000000000006",
+      "author": {
+        "id": "700000000000000018",
+        "username": "riley",
+        "global_name": "Riley Chen"
+      },
+      "content": "CONTAINER_DISCORD_PRIVATE",
+      "timestamp": "2026-12-01T13:00:00Z",
+      "type": 0
+    }
+  ]
+}

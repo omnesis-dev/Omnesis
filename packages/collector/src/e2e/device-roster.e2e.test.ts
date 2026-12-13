@@ -15,11 +15,11 @@
 import "./synth-env.js";
 import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { loadUniverse, sourceDeviceAssignments } from "@omnesis/providers-synth-common";
-import { SyntheticE2EHarness, syntheticModeOffersDescriptor } from "./synth-harness.js";
-import { getDocumentCount, getSyncState } from "./helpers.js";
 import Database from "better-sqlite3";
 import { sourceParamsFingerprint } from "@omnesis/core";
 import { snapshotParamsMatch } from "@omnesis/gateway/src/absence/snapshot-binding.js";
+import { getDocumentCount, getSyncState } from "./helpers.js";
+import { SyntheticE2EHarness, syntheticModeOffersDescriptor } from "./synth-harness.js";
 
 const UNIVERSE = "e2e-minimal";
 const PHONE_SOURCE = "apple-health:ios-synth-johnsmith";

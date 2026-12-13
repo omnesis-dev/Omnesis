@@ -71,6 +71,46 @@ subprojects {
     }
 }
 
+// ── A line for each finished test class ─────────────────────────────────────
+// Gradle prints nothing while a test task runs until the task ends. The app's
+// screenshot task runs hundreds of classes in one JVM for up to about 20 minutes
+// on a slow CI runner, so without these lines it is silent for longer than
+// scripts/ci/gradlew.sh lets a build stay quiet before stopping it as hung
+// (#1674). A line per class keeps a running task visibly alive, names the last
+// class a stuck task finished, and shows which classes are slow.
+subprojects {
+    tasks.withType<Test>().configureEach {
+        val taskPath = path
+        val log = logger
+        addTestListener(
+            object : TestListener {
+                override fun beforeSuite(suite: TestDescriptor) = Unit
+
+                override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+
+                override fun afterTest(
+                    testDescriptor: TestDescriptor,
+                    result: TestResult,
+                ) = Unit
+
+                override fun afterSuite(
+                    suite: TestDescriptor,
+                    result: TestResult,
+                ) {
+                    // Class suites name their class; the task's and the
+                    // executors' suites do not.
+                    val className = suite.className ?: return
+                    val seconds = (result.endTime - result.startTime) / 1000.0
+                    log.lifecycle(
+                        "$taskPath ${result.resultType} $className: " +
+                            "${result.testCount} tests in ${"%.1f".format(seconds)} s",
+                    )
+                }
+            },
+        )
+    }
+}
+
 // ── Roborazzi zero-capture guard ─────────────────────────────────────────────
 // A Roborazzi record/verify run that captured ZERO images is a silent no-op: the
 // committed goldens under src/test/roborazzi/ are still present, so neither the unit

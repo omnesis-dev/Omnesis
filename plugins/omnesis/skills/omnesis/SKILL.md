@@ -31,8 +31,9 @@ Use this skill when a request is about the user's own data or life rather than g
 
 For privacy-reviewed access, use only `ask_omnesis` for a new question and `get_answer_status` for a durable task returned by that tool. Direct retrieval tools may also be present when the owner explicitly enabled Direct on the same connection, but they are a separate, raw-data boundary and never substitute for Answer.
 
-`ask_omnesis` defaults to interactive approval (`approval: "allow"`). Treat the four Answer outcomes literally:
+`ask_omnesis` defaults to interactive approval (`approval: "allow"`). Treat the five Answer outcomes literally:
 
+- `pending`: Omnesis is still preparing or reviewing the answer; this is not an approval request. Retain its `taskId` and call `get_answer_status` with `waitSeconds: 30`, for at most four waiting calls (two minutes total). Stop on any other outcome and follow its guidance. If it remains pending, report that the work is still running and retain the task ID for a later check; do not submit a new question or ask the user to approve a task that has not requested approval.
 - `released`: use the answer Omnesis released.
 - `released_with_reductions`: use the reduced answer and do not try to reconstruct omitted detail.
 - `approval_required`: no candidate or private answer was released. Reveal none. Tell the user to approve the task in the Omnesis portal, then call `get_answer_status` with the returned `taskId` and `waitSeconds: 30` without waiting for a confirmation message. If still pending, repeat for at most four waiting calls for that approval (two minutes total). Stop immediately on a released or denied result. If still pending after that bounded wait, ask the user to tell you when they approved; on their confirmation, check status once without waiting. If the live tool schema does not support `waitSeconds`, ask for confirmation and check once after they confirm instead of busy-polling.

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger } from "@omnesis/core";
-import type { DeviceId, DeviceRecord } from "@omnesis/types";
 import { labFeatureEnabled } from "../lab/store.js";
 import { pendingWatchApprovalSql, watchApprovalIsActionable } from "./watch-approval-delivery.js";
+import type { DeviceId, DeviceRecord } from "@omnesis/types";
 import type { NotificationPublisher } from "./broadcast.js";
 import type { Db } from "../data/types.js";
 

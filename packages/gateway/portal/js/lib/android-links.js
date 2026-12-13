@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// Canonical links for the Omnesis Android app. The app is in closed testing
-// on Google Play: a tester joins the Google Group first, then opts in with
-// the same Google account; the opt-in page links on to the Play listing.
-// ANDROID_PAIR_PATH is the Devices-tab deep link that opens the pairing modal
-// with the Android kind preselected (see `pair` in parseRoute and
-// `resolvePairKindRequest` in views/devices.js).
+// Canonical links for the Omnesis Android app. ANDROID_PLAY_URL is the stable
+// app's Google Play listing. The beta is the closed-testing track: a tester
+// joins the Google Group first, then opts in with the same Google account.
+// ANDROID_PAIR_PATH is the Devices-tab deep link that
+// opens the pairing modal with the Android kind preselected (see `pair` in
+// parseRoute and `resolvePairKindRequest` in views/devices.js).
+
+export const ANDROID_PLAY_URL = "https://play.google.com/store/apps/details?id=dev.omnesis.android";
 
 export const ANDROID_TESTER_GROUP_URL = "https://groups.google.com/g/omnesis-alpha-testers";
 

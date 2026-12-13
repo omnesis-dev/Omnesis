@@ -29,7 +29,13 @@ public struct SafariBridge: Sendable {
     /// The bridge the extension runs: the shared Keychain group and the
     /// pairing's own trust rule.
     public static var live: SafariBridge {
-        SafariBridge(store: SafariCaptureCredentials.sharedKeychain(), transport: liveTransport)
+        live(store: SafariCaptureCredentials.sharedKeychain())
+    }
+
+    /// The bridge over the pairing's own trust rule, reading the credential from `store`: the Mac's
+    /// background service keeps it in a store of its own rather than a group shared with Safari.
+    public static func live(store: PairingStore?) -> SafariBridge {
+        SafariBridge(store: store, transport: liveTransport)
     }
 
     public func respond(to message: Any?) async -> [String: Any] {

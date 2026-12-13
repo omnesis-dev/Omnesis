@@ -364,6 +364,14 @@ describe("supportedPlatforms — serializeDescriptor", () => {
     };
   }
 
+  it("always says on the wire whether the source reads attachments", () => {
+    expect(
+      serializeDescriptor({ ...fakeDescriptor(undefined), readsAttachments: true })
+        .readsAttachments,
+    ).toBe(true);
+    expect(serializeDescriptor(fakeDescriptor(undefined)).readsAttachments).toBe(false);
+  });
+
   it("forwards declared platforms to the wire shape", () => {
     const serialized = serializeDescriptor(fakeDescriptor(["darwin"]));
     expect(serialized.supportedPlatforms).toEqual(["darwin"]);

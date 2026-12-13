@@ -19,7 +19,11 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { resolveDiversityConfig, resolveSearchSettings } from "../search-config.js";
+import {
+  resolveVectorConfig,
+  resolveDiversityConfig,
+  resolveSearchSettings,
+} from "../search-config.js";
 import { DiversityStage, mmrReorder, quotaReorder, safeSourceBucket } from "./diversity-stage.js";
 import type { SearchStageContext } from "./stage.js";
 import type { ResolvedDiversityConfig } from "../search-config.js";
@@ -55,7 +59,7 @@ function makeCtx(
     limit: 10,
     candidateLimit,
     results,
-    vectorConfig: { hnswOverFetch: 10, alwaysOverFetch: false },
+    vectorConfig: resolveVectorConfig({ vector: { hnswOverFetch: 10, alwaysOverFetch: false } }),
     sourcePriors: { weights: {}, bm25BypassRank: 3 },
     diversity,
     commonTokenThreshold: 0,

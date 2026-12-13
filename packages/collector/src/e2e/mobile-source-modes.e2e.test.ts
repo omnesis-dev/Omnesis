@@ -7,11 +7,17 @@
  * gateway expectations, so a production contract drift can make this test fail.
  */
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import Database from "better-sqlite3";
 import { DEVICE_HOSTED_SOURCE_TYPES, type DeviceCapability } from "@omnesis/types";
 import { GatewayWsClient } from "@omnesis/gateway-client";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 60_000 });
 
 interface MobileDevice {
   id: string;
@@ -420,7 +426,7 @@ describe("production mobile source modes", () => {
     } finally {
       downgraded.disconnect();
     }
-  }, 120_000);
+  });
 
   test("apple-health pairs two Apple devices into one replicated source", async () => {
     const phone = await pair("ios", "health-phone");

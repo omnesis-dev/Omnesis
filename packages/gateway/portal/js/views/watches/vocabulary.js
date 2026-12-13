@@ -186,11 +186,6 @@ export function firingDeliveryStatusLabel(status) {
   return labels[status] ?? "Unknown";
 }
 
-export function subscriptionFiringHref(subscriptionId, firingId) {
-  return `/portal/watches/${encodeURIComponent(subscriptionId)}`
-    + `/firings/${encodeURIComponent(firingId)}`;
-}
-
 // --- Watches installed in the runtime ---
 //
 // A watch compiled from a request — asked for in conversation, or added from
@@ -365,6 +360,26 @@ export function installedWatchRequest(watch) {
  */
 export function installedWatchSummary(watch) {
   return installedWatchRequest(watch) ?? watch?.name ?? "A watch";
+}
+
+/**
+ * The short name a connected app gave its watch when it asked for it (its
+ * delivery's `label`), or null when it gave none. A listing row carries it as
+ * `label`, since it omits the definition; a gateway that sends neither yields
+ * null.
+ */
+export function installedWatchLabel(watch) {
+  const label = watch?.label ?? watch?.dsl?.watch?.delivery?.label;
+  return typeof label === "string" && label.trim().length > 0 ? label.trim() : null;
+}
+
+/**
+ * The watch's name where a page names it in passing — a title or a crumb
+ * above one of its firings: the short name its app gave it, else the line
+ * that names it to a person.
+ */
+export function installedWatchTitle(watch) {
+  return installedWatchLabel(watch) ?? installedWatchSummary(watch);
 }
 
 /**

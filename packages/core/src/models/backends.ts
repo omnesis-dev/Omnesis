@@ -82,6 +82,8 @@ export interface HttpBackendConfig {
   apiKey?: string;
   /** Reference to a gateway-local config secret containing the API key. */
   apiKeySecret?: string;
+  /** Request non-thinking completions (`reasoning_effort: "none"`) on servers that accept it. */
+  disableThinking?: boolean;
   /** The provider's decision API, which serves the Decision model. */
   decision?: HttpBackendDecisionConfig;
   /**
@@ -287,6 +289,11 @@ export interface ResolvedHttp extends ResolvedBase {
    * goes through the verified, encrypted channel to its enclave.
    */
   confidential?: ConfidentialInferenceConfig;
+  /**
+   * Request non-thinking completions (`reasoning_effort: "none"`) on
+   * OpenAI-compatible servers (used for RL rollouts and low-latency runs).
+   */
+  disableThinking?: boolean;
   /**
    * Whether this config explicitly permits non-loopback HTTP inference. When
    * false, HTTP clients may only call loopback backends.

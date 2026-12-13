@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 import { describe, test, expect } from "vitest";
 import JSZip from "jszip";
 import { extractOfficeText } from "./extract-office.js";
-import type { ExtractionResult } from "./types.js";
 import { OFFICE_ZIP_MAX_PART_BYTES } from "./office-zip.js";
+import type { ExtractionResult } from "./types.js";
 
 // ─── DOCX fixture ────────────────────────────────────────────────────────────
 

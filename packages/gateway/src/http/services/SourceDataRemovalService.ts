@@ -165,7 +165,7 @@ export class SourceDataRemovalService {
         `Stream cleanup incomplete for ${sourceId} (device ${deviceId})`,
       );
       if (options.resetCursor) {
-        await this.deps.writeGate.resetMemberCursor(sourceId, deviceId);
+        await this.deps.writeGate.resetMemberCursor(sourceId, deviceId, false);
       }
       log.info(
         `Deleted stream of device ${deviceId} on ${sourceId}: ${deleted} docs, ${indexDeleted} chunks, ${analyticsCleaned.length} analytics tables`,
@@ -267,6 +267,22 @@ export class SourceDataRemovalService {
     return this.deps.sourceWriteEpochFence
       ? this.deps.sourceWriteEpochFence.runGlobalExclusive(remove)
       : remove();
+  }
+
+  /**
+   * Forget the lists published for a source's filterable fields: all of them
+   * when the source is removed, or one device's when that device stops hosting
+   * it. A resync is not a removal and keeps them: a list describes the
+   * account, not the records being read again, and the collector replaces it
+   * on its next sync if it changed.
+   */
+  async forgetFilterLists(sourceId: string, deviceId?: string): Promise<void> {
+    const dropped = await this.deps.writeGate.deleteFilterLists(sourceId, deviceId);
+    if (dropped > 0) {
+      log.info(
+        `Forgot ${dropped} filter list${dropped === 1 ? "" : "s"} of ${sourceId}${deviceId ? ` for device ${deviceId}` : ""}`,
+      );
+    }
   }
 
   /**

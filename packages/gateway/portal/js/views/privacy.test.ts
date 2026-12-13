@@ -790,6 +790,16 @@ describe("the activity feed", () => {
     expect(unknown.known).toBe(false);
   });
 
+  test("a released answer says who released it and that it waits for the agent", () => {
+    const ready = { ...SHARED_EXCHANGE, outcome: "ready", waitingOn: "agent" };
+    const approved = { ...ready, userDecision: "approved" };
+    const released = { ...ready, userDecision: null };
+    expect(privacyFeedOutcomeDisplay(approved).label).toMatch(/^Approved, waiting for /);
+    expect(privacyFeedOutcomeDisplay(released).label).toMatch(/^Released, waiting for /);
+    expect(privacyExchangeOutcomeDisplay(approved).label).toBe(privacyFeedOutcomeDisplay(approved).label);
+    expect(privacyFeedOutcomeDisplay(approved).label).not.toBe("Approved, waiting");
+  });
+
   test("every outcome the feed can render belongs to exactly one filter", () => {
     const outcomes = [
       "checking",

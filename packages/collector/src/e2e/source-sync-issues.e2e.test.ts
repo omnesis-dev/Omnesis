@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
 import type { SyncIssue, SyncIssueStatus } from "@omnesis/types";
+
+// The scenario boots its gateway four times: once to start and three times to
+// prove the issues survive a restart. Each boot may use the whole shared boot
+// budget; a Windows runner takes 19-23 s per boot, and everything else the
+// test does takes about 3 s there. The limit is the boots plus 30 s.
+vi.setConfig({ testTimeout: 4 * gatewayBootBudgetMs() + 30_000 });
 
 const SOURCE = "notes-synth:issues@example.com";
 const ISSUE: SyncIssue = {
@@ -144,4 +151,4 @@ test("completed sync issues survive restart and recover only on the reporting me
   } finally {
     await harness.destroy();
   }
-}, 90_000);
+});

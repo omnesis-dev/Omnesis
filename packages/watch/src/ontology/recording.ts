@@ -45,7 +45,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { canonicalJson, declaredSource } from "./canonical.js";
+import { canonicalJson, declaredMetadataField, declaredSource } from "./canonical.js";
 import type {
   AnalyticsTableSnapshot,
   DocumentMetadataFieldSpecSnapshot,
@@ -235,11 +235,13 @@ export class RecordingOntology implements OntologyReads {
   }
 
   metadataField(sourceId: string, path: string): DocumentMetadataFieldSpecSnapshot | undefined {
-    return this.keep(
-      `metadataField:${sourceId}:${path}`,
-      this.inner.metadataField(sourceId, path),
-      { kind: "metadata-field", target: sourceId, field: path },
-    );
+    const found = this.inner.metadataField(sourceId, path);
+    // The declared half only, as for a source: a field that gains a filter
+    // declaration is the same field to every watch that reads it.
+    const key = `metadataField:${sourceId}:${path}`;
+    this.consulted.set(key, found === undefined ? null : declaredMetadataField(found));
+    this.descriptors.set(key, { kind: "metadata-field", target: sourceId, field: path });
+    return found;
   }
 
   /**

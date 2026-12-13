@@ -4,6 +4,7 @@
 import { gzipSync } from "node:zlib";
 
 export const WINDOWS_JOB_NATIVE_SOURCE = String.raw`using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -41,6 +42,8 @@ public static partial class OmnesisProcessJob {
   [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr attributes,string name);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job,int kind,ref Limits limits,uint length);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool QueryInformationJobObject(IntPtr job,int kind,out Accounting info,uint length,IntPtr returned);
+  [DllImport("kernel32.dll",SetLastError=true,EntryPoint="QueryInformationJobObject")] static extern bool QueryJobProcessIds(IntPtr job,int kind,IntPtr info,uint length,IntPtr returned);
+  [DllImport("kernel32.dll",SetLastError=true)] static extern bool IsProcessInJob(IntPtr process,IntPtr job,out bool result);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateJobObject(IntPtr job,uint code);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list,int count,int flags,ref IntPtr size);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list,uint flags,IntPtr attribute,IntPtr value,IntPtr size,IntPtr previous,IntPtr returned);
@@ -215,6 +218,48 @@ public static partial class OmnesisProcessJob {
   }
 
   static void Check(bool success) { if (!success) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+  // A Job's active-process count drops while an exiting member is still being
+  // run down, before its handle table is closed. Only a member's own process
+  // object is signaled after its handles are closed, so the helper holds a
+  // handle to every member it sees and joins only once each is signaled: a
+  // caller that removes a member's files after the join must not find them open.
+  static void TrackMembers(IntPtr job,Dictionary<uint,IntPtr> members) {
+    int capacity=64;
+    for(;;) {
+      int size=8+capacity*IntPtr.Size; IntPtr buffer=Marshal.AllocHGlobal(size);
+      try {
+        if(!QueryJobProcessIds(job,3,buffer,(uint)size,IntPtr.Zero)) {
+          int error=Marshal.GetLastWin32Error();
+          if(error!=234) throw new Win32Exception(error);
+          capacity=Math.Max(capacity*2,Marshal.ReadInt32(buffer,0)+16);
+          continue;
+        }
+        int listed=Marshal.ReadInt32(buffer,4);
+        for(int index=0;index<listed;index++) {
+          uint pid=unchecked((uint)Marshal.ReadIntPtr(buffer,8+index*IntPtr.Size).ToInt64());
+          if(members.ContainsKey(pid)) continue;
+          IntPtr handle=OpenProcess(SYNCHRONIZE|QUERY,false,pid);
+          if(handle==IntPtr.Zero) continue;
+          // A held handle pins its PID, and membership is checked on the
+          // opened object, so a reused number never adds another process.
+          bool inJob;
+          if(IsProcessInJob(handle,job,out inJob) && inJob) members[pid]=handle; else CloseHandle(handle);
+        }
+        return;
+      } finally {Marshal.FreeHGlobal(buffer);}
+    }
+  }
+  /** Releases members whose process objects are signaled; true when none remain. */
+  static bool MembersExited(Dictionary<uint,IntPtr> members) {
+    List<uint> exited=new List<uint>();
+    foreach(KeyValuePair<uint,IntPtr> member in members) {
+      uint state=WaitForSingleObject(member.Value,0);
+      if(state==0xffffffff) throw new Win32Exception(Marshal.GetLastWin32Error());
+      if(state==WAIT_OBJECT) exited.Add(member.Key);
+    }
+    foreach(uint pid in exited) {CloseHandle(members[pid]);members.Remove(pid);}
+    return members.Count==0;
+  }
   static ulong Birth(IntPtr process) { FileTime a,b,c,d; Check(GetProcessTimes(process,out a,out b,out c,out d)); return a.Value; }
   static byte[] ReadExact(int count) {
     byte[] result=new byte[count]; int offset=0;
@@ -272,6 +317,7 @@ public static partial class OmnesisProcessJob {
     IntPtr parent=IntPtr.Zero,job=IntPtr.Zero,list=IntPtr.Zero,handles=IntPtr.Zero,jobs=IntPtr.Zero;
     ProcessInfo process=new ProcessInfo(); bool assigned=false,initialized=false,joined=false,setupFinished=false;
     JobControl control=null;Exception operationFailure=null;
+    Dictionary<uint,IntPtr> members=new Dictionary<uint,IntPtr>();
     try {
       parent=OpenProcess(SYNCHRONIZE|QUERY,false,(uint)parentPid);
       if(parent==IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -316,12 +362,15 @@ public static partial class OmnesisProcessJob {
       setupFinished=true;
       uint exit=STILL_ACTIVE; bool exited=false,remainingTerminated=false,cancelled=false;
       for(;;) {
+        // Held before any termination below, so every member it kills is
+        // joined; members that already exited are released as the Job runs.
+        TrackMembers(job,members); MembersExited(members);
         if(WaitForSingleObject(parent,0)==WAIT_OBJECT || (control!=null && control.Cancelled)) {
           cancelled=true;if(!remainingTerminated) {Check(TerminateJobObject(job,1));remainingTerminated=true;}
         }
         if(!exited && WaitForSingleObject(process.process,0)==WAIT_OBJECT) { Check(GetExitCodeProcess(process.process,out exit)); exited=true; }
         Accounting accounting; Check(QueryInformationJobObject(job,1,out accounting,(uint)Marshal.SizeOf(typeof(Accounting)),IntPtr.Zero));
-        if(setupFinished && (exited || cancelled) && accounting.active==0) {joined=true;return cancelled ? 1 : unchecked((int)exit);}
+        if(setupFinished && (exited || cancelled) && accounting.active==0 && MembersExited(members)) {joined=true;return cancelled ? 1 : unchecked((int)exit);}
         // The retained root handle proves completion. Cache its status before
         // terminating only members of this owned Job, then join active==0.
         if(exited && completion=="root" && !remainingTerminated) {
@@ -337,10 +386,11 @@ public static partial class OmnesisProcessJob {
           if(WaitForSingleObject(process.process,1000)!=WAIT_OBJECT) throw new IOException("Unassigned process did not exit");
         }
         if(job!=IntPtr.Zero && !joined) {
+          try {TrackMembers(job,members);} catch {cleanupFailed=true;}
           Check(TerminateJobObject(job,1));System.Diagnostics.Stopwatch cleanupClock=System.Diagnostics.Stopwatch.StartNew();
           for(;;) {
             Accounting accounting;Check(QueryInformationJobObject(job,1,out accounting,(uint)Marshal.SizeOf(typeof(Accounting)),IntPtr.Zero));
-            if(accounting.active==0) {joined=true;break;}
+            if(accounting.active==0 && MembersExited(members)) {joined=true;break;}
             if(cleanupClock.ElapsedMilliseconds>=1000) throw new IOException("Owned job did not drain");
             System.Threading.Thread.Sleep(5);
           }
@@ -351,6 +401,7 @@ public static partial class OmnesisProcessJob {
         }
       } catch {cleanupFailed=true;}
       try {if(control!=null) control.Dispose();} catch {cleanupFailed=true;}
+      foreach(IntPtr member in members.Values) if(!CloseHandle(member)) cleanupFailed=true;
       if(process.thread!=IntPtr.Zero && !CloseHandle(process.thread)) cleanupFailed=true;
       if(process.process!=IntPtr.Zero && !CloseHandle(process.process)) cleanupFailed=true;
       if(initialized) DeleteProcThreadAttributeList(list);

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// A watch's own hook: "Deliver to a URL" on a connected app's watch. Its
-// firings go there before any other route, in one of two formats:
+// Where a connected app's watch sends its firings, and the chooser that
+// changes it: the app that asked for the watch (the default), a Claude
+// scheduled task, or a signed webhook. A firing takes exactly one route, and
+// the watch's own hook comes before the app's, so choosing an address means
+// the app is no longer woken by the watch; it can still ask about firings.
 //
 // - a signed webhook at an address the owner types, which may be a private or
 //   Tailscale one. Omnesis makes the signing secret and shows it exactly once,
@@ -82,11 +85,26 @@ function AskConnectionSelect({ id, choices, value, onChange, disabled }) {
   </label>`;
 }
 
-/** "Deliver to a URL" on a connected app's watch. */
-export function WatchHookPanel({ watchId, onChanged = () => {} }) {
+/** The chooser's three destinations, in the order it lists them. */
+export const WATCH_DESTINATIONS = ["app", "claude_task", "signed"];
+
+/**
+ * The destination a watch's hook stands for in the chooser: the app that
+ * asked when there is no hook, else the hook's format.
+ */
+export function watchDestinationOf(hook) {
+  return hook?.format === "claude_task" || hook?.format === "signed" ? hook.format : "app";
+}
+
+/**
+ * The route chooser on a connected app's watch: the watch's own hook, if it
+ * has one, and "Change…" to send firings to the app, a Claude task or a
+ * signed webhook. `app` names the app that asked.
+ */
+export function WatchHookPanel({ watchId, app = null, onChanged = () => {} }) {
   const [state, setState] = useState({ loaded: false, available: false, hook: null, askConnections: [] });
   const [editing, setEditing] = useState(false);
-  const [format, setFormat] = useState("signed");
+  const [format, setFormat] = useState("app");
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [askGrantId, setAskGrantId] = useState("");
@@ -171,6 +189,7 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
   const remove = () =>
     run(async () => {
       setConfirmRemove(false);
+      setEditing(false);
       setSecret("");
       await removeWatchHook(watchId);
       return t("content.watches.hook.removedNotice");
@@ -179,90 +198,98 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
   if (!state.loaded || !state.available) return null;
   const { hook, askConnections } = state;
 
+  const appName = app ?? t("content.watches.delivery.theApp");
+
   const startEditing = (next) => {
-    setFormat(next?.format ?? "signed");
+    setFormat(watchDestinationOf(next));
     setUrl(next?.url ?? "");
     setToken("");
     setAskGrantId(next?.askGrantId ?? "");
     setEditing(true);
   };
 
-  const ready =
-    url.trim() && (format === "signed" || token.trim());
+  // Choosing the app again removes the hook, which asks first: a signed
+  // hook's receiver loses its secret.
+  const toApp = format === "app";
+  const ready = toApp
+    ? Boolean(hook)
+    : url.trim() && (format === "signed" || token.trim());
+  const destinationLabel = (destination) => destination === "app"
+    ? t("content.watches.hook.destinationApp", { app: appName })
+    : destination === "claude_task"
+      ? t("content.watches.hook.formatClaudeTask")
+      : t("content.watches.hook.formatSigned");
   const form = html`<form
     class="watch-hook-form"
     onSubmit=${(event) => {
       event.preventDefault();
-      if (ready) save();
+      if (!ready) return;
+      if (toApp) setConfirmRemove(true);
+      else save();
     }}
   >
     <fieldset class="watch-hook-formats" disabled=${busy}>
-      <legend>${t("content.watches.hook.formatLegend")}</legend>
-      <label>
-        <input type="radio" name=${`watch-hook-format-${watchId}`} checked=${format === "signed"} onChange=${() => setFormat("signed")} />
-        ${t("content.watches.hook.formatSigned")}
-      </label>
-      <label>
-        <input type="radio" name=${`watch-hook-format-${watchId}`} checked=${format === "claude_task"} onChange=${() => setFormat("claude_task")} />
-        ${t("content.watches.hook.formatClaudeTask")}
-      </label>
+      <legend>${t("content.watches.hook.destinationLegend")}</legend>
+      ${WATCH_DESTINATIONS.map((destination) => html`<label key=${destination}>
+        <input type="radio" name=${`watch-hook-format-${watchId}`} value=${destination}
+          checked=${format === destination} onChange=${() => setFormat(destination)} />
+        ${destinationLabel(destination)}
+      </label>`)}
     </fieldset>
-    <label class="watch-hook-field">
-      <span>${format === "signed" ? t("content.watches.hook.addressLabel") : t("content.watches.hook.triggerAddressLabel")}</span>
-      <input
-        type="url"
-        inputmode="url"
-        autocomplete="off"
-        spellcheck=${false}
-        placeholder=${format === "signed" ? "https://hooks.example.com/omnesis" : CLAUDE_TASK_PLACEHOLDER}
-        value=${url}
-        disabled=${busy}
-        onInput=${(event) => setUrl(event.currentTarget.value)}
-      />
-    </label>
-    ${format === "claude_task"
-      ? html`<label class="watch-hook-field">
-            <span>${t("content.watches.hook.apiTokenLabel")}</span>
-            <input
-              type="password"
-              autocomplete="off"
-              spellcheck=${false}
-              value=${token}
-              disabled=${busy}
-              onInput=${(event) => setToken(event.currentTarget.value)}
-            />
-          </label>
-          <${AskConnectionSelect}
-            id=${`watch-hook-ask-${watchId}`}
-            choices=${askConnections}
-            value=${askGrantId}
-            onChange=${setAskGrantId}
+    ${toApp
+      ? html`<p class="watch-hook-note">${t("content.watches.hook.appNote", { app: appName })}</p>`
+      : html`<p class="watch-hook-warning" role="note">${t("content.watches.hook.addressWarning", { app: appName })}</p>
+        <label class="watch-hook-field">
+          <span>${format === "signed" ? t("content.watches.hook.addressLabel") : t("content.watches.hook.triggerAddressLabel")}</span>
+          <input
+            type="url"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck=${false}
+            placeholder=${format === "signed" ? "https://hooks.example.com/omnesis" : CLAUDE_TASK_PLACEHOLDER}
+            value=${url}
             disabled=${busy}
+            onInput=${(event) => setUrl(event.currentTarget.value)}
           />
-          <p class="watch-hook-note">
-            ${t("content.watches.hook.claudeTaskNote")}
-          </p>`
-      : html`<p class="watch-hook-note">
-          ${t("content.watches.hook.signedNote")}
-        </p>`}
+        </label>
+        ${format === "claude_task"
+          ? html`<label class="watch-hook-field">
+                <span>${t("content.watches.hook.apiTokenLabel")}</span>
+                <input
+                  type="password"
+                  autocomplete="off"
+                  spellcheck=${false}
+                  value=${token}
+                  disabled=${busy}
+                  onInput=${(event) => setToken(event.currentTarget.value)}
+                />
+              </label>
+              <${AskConnectionSelect}
+                id=${`watch-hook-ask-${watchId}`}
+                choices=${askConnections}
+                value=${askGrantId}
+                onChange=${setAskGrantId}
+                disabled=${busy}
+              />
+              <p class="watch-hook-note">
+                ${t("content.watches.hook.claudeTaskNote")}
+              </p>`
+          : html`<p class="watch-hook-note">
+              ${t("content.watches.hook.signedNote")}
+            </p>`}`}
     <div class="watch-hook-actions">
-      <button type="submit" class="btn-secondary" disabled=${busy || !ready}>${hook ? t("content.watches.hook.save") : t("content.watches.hook.deliverHere")}</button>
-      ${hook || editing
-        ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setEditing(false)}>${t("content.watches.hook.cancel")}</button>`
-        : null}
+      <button type="submit" class="btn-secondary" disabled=${busy || !ready}>${t("content.watches.hook.save")}</button>
+      <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setEditing(false)}>${t("content.watches.hook.cancel")}</button>
     </div>
   </form>`;
 
   let body;
-  if (!hook && !editing) {
-    body = html`<p class="watch-hook-note">
-        None. Firings can also go to an address of yours: a signed webhook or a Claude scheduled task.
-      </p>
-      <div class="watch-hook-actions">
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => startEditing(null)}>${t("content.watches.hook.deliverToUrlEllipsis")}</button>
-      </div>`;
-  } else if (editing) {
+  if (editing) {
     body = form;
+  } else if (!hook) {
+    body = html`<div class="watch-hook-actions">
+        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => startEditing(null)}>${t("content.watches.hook.change")}</button>
+      </div>`;
   } else if (hook.awaitingOwner) {
     body = html`<p class="watch-hook-facts">${watchHookFacts(hook).join(" · ")}</p>
       <${AskConnectionSelect}
@@ -289,17 +316,16 @@ export function WatchHookPanel({ watchId, onChanged = () => {} }) {
         ${hook.format === "signed"
           ? html`<button type="button" class="btn-secondary" disabled=${busy} onClick=${rotate}>${t("content.watches.hook.newSecret")}</button>`
           : null}
-        <button type="button" class="btn-secondary" disabled=${busy} onClick=${() => setConfirmRemove(true)}>${t("content.watches.hook.remove")}</button>
       </div>`;
   }
 
-  return html`<div class="watch-hook" aria-label="Deliver to a URL">
+  return html`<div class="watch-hook" aria-label=${t("content.watches.hook.chooserAria")}>
     ${hook && !editing
       ? html`<div class="watch-hook-head">
           <code class="watch-hook-url">${hook.format === "claude_task" ? hook.triggerId : hook.url}</code>
-          <span class="watch-hook-kind">${hook.format === "claude_task" ? "Claude task" : "Signed webhook"}</span>
-          ${hook.suspended ? html`<span class="access-revoked">Suspended</span>` : null}
-          ${hook.awaitingOwner ? html`<span class="privacy-item-status warning">Waiting for you</span>` : null}
+          <span class="watch-hook-kind">${hook.format === "claude_task" ? t("content.watches.hook.kindClaudeTask") : t("content.watches.hook.kindSigned")}</span>
+          ${hook.suspended ? html`<span class="access-revoked">${t("content.watches.hook.suspendedTag")}</span>` : null}
+          ${hook.awaitingOwner ? html`<span class="privacy-item-status warning">${t("content.watches.hook.waitingTag")}</span>` : null}
         </div>`
       : null}
     ${body}

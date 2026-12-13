@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
   defineSource,
+  probeRootReadAccess,
   config as configSchema,
   expandHostPath,
   type SourceInstance,
@@ -295,6 +296,9 @@ async function parseAntigravitySession(
   return {
     id: sessionId,
     cwd: summary?.cwd,
+    // Antigravity files a conversation under the workspace it was opened in,
+    // which it records once, beside the transcript.
+    startCwd: summary?.cwd,
     name: summary?.title,
     model,
     parentSessionId: summary?.parentSessionId,
@@ -327,6 +331,23 @@ export default defineSource({
   name: "Antigravity Sessions",
   description: "Coding-agent conversations saved by Antigravity",
   provider: { id: "antigravity", name: "Antigravity" },
+  permissionRequirements: [
+    {
+      id: "conversation-folders",
+      kind: "selected-folder",
+      summary: "Allow access to selected conversation folders",
+      scope: "Selected conversation source roots",
+      blocking: true,
+      actions: [{ kind: "choose-folder" }, { kind: "retry-access" }],
+    },
+  ],
+  probePermissionAccess: ({ params, signal }) =>
+    probeRootReadAccess({
+      signal,
+      roots: antigravityRoots(
+        params.antigravityHome ? expandHostPath(params.antigravityHome) : undefined,
+      ),
+    }),
   authType: "local",
   unitName: "conversation days",
   primaryCount: "documents",
@@ -334,6 +355,7 @@ export default defineSource({
   multiDevice: { mode: "partitioned" },
   conversational: true,
   contract: {
+    outputRevision: 2,
     state: antigravityStateSpec,
     apiVersion: 2,
     requires: ["state-envelope", "snapshot-sessions"],
@@ -341,10 +363,14 @@ export default defineSource({
   documentEventProfile: createLocalAgentSessionDocumentEventProfile({
     harnessId: "antigravity",
     agentName: "Antigravity",
+    projectFolderSince: 2,
   }),
+  resyncCost:
+    "Your Antigravity session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",
   icon: antigravityIcon,
   config: configSchema.object({
     antigravityHome: configSchema.path({
+      change: "next-sync",
       label: "Antigravity home",
       help: "Where Antigravity keeps its brain directory. Leave blank to collect from ~/.gemini/antigravity-cli and ~/.gemini/antigravity.",
       scope: "member",

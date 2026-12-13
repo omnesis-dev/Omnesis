@@ -14,10 +14,10 @@
 // it a key per source, so every opening starts from that default.
 
 import { html } from "htm/preact";
-import { useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { useDialogFocus, handleRadioKey } from "./dialog-focus.js";
 import { KindIcon } from "../lib/device-kind-icon.js";
-import { RESYNC_FROM_SCRATCH, defaultResyncMode } from "../lib/resync-options.js";
+import { RESYNC_FROM_SCRATCH, RESYNC_IN_PLACE, defaultResyncMode } from "../lib/resync-options.js";
 import { t } from "../lib/i18n.js";
 
 /**
@@ -32,12 +32,20 @@ import { t } from "../lib/i18n.js";
  */
 export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) {
   const [scopeId, setScopeId] = useState(scopes[0]?.id ?? null);
-  // A device that left the source while the dialog was open takes its scope
-  // with it; the whole source is always listed.
-  const scope = scopes.find((s) => s.id === scopeId) ?? scopes[0] ?? null;
+  // Never transfer a device's destructive choice to the entire source when
+  // polling removes that device. Disable confirmation immediately and close.
+  const scope = scopes.find((s) => s.id === scopeId);
   const { modes, footnote } = scope ? optionsFor(scope) : { modes: [], footnote: null };
-  const [chosenMode, setChosenMode] = useState(null);
-  const mode = modes.some((m) => m.id === chosenMode) ? chosenMode : defaultResyncMode(modes);
+  const [chosenMode, setChosenMode] = useState(() => defaultResyncMode(modes));
+  // A changed list may fall back to an in-place read, never to a wipe.
+  const mode = modes.some((m) => m.id === chosenMode)
+    ? chosenMode
+    : modes.find((m) => m.id === RESYNC_IN_PLACE)?.id;
+  const invalidated = !scope || (modes.length > 0 && !mode);
+  useEffect(() => {
+    if (invalidated) onCancel?.();
+    else if (chosenMode === RESYNC_FROM_SCRATCH && mode !== chosenMode) setChosenMode(null);
+  }, [invalidated, onCancel, chosenMode, mode]);
   const cancelRef = useRef(null);
 
   const modalRef = useRef(null);
@@ -64,7 +72,12 @@ export function ResyncModal({ title, scopes, optionsFor, onConfirm, onCancel }) 
                   aria-checked=${s.id === scope?.id}
                   tabindex=${s.id === scope?.id ? 0 : -1}
                   class=${`member-picker-item${s.id === scope?.id ? " selected" : ""}`}
-                  onClick=${() => setScopeId(s.id)}
+                  onClick=${() => {
+                    if (s.id !== scopeId) {
+                      setChosenMode(null);
+                      setScopeId(s.id);
+                    }
+                  }}
                 >
                   ${s.icon ?? html`<${KindIcon} kind=${s.kind} size=${14} class="member-picker-item-icon" />`}
                   <span class="member-picker-item-name">${s.name}</span>

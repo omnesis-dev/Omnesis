@@ -9,6 +9,7 @@ import {
   connectivityFailure,
   deadlineFailure,
   directCandidateSchema,
+  localNetworkRefused,
   type DirectCandidate,
 } from "./direct-path.js";
 
@@ -141,6 +142,7 @@ export class AdaptiveGatewayPath {
         this.retryTls
           ? "Gateway TLS identity was refused. Strict verification will be retried."
           : "Gateway identity or authentication was refused. Repair pairing before reconnecting.",
+        { cause: error },
       );
       if (!blocked) this.emit("blocked");
     } finally {
@@ -187,8 +189,12 @@ export class AdaptiveGatewayPath {
         return candidate;
       } catch (error) {
         if (error instanceof GatewayTlsIdentityRefused) this.reportRefusedHint(candidate);
-        else if (connectivityFailure(error)) {
-          if (!UNREACHABLE.includes(String((error as { code: unknown }).code))) settled = false;
+        else if (connectivityFailure(error) || localNetworkRefused(error)) {
+          if (
+            !localNetworkRefused(error) &&
+            !UNREACHABLE.includes(String((error as { code: unknown }).code))
+          )
+            settled = false;
         } else if (
           deadlineFailure(attempt, error) ||
           (attempt.aborted && error === attempt.reason) ||

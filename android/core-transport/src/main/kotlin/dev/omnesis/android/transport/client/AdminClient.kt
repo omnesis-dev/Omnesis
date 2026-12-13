@@ -24,6 +24,7 @@ import dev.omnesis.android.transport.dto.TailscaleJoinDecisionResult
 import dev.omnesis.android.transport.dto.TailscaleJoinRequest
 import dev.omnesis.android.transport.dto.TailscaleJoinRequests
 import dev.omnesis.android.transport.PermissionHealthSnapshot
+import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.ResyncStep
 import dev.omnesis.android.transport.SourceMultiDeviceMode
 import dev.omnesis.android.transport.SourceModeTransitionNotConfirmed
@@ -110,6 +111,9 @@ import dev.omnesis.android.transport.dto.SourceMetaEntry
 import dev.omnesis.android.transport.dto.SourceInventory
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResponse
+import dev.omnesis.android.transport.dto.SourceSettingsChange
+import dev.omnesis.android.transport.dto.SourceSettingsChangeResult
+import dev.omnesis.android.transport.dto.SourceSettingsView
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.dto.SystemInfo
 import dev.omnesis.android.transport.dto.TokenRecord
@@ -129,7 +133,6 @@ import dev.omnesis.android.transport.http.post
 import dev.omnesis.android.transport.http.postEmpty
 import dev.omnesis.android.transport.http.postEmptySegments
 import dev.omnesis.android.transport.http.postJson
-import dev.omnesis.android.transport.http.postJsonDiscarding
 import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.http.putJson
@@ -199,7 +202,8 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
     }
 
-    override suspend fun cloudRelayStatus(): CloudRelayStatus = http.getJson("admin/cloud-relay")
+    override suspend fun cloudRelayStatus(signup: Boolean): CloudRelayStatus =
+        http.getJson("admin/cloud-relay", if (signup) mapOf("signup" to "1") else emptyMap())
 
     override suspend fun connectCloudRelay(intent: String): CloudRelayStatus =
         http.postJson("admin/cloud-relay/connect", CloudRelayConnectBody(termsAccepted = true, intent = intent))
@@ -235,6 +239,56 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.getPrivateJson(listOf("admin", "access", "authorizations", id))
 
     /** Authority choices available to a paired owner approving an MCP request. */
+    suspend fun createAccessLevel(body: dev.omnesis.android.transport.dto.AccessLevelCreateBody) =
+        http.postJson<dev.omnesis.android.transport.dto.AccessLevelCreateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels", body).level
+
+    suspend fun updateAccessLevel(id: String, body: dev.omnesis.android.transport.dto.AccessLevelUpdateBody) =
+        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body.forGateway()).level
+
+    /** `DELETE /admin/access/levels/{id}`. The gateway refuses a level that connections or integrations use with `level-in-use`. */
+    suspend fun deleteAccessLevel(id: String) = http.deleteSegments(listOf("admin", "access", "levels", id))
+
+    /** `GET /admin/access/source-filters/{sourceId}`: what the account's filter can match on, field by field. */
+    suspend fun filterEditor(sourceId: String): dev.omnesis.android.transport.dto.FilterEditor =
+        http.getPrivateJson(listOf("admin", "access", "source-filters", sourceId))
+
+    /** One page of a field's choices: a search with [query], or the children of [parentId] in [device]'s tree. */
+    suspend fun filterOptions(
+        sourceId: String, field: String, query: String = "", parentId: String? = null, device: String? = null, cursor: String? = null,
+    ): dev.omnesis.android.transport.dto.FilterOptions {
+        suspend fun read(related: Boolean): dev.omnesis.android.transport.dto.FilterOptions =
+            http.getPrivateJson(listOf("admin", "access", "source-filters", sourceId, "options"), buildMap {
+                if (related) put("includeRelatedRefs", "true")
+                put("field", field); put("q", query)
+                parentId?.let { put("parentId", it) }; device?.let { put("device", it) }; cursor?.let { put("cursor", it) }
+            })
+        return try { read(true) } catch (error: GatewayException.ServerError) {
+            // Older gateways reject only the unknown opt-in; never hide another refusal.
+            val detail = listOfNotNull(error.body, error.detail?.toString()).joinToString(" ")
+            if (error.status != 400 || error.code != "VALIDATION_ERROR" ||
+                !detail.contains("includeRelatedRefs") || !detail.contains("Unrecognized key", ignoreCase = true)) throw error
+            read(false)
+        }
+    }
+
+    suspend fun filterPreview(policy: dev.omnesis.android.transport.dto.SourceFilter): dev.omnesis.android.transport.dto.FilterPreview =
+        http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "preview"), dev.omnesis.android.transport.dto.FilterPreviewBody(policy))
+
+    suspend fun filterUnchecked(policy: dev.omnesis.android.transport.dto.SourceFilter, after: String? = null): dev.omnesis.android.transport.dto.FilterUncheckedRecords =
+        http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "unchecked"), dev.omnesis.android.transport.dto.FilterUncheckedBody(policy, after))
+
+    /** The gateway's reading of a typed phone number, email or domain: the canonical address, or the sentence to show. */
+    suspend fun checkFilterIdentifier(type: String, value: String): dev.omnesis.android.transport.dto.FilterIdentifierCheck =
+        http.postJsonSegments(listOf("admin", "access", "source-filters", "identifiers"), dev.omnesis.android.transport.dto.FilterIdentifierBody(type, value))
+
+    /** `GET /admin/documents/{id}/filter-details`: what a filter sees of the document. */
+    suspend fun documentFilterDetails(documentId: String): dev.omnesis.android.transport.dto.DocumentFilterDetails =
+        http.getPrivateJson(listOf("admin", "documents", documentId, "filter-details"))
+
+    /** `GET /admin/documents/{id}/access`: every access level, with whether its Answer and Direct can read the document. */
+    suspend fun documentAccess(documentId: String): dev.omnesis.android.transport.dto.DocumentAccessAudit =
+        http.getPrivateJson(listOf("admin", "documents", documentId, "access"))
+
     suspend fun accessOverview(): AccessOverview = http.getPrivateJson(listOf("admin", "access"))
 
     /** Approve or deny a pending MCP authorization request. */
@@ -242,6 +296,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.postJsonSegmentsDiscarding(
             listOf("admin", "access", "authorizations", id, "decision"),
             decision.toWireJson(),
+            query = mapOf("sourceFilterReview" to "1"),
         )
     }
 
@@ -586,7 +641,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
                 put("limit", limit.coerceIn(1, 50).toString())
                 cursor?.let { put("cursor", it) }
             },
-            if (appStepUp) APP_STEP_UP_HEADERS else emptyMap(),
+            if (appStepUp) GatewayStepUp.APP_HEADERS else emptyMap(),
         )
 
     /**
@@ -631,7 +686,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         )
         val request = http.newRequest(
             http.urlForSegments(listOf("admin", "privacy", "subscription-approvals", id, "resolve")),
-        ).apply { if (confirm != null) APP_STEP_UP_HEADERS.forEach { (name, value) -> header(name, value) } }
+        ).apply { if (confirm != null) GatewayStepUp.APP_HEADERS.forEach { (name, value) -> header(name, value) } }
             .post(body.toRequestBody(JSON_MEDIA)).build()
         if (confirm == null) http.execute(request) else GatewayStepUp(http, confirm).send(request)
     }
@@ -982,6 +1037,22 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         }
     }
 
+    /**
+     * `GET /admin/sources/:id/settings` — every setting the source has, with its value, where
+     * that value comes from and what changing it does. Only on a gateway that advertises the
+     * `sourceSettings` capability.
+     */
+    suspend fun sourceSettings(sourceId: String): SourceSettingsView =
+        http.getJson("admin/sources/$sourceId/settings")
+
+    /**
+     * `PATCH /admin/sources/:id/settings` — change the named settings of one scope (the shared
+     * ones, or [SourceSettingsChange.deviceId]'s own). 409 `SETTINGS_CHANGED` when the stored
+     * settings moved past the change's revision.
+     */
+    suspend fun patchSourceSettings(sourceId: String, change: SourceSettingsChange): SourceSettingsChangeResult =
+        http.patchJson("admin/sources/$sourceId/settings", change)
+
     /** Replace the complete, expiring OS-permission snapshot for one phone-hosted source. */
     suspend fun putPermissionHealth(sourceId: String, snapshot: PermissionHealthSnapshot) {
         http.putJson<PermissionHealthSnapshot, OkResponse>(
@@ -1037,8 +1108,16 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
      * deletes nothing, from scratch deletes what the source indexed first. Only a gateway whose
      * source listing carries `resyncModes` reads the mode; an older one ignores it and deletes.
      */
-    suspend fun resyncSource(sourceId: String, mode: ResyncMode) =
-        http.postJsonDiscarding("admin/sources/$sourceId/resync", SourceResyncBody(mode.wire))
+    suspend fun resyncSource(sourceId: String, mode: ResyncMode) {
+        // The gateway can change while a filter editor or confirmation sheet is open.
+        val inventory = http.getPrivateJson<Page<SourceRecord>>(
+            listOf("admin", "sources"),
+            headers = mapOf("Cache-Control" to "no-cache, no-store"),
+        )
+        val source = inventory.items.singleOrNull { it.id == sourceId }
+        if (mode.wire !in source?.resyncModes.orEmpty()) throw ResyncNotOffered()
+        http.postJsonSegmentsDiscarding(listOf("admin", "sources", sourceId, "resync"), SourceResyncBody(mode.wire))
+    }
 
     /** Send the requests of one resync, in order, stopping at the first that fails. */
     suspend fun runResync(sourceId: String, steps: List<ResyncStep>) {
@@ -1065,9 +1144,6 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
         /** Pretty-printer for the free-form debug payload (display only, never re-sent). */
         val DEBUG_PRETTY = Json(OmnesisJson) { prettyPrint = true }
-
-        /** Says this app runs the passkey step-up, which lets the gateway guard a watch approval from it. */
-        val APP_STEP_UP_HEADERS = mapOf("X-Omnesis-App-Step-Up" to "1")
 
         /**
          * Percent-encode one URL path segment (parity with the iOS client's

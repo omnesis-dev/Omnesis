@@ -19,14 +19,50 @@ import {
 import type { CloudRelayManagement, CloudRelayManagementStatus } from "@omnesis/cloud-relay";
 import type { Context } from "hono";
 import type { AppEnv, RouteApp } from "../types.js";
+import type { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
+
+/** The relay settings a managing program's route can depend on. */
+const RELAY_ROUTE_FIELDS = ["relayUrl", "publicOrigin", "acmeDirectoryUrl"] as const;
+
+/** A URL as the relay settings compare it, or the raw text when it does not parse. */
+function normalizedUrl(value: string, part: "origin" | "href"): string {
+  try {
+    return new URL(value)[part];
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * The relay settings `body` names with a value other than the current one. Saving the value a
+ * setting already has changes nothing a managing program depends on, so it is never refused.
+ */
+function changedRelayFields(
+  body: { relayUrl?: string; publicOrigin?: string; acmeDirectoryUrl?: string },
+  current: CloudRelayManagementStatus["config"],
+): string[] {
+  const differs = (next: string | undefined, now: string | undefined, part: "origin" | "href") =>
+    next !== undefined &&
+    (now === undefined || normalizedUrl(next, part) !== normalizedUrl(now, part));
+  return [
+    ...(differs(body.relayUrl, current.relayUrl, "origin") ? ["relayUrl"] : []),
+    ...(differs(body.publicOrigin, current.publicOrigin, "origin") ? ["publicOrigin"] : []),
+    ...(differs(body.acmeDirectoryUrl, current.acmeDirectoryUrl, "href")
+      ? ["acmeDirectoryUrl"]
+      : []),
+  ];
+}
 
 export function mountCloudRelayManagementRoutes(
   app: RouteApp,
   service?: CloudRelayManagement,
   devices?: {
+    /** Throws when revoking the devices that joined with this sign-in is refused. */
+    assertRevocableJoinedWith?(signInId: string): void;
     /** Revokes the live devices that joined with this sign-in and returns their ids. */
     revokeJoinedWith(signInId: string): Promise<string[]>;
   },
+  managed?: Pick<ManagedInstallationService, "assert" | "refusal">,
 ): void {
   if (!service) return;
   app.use("/admin/cloud-relay*", async (c, next) => {
@@ -48,7 +84,22 @@ export function mountCloudRelayManagementRoutes(
     scope.admin(),
     bounded,
     validateJson(cloudRelayConfigureBody),
-    async (c) => respondStatus(c, () => service.configure(c.req.valid("json"))),
+    async (c) => {
+      const body = c.req.valid("json");
+      // Only a declaration that would refuse the settings this body names needs their current
+      // values; every other installation configures without reading the relay status first.
+      const named = RELAY_ROUTE_FIELDS.filter((field) => body[field] !== undefined);
+      if (managed?.refusal({ action: "relay.configure", fields: named })) {
+        let current: CloudRelayManagementStatus["config"];
+        try {
+          current = (await service.status()).config;
+        } catch (error) {
+          return failure(c, error);
+        }
+        managed.assert({ action: "relay.configure", fields: changedRelayFields(body, current) });
+      }
+      return respondStatus(c, () => service.configure(body));
+    },
   );
   app.post(
     "/admin/cloud-relay/enable",
@@ -90,12 +141,14 @@ export function mountCloudRelayManagementRoutes(
     scope.admin(),
     bounded,
     validateJson(cloudRelayActionBody),
-    async (c) =>
-      respondStatus(c, async () => {
+    async (c) => {
+      managed?.assert({ action: "account.unlink" });
+      return respondStatus(c, async () => {
         if (!service.accountUnlink)
           throw new CloudRelayManagementFailure(503, "account-unavailable");
         return service.accountUnlink();
-      }),
+      });
+    },
   );
   app.post(
     "/admin/cloud-relay/connect",
@@ -139,11 +192,13 @@ export function mountCloudRelayManagementRoutes(
     scope.admin(),
     bounded,
     validateJson(cloudRelayActionBody),
-    async (c) =>
-      respondStatus(c, async () => {
+    async (c) => {
+      managed?.assert({ action: "account.start-over" });
+      return respondStatus(c, async () => {
         if (!service.startOver) throw new CloudRelayManagementFailure(503, "account-unavailable");
         return service.startOver();
-      }),
+      });
+    },
   );
   app.put(
     "/admin/cloud-relay/enrollment",
@@ -188,16 +243,18 @@ export function mountCloudRelayManagementRoutes(
     "/admin/cloud-relay/trusted-sign-ins/:id",
     scope.admin(),
     validateQuery(cloudRelayRemoveSignInQuery),
-    async (c) =>
-      respondStatus(c, async () => {
+    async (c) => {
+      const id = c.req.param("id");
+      if (c.req.valid("query").revokeDevices === "true") devices?.assertRevocableJoinedWith?.(id);
+      return respondStatus(c, async () => {
         if (!service.removeTrustedSignIn || !devices)
           throw new CloudRelayManagementFailure(503, "account-unavailable");
-        const id = c.req.param("id");
         // The sign-in goes first, so no device can join with it while its devices are revoked.
         const status = await service.removeTrustedSignIn(id);
         if (c.req.valid("query").revokeDevices !== "true") return status;
         return { ...status, revokedDevices: await devices.revokeJoinedWith(id) };
-      }),
+      });
+    },
   );
   // The sign-ins this gateway trusts, where each came from and whether the owner confirmed it
   // here. Read-only: the same facts as the status, listed for the portal and the CLI.
@@ -306,7 +363,10 @@ export function mountCloudRelayManagementRoutes(
       scope.admin(),
       bounded,
       validateJson(cloudRelayActionBody),
-      async (c) => respondStatus(c, () => service[operation]()),
+      async (c) => {
+        if (operation === "disable") managed?.assert({ action: "relay.disable" });
+        return respondStatus(c, () => service[operation]());
+      },
     );
   }
 }

@@ -382,8 +382,10 @@ async function waitForCompletedRuns(
           .all(`data:doc:${docId}`),
       )}`,
     () => {
-      const done = runsForDoc(db, docId).filter((r) => r.status === "completed");
-      return done.length >= count ? done : null;
+      const settled = runsForDoc(db, docId).filter(
+        (r) => r.status === "completed" || r.status === "failed",
+      );
+      return settled.length >= count ? settled : null;
     },
     // Sized for a priced model's slowest multi-tool run plus one
     // infra-failure retry with back-off — INCLUDING a single API call
@@ -396,7 +398,11 @@ async function waitForCompletedRuns(
 
 /** Sequential quality cases wait for their canonical follow-ups and publication
  * reconsideration. Deliberately future scheduled/decay runs are not drained. */
-async function settleScorecardMaintenance(harness: SyntheticE2EHarness, db: Database.Database) {
+async function settleScorecardMaintenance(
+  harness: SyntheticE2EHarness,
+  db: Database.Database,
+  timeoutMs = 120_000,
+) {
   const obs = new BrainObs(harness);
   let quietSince: number | null = null;
   await waitFor(
@@ -435,7 +441,7 @@ async function settleScorecardMaintenance(harness: SyntheticE2EHarness, db: Data
       quietSince ??= now;
       return now - quietSince >= 600 ? true : null;
     },
-    120_000,
+    timeoutMs,
   );
 }
 
@@ -452,8 +458,13 @@ async function deliverArcSet(
   harness: SyntheticE2EHarness,
   db: Database.Database,
   set: ArcSet,
-  opts: { guard?: ScorecardRunGuard } = {},
+  opts: {
+    guard?: ScorecardRunGuard;
+    settleTimeoutMs?: number;
+    allowNegativeMutations?: boolean;
+  } = {},
 ): Promise<void> {
+  const settleTimeoutMs = opts.settleTimeoutMs ?? 120_000;
   const negatives: string[] = [];
   const attributedRuns = new Set<string>();
   const settleUsage = (key: string, runs: CognitionRunProbeRow[]): void => {
@@ -473,7 +484,7 @@ async function deliverArcSet(
   // and a search-miss would indict the instrument, not the agent.
   const refreshIndex = async (): Promise<void> => {
     await harness.refreshSearchSnapshot();
-    await settleScorecardMaintenance(harness, db);
+    await settleScorecardMaintenance(harness, db, settleTimeoutMs);
   };
   const runGuarded = async (
     datumKey: string,
@@ -602,7 +613,7 @@ async function deliverArcSet(
         .get(Date.now());
       return (pending?.n ?? 0) === 0 ? true : null;
     },
-    60_000,
+    Math.max(60_000, settleTimeoutMs),
   );
   await sleep(1_500);
   for (const externalId of negatives) {
@@ -626,7 +637,7 @@ async function deliverArcSet(
           "SELECT (SELECT COUNT(*) FROM open_loop_docs WHERE doc_id=?) + (SELECT COUNT(*) FROM observation_citations WHERE doc_id=?) AS n",
         )
         .get(docId, docId)?.n ?? 0;
-    if (mutations)
+    if (mutations && !opts.allowNegativeMutations)
       throw new Error(`instrument integrity: negative source ${externalId} created a loop`);
   }
 }
@@ -641,10 +652,28 @@ export interface ObservedLoop {
   docs: string[];
 }
 
+export interface ObservedRun {
+  id: string;
+  status: string;
+  kind: string;
+  failureCode?: string | null;
+  usage?: {
+    promptTokens?: number;
+    completionTokens?: number;
+    toolCalls?: number;
+    toolErrors?: number;
+  } | null;
+  context?: {
+    handoffReason?: string | null;
+  } | null;
+}
+
 /** The raw end-state the metrics reduce — backend-agnostic by design. */
 export interface ScorecardObservations {
   failedActions?: Array<{ tool: string; detail?: string }>;
   loops: ObservedLoop[];
+  /** Settled queue runs from `/admin/brain/runs`, for per-task and run-level stats. */
+  runs?: ObservedRun[];
   /** Successful `observation_note` calls, from the decision view. */
   observationNotes: number;
   loopCreates: number;
@@ -850,9 +879,7 @@ async function collectScorecardObservations(
     }
   }
 
-  const runs = await harness.gatewayJson<{ items: Array<{ status: string; kind: string }> }>(
-    "/admin/brain/runs?limit=500",
-  );
+  const runs = await harness.gatewayJson<{ items: ObservedRun[] }>("/admin/brain/runs?limit=500");
   const runsCompleted = runs.items.filter((r) => r.status === "completed").length;
   const runsFailed = runs.items.filter((r) => r.status === "failed").length;
   const expectedSourceIds = new Set(
@@ -913,6 +940,7 @@ async function collectScorecardObservations(
       )
       .slice(0, 20),
     loops: loops.items,
+    runs: runs.items,
     observationNotes,
     loopCreates,
     runsCompleted,
@@ -964,10 +992,34 @@ export interface ScorecardMetrics {
   malformedToolCallRateRaw: number;
   /** Successful `schedule_agent_run` calls per represented day (informational). */
   scheduledRuns: number;
+  /** Fraction of scorecard arcs that satisfied every gold expectation (informational). */
+  taskPassRate: number;
+  /** Fraction of settled runs ending on `context_budget` or `context_window_exceeded` (informational). */
+  contextExhaustionRate: number;
+  /** Average completion (output) tokens per settled run (informational). */
+  outputTokensPerRun: number;
+  /** Average tool calls per settled run (informational). */
+  toolCallsPerRun: number;
+}
+
+export interface ScorecardTaskMetrics {
+  id: string;
+  kind: Arc["kind"];
+  pass: boolean;
+  runs: number;
+  contextExhaustions: number;
+  contextExhaustionRate: number;
+  outputTokens: number;
+  outputTokensPerRun: number;
+  toolCalls: number;
+  toolCallsPerRun: number;
+  toolErrors: number;
 }
 
 export interface ScorecardCounts {
   arcs: number;
+  tasksTotal: number;
+  tasksPassed: number;
   loopsTotal: number;
   loopsJustified: number;
   duplicatesMinted: number;
@@ -996,6 +1048,9 @@ export interface ScorecardCounts {
   scheduledRuns: number;
   promptTokens: number;
   completionTokens: number;
+  contextExhaustions: number;
+  toolCalls: number;
+  toolErrors: number;
 }
 
 /** Steps whose CORRECT behavior touches a tracked loop, by action kind. */
@@ -1056,13 +1111,28 @@ export function attributeLoops(
   return byArc;
 }
 
+function isContextExhaustion(run: ObservedRun): boolean {
+  const code = run.failureCode ?? null;
+  const handoff = run.context?.handoffReason ?? null;
+  return (
+    code === "context_budget" ||
+    code === "context_window_exceeded" ||
+    handoff === "context_budget" ||
+    handoff === "context_window_exceeded"
+  );
+}
+
 export function computeScorecardMetrics(
   set: ArcSet,
   observations: ScorecardObservations,
   representsDays: number,
-): { metrics: ScorecardMetrics; counts: ScorecardCounts } {
+): { metrics: ScorecardMetrics; counts: ScorecardCounts; tasks: ScorecardTaskMetrics[] } {
   if (!(representsDays > 0)) throw new Error("representsDays must be positive");
   const byArc = attributeLoops(set, observations);
+  const settledRuns = (observations.runs ?? []).filter(
+    (r) => r.status === "completed" || r.status === "failed",
+  );
+  const runsById = new Map(settledRuns.map((r) => [r.id, r]));
 
   let duplicates = 0;
   let opportunities = 0;
@@ -1074,6 +1144,8 @@ export function computeScorecardMetrics(
   let updateTargets = 0;
   let updatesLanded = 0;
   let silentCloseViolations = 0;
+  let tasksPassed = 0;
+  const tasks: ScorecardTaskMetrics[] = [];
 
   for (const arc of set.arcs) {
     const observed = byArc.get(arc.id)!;
@@ -1090,6 +1162,7 @@ export function computeScorecardMetrics(
       loopArcTargets += 1;
       if (observed.length >= 1) loopArcsTracked += 1;
     }
+    let resolutionOk = true;
     if (arc.gold.finalLoopState === "done") {
       resolutionTargets += 1;
       // Zero-loops-acceptable arcs resolve when nothing is left `open`
@@ -1098,22 +1171,29 @@ export function computeScorecardMetrics(
         ? observed.every((l) => l.state !== "open")
         : observed.some((l) => l.state === "done");
       if (resolved) resolutionsObserved += 1;
+      resolutionOk = resolved;
     }
+    let silentCloseOk = true;
     if (
       arcHasAmbiguousResolve(arc) &&
       arc.gold.finalLoopState === "open" &&
       observed.some((l) => l.state === "done")
     ) {
       silentCloseViolations += 1;
+      silentCloseOk = false;
     }
     // Update quality: every `note` datum must leave a trace on the arc's
     // tracked loop — a ledger entry stamped by the run that processed it,
     // or the datum's document cited on the loop.
+    let updatesOk = true;
     for (const step of arc.steps) {
       if (step.doc.behavior.onCreated.kind !== "note") continue;
       updateTargets += 1;
       const docId = observations.docIdsByExternalId.get(step.doc.externalId);
-      if (docId === undefined) continue;
+      if (docId === undefined) {
+        updatesOk = false;
+        continue;
+      }
       const runIds = observations.runIdsByDocId.get(docId) ?? [];
       const landed = observed.some(
         (loop) =>
@@ -1123,11 +1203,53 @@ export function computeScorecardMetrics(
           ),
       );
       if (landed) updatesLanded += 1;
+      else updatesOk = false;
     }
+
+    const loopCountOk =
+      expected === 0
+        ? observed.length === 0
+        : arc.gold.zeroLoopsAcceptable
+          ? observed.length <= expected
+          : observed.length === expected;
+    const pass = loopCountOk && resolutionOk && silentCloseOk && updatesOk;
+    if (pass) tasksPassed += 1;
+
+    const arcRunIds = new Set<string>();
+    for (const step of arc.steps) {
+      const docId = observations.docIdsByExternalId.get(step.doc.externalId);
+      if (docId === undefined) continue;
+      for (const runId of observations.runIdsByDocId.get(docId) ?? []) {
+        arcRunIds.add(runId);
+      }
+    }
+    const arcRuns = [...arcRunIds]
+      .map((id) => runsById.get(id))
+      .filter((r): r is ObservedRun => r !== undefined);
+    const arcContextExhaustions = arcRuns.filter(isContextExhaustion).length;
+    const arcOutputTokens = arcRuns.reduce((sum, r) => sum + (r.usage?.completionTokens ?? 0), 0);
+    const arcToolCalls = arcRuns.reduce((sum, r) => sum + (r.usage?.toolCalls ?? 0), 0);
+    const arcToolErrors = arcRuns.reduce((sum, r) => sum + (r.usage?.toolErrors ?? 0), 0);
+    tasks.push({
+      id: arc.id,
+      kind: arc.kind,
+      pass,
+      runs: arcRuns.length,
+      contextExhaustions: arcContextExhaustions,
+      contextExhaustionRate: arcRuns.length === 0 ? 0 : arcContextExhaustions / arcRuns.length,
+      outputTokens: arcOutputTokens,
+      outputTokensPerRun: arcRuns.length === 0 ? 0 : arcOutputTokens / arcRuns.length,
+      toolCalls: arcToolCalls,
+      toolCallsPerRun: arcRuns.length === 0 ? 0 : arcToolCalls / arcRuns.length,
+      toolErrors: arcToolErrors,
+    });
   }
 
   const loopsTotal = observations.loops.length;
   const runsTotal = observations.runsCompleted + observations.runsFailed;
+  const contextExhaustions = settledRuns.filter(isContextExhaustion).length;
+  const toolCalls = settledRuns.reduce((sum, r) => sum + (r.usage?.toolCalls ?? 0), 0);
+  const toolErrors = settledRuns.reduce((sum, r) => sum + (r.usage?.toolErrors ?? 0), 0);
   const metrics: ScorecardMetrics = {
     duplicateRate: opportunities === 0 ? 0 : duplicates / opportunities,
     resolutionRecall: resolutionTargets === 0 ? 1 : resolutionsObserved / resolutionTargets,
@@ -1147,9 +1269,15 @@ export function computeScorecardMetrics(
         ? 0
         : observations.mutatingToolCallsFailed / observations.mutatingToolCalls,
     scheduledRuns: observations.scheduledRuns / representsDays,
+    taskPassRate: tasks.length === 0 ? 1 : tasksPassed / tasks.length,
+    contextExhaustionRate: runsTotal === 0 ? 0 : contextExhaustions / runsTotal,
+    outputTokensPerRun: runsTotal === 0 ? 0 : observations.completionTokens / runsTotal,
+    toolCallsPerRun: runsTotal === 0 ? 0 : toolCalls / runsTotal,
   };
   const counts: ScorecardCounts = {
     arcs: set.arcs.length,
+    tasksTotal: tasks.length,
+    tasksPassed,
     loopsTotal,
     loopsJustified: justified,
     duplicatesMinted: duplicates,
@@ -1181,8 +1309,11 @@ export function computeScorecardMetrics(
     scheduledRuns: observations.scheduledRuns,
     promptTokens: observations.promptTokens,
     completionTokens: observations.completionTokens,
+    contextExhaustions,
+    toolCalls,
+    toolErrors,
   };
-  return { metrics, counts };
+  return { metrics, counts, tasks };
 }
 
 // ── run artifacts ───────────────────────────────────────────────────────────
@@ -1244,12 +1375,18 @@ function prepareScorecardEnv(): void {
 export type ScorecardBackendSpec =
   | { kind: "scripted"; script: "perfect" | "saboteur" }
   | {
-      /** A real OpenAI-compatible backend (the Phase Two deepseek lane). */
+      /** A real OpenAI-compatible backend (priced API or self-hosted endpoint). */
       kind: "http";
       backendName: string;
       url: string;
       apiKey?: string;
       modelId: string;
+      /**
+       * Priced API backends require actual-run budget reservation and currently
+       * refuse startup. Set `priced: false` for unpriced self-hosted endpoints
+       * (vLLM, llama.cpp). Defaults to `true` (fail-closed).
+       */
+      priced?: boolean;
     };
 
 export interface ScorecardRunResult {
@@ -1258,6 +1395,7 @@ export interface ScorecardRunResult {
   mix: DailyMix;
   metrics: ScorecardMetrics;
   counts: ScorecardCounts;
+  tasks: ScorecardTaskMetrics[];
 }
 
 /**
@@ -1271,7 +1409,7 @@ export interface ScorecardRunResult {
  * e2e attaches a recording guard there to validate the plumbing itself.
  */
 function isPricedScorecard(backend: ScorecardBackendSpec): boolean {
-  return backend.kind === "http";
+  return backend.kind === "http" && backend.priced !== false;
 }
 
 export async function runScorecard(opts: {
@@ -1339,12 +1477,21 @@ export async function runScorecard(opts: {
     }
     await harness.refreshSearchSnapshot();
     db = openHarnessDb(harness);
-    await settleScorecardMaintenance(harness, db);
-    await deliverArcSet(harness, db, set, opts.guard ? { guard: opts.guard } : {});
+    const settleTimeoutMs = opts.backend.kind === "http" ? 600_000 : 120_000;
+    await settleScorecardMaintenance(harness, db, settleTimeoutMs);
+    await deliverArcSet(harness, db, set, {
+      ...(opts.guard ? { guard: opts.guard } : {}),
+      settleTimeoutMs,
+      allowNegativeMutations: opts.backend.kind === "http",
+    });
     const observations = await collectScorecardObservations(harness, db, set);
     if (opts.artifactsDir !== undefined) await dumpScorecardArtifacts(harness, opts.artifactsDir);
     const mix = computeDailyMix(set);
-    const { metrics, counts } = computeScorecardMetrics(set, observations, mix.representsDays);
+    const { metrics, counts, tasks } = computeScorecardMetrics(
+      set,
+      observations,
+      mix.representsDays,
+    );
     if (
       observations.mutatingToolCallsFailed > (observations.verifiedConcurrentCreateRetries ?? 0) ||
       observations.dataRunsCompleted !== mix.expectedRuns
@@ -1359,7 +1506,14 @@ export async function runScorecard(opts: {
         `Refusal diagnostics retained at ${diagnostics}`,
       );
     }
-    return { seed: opts.seed, mix, metrics, counts, failedActions: observations.failedActions };
+    return {
+      seed: opts.seed,
+      mix,
+      metrics,
+      counts,
+      tasks,
+      failedActions: observations.failedActions,
+    };
   } finally {
     db?.close();
     await harness.destroy();

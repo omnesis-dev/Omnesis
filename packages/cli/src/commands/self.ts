@@ -123,7 +123,9 @@ const selfShowCommand = defineCommand({
     }
 
     console.log(
-      dim('The gateway bootstraps (and enriches) the canonical "self" person from these at boot.'),
+      dim(
+        'The gateway builds (and enriches) the canonical "self" person from these as they change.',
+      ),
     );
     console.log(dim("Set them with: omnesis self set --name <name> --email <you@example.com>."));
     console.log();
@@ -159,7 +161,7 @@ const selfSetCommand = defineCommand({
     if (patch.emails) console.log(`  emails: ${patch.emails.join(", ")}`);
     if (patch.phones) console.log(`  phones: ${patch.phones.join(", ")}`);
     console.log();
-    console.log(dim("Restart the gateway to materialize / enrich the canonical self person."));
+    console.log(dim('The gateway applies it to the canonical "self" person at once.'));
     console.log();
   },
 });

@@ -24,10 +24,12 @@
  */
 
 import { isWatchV2Plan } from "../subscriptions/watch-v2-plan.js";
-import { getSubscriptionById } from "../subscriptions/store-queries.js";
-import { ANCHOR_ORDER } from "./anchor-order.js";
+import {
+  getSubscriptionById,
+  subscriptionOwnerIdForGrant,
+} from "../subscriptions/store-queries.js";
 import { privacyExternalAgentIdentities } from "../privacy/presentation.js";
-import { subscriptionOwnerIdForGrant } from "../subscriptions/store-queries.js";
+import { ANCHOR_ORDER } from "./anchor-order.js";
 import type { PrivacyExternalAgentIdentity } from "@omnesis/types/privacy";
 
 import type { Db } from "../data/types.js";

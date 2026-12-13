@@ -318,7 +318,10 @@ export function createGatewayWatchPort(opts: CreateGatewayWatchPortOpts): WatchP
           code: result.codes[0] ?? "unsupported_condition",
           message: result.reasons.join("; "),
         });
+      // Nothing withdraws an agent's compile, so `withdrawn` reads as what it
+      // would mean: nothing was decided.
       case "timed-out":
+      case "withdrawn":
         throw new WatchPortError({
           reason: "timed_out",
           message: "the compiler ran out of time; the same request may work on another attempt",

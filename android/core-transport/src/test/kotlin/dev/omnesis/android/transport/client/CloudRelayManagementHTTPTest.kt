@@ -4,6 +4,8 @@
 package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.dto.RelaySignupAccess
+import dev.omnesis.android.transport.dto.relaySignupAccess
 import dev.omnesis.android.transport.http.GatewayHttp
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -36,6 +38,24 @@ class CloudRelayManagementHTTPTest {
             assertEquals("GET", request.method)
             assertEquals("/admin/cloud-relay", request.path)
             assertEquals("Bearer synthetic-token", request.getHeader("Authorization"))
+        }
+    }
+
+    @Test fun `the account screen's read asks for the relay's sign-up access and others do not`() {
+        val closed = """{"enabled":false,"serviceConfigured":true,"signup":{"closed":true}}"""
+        withClient(MockResponse().setBody(closed), ok()) { client, server ->
+            assertEquals(RelaySignupAccess.Closed, relaySignupAccess(client.cloudRelayStatus(signup = true)))
+            assertEquals("/admin/cloud-relay?signup=1", server.takeRequest().path)
+            client.cloudRelayStatus()
+            assertEquals("/admin/cloud-relay", server.takeRequest().path)
+        }
+    }
+
+    @Test fun `creating an account where the relay creates none is refused with its code`() {
+        val refusal = """{"error":"Relay operation was refused.","code":"signup-closed"}"""
+        withClient(MockResponse().setResponseCode(400).setBody(refusal)) { client, _ ->
+            try { client.connectCloudRelay("create"); fail("400 accepted") }
+            catch (e: GatewayException.ServerError) { assertEquals(400, e.status); assertEquals("signup-closed", e.code) }
         }
     }
 

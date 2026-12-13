@@ -4,11 +4,16 @@
 # Privacy approval hook
 
 The owner can configure one HTTPS service to receive and decide every pending
-privacy approval: held Answer disclosures, user-decidable Watch approvals, and
-proposed changes to a Watch's instructions.
-The hook does not approve device enrollment or grant agent access. It does not
-enable Watches or bypass their Lab setting. Operator-created Watch bookkeeping
-rows are not questions for the user and are not delivered.
+privacy approval that an external agent's request creates: held Answer
+disclosures, Watch requests (including those whose expected activity needs the
+owner's attention), proposed changes to a Watch's instructions, and Claude
+tasks an agent supplied for its Watch. Every such approval the portal or the
+mobile apps show is delivered to the hook as well, and either side can decide
+it; the first decision wins.
+The hook does not approve devices (enrollment, held devices, gateway pairing
+or Tailscale join requests) or grant agent access. It does not enable Watches
+or bypass their Lab setting. Operator-created Watch bookkeeping rows are not
+questions for the user and are not delivered.
 
 ## Trust and authority
 
@@ -197,10 +202,19 @@ condition, reaction, expiry and revision, plus disclosure categories, privacy
 review and a snapshot binding the approval to its grant material. A Watch
 approval authorizes that standing condition/reaction and its stated disclosure
 limits; individual future answers still pass their own privacy review.
+Its review also states the Watch's expected activity in the app's words and,
+when the app marks the request as needing the owner, why: the rate is unknown,
+above the automatic approval limit, or could exceed that limit had the older
+document revisions the replay could not read all matched. The hook can approve
+these requests like any other.
+For `watch-task`, the review names the requesting connection, the Watch and the
+Claude task the agent supplied. Approving confirms the task, so the Watch's
+firings are delivered to it and the connection the agent named may ask about
+them; declining removes the task and the Watch keeps running without it. It is
+delivered whether or not the Watch request itself is still pending.
 For `watch-instructions`, the review contains the current and proposed
 instructions, the requesting connection and the Watch context. Approving adopts
-the proposed version; declining keeps the current version. Confirming an
-agent-supplied delivery task remains a separate action in Omnesis.
+the proposed version; declining keeps the current version.
 
 `expiresAt` is Unix milliseconds, or `null` when the underlying approval has no
 expiry. Instruction changes inherit any deadline on their Watch or connection.
@@ -335,9 +349,9 @@ decision after the app already won returns `already_resolved`; this confirms
 no change was made, not that the submitted decision won. The callback returns
 no answer or corpus data. Expired/unavailable approvals return 410, changed
 disclosures return 409, and invalid authentication returns 401. Other existing
-domain guards may also refuse the decision. Instruction-change rows are cleared
-after a decision, so retries can return 410 instead of `already_resolved`; they
-never apply a second change. Never treat a failed callback as
+domain guards may also refuse the decision. Instruction-change and Claude-task
+rows are cleared after a decision, so retries can return 410 instead of
+`already_resolved`; they never apply a second change. Never treat a failed callback as
 approval. Return to the app or wait for a fresh event.
 
 Retry a callback on transport failure. If its timestamp has aged, use a fresh

@@ -6,7 +6,7 @@ import Foundation
 public enum PushRegistrationError: Error, Equatable {
     case invalidURL
     case invalidResponse
-    case unavailable(reasonCode: String?, reason: String)
+    case unavailable(reasonCode: String?, reason: String, installation: PushGatewayInstallation = .operatorRun)
     case serverError(status: Int, body: String)
 }
 

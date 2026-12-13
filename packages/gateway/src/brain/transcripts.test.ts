@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Sqlite from "better-sqlite3";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
+import { ManagedTextFiles } from "../managed-text-files.js";
 import {
   FsCognitionTranscriptStore,
   cognitionTranscriptsDir,
@@ -62,6 +64,141 @@ describe("FsCognitionTranscriptStore", () => {
   afterEach(async () => {
     await closeStores();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("async saves coalesce the same filename and preserve a newer synchronous publication", async () => {
+    const first = store.saveAsync(transcript({ finalText: "First result" }));
+    const second = store.saveAsync(transcript({ finalText: "Newest result" }));
+    await Promise.all([first, second]);
+    expect(store.load("2000-run_1-a1.json").finalText).toBe("Newest result");
+
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const publish = ManagedTextFiles.prototype.publishProtected;
+    const paused = vi
+      .spyOn(ManagedTextFiles.prototype, "publishProtected")
+      .mockImplementationOnce(async function (this: ManagedTextFiles, path, value, logicalPath) {
+        entered.resolve();
+        await proceed.promise;
+        return publish.call(this, path, value, logicalPath);
+      });
+    try {
+      const older = store.saveAsync(transcript({ finalText: "Delayed result" }));
+      await entered.promise;
+      const sibling = trackedStore(join(dir, "transcripts"));
+      sibling.save(transcript({ finalText: "Newer synchronous result" }));
+      proceed.resolve();
+      await older;
+      expect(store.load("2000-run_1-a1.json").finalText).toBe("Newer synchronous result");
+      expect(await store.listForRun("run_1")).toHaveLength(1);
+      expect(readdirSync(join(dir, "transcripts")).some((name) => name.endsWith(".pending"))).toBe(
+        false,
+      );
+    } finally {
+      proceed.resolve();
+      paused.mockRestore();
+    }
+  });
+
+  test("close joins an asynchronous publication whose bytes are still being staged", async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const publish = ManagedTextFiles.prototype.publishProtected;
+    const paused = vi
+      .spyOn(ManagedTextFiles.prototype, "publishProtected")
+      .mockImplementationOnce(async function (this: ManagedTextFiles, path, value, logicalPath) {
+        entered.resolve();
+        await proceed.promise;
+        return publish.call(this, path, value, logicalPath);
+      });
+    try {
+      const saving = store.saveAsync(transcript({ finalText: "Drained final result" }));
+      await entered.promise;
+      let closed = false;
+      const closing = store.close().then(() => {
+        closed = true;
+      });
+      await Promise.resolve();
+      expect(closed).toBe(false);
+      proceed.resolve();
+      await Promise.all([saving, closing]);
+      expect(trackedStore(join(dir, "transcripts")).load("2000-run_1-a1.json").finalText).toBe(
+        "Drained final result",
+      );
+    } finally {
+      proceed.resolve();
+      paused.mockRestore();
+    }
+  });
+
+  test("a delayed missing-file read cannot erase a newly published transcript ref", async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const delayedRead = vi.spyOn(fsPromises, "readFile").mockImplementationOnce(async () => {
+      entered.resolve();
+      await proceed.promise;
+      throw Object.assign(new Error("Missing fixture"), { code: "ENOENT" });
+    });
+    try {
+      const missing = store.loadAsync("2000-run_1-a1.json");
+      const rejected = expect(missing).rejects.toMatchObject({ code: "ENOENT" });
+      await entered.promise;
+      await store.saveAsync(transcript({ finalText: "Newly published result" }));
+      proceed.resolve();
+      await rejected;
+      expect(await store.listForRun("run_1")).toHaveLength(1);
+      expect(store.load("2000-run_1-a1.json").finalText).toBe("Newly published result");
+    } finally {
+      proceed.resolve();
+      delayedRead.mockRestore();
+    }
+  });
+
+  test("missing-file cleanup cannot cancel an asynchronous publication queued after it", async () => {
+    const entered = Promise.withResolvers<void>();
+    const proceed = Promise.withResolvers<void>();
+    const serial = store as unknown as { withIndexOperation<T>(fn: () => Promise<T>): Promise<T> };
+    const holding = serial.withIndexOperation(async () => {
+      entered.resolve();
+      await proceed.promise;
+    });
+    await entered.promise;
+    const missingRead = vi
+      .spyOn(fsPromises, "readFile")
+      .mockRejectedValueOnce(Object.assign(new Error("Missing fixture"), { code: "ENOENT" }));
+    try {
+      const missing = expect(store.loadAsync("2000-run_1-a1.json")).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await Promise.resolve();
+      const saving = store.saveAsync(transcript({ finalText: "New result after read miss" }));
+      proceed.resolve();
+      await Promise.all([holding, missing, saving]);
+      expect(await store.listForRun("run_1")).toHaveLength(1);
+      expect(store.load("2000-run_1-a1.json").finalText).toBe("New result after read miss");
+    } finally {
+      proceed.resolve();
+      missingRead.mockRestore();
+    }
+  });
+
+  test("a queued save cannot resurrect a transcript removed ahead of it", async () => {
+    store.save(transcript({}));
+    const removed = store.evictRuns(["run_1"]);
+    const saving = store.saveAsync(transcript({ finalText: "Stale queued result" }));
+    await Promise.all([removed, saving]);
+    expect(store.list()).toEqual([]);
+    expect(await store.listForRun("run_1")).toEqual([]);
+  });
+
+  test("close drains an admitted async publication even before its first microtask", async () => {
+    const saving = store.saveAsync(transcript({ finalText: "Final result" }));
+    const closing = store.close();
+    await expect(saving).resolves.toBeUndefined();
+    await closing;
+    const reopened = trackedStore(join(dir, "transcripts"));
+    expect(reopened.load("2000-run_1-a1.json").finalText).toBe("Final result");
+    await expect(store.saveAsync(transcript({}))).rejects.toThrow(/closed/);
   });
 
   test("last-owner close releases partial discovery and prune scans before directory teardown", async () => {

@@ -958,17 +958,25 @@ export function failCognitionRun(
      * non-terminal row would sit pending and unclaimable forever.
      */
     refundAttempt?: boolean;
+    /** Recorded on terminal failure when the attempt produced usage. */
+    usage?: CognitionRunUsage | null;
   },
 ): void {
   const truncated =
     opts.errorMessage.length > 500 ? opts.errorMessage.slice(0, 500) : opts.errorMessage;
   if (opts.terminal) {
-    db.prepare<[string, string | null, number, string]>(
+    db.prepare<[string, string | null, number, string | null, string]>(
       `UPDATE cognition_runs
          SET status = 'failed', last_error = ?, failure_code = ?, completed_at = ?,
-             payload_json = ${SETTLED_PAYLOAD_SQL}
+             payload_json = ${SETTLED_PAYLOAD_SQL}, usage_json = ?
        WHERE id = ?`,
-    ).run(truncated, opts.failureCode ?? null, opts.now, id);
+    ).run(
+      truncated,
+      opts.failureCode ?? null,
+      opts.now,
+      opts.usage === undefined || opts.usage === null ? null : JSON.stringify(opts.usage),
+      id,
+    );
   } else {
     // MAX(0, …) because the refund is driven by the failure's shape, not by a
     // ledger of what this row has already been granted; a row that somehow
@@ -1140,6 +1148,7 @@ export function finalizeCognitionRun(db: Db, input: FinalizeCognitionRunInput): 
           ...(input.outcome.refundAttempt !== undefined
             ? { refundAttempt: input.outcome.refundAttempt }
             : {}),
+          ...(input.outcome.terminal ? { usage: input.usage } : {}),
           now: input.now,
         });
       }

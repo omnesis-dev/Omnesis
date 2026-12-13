@@ -4,7 +4,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { ScanTracker } from "../../background-jobs/trackers.js";
-import { SchedulerQueueFullError } from "../types.js";
+import { SchedulerDisposedError, TaskExecutionError, SchedulerQueueFullError } from "../types.js";
 import {
   occRefreshTask,
   runBackfillTick,
@@ -15,6 +15,34 @@ import {
 const log = createLogger("test:backfill-helpers");
 
 describe("runBackfillTick", () => {
+  test("scheduler shutdown is cancellation even through a task wrapper", async () => {
+    const error = vi.spyOn(log, "error");
+    const debug = vi.spyOn(log, "debug");
+    try {
+      const out = await runBackfillTick("refresh", log, async () => {
+        throw new TaskExecutionError("read", new SchedulerDisposedError());
+      });
+      expect(out).toEqual({ kind: "done", value: { idle: true } });
+      expect(error).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalledWith("refresh cancelled during shutdown");
+    } finally {
+      error.mockRestore();
+      debug.mockRestore();
+    }
+  });
+
+  test("ordinary failures remain errors", async () => {
+    const error = vi.spyOn(log, "error");
+    try {
+      await runBackfillTick("refresh", log, async () => {
+        throw new Error("storage unavailable");
+      });
+      expect(error).toHaveBeenCalledWith("refresh failed: storage unavailable");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   test("forwards a successful body's IdleResult", async () => {
     const out = await runBackfillTick("t", log, async () => ({ idle: false }));
     expect(out).toEqual({ kind: "done", value: { idle: false } });

@@ -138,6 +138,8 @@ const streamParams = z
     maxAgeMs: z.number().int().nonnegative().optional(),
     heartbeatMs: z.number().int().positive().optional(),
     includeLifecycle: z.boolean().optional(),
+    /** Also the owner's decisions on this keeper's held Answers about its firings. */
+    includeAnswers: z.boolean().optional(),
   })
   .passthrough();
 const anyResult = z.object({}).passthrough();
@@ -283,6 +285,7 @@ async function serveEventStream(
           after: position,
           limit: BATCH,
           includeLifecycle: input.includeLifecycle === true,
+          includeAnswers: input.includeAnswers === true,
         });
         const written: string[] = [];
         for (const event of events) {

@@ -717,9 +717,8 @@ struct SourceDetailView: View {
     }
 
     private func actionsCard(source: SourceRecord) -> some View {
-        // Gateway-internal sources have no sync engine, registration or
-        // host device to act on — Recent items is the whole card.
-        // Document deletion lives on that page.
+        // Gateway-internal sources have no sync engine, registration or host device to act on —
+        // Recent items is the whole card. Document deletion lives on that page.
         VStack(spacing: 0) {
             if !store.isInternalSource(source.id) {
                 if !source.archived {
@@ -744,6 +743,7 @@ struct SourceDetailView: View {
                     }
                     Divider().background(Theme.borderLight)
                 }
+                SourceSettingsLink(source: source)
                 actionButton(
                     label: "Debug",
                     systemImage: "ant",

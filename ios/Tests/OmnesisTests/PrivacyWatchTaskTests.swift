@@ -27,6 +27,21 @@ final class PrivacyWatchTaskTests: PrivacyClientTestCase {
         let copy = try PrivacyWatchTaskCopy(XCTUnwrap(detail.deliverTo))
         XCTAssertTrue(copy.explanation.contains("trig_01Example"))
         XCTAssertEqual(copy.asker, "Asks Omnesis through Stellar Assistant.")
+        XCTAssertNil(detail.deliverTo?.hookId)
+    }
+
+    func testGetSubscriptionApprovalReadsTheWaitingTasksHookId() async throws {
+        let detail = try await connectionApproval(deliverTo: """
+        ,"deliverTo":{"kind":"claude_task","watchId":"watch-example","triggerId":"trig_01Example",
+        "hookId":"whook_example","awaitingOwner":true}
+        """)
+        XCTAssertEqual(detail.deliverTo?.hookId, "whook_example")
+        let unreadable = try await connectionApproval(deliverTo: """
+        ,"deliverTo":{"kind":"claude_task","watchId":"watch-example","triggerId":"trig_01Example",
+        "hookId":7,"awaitingOwner":true}
+        """)
+        XCTAssertEqual(unreadable.deliverTo?.triggerId, "trig_01Example")
+        XCTAssertNil(unreadable.deliverTo?.hookId)
     }
 
     func testGetSubscriptionApprovalReadsAnUnknownOrMalformedDestinationAsNone() async throws {

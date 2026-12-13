@@ -43,8 +43,8 @@ extension AccountPairingError {
 func accountPairingErrorMessage(_ error: Error) -> String {
     switch error as? AccountPairingError {
     case .noAccount:
-        return "There is no Omnesis account for this sign-in yet. Create one from your gateway: open its portal, go to Settings, "
-            + "then Account, and choose \"Create an Omnesis account\". You can also pair directly with a QR code."
+        return "There is no Omnesis account for this sign-in yet. Connect your gateway to an Omnesis account first: "
+            + "open its portal and go to Settings, then Connectivity, then Omnesis account. You can also pair directly with a QR code."
     case .noGateways:
         return "This Omnesis account has no gateway yet. Connect your gateway to it first, or pair directly with a QR code."
     case .expired:

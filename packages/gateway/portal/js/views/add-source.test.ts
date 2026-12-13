@@ -25,6 +25,8 @@ import {
   signInAccountsChoice,
   tileStateLabel,
   paramHint,
+  addTimeSettingFields,
+  splitAddTimeSettings,
   // @ts-expect-error — sibling .js modules, no .d.ts in the portal tree.
 } from "./add-source.js";
 
@@ -571,5 +573,46 @@ describe("signInAccountsChoice", () => {
     expect(
       signInAccountsChoice("chat-synth", ["north", "south"], [row("north"), row("south")]),
     ).toEqual({ add: ["north"] });
+  });
+});
+
+describe("settings an add can choose beyond its form", () => {
+  const descriptor = {
+    id: "notes-synth",
+    params: [{ name: "folder", label: "Folder", type: "path" }],
+    settings: [
+      { name: "folder", label: "Folder", kind: "path", change: "next-sync" },
+      { name: "pageSize", label: "Page size", kind: "number", advanced: true, change: "next-sync" },
+    ],
+    frameworkSettings: [
+      { name: "syncInterval", label: "Sync every", kind: "string", change: "next-sync" },
+      { name: "extractAttachments", label: "Read attachments", kind: "boolean", change: "resync" },
+    ],
+  };
+  const current = { id: "d1", capabilities: { sourceSettings: true } };
+
+  test("are the source's own the form leaves out, then Omnesis's, on a collector that applies them", () => {
+    expect(addTimeSettingFields(descriptor, current).map((f: { name: string; owner: string }) => [f.name, f.owner])).toEqual([
+      ["pageSize", "source"],
+      ["syncInterval", "omnesis"],
+      ["extractAttachments", "omnesis"],
+    ]);
+  });
+
+  test("are none on an older collector, or from a descriptor that declares none", () => {
+    expect(addTimeSettingFields(descriptor, { id: "d2", capabilities: {} })).toEqual([]);
+    expect(addTimeSettingFields(descriptor, undefined)).toEqual([]);
+    expect(addTimeSettingFields({ ...descriptor, settings: undefined }, current)).toEqual([]);
+  });
+
+  test("go with the params as text, or as the add's own settings, and blanks are not sent", () => {
+    const fields = addTimeSettingFields(descriptor, current);
+    expect(
+      splitAddTimeSettings(fields, { pageSize: "20", syncInterval: "2h", extractAttachments: false }),
+    ).toEqual({ params: { pageSize: "20" }, settings: { syncInterval: "2h", extractAttachments: false } });
+    expect(splitAddTimeSettings(fields, { pageSize: "", syncInterval: "" })).toEqual({
+      params: {},
+      settings: {},
+    });
   });
 });

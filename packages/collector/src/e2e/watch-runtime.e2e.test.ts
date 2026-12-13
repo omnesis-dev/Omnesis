@@ -22,8 +22,14 @@
  */
 
 import "./synth-env.js";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 90_000 });
 
 interface WatchSummary {
   id: string;
@@ -194,7 +200,7 @@ describe("Watch V2 runtime (e2e-minimal universe)", () => {
     } finally {
       await harness.restartGateway({ gatewayMode: "experimental" });
     }
-  }, 180_000);
+  });
 
   test("a watch added now does not wake on the corpus that preceded it", async () => {
     // The universe has already synced a corpus by this point. A watch added

@@ -4,8 +4,8 @@
 import * as CFB from "cfb";
 import WordExtractor from "word-extractor";
 import { createLogger } from "@omnesis/core";
-import type { ExtractionResult } from "./types.js";
 import { normalizeExtractedText as normalizeText } from "./normalize-extracted-text.js";
+import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:legacy-office");
 

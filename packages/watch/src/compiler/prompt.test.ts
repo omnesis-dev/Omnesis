@@ -17,6 +17,11 @@
  */
 
 import { describe, expect, it } from "vitest";
+import {
+  compileWatchPattern,
+  MAX_PATTERN_LENGTH,
+  MAX_PATTERNS_PER_ARM,
+} from "../runtime/pattern.js";
 
 import { loadOntology } from "../universe/paths.js";
 import { examplesFor } from "./examples.js";
@@ -90,6 +95,16 @@ describe("the world the prefix describes", () => {
     expect(content).toContain("mutually contradictory constraints");
     expect(content).toContain("self-authored");
     expect(content).toContain("Missing or ambiguous evidence means no");
+  });
+
+  it("explains regex recall, its dialect and its bounds, with an example that compiles", () => {
+    expect(content).toContain('match: "regex"');
+    expect(content).toContain('"INV-\\\\d{4,6}"');
+    expect(content).toContain("Not supported: backreferences, lookahead or");
+    expect(content).toContain(`at most ${MAX_PATTERN_LENGTH} characters`);
+    expect(content).toContain(`at most ${MAX_PATTERNS_PER_ARM} patterns`);
+    // The example, as the model would copy it once its JSON escaping is undone.
+    expect(compileWatchPattern(JSON.parse('"INV-\\\\d{4,6}"') as string).ok).toBe(true);
   });
 
   it("names every source, and says which can be matched semantically", () => {

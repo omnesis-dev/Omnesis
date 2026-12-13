@@ -1353,6 +1353,51 @@ function checkStorage(d: DoctorData, ck: Checks): void {
   }
 }
 
+function checkContentProtection(d: DoctorData, ck: Checks): void {
+  const p = d.overall?.contentProtection;
+  if (!p) return;
+  if (p.state === "pending" || p.state === "running") {
+    ck.pass(
+      "Security",
+      "security.contentProtection",
+      `Encrypting chat history and instructions at rest in the background: ${p.examined} of ${p.total} files examined`,
+    );
+  } else if (p.state === "complete" && p.problems.length === 0) {
+    ck.pass(
+      "Security",
+      "security.contentProtection",
+      "Chat history, Brain transcripts and instructions are encrypted at rest",
+    );
+  }
+  // One check per kind of problem, however many files share it.
+  const byCode = new Map<string, (typeof p.problems)[number][]>();
+  for (const problem of p.problems)
+    byCode.set(problem.code, [...(byCode.get(problem.code) ?? []), problem]);
+  for (const [code, problems] of byCode) {
+    const first = problems[0]!;
+    if (code === "key-unavailable") {
+      ck.fail(
+        "Security",
+        `security.contentProtection.${code}`,
+        "Some chat history and instructions are still stored unencrypted",
+        first.message,
+      );
+      continue;
+    }
+    const named = problems
+      .slice(0, 3)
+      .map((problem) => problem.path)
+      .join(", ");
+    const more = problems.length > 3 ? ` and ${problems.length - 3} more` : "";
+    ck.warn(
+      "Security",
+      `security.contentProtection.${code}`,
+      `Not encrypted at rest: ${named}${more}`,
+      first.message,
+    );
+  }
+}
+
 function checkConfig(d: DoctorData, ck: Checks): void {
   if (!d.configStatus) {
     // Not necessarily a problem — config-store admin route needs admin
@@ -1983,6 +2028,7 @@ export function evaluateDoctor(d: DoctorData): DoctorReport {
       checkPush(d, ck);
       checkIndex(d, ck);
       checkStorage(d, ck);
+      checkContentProtection(d, ck);
       checkConfig(d, ck);
       checkSweeps(d, ck);
       checkProcess(d, ck);

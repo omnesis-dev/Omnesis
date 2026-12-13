@@ -19,6 +19,15 @@ import {
 } from "./answer-server.js";
 
 describe("Answer MCP privacy projection", () => {
+  it("advertises and renders pending receipts without private answer content", () => {
+    const pending = { status: "pending" as const, taskId: "task_fictional" };
+    expect(answerOutputSchema.safeParse(pending).success).toBe(true);
+    const result = answerToolResult(pending);
+    expect(result.structuredContent).toEqual(pending);
+    expect(result.content[0]?.text).toContain("get_answer_status");
+    expect(result.content[0]?.text).toContain("task_fictional");
+  });
+
   it("never exposes held answer content", () => {
     const result = answerToolResult({
       status: "approval_required",
@@ -143,6 +152,32 @@ describe("Answer MCP privacy projection", () => {
     );
     expect(maliciousTask).not.toContain(privateBody);
     expect(maliciousTask).not.toContain("task\n");
+  });
+
+  it("uses only fixed provider and failed-task messages without suggesting capacity retries", () => {
+    for (const [status, code, failure] of [
+      [400, "BAD_REQUEST", "provider_unavailable"],
+      [409, "CONFLICT", "task_failed"],
+    ] as const) {
+      const result = answerToolError(
+        new AnswerMcpGatewayError(
+          status,
+          code,
+          { error: "Fictional private provider diagnostic" },
+          failure,
+        ),
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain(
+        failure === "provider_unavailable"
+          ? "model provider is unavailable"
+          : "failed without releasing",
+      );
+      expect(result._meta?.[ANSWER_ERROR_META_KEY]).toEqual({ status, code });
+      expect(JSON.stringify(result)).not.toContain("Fictional private provider diagnostic");
+      expect(JSON.stringify(result)).not.toContain("retry with the same requestId");
+      expect(JSON.stringify(result)).not.toContain("Answer capacity");
+    }
   });
 
   it("maps an unavailable task without suggesting an unrelated feature flag", () => {

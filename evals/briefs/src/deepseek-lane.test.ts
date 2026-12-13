@@ -15,8 +15,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   assertDeepseekLaneAllowed,
+  assertHttpLaneAllowed,
   createMeteredRunGuard,
   DeepseekLaneRefusedError,
+  HttpLaneRefusedError,
   defaultDurableLedgerPath,
   defaultOperatorConfigPath,
   describeDeepseekBackend,
@@ -51,6 +53,16 @@ describe("assertDeepseekLaneAllowed", () => {
     expect(() => assertDeepseekLaneAllowed({ CI: "0" })).toThrow(DeepseekLaneRefusedError);
     expect(() => assertDeepseekLaneAllowed({})).not.toThrow();
     expect(() => assertDeepseekLaneAllowed({ CI: "" })).not.toThrow();
+  });
+});
+
+describe("assertHttpLaneAllowed", () => {
+  test("hard-refuses when CI is set to ANY value, allows when unset or empty", () => {
+    expect(() => assertHttpLaneAllowed({ CI: "true" })).toThrow(HttpLaneRefusedError);
+    expect(() => assertHttpLaneAllowed({ CI: "false" })).toThrow(HttpLaneRefusedError);
+    expect(() => assertHttpLaneAllowed({ CI: "0" })).toThrow(HttpLaneRefusedError);
+    expect(() => assertHttpLaneAllowed({})).not.toThrow();
+    expect(() => assertHttpLaneAllowed({ CI: "" })).not.toThrow();
   });
 });
 

@@ -25,6 +25,7 @@ export default defineSource<SyncCursor>({
   name: "Hermes",
   description: "Conversations with the Hermes agent harness",
   provider: { id: "hermes", name: "Hermes" },
+  permissionRequirements: [],
   authType: "local",
   unitName: "conversations",
   icon: {
@@ -35,5 +36,6 @@ export default defineSource<SyncCursor>({
   gatewayHosted: true,
   singleInstance: true,
   execution: "external",
+  contract: { outputRevision: 1 },
   documentEventProfile: hermesDocumentEventProfile,
 });

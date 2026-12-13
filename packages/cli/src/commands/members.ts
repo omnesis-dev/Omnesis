@@ -51,6 +51,8 @@ export interface AdminDeviceEntry {
   kind: string;
   online?: boolean;
   revokedAt?: number | null;
+  /** What the device announced it can do; a collector's includes `sourceSettings`. */
+  capabilities?: { sourceSettings?: unknown } | null;
 }
 
 /**

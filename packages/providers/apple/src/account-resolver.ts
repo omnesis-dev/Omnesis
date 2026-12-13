@@ -2,35 +2,26 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * `AppleAccountResolver` — single responsibility: iCloud account →
- * AccountId map. Owns:
- *
- *   1. The MobileMeAccounts plist parser (plutil-first, defaults
- *      fallback). The plist is an Apple-internal binary plist; the
- *      preferred path is `plutil -convert json -o - <plist>` which
- *      gives us a structured object we can `JSON.parse`. If
- *      `plutil` is missing or the file shape changes in a future
- *      macOS, fall back to the legacy `defaults read` regex parser.
- *      A loud info log fires when both fail so users have a
- *      breadcrumb when documents end up tagged `apple:local`.
- *
- *   2. The Reminders ZACCOUNTID hex parser. Reminders stores their
- *      owning iCloud account UUID as a 16-byte BLOB on the
- *      `ZREMCDACCOUNTLISTDATA` table; converting that BLOB to the
- *      canonical UUID string is what lets us match a reminder store
- *      to one of the MobileMeAccounts UUIDs and surface the right
- *      `accountEmail` to the source.
- *
- * Pulled out of the original 653-line `AppleProvider` class.
- * Kept dependency-free so a test that needs to stub
- * the iCloud-account map can construct one without touching the
- * provider façade.
+ * Resolves host Apple identity from MobileMeAccounts or the read-only system
+ * accounts database, and maps Reminders store UUIDs to their account IDs.
+ * State directories are never evidence of which account owns the stores.
  */
 
 import { execSync } from "node:child_process";
 import { createLogger } from "@omnesis/core";
-import { AccountId } from "@omnesis/types";
-import type { Db } from "./db-helpers/internal.js";
+import {
+  AccountId,
+  SourceId,
+  parseSourceId,
+  SyncError,
+  type SyncRemediation,
+} from "@omnesis/types";
+import { fullDiskAccessDenial, type Db } from "./db-helpers/internal.js";
+import {
+  choosePrimaryAppleAccount,
+  readAppleAccounts,
+  type AppleAccountsRead,
+} from "./db-helpers/accounts-db.js";
 
 const log = createLogger("provider:apple:accounts");
 
@@ -38,40 +29,50 @@ const log = createLogger("provider:apple:accounts");
 const MOBILE_ME_PLIST = `${process.env.HOME ?? "~"}/Library/Preferences/MobileMeAccounts.plist`;
 
 /**
+ * The AccountUUID → AccountID map in a MobileMeAccounts plist already
+ * converted to JSON. A plist with no `Accounts` array — including the empty
+ * dictionary some macOS installations contain — yields an empty map.
+ */
+export function parseMobileMeAccountsJson(json: string): Map<string, string> {
+  const result = new Map<string, string>();
+  const parsed = JSON.parse(json) as { Accounts?: unknown } | null;
+  if (!parsed || !Array.isArray(parsed.Accounts)) return result;
+  for (const entry of parsed.Accounts) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const id = typeof e.AccountID === "string" ? e.AccountID : undefined;
+    const uuid = typeof e.AccountUUID === "string" ? e.AccountUUID : undefined;
+    if (id && uuid) result.set(uuid.toUpperCase(), id);
+  }
+  return result;
+}
+
+/**
  * Parse MobileMeAccounts via `plutil -convert json`, the structured path.
  * Returns an empty Map on any failure so the caller can fall back to the
  * regex parser.
  */
-function parseMobileMeAccountsViaPlutil(): Map<string, string> {
-  const result = new Map<string, string>();
+function parseMobileMeAccountsViaPlutil(plistPath: string): Map<string, string> {
   try {
-    const json = execSync(`plutil -convert json -o - "${MOBILE_ME_PLIST}" 2>/dev/null`, {
+    const json = execSync(`plutil -convert json -o - "${plistPath}" 2>/dev/null`, {
       encoding: "utf-8",
       timeout: 5000,
     });
-    const parsed = JSON.parse(json) as { Accounts?: unknown };
-    if (!Array.isArray(parsed.Accounts)) return result;
-    for (const entry of parsed.Accounts) {
-      if (!entry || typeof entry !== "object") continue;
-      const e = entry as Record<string, unknown>;
-      const id = typeof e.AccountID === "string" ? e.AccountID : undefined;
-      const uuid = typeof e.AccountUUID === "string" ? e.AccountUUID : undefined;
-      if (id && uuid) result.set(uuid.toUpperCase(), id);
-    }
+    return parseMobileMeAccountsJson(json);
   } catch {
     // plutil missing, plist absent, JSON malformed — fall back.
+    return new Map();
   }
-  return result;
 }
 
 /**
  * Legacy `defaults read` regex parser. Kept as a defence-in-depth fallback
  * so a future plutil hiccup doesn't completely break account attribution.
  */
-function parseMobileMeAccountsViaDefaults(): Map<string, string> {
+function parseMobileMeAccountsViaDefaults(domain: string): Map<string, string> {
   const result = new Map<string, string>();
   try {
-    const output = execSync("defaults read MobileMeAccounts Accounts 2>/dev/null", {
+    const output = execSync(`defaults read "${domain}" Accounts 2>/dev/null`, {
       encoding: "utf-8",
       timeout: 5000,
     });
@@ -89,53 +90,122 @@ function parseMobileMeAccountsViaDefaults(): Map<string, string> {
   return result;
 }
 
+/**
+ * The accounts-database answer as AccountUUID → email, the primary Apple
+ * Account first, then any other top-level active one. Empty unless the
+ * database was read.
+ */
+function accountsDatabaseMap(read: AppleAccountsRead): Map<string, string> {
+  const result = new Map<string, string>();
+  if (read.kind !== "ok") return result;
+  const primary = choosePrimaryAppleAccount(read.accounts);
+  const ordered = primary ? [primary, ...read.accounts] : read.accounts;
+  for (const account of ordered) {
+    if (!account.topLevel || !account.active || !account.accountId || !account.uuid) continue;
+    if (!result.has(account.uuid)) result.set(account.uuid, account.accountId);
+  }
+  return result;
+}
+
+/** Where the resolver reads the macOS accounts database; see `readAppleAccounts`. */
+export interface AccountsDatabaseLocation {
+  /** The database file itself. */
+  path?: string;
+  /** The directory to scan for `Accounts<N>.sqlite`; defaults to `~/Library/Accounts`. */
+  dir?: string;
+}
+
+/**
+ * Whether the accounts-database denial has been logged. Full Disk Access is
+ * granted per executable, so the refusal holds for the life of the process;
+ * discovery runs every cycle, and one line says everything there is to say.
+ */
+let accountsDenialLogged = false;
+
+function announceAccountsDenial(message: string): void {
+  if (accountsDenialLogged) return;
+  accountsDenialLogged = true;
+  log.info(
+    `Cannot read the macOS accounts database (${message}). Named Apple sources cannot ` +
+      `verify their account while MobileMeAccounts names none. ${fullDiskAccessDenial().hint}`,
+  );
+}
+
 export class AppleAccountResolver {
+  private readonly plistPath: string;
   /**
-   * Parse all iCloud accounts from MobileMeAccounts.
-   * Returns a map of AccountUUID → AccountID (email).
+   * What `defaults read` is pointed at: the preference domain for the real
+   * plist, so a value cfprefsd holds but has not flushed is still seen, and
+   * the file itself for any other path.
    */
-  resolveAllICloudAccounts(): Map<string, string> {
-    const fromPlutil = parseMobileMeAccountsViaPlutil();
+  private readonly defaultsDomain: string;
+  private readonly accountsDatabase: AccountsDatabaseLocation | undefined;
+
+  constructor(opts?: { plistPath?: string; accountsDatabase?: AccountsDatabaseLocation }) {
+    this.plistPath = opts?.plistPath ?? MOBILE_ME_PLIST;
+    this.defaultsDomain = opts?.plistPath ?? "MobileMeAccounts";
+    this.accountsDatabase = opts?.accountsDatabase;
+  }
+
+  /**
+   * The iCloud accounts MobileMeAccounts names, as AccountUUID → AccountID
+   * (email). Some macOS installations leave the plist an empty dictionary.
+   */
+  resolveMobileMeAccounts(): Map<string, string> {
+    const fromPlutil = parseMobileMeAccountsViaPlutil(this.plistPath);
     if (fromPlutil.size > 0) {
-      log.debug("Resolved iCloud accounts via plutil", {
-        count: fromPlutil.size,
-        emails: Array.from(fromPlutil.values()),
-      });
+      log.debug(`Resolved ${fromPlutil.size} iCloud accounts via plutil`);
       return fromPlutil;
     }
 
-    const fromDefaults = parseMobileMeAccountsViaDefaults();
+    const fromDefaults = parseMobileMeAccountsViaDefaults(this.defaultsDomain);
     if (fromDefaults.size > 0) {
-      log.debug("Resolved iCloud accounts via defaults fallback", {
-        count: fromDefaults.size,
-        emails: Array.from(fromDefaults.values()),
-      });
-      return fromDefaults;
+      log.debug(`Resolved ${fromDefaults.size} iCloud accounts via defaults fallback`);
+    }
+    return fromDefaults;
+  }
+
+  /**
+   * Read the Apple Account rows of the macOS accounts database. Never throws;
+   * a refusal (no Full Disk Access) is logged once per process.
+   */
+  readAccountsDatabase(): AppleAccountsRead {
+    const result = readAppleAccounts(this.accountsDatabase);
+    if (result.kind === "denied") announceAccountsDenial(result.message);
+    else if (result.kind === "unreadable") {
+      log.debug(`Could not read the macOS accounts database: ${result.message}`);
+    }
+    return result;
+  }
+
+  /**
+   * Parse all iCloud accounts, as a map of AccountUUID → AccountID (email),
+   * the primary account first: from MobileMeAccounts when it names any, else
+   * from the macOS accounts database (top-level, active Apple Accounts).
+   */
+  resolveAllICloudAccounts(): Map<string, string> {
+    const fromPlist = this.resolveMobileMeAccounts();
+    if (fromPlist.size > 0) return fromPlist;
+
+    const fromDatabase = accountsDatabaseMap(this.readAccountsDatabase());
+    if (fromDatabase.size > 0) {
+      log.debug(`Resolved ${fromDatabase.size} iCloud accounts via the macOS accounts database`);
+      return fromDatabase;
     }
 
-    log.info(
-      "Could not resolve iCloud accounts from MobileMeAccounts — Apple " +
-        "items will be tagged with accountId=local. " +
-        "If you are signed into iCloud, check that " +
-        "~/Library/Preferences/MobileMeAccounts.plist exists and that " +
-        "your terminal has Full Disk Access.",
+    log.debug(
+      "Neither MobileMeAccounts nor the macOS accounts database resolved an iCloud account",
     );
     return new Map();
   }
 
   /**
-   * Resolve the iCloud email address from macOS system preferences.
-   * Returns the first (primary) account email.
+   * Resolve the iCloud email address only when the current host account is
+   * unambiguous, from the plist or the accounts database.
    */
   resolveICloudEmail(): AccountId | undefined {
-    const accounts = this.resolveAllICloudAccounts();
-    if (accounts.size === 0) return undefined;
-    const email = accounts.values().next().value;
-    if (email) {
-      log.info(`Resolved iCloud account: ${email}`);
-      return AccountId(email);
-    }
-    return undefined;
+    const result = resolveHostAppleAccountWithStep(this);
+    return result.kind === "found" ? AccountId(result.account) : undefined;
   }
 
   /**
@@ -156,4 +226,100 @@ export class AppleAccountResolver {
       return null;
     }
   }
+}
+
+/** The account id Apple sources use when no iCloud account is known. */
+export const LOCAL_APPLE_ACCOUNT = "local";
+
+export type HostAppleAccountStep = "mobileme" | "accounts-database";
+
+/** A verified identity, a successful signed-out read, or an indeterminate read. */
+export type HostAppleAccountResolution =
+  | { kind: "found"; account: string; step: HostAppleAccountStep }
+  | { kind: "none" }
+  | { kind: "unknown"; reason: string; remediation?: SyncRemediation };
+
+/** Resolve current identity without using historical account state as authority. */
+export function resolveHostAppleAccountWithStep(
+  resolver: AppleAccountResolver,
+  _configDir?: string,
+): HostAppleAccountResolution {
+  const plistAccounts = [...new Set(resolver.resolveMobileMeAccounts().values())];
+  if (plistAccounts.length === 1) {
+    return { kind: "found", account: plistAccounts[0]!, step: "mobileme" };
+  }
+  if (plistAccounts.length > 1) {
+    return { kind: "unknown", reason: "MobileMeAccounts names several Apple accounts" };
+  }
+
+  const database = resolver.readAccountsDatabase();
+  if (database.kind !== "ok") {
+    return {
+      kind: "unknown",
+      ...(database.kind === "denied" ? { remediation: fullDiskAccessDenial().remediation } : {}),
+      reason:
+        database.kind === "denied"
+          ? `Cannot read the macOS accounts database. ${fullDiskAccessDenial().hint.replace(/\.$/, "")}`
+          : database.kind === "absent"
+            ? "The macOS accounts database is absent"
+            : "The macOS accounts database could not be read or has an unsupported schema",
+    };
+  }
+  const primary = choosePrimaryAppleAccount(database.accounts);
+  if (primary) return { kind: "found", account: primary.accountId, step: "accounts-database" };
+  if (
+    database.accounts.some((account) => account.topLevel && account.active && account.accountId)
+  ) {
+    return {
+      kind: "unknown",
+      reason: "The macOS accounts database names several active Apple accounts",
+    };
+  }
+  return { kind: "none" };
+}
+
+/** Unnamed local stores remain available without inventing an account identity. */
+export function resolveHostAppleAccount(
+  resolver: AppleAccountResolver,
+  configDir?: string,
+): string {
+  const result = resolveHostAppleAccountWithStep(resolver, configDir);
+  return result.kind === "found" ? result.account : LOCAL_APPLE_ACCOUNT;
+}
+
+/**
+ * A named source must establish its account on each page, including analytics.
+ * Rechecking after an asynchronous read discards a page if identity changed
+ * during that read, before the host can persist documents, snapshots or cursors.
+ * Local sources intentionally follow the macOS user's stores without an email.
+ */
+export async function withVerifiedAppleAccount<T>(
+  sourceId: string,
+  read: () => Promise<T>,
+  resolver = new AppleAccountResolver(),
+): Promise<T> {
+  const { accountId } = parseSourceId(SourceId(sourceId));
+  if (accountId === LOCAL_APPLE_ACCOUNT) return read();
+  const verify = (): void => {
+    const result = resolveHostAppleAccountWithStep(resolver);
+    if (result.kind === "found" && result.account === accountId) return;
+    const reason =
+      result.kind === "unknown"
+        ? result.reason
+        : result.kind === "none"
+          ? "No active Apple Account is signed in on this Mac"
+          : "A different Apple Account is signed in on this Mac";
+    const message = `Apple sync paused: ${reason}. Restore access to the configured Apple Account and retry; indexed data and the sync position are retained.`;
+    if (result.kind === "unknown" && result.remediation) {
+      throw new SyncError("permission", message, {
+        scope: "connection",
+        remediation: result.remediation,
+      });
+    }
+    throw new Error(message);
+  };
+  verify();
+  const result = await read();
+  verify();
+  return result;
 }

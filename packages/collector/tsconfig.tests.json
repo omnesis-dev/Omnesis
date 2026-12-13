@@ -28,6 +28,7 @@
   // fails on another package's untyped dependency rather than on a suite.
   "include": [
     "src/**/*.test.ts",
+    "src/e2e/fixtures/**/*.ts",
     "../../scripts/demo-host/**/*.ts",
     "src/**/*.d.ts",
     "../gateway/src/**/*.d.ts",
@@ -46,7 +47,6 @@
     "src/e2e/mcp-answer.e2e.test.ts",
     "src/e2e/multi-collector.e2e.test.ts",
     "src/e2e/needs-auth-reminder.e2e.test.ts",
-    "src/e2e/trail-graph.e2e.test.ts",
     "src/e2e/watch-journal.e2e.test.ts",
     "src/gateway-config.test.ts",
     "src/main.test.ts",

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "antigravity-session-1",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_ANTIGRAVITY_PUBLIC_A",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Observatory"
+  },
+  {
+    "id": "antigravity-session-2",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_ANTIGRAVITY_PUBLIC_B",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Observatory/Guides"
+  },
+  {
+    "id": "antigravity-session-3",
+    "createdAt": "2026-12-01T10:00:00Z",
+    "prompt": "CONTAINER_ANTIGRAVITY_PRIVATE",
+    "answer": "An invented observation was recorded.",
+    "project": "/fictional/workspaces/Closed lab"
+  }
+]

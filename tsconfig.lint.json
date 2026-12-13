@@ -10,6 +10,7 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
   "include": [
+    "evals/brain-tasks/src/**/*.ts",
     "evals/briefs/src/**/*.ts",
     "evals/search/src/**/*.ts",
     "evals/speakers/src/**/*.ts",

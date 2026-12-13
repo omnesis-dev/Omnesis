@@ -10,10 +10,10 @@
  * value once, before `sync` runs, instead of the source re-deriving "is this
  * mine?" on every page for the life of the install.
  *
- * A value that does not decode is treated as a first run: the file map is a
- * cache of what the disk already holds, so rebuilding it costs a rescan and
- * loses nothing. That is why this rebootstraps rather than parking the source
- * for the operator to deal with.
+ * A value that does not decode starts a reread. The collector's independent
+ * identity journal preserves external IDs while every extraction checkpoint
+ * is rebuilt; an unreadable journal refuses the reread instead of silently
+ * assigning replacement identities.
  */
 
 import { isExactFileIdentity } from "./identity.js";

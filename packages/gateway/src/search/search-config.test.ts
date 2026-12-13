@@ -4,6 +4,7 @@
 import { describe, test, expect } from "vitest";
 import {
   resolveSearchSettings,
+  resolveVectorConfig,
   resolveSourcePriorsConfig,
   DEFAULT_SEARCH_BOOSTS,
   DEFAULT_SEARCH_PARAMS,
@@ -190,4 +191,12 @@ describe("resolveSourcePriorsConfig", () => {
     // Hand-set weight beats the derived prior for that source.
     expect(resolved.weights["beta:x"]).toBe(-0.5);
   });
+});
+
+test("filtered vector budgets and cosine floors have defaults and preserve an explicit zero floor", () => {
+  expect(resolveVectorConfig().filteredAnnMaxCandidates).toBe(25000);
+  expect(resolveVectorConfig().filteredMinSimilarity).toBe(0.4);
+  expect(
+    resolveVectorConfig({ vector: { filteredAnnMaxCandidates: 1024, filteredMinSimilarity: 0 } }),
+  ).toMatchObject({ filteredAnnMaxCandidates: 1024, filteredMinSimilarity: 0 });
 });

@@ -4,6 +4,7 @@
 import { hostname as osHostname } from "node:os";
 import { defineCommand } from "citty";
 import {
+  DEFAULT_SYNC_INTERVAL_MS,
   PROTOCOL_VERSION,
   readPackageVersion,
   resolveToken,
@@ -114,6 +115,7 @@ async function fetchStatus(): Promise<StatusData> {
     processVitals,
     health,
     devices,
+    adminConfig,
   ] = await Promise.all([
     gatewayJson<{ items: AdminSource[]; pendingRemovals?: Array<{ id: string }> }>(
       "/admin/sources",
@@ -136,7 +138,13 @@ async function fetchStatus(): Promise<StatusData> {
     // noun — the latter is the fallback for gateway-internal sources (e.g.
     // `web`) that report no collector sync.status `unitName`.
     gatewayJson<{
-      items: Array<{ id: string; unitName?: string; primaryCount?: "documents" | "analytics" }>;
+      items: Array<{
+        id: string;
+        unitName?: string;
+        primaryCount?: "documents" | "analytics";
+        pushBased?: boolean;
+        defaultSyncInterval?: string;
+      }>;
     }>("/admin/source-descriptors").catch(() => ({ items: [] })),
     gatewayJson<ProcessVitalsSnapshot>("/admin/process-vitals?window=60").catch(() => null),
     // The gateway's own product version, and the fleet it serves — one line
@@ -146,13 +154,22 @@ async function fetchStatus(): Promise<StatusData> {
     gatewayJson<{
       items: Array<{ kind: string; revokedAt?: number | null; versionState?: ClientVersionState }>;
     }>("/admin/devices").catch(() => null),
+    gatewayJson<{ config?: { sources?: { default?: { syncInterval?: string } } } }>(
+      "/admin/config",
+    ).catch(() => null),
   ]);
+  const allSourcesInterval = adminConfig?.config?.sources?.default?.syncInterval;
 
   // type → descriptor signals used by the Count column.
   const descriptorByType = new Map(
     (descriptors.items ?? []).map((d) => [
       d.id,
-      { unitName: d.unitName, primaryCount: d.primaryCount },
+      {
+        unitName: d.unitName,
+        primaryCount: d.primaryCount,
+        pushBased: d.pushBased,
+        defaultSyncInterval: d.defaultSyncInterval,
+      },
     ]),
   );
 
@@ -217,7 +234,15 @@ async function fetchStatus(): Promise<StatusData> {
       providerId: sync?.providerId ?? sourceType,
       sourceName: id,
       state: removingIds.has(id) ? "removing" : (sync?.state ?? "idle"),
-      syncIntervalMs: parseDuration(adm?.config?.syncInterval),
+      // The interval the collector syncs at: the one set for the source or
+      // its type (on its row), its own default, the one set for all sources,
+      // then the built-in one. A source a device pushes has none.
+      syncIntervalMs: descriptor?.pushBased
+        ? undefined
+        : (parseDuration(adm?.config?.syncInterval) ??
+          parseDuration(descriptor?.defaultSyncInterval) ??
+          parseDuration(allSourcesInterval) ??
+          DEFAULT_SYNC_INTERVAL_MS),
       lastSyncAt: sync?.lastSyncAt ?? undefined,
       lastError: sync?.errorMessage,
       remediation: sync?.remediation,

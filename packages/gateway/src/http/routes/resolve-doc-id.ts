@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { BadRequestError, NotFoundError } from "../errors.js";
-import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
+import { matchReadableDocumentIdPrefix } from "../../brain/knowledge/retrieval-fence.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
 
 export function resolveDocId(db: Db, idOrPrefix: string): string {
-  const matches = matchDocumentIdPrefix(db, idOrPrefix);
+  const matches = matchReadableDocumentIdPrefix(db, idOrPrefix);
   if (matches.length === 0) throw new NotFoundError(`Document not found: ${idOrPrefix}`);
   if (matches.length > 1) {
     throw new BadRequestError(`Ambiguous ID prefix: ${idOrPrefix}`, { matches });

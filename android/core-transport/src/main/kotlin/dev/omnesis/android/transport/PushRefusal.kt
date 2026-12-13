@@ -17,9 +17,8 @@ import kotlinx.serialization.json.Json
  * named by [unitKey] in that source's own cursor terms — a record type's page,
  * a backfill page within a phase, a time window, the head of a buffer.
  *
- * The key is what makes the count mean anything: it changes only when the
- * source moves past the refused unit, so a refusal against a different unit
- * starts its own run instead of inheriting a spent one.
+ * A run belongs to a single unit and, when supplied by the gateway, a
+ * single sync generation. A resync starts a new budget for the same unit.
  *
  * [firstAtMillis] is when the run started, not when the data was collected.
  * The grace window exists to give a gateway-side fix its chance, and a window
@@ -116,9 +115,11 @@ class PushRefusalLedger(
             return RefusalRun(unit, count, firstAt)
         }
         set(value) {
-            write(keyUnit, value?.unitKey)
+            // Publish the unit last. A restart between preference writes must never
+            // pair a new generation with the exhausted count of the previous one.
             write(keyCount, value?.count?.toString())
             write(keyFirstAt, value?.firstAtMillis?.toString())
+            write(keyUnit, value?.unitKey)
         }
 
     /**
@@ -130,9 +131,10 @@ class PushRefusalLedger(
      * see [classifyGatewayFailure]. A transient failure that reached the budget
      * would cost data an outage would have delivered.
      */
-    fun noteRefusal(unit: String, now: Instant): Boolean {
-        val open = openRun?.takeIf { it.unitKey == unit }
-        val run = open?.copy(count = open.count + 1) ?: RefusalRun(unit, count = 1, firstAtMillis = now.toEpochMilli())
+    fun noteRefusal(unit: String, now: Instant, writeEpoch: Long? = null): Boolean {
+        val key = runKey(unit, writeEpoch)
+        val open = openRun?.takeIf { it.unitKey == key }
+        val run = open?.copy(count = open.count + 1) ?: RefusalRun(key, count = 1, firstAtMillis = now.toEpochMilli())
         openRun = run
         return RefusalPolicy.exhausted(run, now)
     }
@@ -142,9 +144,13 @@ class PushRefusalLedger(
      * is left alone — a source that pushes several units per pass must not have
      * one unit's success forgive another unit's refusals.
      */
-    fun clearRun(unit: String) {
-        if (openRun?.unitKey == unit) openRun = null
+    fun clearRun(unit: String, writeEpoch: Long? = null) {
+        if (openRun?.unitKey == runKey(unit, writeEpoch)) openRun = null
     }
+
+    // A resync can start on the same page that exhausted a previous pass's refusal budget.
+    private fun runKey(unit: String, writeEpoch: Long?): String =
+        if (writeEpoch == null) unit else "epoch:$writeEpoch:$unit"
 
     /**
      * Records that the source gave up on [unit] and closes the run that was
@@ -152,15 +158,16 @@ class PushRefusalLedger(
      * first, so a source that keeps producing undeliverable data cannot grow
      * this without bound.
      */
-    fun recordSkipped(unit: String, now: Instant): SkippedPush {
+    fun recordSkipped(unit: String, now: Instant, run: RefusalRun? = openRun): SkippedPush {
         val entry = SkippedPush(
             sourceId = sourceId,
             unit = unit,
-            refusals = openRun?.count ?: 0,
+            refusals = run?.count ?: 0,
             atMillis = now.toEpochMilli(),
         )
         write(keySkipped, JSON.encodeToString(SKIPPED_LIST, (skipped + entry).takeLast(maxSkipped)))
-        openRun = null
+        // Another unit can have failed while a multi-page source awaited cursor acceptance.
+        if (openRun == run) openRun = null
         return entry
     }
 

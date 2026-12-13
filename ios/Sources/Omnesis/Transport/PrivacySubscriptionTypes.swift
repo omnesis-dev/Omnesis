@@ -649,6 +649,28 @@ func privacyWatchDecisionDisplay(_ decision: PrivacyWatchDecision) -> PrivacyOut
     }
 }
 
+/// What was decided on a watch request that no longer waits, in one
+/// sentence, so a request opened from an old notification says plainly that
+/// there is nothing left to do. Nil while it waits, and when the gateway does
+/// not say who decided: the decision chip already says what, and no decider is
+/// named that the record does not name.
+func watchApprovalDecidedSentence(_ detail: PrivacySubscriptionApprovalDetail) -> String? {
+    switch (detail.status, detail.resolvedBy) {
+    case ("expired", _):
+        String(localized: "This watch request expired before you decided.")
+    case ("approved", .owner?), ("approved", .operator?):
+        String(localized: "You approved this watch request.")
+    case ("denied", .owner?), ("denied", .operator?):
+        String(localized: "You denied this watch request.")
+    case ("approved", .policy?):
+        String(localized: "Your privacy policy approved this watch request.")
+    case ("denied", .policy?):
+        String(localized: "Your privacy policy denied this watch request.")
+    default:
+        nil
+    }
+}
+
 /// The sentence beneath the outcome when the outcome alone does not explain
 /// itself: a status this app cannot read.
 func privacyWatchDecisionNote(_ decision: PrivacyWatchDecision) -> String? {

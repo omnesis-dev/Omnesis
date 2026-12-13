@@ -10,8 +10,14 @@ import { SourceRegistry } from "../source-registry.js";
 import { SyncScheduler } from "../sync-scheduler.js";
 import { FileWatcherManager } from "../file-watcher-manager.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { RegisteredSource } from "../sync-engine-types.js";
 import type { AnalyticsTableSchema, StructuredSyncResult } from "@omnesis/source-sdk";
+
+// A test here boots a gateway three times in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 3 * gatewayBootBudgetMs() + 90_000 });
 
 const SOURCE = SourceId("notes-synth:journal");
 const PROVIDER = ProviderId("notes-synth:journal");
@@ -247,7 +253,7 @@ test("a child-only legacy journal installs parent ownership and preserves siblin
     vi.restoreAllMocks();
     await harness.destroy();
   }
-}, 120_000);
+});
 
 test("mixed pages survive lost analytics responses, gateway restart, committed-cursor snapshot failure, and ack retry", async () => {
   const harness = new MultiCollectorHarness();
@@ -401,7 +407,7 @@ test("mixed pages survive lost analytics responses, gateway restart, committed-c
     vi.restoreAllMocks();
     await harness.destroy();
   }
-}, 120_000);
+});
 
 test("a stored page the gateway now refuses as invalid is discarded once, and the next sync fetches it afresh", async () => {
   const harness = new MultiCollectorHarness();

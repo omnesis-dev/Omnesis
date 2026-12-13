@@ -129,7 +129,7 @@ extension PreviewMocks {
 
         func decidePairingApproval(requestId: String, approve: Bool) async throws {}
 
-        func cloudRelayStatus() async throws -> CloudRelayStatus {
+        func cloudRelayStatus(signup _: Bool) async throws -> CloudRelayStatus {
             PreviewMocks.cloudRelayConnected
         }
 

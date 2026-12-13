@@ -7,7 +7,8 @@ import { Hono } from "hono";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { mountLabRoutes } from "../http/routes/lab.js";
 import { HttpError, errorResponse } from "../http/errors.js";
-import { KEYED_MIGRATIONS, MIGRATIONS } from "../data/migrations.js";
+import { KEYED_MIGRATIONS, MIGRATIONS, runMigrations } from "../data/migrations.js";
+import { runSchemaSetup } from "../data/schema.js";
 import {
   addRecordingsLabFeature,
   createLabTable,
@@ -200,6 +201,46 @@ describe("Omnesis Lab opt-ins", () => {
     expect(() =>
       db.prepare('UPDATE lab_features SET "future note" = ? WHERE id = ?').run("", "tasks"),
     ).toThrow();
+  });
+  test.each([false, true])(
+    "source filters migration admits the opt-in, on only where a filter is saved: %s",
+    (saved) => {
+      const full = new Database(":memory:");
+      try {
+        runSchemaSetup(full);
+        runMigrations(full);
+        full.exec(`DROP TABLE lab_features;
+          CREATE TABLE lab_features (
+            id TEXT PRIMARY KEY CHECK (id IN ('brain', 'tasks', 'watches', 'recordings', 'realtimeCalling')),
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+          );
+          INSERT INTO lab_features (id, enabled) VALUES ('watches', 1);`);
+        if (saved)
+          full
+            .prepare(
+              `INSERT INTO access_scope_policy_sources (owner_kind, owner_id, capability, source_id)
+               VALUES ('level', 'level-1', 'answer', 'ledger:north')`,
+            )
+            .run();
+        const migration = KEYED_MIGRATIONS.find((m) => m.key === "2026-12-08-source-filters-lab")!;
+        migration.up(full);
+        migration.up(full);
+        expect(labOptIns(full).watches).toBe(true);
+        expect(labOptIns(full)).not.toHaveProperty("sourceFilters");
+        expect(
+          Boolean(
+            full.prepare("SELECT 1 FROM lab_features WHERE id='sourceFilters' AND enabled=1").get(),
+          ),
+        ).toBe(saved);
+      } finally {
+        full.close();
+      }
+    },
+  );
+  test.each([0, 1])("ignores an old source filters Lab choice (%i)", (enabled) => {
+    db.prepare("INSERT OR REPLACE INTO lab_features VALUES ('sourceFilters', ?)").run(enabled);
+    expect(labFlags(db)).not.toHaveProperty("sourceFilters");
+    expect(labOptIns(db)).not.toHaveProperty("sourceFilters");
   });
   test.each([false, true])("upgrade recognizes task history: %s", (history) => {
     db.exec("CREATE TABLE open_loops (id TEXT); CREATE TABLE open_loop_ledger (id TEXT)");

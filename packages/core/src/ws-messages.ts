@@ -31,6 +31,10 @@ import { z } from "zod";
 import { MULTI_DEVICE_MODES } from "@omnesis/types";
 import { connectionPathSchema } from "./connection-path.js";
 import { sourceContractWireRangeSchema } from "./source-contract-wire.js";
+import {
+  sourcePermissionsRequestSchema,
+  sourcePermissionsResponseSchema,
+} from "./source-permissions.js";
 import { syncRemediationSchema } from "./sync-remediation.js";
 import { syncIssuesSchema, syncIssueAssessmentsSchema } from "./sync-issues.js";
 import { trySourceType } from "./ids.js";
@@ -98,6 +102,7 @@ const sourceTypeSchema = z.string().transform((s, ctx) => {
 /** DeviceCapability is an open record; allow forward-compatible fields. */
 const deviceCapabilitySchema = z
   .object({
+    requiresEncryptedStorage: z.literal(true).optional(),
     sourceContract: sourceContractWireRangeSchema.optional(),
     hostableSourceTypes: z.array(sourceTypeSchema).optional(),
     pushBasedSourceTypes: z.array(sourceTypeSchema).optional(),
@@ -106,6 +111,8 @@ const deviceCapabilitySchema = z
     memberScopedParams: z.record(sourceTypeSchema, z.array(z.string().min(1).max(128))).optional(),
     syncLease: z.boolean().optional(),
     deviceDoctor: z.literal(true).optional(),
+    sourcePermissions: z.literal(true).optional(),
+    sourceSettings: z.literal(true).optional(),
     watchApprovalNotifications: z.boolean().optional(),
     pushAppId: z.string().trim().min(1).max(255).optional(),
     agentIntegration: z
@@ -214,6 +221,12 @@ const sourceAddRequest = z.object({
   descriptorId: z.string().min(1),
   accountIds: z.array(z.string().min(1)).min(1),
   params: z.record(z.string(), z.string()).optional(),
+  /**
+   * Omnesis's own settings chosen while adding, applied before the first
+   * sync. Only sent to a collector that announces `sourceSettings`: an older
+   * one would drop the field unread and sync with the defaults.
+   */
+  settings: z.record(z.string(), z.unknown()).optional(),
 });
 const sourceAddResponse = z.object({
   sourceIds: z.array(z.string()),
@@ -685,6 +698,7 @@ export const wsCommandSchemas = {
   hello: command(helloRequest, helloResponse),
   "source.descriptors": command(sourceDescriptorsRequest, sourceDescriptorsResponse),
   "source.validate-param": command(sourceValidateParamRequest, sourceValidateParamResponse),
+  "source.permissions": command(sourcePermissionsRequestSchema, sourcePermissionsResponseSchema),
   "source.discover": command(sourceDiscoverRequest, sourceDiscoverResponse),
   "source.resolve-account": command(sourceResolveAccountRequest, sourceResolveAccountResponse),
   "sources.snapshot.request": command(

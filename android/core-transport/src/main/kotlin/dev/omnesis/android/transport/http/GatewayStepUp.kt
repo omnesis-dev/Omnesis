@@ -125,6 +125,12 @@ class GatewayStepUp(private val http: GatewayHttp, private val confirm: StepUpCo
         const val CALLBACK_SCHEME = "omnesis-step-up"
         internal const val HEADER = "X-Omnesis-Step-Up"
 
+        /**
+         * Says this app runs the passkey step-up, which is what lets the gateway guard a watch
+         * decision from it. Sent only where the gateway advertises `watchApprovalStepUp`.
+         */
+        val APP_HEADERS = mapOf("X-Omnesis-App-Step-Up" to "1")
+
         /** One confirmation, and one more when the first id was refused. */
         internal const val MAX_CONFIRMATIONS = 2
 

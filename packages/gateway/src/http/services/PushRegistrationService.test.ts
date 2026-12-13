@@ -39,6 +39,7 @@ function subject(
     directFcmAppId?: string;
     directFcmProjectId?: string;
     registrationWritten?: boolean;
+    managed?: boolean;
   } = {},
 ) {
   const writeGate = {
@@ -60,6 +61,7 @@ function subject(
           ...(options.directFcmAppId ? { fcm: { appId: options.directFcmAppId } } : {}),
         },
       }) as never,
+    ...(options.managed === undefined ? {} : { isManagedInstallation: () => options.managed! }),
     getRelaySettings: () => ({
       enabled: options.enabled ?? false,
       url: options.url ?? "https://push.omnesis.app",
@@ -79,6 +81,23 @@ describe("PushRegistrationService relay consent", () => {
       transport: "unavailable",
       reasonCode: "relay-disabled",
       reason: "relay notifications are not authorized for this device",
+      installation: "operator",
+    });
+  });
+
+  test("a test build's plan says whether a CLI operator or the desktop app runs the gateway", () => {
+    const testBuild = { platform: "ios", appId: "dev.omnesis.ios.demo" } as const;
+    const device = iosDevice({ capabilities: { pushAppId: "dev.omnesis.ios.demo" } });
+    expect(subject({ device }).service.plan(deviceId, testBuild)).toMatchObject({
+      reasonCode: "no-direct-credential",
+      installation: "operator",
+    });
+    expect(subject({ device, managed: false }).service.plan(deviceId, testBuild)).toMatchObject({
+      installation: "operator",
+    });
+    expect(subject({ device, managed: true }).service.plan(deviceId, testBuild)).toMatchObject({
+      reasonCode: "no-direct-credential",
+      installation: "managed",
     });
   });
 

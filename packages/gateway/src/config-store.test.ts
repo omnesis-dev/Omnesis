@@ -321,6 +321,25 @@ describe("ConfigStore — listeners + file watcher", () => {
     expect(committed).toHaveLength(3);
   });
 
+  test("settled waits until every change listener has run for the changes made so far", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const heard: string[] = [];
+    store.onChange(async (_b, after) => {
+      await slow;
+      heard.push(after.indexer?.cycleInterval ?? "");
+    });
+    await store.patch({ indexer: { cycleInterval: "15m" } });
+    let settled = false;
+    const waiting = store.settled().then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    release();
+    await waiting;
+    expect(heard).toEqual(["15m"]);
+    await store.settled();
+  });
+
   test("listener unsubscribe stops receiving updates", async () => {
     let count = 0;
     const stop = store.onChange(() => {
@@ -535,5 +554,54 @@ describe("ConfigStore — settings kept across a downgrade", () => {
     expect(store.get()).toEqual({ indexer: { cycleInterval: "15m" } });
     expect(readFileSync(`${path}.newer-settings`, "utf-8")).toBe("{ truncated");
     expect(warned).toMatch(/Ignoring .*omnesis\.json\.newer-settings: not valid JSON/);
+  });
+});
+
+test("recording restore review survives legacy replacements and restart; only explicit false acknowledges review", async () => {
+  await store.load();
+  await store.patch({ inference: { recordings: { restoreReviewRequired: true } } });
+  for (const apply of [
+    () => store.put({ inference: { assignments: { transcriber: null } } }),
+    () => store.patch({ inference: null }),
+    () => store.update(() => ({ indexer: { cycleInterval: "10m" } })),
+  ]) {
+    expect((await apply()).ok).toBe(true);
+    expect(store.get().inference?.recordings?.restoreReviewRequired).toBe(true);
+    expect(store.get().inference?.entailment).toEqual({ promptStyle: "judge" });
+  }
+  const restarted = new ConfigStore({ filePath: path });
+  try {
+    await restarted.load();
+    expect(restarted.get().inference?.recordings?.restoreReviewRequired).toBe(true);
+  } finally {
+    restarted.stop();
+  }
+  await store.patch({ inference: { recordings: { restoreReviewRequired: false } } });
+  expect(store.get().inference?.recordings?.restoreReviewRequired).toBe(false);
+});
+
+test("review preservation does not repair invalid input shapes or mutate a caller's raw replacement", async () => {
+  await store.load();
+  await store.patch({ inference: { recordings: { restoreReviewRequired: true } } });
+  for (const candidate of [
+    null,
+    [],
+    7,
+    { inference: null },
+    { inference: [] },
+    { inference: { recordings: null } },
+    { inference: { recordings: [] } },
+    { inference: { recordings: { restoreReviewRequired: "false" } } },
+  ]) {
+    expect((await store.put(candidate)).ok).toBe(false);
+    expect(store.get().inference?.recordings?.restoreReviewRequired).toBe(true);
+  }
+  const candidate = { indexer: { cycleInterval: "10m" } };
+  const before = structuredClone(candidate);
+  expect((await store.put(candidate)).ok).toBe(true);
+  expect(candidate).toEqual(before);
+  expect(store.get().inference).toMatchObject({
+    entailment: { promptStyle: "judge" },
+    recordings: { restoreReviewRequired: true },
   });
 });

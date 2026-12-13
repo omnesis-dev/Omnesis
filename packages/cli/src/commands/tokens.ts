@@ -16,6 +16,7 @@ import {
   EXIT_CANCELLED,
   EXIT_USER_ERROR,
   pickGatewayExitCode,
+  gatewayRefusalText,
   GATEWAY_REQUEST_URL,
 } from "../utils.js";
 
@@ -240,8 +241,9 @@ const tokensRevokeCommand = defineCommand({
       }),
     );
     if (!res.ok) {
+      const body = await res.text();
       throw new CliError(
-        `${c.red}Failed: ${res.status} ${await res.text()}${c.reset}`,
+        `${c.red}${gatewayRefusalText(res.status, body, `Failed: ${res.status} ${body}`)}${c.reset}`,
         pickGatewayExitCode(res.status),
       );
     }

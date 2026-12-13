@@ -5,15 +5,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { SyncCursor } from "@omnesis/source-sdk";
-import type { DocumentInput } from "@omnesis/types";
 import { AppleIMessageSource } from "./imessage.js";
-import type { AppleProvider } from "./provider.js";
 import { ChatDbFixture, imessageNs } from "./testing/imessage-chat-db.js";
 import {
   historicalIMessageCursors,
   historicalLimitedCursors,
 } from "./testing/imessage-release-cursors.js";
+import type { SyncCursor } from "@omnesis/source-sdk";
+import type { DocumentInput } from "@omnesis/types";
+import type { AppleProvider } from "./provider.js";
 
 const PEER = "+15550100101";
 const SOURCE_ID = "apple-imessage:test@example.com";

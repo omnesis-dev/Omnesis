@@ -161,6 +161,7 @@ describe("Safari capture through the iPhone app (spawned gateway)", () => {
         ? { paired: true, deviceId: phone.id, gatewayHost: new URL(gatewayUrl).hostname }
         : { paired: false };
     }
+    if (message.type === "access") return { ok: true };
     if (!appPaired || message.deviceId !== phone.id) return { ok: false, reason: "unpaired" };
     if (!isAllowedNativeRequest(message.method, message.path)) {
       refusedByApp.push(`${message.method} ${message.path}`);

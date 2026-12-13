@@ -427,6 +427,57 @@ final class PushRegistrationConfigurationTests: XCTestCase {
         fingerprint: String(repeating: "a", count: 64)
     )
 
+    func testTestBuildPlanCarriesWhoRunsTheGateway() async throws {
+        let http = PushRegistrationHTTP()
+        http.gatewayResponses = [
+            .json(
+                200,
+                #"{"transport":"unavailable","reasonCode":"no-direct-credential","reason":"missing","installation":"managed"}"#
+            ),
+            .json(
+                200,
+                #"{"transport":"unavailable","reasonCode":"no-direct-credential","reason":"missing","installation":"operator"}"#
+            ),
+            .json(200, #"{"transport":"unavailable","reasonCode":"no-direct-credential","reason":"missing","installation":"later"}"#),
+        ]
+        let coordinator = makeCoordinator(http)
+        let appId = "dev.example.omnesis.test"
+
+        let managed = try await coordinator.configuration(pairing: pairing, appId: appId)
+        let operatorRun = try await coordinator.configuration(pairing: pairing, appId: appId)
+        let unknown = try await coordinator.configuration(pairing: pairing, appId: appId)
+
+        XCTAssertEqual(managed, .noDirectCredential(.managed))
+        XCTAssertEqual(operatorRun, .noDirectCredential(.operatorRun))
+        XCTAssertEqual(unknown, .noDirectCredential(.operatorRun))
+    }
+
+    func testRegistrationRefusalCarriesWhoRunsTheGateway() async throws {
+        let http = PushRegistrationHTTP()
+        http.gatewayResponses = [
+            .json(
+                200,
+                #"{"transport":"unavailable","reasonCode":"no-direct-credential","reason":"missing","installation":"managed"}"#
+            ),
+        ]
+        let coordinator = makeCoordinator(http)
+
+        do {
+            try await coordinator.register(
+                pairing: pairing,
+                tokenHex: String(repeating: "a", count: 64),
+                bundleId: "dev.example.omnesis.test",
+                environment: "sandbox"
+            )
+            XCTFail("expected the plan to be unavailable")
+        } catch {
+            XCTAssertEqual(
+                error as? PushRegistrationError,
+                .unavailable(reasonCode: "no-direct-credential", reason: "missing", installation: .managed)
+            )
+        }
+    }
+
     func testConfigurationIsReadableBeforeAppleReturnsADeviceTokenAndRecoversAfterSetup() async throws {
         let http = PushRegistrationHTTP()
         http.gatewayResponses = [
@@ -441,7 +492,7 @@ final class PushRegistrationConfigurationTests: XCTestCase {
         let missing = try await coordinator.configuration(pairing: pairing, appId: appId)
         let configured = try await coordinator.configuration(pairing: pairing, appId: appId)
 
-        XCTAssertEqual(missing, .noDirectCredential)
+        XCTAssertEqual(missing, .noDirectCredential(.operatorRun))
         XCTAssertEqual(configured, .direct)
         try await coordinator.register(
             pairing: pairing,

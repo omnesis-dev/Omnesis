@@ -4,6 +4,7 @@
 import { describe, expect, test } from "vitest";
 import {
   DEFAULT_SOURCE_PRIORS_BM25_BYPASS_RANK,
+  resolveVectorConfig,
   resolveSearchSettings,
   type SearchConfig,
 } from "../search-config.js";
@@ -47,7 +48,7 @@ function makeCtx(
     limit: 10,
     candidateLimit: 50,
     results,
-    vectorConfig: { hnswOverFetch: 10, alwaysOverFetch: false },
+    vectorConfig: resolveVectorConfig({ vector: { hnswOverFetch: 10, alwaysOverFetch: false } }),
     sourcePriors,
     diversity: { enabled: false, bucketBy: "type" },
     commonTokenThreshold: 0,

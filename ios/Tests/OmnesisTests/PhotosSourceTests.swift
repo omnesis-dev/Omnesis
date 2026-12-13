@@ -556,6 +556,23 @@ extension PhotosSourceTests {
         XCTAssertTrue(repeated.documents.isEmpty)
     }
 
+    func testInterruptedPassReplaysBufferedPhotosAfterCursorReset() async throws {
+        let library = FakePhotoLibrary()
+        let asset = makeAsset("interrupted-shot", date: Date(), isScreenshot: true)
+        library.assetsByPhase[.screenshots] = [asset]
+        let source = try makeSource(library: library, pageLimit: 10)
+        let buffered = try await source.syncAndBuffer(cursor: nil)
+        XCTAssertEqual(buffered.documents.map(\.externalId), [asset.externalId])
+        let index = AnalyzedAssetStore(directory: directory)
+        let acknowledged = await index.wasPushed(asset.localIdentifier, inEpoch: 0)
+        XCTAssertTrue(acknowledged)
+        // The page is durable locally, but a reset won the race with its
+        // cursor save. A fresh pass still needs to replay that photo.
+        let restarted = try makeSource(library: library, pageLimit: 10)
+        let replay = try await restarted.syncAndBuffer(cursor: nil)
+        XCTAssertEqual(replay.documents.map(\.externalId), [asset.externalId])
+    }
+
     func testMissingGatewayCursorReplaysAllRetainedBackfillPhasesWithoutDowngrading() async throws {
         let library = FakePhotoLibrary()
         let now = Date()

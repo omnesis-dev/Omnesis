@@ -3,11 +3,15 @@
 
 import { createLogger, WS_INVALID_INPUT, type HostNetwork } from "@omnesis/core";
 import { type DeviceId, type SourceId } from "@omnesis/types";
-import { BadGatewayError, ServiceUnavailableError, ValidationError } from "../../errors.js";
+import {
+  BadGatewayError,
+  HttpError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../errors.js";
 import { clientAddress, isLoopbackClient, isLoopbackIp } from "../../client-ip.js";
 import { WsCommandError, type DeviceWsServer } from "../../../ws.js";
 import type { TlsLifecycleService } from "../../../tls-lifecycle/service.js";
-import type { OmnesisConfig } from "@omnesis/config";
 import type { Context } from "hono";
 import type { AppEnv } from "../types.js";
 import type Database from "better-sqlite3";
@@ -21,12 +25,15 @@ import type { SchedulerMetricsSnapshot } from "../../../scheduler/index.js";
 import type { StatusCache } from "../../services/StatusCache.js";
 import type { SourceService } from "../../services/SourceService.js";
 import type { DeviceService } from "../../services/DeviceService.js";
+import type { ManagedInstallationService } from "../../services/ManagedInstallationService.js";
 import type { PushRegistrationService } from "../../services/PushRegistrationService.js";
 import type { DoctorService } from "../../services/DoctorService.js";
 import type { DeviceDoctorService } from "../../services/DeviceDoctorService.js";
 import type { CollectorDescriptorCache } from "../../services/CollectorDescriptorCache.js";
+import type { SourceSettingsService } from "../../services/SourceSettingsService.js";
 import type { PairingService } from "../../services/PairingService.js";
 import type { WatermarkService } from "../../services/WatermarkService.js";
+import type { SelfIdentityService } from "../../services/SelfIdentityService.js";
 import type { SourceUrlRecanonicalizationService } from "../../../domain/SourceUrlRecanonicalization.js";
 
 export type Db = Database.Database;
@@ -42,12 +49,14 @@ export const log = createLogger("gateway:http").child("routes:admin");
 export type TlsLifecyclePort = Pick<TlsLifecycleService, "snapshot" | "activateFromDisk" | "renew">;
 
 export interface AdminRoutesDeps {
+  /** Refuses the changes that would break a program managing this installation. */
+  managedInstallation?: ManagedInstallationService;
   cloudRelayManagement?: import("@omnesis/cloud-relay").CloudRelayManagement;
   db: Db;
   writeGate: WriteGate;
   sourceUrlRecanonicalization: SourceUrlRecanonicalizationService;
-  /** Read the live unified config. */
-  getConfig?: () => OmnesisConfig;
+  /** Who the owner is: the suggestion and the owner's answer. */
+  selfIdentity: SelfIdentityService;
   /** Live push-plan facts and carrier identity resolution. */
   pushPlan?: {
     getRelaySettings(): { enabled: boolean; url: string; visible?: boolean };
@@ -66,6 +75,8 @@ export interface AdminRoutesDeps {
   wsServer?: DeviceWsServer;
   /** Each connected collector's source descriptors; backs `/admin/source-descriptors`. */
   collectorDescriptors: CollectorDescriptorCache;
+  /** One source's settings; absent where no configuration file backs the gateway. */
+  sourceSettings?: SourceSettingsService;
   authFlows?: AuthFlowRegistry;
   importFlows?: ImportFlowRegistry;
   metrics?: MetricsRegistry;
@@ -203,6 +214,9 @@ export async function wsProxy<T extends Record<string, unknown>>(
     const result = await op(deviceId);
     return c.json({ deviceId, ...result });
   } catch (err) {
+    // A refusal the gateway itself raised before or after the command is
+    // already the answer; only a failure of the command is a bad gateway.
+    if (err instanceof HttpError) throw err;
     // A device that refused the input is answering the caller, not failing:
     // the request is what needs changing.
     if (err instanceof WsCommandError && err.code === WS_INVALID_INPUT) {

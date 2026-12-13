@@ -24,6 +24,7 @@
  * which the gateway's central error handler renders as a 400.
  */
 import { validator } from "hono/validator";
+import { HTTPException } from "hono/http-exception";
 import { toJsonPointer } from "@omnesis/config";
 import { ValidationError } from "./errors.js";
 import type { MiddlewareHandler } from "hono";
@@ -56,9 +57,20 @@ export function observeMalformedJson(
 }
 
 export function validateJson<S extends ZodTypeAny>(schema: S) {
-  return validator("json", (value, _c) => {
+  return validator("json", (value, c) => {
     const result = schema.safeParse(value);
     if (!result.success) {
+      // Hono preserves non-JSON bodies as an empty value. Keep successful
+      // optional/defaulted schemas compatible, and diagnose only rejected bodies.
+      const contentType = c.req.header("content-type");
+      if (
+        contentType !== undefined &&
+        !/^application\/([\w.-]+\+)?json$/i.test(contentType.split(";", 1)[0]!.trim())
+      ) {
+        throw new HTTPException(400, {
+          message: "Expected a single JSON Content-Type (application/json).",
+        });
+      }
       throw new ValidationError(
         "Validation failed",
         result.error.issues.map((issue) => ({

@@ -83,15 +83,12 @@ public enum CloudRelayPresentation {
         public let lede: String
     }
 
-    public static func hero(_ status: CloudRelayStatus) -> Hero {
-        switch status.phase {
+    /// `signup` is who may create an account, when the screen knows more than `status` says.
+    public static func hero(_ status: CloudRelayStatus, signup: CloudRelaySignupAccess? = nil) -> Hero {
+        let closed = (signup ?? status.signupAccess(refusal: nil)) == .closed
+        return switch status.phase {
         case .notConnected:
-            Hero(
-                title: "Enroll this gateway in your Omnesis Account",
-                lede: "An Omnesis account lets you reach your gateway from your phone and laptop outside your home network "
-                    + "and pair new devices by signing in. Traffic is encrypted end to end, and the keys never leave this "
-                    + "gateway. Connecting gives this gateway a public address and a certificate."
-            )
+            connectHero(closed: closed)
         case .waiting:
             Hero(
                 title: status.connect?.verification == nil ? "Sign in to your Omnesis account" : "Verify this gateway setup",
@@ -107,6 +104,9 @@ public enum CloudRelayPresentation {
             )
         case .linking:
             Hero(title: "Connecting to your Omnesis account…", lede: "Almost done.")
+        case .failed where status.choosingConnect:
+            // The relay refused to create the account: the ways to connect that are left.
+            connectHero(closed: closed)
         case .failed:
             Hero(
                 title: "Couldn't connect",
@@ -143,6 +143,16 @@ public enum CloudRelayPresentation {
                     ?? "This installation is not set up for Omnesis accounts. Direct connections and QR pairing keep working."
             )
         }
+    }
+
+    /// Before a connect. While no account can be created, it asks whether the person has one.
+    private static func connectHero(closed: Bool) -> Hero {
+        Hero(
+            title: closed ? CloudRelaySignup.closedTitle : "Enroll this gateway in your Omnesis Account",
+            lede: "An Omnesis account lets you reach your gateway from your phone and laptop outside your home network "
+                + "and pair new devices by signing in. Traffic is encrypted end to end, and the keys never leave this "
+                + "gateway. Connecting gives this gateway a public address and a certificate."
+        )
     }
 
     // MARK: - Account

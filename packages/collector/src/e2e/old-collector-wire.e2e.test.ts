@@ -18,10 +18,15 @@
 
 import "./synth-env.js";
 import Database from "better-sqlite3";
-import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { SOURCE_CONTRACT_WIRE_RANGE } from "@omnesis/core";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { PairedCollector } from "./multi-collector-harness.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 const SOURCE = "gmail-synth:old@example.com";
 
@@ -341,7 +346,7 @@ describe("a collector that predates this branch, against the new gateway", () =>
       state: "error",
       remediation: { restartRequired: true },
     });
-  }, 60_000);
+  });
 
   test.each(["replicated", "handoff"] as const)(
     "mixed %s members cannot overwrite an adopted shared envelope",

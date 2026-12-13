@@ -70,6 +70,7 @@ const ADDRESS_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default defineProvider<ImapContext>({
   provider: { id: "imap", name: "IMAP" },
+  permissionRequirements: [],
   authType: "api-key",
   credentials: imapCredentialsSpec,
 
@@ -155,8 +156,10 @@ export default defineProvider<ImapContext>({
       name: "IMAP Email",
       description: "Email from any account that offers IMAP over TLS on port 993",
       unitName: "emails",
+      readsAttachments: true,
       icon: genericImapIcon,
       contract: {
+        outputRevision: 1,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.

@@ -32,6 +32,8 @@ data class SourceRecord(
     val resyncModes: List<String>? = null,
     val archived: Boolean = false,
     val archivedDevices: List<ArchivedSourceDevice> = emptyList(),
+    /** Whether the source has any setting its settings screen can show. Null on a gateway that predates it. */
+    val hasSettings: Boolean? = null,
 ) {
     /** Whether [deviceId] contributes to this source, on gateways with and without membership. */
     fun hosts(deviceId: String): Boolean = !archived && (deviceId == this.deviceId || deviceId in members)

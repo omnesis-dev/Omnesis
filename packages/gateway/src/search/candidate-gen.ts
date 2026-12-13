@@ -27,6 +27,10 @@
  * thread, after this returns.
  */
 
+import {
+  withScopeSearchAuthorization,
+  type ScopeSearchAuthorization,
+} from "./scope-authorization.js";
 import type Database from "better-sqlite3";
 type Db = Database.Database;
 import { createLogger } from "@omnesis/core";
@@ -89,6 +93,8 @@ export interface CandidateGenResources {
  * to a worker unchanged.
  */
 export interface CandidateGenRequest {
+  /** The source filters of an external agent's search; see `scope-authorization.ts`. */
+  scopeAuthorization?: ScopeSearchAuthorization;
   /** `browse` lists documents newest-first; `hybrid` runs bm25 + vector. */
   mode: "hybrid" | "browse";
   /** MATCH text for BM25. */
@@ -164,14 +170,27 @@ export interface CandidateGenResult {
 
 /**
  * Run candidate generation. `checkpoint` is called between stages and throws
- * to abandon a search whose caller has given up; each stage, once started,
- * runs to its end, since a SQLite statement or a usearch call cannot be
- * interrupted.
+ * to abandon a search whose caller has given up. Filtered candidate work also
+ * checks between bounded SQL/native batches; one individual SQLite statement
+ * or usearch call cannot be interrupted.
  */
 export function runCandidateGen(
   res: CandidateGenResources,
   req: CandidateGenRequest,
   checkpoint: () => void = () => {},
+): CandidateGenResult {
+  return withScopeSearchAuthorization(
+    res.indexDb,
+    req.scopeAuthorization,
+    () => runScopedCandidateGen(res, req, checkpoint),
+    checkpoint,
+  );
+}
+
+function runScopedCandidateGen(
+  res: CandidateGenResources,
+  req: CandidateGenRequest,
+  checkpoint: () => void,
 ): CandidateGenResult {
   checkpoint();
   const stageReports: StageReports = {};
@@ -248,6 +267,7 @@ export function runCandidateGen(
           vectorRan ? req.temporal : { ...req.temporal, vector: null },
           stageReports,
           timing,
+          vectorRun.modelId,
         )
       : [];
 
@@ -300,7 +320,7 @@ function runVector(
   req: CandidateGenRequest,
   stageReports: StageReports,
   timing: CandidateGenResult["timing"],
-): { candidates: SearchCandidate[]; degraded: boolean } {
+): { candidates: SearchCandidate[]; degraded: boolean; modelId?: string | null } {
   if (req.queryVector === null && req.vectorUnavailableReason) {
     stageReports.vector = {
       status: "skipped",
@@ -336,6 +356,7 @@ function runVector(
   const sqlStart = Date.now();
   let candidates: SearchCandidate[];
   let engine = "hnsw";
+  let activeModelId: string | null;
   try {
     // Follow the active generation BEFORE comparing model identities. If the
     // pointer just flipped, checking the old handle first would report a model
@@ -349,7 +370,7 @@ function runVector(
     // make `usearch.search` throw, so a query embedded by the new model while
     // the active generation is still the old one would otherwise rank against
     // incompatible vectors.
-    const activeModelId = res.usearchRead.activeModelId?.() ?? null;
+    activeModelId = res.usearchRead.activeModelId?.() ?? null;
     if (req.queryModelId != null && activeModelId != null && req.queryModelId !== activeModelId) {
       const reason = SKIP_REASON_REINDEXING;
       stageReports.vector = { status: "skipped", reason };
@@ -381,6 +402,12 @@ function runVector(
           documentIds: req.allowedDocumentIds,
           hnswOverFetch,
           alwaysOverFetch,
+          ...(req.scopeAuthorization
+            ? {
+                expectedModelId: req.queryModelId ?? activeModelId,
+                filteredAnnMaxCandidates: req.vectorConfig.filteredAnnMaxCandidates,
+              }
+            : {}),
         },
       );
   } catch (err) {
@@ -397,6 +424,11 @@ function runVector(
     return { candidates: [], degraded: true };
   }
 
+  if (req.scopeAuthorization?.filters.length) {
+    candidates = candidates.filter(
+      (candidate) => candidate.score >= req.vectorConfig.filteredMinSimilarity,
+    );
+  }
   const sqlMs = Date.now() - sqlStart;
   // The embed happens upstream; the reported `durationMs` recombines the
   // caller's embed time with this SQL time, so the vector report matches the
@@ -417,7 +449,7 @@ function runVector(
     `Vector: ${candidates.length} candidates in ${durationMs}ms ` +
       `(embed=${req.embedMs}ms sql=${sqlMs}ms engine=${engine})`,
   );
-  return { candidates, degraded: false };
+  return { candidates, degraded: false, modelId: req.queryModelId ?? activeModelId };
 }
 
 /** The temporal lane: candidates from the query's time windows, with its stage report. */
@@ -427,6 +459,7 @@ function runTemporal(
   lane: TemporalLaneRequest,
   stageReports: StageReports,
   timing: CandidateGenResult["timing"],
+  expectedModelId?: string | null,
 ): SearchCandidate[] {
   const { candidates, report } = temporalLaneCandidates(
     res.indexDb,
@@ -435,7 +468,17 @@ function runTemporal(
     req.filters,
     req.allowedDocumentIds,
     req.candidateLimit,
-    { commonTokenThreshold: req.commonTokenThreshold, ranker: res.lexicalRanker },
+    {
+      commonTokenThreshold: req.commonTokenThreshold,
+      ranker: res.lexicalRanker,
+      ...(req.scopeAuthorization
+        ? {
+            expectedModelId,
+            filteredAnnMaxCandidates: req.vectorConfig.filteredAnnMaxCandidates,
+            filteredMinSimilarity: req.vectorConfig.filteredMinSimilarity,
+          }
+        : {}),
+    },
   );
   timing.temporalMs = report.durationMs;
   timing.temporalCandidates = candidates.length;

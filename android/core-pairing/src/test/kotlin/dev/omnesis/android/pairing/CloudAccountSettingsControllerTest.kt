@@ -31,7 +31,11 @@ class CloudAccountSettingsControllerTest {
             return CloudAccountFixtures.decode(answer)
         }
 
-        override suspend fun cloudRelayStatus(): CloudRelayStatus {
+        /** The `signup` flag of each status read. */
+        val signupReads = mutableListOf<Boolean>()
+
+        override suspend fun cloudRelayStatus(signup: Boolean): CloudRelayStatus {
+            signupReads += signup
             val body = answer
             hold?.await()
             calls += "status"

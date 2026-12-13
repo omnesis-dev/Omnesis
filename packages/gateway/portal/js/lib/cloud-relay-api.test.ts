@@ -13,6 +13,8 @@ import {
   accountAuthorizationUrl,
   relayInvite,
   relayInviteOnly,
+  relaySignupClosed,
+  relayCreateRefused,
   stopTrustingSignIn,
   acknowledgeExistingAccount,
   // @ts-expect-error portal JS
@@ -68,6 +70,7 @@ test("never displays server bodies, unknown codes, paths or credentials", async 
     "invite-invalid",
     "invite-expired",
     "invite-used",
+    "signup-closed",
   ])
     expect(relayError(code)).not.toContain("An operation failed");
 });
@@ -75,6 +78,18 @@ test("the relay is invite-only only when the gateway says exactly that", () => {
   expect(relayInviteOnly({ signup: { inviteOnly: true } })).toBe(true);
   for (const status of [null, {}, { signup: null }, { signup: { inviteOnly: "true" } }])
     expect(relayInviteOnly(status)).toBe(false);
+  expect(relayInviteOnly({ signup: { closed: true } })).toBe(false);
+});
+test("the relay is closed to new accounts only when the gateway says exactly that", () => {
+  expect(relaySignupClosed({ signup: { closed: true } })).toBe(true);
+  for (const status of [null, {}, { signup: null }, { signup: { closed: "true" } }, { signup: { inviteOnly: true } }])
+    expect(relaySignupClosed(status)).toBe(false);
+});
+test("a refused invite or closed sign-up refuses creating the account, and nothing else does", () => {
+  for (const code of ["invite-invalid", "invite-expired", "invite-used", "signup-closed"])
+    expect(relayCreateRefused(code)).toBe(true);
+  for (const code of [undefined, "", "not-allowed", "relay-unreachable", "invitation-required"])
+    expect(relayCreateRefused(code)).toBe(false);
 });
 test("a pasted invite link, its fragment or the bare code all give the invite's token", () => {
   const token = `${"a".repeat(36)}.${"b".repeat(120)}.${"c".repeat(86)}`;

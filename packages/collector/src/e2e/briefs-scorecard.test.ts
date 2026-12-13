@@ -393,6 +393,96 @@ describe("computeScorecardMetrics", () => {
       /representsDays/,
     );
   });
+
+  test("computes per-task pass, context exhaustion rate, output tokens and tool calls per run", () => {
+    const docIds = fakeDocIds(SET);
+    const invoiceArc = arcById(SET, "invoice");
+    const twinArc = arcById(SET, "invoice-twin");
+    const invDoc0 = docIds.get(invoiceArc.steps[0]!.doc.externalId)!;
+    const invDoc1 = docIds.get(invoiceArc.steps[1]!.doc.externalId)!;
+    const twinDoc0 = docIds.get(twinArc.steps[0]!.doc.externalId)!;
+    const evidence = perfectUpdateEvidence();
+    evidence.runIdsByDocId.set(invDoc0, ["r-inv-1"]);
+    evidence.runIdsByDocId.set(invDoc1, ["r-inv-2"]);
+    evidence.runIdsByDocId.set(twinDoc0, ["r-twin-1"]);
+
+    // Leave the invoice-twin loop missing so that task fails while invoice passes.
+    const loops = perfectLoops().filter((l) => l.id !== "l-twin");
+    const { metrics, counts, tasks } = computeScorecardMetrics(
+      SET,
+      observations(loops, {
+        ...evidence,
+        runsCompleted: 2,
+        runsFailed: 1,
+        completionTokens: 210,
+        runs: [
+          {
+            id: "r-inv-1",
+            status: "completed",
+            kind: "synthesis",
+            failureCode: null,
+            usage: { promptTokens: 500, completionTokens: 60, toolCalls: 4, toolErrors: 0 },
+            context: { handoffReason: null },
+          },
+          {
+            id: "r-inv-2",
+            status: "completed",
+            kind: "synthesis",
+            failureCode: null,
+            usage: { promptTokens: 700, completionTokens: 90, toolCalls: 6, toolErrors: 1 },
+            context: { handoffReason: "context_budget" },
+          },
+          {
+            id: "r-twin-1",
+            status: "failed",
+            kind: "synthesis",
+            failureCode: "context_window_exceeded",
+            usage: { promptTokens: 900, completionTokens: 60, toolCalls: 2, toolErrors: 1 },
+            context: null,
+          },
+        ],
+      }),
+      1,
+    );
+
+    const invTask = tasks.find((t) => t.id === "invoice")!;
+    expect(invTask).toEqual({
+      id: "invoice",
+      kind: "invoice",
+      pass: true,
+      runs: 2,
+      contextExhaustions: 1,
+      contextExhaustionRate: 0.5,
+      outputTokens: 150,
+      outputTokensPerRun: 75,
+      toolCalls: 10,
+      toolCallsPerRun: 5,
+      toolErrors: 1,
+    });
+    const twinTask = tasks.find((t) => t.id === "invoice-twin")!;
+    expect(twinTask).toEqual({
+      id: "invoice-twin",
+      kind: "invoice-twin",
+      pass: false,
+      runs: 1,
+      contextExhaustions: 1,
+      contextExhaustionRate: 1,
+      outputTokens: 60,
+      outputTokensPerRun: 60,
+      toolCalls: 2,
+      toolCallsPerRun: 2,
+      toolErrors: 1,
+    });
+    expect(counts.tasksTotal).toBe(SET.arcs.length);
+    expect(counts.tasksPassed).toBe(SET.arcs.length - 1);
+    expect(counts.contextExhaustions).toBe(2);
+    expect(counts.toolCalls).toBe(12);
+    expect(counts.toolErrors).toBe(2);
+    expect(metrics.taskPassRate).toBeCloseTo((SET.arcs.length - 1) / SET.arcs.length, 10);
+    expect(metrics.contextExhaustionRate).toBeCloseTo(2 / 3, 10);
+    expect(metrics.outputTokensPerRun).toBeCloseTo(70, 10);
+    expect(metrics.toolCallsPerRun).toBeCloseTo(4, 10);
+  });
 });
 
 test("priced scorecards refuse startup until actual maintenance runs are budgeted", async () => {

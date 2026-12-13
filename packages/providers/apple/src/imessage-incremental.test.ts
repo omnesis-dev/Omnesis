@@ -684,24 +684,27 @@ describe("AppleIMessageSource incremental snapshot", () => {
         .prepare("SELECT chat_id FROM chat_message_join WHERE message_id = ?")
         .pluck()
         .get(file.message) as number;
-      fx.detach(file.attachment);
-      fx.message({ chats: [chat], date: file.date + 1e9, fromMe: true, text: "restored" });
-      // Enough new messages for a second page that holds only a reaction to
-      // a message that no longer exists, so it renders nothing.
-      for (let i = 0; i < 499; i++) {
+      // Build the complete fixture snapshot in one commit before the next sync.
+      fx.db.transaction(() => {
+        fx.detach(file.attachment);
+        fx.message({ chats: [chat], date: file.date + 1e9, fromMe: true, text: "restored" });
+        // Enough new messages for a second page that holds only a reaction to
+        // a message that no longer exists, so it renders nothing.
+        for (let i = 0; i < 499; i++) {
+          fx.message({
+            chats: [chat],
+            date: imessageNs(new Date(NOW - 1000 + i)),
+            fromMe: true,
+            text: `burst ${i}`,
+          });
+        }
         fx.message({
           chats: [chat],
-          date: imessageNs(new Date(NOW - 1000 + i)),
+          date: imessageNs(new Date(NOW)),
           fromMe: true,
-          text: `burst ${i}`,
+          reaction: { target: "msg-deleted-long-ago", type: 2000, form: "p" },
         });
-      }
-      fx.message({
-        chats: [chat],
-        date: imessageNs(new Date(NOW)),
-        fromMe: true,
-        reaction: { target: "msg-deleted-long-ago", type: 2000, form: "p" },
-      });
+      })();
 
       const firstPage = await source.sync(settled.cursor);
       expect(firstPage.hasMore).toBe(true);

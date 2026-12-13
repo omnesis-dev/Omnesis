@@ -18,7 +18,7 @@
  */
 
 import { html } from "htm/preact";
-import { navigate } from "../../lib/router.js";
+import { plainNavigation } from "../../lib/navigation.js";
 import {
   formatPrivacyDate,
   formatPrivacyRelativeDate,
@@ -42,6 +42,7 @@ import {
 } from "./exchange-detail.js";
 import {
   CallerMark,
+  ExternalAgentGlyph,
   PRIVACY_PROSE_QUOTE_CLASS,
   PrivacyActor,
   PrivacyFindingChips,
@@ -75,8 +76,8 @@ export function watchReviewAgentName(approval) {
 export function watchReviewCaller(approval) {
   return {
     externalAgent: {
-      clientName: approval?.integration?.clientName ?? null,
-      deviceKind: approval?.integrationDevice?.kind ?? null,
+      clientName: approval?.integration?.clientName ?? approval?.externalAgent?.clientName ?? null,
+      deviceKind: approval?.integrationDevice?.kind ?? approval?.integration?.deviceKind ?? null,
     },
   };
 }
@@ -365,16 +366,13 @@ export function WatchReviewRow({ approval }) {
   return html`<a
     class="privacy-feed-row"
     href=${href}
-    onClick=${(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-      event.preventDefault();
-      navigate(href);
-    }}
+    onClick=${plainNavigation(href)}
   >
     <span class="privacy-feed-main">
       <span class="privacy-feed-question">
         <strong class="privacy-feed-asker"
-          ><${CallerMark} caller=${watchReviewCaller(approval)} size=${14} class="privacy-feed-device" />${watchReviewRowSentence(approval)}</strong
+          ><${CallerMark} caller=${watchReviewCaller(approval)} size=${14} class="privacy-feed-device"
+            fallback=${html`<span class="privacy-feed-device"><${ExternalAgentGlyph} /></span>`} />${watchReviewRowSentence(approval)}</strong
         >${" "}<span class="privacy-feed-quote">“${subscriptionSummary(approval)}”</span>
       </span>
       <span class="privacy-feed-meta"><${WatchReviewOutcomeMark} approval=${approval} /></span>

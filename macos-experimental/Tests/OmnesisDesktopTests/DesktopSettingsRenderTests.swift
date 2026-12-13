@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import DesktopCore
+import Foundation
+import Omnesis
+@testable import OmnesisDesktop
+import SwiftUI
+import XCTest
+
+/// Renders every Settings tab and AI page in light and dark with invented data, and checks that each
+/// one says plainly where things stand. The PNGs are written for review.
+@MainActor
+final class DesktopSettingsRenderTests: XCTestCase {
+    private let size = CGSize(width: 860, height: 900)
+
+    /// Invented logo shapes, one per catalog id, standing in for what `/model-logos/<id>.svg` serves.
+    private static let logos: [String: String] = [
+        "openai": #"<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3"/>"#,
+        "anthropic": #"<path d="M12 3 L21 21 H3 Z" fill="currentColor"/>"#,
+        "google": #"<rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor"/>"#,
+        "groq": #"<path d="M4 12 H20 M12 4 V20" stroke="currentColor" stroke-width="4"/>"#,
+        "mistral": #"<path d="M3 5 H21 V9 H3 Z M3 15 H21 V19 H3 Z" fill="currentColor"/>"#,
+    ]
+
+    override func setUp() async throws {
+        try await super.setUp()
+        for (id, shape) in Self.logos {
+            let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">"# + shape + "</svg>"
+            XCTAssertNotNil(DesktopProviderMarkCache.store(id, svg: Data(svg.utf8)), "The \(id) logo must decode as SVG")
+        }
+    }
+
+    func testLogoIdsFollowTheCatalogAndBuiltInRuntimesKeepTheirSymbol() {
+        XCTAssertEqual(DesktopProviderMark.logoId("codex"), "openai", "A ChatGPT plan carries OpenAI's logo")
+        XCTAssertEqual(DesktopProviderMark.logoId("claude-code"), "anthropic")
+        XCTAssertEqual(DesktopProviderMark.logoId("google"), "google")
+        for runtime in ["", "local", "replay", "typesafe", "http", "none"] {
+            XCTAssertNil(DesktopProviderMark.logoId(runtime), runtime)
+        }
+        XCTAssertTrue(DesktopProviderMarkCache.cached("openai")?.isTemplate == true, "Logos are drawn in the page's ink colour")
+    }
+
+    // MARK: Fixtures
+
+    private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private static let capabilities = """
+    [
+      {"role":"agent","title":"Answers","description":"Answers questions.","icon":"chat"},
+      {"role":"embedder","title":"Search","description":"Finds related information.","icon":"search"},
+      {"role":"ocr","title":"Images","description":"Reads images.","icon":"image"},
+      {"role":"transcriber","title":"Voice","description":"Transcribes voice.","icon":"mic"}
+    ]
+    """
+
+    private static let presets = """
+    [
+      {"id":"openai","name":"OpenAI","modelsDevId":"openai","defaultUrl":"https://api.example.com/v1","knownModels":["fictional-large","fictional-small"],
+       "capabilities":["agent","embed"]},
+      {"id":"google","name":"Google AI","modelsDevId":"google","defaultUrl":"https://ai.example.com/v1","knownModels":["fictional-gemini"],
+       "capabilities":["agent"]},
+      {"id":"groq","name":"Groq","defaultUrl":"https://groq.example.com/v1"},
+      {"id":"mistral","name":"Mistral","defaultUrl":"https://mistral.example.com/v1"},
+      {"id":"ollama","name":"Ollama","kind":"local","defaultUrl":"http://127.0.0.1:11434/v1"}
+    ]
+    """
+
+    private static let catalog = """
+    [
+      {"kind":"gguf","id":"fictional-local-4b","name":"Fictional Local 4B","roles":["agent"],"sizeBytes":2600000000,"recommended":true},
+      {"kind":"anthropic-api","id":"fictional-claude-large","name":"Fictional Claude Large","roles":["agent"]},
+      {"kind":"anthropic-api","id":"fictional-claude-small","name":"Fictional Claude Small","roles":["agent"]}
+    ]
+    """
+
+    private static func overview(chatGPTSignedIn: Bool, answering: Bool) throws -> ModelsOverview {
+        let displays = answering ? """
+        {"agent":{"providerId":"openai","providerLabel":"ChatGPT","modelName":"fictional-chat-5","available":true,"configured":true},
+         "embedder":{"providerId":"local","providerLabel":"On this Mac","modelName":"fictional-embed","available":true,"configured":true}}
+        """ : "{}"
+        let assignments = answering ? """
+        {"agent":{"kind":"codex","available":true,"model":"fictional-chat-5","onHost":false},
+         "embedder":{"kind":"local","available":true,"model":"fictional-embed","onHost":true}}
+        """ : "{}"
+        let installed = answering ? #"[{"id":"fictional-local-4b"}]"# : "[]"
+        return try decode(ModelsOverview.self, """
+        {
+          "assignmentDisplays": \(displays),
+          "capabilities": \(capabilities),
+          "inference": {
+            "backends": {},
+            "assignments": \(assignments),
+            "allowRemoteInference": \(answering),
+            "codex": {
+              "type":"codex","configured":\(chatGPTSignedIn),"status":"ok","loggedIn":\(chatGPTSignedIn),
+              "runtime":{"source":"bundled","command":"codex","supported":true},
+              "models":["fictional-chat-5","fictional-chat-5-mini"],
+              "modelRoles":{"fictional-chat-5":["agent","privacy-reviewer"],"fictional-chat-5-mini":["agent"]}
+            }
+          },
+          "catalog": \(catalog),
+          "installed": \(installed),
+          "presets": \(presets)
+        }
+        """)
+    }
+
+    private static func credentials() throws -> [ModelCredentialEntry] {
+        try decode([ModelCredentialEntry].self, """
+        [{"fileKey":"anthropic","providerType":"anthropic","providerName":"Anthropic","configured":false,
+          "spec":{"fields":[{"name":"apiKey","label":"API key","secret":true}]}}]
+        """)
+    }
+
+    private func store(mode: String = "home") throws -> DesktopStore {
+        let store = DesktopStore.preview()
+        store.state = try Self.decode(DesktopState.self, """
+        {"phase":"ready","mode":"\(mode)","encrypted":true,"homeName":"Maya’s Mac mini",
+         "connection":{"url":"https://gateway.example.com","token":"fixture-only"}}
+        """)
+        return store
+    }
+
+    private func render(_ view: some View, store: DesktopStore, name: String, validate: @escaping (NSView) throws -> Void) async throws {
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { view }.environment(store),
+            name: "settings-render-" + name, size: size, validate: validate
+        )
+    }
+
+    private func text(_ value: String, in view: NSView) throws -> Bool {
+        try DesktopAccessibilityDriver.contains(value, in: view)
+    }
+
+    // MARK: AI
+
+    func testAIWithNoModelSaysWhatToDoAndOffersTheServicesPeopleHave() async throws {
+        let store = try store()
+        try await render(
+            DesktopModelsView(
+                initialOverview: Self.overview(chatGPTSignedIn: false, answering: false),
+                initialCredentials: Self.credentials(), loadModels: false
+            ),
+            store: store, name: "ai-no-model"
+        ) { view in
+            XCTAssertTrue(try self.text("Choose an AI model to get answers", in: view))
+            for tile in ["ai-provider-chatgpt", "ai-provider-credential-anthropic", "ai-provider-preset-openai", "ai-provider-preset-google",
+                         "ai-provider-local", "ai-provider-more"] {
+                XCTAssertNotNil(try? DesktopAccessibilityDriver.element(tile, in: view), tile)
+            }
+            XCTAssertTrue(try self.text("Not set up", in: view))
+            XCTAssertFalse(try self.text("Other model choices", in: view))
+        }
+    }
+
+    func testAIReadyWithChatGPTSaysSoAtTheTop() async throws {
+        let store = try store()
+        try await render(
+            DesktopModelsView(
+                initialOverview: Self.overview(chatGPTSignedIn: true, answering: true),
+                initialCredentials: Self.credentials(), loadModels: false
+            ),
+            store: store, name: "ai-ready-chatgpt"
+        ) { view in
+            XCTAssertTrue(try self.text("Omnesis can answer questions", in: view))
+            XCTAssertTrue(try self.text("ChatGPT", in: view))
+            XCTAssertTrue(try self.text("Ready", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-hero-change", in: view))
+            XCTAssertTrue(try self.text("Change model or service", in: view))
+        }
+    }
+
+    func testProviderGridListsEveryServiceWithSearch() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(
+            context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false), credentials: Self.credentials()
+        )
+        try await render(DesktopAIMoreServicesPage(model: model, includeFeatured: true), store: store, name: "ai-provider-grid") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-services-search", in: view))
+            for tile in ["ai-provider-preset-groq", "ai-provider-preset-mistral", "ai-provider-chatgpt"] {
+                XCTAssertNotNil(try? DesktopAccessibilityDriver.element(tile, in: view), tile)
+            }
+        }
+    }
+
+    func testAPIKeyPageShowsOneFieldTheRecommendedModelAndAPlainError() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))
+        let provider = DesktopAIProvider(kind: .preset(id: "openai"), name: "OpenAI", detail: "OpenAI API key", brandId: "openai", symbol: "key.fill")
+        try await render(
+            DesktopAIKeyPage(
+                provider: provider, target: .preset("openai"), model: model,
+                initialKey: "invented-key-0000", initialProblem: "OpenAI didn’t accept that key. Check it and try again."
+            ),
+            store: store, name: "ai-key-error"
+        ) { view in
+            XCTAssertTrue(try self.text("Connect OpenAI", in: view))
+            XCTAssertTrue(try self.text("didn’t accept that key", in: view))
+            let picker = try DesktopAccessibilityDriver.element("ai-key-model-openai", in: view)
+            XCTAssertTrue(picker.accessibilityTextValue()?.contains("(recommended)") == true)
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-save-openai", in: view))
+        }
+    }
+
+    /// OpenAI connected with a key and answering with its smaller model.
+    private static func connectedOpenAI() throws -> ModelsOverview {
+        try decode(ModelsOverview.self, """
+        {
+          "assignmentDisplays": {"agent":{"providerId":"openai","providerLabel":"OpenAI","modelName":"fictional-small","available":true,"configured":true}},
+          "capabilities": \(capabilities),
+          "inference": {
+            "backends": {"openai":{"type":"http","status":"ok","url":"https://api.example.com/v1","models":["fictional-large","fictional-small"],
+                                   "hasApiKey":true,"preset":"openai"}},
+            "assignments": {"agent":{"kind":"http","available":true,"model":"fictional-small","onHost":false}},
+            "allowRemoteInference": true
+          },
+          "catalog": \(catalog),
+          "installed": [],
+          "presets": \(presets)
+        }
+        """)
+    }
+
+    func testAConnectedServiceShowsOnlyItsCardAndModelUntilTheKeyIsReplaced() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.connectedOpenAI())
+        let provider = DesktopAIProvider(kind: .preset(id: "openai"), name: "OpenAI", detail: "OpenAI API key", brandId: "openai", symbol: "key.fill")
+        try await render(
+            DesktopAIKeyPage(provider: provider, target: .preset("openai"), model: model),
+            store: store, name: "ai-key-connected"
+        ) { view in
+            XCTAssertTrue(try self.text("OpenAI is connected", in: view))
+            XCTAssertTrue(try self.text("Answering with fictional-small", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-credential-openai-apiKey", in: view), "No key field until Replace Key…")
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-credential-save-openai", in: view))
+            XCTAssertFalse(try self.text("Replace the key", in: view))
+            XCTAssertFalse(try self.text("Connected.", in: view), "The card is the only confirmation")
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-provider-actions-openai", in: view))
+            let picker = try DesktopAccessibilityDriver.element("ai-key-model-openai", in: view)
+            XCTAssertTrue(picker.accessibilityTextValue()?.contains("fictional-small") == true, "The model in use stays reachable")
+        }
+        try await render(
+            DesktopAIKeyPage(provider: provider, target: .preset("openai"), model: model, replacing: true),
+            store: store, name: "ai-key-replacing"
+        ) { view in
+            XCTAssertTrue(try self.text("Replace the key", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-openai-apiKey", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-save-openai", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-credential-cancel-openai", in: view))
+            XCTAssertFalse(try self.text("OpenAI is connected", in: view))
+        }
+    }
+
+    func testChatGPTSignInInProgressShowsTheCodeAndWaitsByItself() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))
+        let flow = try Self.decode(CodexLoginFlow.self, """
+        {"id":"invented-flow","status":"pending","verificationUri":"https://auth.example.com/device","userCode":"ABCD-1234"}
+        """)
+        try await render(DesktopChatGPTSignInPage(model: model, initialFlow: flow), store: store, name: "ai-chatgpt-waiting") { view in
+            XCTAssertTrue(try self.text("Waiting for you to sign in", in: view))
+            XCTAssertTrue(try self.text("ABCD-1234", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-cancel", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-open-page", in: view))
+            XCTAssertFalse(try self.text("Check again", in: view))
+        }
+    }
+
+    func testSignedInToChatGPTButNotAnsweringOffersToUseIt() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: true, answering: false))
+        try await render(DesktopChatGPTSignInPage(model: model), store: store, name: "ai-chatgpt-signed-in") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-signed-in", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-use-for-answers", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-actions", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chatgpt-signing-out", in: view))
+        }
+    }
+
+    func testCapabilityPageShowsWhatIsInUseAndTheChoices() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: true, answering: true))
+        try await render(DesktopModelCapabilityPage(role: "agent", model: model), store: store, name: "ai-capability-answers") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-current-agent", in: view))
+            XCTAssertTrue(try self.text("Using fictional-chat-5 · ChatGPT", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-none", in: view))
+            // Models are grouped under their service; services not connected yet offer Connect.
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-group-agent-ChatGPT", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choice-agent-codex/fictional-chat-5-mini", in: view))
+            XCTAssertTrue(try self.text("Use another AI service", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-connect-agent-preset-openai", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-connect-agent-chatgpt", in: view), "ChatGPT is connected")
+        }
+    }
+
+    func testCapabilityPageWithNoModelOffersOnlyServicesThatCanDoTheWork() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: false, answering: false))
+        try await render(DesktopModelCapabilityPage(role: "transcriber", model: model), store: store, name: "ai-capability-voice") { view in
+            XCTAssertTrue(try self.text("Not set up", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-choices-empty-transcriber", in: view))
+            XCTAssertTrue(try self.text("no service Omnesis offers can", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-none", in: view), "Nothing to turn off")
+            XCTAssertFalse(try self.text("Use another AI service", in: view))
+        }
+    }
+
+    // MARK: Other tabs
+
+    func testGeneralTabInsideTheSettingsPage() async throws {
+        let store = try store()
+        store.settingsTab = DesktopSettingsTab.general.rawValue
+        try await render(DesktopSettingsView(), store: store, name: "general") { view in
+            XCTAssertTrue(try self.text("Settings", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-tab-general", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-library-status", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("settings-startup", in: view))
+            XCTAssertFalse(try self.text("Check again", in: view))
+        }
+    }
+
+    func testUpdatesTabShowsTheAvailableVersionAndOneAction() async throws {
+        let store = try store()
+        store.settingsTab = DesktopSettingsTab.updates.rawValue
+        store.update = try Self.decode(DesktopUpdatePresentation.self, """
+        {"kind":"desktopUpdate","phase":"available","currentVersion":"1.0.0","targetVersion":"1.1.0","message":"A new version is available.",
+         "confirmationId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        """)
+        try await render(DesktopUpdatesView(loadStatus: false), store: store, name: "updates") { view in
+            XCTAssertTrue(try self.text("Omnesis 1.1.0 is available", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("update-primary", in: view))
+        }
+    }
+
+    func testBackupsTabShowsTheLastBackupFirst() async throws {
+        let store = try store()
+        let formatter = ISO8601DateFormatter()
+        let backedUp = formatter.string(from: Date().addingTimeInterval(-2 * 3600))
+        let exported = formatter.string(from: Date().addingTimeInterval(-26 * 3600))
+        let artifacts = try Self.decode([DesktopArtifact].self, """
+        [{"id":"\(String(repeating: "a", count: 64))","kind":"backup","createdAt":"\(backedUp)","bytes":1048576,"encrypted":true,"protection":"encrypted-payloads"},
+         {"id":"\(String(repeating: "b", count: 64))","kind":"export","createdAt":"\(exported)","bytes":2097152,"encrypted":true,"protection":"encrypted-payloads","format":"json"}]
+        """)
+        try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store, name: "backups") { view in
+            XCTAssertTrue(try self.text("Backed up", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("backup-create", in: view))
+            XCTAssertTrue(try self.text("Recovery copies", in: view))
+            XCTAssertTrue(try self.text("Restore from a backup", in: view))
+        }
+    }
+
+    func testStorageTabShowsPressureFirst() async throws {
+        let store = try store()
+        let snapshot = try Self.decode(DesktopStorageSnapshot.self, """
+        {"pressure":{"state":"warning","usageBytes":42949672960,"measuredAt":1900000000000},"policy":{"maxBytes":53687091200},
+         "retention":[],"cleanupJobs":[]}
+        """)
+        try await render(DesktopStorageView(snapshot: snapshot), store: store, name: "storage") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("storage-status", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("storage-review-cleanup", in: view))
+        }
+    }
+
+    func testPerformanceTabShowsCurrentUseAndLimits() async throws {
+        let store = try store()
+        try await render(DesktopMemoryView(initialUsage: 734_003_200), store: store, name: "performance") { view in
+            XCTAssertTrue(try self.text("Your library is using", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("memory-save", in: view))
+            XCTAssertFalse(try self.text("Refresh", in: view))
+        }
+    }
+
+    func testPrivacyTabNamesEachServiceThatReceivesInformation() async throws {
+        let store = try store()
+        try await render(
+            DesktopPrivacySettingsView(context: nil, initialOverview: Self.overview(chatGPTSignedIn: true, answering: true)),
+            store: store, name: "privacy"
+        ) { view in
+            XCTAssertTrue(try self.text("Your library stays on this Mac", in: view))
+            XCTAssertTrue(try self.text("Sends what it needs to ChatGPT", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("privacy-summary", in: view))
+        }
+    }
+
+    func testLabTabListsExperimentalFeatures() async throws {
+        let store = try store()
+        let features = try Self.decode([DesktopLabFeature].self, """
+        [{"id":"brain","name":"Background notes","description":"Reads new information and keeps notes about it.","enabled":true},
+         {"id":"watches","name":"Watches","description":"Tells you when something you care about changes.","enabled":false}]
+        """)
+        try await render(DesktopLabSettingsView(context: nil, initialFeatures: features), store: store, name: "lab") { view in
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("lab-brain", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("lab-watches", in: view))
+        }
+    }
+}

@@ -287,9 +287,9 @@ class AccountPairingControllerTest {
         assertEquals(listOf("begin"), attempt.calls)
     }
 
-    @Test fun `a sign-in without an Omnesis account says how to create one and leaves the sign-in choices`() = runTest {
+    @Test fun `a sign-in without an Omnesis account says where to connect one and leaves the sign-in choices`() = runTest {
         assertEquals(
-            "There is no Omnesis account for this sign-in yet. Create one from your gateway: open its portal, go to Settings, then Account, and choose \"Create an Omnesis account\". You can also pair directly with a QR code.",
+            "There is no Omnesis account for this sign-in yet. Connect your gateway to an Omnesis account first: open its portal and go to Settings, then Connectivity, then Omnesis account. You can also pair directly with a QR code.",
             ACCOUNT_PAIRING_NO_ACCOUNT_MESSAGE,
         )
         val refused = Attempt().apply { googleError = AccountPairingException(AccountPairingException.Reason.NO_ACCOUNT) }

@@ -28,7 +28,7 @@ import { timeAgo } from "../../lib/format.js";
 import { ExternalAgentGlyph } from "../audit/shared.js";
 import { KindIcon } from "../../lib/device-kind-icon.js";
 import { navigate } from "../../lib/router.js";
-import { LEVEL_NAME_TAKEN_MESSAGE, RenameField, levelNameTaken } from "./name-fields.js";
+import { levelNameTakenMessage, RenameField, levelNameTaken } from "./name-fields.js";
 import {
   accessRules,
   levelDevices,
@@ -136,7 +136,7 @@ export function shortConnectionId(id) {
 function ConnectionFacts({ entry, signIns }) {
   return html`<dl class="access-connection-facts">
     <div class="access-fact-id">
-      <dt>${t("access.list.connectionId")}</dt>
+      <dt>${t("access.list.connectionDt")}</dt>
       <dd>
         <code title=${entry.id}>${shortConnectionId(entry.id)}</code>
         <${CopyIconButton} text=${entry.id} class="btn-icon access-copy" title=${t("access.list.copyConnectionId")} />
@@ -218,7 +218,7 @@ function ConnectionRow({ entry, actions }) {
         </div>
         <div class="access-connection-meta">
           <span class="access-status-dot" aria-hidden="true"></span>
-          ${app ? html`<span class="access-app-cell">${t("access.list.signedInFrom", { app })}</span><span aria-hidden="true"> · </span>` : null}
+          ${app ? html`<span class="access-app-cell">${t("access.list.signedInFrom", { app })}</span>` : null}
           <span class="access-used-cell">${entry.lastUsedAt ? t("access.list.lastUsedAgo", { time: timeAgo(entry.lastUsedAt) }) : t("access.list.neverUsed")}</span>
         </div>
       </div>
@@ -338,7 +338,7 @@ function LevelGroup({ level, levels, connections, overview, hostUses = 0, levelA
         : devices.length === 0
           ? html`<p class="access-level-empty">${hostUses > 0
               ? t("access.list.usedOnlyByHosts", { count: hostUses })
-              : t("access.list.noConnectionsYet")}</p>`
+              : t("access.list.noConnections")}</p>`
           : null}
       ${devices.length > 0
         ? html`<${LevelSection} title=${t("access.list.usedByIntegrations")} count=${devices.length}>

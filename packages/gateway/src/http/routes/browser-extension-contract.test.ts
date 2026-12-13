@@ -139,6 +139,7 @@ async function mintBrowserPairingCode(): Promise<string> {
 function pairingBody(pairingCode: string) {
   return {
     pairingCode,
+    deviceKind: "browser",
     capabilities: {
       platform: "web",
       suggestedName: "invented browser profile",
@@ -770,6 +771,27 @@ describe("pairing", () => {
           : recipe.expected,
       );
     }
+  });
+
+  test("a code made for another kind of device is refused before any device exists", async () => {
+    const res0 = await call("/admin/devices/pair", adminToken, json("POST", { kind: "portal" }));
+    expect(res0.status).toBe(200);
+    const { pairingCode } = (await res0.json()) as { pairingCode: string };
+    const before = (db.prepare("SELECT COUNT(*) AS n FROM devices").get() as { n: number }).n;
+
+    const res = await call("/devices/pair", null, json("POST", pairingBody(pairingCode)));
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { code?: string }).code).toBe("PAIRING_KIND_MISMATCH");
+    expect((db.prepare("SELECT COUNT(*) AS n FROM devices").get() as { n: number }).n).toBe(before);
+
+    // The refused code is untouched: the client it was made for still redeems it.
+    const owner = await call(
+      "/devices/pair",
+      null,
+      json("POST", { pairingCode, deviceKind: "portal", capabilities: { platform: "web" } }),
+    );
+    expect(owner.status).toBe(200);
+    expect(((await owner.json()) as { device: { kind: string } }).device.kind).toBe("portal");
   });
 
   test("a read-only token is not enough for the browser's routes", async () => {

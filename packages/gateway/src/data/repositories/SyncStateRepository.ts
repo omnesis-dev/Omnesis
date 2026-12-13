@@ -13,6 +13,7 @@ import { retryOnBusy } from "../retry.js";
 import {
   syncErrorRemediationCodec,
   syncStateCursorCodec,
+  retainedSyncCursorCodec,
   type SyncStateCursor,
 } from "../json-columns.js";
 import { CURSOR_COMPAT_KEYS, CURSOR_COMPAT_SCHEMA_VERSION } from "../migrations.js";
@@ -36,6 +37,22 @@ export function getSyncState(db: Db, sourceId: string, deviceId = ""): StoredSyn
   );
 }
 
+/** A reset's opaque prior cursor; never an authoritative resume position. */
+export function getRetainedSyncCursor(db: Db, sourceId: string, deviceId = ""): SyncCursor | null {
+  const raw = db
+    .prepare<[string, string], { reset_cursor: string | null }>(
+      "SELECT reset_cursor FROM sync_state WHERE source_id = ? AND device_id = ?",
+    )
+    .get(sourceId, deviceId)?.reset_cursor;
+  if (raw === null || raw === undefined) return null;
+  try {
+    const cursor = retainedSyncCursorCodec.parse(raw, { rowId: `${sourceId}:${deviceId}` });
+    return Object.keys(cursor).length > 0 ? cursor : null;
+  } catch {
+    throw new Error("Retained sync cursor is invalid; restore its saved state before resyncing");
+  }
+}
+
 /**
  * Current write epoch of one cursor row (legacy wire name: wipeEpoch) —
  * `""` the shared row, a device id a member's own. It advances for every
@@ -51,6 +68,9 @@ export function getWipeEpoch(db: Db, sourceId: string, deviceId = ""): number {
   return row?.epoch ?? 0;
 }
 
+const cursorMembersSql = `SELECT device_id FROM sources WHERE id = ?
+                          UNION SELECT device_id FROM source_devices WHERE source_id = ?`;
+
 /**
  * Wipe a source or one of its cursor rows. Without `deviceId` every row's
  * epoch advances, so a sync that began before the wipe is rejected when it
@@ -64,6 +84,14 @@ export function bumpWipeEpoch(db: Db, sourceId: string, deviceId?: string): void
   clearPendingSourcePages(db, sourceId, deviceId);
   invalidateMembershipInventory(db, sourceId, deviceId === "" ? undefined : deviceId);
   if (deviceId === undefined) {
+    // A phone can read epoch zero without claiming an attempt. Materialize
+    // member rows before both kinds of reset, even after sync_state was deleted.
+    db.prepare(
+      `INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch)
+       SELECT ?, device_id, 0 FROM (${cursorMembersSql})
+       WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?
+                     AND multi_device_mode IN ('replicated', 'partitioned'))`,
+    ).run(sourceId, sourceId, sourceId, sourceId);
     db.prepare(
       "INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 0)",
     ).run(sourceId);
@@ -87,17 +115,23 @@ export function bumpWipeEpoch(db: Db, sourceId: string, deviceId?: string): void
  * and the shared cursor is exactly what a resync must not resume from.
  * Display metadata on the row survives.
  */
-export function resetMemberCursor(db: Db, sourceId: string, deviceId: string): void {
+export function resetMemberCursor(
+  db: Db,
+  sourceId: string,
+  deviceId: string,
+  retainCursor = true,
+): void {
   db.prepare(
     `INSERT INTO sync_state (source_id, device_id, cursor, last_synced_at)
      VALUES (?, ?, '{}', NULL)
      ON CONFLICT(source_id, device_id) DO UPDATE SET
+       reset_cursor = CASE WHEN ? = 0 THEN NULL WHEN sync_state.cursor != '{}' THEN sync_state.cursor ELSE sync_state.reset_cursor END,
        cursor = '{}',
        last_synced_at = NULL,
        last_error = NULL,
        errored_at = NULL,
        last_error_remediation = NULL`,
-  ).run(sourceId, deviceId);
+  ).run(sourceId, deviceId, retainCursor ? 1 : 0);
   bumpWipeEpoch(db, sourceId, deviceId);
   // A member sent back to bootstrap vouches for its replica from scratch.
   clearRestoredClaims(db, sourceId, { deviceId });
@@ -120,6 +154,7 @@ export function resetSiblingMemberCursors(db: Db, sourceId: string, deviceId: st
      FROM source_devices
      WHERE source_id = ? AND device_id != ?
      ON CONFLICT(source_id, device_id) DO UPDATE SET
+       reset_cursor = CASE WHEN sync_state.cursor != '{}' THEN sync_state.cursor ELSE sync_state.reset_cursor END,
        cursor = '{}',
        last_synced_at = NULL,
        last_error = NULL,
@@ -152,6 +187,7 @@ export function resetAllMemberCursors(db: Db, sourceId: string): void {
      FROM source_devices
      WHERE source_id = ?
      ON CONFLICT(source_id, device_id) DO UPDATE SET
+       reset_cursor = CASE WHEN sync_state.cursor != '{}' THEN sync_state.cursor ELSE sync_state.reset_cursor END,
        cursor = '{}',
        last_synced_at = NULL,
        last_error = NULL,
@@ -185,20 +221,15 @@ export function resetAllMemberCursors(db: Db, sourceId: string): void {
  */
 export function resetSourceCursors(db: Db, sourceId: string, memberRows: boolean): void {
   if (memberRows) {
-    const members = `SELECT device_id FROM sources WHERE id = ?
-                     UNION SELECT device_id FROM source_devices WHERE source_id = ?`;
     db.prepare(
       `INSERT OR IGNORE INTO sync_state (source_id, device_id, cursor, last_synced_at)
-       SELECT ?, device_id, '{}', NULL FROM (${members})`,
-    ).run(sourceId, sourceId, sourceId);
-    db.prepare(
-      `INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch)
-       SELECT ?, device_id, 0 FROM (${members})`,
+       SELECT ?, device_id, '{}', NULL FROM (${cursorMembersSql})`,
     ).run(sourceId, sourceId, sourceId);
     clearRestoredClaims(db, sourceId, "all");
   }
   db.prepare(
     `UPDATE sync_state SET
+       reset_cursor = CASE WHEN sync_state.cursor != '{}' THEN sync_state.cursor ELSE sync_state.reset_cursor END,
        cursor = '{}',
        last_synced_at = NULL,
        last_error = NULL,
@@ -316,6 +347,7 @@ export function setSyncState(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
        ON CONFLICT(source_id, device_id) DO UPDATE SET
          cursor = excluded.cursor,
+         reset_cursor = NULL,
          last_synced_at = excluded.last_synced_at,
          last_document_at = COALESCE(excluded.last_document_at, sync_state.last_document_at),
          icon = COALESCE(excluded.icon, sync_state.icon),
@@ -350,6 +382,23 @@ export function setSyncState(
     { op: "setSyncState" },
   );
   return true;
+}
+
+/**
+ * Record the source version of the page just committed on one cursor row. Runs
+ * in the page's transaction, after its cursor write. Each page overwrites the
+ * last, so the row reads 0 again as soon as its host sends a page without a
+ * version.
+ */
+export function setSyncStateSourceVersion(
+  db: Db,
+  sourceId: string,
+  deviceId: string,
+  sourceVersion: number,
+): void {
+  db.prepare(
+    "UPDATE sync_state SET source_version = ? WHERE source_id = ? AND device_id = ? AND source_version != ?",
+  ).run(sourceVersion, sourceId, deviceId, sourceVersion);
 }
 
 /**
@@ -445,8 +494,8 @@ export function listSyncStateSummaries(db: Db): SyncStateSummary[] {
   return db
     .prepare<[], SyncStateSummary>(
       `SELECT source_id, device_id, last_synced_at, icon, label, url_patterns, last_error,
-              errored_at, last_error_remediation, content_retention, consent_expires_at,
-              last_document_at, minimum_gateway_version
+              errored_at, last_error_remediation, last_error_device_id, content_retention, consent_expires_at,
+              last_document_at, minimum_gateway_version, source_version
          FROM sync_state`,
     )
     .all();

@@ -88,6 +88,8 @@ async function sync(checkout, input) {
         hostname,
       });
     if (command.type === "sources.snapshot") return Promise.resolve({ ok: true, applied: true });
+    // A changed setting reaches the source's collector as its updated record.
+    if (command.type === "source.updated") return Promise.resolve({ ok: true, applied: true });
     if (command.type === "source.sync")
       return Promise.resolve({ ok: true, triggered: 0, skipped: 0, disabled: 0 });
     return Promise.reject(new Error(`Unexpected wire probe collector command: ${command.type}`));

@@ -21,6 +21,7 @@ import {
   ensureInstallRootKey,
   isEncryptedArtifactFile,
   markSecretFileEncryptionRequiredSync,
+  readInstallRootKey,
 } from "@omnesis/core";
 import { GATEWAY_VERSION } from "../../version.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
@@ -28,6 +29,7 @@ import { AnalyticsDb } from "../../analytics-db.js";
 import { ConflictError, ServiceUnavailableError } from "../errors.js";
 import { DocumentPreviewStore } from "../../previews/store.js";
 import { ExportService, exportManifestSchema, type ExportServiceOptions } from "./ExportService.js";
+import { ArtifactDownloadService } from "./ArtifactDownloadService.js";
 import type Database from "better-sqlite3";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 
@@ -244,7 +246,7 @@ describe("ExportService", () => {
   test("encrypts export artifacts when an install root key exists", async () => {
     await ensureInstallRootKey({ backend: "file", configDir });
     const service = makeService({ secretStoreBackend: "file" });
-    service.start();
+    const { exportId } = service.start();
     await service.whenIdle();
     expect(service.getStatus().lastResult?.ok).toBe(true);
 
@@ -265,6 +267,7 @@ describe("ExportService", () => {
     const manifest = exportManifestSchema.parse(
       JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")),
     );
+    expect(manifest.exportId).toBe(exportId);
     expect(manifest.encryption).toEqual({
       scheme: "omnesis.encrypted-artifact.v1",
       key: "install-root-key-v1",
@@ -287,6 +290,26 @@ describe("ExportService", () => {
         ).toString("utf8"),
       ),
     );
+    expect(fullManifest.exportId).toBe(exportId);
+    const downloads = new ArtifactDownloadService({
+      exportRoot: service.getArtifactRoot(),
+      readExportRootKey: () => readInstallRootKey({ backend: "file", configDir }),
+    });
+    try {
+      const signal = new AbortController().signal;
+      const item = (await downloads.list("export", signal))[0]!;
+      const response = await downloads.readableExport(
+        item.id,
+        { caller: "fixture-admin", stillAuthorized: () => true },
+        signal,
+      );
+      const archive = Buffer.from(await response.arrayBuffer());
+      expect(archive.includes(decrypted)).toBe(true);
+      expect(archive.includes(Buffer.from("documents.jsonl.enc"))).toBe(false);
+      expect(isEncryptedArtifactFile(join(dir, "documents.jsonl.enc"))).toBe(true);
+    } finally {
+      await downloads.close();
+    }
     expect(fullManifest.documentCount).toBe(3);
     expect(fullManifest.perSource).toEqual({
       "gmail:maya@example.com": 2,
@@ -563,6 +586,39 @@ describe("ExportService previews", () => {
     );
     expect(manifest.files).toContain("previews.jsonl");
     expect(manifest.files).toContain(`previews/${pageId}.jpg`);
+  });
+
+  test("an encrypted export encrypts each preview and the index too", async () => {
+    await ensureInstallRootKey({ backend: "file", configDir });
+    const pageId = idOf("page-9");
+    const previewDbPath = previewStoreWith([
+      { documentId: pageId, sourceId: "notion:workspace-7" },
+    ]);
+    const service = makeService({ previewDbPath, secretStoreBackend: "file" });
+    service.start();
+    await service.whenIdle();
+    expect(service.getStatus().lastResult?.ok).toBe(true);
+
+    const dir = singleExportDir();
+    const image = join(dir, "previews", `${pageId}.jpg`);
+    expect(existsSync(image)).toBe(false);
+    expect(existsSync(join(dir, "previews.jsonl"))).toBe(false);
+    expect(isEncryptedArtifactFile(`${image}.enc`)).toBe(true);
+    const bytes = await decryptArtifactFileToBuffer(`${image}.enc`, { backend: "file", configDir });
+    expect(bytes.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    const index = await decryptArtifactFileToBuffer(join(dir, "previews.jsonl.enc"), {
+      backend: "file",
+      configDir,
+    });
+    expect(JSON.parse(index.toString("utf8").trim())).toMatchObject({
+      documentId: pageId,
+      file: `previews/${pageId}.jpg`,
+    });
+    const manifest = exportManifestSchema.parse(
+      JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")),
+    );
+    expect(manifest.files).toContain("previews.jsonl.enc");
+    expect(manifest.files).toContain(`previews/${pageId}.jpg.enc`);
   });
 
   test("a source-scoped export carries only that source's previews", async () => {

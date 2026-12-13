@@ -38,6 +38,11 @@ data class PrivacyWatchTaskDestination(
     val askGrantId: String? = null,
     /** That connection's name, as Access lists it; null when it is gone. */
     val askConnectionName: String? = null,
+    /**
+     * The watch hook that is this task, which removing it names so a task confirmed meanwhile
+     * stays; null from a gateway that predates it.
+     */
+    val hookId: String? = null,
 )
 
 /**
@@ -63,6 +68,7 @@ object PrivacyWatchTaskDestinationSerializer : KSerializer<PrivacyWatchTaskDesti
             awaitingOwner = awaitingOwner,
             askGrantId = text("askGrantId"),
             askConnectionName = text("askConnectionName"),
+            hookId = text("hookId"),
         )
     }
 
@@ -75,6 +81,7 @@ object PrivacyWatchTaskDestinationSerializer : KSerializer<PrivacyWatchTaskDesti
                 put("awaitingOwner", task.awaitingOwner)
                 task.askGrantId?.let { put("askGrantId", it) }
                 task.askConnectionName?.let { put("askConnectionName", it) }
+                task.hookId?.let { put("hookId", it) }
             }
         } ?: JsonNull
         (encoder as JsonEncoder).encodeJsonElement(element)

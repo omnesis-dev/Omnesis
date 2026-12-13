@@ -20,6 +20,8 @@ export interface ExportWorkerInput {
   gatewayDbPath: string;
   /** Hex-encoded gateway DB storage key, when live storage encryption is enabled. */
   gatewayDbKeyHex?: string;
+  /** Memory-only output key and authenticated scope; plaintext never reaches a file. */
+  artifactEncryption?: { rootKey: string; scope: string };
   /** Absolute path the documents file is written to (must not exist yet). */
   destPath: string;
   format: ExportFormat;
@@ -34,6 +36,11 @@ export interface ExportWorkerInput {
    */
   previewDbPath?: string;
   previewDbKeyHex?: string;
+  /**
+   * When set, each preview file and the index are written as encrypted
+   * artifacts named `<file>.enc`, each under the scope `<scopePrefix>:<file>`.
+   */
+  previewEncryption?: { rootKey: string; scopePrefix: string };
 }
 
 export type ExportWorkerMessage =

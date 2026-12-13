@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { createLogger } from "@omnesis/core";
 import {
   defineStructuredSource,
+  expandHostPath,
   probeFileReadAccess,
   config as configSchema,
   type SyncProgress,
@@ -64,12 +65,31 @@ function coverageFor(schemaOk: boolean): { coverage: HistoryCoverage; detail: st
 }
 
 export default defineStructuredSource({
+  permissionRequirements: [
+    {
+      id: "local-activity-store",
+      kind: "protected-files",
+      summary: "Allow access to the selected activity store",
+      scope: "Selected local activity store",
+      blocking: true,
+      actions: [
+        { kind: "open-system-settings", category: "privacy-security" },
+        { kind: "retry-access" },
+        { kind: "restart-collector" },
+      ],
+    },
+  ],
+  probePermissionAccess: ({ params, signal }) =>
+    probeFileReadAccess(params.dbPath ? expandHostPath(params.dbPath) : KNOWLEDGE_DB_PATH, {
+      signal,
+    }),
   id: "screen-time",
   name: "Screen Time",
   description: "App usage tracking from macOS Screen Time",
   authType: "local",
   unitName: "sessions",
   contract: {
+    outputRevision: 1,
     // The host resolves the stored cursor against this before `sync` runs,
     // so the sync below only ever receives the current shape.
     state: screenTimeStateSpec,
@@ -86,6 +106,7 @@ export default defineStructuredSource({
   analyticsSchemas: allSchemas,
   config: configSchema.object({
     dbPath: configSchema.path({
+      change: "next-sync",
       label: "Screen Time database",
       // Member-scoped: it names a file on one Mac, and a second Mac hosting
       // this source has its own.

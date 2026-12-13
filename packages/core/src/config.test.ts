@@ -284,19 +284,60 @@ describe("getSyncIntervalMs", () => {
     expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(120_000);
   });
 
-  test("base source type match via source config", () => {
+  test("a source's interval edited in place is read on the next call", () => {
     const config: LegacyConfigShape = {
-      sources: {
-        "gmail:other@gmail.com": { enabled: true, syncInterval: "3m" },
-      },
+      sources: { "gmail:user@gmail.com": { enabled: true, syncInterval: "2h" } },
     };
-    expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(180_000);
+    expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(7_200_000);
+    config.sources!["gmail:user@gmail.com"] = { enabled: true, syncInterval: "45m" };
+    expect(getSyncIntervalMs("gmail:user@gmail.com", config)).toBe(2_700_000);
+  });
+
+  test("the type's block applies to every account of the type", () => {
+    const config: LegacyConfigShape = {
+      sources: { gmail: { enabled: true, syncInterval: "3m" } },
+    };
+    expect(getSyncIntervalMs("gmail:user@example.com", config)).toBe(180_000);
+  });
+
+  test("a sibling account's interval is never borrowed", () => {
+    delete process.env.OMNESIS_SYNC_INTERVAL;
+    const config: LegacyConfigShape = {
+      sources: { "gmail:other@example.com": { enabled: true, syncInterval: "3m" } },
+    };
+    expect(getSyncIntervalMs("gmail:user@example.com", config)).toBe(300_000);
+  });
+
+  test("the source's own default applies before the broader default", () => {
+    const config: LegacyConfigShape = { defaultSyncInterval: "5m" };
+    expect(getSyncIntervalMs("enable-banking:acct-1", config, "12h")).toBe(43_200_000);
+    expect(
+      getSyncIntervalMs(
+        "enable-banking:acct-1",
+        { ...config, sources: { "enable-banking:acct-1": { enabled: true, syncInterval: "1h" } } },
+        "12h",
+      ),
+    ).toBe(3_600_000);
+  });
+
+  test("an interval that does not parse falls back instead of throwing", () => {
+    const config: LegacyConfigShape = {
+      defaultSyncInterval: "10m",
+      sources: { "gmail:user@example.com": { enabled: true, syncInterval: "5" } },
+    };
+    expect(getSyncIntervalMs("gmail:user@example.com", config)).toBe(600_000);
+    expect(
+      getSyncIntervalMs("gmail:user@example.com", {
+        ...config,
+        sources: { "gmail:user@example.com": { enabled: true, syncInterval: "0m" } },
+      }),
+    ).toBe(600_000);
   });
 
   test("exact match takes priority over base match", () => {
     const config: LegacyConfigShape = {
       sources: {
-        "gmail:other@gmail.com": { enabled: true, syncInterval: "3m" },
+        gmail: { enabled: true, syncInterval: "3m" },
         "gmail:user@gmail.com": { enabled: true, syncInterval: "1m" },
       },
     };

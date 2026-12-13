@@ -17,6 +17,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 import { writeSecretFileDurably } from "./credentials.js";
@@ -117,6 +118,11 @@ export interface ForwardedToolOutcome {
   text: string;
   /** The gateway's structured result, when it sent one. */
   structuredContent?: unknown;
+  /**
+   * The text already carries the structured result serialized as JSON, as its
+   * last line. A harness that shows the model text then needs no second copy.
+   */
+  textCarriesStructured: boolean;
 }
 
 export function forwardedToolOutcome(result: {
@@ -141,7 +147,19 @@ export function forwardedToolOutcome(result: {
     ...(result.structuredContent !== undefined
       ? { structuredContent: result.structuredContent }
       : {}),
+    textCarriesStructured:
+      result.structuredContent !== undefined && lastLineParsesAs(text, result.structuredContent),
   };
+}
+
+function lastLineParsesAs(text: string, value: unknown): boolean {
+  const line = text.slice(text.lastIndexOf("\n") + 1);
+  if (!line.startsWith("{") && !line.startsWith("[")) return false;
+  try {
+    return isDeepStrictEqual(JSON.parse(line), value);
+  } catch {
+    return false;
+  }
 }
 
 export interface ForwardedToolCatalogueOptions {

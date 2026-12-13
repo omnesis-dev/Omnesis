@@ -9,6 +9,7 @@ import dev.omnesis.android.transport.PermissionCapabilityState
 import dev.omnesis.android.transport.PermissionHealthSnapshot
 import dev.omnesis.android.transport.PermissionRepairAction
 import dev.omnesis.android.transport.PermissionRequirement
+import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.ResyncStep
 import dev.omnesis.android.transport.SourceMultiDeviceMode
 import dev.omnesis.android.transport.activationFailureMessage
@@ -107,6 +108,17 @@ class AdminClientTest {
     @After fun tearDown() { server.shutdown() }
 
     private fun client() = AdminClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
+
+    @Test fun legacy_gateways_cannot_grant_watches_even_when_lab_watches_are_on() = runTest {
+        val gateway = GatewayClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
+        for ((version, supported) in listOf("0.7.0" to false, "0.8.1" to false, "0.9.0" to true, "0.10.0" to true, "1.0.0" to true, "unknown" to true)) {
+            server.enqueue(MockResponse().setBody("""{"version":"$version"}"""))
+            assertEquals(supported, gateway.supportsWatchGrants())
+            assertEquals("/health", server.takeRequest().path)
+        }
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertTrue(gateway.supportsWatchGrants())
+    }
 
     @Test fun model_behavior_patch_binds_values_to_the_current_assignment() = runTest {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
@@ -241,7 +253,7 @@ class AdminClientTest {
             ),
         )
         server.takeRequest().also {
-            assertEquals("/admin/access/authorizations/approval%2Fexample/decision", it.path)
+            assertEquals("/admin/access/authorizations/approval%2Fexample/decision?sourceFilterReview=1", it.path)
             assertEquals(
                 OmnesisJson.parseToJsonElement(
                     """{"decision":"approve","selection":{"kind":"connect","credentialLabel":"Northstar Assistant","rules":[{"capability":"direct","sources":{"mode":"allowlist","sourceIds":["notes:fictional"]}}]}}""",
@@ -308,7 +320,7 @@ class AdminClientTest {
 
         server.takeRequest().also {
             assertEquals(
-                """{"checkedAt":123,"validForMs":21600000,"capabilities":[]}""",
+                """{"checkedAt":123,"validForMs":129600000,"capabilities":[]}""",
                 it.body.readUtf8(),
             )
         }
@@ -636,10 +648,49 @@ class AdminClientTest {
     }
 
     @Test
+    fun stale_in_place_confirmation_never_posts_to_a_legacy_gateway() = runTest {
+        val admin = client()
+        server.enqueue(MockResponse().setBody("""{"items":[{"id":"notes:local","type":"notes","resyncModes":["in-place"]}]}"""))
+        val source = admin.sources().single()
+        assertEquals(listOf("in-place"), source.resyncModes)
+        server.takeRequest()
+
+        // A gateway predating modes ignores the request body and wipes the index.
+        server.enqueue(MockResponse().setBody("""{"items":[{"id":"notes:local","type":"notes"}]}"""))
+        val failure = runCatching { admin.resyncSource(source.id, ResyncMode.IN_PLACE) }.exceptionOrNull()
+        assertEquals(2, server.requestCount)
+        val check = server.takeRequest()
+        assertEquals("GET", check.method)
+        assertEquals("/admin/sources", check.path)
+        assertEquals("no-cache, no-store", check.getHeader("Cache-Control"))
+        assertTrue(failure is ResyncNotOffered)
+    }
+
+    @Test
+    fun in_place_requires_an_explicit_offer_on_the_exact_source() = runTest {
+        val admin = client()
+        for (item in listOf(
+            """{"id":"notes:local","type":"notes","resyncModes":[]}""",
+            """{"id":"notes:local","type":"notes","resyncModes":["from-scratch"]}""",
+            """{"id":"notes:other","type":"notes","resyncModes":["in-place"]}""",
+        )) {
+            server.enqueue(MockResponse().setBody("""{"items":[$item]}"""))
+            val failure = runCatching { admin.resyncSource("notes:local", ResyncMode.IN_PLACE) }.exceptionOrNull()
+            assertTrue(failure is ResyncNotOffered)
+            assertEquals("GET", server.takeRequest().method)
+        }
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
     fun resync_source_posts_the_mode_to_the_resync_route() = runTest {
         for (mode in ResyncMode.entries) {
+            server.enqueue(MockResponse().setBody(
+                """{"items":[{"id":"gmail:maya.reeves@example.org","type":"gmail","resyncModes":["${mode.wire}"]}]}""",
+            ))
             server.enqueue(MockResponse().setBody("""{"ok":true,"mode":"${mode.wire}","scope":"source"}"""))
             client().resyncSource("gmail:maya.reeves@example.org", mode)
+            assertEquals("/admin/sources", server.takeRequest().path)
             val req = server.takeRequest()
             assertEquals("POST", req.method)
             assertEquals("/admin/sources/gmail:maya.reeves@example.org/resync", req.path)
@@ -648,10 +699,12 @@ class AdminClientTest {
     }
 
     @Test
-    fun resync_steps_for_a_gateway_with_modes_send_one_request() = runTest {
+    fun resync_steps_recheck_support_then_post_once() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[{"id":"notes:local","type":"notes","resyncModes":["in-place"]}]}"""))
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
         client().runResync("notes:local", listOf(ResyncStep.Resync(ResyncMode.IN_PLACE)))
-        assertEquals(1, server.requestCount)
+        assertEquals(2, server.requestCount)
+        assertEquals("/admin/sources", server.takeRequest().path)
         assertEquals("/admin/sources/notes:local/resync", server.takeRequest().path)
     }
 

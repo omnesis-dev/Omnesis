@@ -66,6 +66,19 @@ export class PairingOutcomeUnknownError extends GatewayUrlError {
 }
 
 /**
+ * The code was made for another kind of device (a phone, a computer, the web
+ * portal), not for this extension. The gateway refuses such a code before it
+ * creates anything, and the code stays usable by the device it was made for.
+ * Callers show the person where to make a browser-extension code instead.
+ */
+export class PairingKindMismatchError extends GatewayUrlError {
+  constructor() {
+    super("This pairing code is for another kind of device, not the browser extension.");
+    this.name = "PairingKindMismatchError";
+  }
+}
+
+/**
  * Validate and normalize a gateway URL entered on the pairing screen.
  *
  * The transport requires a **browser-trusted certificate**:
@@ -130,10 +143,12 @@ export function isIpLiteral(host: string): boolean {
  *
  * Mirrors the public pairing handshake (`packages/gateway/.../pairing.ts`):
  * body `{ pairingCode, capabilities }` → `{ device, token, scopes }`. The
- * extension announces itself as a `web`-platform device; the gateway assigns
- * the `browser` device kind (from the pairing code minted `--kind browser`)
- * and a `write:web`-only token — the device kind is the physical client, while
- * the scope limits it to contributing browser captures.
+ * extension announces itself as a `web`-platform device of kind `browser`; the
+ * gateway assigns the `browser` device kind (from the pairing code minted
+ * `--kind browser`) and a `write:web`-only token — the device kind is the
+ * physical client, while the scope limits it to contributing browser captures.
+ * Naming the kind lets the gateway refuse a code made for another device
+ * before it creates one.
  */
 export async function pair(
   gatewayUrl: string,
@@ -207,6 +222,7 @@ export async function pair(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           pairingCode: code,
+          deviceKind: "browser",
           ...(idempotencyKey ? { idempotencyKey } : {}),
           capabilities: {
             platform: "web",
@@ -231,12 +247,16 @@ export async function pair(
   }
   if (res.status < 200 || res.status >= 300) {
     let detail = `HTTP ${res.status}`;
+    let code: unknown;
     try {
-      const parsed = JSON.parse(text) as { error?: string };
+      const parsed = JSON.parse(text) as { error?: string; code?: unknown };
       if (parsed.error) detail = boundedGatewayReason(parsed.error);
+      code = parsed.code;
     } catch {
       // non-JSON error body — keep the status-line detail.
     }
+    if (res.status === 409 && code === "PAIRING_KIND_MISMATCH")
+      throw new PairingKindMismatchError();
     throw new GatewayUrlError(`Pairing failed: ${detail}`);
   }
 
@@ -248,9 +268,9 @@ export async function pair(
   }
   if (!isPairResult(body))
     throw new GatewayUrlError("Pairing response was missing required fields.");
-  if (body.device.kind !== "browser") {
-    throw new GatewayUrlError(`Pairing created a ${body.device.kind} device instead of a browser.`);
-  }
+  // A gateway that predates the kind check creates whatever the code was made
+  // for; the extension still refuses to use it.
+  if (body.device.kind !== "browser") throw new PairingKindMismatchError();
   assertWebScope(body.scopes);
   return gatewayVersion === null ? body : { ...body, gatewayVersion };
 }

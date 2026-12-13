@@ -13,8 +13,9 @@
 //     loop in the gateway (indexer cycle, link / people backfills,
 //     stats refreshes, token usage flush, …) with progress and state.
 //   - Cognition: the cognitive-state inspector (experimental only).
-//   - Watch: one watch's definition drawn as the graph the Watch
-//     runtime evaluates (experimental only).
+//   - Watch: the Watch runtime's engine-wide health — evaluation, journal
+//     position, compiles, judge and delivery allowance (experimental only).
+//     One watch's graph and trace live on that watch's Technical tab.
 //   - Doctor: /admin/doctor — the gateway's self-diagnosis, the same
 //     report `omnesis doctor` prints.
 //
@@ -139,7 +140,7 @@ const DEBUG_INTROS = {
   "background-jobs": ["Gateway jobs", "Background processes that keep ingestion, search, and the Brain running."],
   doctor: ["System health", "Check this gateway and its host for configuration or runtime problems."],
   calendar: ["Timeline", "Explore dated source records, annotations, and mentions in context."],
-  watch: ["Watch runtime", "Inspect installed watch definitions and their execution."],
+  watch: ["Watch runtime", "Engine-wide health of the watch runtime. Each watch's graph and trace are on its Technical tab in Watches."],
 };
 
 export function DebugView({
@@ -153,8 +154,6 @@ export function DebugView({
   cognitionTab,
   cognitionId,
   calendarId,
-  watchDebugId,
-  watchDebugSeq,
 } = {}) {
   const tabs = debugTabs(experimental, lab);
   const validTabs = new Set(tabs.map((t) => t.key));
@@ -190,10 +189,7 @@ export function DebugView({
         selectedId=${cognitionId}
         developer=${developer}
       />`}
-      ${activeTab === "watch" && lab.watches && html`<${WatchDebugTab}
-        watchId=${watchDebugId ?? null}
-        seq=${watchDebugSeq ?? null}
-      />`}
+      ${activeTab === "watch" && lab.watches && html`<${WatchDebugTab} />`}
       ${activeTab === "graph" && html`<${GraphView}
         initialDocumentId=${graphParams?.documentId ?? ""}
         initialDepth=${graphParams?.depth}

@@ -3,6 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { parse } from "yaml";
 import {
   REPOSITORY,
   REQUIRED_JOBS,
@@ -363,5 +364,118 @@ describe("F9: the image workflow", () => {
       expect(ref).toMatch(/^[0-9a-f]{40}$/u);
     }
     expect(workflow).toMatch(/COSIGN_SHA256: [0-9a-f]{64}/u);
+  });
+});
+
+// Read the real workflow so moving a lane cannot leave publication evidence stale.
+describe("Android combined-lane publication evidence", () => {
+  const workflow = parse(
+    readFileSync(new URL("../../.github/workflows/android.yml", import.meta.url), "utf8"),
+  );
+  const workflowJobs = () =>
+    makeJobs().map((job) => {
+      const id = job.name.replace("android / ", "");
+      if (!["build-and-test", "live-gateway-e2e"].includes(id)) return job;
+      return {
+        ...job,
+        steps: workflow.jobs[id].steps
+          .filter((step) => step.name)
+          .map((step) => ({
+            name: step.name,
+            status: "completed",
+            conclusion: "success",
+          })),
+      };
+    });
+
+  test("actual producer and verifier step evidence qualifies the exact source", () => {
+    expect(validateValidationRun(makeRun(), workflowJobs(), makeRun()).sourceSha).toBe(source);
+  });
+
+  test.each(["missing", "skipped", "failure", "cancelled"])(
+    "a successful verifier cannot qualify a %s real E2E step",
+    (outcome) => {
+      const jobs = workflowJobs();
+      const producer = jobs.find((job) => job.name === "android / build-and-test");
+      if (outcome === "missing")
+        producer.steps = producer.steps.filter((step) => step.name !== "lane [android-live-e2e]");
+      else
+        producer.steps.find((step) => step.name === "lane [android-live-e2e]").conclusion = outcome;
+      expect(() => validateValidationRun(makeRun(), jobs, makeRun())).toThrow(
+        /Lane step did not run/u,
+      );
+    },
+  );
+
+  test.each(["missing", "skipped", "failure", "cancelled"])(
+    "a successful real E2E cannot qualify a %s verifier step",
+    (outcome) => {
+      const jobs = workflowJobs();
+      const verifier = jobs.find((job) => job.name === "android / live-gateway-e2e");
+      if (outcome === "missing") verifier.steps = [];
+      else verifier.steps[0].conclusion = outcome;
+      expect(() => validateValidationRun(makeRun(), jobs, makeRun())).toThrow(
+        /Lane step did not run/u,
+      );
+    },
+  );
+});
+
+describe("historical Android E2E evidence layouts", () => {
+  const legacyJobs = () =>
+    makeJobs().map((job) => {
+      if (job.name === "android / build-and-test")
+        return {
+          ...job,
+          steps: job.steps.filter((step) => step.name !== "lane [android-live-e2e]"),
+        };
+      if (job.name === "android / live-gateway-e2e")
+        return {
+          ...job,
+          steps: ["Verify fixed source revision", "lane [android-live-e2e]"].map((name) => ({
+            name,
+            status: "completed",
+            conclusion: "success",
+          })),
+        };
+      return job;
+    });
+
+  test("complete historical source and real-E2E evidence still qualifies", () => {
+    expect(validateValidationRun(makeRun(), legacyJobs(), makeRun()).sourceSha).toBe(source);
+  });
+
+  test.each(["Verify fixed source revision", "lane [android-live-e2e]"])(
+    "incomplete historical %s evidence cannot qualify",
+    (name) => {
+      for (const outcome of ["missing", "skipped", "failure", "cancelled"]) {
+        const jobs = legacyJobs();
+        const live = jobs.find((job) => job.name === "android / live-gateway-e2e");
+        if (outcome === "missing") live.steps = live.steps.filter((step) => step.name !== name);
+        else live.steps.find((step) => step.name === name).conclusion = outcome;
+        expect(() => validateValidationRun(makeRun(), jobs, makeRun())).toThrow();
+      }
+    },
+  );
+
+  test("partial combined evidence never falls back to a legacy success", () => {
+    const jobs = legacyJobs();
+    const producer = jobs.find((job) => job.name === "android / build-and-test");
+    for (const conclusion of ["success", "skipped", "failure", "cancelled"]) {
+      producer.steps.push({ name: "lane [android-live-e2e]", status: "completed", conclusion });
+      expect(() => validateValidationRun(makeRun(), jobs, makeRun())).toThrow();
+      producer.steps.pop();
+    }
+  });
+
+  test("mixed real-E2E and verifier evidence cannot qualify either layout", () => {
+    for (const jobs of [makeJobs(), legacyJobs()]) {
+      const live = jobs.find((job) => job.name === "android / live-gateway-e2e");
+      const additional = live.steps.some((step) => step.name === "lane [android-live-e2e]")
+        ? "Verify the live E2E completed successfully"
+        : "lane [android-live-e2e]";
+      live.steps.push({ name: additional, status: "completed", conclusion: "success" });
+      expect(() => validateValidationRun(makeRun(), jobs, makeRun())).toThrow();
+    }
   });
 });

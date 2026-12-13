@@ -128,7 +128,7 @@
             <li><a href="search">Search</a></li>
             <li><a href="agent">The agent</a></li>
             <li><a href="connect">Agents &amp; MCP</a></li>
-            <li><a href="apps">Mobile apps</a></li>
+            <li><a href="apps">Apps</a></li>
             <li><a href="notifications">Notifications</a></li>
             <li><a href="operating">Operating</a></li>
             <li><a href="security">Security</a></li>
@@ -480,6 +480,20 @@
                   <code>OMNESIS_EXPERIMENTAL=1</code> — see <a href="#kondo">Kondo</a>.
                 </td>
               </tr>
+              <tr>
+                <td>
+                  Chats via Beeper<br /><span class="pill">any collector</span>
+                  <span class="pill">OAuth</span> <span class="pill">Experimental</span>
+                </td>
+                <td>
+                  The chat networks connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp
+                  and more), read from the Beeper app's local API. Each network is a source of its
+                  own, such as <em>LinkedIn via Beeper</em>; each chat's day is one conversation
+                  document, and the people you message feed the people graph. Offered only when the
+                  collector runs with <code>OMNESIS_EXPERIMENTAL=1</code> — see
+                  <a href="#beeper">Beeper</a>.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -759,6 +773,102 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What is not indexed.</strong> Attachments, and messages deleted on LinkedIn:
             Kondo reports neither, so a deleted message stays in its document. Each source reads one
             LinkedIn inbox.
+          </li>
+        </ul>
+
+        <h3 id="beeper">Chats via Beeper</h3>
+        <p>
+          Beeper is <strong>experimental</strong>: it appears in the source picker only when the
+          collector runs with <code>OMNESIS_EXPERIMENTAL=1</code>, and its behavior may change
+          between releases.
+        </p>
+        <p>
+          <a href="https://www.beeper.com">Beeper</a> is a chat app that connects your accounts on
+          many networks (LinkedIn, Instagram, Messenger, WhatsApp, iMessage, Telegram, Signal,
+          Discord, Slack, X and more) into one inbox. Beeper Desktop serves a documented API on the
+          machine it runs on, and Omnesis reads your chats from it, including networks that have no
+          source of their own. It only reads: the source can issue nothing but read requests, so it
+          never sends, edits, reacts, archives or changes a connection. It asks Beeper for the
+          <code>read</code> permission alone. Beeper's approval page has an option to allow
+          sensitive actions; leave it off, and the approval covers reading only. If you turn it on,
+          the approval also covers sending and editing, which Omnesis never uses, and adding the
+          source tells you so. Run the collector on the machine where Beeper Desktop runs; Beeper is
+          a third-party app, and the source works only while it offers this API.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis sources add beeper</span>
+            </p>
+          </div>
+        </div>
+        <p>
+          Add the source from the machine where Beeper Desktop runs, with the CLI there or the
+          portal in a browser there: Beeper serves its approval page to that machine only, so a
+          browser on another device cannot open it. Adding the source opens that page; approve the
+          request. The redirect returns to the collector on a loopback port (or to the Gateway when
+          it has a public address). Omnesis keeps the token with the collector's other credentials.
+          Beeper's approval page also asks how long the approval lasts; choose one that does not
+          expire, or the source will ask you to approve it again when it lapses. Beeper issues no
+          renewable grant: if you remove Omnesis from Beeper's approved connections under Settings,
+          Integrations, or sign out of Beeper, each network's source asks you to approve it again as
+          it next syncs; approving from any one of them renews them all.
+        </p>
+        <ul>
+          <li>
+            <strong>Keep Beeper running.</strong> The API answers only while Beeper Desktop is open
+            and its API is on (Settings, Integrations). A sync that finds it closed stops with
+            <em>Open Beeper Desktop</em> and continues where it stopped once Beeper is running
+            again. Nothing is lost while it is closed.
+          </li>
+          <li>
+            <strong>One source per network.</strong> Beeper is the conduit, not the source: one
+            approval adds a source for each network connected in Beeper, named for the network (<em
+              >LinkedIn via Beeper</em
+            >, <em>iMessage via Beeper</em>). Each has its own row, count and schedule, and can be
+            paused, resynced or removed without touching the others, and a search can be kept to one
+            of them. Each document also carries the network's name, Beeper's key for its bridge, and
+            the network as a tag (<code>linkedin</code>, <code>instagram</code>,
+            <code>whatsapp</code>). A network that needs reconnecting inside Beeper is reported on
+            its own source with what to reconnect; reconnect it in Beeper, not in Omnesis. A network
+            you connect in Beeper later is not added on its own: run
+            <code>omnesis sources add beeper</code> again and approve, which adds the new network
+            and leaves the others as they are.
+          </li>
+          <li>
+            <strong>History and freshness.</strong> Beeper holds a window of each network's history,
+            not a full archive, and how much depends on the network and on how the account is
+            connected. The first sync reads the chats active in the last year (the
+            <code>historyDays</code> setting) from what Beeper holds. Later syncs read only the
+            chats with new activity and re-render their days from the last sync on. Each network
+            keeps its own place, so one added later is read from the start of its own history. A
+            chat that disappears from Beeper never removes what is already indexed. An edit, a
+            reaction or a deletion on an older message is picked up when the chat next has activity,
+            or by a resync.
+          </li>
+          <li>
+            <strong>People.</strong> Each person in a chat is identified by their Beeper user id, by
+            their handle on that network, and by the phone number or email Beeper shows for them,
+            and your own messages resolve to you. A one-to-one chat's day links the other person; a
+            group's day links only the people who wrote that day. Bots are not linked as people, and
+            neither a handle shown in place of a name nor a placeholder such as
+            <em>LinkedIn Member</em> is taken as a name. Beeper labels become tags after the
+            network's.
+          </li>
+          <li>
+            <strong>Networks you also connect directly.</strong> A network indexed both through
+            Beeper and through its own source (WhatsApp, iMessage, Telegram, Slack, Discord) is
+            indexed twice, once by each source. That is deliberate, so one source failing does not
+            leave a gap; pause the Beeper source for that network, or filter a search by source,
+            when you want one copy.
+          </li>
+          <li>
+            <strong>What is not indexed.</strong> Attachment files: a message shows each
+            attachment's kind and name, and a voice note's transcription where Beeper made one.
+            Unread, pinned, snooze and reminder state. Messages deleted on the network are left out
+            the next time their day is rendered.
           </li>
         </ul>
 
@@ -1169,7 +1279,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           The collector accepts at most 10,000 transcript files per source. It rejects a file above
           1 GiB before or after decompression. It also rejects a daily document above 16 MiB. One
           session can contain at most 4,000 daily documents, and one source can track at most
-          100,000 daily documents. A rejected file does not delete its last indexed documents.
+          100,000 daily documents. A rejected file does not delete its last indexed documents. A
+          partly damaged transcript keeps the days its readable part covers, sessions deleted beside
+          it are still removed, and the source shows a note naming the damaged files.
         </p>
         <div class="table-wrap">
           <table>
@@ -1477,8 +1589,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           For PDFs with repeated wide column gaps, extracted text preserves positioned segments in a
           labelled text block. Coordinates describe the source layout; they are not values or
           inferred table headings. This keeps otherwise empty columns distinguishable. Ordinary
-          prose stays plain text. Existing extracted copies change only when fetched again;
-          rebuilding a source deletes its indexed data before fetching it again.
+          prose stays plain text. Existing extracted copies change only when the source fetches the
+          file again, as a resync does.
         </p>
 
         <h3 id="local-files">Local Files</h3>
@@ -1511,6 +1623,18 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             vaults — and naming one as a folder is refused at setup with the reason. Protected
             configuration locations are also refused when selected directly or reached through an
             alias.
+          </li>
+          <li>
+            <strong>Identity across rereads.</strong> The collector keeps file identities in its
+            local source state, independently of the sync cursor. An in-place resync or a reboot
+            keeps those identities and the links to existing records. When the source is paused or
+            its collector is offline, the gateway retains its previous state so the collector can
+            restore identities before rereading. Keep the collector's state when moving or restoring
+            its installation. An unreadable or invalidated identity state stops initialization
+            instead of assigning replacement identities. With an older gateway, the collector can
+            import a committed checkpoint or initialize a source the gateway proves has never
+            written or reset. If that history is ambiguous, initialization asks for a gateway
+            update.
           </li>
           <li>
             <strong>Files it cannot read.</strong> A damaged PDF keeps the text of the pages that
@@ -1750,8 +1874,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   reconciled with full history access and permission for every record type in the
                   affected table. Fresh inventories run on three daily passes, then weekly.
                   Incomplete or partially authorized inventories are withheld, as are inventories
-                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table; ordinary changes
-                  and explicit deletions continue syncing.
+                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table. A size warning
+                  applies only to this check for missed deletions. Ordinary changes and explicit
+                  deletions continue syncing.
                 </td>
               </tr>
               <tr>
@@ -2159,6 +2284,15 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           machine, not the one running the CLI.
         </p>
 
+        <p>
+          The Mac app checks the selected collection computer's source requirements. Missing
+          permission information is unverified, rather than permission to collect. If an older
+          gateway or collector cannot check required access, update it before adding that source in
+          the app. A collector that explicitly declares no local permission requirement needs no
+          file-access grant; account sign-in remains separate. Existing collection and library reads
+          remain available during this setup limitation.
+        </p>
+
         <h3 id="adding-without-a-terminal">Adding a source from a script or an agent</h3>
         <p>
           Without a terminal (a script, an AI agent, <code>ssh</code> without a tty) the add asks
@@ -2234,10 +2368,97 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           account you want, for its account chooser to offer it. Sources that read one local store —
           the Apple sources, Things, Screen Time, Local Files, and the coding-agent sources — take
           one account per machine, and show as already configured once set up on that collector. The
+          Apple sources take the Apple Account macOS reports. When
+          <code>MobileMeAccounts</code> names no account, discovery reads
+          <code>~/Library/Accounts</code>, which needs the collector to have Full Disk Access. A
+          named source pauses if its account cannot be verified, is signed out, or is ambiguous; its
+          indexed documents and sync position are retained until the account is available again. A
+          first add without a known account uses <code>local</code>. Existing <code>local</code>
+          sources keep their identity and continue syncing when an email is later discovered. The
           portal's Sources page lists the accounts of one type under a single row that names the
           type, counts its accounts, sums their documents, and tallies their states; click it to
           show or hide each account. It opens on its own when one of its accounts needs attention,
           such as an error or a sign-in to renew.
+        </p>
+
+        <h3 id="source-settings">Changing a source's settings</h3>
+        <p>
+          A source's settings are one list, the same in the portal, the CLI and the phone apps: the
+          settings its source type declares, such as a vault folder or the labels to skip, and the
+          ones Omnesis manages for it, such as how often it syncs and how far back it keeps items.
+          Each source lists only the settings that do something for it: a source whose data a phone
+          pushes has no <strong>Sync every</strong>, and one that reads no attachments has no
+          attachment settings. In the portal, open <strong>Settings…</strong> in the source's menu
+          on the Sources page; on a phone, open the source and tap <strong>Settings</strong>; on a
+          terminal, run <code>omnesis sources settings &lt;source&gt;</code>. Each setting shows its
+          value, where that value comes from (this source, a device's own value, every source of its
+          type, every source, the data retention window, or a default), and what changing it does:
+        </p>
+        <ul>
+          <li>
+            <strong>Applies from the next sync.</strong> The change takes effect on the source's
+            next sync, with nothing else to do.
+          </li>
+          <li>
+            <strong>Applies to new items.</strong> Items collected from then on follow it; the ones
+            already here keep what an earlier read made of them until the source is read again.
+            Saving offers <strong>Save and resync</strong>, which reads the source again in place
+            and keeps every item's identity; plain <strong>Save</strong> never starts one.
+          </li>
+          <li>
+            <strong>Defines the source.</strong> A setting such as the account or workspace the
+            source reads is fixed once it is added. To read another, add another source.
+          </li>
+        </ul>
+        <p>
+          A setting a source keeps per device, such as a folder path when several machines host it,
+          is listed under each device and changed for that device alone; one that is checked on its
+          machine, such as a folder that must exist, needs that device connected.
+          <strong>Reset</strong>, or emptying the field, clears the source's own value so the
+          broader one applies again. A source whose data is only ever pushed to the gateway cannot
+          be read again, so its settings offer no <strong>Save and resync</strong>; a resync asked
+          for while no device hosting the source is connected starts once one connects. Closing the
+          editor with changes not yet saved asks before discarding them. A value is checked before
+          it is saved, the same way as when the source was added, and a change made elsewhere in the
+          meantime is not overwritten: the editor shows the current values and asks to save again.
+          On a terminal, each setting is listed by the key <code>--set</code> takes and its label;
+          <code>--all</code> adds the advanced ones and <code>--verbose</code> says what each one
+          does.
+        </p>
+        <div class="term">
+          <div class="term-bar"><span></span><span></span><span></span></div>
+          <div class="term-body">
+            <p class="t-dim"># every setting, with where its value comes from</p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd">omnesis sources settings imap:maya@example.com --all</span>
+            </p>
+            <p class="t-dim"># keep two years of mail and read the source again in place</p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis sources settings imap:maya@example.com --set maxAge=2y --resync</span
+              >
+            </p>
+            <p class="t-dim"># go back to the value every source of the type uses</p>
+            <p>
+              <span class="t-prompt">❯</span>
+              <span class="t-cmd"
+                >omnesis sources settings imap:maya@example.com --unset syncInterval</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          The same settings can be given while adding a source: under
+          <strong>More settings (optional)</strong> on the portal's add form, or with
+          <code>--set</code> on <code>omnesis sources add</code>. A collector older than its gateway
+          cannot take them when a source is added; the add is refused with a request to update the
+          collector, and the source can be added without them and changed afterwards. Such a
+          collector's own settings are listed without saying what changing them does. The values are
+          the <code>sources</code> entries of the configuration (see
+          <a href="operating#configuration">Operating → Configuration</a>), so
+          <code>omnesis config</code> edits the same values.
         </p>
 
         <h3 id="google-oauth-client">Google's OAuth client</h3>
@@ -2481,7 +2702,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>Resync</td>
                 <td>
                   <strong>Resync…</strong>, or <code>omnesis sources resync &lt;id&gt;</code>.<br />
-                  Reads the source again from the start, in one of two ways.
+                  Reads the source again from the start, in one of two ways. If the gateway does not
+                  list the available modes, the portal blocks resync. Update the gateway and reload
+                  the portal before trying again.
                   <strong>In place</strong>, the default, deletes nothing: each item updates the
                   record already indexed, so records keep their place, items you deleted one by one
                   stay deleted, and search keeps working meanwhile. Use it to pick up anything a
@@ -2493,10 +2716,16 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   is empty until it finishes, and items you had deleted one by one come back. Use it
                   when the indexed data must be rebuilt. The CLI asks before a from-scratch resync;
                   pass <code>--yes</code> in scripts. <strong>Resync</strong> on a source's page in
-                  the mobile apps offers the same two ways, in place selected. Pages captured by the
-                  browser extension cannot be resynced, because the gateway has nowhere to fetch
-                  them again from. A phone source has no Resync in the portal: resync it from the
-                  CLI or the mobile apps, and the phone sends its data again.
+                  the mobile apps offers the same two ways when supported. Before starting an
+                  in-place resync, the app checks that the gateway still offers it for that account.
+                  If it cannot confirm support, nothing starts. Update the gateway and reopen the
+                  account before trying again. Pages captured by the browser extension cannot be
+                  resynced, because the gateway has nowhere to fetch them again from. A phone source
+                  has no Resync in the portal: resync it from the CLI or the mobile apps. The phone
+                  sends data again on its next sync, limited to what it can still read. Wait for any
+                  current phone sync to finish before starting a resync. Older apps or gateways can
+                  let a sync already in progress overwrite the reset. A from-scratch resync can
+                  permanently lose history that the phone can no longer access.
                 </td>
               </tr>
               <tr>
@@ -2744,7 +2973,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           and leaves the others alone. In place, that member's sync progress starts over and nothing
           is deleted. From scratch applies to a per-device source only: that member's data is
           deleted and synced again. A member of a shared source is always resynced in place, because
-          the data is shared; resync the whole source to rebuild it from scratch.
+          the data is shared. Resync the whole source to rebuild it from scratch. If the selected
+          device leaves while the dialog is open, the portal cancels the request.
         </p>
         <p>
           If shared members disagree about whether an item was deleted — one reports it gone while

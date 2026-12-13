@@ -3,8 +3,8 @@
 
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { SyncCursor, SyncResult, MembershipInventoryContext } from "@omnesis/source-sdk";
 import { createGmailSource, createMockGmail, makeGmailMessage } from "./testing/mock-google.js";
+import type { SyncCursor, SyncResult, MembershipInventoryContext } from "@omnesis/source-sdk";
 
 const OLD_ID = "retained-archived-message";
 const START = Date.UTC(2026, 5, 10);

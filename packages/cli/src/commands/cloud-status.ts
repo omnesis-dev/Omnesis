@@ -53,6 +53,29 @@ export function signupInviteOnly(status: { signup?: unknown } | undefined): bool
   );
 }
 
+/** Whether the gateway's relay creates no new accounts for now. Existing accounts still connect. */
+export function signupClosed(status: { signup?: unknown } | undefined): boolean {
+  const signup: unknown = status?.signup;
+  return Boolean(
+    signup && typeof signup === "object" && (signup as { closed?: unknown }).closed === true,
+  );
+}
+
+/**
+ * Who may create an account on the gateway's relay, as the gateway last read it. The gateway
+ * reads it only while it is linked to no account, so a linked gateway's status says nothing.
+ */
+function signupLine(status: CloudStatus): string | undefined {
+  if (status.account?.linked || status.google?.linked) return undefined;
+  if (signupClosed(status))
+    return "closed: no new account can be created for now; an account you already have still connects";
+  if (signupInviteOnly(status)) return "invite only: a new account needs an invite link";
+  // Saying nothing means anyone may, but only from a gateway that has a relay to ask.
+  return status.serviceConfigured === true
+    ? "open: anyone can create an account, no invite needed"
+    : undefined;
+}
+
 /** A printable HTTPS security-check URL; no terminal controls or arbitrary navigation. */
 export function dnsVerificationUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 16_384) return undefined;
@@ -78,6 +101,10 @@ export function dnsVerificationUrl(value: unknown): string | undefined {
 /** One line for a person about to create an account on an invite-only relay. */
 export const INVITE_ONLY_LINE =
   "Omnesis accounts are invite-only for now. To create one, pass the invite link you were sent: omnesis cloud connect --invite <link>. An account you already have needs no invite.";
+
+/** One line for a person about to create an account on a relay that creates none for now. */
+export const SIGNUP_CLOSED_LINE =
+  "Omnesis accounts are closed for now. Check https://omnesis.dev for news on when they'll reopen. An account you already have still connects: omnesis cloud connect --existing.";
 
 const SIGN_IN_SOURCES: Record<string, string> = {
   "link-page": "signed in on the Omnesis account page",
@@ -253,9 +280,9 @@ export function formatCloudStatus(status: CloudStatus, version?: string): string
           : "not reported",
     ],
     ["Sign-ins on your account", String(signIns.length)],
-    ...(signupInviteOnly(status)
-      ? [["Sign-up", "invite-only: a new account needs an invite link"] as [string, string]]
-      : []),
+    ...[signupLine(status)]
+      .filter((line): line is string => line !== undefined)
+      .map((line): [string, string] => ["Sign-up", line]),
     ...signIns.map((line): [string, string] => ["", line]),
     ...(status.recovery
       ? [

@@ -26,8 +26,11 @@ test("paired relative and canonical absolute requests stay on verified adapter a
       "http://127.0.0.1:32100/status?check=1",
       expect.objectContaining({
         redirect: "error",
-        headers: expect.objectContaining({ Authorization: "Bearer cli-test-token" }),
+        headers: expect.any(Headers),
       }),
+    );
+    expect(new Headers(fetcher.mock.calls.at(-1)?.[1].headers).get("authorization")).toBe(
+      "Bearer cli-test-token",
     );
   }
 });
@@ -70,3 +73,23 @@ test("without a paired transport, requests go to the gateway URL itself", async 
   await gatewayFetch("https://direct.example.test/status");
   expect(fetcher).toHaveBeenLastCalledWith("https://direct.example.test/status", expect.anything());
 });
+
+for (const headers of [
+  { "content-type": "application/json", authorization: "Bearer override" },
+  new Headers({ "content-type": "application/json", authorization: "Bearer override" }),
+  [
+    ["content-type", "application/json"],
+    ["authorization", "Bearer override"],
+  ] as [string, string][],
+]) {
+  test("gatewayFetch overrides default headers case-insensitively for every HeadersInit form", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetcher);
+    const { gatewayFetch } = await configured();
+    await gatewayFetch("/status", { headers });
+    const sent = new Headers(fetcher.mock.calls[0]?.[1].headers);
+    expect(sent.get("content-type")).toBe("application/json");
+    expect(sent.get("authorization")).toBe("Bearer override");
+    expect(sent.get("user-agent")).toMatch(/omnesis/i);
+  });
+}

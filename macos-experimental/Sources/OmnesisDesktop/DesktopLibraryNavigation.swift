@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import SwiftUI
+
+/// A library page opened by value. Documents and people link to each other, so the reader can go
+/// document → person → document → … to any depth, as in the portal.
+enum DesktopLibraryRoute: Hashable {
+    case document(DesktopDocumentSelection)
+    case person(DesktopPersonSelection)
+    /// Choosing who else a person is; closes once merged, back to that person's page, which then
+    /// waits for the merge to show.
+    case merge(DesktopPersonSelection)
+    /// A place's own page, such as a source's page. Opened by value like the library pages, so a
+    /// document it opens stacks above it: a page pushed by a flag is replaced, not covered, when
+    /// the path grows.
+    case place(DesktopPlacePage)
+}
+
+/// A page a place builds itself. Two are the same page when their ids match.
+struct DesktopPlacePage: Hashable {
+    let id: String
+    let build: () -> AnyView
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// The pages pushed in the content area, as one list of values. Every library page opens the next
+/// one through `open(_:)`, and only `DesktopLibraryStack` turns a value into a page, so no page
+/// declares a destination of its own inside another pushed page.
+@MainActor @Observable
+final class DesktopLibraryNavigator {
+    var path: [DesktopLibraryRoute] = []
+
+    init(path: [DesktopLibraryRoute] = []) {
+        self.path = path
+    }
+
+    func open(_ route: DesktopLibraryRoute) {
+        path.append(route)
+    }
+
+    /// Goes back from `route` when it is the page in front; a page further down never closes the
+    /// pages above it this way.
+    func back(from route: DesktopLibraryRoute) {
+        if path.last == route { path.removeLast() }
+    }
+
+    /// Closes the topmost page for `route` and every page opened on top of it.
+    func close(_ route: DesktopLibraryRoute) {
+        if let index = path.lastIndex(of: route) { path.removeSubrange(index...) }
+    }
+
+    /// Pages pushed by a flag that are showing, in order, each with the path length it was shown
+    /// over. They sit above the library pages under them, so the front page can be either kind.
+    private(set) var flagPages: [(id: UUID, depth: Int)] = []
+
+    func flagPageShown(_ id: UUID) {
+        flagPages.removeAll { $0.id == id }
+        flagPages.append((id, path.count))
+    }
+
+    func flagPageHidden(_ id: UUID) {
+        flagPages.removeAll { $0.id == id }
+    }
+
+    /// Whether the library page for `route` is the page in front.
+    func isInFront(_ route: DesktopLibraryRoute) -> Bool {
+        path.last == route && flagPages.last?.depth != path.count
+    }
+
+    /// Whether the flag page `id` is the page in front.
+    func isInFront(flagPage id: UUID) -> Bool {
+        guard let last = flagPages.last else { return true }
+        return last.id == id && last.depth == path.count
+    }
+}
+
+private struct DesktopLibraryNavigatorKey: EnvironmentKey {
+    static let defaultValue: DesktopLibraryNavigator? = nil
+}
+
+extension EnvironmentValues {
+    var desktopLibraryNavigator: DesktopLibraryNavigator? {
+        get { self[DesktopLibraryNavigatorKey.self] }
+        set { self[DesktopLibraryNavigatorKey.self] = newValue }
+    }
+}
+
+/// The content area's navigation stack. Library pages are pushed by value and built here, once,
+/// for every depth. When `place` changes (another sidebar place), the pushed pages close at once.
+struct DesktopLibraryStack<Root: View>: View {
+    @State private var navigator: DesktopLibraryNavigator
+    private let place: AnyHashable?
+    private let root: Root
+
+    @MainActor init(place: AnyHashable? = nil, navigator: DesktopLibraryNavigator? = nil, @ViewBuilder root: () -> Root) {
+        _navigator = State(initialValue: navigator ?? DesktopLibraryNavigator())
+        self.place = place
+        self.root = root()
+    }
+
+    var body: some View {
+        NavigationStack(path: $navigator.path) {
+            root.navigationDestination(for: DesktopLibraryRoute.self) { route in
+                // Set on the page itself: in the split view's detail column a pushed page does not
+                // inherit the environment set around the stack.
+                DesktopLibraryPage(route: route).environment(\.desktopLibraryNavigator, navigator)
+            }
+        }
+        .environment(\.desktopLibraryNavigator, navigator)
+        .onChange(of: place) {
+            // Writing the path when nothing is pushed would still count as a change to it, and the stack would
+            // answer in the same frame as the sidebar.
+            guard !navigator.path.isEmpty else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { navigator.path.removeAll() }
+        }
+    }
+}
+
+/// One pushed library page, with the same Back keys as every other pushed page.
+private struct DesktopLibraryPage: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.desktopLibraryNavigator) private var navigator
+    let route: DesktopLibraryRoute
+
+    var body: some View {
+        page.desktopPushedPage(inFront: navigator?.isInFront(route) ?? true) { navigator?.back(from: route) }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch route {
+        case .document(let selection):
+            DesktopDocumentView(selection: selection, context: store.apiContext)
+        case .person(let selection):
+            DesktopPersonView(selection: selection, context: store.apiContext)
+        case .merge(let selection):
+            DesktopMergePickerView(person: selection, context: store.apiContext) { otherId in
+                navigator?.close(.merge(selection))
+                NotificationCenter.default.post(
+                    name: .desktopPeopleMerged, object: DesktopPeopleMerge(personId: selection.id, otherId: otherId)
+                )
+            }
+        case .place(let page):
+            page.build()
+        }
+    }
+}

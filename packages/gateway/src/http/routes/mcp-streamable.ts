@@ -48,7 +48,7 @@ import {
   renderDirectMcpInstructions,
   type DirectMcpServerManifest,
 } from "../../mcp/direct-server.js";
-import { getAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer-boundary.js";
+import { getMcpAnswerBoundary, submitAnswerBoundaryWithProfile } from "../answer-boundary.js";
 import { BadRequestError, ForbiddenError, HttpError } from "../errors.js";
 import { eventsCapabilities, registerMcpEventsHandlers } from "../../mcp/events/server.js";
 import {
@@ -93,11 +93,11 @@ import {
   type DirectMcpExecutionBoundary,
 } from "../../mcp/direct-execution-boundary.js";
 import { HOST_IDENTITY_HEADER } from "../../access/host-identity.js";
+import { AnswerTaskFailedError, type AnswerService } from "../../privacy/answer-service.js";
 import { clientIp } from "./admin/internals.js";
-import { mapAnswerError } from "./agent.js";
+import { answerProviderUnavailable, mapAnswerError } from "./agent.js";
 import type { AppendDirectAuditEventInput } from "../../privacy/store.js";
 import type { OmnesisNotesRuntime } from "../../sources/omnesis-notes/index.js";
-import type { AnswerService } from "../../privacy/answer-service.js";
 import type {
   AccessCapability,
   McpAuditCapability,
@@ -587,6 +587,7 @@ function createUnifiedHandler(
       // once it declares it understands them (see ANSWER_CITATIONS_META_KEY).
       const includeCitations = (citationsDeclared: boolean | undefined) =>
         !activeExecutionDeviceId || citationsDeclared === true;
+      const includePending = (pendingDeclared: boolean | undefined) => pendingDeclared === true;
 
       // On a connection bound to an agent host, the verified agent keeps its
       // own watches: every watch call, event subscription and question about
@@ -723,10 +724,12 @@ function createUnifiedHandler(
           "/mcp",
           options?.signal,
           {
+            allowPending: includePending(options?.pendingDeclared),
             release: firingRelease(service, firingId, egressAudit, citations),
             ...(citations ? { includeCitations: true } : {}),
           },
         );
+        if (egress.response.status === "pending") return { response: egress.response, profile };
         // Read once the firing's authority admitted this caller, which is
         // what decides who may read a watch's instructions.
         const watch = service.firingWatchContext(authority.watchId);
@@ -781,19 +784,25 @@ function createUnifiedHandler(
                       "/mcp",
                       options?.signal,
                       {
+                        allowPending: includePending(options?.pendingDeclared),
                         ...(egressAudit ? { mcpInvocationAudit: egressAudit } : {}),
                         ...(includeCitations(options?.citationsDeclared)
                           ? { includeCitations: true }
                           : {}),
                       },
                     );
+                    if (answerAuthorization?.scopePolicies.length)
+                      answerService.assertTaskScopeCurrent(
+                        egress.response.taskId,
+                        answerAuthorization,
+                      );
                     return { response: egress.response, profile };
                   } catch (error) {
                     throw asAnswerHttpError(error);
                   }
                 },
                 undefined,
-                true,
+                (result) => result.response.status !== "pending",
               );
             },
             async getTask(taskId, options) {
@@ -812,13 +821,13 @@ function createUnifiedHandler(
                     const firingTask = firingService
                       ? firingService.firingTask(connectionCaller, taskId)
                       : null;
-                    const egress = await getAnswerBoundary(
+                    const egress = await getMcpAnswerBoundary(
                       answerService,
                       taskId,
                       firingTask?.ownerId ?? ownerId,
-                      "/mcp",
                       options?.signal,
                       {
+                        allowPending: includePending(options?.pendingDeclared),
                         ...(options?.waitSeconds ? { waitSeconds: options.waitSeconds } : {}),
                         ...(citations ? { includeCitations: true } : {}),
                         ...(firingTask && firingService
@@ -835,13 +844,21 @@ function createUnifiedHandler(
                             : {}),
                       },
                     );
+                    // A firing's task is released through the firing's own
+                    // boundary; every other task is checked against this
+                    // connection's filters as they stand now.
+                    if (!firingTask && answerAuthorization?.scopePolicies.length)
+                      answerService.assertTaskScopeCurrent(
+                        egress.response.taskId,
+                        answerAuthorization,
+                      );
                     return egress.response;
                   } catch (error) {
                     throw asAnswerHttpError(error);
                   }
                 },
                 undefined,
-                true,
+                (result) => result.status !== "pending",
               );
             },
           },
@@ -868,6 +885,7 @@ function createUnifiedHandler(
                 ...(grouping.conversationId ? { conversationId: grouping.conversationId } : {}),
                 ...(grouping.workflowId ? { workflowId: grouping.workflowId } : {}),
               };
+              const scopeCapture = deps.directBoundary!.captureScope(directAuthorization!);
               try {
                 const result = await auditedInvocation(
                   deps,
@@ -886,6 +904,7 @@ function createUnifiedHandler(
                       ...(options?.timeZone ? { timeZone: options.timeZone } : {}),
                       rateAlreadyCharged: false,
                       authorization: directAuthorization!,
+                      ...(scopeCapture ? { scopeReads: scopeCapture.observer } : {}),
                     }),
                   (result) => (result.kind === "error" ? "refused" : "ok"),
                 );
@@ -894,6 +913,7 @@ function createUnifiedHandler(
                   outcome: result.kind === "error" ? "refused" : "ok",
                   result,
                 });
+                scopeCapture?.assertCurrent();
                 return result;
               } catch (error) {
                 await recordDirectTranscript(deps, auth, {
@@ -1249,7 +1269,7 @@ async function auditedInvocation<T>(
   signal: AbortSignal | undefined,
   invoke: (egressAudit?: McpToolInvocationAuditInput) => Promise<T>,
   classify: (result: T) => McpInvocationAuditOutcome = () => "ok",
-  auditAtEgress = false,
+  auditAtEgress: boolean | ((result: T) => boolean) = false,
   /** What the call was about, from what it named or, on success, returned. */
   subjectOf?: (result: T | undefined) => McpToolInvocationSubject | undefined,
   /**
@@ -1316,7 +1336,7 @@ async function auditedInvocation<T>(
   // A successful corpus read is not released until its durable attribution
   // row lands. Keep this outside the invocation catch so a writer outage does
   // not generate a misleading second "failed invocation" audit attempt.
-  if (!auditAtEgress) {
+  if (!auditAtEgress || (typeof auditAtEgress === "function" && !auditAtEgress(result))) {
     const subject = subjectOf?.(result);
     await deps.recordMcpToolInvocation({
       ...auditBase,
@@ -1629,5 +1649,11 @@ function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {
     mapped.detail && typeof mapped.detail === "object" && !Array.isArray(mapped.detail)
       ? (mapped.detail as Readonly<Record<string, unknown>>)
       : null;
-  return new AnswerMcpGatewayError(mapped.status, mapped.code, detail);
+  const failure =
+    error instanceof AnswerTaskFailedError
+      ? "task_failed"
+      : answerProviderUnavailable(error)
+        ? "provider_unavailable"
+        : undefined;
+  return new AnswerMcpGatewayError(mapped.status, mapped.code, detail, failure);
 }

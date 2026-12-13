@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import realApple, { AppleCalendarSource, AppleCallLogSource } from "@omnesis/provider-apple";
-import { defineProvider } from "@omnesis/source-sdk";
+import realApple, {
+  AppleCalendarSource,
+  AppleCallLogSource,
+  IMESSAGE_CHAT_FIELD,
+} from "@omnesis/provider-apple";
+import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import {
+  ChatRoster,
+  loadChatRosterFixtures,
+  registerChatRoster,
+  unregisterChatRoster,
   fakeLocalFlow,
   getPerson,
   loadCast,
@@ -203,8 +211,8 @@ export default defineProvider<Record<string, never>>({
         // fixtures are the ones that name preview images.
         const offerPreviews =
           s.id === "apple-imessage" ? chatPreviewOfferer(loadChats(), host?.previews) : () => {};
-        return {
-          async sync(cursor) {
+        const instance = {
+          async sync(cursor: SynthCursor | null) {
             const page = syncFromFixture(
               entries,
               cursor,
@@ -215,6 +223,16 @@ export default defineProvider<Record<string, never>>({
             return page;
           },
         };
+        if (s.id !== "apple-imessage") return instance;
+        const roster = new ChatRoster(loadChatRosterFixtures("apple-imessage", loadChats()), [
+          "phone",
+          "email",
+        ]);
+        registerChatRoster(String(sourceId), roster);
+        return withFilterLists(
+          { ...instance, dispose: async () => unregisterChatRoster(String(sourceId)) },
+          { [IMESSAGE_CHAT_FIELD]: () => roster.list() },
+        );
       },
     };
   }),

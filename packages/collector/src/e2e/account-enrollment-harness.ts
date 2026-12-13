@@ -31,6 +31,7 @@ import {
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ import {
   type Page,
 } from "playwright";
 import { createWindowsPrivateFile, ownedProcessCleanupReceipt } from "@omnesis/core";
-import { E2EHarness } from "./harness.js";
+import { E2EHarness, type HarnessOptions } from "./harness.js";
 import { writeNoBrowserPreload } from "./enrollment-browser-fixture.js";
 import { e2eGatewayEnv, e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env.js";
 import { killSubprocessGroup, registerSubprocessGroup } from "./subprocess-reaper.js";
@@ -197,6 +198,12 @@ export interface WorldOptions {
   google?: boolean;
   /** More relay settings, applied last (for example lower per-client sign-in limits). */
   extraEnv?: NodeJS.ProcessEnv;
+  /**
+   * A stand-in for Cloudflare Flagship's API on loopback, whose `signup-policy` flag then decides
+   * the relay's sign-up policy; `signupPolicy` is the fallback before the relay first reads it.
+   * The relay is given this world's invite key too, as a flag requires.
+   */
+  signupFlagApi?: string;
   /** Also serve the relay's metrics, on a port the world chooses (`metricsPort`). */
   metrics?: boolean;
   /**
@@ -425,8 +432,11 @@ export class EnrollmentWorld {
         OMNESIS_CLOUD_RELAY_MAX_CONCURRENT_GATEWAY_LOGINS_PER_CLIENT: "32",
         OMNESIS_CLOUD_RELAY_MAX_STREAMS_PER_CLIENT: "256",
         OMNESIS_CLOUD_RELAY_MAX_STREAMS_PER_CLIENT_PER_GATEWAY: "16",
-        ...(this.options.signupPolicy === "invite"
+        ...(this.options.signupPolicy === "invite" || this.options.signupFlagApi
           ? { OMNESIS_CLOUD_RELAY_INVITE_KEYS: invitePublicKeyValue(this.inviteKey.publicKey) }
+          : {}),
+        ...(this.options.signupFlagApi
+          ? { OMNESIS_CLOUD_RELAY_SIGNUP_FLAGSHIP_FILE: this.signupFlagFile() }
           : {}),
         ...this.googleEnv(),
         ...(this.google
@@ -476,6 +486,22 @@ export class EnrollmentWorld {
     } finally {
       clearTimeout(readyTimer);
     }
+  }
+
+  /** The private file naming the stand-in flag, written for each relay start. */
+  private signupFlagFile(): string {
+    const file = join(this.directory, "signup-flag.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        accountId: "0123456789abcdef0123456789abcdef",
+        appId: "00000000-0000-4000-8000-00000000f1a9",
+        token: "fictional-flag-evaluate-token",
+        apiBase: this.options.signupFlagApi,
+      }),
+      { mode: 0o600 },
+    );
+    return file;
   }
 
   relayLog(): string {
@@ -877,7 +903,12 @@ export class EnrollmentGateway {
   static async start(
     world: EnrollmentWorld,
     name: string,
-    options: { sct?: boolean; extraEnv?: NodeJS.ProcessEnv } = {},
+    options: {
+      sct?: boolean;
+      extraEnv?: NodeJS.ProcessEnv;
+      prepareGateway?: (harness: E2EHarness) => Promise<void>;
+      readGatewayToken?: HarnessOptions["readGatewayToken"];
+    } = {},
   ): Promise<EnrollmentGateway> {
     const directory = join(world.directory, `gateway-${name}`);
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -940,6 +971,7 @@ export class EnrollmentGateway {
           : Object.assign(failure, { cleanupFailure: receipt.failure });
       }
       gateway.harness = new EnrollmentHarness({
+        readGatewayToken: options.readGatewayToken,
         extraGatewayEnv: {
           ...world.clientEnv(),
           ...relayEnv,
@@ -955,6 +987,7 @@ export class EnrollmentGateway {
         providerType: "mock-relay",
         accountId: "fictional",
       });
+      await options.prepareGateway?.(gateway.harness);
       await gateway.harness.start();
       await waitFor(
         async () => (await gateway.status()).tunnel.state === "online",

@@ -283,6 +283,13 @@ public protocol OmnesisSource: Sendable {
     /// pass — and so every short background wake — starts with what matters
     /// most rather than wherever an interrupted pass left off.
     func beginPass(cursor: SyncCursor?) -> SyncCursor?
+
+    /// What a pass that completed with `cursor` can say about the history
+    /// the gateway holds for this source, published beside the completed
+    /// status. A source whose first read of its history spans many passes
+    /// says how far it has got, so a source the gateway already calls up to
+    /// date is not read as holding everything. `nil` is the healthy answer.
+    func coverage(afterPass cursor: SyncCursor?) async -> CollectorCore.CoverageClaim?
 }
 
 extension OmnesisSource {
@@ -294,6 +301,10 @@ extension OmnesisSource {
 
     public func beginPass(cursor: SyncCursor?) -> SyncCursor? {
         cursor
+    }
+
+    public func coverage(afterPass _: SyncCursor?) async -> CollectorCore.CoverageClaim? {
+        nil
     }
 
     public var multiDeviceMode: SourceMultiDeviceMode {

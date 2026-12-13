@@ -116,7 +116,9 @@ test.each([
       if (phase === "account") throw failure;
       return expected;
     });
-    const lookup = vi.fn(async () => [] as string[]);
+    const lookup = vi.fn(async () => [
+      "letsencrypt.org; accounturi=https://ca.example.test/acme/acct/666",
+    ]);
     const drift = vi.fn(async () => {
       throw failure;
     });
@@ -156,7 +158,7 @@ test("an ordinary failed CAA account lookup remains retryable", async () => {
     configDir: "invented-fixture",
     identity: () => undefined,
     caa,
-    caaLookup: async () => [],
+    caaLookup: async () => ["letsencrypt.org; accounturi=https://ca.example.test/acme/acct/666"],
     onCaaDrift: drift,
   });
   try {

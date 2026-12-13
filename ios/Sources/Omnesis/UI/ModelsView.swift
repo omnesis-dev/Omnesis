@@ -530,9 +530,6 @@ private struct CapabilityCard: View {
                     Text(cap.title)
                         .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Theme.textPrimary)
-                    if cap.experimental {
-                        ExperimentalTag()
-                    }
                     stateBadge
                 }
                 assignmentLine

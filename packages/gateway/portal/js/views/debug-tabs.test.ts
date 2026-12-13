@@ -29,8 +29,7 @@ vi.mock("./doctor.js", () => ({ DoctorTab: () => h("div", { class: "stub-doctor"
 vi.mock("./data.js", () => ({ DataView: () => h("div", { class: "stub-data" }) }));
 vi.mock("./sql.js", () => ({ SqlView: () => h("div", { class: "stub-sql" }) }));
 vi.mock("./watch-debug.js", () => ({
-  WatchDebugTab: ({ watchId }: { watchId: string }) =>
-    h("div", { class: "stub-watch", "data-watch-id": watchId }),
+  WatchDebugTab: () => h("div", { class: "stub-watch" }),
 }));
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
@@ -131,14 +130,14 @@ describe("Debug tab bar", () => {
     expect(host.querySelector(".stub-cognition")).not.toBeNull();
   });
 
-  test("the Watch tab is gated the same way, and carries the watch id it was given", async () => {
-    await mount({ tab: "watch", experimental: false, watchDebugId: "watch-01" });
+  test("the Watch tab is gated the same way", async () => {
+    await mount({ tab: "watch", experimental: false });
     expect(host.querySelector(".stub-watch")).toBeNull();
     expect(activeTabLabel()).toBe("Tables");
 
-    await mount({ tab: "watch", experimental: true, watchDebugId: "watch-01" });
+    await mount({ tab: "watch", experimental: true });
     expect(activeTabLabel()).toBe("Watch runtime");
-    expect(host.querySelector(".stub-watch")?.getAttribute("data-watch-id")).toBe("watch-01");
+    expect(host.querySelector(".stub-watch")).not.toBeNull();
   });
 
   test("an unrenderable tab shows the default without claiming to be it", async () => {

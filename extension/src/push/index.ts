@@ -49,6 +49,7 @@ export {
   isIpLiteral,
   readGatewayVersion,
   GatewayUrlError,
+  PairingKindMismatchError,
   PairingOutcomeUnknownError,
   minimumGatewayVersionFor,
 } from "./pairing.js";

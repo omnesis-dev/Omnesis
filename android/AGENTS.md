@@ -147,6 +147,15 @@ Gradle and stages them under `android/build/robolectric-runtime` before JVM test
 Robolectric reads that directory without downloading artifacts inside test JVMs;
 Gradle owns dependency caching, repository access and download failures.
 
+Project dependencies try Google's hosted Maven Central mirror before Central;
+plugin repositories retain their separate configuration. Missing mirror metadata
+(404) can fall through to Central, but a mirror server failure can stop resolution.
+Once metadata comes from a repository, Gradle also looks there for its artifacts,
+so an absent artifact does not guarantee fallback to another repository.
+The Android CI repository fixture uses the committed settings and prepared,
+checksummed Gradle distribution with loopback-only artifact servers to verify
+rate-limit isolation, metadata fallback, offline reuse and fail-closed behavior.
+
 The inventory includes explicit test SDKs and the manifest default SDK 26 used
 by library tests without a `@Config` SDK override. When updating Robolectric,
 changing a manifest default or adding a tested SDK level, update the coordinates in

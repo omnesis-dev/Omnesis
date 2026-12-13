@@ -20,6 +20,8 @@
   --text-primary: #e6edf3;
   --text-secondary: #aab6c5;
   --text-muted: #96a0ab;
+  /* A permission a level does not hold: outline and label of its pill. */
+  --capability-off: var(--text-secondary);
   --text-link: #58a6ff;
 
   --accent: #75b5ff;

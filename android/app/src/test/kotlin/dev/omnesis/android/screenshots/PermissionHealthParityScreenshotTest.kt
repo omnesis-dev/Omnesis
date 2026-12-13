@@ -107,6 +107,8 @@ class PermissionHealthParityScreenshotTest {
     @Test fun notification_missing_client_dark() = captureNotificationSetup("notification_missing_client_dark", true, NotificationSetupIssue.CLIENT_CONFIG)
     @Test fun notification_missing_gateway_light() = captureNotificationSetup("notification_missing_gateway_light", false, NotificationSetupIssue.DIRECT_CREDENTIAL)
     @Test fun notification_missing_gateway_dark() = captureNotificationSetup("notification_missing_gateway_dark", true, NotificationSetupIssue.DIRECT_CREDENTIAL)
+    @Test fun notification_test_build_light() = captureNotificationSetup("notification_test_build_light", false, NotificationSetupIssue.TEST_BUILD)
+    @Test fun notification_test_build_dark() = captureNotificationSetup("notification_test_build_dark", true, NotificationSetupIssue.TEST_BUILD)
 
     private fun captureGlobal(name: String, dark: Boolean) {
         captureRoboImage(filePath = "src/test/roborazzi/$name.png") {

@@ -3,10 +3,16 @@
 
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 90_000 });
 
 const PROVIDER = ProviderId("notes-synth");
 const SOURCE = SourceId("notes-synth:coverage@example.com");
@@ -153,4 +159,4 @@ test("certified membership deletes retained old history only after fresh corrobo
   } finally {
     await harness.destroy();
   }
-}, 180_000);
+});

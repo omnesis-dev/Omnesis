@@ -32,6 +32,7 @@
 //                  (both only for a source whose type lets several devices
 //                  contribute; the Device cell then lists one line per member)
 
+import { SourceFilterReadinessSummary } from "../components/source-filter-fields.js";
 import { html } from "htm/preact";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import {
@@ -57,7 +58,12 @@ import { navigate } from "../lib/router.js";
 import { ADD_SOURCE_PATH } from "./add-source.js";
 import { ExtensionPromoCard, shouldShowExtensionPromo } from "../components/extension-promo.js";
 import { IosPromoCard } from "../components/ios-promo.js";
-import { SourceSettingsModal, sourceSettingsSections } from "../components/source-settings.js";
+import {
+  SourceSettingsModal,
+  sourceHasSettingsDialog,
+  sourceSettingsSections,
+} from "../components/source-settings.js";
+import { isBrowserCaptureDescriptor } from "../components/browser-capture-settings.js";
 import { AndroidPromoCard } from "../components/android-promo.js";
 import { shouldShowMobilePromos } from "../components/mobile-promo.js";
 import { AgentPromoCard, useAgentPromoVisible } from "../components/agent-promo.js";
@@ -616,9 +622,6 @@ export function SourcesView({ demo = false } = {}) {
   // sourceType → historyImport spec, for sources that support a one-time
   // backup/artifact import. Drives the "Import full history" action.
   const [importSpecByType, setImportSpecByType] = useState({});
-  // Source types whose descriptors declare `documentPreviews`, which gives
-  // their sources the switch for saving previews.
-  const [previewTypes, setPreviewTypes] = useState(() => new Set());
   // The source whose settings dialog is open, by id.
   const [settingsFor, setSettingsFor] = useState(null);
   const [importState, setImportState] = useState(null); // { sourceId, spec } | null
@@ -677,15 +680,16 @@ export function SourcesView({ demo = false } = {}) {
       // generic noun.
       const primaryCountByType = {};
       const descriptorUnitByType = {};
-      const previewTypeIds = new Set();
+      // The type capturing browsers write to, whose settings dialog also
+      // carries their shared capture settings.
+      const browserCaptureTypes = new Set();
       for (const d of descriptorsRes.items || []) {
         if (d.historyImport) importSpecs[d.id] = d.historyImport;
-        if (d.documentPreviews === true) previewTypeIds.add(d.id);
+        if (isBrowserCaptureDescriptor(d)) browserCaptureTypes.add(d.id);
         if (d.primaryCount) primaryCountByType[d.id] = d.primaryCount;
         if (d.unitName) descriptorUnitByType[d.id] = d.unitName;
       }
       setImportSpecByType(importSpecs);
-      setPreviewTypes(previewTypeIds);
 
       const registered = registeredRes.items || [];
       const pendingRemovals = registeredRes.pendingRemovals || [];
@@ -718,8 +722,12 @@ export function SourcesView({ demo = false } = {}) {
           joinCandidates: Array.isArray(r.joinCandidates) ? r.joinCandidates : undefined,
           enabled: r.enabled,
           pushBased: !!r.pushBased,
-          // The modes a resync of the whole source offers; absent, both.
+          // An absent list means the gateway has not advertised resync mode support.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
+          // Whether the source has a setting to show; a gateway that does
+          // not say leaves it absent, which reads as yes.
+          hasSettings: typeof r.hasSettings === "boolean" ? r.hasSettings : undefined,
+          browserCapture: browserCaptureTypes.has(r.type),
           registered: true,
           discoveredOnly: false,
           syncStatus: null,
@@ -1003,8 +1011,7 @@ export function SourcesView({ demo = false } = {}) {
 
   function renderSourceRow(s, { grouped = false, label = sourceLabel(s.id) } = {}) {
     const importSpec = importSpecByType[s.type];
-    const hasSettings =
-      !s.internal && !s.archived && sourceSettingsSections(s, previewTypes).length > 0;
+    const hasSettings = sourceHasSettingsDialog(s);
     return html`
       <${SourceRow}
         key=${s.id}
@@ -1163,7 +1170,7 @@ export function SourcesView({ demo = false } = {}) {
         key=${`settings:${settingsSourceRow.id}`}
         source=${settingsSourceRow}
         label=${sourceLabel(settingsSourceRow.id)}
-        sections=${sourceSettingsSections(settingsSourceRow, previewTypes)}
+        sections=${sourceSettingsSections(settingsSourceRow)}
         onClose=${() => setSettingsFor(null)}
       />`}
 
@@ -1363,6 +1370,7 @@ function SourceRow({
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
+        ${!s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
       </td>
       <td class="source-num">
         ${fmtNumber(s.displayCount ?? s.documentCount)}

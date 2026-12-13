@@ -7,7 +7,7 @@
  * The write-epoch fence refuses a page whose author claimed authority before
  * the source was wiped. A collector participates in that protocol: it
  * claims an attempt, is handed the epoch, and quotes it back on every write.
- * A phone does not — the iOS and Android clients hold `write:<source-type>`
+ * A legacy phone does not — the iOS and Android clients hold `write:<source-type>`
  * rather than `write:*`, never call the attempt routes, and post a bare
  * cursor. For those scoped writers the gateway supplies the epoch itself,
  * reading the row's current value instead of failing the fence on an absent
@@ -56,15 +56,15 @@ describe("a phone's cursor write authority", () => {
     }
   };
 
-  /** Post a cursor the way a phone does: its own token, no `writeEpoch`. */
-  const postCursorAsPhone = async (cursor: Record<string, unknown>) => {
+  /** Post a cursor using the phone's own token, with or without an epoch. */
+  const postCursorAsPhone = async (cursor: Record<string, unknown>, writeEpoch?: number) => {
     const res = await fetch(`${harness.gatewayUrl}/sync-state/${encodeURIComponent(HEALTH)}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${phone.token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ cursor }),
+      body: JSON.stringify({ cursor, writeEpoch }),
     });
     expect(res.status).toBe(200);
     return (await res.json()) as { ok: boolean; rejected?: boolean };
@@ -75,7 +75,7 @@ describe("a phone's cursor write authority", () => {
       headers: { Authorization: `Bearer ${phone.token}` },
     });
     expect(res.status).toBe(200);
-    return (await res.json()) as { cursor?: Record<string, unknown> | null };
+    return (await res.json()) as { cursor?: Record<string, unknown> | null; wipeEpoch: number };
   };
 
   test("the phone hosts the source as a scoped writer", () => {
@@ -111,4 +111,30 @@ describe("a phone's cursor write authority", () => {
     expect(await postCursorAsPhone(cursor)).toEqual({ ok: true });
     expect((await cursorAsPhone()).cursor).toMatchObject(cursor);
   }, 60_000);
+
+  test.each(["from-scratch", "in-place"])(
+    "%s rejects a late phone cursor quoting the previous epoch",
+    async (mode) => {
+      const before = await cursorAsPhone();
+      const res = await harness.gatewayFetch(
+        `/admin/sources/${encodeURIComponent(HEALTH)}/resync`,
+        {
+          method: "POST",
+          body: JSON.stringify({ mode }),
+        },
+      );
+      expect(res.status).toBe(200);
+      const reset = await cursorAsPhone();
+      expect(reset.wipeEpoch).toBeGreaterThan(before.wipeEpoch);
+      expect(reset.cursor).toBeNull();
+      expect(await postCursorAsPhone({ anchor: "stale" }, before.wipeEpoch)).toEqual({
+        ok: false,
+        rejected: true,
+      });
+      expect((await cursorAsPhone()).cursor).toBeNull();
+      expect(await postCursorAsPhone({ anchor: "fresh" }, reset.wipeEpoch)).toEqual({ ok: true });
+      expect((await cursorAsPhone()).cursor).toEqual({ anchor: "fresh" });
+    },
+    60_000,
+  );
 });

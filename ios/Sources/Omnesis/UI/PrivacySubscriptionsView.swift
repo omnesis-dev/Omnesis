@@ -60,6 +60,10 @@ struct PrivacySubscriptionApprovalDetailView: View {
     @State private var loadedClient: PrivacyClient?
     /// Approving will ask for the owner's passkey on the gateway's page.
     @State private var stepUpRequired = false
+    /// An answer on the watch's Claude task on its way to the gateway.
+    @State private var taskBusy: PrivacyWatchTaskAction?
+    /// Why the last answer on the task did not go through.
+    @State private var taskMessage: String?
     private let isPreview: Bool
 
     init(approvalId: String, onResolved: @escaping () -> Void) {
@@ -89,8 +93,11 @@ struct PrivacySubscriptionApprovalDetailView: View {
 
     var body: some View {
         Group {
-            if loading {
+            // A re-read keeps the request on screen; only the first read, with
+            // nothing to show yet, is a loading screen.
+            if loading, detail == nil {
                 ProgressView("Loading watch request…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError, detail == nil {
                 GatewayErrorView(
                     context: "load the watch request",
@@ -103,9 +110,16 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         PrivacyWatchRequestHeader(detail: detail)
                         if detail.status == "pending" {
                             privacyBanner
+                        } else {
+                            decidedBanner(detail)
                         }
                         if let task = detail.deliverTo {
-                            PrivacyWatchTaskSection(task: task)
+                            PrivacyWatchTaskSection(
+                                task: task,
+                                requestPending: detail.status == "pending",
+                                actions: taskActions(detail),
+                                onAction: { action in Task { await answerTask(action, task: task) } }
+                            )
                         }
                         if let estimate = detail.firingEstimate {
                             trustedTextSection(title: "Expected activity", text: estimate.explanation)
@@ -173,13 +187,17 @@ struct PrivacySubscriptionApprovalDetailView: View {
                 : "Watch request"
         )
         .navigationBarTitleDisplayMode(.inline)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
         .background(Theme.bgPrimary.ignoresSafeArea())
         .task(id: store.privacy.map(ObjectIdentifier.init)) {
             guard !isPreview else { return }
             gate.invalidate()
             busy = nil
-            detail = nil
-            await load()
+            // Another gateway's request is not this one: only a new client
+            // clears what is shown.
+            if loadedClient !== store.privacy { detail = nil }
+            await load(showsProgress: detail == nil)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refresh() }
@@ -234,37 +252,6 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
-    private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
-        FlatSection("Approval envelope") {
-            metadataRow("Owner", detail.integration.displayName)
-            if let device = detail.integrationDevice {
-                metadataRow("Owner device", device.name)
-            } else if let connection = detail.connection {
-                metadataRow("Connected app", connection.name)
-            }
-            metadataRow("Workflow", detail.workflow.name)
-            metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
-            metadataRow("Disclosure", detail.interpretedCondition.pushDetail)
-            metadataRow("Expires", detail.expiresAt > 0 ? subscriptionDate(detail.expiresAt) : "Never")
-            metadataRow("Revision", detail.revision.formatted())
-            metadataRow("Policy", shortSubscriptionId(detail.policyRevision))
-            if !detail.categories.isEmpty {
-                metadataRow("Categories", detail.categories.joined(separator: ", "))
-            }
-        }
-    }
-
-    private func metadataRow(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label).foregroundStyle(Theme.textSecondary)
-            Spacer()
-            Text(value)
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.trailing)
-        }
-        .scaledFont(size: 12)
-    }
-
     /// Approve and deny. A request showing a task waiting for the owner
     /// approves the watch and the task together.
     private func actionButtons(confirmsTask: Bool) -> some View {
@@ -299,14 +286,54 @@ struct PrivacySubscriptionApprovalDetailView: View {
         }
     }
 
-    private func refresh() {
-        guard !isPreview, busy == nil else { return }
-        Task { await load() }
+    /// The answers on a task still waiting once the request is decided, where
+    /// the gateway takes them from this app.
+    private func taskActions(_ detail: PrivacySubscriptionApprovalDetail) -> PrivacyWatchTaskActionsState? {
+        guard watchTaskActionsOffered(
+            task: detail.deliverTo,
+            requestStatus: detail.status,
+            capabilities: store.statusSnapshot?.capabilities
+        ) else { return nil }
+        return PrivacyWatchTaskActionsState(busy: taskBusy, message: taskMessage)
     }
 
-    private func load() async {
+    /// Confirm or remove the watch's Claude task, then re-read the request so
+    /// the section shows what the gateway now holds: a re-read also settles a
+    /// lost response, and a task that no longer waits drops its answers.
+    private func answerTask(_ action: PrivacyWatchTaskAction, task: PrivacyWatchTaskDestination) async {
+        guard taskBusy == nil, busy == nil, let client = store.watches else { return }
+        taskBusy = action
+        taskMessage = nil
+        do {
+            switch action {
+            case .confirm:
+                try await client.confirmWatchTask(watchId: task.watchId, stepUp: StepUpSystemBrowser.confirm)
+            case .remove:
+                try await client.removeWatchTask(watchId: task.watchId, awaitingHookId: task.hookId)
+            }
+        } catch is CancellationError {
+            taskBusy = nil
+            return
+        } catch {
+            taskMessage = watchTaskActionFailure(error)
+        }
+        taskBusy = nil
+        await load(showsProgress: false)
+        await store.refreshPrivacyPendingCount()
+    }
+
+    /// Re-reads the request on returning to the app and on every signal,
+    /// keeping it on screen meanwhile: a reconnect must not blank a request
+    /// the owner is reading.
+    private func refresh() {
+        guard !isPreview, busy == nil, taskBusy == nil else { return }
+        Task { await load(showsProgress: detail == nil) }
+    }
+
+    /// `showsProgress` false keeps the page on screen while it is re-read.
+    private func load(showsProgress: Bool = true) async {
         guard let request = gate.beginLoad(resolutionInFlight: busy != nil) else { return }
-        loading = true
+        if showsProgress { loading = true }
         loadError = nil
         defer {
             if gate.owns(request) {
@@ -383,6 +410,59 @@ struct PrivacySubscriptionApprovalDetailView: View {
         } catch {
             if gate.owns(request), store.privacy === client { actionError = error }
         }
+    }
+}
+
+/// The parts of the request page that read only the request.
+@available(iOS 17.0, *)
+extension PrivacySubscriptionApprovalDetailView {
+    /// What was decided, once the request no longer waits.
+    @ViewBuilder
+    private func decidedBanner(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
+        if let sentence = watchApprovalDecidedSentence(detail) {
+            Label(sentence, systemImage: detail.status == "approved" ? "checkmark.circle" : "xmark.circle")
+                .scaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(Theme.textPrimary)
+                .padding(Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.bgSecondary)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Radius.medium).stroke(Theme.border, lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+                .accessibilityIdentifier("watch-request-decided")
+        }
+    }
+
+    private func metadata(_ detail: PrivacySubscriptionApprovalDetail) -> some View {
+        FlatSection("Approval envelope") {
+            metadataRow("Owner", detail.integration.displayName)
+            if let device = detail.integrationDevice {
+                metadataRow("Owner device", device.name)
+            } else if let connection = detail.connection {
+                metadataRow("Connected app", connection.name)
+            }
+            metadataRow("Workflow", detail.workflow.name)
+            metadataRow("Workflow handle", shortSubscriptionId(detail.workflowHandle))
+            metadataRow("Disclosure", detail.interpretedCondition.pushDetail)
+            metadataRow("Expires", detail.expiresAt > 0 ? subscriptionDate(detail.expiresAt) : "Never")
+            metadataRow("Revision", detail.revision.formatted())
+            metadataRow("Policy", shortSubscriptionId(detail.policyRevision))
+            if !detail.categories.isEmpty {
+                metadataRow("Categories", detail.categories.joined(separator: ", "))
+            }
+        }
+    }
+
+    private func metadataRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label).foregroundStyle(Theme.textSecondary)
+            Spacer()
+            Text(value)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.trailing)
+        }
+        .scaledFont(size: 12)
     }
 }
 
@@ -496,6 +576,26 @@ private func subscriptionRelativeDate(_ millis: Int64) -> String {
     NavigationStack {
         PrivacySubscriptionApprovalDetailView(
             previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskDetail
+        )
+    }
+    .environment(AppStore.preview())
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task still waiting") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
+        )
+    }
+    .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotWatchTaskConfirm))
+    .omnesisColorScheme()
+}
+
+#Preview("Subscription approval - Claude task, portal only") {
+    NavigationStack {
+        PrivacySubscriptionApprovalDetailView(
+            previewDetail: PreviewMocks.subscriptionApprovalClaudeTaskApprovedDetail
         )
     }
     .environment(AppStore.preview())

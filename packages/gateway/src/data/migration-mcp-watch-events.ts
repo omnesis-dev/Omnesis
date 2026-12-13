@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createWatchDecisionAuditIndex } from "./migration-watch-decision-audit.js";
+import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { createWatchCompileEstimatesTable } from "./migration-watch-lifecycle.js";
 import type { Db } from "./types.js";
 
@@ -382,4 +383,5 @@ export function createMcpEventTables(db: Db): void {
     `);
     createWatchDecisionAuditIndex(db);
   }
+  createWatchActivityByWatchIndexes(db);
 }

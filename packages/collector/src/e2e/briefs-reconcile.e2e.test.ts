@@ -37,7 +37,7 @@
  */
 
 import "./synth-env.js";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import Database from "better-sqlite3";
 import { enqueueKnowledgeWork } from "../../../gateway/src/brain/knowledge/work.js";
@@ -64,6 +64,11 @@ import {
   waitFor,
 } from "./briefs-scorecard.js";
 import { startScriptedLoopModelServer, type ScriptedLoopModelServer } from "./fake-loop-model.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 // Compress the engine cadences (read by the spawned gateway from its env,
 // which inherits ours). Durations like debounce come from the `brain`
@@ -240,7 +245,7 @@ describe("Conversation debounce without historical discovery", () => {
       await harness.destroy();
       await server.close();
     }
-  }, 90_000);
+  });
 });
 
 describe("Brain reconcile quality on loops-test-life (scripted backend)", () => {

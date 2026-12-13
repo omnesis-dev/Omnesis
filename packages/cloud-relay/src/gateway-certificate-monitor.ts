@@ -23,6 +23,8 @@ export type GatewayCertificateMonitorStatus = Omit<
   lastError?: CertificateMonitorStatus["lastError"] | "ct-configuration-invalid";
 };
 type Monitor = Pick<CertificateIssuanceMonitor, "check" | "status">;
+/** Longer than the negative TTL common DNS providers give a zone (half an hour). */
+export const CAA_PUBLICATION_GRACE_MS = 60 * 60_000;
 export interface GatewayCertificateMonitorOptions {
   env: NodeJS.ProcessEnv;
   configDir: string;
@@ -35,10 +37,10 @@ export interface GatewayCertificateMonitorOptions {
   create?: (options: Omit<CertificateMonitorOptions, "provider">) => Promise<Monitor>;
   now?: () => number;
   /**
-   * The ACME account the name's CAA record binds, once the gateway published it. Checked at the
-   * monitor's interval; anything else at the name is drift.
+   * The ACME account the name's CAA record binds, once the gateway published it, and when it was
+   * published if known. Checked at the monitor's interval; anything else at the name is drift.
    */
-  caa?(): Promise<{ hostname: string; accountUri: string } | undefined>;
+  caa?(): Promise<{ hostname: string; accountUri: string; publishedAt?: number } | undefined>;
   /** Called with a digest of what DNS showed, the same digest for the same records. */
   onCaaDrift?(digest: string): Promise<void>;
   caaLookup?: CaaLookup;
@@ -189,7 +191,10 @@ export class GatewayCertificateMonitor {
   }
   /**
    * Whether the name's CAA record still binds the gateway's own account. A record removed or
-   * rewritten to allow anyone else is drift; a lookup DNS couldn't answer is not.
+   * rewritten to allow anyone else is drift; a lookup DNS couldn't answer is not. For the first
+   * `CAA_PUBLICATION_GRACE_MS` after the gateway published the record, a missing record is not yet
+   * drift: a resolver that cached the name's "no such record" answer before publication serves it
+   * until the zone's negative TTL runs out. A record naming another account is drift at once.
    */
   async checkCaa(): Promise<void> {
     if (!this.enabled || this.closed || this.cleanup.uncertain) return;
@@ -203,7 +208,13 @@ export class GatewayCertificateMonitor {
           AbortSignal.timeout(15_000),
         );
         this.cleanup.assertAdmitting();
-        if (issue === undefined || caaBinding(issue, expected.accountUri) === "bound") return;
+        if (issue === undefined) return;
+        const binding = caaBinding(issue, expected.accountUri);
+        if (binding === "bound") return;
+        if (binding === "unbound" && expected.publishedAt !== undefined) {
+          const elapsed = this.now() - expected.publishedAt;
+          if (elapsed >= 0 && elapsed < CAA_PUBLICATION_GRACE_MS) return;
+        }
         await this.options.onCaaDrift?.(caaObservationDigest(expected.hostname, issue));
         this.cleanup.assertAdmitting();
       });

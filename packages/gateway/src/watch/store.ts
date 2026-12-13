@@ -56,6 +56,16 @@ const log = createLogger("gateway").child("watch-v2:store");
 export type NewJournalEvent = Omit<JournalEvent, "seq">;
 
 /**
+ * The oldest and newest sequence in the journal.
+ *
+ * Two scalar subqueries on purpose: SQLite answers a lone `MIN` or `MAX` of the
+ * rowid by seeking to one end of the table, but `SELECT MIN(seq), MAX(seq)` in
+ * one aggregate scans every row. Exported so a test can hold the query plan.
+ */
+export const JOURNAL_SPAN_SQL =
+  "SELECT (SELECT MIN(seq) FROM watch_events) AS tail, (SELECT MAX(seq) FROM watch_events) AS head";
+
+/**
  * One string for a `(table, primary key)` pair.
  *
  * Exported because two spellings of the same key is a bug that shows up as a
@@ -224,11 +234,25 @@ export class WatchJournalStore {
     return row?.seq ? row.seq - 1 : this.head();
   }
 
-  /** How many events the journal holds. */
+  /**
+   * How many events the journal holds.
+   *
+   * Read from the ends of the sequence rather than by counting rows, because
+   * the journal is a contiguous run of sequences: `commit` is its only writer,
+   * it never names a sequence, and a batch that fails rolls back with the
+   * AUTOINCREMENT counter it moved, so committed sequences have no gaps. Nothing
+   * deletes from it, and trimming the oldest events would keep the run
+   * contiguous. `COUNT(*)` has no index to use here — the document index is
+   * partial — so it reads every page of the table, payloads included: seconds
+   * of main-thread time on a journal with a long history, for a number the
+   * two lookups below give in a few page reads.
+   */
   count(): number {
-    return (
-      this.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM watch_events").get()?.n ?? 0
-    );
+    const row = this.db
+      .prepare<[], { tail: number | null; head: number | null }>(JOURNAL_SPAN_SQL)
+      .get();
+    if (row?.tail == null || row.head == null) return 0;
+    return row.head - row.tail + 1;
   }
 
   /**

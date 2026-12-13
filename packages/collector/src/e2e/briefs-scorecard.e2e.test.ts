@@ -100,6 +100,18 @@ describe("Loop scorecard instrument validation", () => {
     expect(result.counts.runsCompleted).toBeGreaterThanOrEqual(result.mix.expectedRuns);
     expect(result.counts.promptTokens).toBeGreaterThan(0);
     expect(result.counts.completionTokens).toBeGreaterThan(0);
+    expect(result.counts.toolCalls).toBeGreaterThan(0);
+    expect(result.counts.contextExhaustions).toBe(0);
+    expect(result.metrics.taskPassRate).toBe(1);
+    expect(result.metrics.contextExhaustionRate).toBe(0);
+    expect(result.metrics.outputTokensPerRun).toBeGreaterThan(0);
+    expect(result.metrics.toolCallsPerRun).toBeGreaterThan(0);
+    expect(result.tasks).toHaveLength(result.counts.arcs);
+    expect(result.tasks.every((t) => t.pass)).toBe(true);
+    const invoiceTask = result.tasks.find((t) => t.id === "invoice")!;
+    expect(invoiceTask.runs).toBeGreaterThan(0);
+    expect(invoiceTask.outputTokensPerRun).toBeGreaterThan(0);
+    expect(invoiceTask.toolCallsPerRun).toBeGreaterThan(0);
 
     // Reserve-then-settle fired once per expected run, in that order.
     expect(reserves).toHaveLength(result.mix.expectedRuns);
@@ -169,5 +181,8 @@ describe("Loop scorecard instrument validation", () => {
     expect(result.metrics.malformedToolCallRateRaw).toBe(
       result.counts.mutatingToolCallsFailed / result.counts.mutatingToolCalls,
     );
+    expect(result.tasks).toHaveLength(result.counts.arcs);
+    expect(result.metrics.taskPassRate).toBeLessThan(1);
+    expect(result.metrics.toolCallsPerRun).toBeGreaterThan(0);
   }, 600_000);
 });

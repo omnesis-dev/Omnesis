@@ -11,7 +11,6 @@ import { encodeRowKey, type AnalyticsTableSchema } from "@omnesis/source-sdk";
 import { captureAbsenceImportPolicy } from "../../absence/import-window.js";
 import { AnalyticsDb } from "../../analytics-db.js";
 import { createDatabase } from "../../db.js";
-import { AnalyticsService, type AnalyticsReplicaLedger } from "./AnalyticsService.js";
 import { beginSyncAttempt } from "../../data/repositories/SyncStateRepository.js";
 import { preparePendingSourcePage } from "../../data/repositories/PendingSourcePageRepository.js";
 import {
@@ -26,6 +25,7 @@ import {
   recordAnalyticsPresence,
   recordAnalyticsRestorerOmissions,
 } from "../../data/repositories/AnalyticsReplicaClaimRepository.js";
+import { AnalyticsService, type AnalyticsReplicaLedger } from "./AnalyticsService.js";
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   vi.restoreAllMocks();

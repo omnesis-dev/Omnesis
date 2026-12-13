@@ -34,6 +34,7 @@ export type { PaperlessDocument, PaperlessLookups } from "./types.js";
 
 export default defineProvider<PaperlessContext>({
   provider: { id: "paperless", name: "Paperless-ngx" },
+  permissionRequirements: [],
   authType: "api-key",
   credentials: paperlessCredentialsSpec,
 
@@ -102,6 +103,7 @@ export default defineProvider<PaperlessContext>({
       analyticsSchemas: allSchemas,
       documentEventProfile: paperlessDocumentEventProfile,
       contract: {
+        outputRevision: 1,
         apiVersion: 2,
         state: paperlessDocumentsStateSpec,
         requires: ["state-envelope"],

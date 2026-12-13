@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import "./synth-env.js";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 import { proposeKnowledgeCandidate } from "../../../gateway/src/brain/knowledge/discovery.js";
 import { readKnowledgeSourceRevision } from "../../../gateway/src/brain/knowledge/source-revision.js";
@@ -15,6 +15,12 @@ import {
 } from "./brain-bench/index.js";
 import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
 import { emitNextPlanned, structuredData } from "./brain-bench/puppet-plan.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 90_000 });
 
 compressCognitionCadences();
 const candidateId = "candidate-observatory-kit";
@@ -257,5 +263,4 @@ test.each([1, 8])(
       await bench.destroy();
     }
   },
-  180_000,
 );

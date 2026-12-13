@@ -31,11 +31,16 @@ export function watchInstructionsSaySomething(version) {
   return Boolean(version?.instructions) || Boolean(watchPreferText(version?.prefer));
 }
 
-/** One version of a watch's instructions: the quoted text and the start it asks for. */
-export function WatchInstructionsVersion({ version, empty }) {
+/**
+ * One version of a watch's instructions: the quoted text and, with
+ * `showPrefer`, the start it asks for. The watch's own page leaves the start
+ * out: it is how the agent resumes, not something the owner acts on; a change
+ * card and an approval keep it, since a change may be only that.
+ */
+export function WatchInstructionsVersion({ version, empty, showPrefer = true }) {
   const resolvedEmpty = empty ?? t("content.watches.instructions.emptyDefault");
-  const prefer = watchPreferText(version?.prefer);
-  if (!watchInstructionsSaySomething(version)) {
+  const prefer = showPrefer ? watchPreferText(version?.prefer) : null;
+  if (!(version?.instructions || prefer)) {
     return html`<p class="watch-instructions-facts">${resolvedEmpty}</p>`;
   }
   return html`<div class="watch-instructions-version">
@@ -97,7 +102,11 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
     inFlightRef.current = true;
     setBusy(decision);
     try {
-      const value = await decideWatchInstructions(watchId, change.id, decision);
+      // Keeping the current version never needs the passkey; approving does
+      // where the gateway says so on the change (`stepUpRequired`).
+      const value = await decideWatchInstructions(watchId, change.id, decision, {
+        stepUpAnnounced: decision === "approve" && change.stepUpRequired === true,
+      });
       generation.current += 1;
       setState({ loaded: true, available: true, value });
       setError("");
@@ -149,7 +158,9 @@ export function WatchInstructionChangeCard({ agentName, instructions }) {
     </div>
     <div class="watch-decision-actions">
       <button type="button" class="btn-primary" disabled=${Boolean(busy)} onClick=${() => decide("approve")}>
-        ${busy === "approve" ? t("watches.instructions.approving") : t("watches.instructions.approve")}
+        ${busy === "approve"
+          ? t("watches.instructions.approving")
+          : change.stepUpRequired === true ? t("watches.decision.approveWithPasskey") : t("watches.instructions.approve")}
       </button>
       <button type="button" class="btn-secondary" disabled=${Boolean(busy)} onClick=${() => decide("keep")}>
         ${busy === "keep" ? t("watches.instructions.keeping") : t("watches.instructions.keep")}

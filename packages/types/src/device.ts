@@ -511,6 +511,8 @@ export type DeviceTlsTrustMode =
  * what a device can do (which sources it can host, etc.).
  */
 export interface DeviceCapability {
+  /** Sticky opt-in: this device may use corpus APIs only with verified encrypted live storage. */
+  requiresEncryptedStorage?: true;
   /** Supported source sync wire revisions; absent on legacy collectors. */
   sourceContract?: { min: number; max: number };
   /** Source types this device can host. */
@@ -539,6 +541,16 @@ export interface DeviceCapability {
   syncLease?: boolean;
   /** Accepts correlated collector-local health-check commands. */
   deviceDoctor?: true;
+  /** Answers bounded source.permission capability probes without reading records. */
+  sourcePermissions?: true;
+  /**
+   * The collector speaks the source settings contract: its descriptors
+   * declare every setting with what changing it does, and it accepts
+   * Omnesis's own settings with `source.add`, applying them before the first
+   * sync. An older collector drops such settings unread, so a gateway sends
+   * them only where this is set.
+   */
+  sourceSettings?: true;
   /** First-party external-agent integration delivery contract. */
   agentIntegration?: {
     harness: "openclaw" | "hermes";

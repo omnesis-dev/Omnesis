@@ -245,6 +245,8 @@ describe("a compile that produced a watch", () => {
 
     const [transcript] = storedTranscripts(dir);
     expect(transcript?.runId).toBe(row.runId);
+    // With no assignment to name, the transcript names the model it ran on.
+    expect(transcript?.model).toBe("scripted-model");
     expect(transcript?.events.map((e) => e.type)).toEqual([
       "agent.user.message",
       "agent.tool.start",
@@ -474,7 +476,7 @@ describe("recording never costs the operator their work", () => {
     const recorder = new WatchCompileRecorder({
       writeGate: gate,
       transcripts: {
-        save: () => {
+        saveAsync: async () => {
           throw new Error("the disk is full");
         },
       },

@@ -500,6 +500,8 @@ describe("assembled Brain through the real driver", () => {
       completionTokens: 5,
       cacheReadTokens: 0,
       cacheCreationTokens: 0,
+      toolCalls: 0,
+      toolErrors: 0,
     });
 
     const loops = listOpenLoops(db);

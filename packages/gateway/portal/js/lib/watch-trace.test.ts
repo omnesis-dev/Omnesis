@@ -14,7 +14,6 @@ import { describe, expect, test } from "vitest";
 const {
   findWatchPath,
   readWatchHistory,
-  watchDebugHref,
   watchNodeVerdict,
   watchPathDelivery,
   watchKeyDisplay,
@@ -390,20 +389,5 @@ describe("naming the keys a trace wrote", () => {
     // what this said before any resolution existed.
     expect(watchKeyDisplay("person=p-1", null)).toBe("person=p-1");
     expect(watchKeyDisplay("person=p-1", new Map())).toBe("person=p-1");
-  });
-});
-
-describe("addressing a canvas", () => {
-  test("encodes a watch id, which is opaque and need not be path-safe", () => {
-    expect(watchDebugHref("a/b")).toBe("/portal/debug/watch/a%2Fb");
-  });
-
-  test("carries one event, including a timer's negative sequence", () => {
-    expect(watchDebugHref("w1", 412)).toBe("/portal/debug/watch/w1/history/412");
-    expect(watchDebugHref("w1", -3)).toBe("/portal/debug/watch/w1/history/-3");
-    // Zero is a real sequence number; only an absent one drops the segment.
-    expect(watchDebugHref("w1", 0)).toBe("/portal/debug/watch/w1/history/0");
-    expect(watchDebugHref("w1", null)).toBe("/portal/debug/watch/w1");
-    expect(watchDebugHref("w1", undefined)).toBe("/portal/debug/watch/w1");
   });
 });

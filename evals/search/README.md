@@ -159,3 +159,23 @@ when the default search behaviour changes.
 MIRACL is published under Apache 2.0 and its text derives from Wikipedia
 (CC BY-SA). None of it is redistributed here: the repository holds scripts,
 scores and public query identifiers only.
+
+### Filtered candidate performance
+
+`npx tsx scripts/bench-scoped-search.mts` measures candidate generation on
+10,000 invented records with 384-dimensional deterministic vectors and a filter
+hiding one fifth of them. It builds the production bit-encoded HNSW index and an in-memory lexical
+ranker, warms each lane, then reports the median of five runs and checks that
+hidden records never appear. It also reports ANN recall against the exact
+permitted top 50 for these deterministic vectors. `OMNESIS_SCOPED_BENCH_ROWS` changes the corpus size.
+
+Run it with `--compare --baseline-checkout /path/to/clean-baseline` to compare
+against the baseline checkout’s actual filtered engines. Without a baseline,
+`--legacy` selects an exhaustive permitted-vector and FTS5 reference path. This is a CPU/SQLite
+microbenchmark, not a measurement of network, embedding or Answer latency; the
+MIRACL benchmark above remains the retrieval-quality measurement. Use the host's
+check admission wrapper when one is installed.
+
+Use `--tiny-source --compare` to run both engines for global and small-source
+queries in one invocation. Add `--tiny-source` to put only thirteen records in the searched source, or
+`--global` to search every source. Combine either with `--legacy` for comparison.

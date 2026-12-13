@@ -427,10 +427,13 @@ test("Windows exact identities distinguish rounded IDs and upgrade legacy cursor
       });
     const source = await create();
     const first = await source.sync(null);
-    expect(first.documents.map((doc) => doc.externalId).sort()).toEqual([
-      `ino:42:${firstId}`,
-      `ino:42:${firstId + 1n}`,
-    ]);
+    expect(first.documents).toHaveLength(2);
+    expect(new Set(first.documents.map((doc) => doc.externalId)).size).toBe(2);
+    expect(
+      Object.values(first.cursor!.fileMap)
+        .map((file) => file.fileIdentity)
+        .sort(),
+    ).toEqual([`42:${firstId}`, `42:${firstId + 1n}`]);
     const legacy = structuredClone(first.cursor) as LocalFilesSyncCursor;
     const legacyIds = paths.map((path, index) => {
       const entry = legacy.fileMap[path]!;

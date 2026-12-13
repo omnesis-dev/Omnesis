@@ -4,9 +4,10 @@
 /**
  * Exact source-build identity for a running process.
  *
- * A source update records its completed checkout commit before restarting a
- * daemon. The daemon may claim that commit only when it started after that
- * record was written and its own module lives inside the recorded checkout.
+ * A source update records its built checkout before restarting a daemon,
+ * either as complete or at its durable runtime-starting boundary. The daemon
+ * may claim that commit only when it started after that record was written
+ * and its own module lives inside the recorded checkout.
  * This keeps a still-running old process from attesting code merely because
  * the checkout underneath it moved.
  */
@@ -18,25 +19,31 @@ import { fileURLToPath } from "node:url";
 
 export const SOURCE_COMMIT_PATTERN = /^[0-9a-f]{40}$/u;
 
-interface CompletedSourceState {
+type BuiltSourceState = {
   version: 1;
   method: "source";
   rootDir: string;
-  phase: "complete";
-  commit: string;
-}
+} & (
+  | { phase: "complete"; commit: string }
+  | { phase: "runtime-starting"; targetCommit: string; lastCompletedCommit: string }
+);
 
-function completedSourceState(value: unknown): value is CompletedSourceState {
+function builtSourceState(value: unknown): value is BuiltSourceState {
   if (!value || typeof value !== "object") return false;
   const state = value as Record<string, unknown>;
   return (
     state.version === 1 &&
     state.method === "source" &&
-    state.phase === "complete" &&
     typeof state.rootDir === "string" &&
     isAbsolute(state.rootDir) &&
-    typeof state.commit === "string" &&
-    SOURCE_COMMIT_PATTERN.test(state.commit)
+    ((state.phase === "complete" &&
+      typeof state.commit === "string" &&
+      SOURCE_COMMIT_PATTERN.test(state.commit)) ||
+      (state.phase === "runtime-starting" &&
+        typeof state.targetCommit === "string" &&
+        SOURCE_COMMIT_PATTERN.test(state.targetCommit) &&
+        typeof state.lastCompletedCommit === "string" &&
+        SOURCE_COMMIT_PATTERN.test(state.lastCompletedCommit)))
   );
 }
 
@@ -51,7 +58,8 @@ export function runningSourceCommit(
     descriptor = openSync(path, "r");
     if (fstatSync(descriptor).mtimeMs >= processStartedAt) return null;
     const parsed: unknown = JSON.parse(readFileSync(descriptor, "utf8"));
-    if (!completedSourceState(parsed)) return null;
+    if (!builtSourceState(parsed)) return null;
+    const commit = parsed.phase === "complete" ? parsed.commit : parsed.targetCommit;
     const modulePath = fileURLToPath(moduleUrl);
     const fromRoot = relative(resolve(parsed.rootDir), modulePath);
     if (
@@ -66,8 +74,8 @@ export function runningSourceCommit(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    if (head !== parsed.commit) return null;
-    return parsed.commit;
+    if (head !== commit) return null;
+    return commit;
   } catch {
     return null;
   } finally {

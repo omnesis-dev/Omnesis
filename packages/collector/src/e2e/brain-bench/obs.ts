@@ -69,7 +69,12 @@ export interface RunDto {
   nextAttemptAt: string | null;
   lastAttemptAt: string | null;
   completedAt: string | null;
-  usage: { promptTokens?: number; completionTokens?: number } | null;
+  usage: {
+    promptTokens?: number;
+    completionTokens?: number;
+    toolCalls?: number;
+    toolErrors?: number;
+  } | null;
   /** Context-window occupancy and the reason the run handed its work on, if it did. */
   context: {
     peakInputTokens: number | null;
@@ -1022,5 +1027,26 @@ export class BrainObs {
 
   async sweeps(): Promise<unknown> {
     return this.h.gatewayJson("/admin/brain/sweeps");
+  }
+
+  async knowledgeNodes(
+    opts: { kind?: "wiki" | "root" | "loop" | "observation"; limit?: number } = {},
+  ): Promise<{ items: Array<{ id: string; kind: string; title: string; revision: number }> }> {
+    return this.h.gatewayJson(`/admin/brain/knowledge${this.q(opts)}`);
+  }
+
+  async knowledgeNode(
+    id: string,
+    opts: { editing?: boolean } = {},
+  ): Promise<{
+    id: string;
+    kind: string;
+    title: string;
+    revision: number;
+    markdown: string;
+    claims?: Array<{ id: string; refs?: string[] }>;
+  }> {
+    const query = opts.editing ? "?editing=1" : "";
+    return this.h.gatewayJson(`/admin/brain/knowledge/${encodeURIComponent(id)}${query}`);
   }
 }

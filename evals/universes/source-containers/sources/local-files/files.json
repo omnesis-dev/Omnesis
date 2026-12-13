@@ -1,0 +1,17 @@
+[
+  {
+    "path": "projects/Observatory/plan.txt",
+    "content": "CONTAINER_LOCAL_FILES_PUBLIC_A",
+    "modifiedAt": "2026-12-01T10:00:00Z"
+  },
+  {
+    "path": "projects/Observatory/Guides/steps.txt",
+    "content": "CONTAINER_LOCAL_FILES_PUBLIC_B",
+    "modifiedAt": "2026-12-01T10:00:00Z"
+  },
+  {
+    "path": "projects/Closed lab/notes.txt",
+    "content": "CONTAINER_LOCAL_FILES_PRIVATE",
+    "modifiedAt": "2026-12-01T10:00:00Z"
+  }
+]

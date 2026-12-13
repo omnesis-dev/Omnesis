@@ -37,6 +37,7 @@
 import { createLogger, toErrorMessage, getSyncIntervalMs } from "@omnesis/core";
 import { parseSourceId, SourceId } from "@omnesis/types";
 import { blocksSync } from "@omnesis/source-sdk";
+import { DoctorReadAccess } from "./doctor-read-access.js";
 import { sourceDisplayMeta } from "./source-display-meta.js";
 import { SourceLifecycle } from "./source-lifecycle.js";
 import { FileWatcherManager } from "./file-watcher-manager.js";
@@ -81,6 +82,8 @@ export { NEEDS_AUTH_ERROR_PREFIX } from "./sync-engine-types.js";
 const log = createLogger("collector:sync");
 
 export class SyncEngine {
+  readonly permissionAccess = new DoctorReadAccess(undefined, undefined, "permissions");
+  readonly publicationGuard: "managed-v1" | undefined;
   // Tunables now live in `./tunables.ts` so every magic number in the
   // collector is in one searchable spot. The class still keeps the
   // overrides on `opts` for tests + future config-store wiring.
@@ -124,6 +127,7 @@ export class SyncEngine {
       filePollIntervalMs?: number;
       syncTimeoutMs?: number;
       ingestionContext?: DocumentIngestionContext;
+      enforceReadAccess?: boolean;
     },
   ) {
     this.pushDebounceMs = opts?.pushDebounceMs ?? DEFAULT_PUSH_DEBOUNCE_MS;
@@ -138,6 +142,8 @@ export class SyncEngine {
       },
     );
     this.registry = new SourceRegistry(this.scheduler, this.fileWatchers);
+    const permissionAccess = opts?.enforceReadAccess ? this.permissionAccess : undefined;
+    this.publicationGuard = permissionAccess ? "managed-v1" : undefined;
     this.previews = new PreviewOutbox({ uploader: this.gateway });
     this.runner = new SourceSyncRunner(
       this.gateway,
@@ -146,6 +152,7 @@ export class SyncEngine {
       undefined,
       opts?.ingestionContext,
       this.previews,
+      permissionAccess,
     );
     this.dispatcher = new SyncDispatcher(this.registry, (source, reason) =>
       this.syncSource(source, reason),
@@ -382,7 +389,7 @@ export class SyncEngine {
     this.stopping = false;
     // Compute and store intervals before initial sync so status API shows them immediately
     for (const { source } of this.registry.allSources()) {
-      const intervalMs = getSyncIntervalMs(source.id, config);
+      const intervalMs = getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
       const status = this.registry.getStatus(source.id);
       if (status) status.syncIntervalMs = intervalMs;
     }
@@ -413,7 +420,8 @@ export class SyncEngine {
         continue;
       }
       const intervalMs =
-        this.registry.getStatus(source.id)?.syncIntervalMs ?? getSyncIntervalMs(source.id, config);
+        this.registry.getStatus(source.id)?.syncIntervalMs ??
+        getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
 
       log.info(`Scheduling ${source.id} every ${formatInterval(intervalMs)}`);
 
@@ -429,7 +437,7 @@ export class SyncEngine {
    */
   updateSyncIntervals(config: CollectorInternalConfig): void {
     for (const { provider, source } of this.registry.allSources()) {
-      const newIntervalMs = getSyncIntervalMs(source.id, config);
+      const newIntervalMs = getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
       const status = this.registry.getStatus(source.id);
       if (!status) continue;
 
@@ -509,7 +517,7 @@ export class SyncEngine {
       log.info(
         `Pushed ${canonicalizers.length} URL canonicalizer(s) (${canonicalizers.flatMap((c) => c.hosts).length} host(s)) to gateway`,
       );
-      await this.gateway.recomputeSourceUrls().catch((err) => {
+      await this.gateway.recomputeSourceUrls({ background: true }).catch((err) => {
         log.warn(
           `recompute-source-urls failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -562,7 +570,7 @@ export class SyncEngine {
     };
     const publication = this.linkDeclarationPushQueue.then(async () => {
       await this.gateway.setLinkDeclarations(declaration);
-      await this.gateway.recomputeSourceUrls().catch((err) => {
+      await this.gateway.recomputeSourceUrls({ background: true }).catch((err) => {
         log.warn(
           `recompute-source-urls failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -807,7 +815,7 @@ export class SyncEngine {
         log.info(`Skipping sync loop for ${source.id} (push-based)`);
         continue;
       }
-      const intervalMs = getSyncIntervalMs(source.id, config);
+      const intervalMs = getSyncIntervalMs(source.id, config, source.defaultSyncInterval);
       const status = this.registry.getStatus(source.id);
       if (status) status.syncIntervalMs = intervalMs;
 

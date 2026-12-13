@@ -46,7 +46,6 @@ enum ModelsPreviewData {
             title: "Background agent",
             description: "The model for everything Omnesis does headlessly: keeping tasks current and writing the morning brief.",
             icon: "bot",
-            experimental: true,
             section: "cognition"
         ),
         CapabilityMeta(
@@ -54,7 +53,6 @@ enum ModelsPreviewData {
             title: "Entailment verifier",
             description: "Checks that a memory claim is supported by its quoted evidence before it persists.",
             icon: "shield-check",
-            experimental: true,
             section: "cognition"
         ),
         CapabilityMeta(

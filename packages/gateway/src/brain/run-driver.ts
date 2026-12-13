@@ -313,6 +313,7 @@ export class CognitionRunDriver {
       // trusted instruction prefix and permission-scoped tool schemas.
       // Changing reference context follows those instructions.
       promptCacheKey: cognitionPromptCacheKey(run),
+      requestHeaders: cognitionRequestHeaders(run),
     });
 
     const events: Array<{ type: string; payload: unknown }> = [];
@@ -320,6 +321,8 @@ export class CognitionRunDriver {
     const usage: AgentUsage = {};
     let sawUsage = false;
     let liveUsage: AgentUsage | undefined;
+    let toolCalls = 0;
+    let toolErrors = 0;
     let toolLimitReached = false;
     let handedOff = false;
     const contextBudget = this.deps.contextBudget?.(run) ?? null;
@@ -353,6 +356,7 @@ export class CognitionRunDriver {
           for (const ref of event.payload.added) citations.set(refKey(ref), ref);
           break;
         case "agent.tool.start": {
+          toolCalls += 1;
           outstandingTools.add(event.payload.toolCallId);
           if (event.payload.tool === "fetch_many") {
             const args = event.payload.args as { documents?: unknown[] } | undefined;
@@ -361,6 +365,7 @@ export class CognitionRunDriver {
           break;
         }
         case "agent.tool.result": {
+          if (event.payload.result.kind === "error") toolErrors += 1;
           outstandingTools.delete(event.payload.toolCallId);
           // Track which documents the run read whole, so a bootstrap run that
           // pulls an older document in to resolve an arc can mark it processed
@@ -529,12 +534,18 @@ export class CognitionRunDriver {
     }
 
     const contextUsage = cognitionContextUsage(context, peakInputTokens);
-    const runUsage = sawUsage
-      ? { ...toCognitionRunUsage(usage), ...(contextUsage ? { context: contextUsage } : {}) }
-      : null;
+    const runUsage: CognitionRunUsage | null =
+      sawUsage || toolCalls > 0
+        ? {
+            ...toCognitionRunUsage(usage),
+            ...(contextUsage ? { context: contextUsage } : {}),
+            toolCalls,
+            toolErrors,
+          }
+        : null;
     const finishedAt = this.clock();
     try {
-      this.deps.transcripts.save({
+      await this.deps.transcripts.saveAsync({
         runId: run.id,
         attempt: run.attempts,
         kind: run.kind,
@@ -588,6 +599,34 @@ export function cognitionPromptCacheKey(
   run: Pick<ClaimedCognitionRun, "kind" | "payload">,
 ): string {
   return `omnesis-cognition:${cognitiveWorkflowIdForRun(run.kind, run.payload)}`;
+}
+
+/**
+ * HTTP headers attached to every model request of a Brain run so an external
+ * training proxy (OpenEnv / Harbor) can group requests by run, continuation
+ * lineage (after `context_budget` / `tool_iteration_cap` handoffs), batch, and
+ * rollout without touching the JSON request body.
+ */
+export function cognitionRequestHeaders(
+  run: Pick<ClaimedCognitionRun, "id" | "kind" | "payload">,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-Omnesis-Run-Id": run.id,
+    "X-Omnesis-Run-Kind": run.kind,
+  };
+  if (run.payload !== null && typeof run.payload === "object") {
+    const payload = run.payload as { continuedFromRunId?: unknown; batchId?: unknown };
+    if (typeof payload.continuedFromRunId === "string" && payload.continuedFromRunId.length > 0) {
+      headers["X-Omnesis-Parent-Run-Id"] = payload.continuedFromRunId;
+    }
+    if (typeof payload.batchId === "string" && payload.batchId.length > 0) {
+      headers["X-Omnesis-Batch-Id"] = payload.batchId;
+    }
+  }
+  const rolloutId = env.OMNESIS_ROLLOUT_ID?.trim();
+  if (rolloutId) headers["X-Omnesis-Rollout-Id"] = rolloutId;
+  return headers;
 }
 
 /**

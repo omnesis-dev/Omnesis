@@ -10,6 +10,7 @@ import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -36,7 +37,19 @@ enum class PrivacyWatchPrefer(val wire: String, val text: String) {
 data class PrivacyWatchInstructions(
     val instructions: String? = null,
     val prefer: PrivacyWatchPrefer? = null,
-)
+) {
+    companion object {
+        /** One version read from [element], or null when it says nothing or is not an object. */
+        fun from(element: JsonElement?): PrivacyWatchInstructions? {
+            val value = element as? JsonObject ?: return null
+            fun text(key: String): String? = (value[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val instructions = text("instructions")?.trim()?.takeIf { it.isNotEmpty() }
+            val prefer = PrivacyWatchPrefer.fromWire(text("prefer"))
+            if (instructions == null && prefer == null) return null
+            return PrivacyWatchInstructions(instructions = instructions, prefer = prefer)
+        }
+    }
+}
 
 /**
  * Reads `instructions` tolerantly: instructions this build cannot read, or that say nothing, read
@@ -47,14 +60,8 @@ object PrivacyWatchInstructionsSerializer : KSerializer<PrivacyWatchInstructions
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("dev.omnesis.android.transport.dto.PrivacyWatchInstructions").nullable
 
-    override fun deserialize(decoder: Decoder): PrivacyWatchInstructions? {
-        val value = (decoder as JsonDecoder).decodeJsonElement() as? JsonObject ?: return null
-        fun text(key: String): String? = (value[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        val instructions = text("instructions")?.trim()?.takeIf { it.isNotEmpty() }
-        val prefer = PrivacyWatchPrefer.fromWire(text("prefer"))
-        if (instructions == null && prefer == null) return null
-        return PrivacyWatchInstructions(instructions = instructions, prefer = prefer)
-    }
+    override fun deserialize(decoder: Decoder): PrivacyWatchInstructions? =
+        PrivacyWatchInstructions.from((decoder as JsonDecoder).decodeJsonElement())
 
     override fun serialize(encoder: Encoder, value: PrivacyWatchInstructions?) {
         val element = value?.let { version ->

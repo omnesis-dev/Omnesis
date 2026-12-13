@@ -261,4 +261,27 @@ export {
 } from "./compiler/refusal.js";
 export { formatBacktest, type LoopBacktest } from "./backtest/loop-backtest.js";
 
-export { containsTerm, normalizeForMatch } from "./runtime/lexical.js";
+export {
+  containsTerm,
+  lexicalHitOffset,
+  lexicalHits,
+  normalizeForMatch,
+  scanLexical,
+  type LexicalArm,
+  type LexicalMatch,
+  type LexicalScan,
+} from "./runtime/lexical.js";
+export {
+  compileWatchPattern,
+  composeForPattern,
+  MAX_PATTERN_INSTRUCTIONS,
+  MAX_PATTERN_LENGTH,
+  MAX_PATTERN_SIZE,
+  MAX_PATTERN_STEPS,
+  MAX_PATTERN_TEXT,
+  MAX_PATTERNS_PER_ARM,
+  WatchPattern,
+  type PatternCompilation,
+  type PatternProblem,
+  type PatternSearch,
+} from "./runtime/pattern.js";

@@ -1,0 +1,28 @@
+{
+  "watch": {
+    "name": "regex-patterns-a-linear-matcher-refuses",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "pattern",
+        "type": "source.document_event",
+        "filter": {
+          "source": "gmail",
+          "event": ["created"],
+          "documentType": "email"
+        },
+        "recall": {
+          "lexical": {
+            "terms": ["(\\w+)\\s\\1", "ZX-\\d{4", "(?:ZX)?", ".{0,500}ZX"],
+            "match": "regex",
+            "exact": true
+          }
+        }
+      }
+    ],
+    "sink": {
+      "input": "pattern"
+    }
+  }
+}

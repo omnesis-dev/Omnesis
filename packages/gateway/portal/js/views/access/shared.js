@@ -3,8 +3,12 @@
 
 // Helpers the Access pages and the neighbouring Policies tab read: which
 // policies an overview carries, the connections and access levels it lists,
-// how a server error is worded, how a moment is printed, what a capability is
-// called and whether a piece of access is still active.
+// how a server error is worded, how a moment is printed and whether a piece
+// of access is still active.
+
+import { useEffect, useState } from "preact/hooks";
+
+import { getLocale, t } from "../../lib/i18n.js";
 
 import { defaultPolicyFamilyId, normalizeGrantRules } from "../../components/grant-builder-state.js";
 
@@ -25,7 +29,9 @@ export function accessRules(subject, overview) {
 }
 
 /** The sentence every place that chooses an access level says beside the choice. */
-export const LEVEL_HELPER = "Connections that use the same access level share its permissions.";
+export function levelHelper() {
+  return t("access.shared.levelHelper");
+}
 
 export function compareNames(left, right) {
   return left.localeCompare(right, undefined, { sensitivity: "base" });
@@ -37,8 +43,8 @@ export function accessLevels(overview) {
 }
 
 export function connectionCountLabel(count) {
-  if (count === 0) return "No connections";
-  return `${count} connection${count === 1 ? "" : "s"}`;
+  if (count === 0) return t("access.list.noConnections");
+  return t("access.shared.connectionCount", { count });
 }
 
 /** The integrations whose `/answer` requests use a level. */
@@ -47,7 +53,7 @@ export function levelDevices(level) {
 }
 
 export function deviceCountLabel(count) {
-  return `${count} integration${count === 1 ? "" : "s"}`;
+  return t("access.shared.integrationCount", { count });
 }
 
 /** Who uses a level, where a level is offered for a choice: its connections, and its integrations when any. */
@@ -154,8 +160,8 @@ export function errorMessage(error, fallback) {
 }
 
 export function timestamp(value) {
-  if (!value) return "Never";
-  return new Intl.DateTimeFormat(undefined, {
+  if (!value) return t("access.shared.never");
+  return new Intl.DateTimeFormat(getLocale(), {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
@@ -170,15 +176,29 @@ export function timestamp(value) {
  * itself is printed instead.
  */
 export function expiresInLabel(expiresAt, now = Date.now()) {
-  if (!expiresAt) return "No expiry";
+  if (!expiresAt) return t("access.shared.noExpiry");
   const remaining = expiresAt - now;
-  if (remaining <= 0) return "Expired";
-  if (remaining >= 3_600_000) return `Expires ${timestamp(expiresAt)}`;
-  if (remaining < 60_000) return "Expires in under a minute";
+  if (remaining <= 0) return t("access.shared.expired");
+  if (remaining >= 3_600_000) return t("access.shared.expiresAt", { time: timestamp(expiresAt) });
+  if (remaining < 60_000) return t("access.shared.expiresUnderMinute");
   // Whole minutes down, never up: a label that rounded 90 seconds to two
   // minutes would promise time the request does not have.
   const minutes = Math.floor(remaining / 60_000);
-  return `Expires in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  return t("access.shared.expiresInMinutes", { count: minutes });
+}
+
+/**
+ * The current time, refreshed every half minute: fine-grained enough for
+ * `expiresInLabel`, which counts whole minutes, on a page that stays open
+ * while a request's few minutes run out.
+ */
+export function useExpiryClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(tick);
+  }, []);
+  return now;
 }
 
 export function effectiveAccessState(entity, now = Date.now()) {

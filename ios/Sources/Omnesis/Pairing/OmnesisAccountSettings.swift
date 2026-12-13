@@ -25,6 +25,10 @@ public final class OmnesisAccountModel {
     public private(set) var failure: String?
     /// Why there is no status to show. Stays nil while an earlier status is on screen.
     public private(set) var loadError: Error?
+    /// The code of a create the gateway just refused because the relay would not make the account
+    /// (`signup-closed` or `invite-…`). Shown as the choice it leaves, never as a failure, until
+    /// the next status read says the same from the gateway itself.
+    public private(set) var signupRefusal: String?
 
     private let browser: (any OmnesisAccountBrowsing)?
     @ObservationIgnored private var generation = 0
@@ -49,6 +53,11 @@ public final class OmnesisAccountModel {
         status != nil
     }
 
+    /// Who may create an account on the gateway's relay, as far as this screen knows.
+    public var signupAccess: CloudRelaySignupAccess {
+        status?.signupAccess(refusal: signupRefusal) ?? .open
+    }
+
     /// While a connect is under way the screen follows it closely; otherwise a slow poll is enough.
     public var pollInterval: Duration {
         status?.phase.inProgress == true ? .seconds(2) : .seconds(5)
@@ -56,12 +65,13 @@ public final class OmnesisAccountModel {
 
     /// A gateway without Omnesis accounts answers 404, and one this device may not
     /// administer answers 403 to reads and changes alike; both leave nothing to offer. Any other failure keeps
-    /// what is on screen for the next poll to replace.
-    public func load(client: (any CloudRelayManaging)?) async {
+    /// what is on screen for the next poll to replace. `signup`: the read is for the screen that
+    /// offers to create an account, so the gateway may ask its relay whether it can.
+    public func load(client: (any CloudRelayManaging)?, signup: Bool = false) async {
         guard busy == nil, let client else { return }
         let started = generation
         do {
-            let fresh = try await client.cloudRelayStatus()
+            let fresh = try await client.cloudRelayStatus(signup: signup)
             guard started == generation else { return }
             adopt(fresh)
         } catch {
@@ -88,6 +98,7 @@ public final class OmnesisAccountModel {
         guard busy == nil else { return }
         busy = operation
         failure = nil
+        signupRefusal = nil
         generation += 1
         defer {
             generation += 1
@@ -96,7 +107,13 @@ public final class OmnesisAccountModel {
         do {
             try await adopt(client.cloudRelay(operation))
         } catch {
-            failure = Self.failureText(for: error)
+            // The relay won't make the account: the screen offers what is left instead of an error.
+            if case .connect = operation, let code = (error as? GatewayClient.Error)?.gatewayCode,
+               CloudRelaySignup.createRefused(code) {
+                signupRefusal = code
+            } else {
+                failure = Self.failureText(for: error)
+            }
         }
     }
 
@@ -119,6 +136,7 @@ public final class OmnesisAccountModel {
     private func adopt(_ fresh: CloudRelayStatus) {
         status = fresh
         loadError = nil
+        signupRefusal = nil
         if signInOpened, verificationOpened, fresh.phase == .waiting, fresh.connect?.verification == nil,
            let url = CloudRelayPresentation.connectBrowserURL(fresh.connect) {
             verificationOpened = false

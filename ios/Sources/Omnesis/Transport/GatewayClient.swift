@@ -23,6 +23,7 @@ extension RouteHealingSession: URLSessionLike {}
 ///   - POST `/documents/reconcile`                whole-library snapshot deletion
 ///   - GET  `/sync-state/<sourceId>`             fetch a source's cursor
 ///   - POST `/sync-state/<sourceId>`             save a source's cursor
+///   - POST `/sync-state/<sourceId>/meta`        publish identity without advancing sync
 ///   - POST `/sync-state/<sourceId>/lease`       claim replica deletion authority
 public final class GatewayClient: Sendable {
     public let baseURL: URL
@@ -69,6 +70,12 @@ public final class GatewayClient: Sendable {
         public var gatewayMessage: String? {
             guard case .serverError(_, let body) = self else { return nil }
             return GatewayErrorEnvelope.parse(body)?.error
+        }
+
+        /// The gateway's sentence for a refusal the owner can act on, when the envelope carries one.
+        public var gatewaySentence: String? {
+            guard case .serverError(_, let body) = self else { return nil }
+            return GatewayErrorEnvelope.parse(body)?.message
         }
     }
 
@@ -229,13 +236,40 @@ public final class GatewayClient: Sendable {
         icon: String? = nil,
         family: SourceFamilyDescriptor? = nil
     ) async throws {
-        let encoded = percentEncodePath(sourceId)
         let body = SyncStateRequest(
             cursor: cursor, label: label, icon: icon, urlPatterns: nil, family: family
         )
-        _ = try await perform(
+        try await saveSyncState(sourceId: sourceId, body: body)
+    }
+
+    struct CursorRejected: Swift.Error {}
+
+    func saveSyncState(sourceId: String, body: SyncStateRequest) async throws {
+        struct Receipt: Decodable {
+            let ok: Bool?
+        }
+        let encoded = percentEncodePath(sourceId)
+        let (data, response) = try await perform(
             method: "POST", path: "/sync-state/\(encoded)", authRequired: true, body: body
         )
+        if (response as? HTTPURLResponse)?.statusCode == 404 { throw Error.notFound }
+        let receipt = try decoder.decode(Receipt.self, from: data)
+        if receipt.ok == false { throw CursorRejected() }
+        if body.writeEpoch != nil, receipt.ok == nil { throw Error.invalidResponse }
+    }
+
+    /// Phone sources have a single account, so the family shares its identity.
+    func setSourceIdentity(sourceId: String, label: String, icon: String) async throws {
+        struct Identity: Encodable {
+            let label: String
+            let icon: String
+            let family: SourceFamilyDescriptor
+        }
+        let body = Identity(label: label, icon: icon, family: SourceFamilyDescriptor(icon: icon, label: label))
+        let (_, response) = try await perform(
+            method: "POST", path: "/sync-state/\(percentEncodePath(sourceId))/meta", authRequired: true, body: body
+        )
+        if (response as? HTTPURLResponse)?.statusCode == 404 { throw Error.notFound }
     }
 
     /// Claim or renew this device's lease for a replicated source. A device
@@ -367,16 +401,20 @@ public struct SyncLeaseResponse: Decodable, Equatable, Sendable {
 // MARK: - Wire types
 
 /// The envelope every 4xx/5xx from the gateway carries:
-/// `{ "error": <message>, "code": <CODE>, "detail"?: <unknown> }`. `code`
+/// `{ "error": <message>, "code": <CODE>, "message"?: <sentence>, "detail"?: <unknown> }`. `code`
 /// is the branch key for callers that react to a specific refusal; `error`
-/// is what goes on screen.
+/// is what goes on screen, unless a refusal the owner can act on carries its
+/// own `message`.
 public struct GatewayErrorEnvelope: Decodable, Equatable, Sendable {
     public let error: String
     public let code: String?
+    /// The gateway's sentence for a refusal the owner can act on, e.g. why a filter entry cannot be saved.
+    public let message: String?
 
-    public init(error: String, code: String? = nil) {
+    public init(error: String, code: String? = nil, message: String? = nil) {
         self.error = error
         self.code = code
+        self.message = message
     }
 
     /// Nil when `data` is not the envelope (a proxy's HTML, a truncated body).
@@ -500,12 +538,14 @@ public struct ReconcileDocumentsResponse: Decodable, Equatable, Sendable {
 }
 
 public struct SyncStateResponse: Decodable, Equatable, Sendable {
+    public let wipeEpoch: Int?
     public let cursor: [String: JSONValue]?
     public let lastSyncedAt: String?
     public let hasMeta: Bool?
 }
 
 public struct SyncStateRequest: Encodable, Sendable {
+    public var writeEpoch: Int?
     public let cursor: [String: JSONValue]
     public let label: String?
     public let icon: String?

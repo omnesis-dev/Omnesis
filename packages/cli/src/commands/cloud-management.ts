@@ -10,6 +10,8 @@ import {
   formatCloudStatus,
   dnsVerificationUrl,
   INVITE_ONLY_LINE,
+  SIGNUP_CLOSED_LINE,
+  signupClosed,
   signupInviteOnly,
   trustedSignInLines,
   type CloudStatus,
@@ -128,10 +130,16 @@ async function ask(question: string): Promise<string> {
 
 const ALREADY_LINKED =
   "This gateway is already connected to an Omnesis account. To connect it to another, run `omnesis cloud unlink` first.";
-const CHOOSE_ACCOUNT =
-  "Choose how to connect: pass --existing to sign in to an Omnesis account you already have, or --invite '<link>' to create one with the invite link you were sent.";
-const EXISTING_ACCOUNT =
-  "You already had an Omnesis account, so this gateway is now linked to it. Your invite wasn't used.";
+/** How to choose without a terminal, by who may create an account on the gateway's relay. */
+function chooseAccountLine(status: ConnectStatus): string {
+  if (signupClosed(status))
+    return `Choose how to connect: pass --existing to sign in to an Omnesis account you already have. ${SIGNUP_CLOSED_LINE}`;
+  if (signupInviteOnly(status))
+    return "Choose how to connect: pass --existing to sign in to an Omnesis account you already have, or --invite '<link>' to create one with the invite link you were sent.";
+  return "Choose how to connect: pass --existing to sign in to an Omnesis account you already have, or --new to create one.";
+}
+const EXISTING_ACCOUNT = "You already had an Omnesis account, so this gateway is now linked to it.";
+const INVITE_UNUSED = " Your invite wasn't used.";
 
 /** The one line on the certificate authority's terms, when the gateway names them. */
 export function termsLine(status: { config?: { acmeTermsUrl?: string } }): string | undefined {
@@ -181,37 +189,48 @@ function progressLine(
 /**
  * One sign-in does what configure, enable and account linking otherwise do separately. Every
  * question has a flag, so a script runs it unattended: `existing` signs in to an account the
- * owner has, `invite` creates one with it. Connecting accepts the certificate terms it prints.
+ * owner has, `create` makes a new one, with `invite` where the relay asks for one. Connecting
+ * accepts the certificate terms it prints. Creating is refused up front while the relay creates
+ * no accounts; signing in to an existing one never is.
  */
 export async function connectGateway(options: {
   policy?: "automatic" | "ask";
   /** An invite link or code: the person is creating a new Omnesis account with it. */
   invite?: string;
+  /** The person creates a new Omnesis account. */
+  create?: boolean;
   /** The person signs in to an Omnesis account they already have. */
   existing?: boolean;
 }): Promise<void> {
   const { gatewayJson } = await import("../utils.js");
-  if (options.invite && options.existing)
+  const creating = Boolean(options.invite || options.create);
+  if (creating && options.existing)
     throw new CliError(
-      "Pass --existing or --invite, not both: an invite only creates a new account.",
+      options.invite
+        ? "Pass --existing or --invite, not both: an invite only creates a new account."
+        : "Pass --existing or --new, not both.",
       EXIT_USER_ERROR,
     );
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  if (!options.invite && !options.existing && !interactive)
-    throw new CliError(CHOOSE_ACCOUNT, EXIT_USER_ERROR);
   const read = () => gatewayJson<ConnectStatus>("/admin/cloud-relay?signup=1");
   let status = await read();
   if (status.account?.linked) throw new CliError(ALREADY_LINKED, EXIT_USER_ERROR);
-  let intent: "create" | "existing" = options.invite ? "create" : "existing";
-  if (!options.invite && !options.existing) {
+  if (!creating && !options.existing && !interactive)
+    throw new CliError(chooseAccountLine(status), EXIT_USER_ERROR);
+  let intent: "create" | "existing" = creating ? "create" : "existing";
+  if (!creating && !options.existing) {
     const answer = await ask("Do you already have an Omnesis account? [y/N] ");
     if (!["y", "yes"].includes(answer)) {
-      // The gateway has had the time the question took to learn whether accounts need an invite.
+      // The gateway has had the time the question took to learn who may create an account.
       status = await read();
-      if (signupInviteOnly(status)) throw new CliError(INVITE_ONLY_LINE, EXIT_USER_ERROR);
       intent = "create";
     }
   }
+  // Said before anyone is sent to sign in; the gateway and the relay refuse it anyway.
+  if (intent === "create" && signupClosed(status))
+    throw new CliError(SIGNUP_CLOSED_LINE, EXIT_USER_ERROR);
+  if (intent === "create" && !options.invite && signupInviteOnly(status))
+    throw new CliError(INVITE_ONLY_LINE, EXIT_USER_ERROR);
   const terms = termsLine(status);
   if (terms) process.stdout.write(`${terms}\n`);
   try {
@@ -224,9 +243,10 @@ export async function connectGateway(options: {
       }),
     })) as ConnectStatus;
   } catch (error) {
-    // The gateway checks the invite with the relay before anything else, and names a refusal.
-    const refusal = Object.keys(INVITE_ERRORS).find((code) => String(error).includes(code));
-    if (refusal) throw new CliError(INVITE_ERRORS[refusal]!.trim(), EXIT_USER_ERROR);
+    // The gateway checks the invite and the sign-up policy with the relay before anything else,
+    // and names a refusal.
+    const refusal = Object.keys(CREATE_ERRORS).find((code) => String(error).includes(code));
+    if (refusal) throw new CliError(CREATE_ERRORS[refusal]!.trim(), EXIT_USER_ERROR);
     if (String(error).includes("already-connected"))
       throw new CliError(ALREADY_LINKED, EXIT_USER_ERROR);
     throw error;
@@ -274,7 +294,7 @@ export async function connectGateway(options: {
   if (status.connect?.state !== "done") {
     const error = status.connect?.error;
     throw new CliError(
-      `This gateway could not connect to your Omnesis account (${error ?? "unknown"}). Nothing changed on this gateway's existing access.${error ? (INVITE_ERRORS[error] ?? "") : ""}`,
+      `This gateway could not connect to your Omnesis account (${error ?? "unknown"}). Nothing changed on this gateway's existing access.${error ? (CREATE_ERRORS[error] ?? "") : ""}`,
       EXIT_USER_ERROR,
     );
   }
@@ -282,7 +302,7 @@ export async function connectGateway(options: {
   if (announced && !signedIn) process.stdout.write("Signed in.\n");
   process.stdout.write("Connected to your Omnesis account.\n");
   if (status.connect.existingAccount) {
-    process.stdout.write(`${EXISTING_ACCOUNT}\n`);
+    process.stdout.write(`${EXISTING_ACCOUNT}${options.invite ? INVITE_UNUSED : ""}\n`);
     // Said here, so the portal doesn't say it again. Failing to record that changes nothing else.
     await gatewayJson("/admin/cloud-relay/connect/acknowledge", {
       method: "POST",
@@ -326,10 +346,12 @@ export async function startOver(): Promise<void> {
   }
 }
 
-const INVITE_ERRORS: Record<string, string> = {
+/** Why creating the account was refused, as a sentence to follow the failure. */
+const CREATE_ERRORS: Record<string, string> = {
   "invite-invalid": " The invite isn't valid: check that you copied the whole link.",
   "invite-expired": " The invite has expired: ask for a new one.",
   "invite-used": " The invite was already used to create an account: ask for a new one.",
+  "signup-closed": ` ${SIGNUP_CLOSED_LINE}`,
 };
 
 export const cloudManagementCommands = {
@@ -337,7 +359,7 @@ export const cloudManagementCommands = {
     meta: {
       name: "connect",
       description:
-        "Connect this gateway to your Omnesis account with one sign-in. Without a terminal, pass --existing or --invite",
+        "Connect this gateway to your Omnesis account with one sign-in. Without a terminal, pass --existing, or --new (with --invite where new accounts need one)",
     },
     args: {
       existing: {
@@ -345,9 +367,15 @@ export const cloudManagementCommands = {
         default: false,
         description: "Sign in to an Omnesis account you already have, without asking",
       },
+      new: {
+        type: "boolean",
+        default: false,
+        description: "Create a new Omnesis account, without asking",
+      },
       invite: {
         type: "string",
-        description: "The invite link you were sent, to create a new Omnesis account",
+        description:
+          "The invite link you were sent, to create a new Omnesis account where new accounts need one",
       },
       "accept-terms": {
         type: "boolean",
@@ -368,6 +396,7 @@ export const cloudManagementCommands = {
     run: ({ args }) =>
       connectGateway({
         ...(args.invite ? { invite: args.invite } : {}),
+        ...(args.new ? { create: true } : {}),
         ...(args.existing ? { existing: true } : {}),
         ...(args["ask-first"]
           ? { policy: "ask" as const }

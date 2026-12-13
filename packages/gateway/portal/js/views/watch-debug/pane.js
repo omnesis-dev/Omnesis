@@ -347,7 +347,14 @@ const NODE_DETAILS = {
                   ? String(node.recall.semantic.threshold)
                   : null,
               ],
-              [t("debug.watchPane.rowLiteralTerms"), textList(node.recall.lexical?.terms)],
+              [
+                t(
+                  node.recall.lexical?.match === "regex"
+                    ? "debug.watchPane.rowRegexPatterns"
+                    : "debug.watchPane.rowLiteralTerms",
+                ),
+                textList(node.recall.lexical?.terms),
+              ],
               [t("debug.watchPane.rowTermKind"), node.recall.lexical?.match],
             ]}
           />

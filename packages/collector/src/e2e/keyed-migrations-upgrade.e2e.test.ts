@@ -33,6 +33,11 @@ import {
   LEGACY_SCHEMA_HEAD,
 } from "@omnesis/gateway/src/data/migrations.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 interface Health {
   compat: { schema: number; schemaHead: string | null };

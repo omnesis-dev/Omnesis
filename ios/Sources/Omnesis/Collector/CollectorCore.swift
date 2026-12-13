@@ -64,17 +64,16 @@ public actor CollectorCore {
 
     public typealias ProgressHandler = @Sendable (Progress?) async -> Void
 
-    /// What a sync cycle can say about the history the phone still holds for
-    /// a source, published beside that cycle's status.
+    /// What a sync cycle can say about the history the gateway holds for a
+    /// source, published beside that cycle's status. The source makes it
+    /// (`OmnesisSource.coverage(afterPass:)`): a source still on its first
+    /// read of a large history says `partial` and how far it has got.
     ///
-    /// No cycle makes one today: the offline buffer refuses a page rather
-    /// than drop a queued one, so a cycle never loses what it captured. The
-    /// claim stays on the wire for a source that one day bounds its history.
-    ///
-    /// A cycle that kept everything it captured makes no claim at all: most
-    /// sources bound no history, so a coverage line on a healthy source warns
-    /// about nothing, and `complete` is a promise a collector reading one
-    /// upstream page at a time is in no position to make.
+    /// The offline buffer refuses a page rather than drop a queued one, so a
+    /// cycle never loses what it captured. A source with nothing to add makes
+    /// no claim at all: a coverage line on a healthy source warns about
+    /// nothing, and `complete` is a promise a collector reading one upstream
+    /// page at a time is in no position to make.
     public struct CoverageClaim: Equatable, Sendable {
         public let coverage: HistoryCoverage
         /// One sentence for the operator, rendered verbatim by every client.
@@ -368,6 +367,7 @@ public actor CollectorCore {
         // A bounded pass that had no time to read even one page did no sync;
         // reporting it complete would show "synced just now" for nothing.
         var outOfTimeUnread = false
+        var passCursor: SyncCursor?
         let startedAt = Date()
         let passToken = UUID()
         progressGates[source.id] = (passToken, SourceProgressGate(interval: progressInterval))
@@ -395,7 +395,11 @@ public actor CollectorCore {
                 try await prepareSource?(source.id, source.multiDeviceMode)
                 preparedSourceIds.insert(source.id)
             }
-            var cursor = try await source.beginPass(cursor: cursorStore.load(for: source.id, refresh: true))
+            // Quote the epoch observed with this cursor on every page, even
+            // when a concurrent reset has already advanced the gateway.
+            let position = try await cursorStore.loadPosition(for: source.id, refresh: true)
+            var cursor = try await source.beginPass(cursor: position.cursor)
+            passCursor = cursor
             var pages = 0
             // Cap to avoid runaway loops while a malformed source keeps
             // claiming hasMore=true.
@@ -434,10 +438,12 @@ public actor CollectorCore {
                 }
 
                 cursor = result.cursor
+                passCursor = cursor
                 try await cursorStore.save(
                     sourceId: source.id,
                     cursor: result.cursor,
-                    label: source.displayName
+                    label: source.displayName,
+                    writeEpoch: position.epoch
                 )
 
                 await emitProgress(Progress(
@@ -471,13 +477,11 @@ public actor CollectorCore {
             let nsError = error as NSError
             let isCancelled = nsError.domain == NSURLErrorDomain
                 && nsError.code == NSURLErrorCancelled
-            if isCancelled || error is CancellationError {
+            // A gateway reset also interrupts the pass. The next wake
+            // refreshes its position without reporting this pass as complete.
+            if isCancelled || error is CancellationError || error is GatewayClient.CursorRejected {
                 wasCancelled = true
-                log
-                    .notice(
-                        // swiftlint:disable:next line_length
-                        "Sync for \(source.id, privacy: .private) cancelled mid-request (likely background suspension); leaving state unchanged for retry"
-                    )
+                log.notice("Sync for \(source.id, privacy: .private) interrupted; retrying on the next wake")
             } else {
                 errorMessage = String(describing: error)
                 log.error("Sync failed for \(source.id, privacy: .private): \(String(describing: error), privacy: .private)")
@@ -511,12 +515,13 @@ public actor CollectorCore {
         } else if wasCancelled || outOfTimeUnread {
             await emitLifecycle(.idle(sourceId: source.id, displayName: source.displayName))
         } else {
+            let coverage = await source.coverage(afterPass: passCursor)
             await emitLifecycle(.completed(
                 sourceId: source.id,
                 displayName: source.displayName,
                 records: pass.items,
                 completedAt: Date(),
-                coverage: nil
+                coverage: coverage
             ))
         }
 
