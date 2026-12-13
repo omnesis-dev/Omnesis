@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConversationDay } from "@omnesis/core";
-import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import { AccountId, ProviderId, SourceId, SourceType, type DocumentInput } from "@omnesis/types";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { createDatabase, upsertDocuments, deleteDocumentForUser } from "../../db.js";
+import { createDevice } from "../../data/repositories/DeviceRepository.js";
+import { createSource, markSourceRemoved } from "../../data/repositories/SourceRepository.js";
+import { bootAgentConversations, type PushMessageInput } from "./wiring.js";
 import {
   createAgentMessagesTables,
   insertAgentMessage,
@@ -12,12 +21,22 @@ import {
   type AgentMessageRow,
   type Bucket,
 } from "./storage.js";
-import { bootAgentConversations, type PushMessageInput } from "./wiring.js";
 
 function makeDb(): Database.Database {
   const db = new Database(":memory:");
   createAgentMessagesTables(db);
   return db;
+}
+
+function projectionDb(): Database.Database {
+  const path = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
+  return createFreshTestDatabase(path);
+}
+
+function closeProjectionDb(db: Database.Database) {
+  const path = db.name;
+  db.close();
+  for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(path + suffix, { force: true });
 }
 
 function row(over: Partial<AgentMessageRow> = {}): AgentMessageRow {
@@ -134,11 +153,11 @@ describe("bootAgentConversations — ingest → projection", () => {
   });
 
   beforeEach(() => {
-    db = makeDb();
+    db = projectionDb();
     ingested = [];
     deleted = [];
   });
-  afterEach(() => db.close());
+  afterEach(() => closeProjectionDb(db));
 
   it("projects a pushed batch into a byte-identical day document", async () => {
     const runtime = boot();
@@ -314,5 +333,99 @@ describe("bootAgentConversations — ingest → projection", () => {
       .sort();
     expect(ids).toEqual(["slack:C1:2026-07-20", "whatsapp:p:2026-07-19", "whatsapp:p:2026-07-20"]);
     runtime.dispose();
+  });
+});
+
+describe("agent ledger recovery", () => {
+  let db: Database.Database;
+  beforeEach(() => {
+    db = projectionDb();
+    insertAgentMessage(db, row());
+  });
+  afterEach(() => closeProjectionDb(db));
+
+  function reopen() {
+    const path = db.name;
+    db.close();
+    db = createDatabase(path);
+  }
+
+  function recover(whenGrowthAllowed: Promise<void>, writeGate = fakeWriteGate(db)) {
+    return bootAgentConversations({
+      whenGrowthAllowed,
+      readDb: db,
+      writeGate,
+      ingest: async (docs) => upsertDocuments(db, docs),
+      deleteByIds: async () => {
+        throw new Error("unexpected deletion");
+      },
+    });
+  }
+
+  const docs = () => db.prepare("SELECT id, external_id FROM documents").all();
+
+  it("defers replay, restores the same document once across restarts and honors privacy deletion", async () => {
+    const capacity = Promise.withResolvers<void>();
+    const first = recover(capacity.promise);
+    await first.flushAll();
+    expect(docs()).toEqual([]);
+    capacity.resolve();
+    await first.flushAll();
+    first.dispose();
+    const projected = docs();
+    expect(projected).toEqual([
+      { id: expect.any(String), external_id: "whatsapp:peer-1:2026-07-20" },
+    ]);
+
+    reopen();
+    const second = recover(Promise.resolve());
+    await second.flushAll();
+    second.dispose();
+    expect(docs()).toEqual(projected);
+
+    deleteDocumentForUser(db, "openclaw", "openclaw:local", "whatsapp:peer-1:2026-07-20");
+    reopen();
+    const third = recover(Promise.resolve());
+    await third.flushAll();
+    third.dispose();
+    expect(docs()).toEqual([]);
+  });
+
+  it.each(["pause", "remove"] as const)(
+    "checks for a source %s while storage is unavailable",
+    async (action) => {
+      const capacity = Promise.withResolvers<void>();
+      const gate = fakeWriteGate(db);
+      const seeded = vi.spyOn(gate, "setSourceMeta");
+      const runtime = recover(capacity.promise, gate);
+      if (action === "pause") {
+        createSource(db, {
+          type: SourceType("openclaw"),
+          accountId: AccountId("local"),
+          deviceId: createDevice(db, { name: "example", kind: "collector" }).id,
+          enabled: false,
+        });
+      } else {
+        markSourceRemoved(db, SourceId("openclaw:local"));
+      }
+      capacity.resolve();
+      await runtime.flushAll();
+      runtime.dispose();
+      expect(seeded).not.toHaveBeenCalled();
+      expect(docs()).toEqual([]);
+    },
+  );
+
+  it("shuts down without waiting for capacity and ignores late recovery", async () => {
+    const capacity = Promise.withResolvers<void>();
+    const gate = fakeWriteGate(db);
+    const seeded = vi.spyOn(gate, "setSourceMeta");
+    const runtime = recover(capacity.promise, gate);
+    await runtime.flushAll();
+    runtime.dispose();
+    capacity.resolve();
+    await runtime.flushAll();
+    expect(seeded).not.toHaveBeenCalled();
+    expect(docs()).toEqual([]);
   });
 });

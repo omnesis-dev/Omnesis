@@ -21,6 +21,7 @@
 
 import { conversationExternalId, renderConversationDay, createLogger } from "@omnesis/core";
 import { ProviderId, SourceId } from "@omnesis/types";
+import { InsufficientStorageError } from "../../http/errors.js";
 import { KeyedDebouncedRunner } from "../../keyed-debounced-runner.js";
 import { harnessDisplayName, providerIdFor, sourceIdFor } from "./meta.js";
 import type { ConversationChat, ConversationMessage } from "@omnesis/core";
@@ -71,9 +72,13 @@ export class AgentConversationsUpserter {
       debounceMs: deps.debounceMs ?? DEFAULT_DEBOUNCE_MS,
       scheduler: deps.scheduler,
       run: (key) => this.runUpsert(key),
-      onError: (key, err) => {
-        log.warn(`upsert failed for ${key}: ${(err as Error).message ?? err}`);
-      },
+      // The debounce key contains a chat identifier. Errors can echo it too.
+      onError: (_key, error) =>
+        log.warn(
+          error instanceof InsufficientStorageError
+            ? "Conversation day upsert refused by storage protection"
+            : "Conversation day upsert failed",
+        ),
     });
   }
 

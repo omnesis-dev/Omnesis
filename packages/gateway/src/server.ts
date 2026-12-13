@@ -742,6 +742,7 @@ export function createServer(
      */
     getDiskUsage?: () => DiskUsageSnapshot | null;
     storagePressure?: StoragePressureManager;
+    whenGrowthAllowed?: Promise<void>;
     storageReads?: import("./storage/reads.js").StorageReads;
     assertStorageCanGrow?: () => void;
     getStorageLogical?: () => StorageAccounting | null;
@@ -2785,6 +2786,7 @@ export function createServer(
   // OpenClaw / Hermes plugins. Generally available — a paired harness ingests
   // its transcripts on any gateway, whether or not the Watch runtime is on.
   const agentConversationsRuntime: AgentConversationsRuntime = bootAgentConversations({
+    whenGrowthAllowed: opts?.whenGrowthAllowed,
     writeGate: w,
     readDb: db,
     ingest: (docs) => documentService.ingest(docs),

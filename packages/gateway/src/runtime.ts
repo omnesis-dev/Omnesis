@@ -3173,6 +3173,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     taskEffects,
     getDiskUsage: () => storageRuntime.physical,
     storagePressure,
+    whenGrowthAllowed: storageRuntime.whenGrowthAllowed,
     storageReads: ioGate,
     assertStorageCanGrow: () => storagePressure.assertCanGrow(),
     getStorageLogical: () => storageRuntime.logical,
