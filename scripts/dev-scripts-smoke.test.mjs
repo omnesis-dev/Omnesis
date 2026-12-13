@@ -254,12 +254,16 @@ const leanGatewayEnv = {
 };
 
 describe("developer hooks", () => {
-  it("limits pre-push to the two bounded checks", () => {
+  it("limits pre-push to the bounded checks", () => {
     const config = readFileSync(join(repoRoot, "lefthook.yml"), "utf8");
     const prePush = config.split(/^pre-push:\s*$/m)[1];
     expect(prePush).toBeTruthy();
     const commands = [...prePush.matchAll(/^\s{6}run:\s+(.+)$/gm)].map((match) => match[1]);
-    expect(commands).toEqual(["npm run format:check", "npm run privacy:scan"]);
+    expect(commands).toEqual([
+      "npm run format:check",
+      "npm run privacy:scan",
+      "npm run test-stability:check",
+    ]);
   });
 });
 

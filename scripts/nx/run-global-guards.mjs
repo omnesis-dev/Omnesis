@@ -15,6 +15,10 @@ if (process.env.OMNESIS_TREE_FINGERPRINT) {
 try {
   let code = await run("npm", ["run", "format:check"]);
   if (code === 0) code = await run("npm", ["run", "privacy:scan"]);
+  if (code === 0) {
+    const base = process.env.OMNESIS_TREE_BASE;
+    code = await run("node", ["scripts/test-stability.mjs", ...(base ? ["--base", base] : [])]);
+  }
   if (code === 0) code = await run("npm", ["run", "validate-universes"]);
   process.exitCode = code;
 } catch (error) {

@@ -110,3 +110,8 @@ pre-push:
     pii-scan:
       tags: privacy
       run: npm run privacy:scan
+
+    test-stability:
+      tags: tests
+      run: npm run test-stability:check
+      glob: "**/*.{test,spec}.{ts,mts,tsx,js,mjs}"

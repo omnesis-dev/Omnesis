@@ -214,6 +214,7 @@ transports only; see `TELEMETRY.md` and `docs/conventions.md`.
 - Gateway DB tests use unique temp paths (`/tmp/omnesis-test-{uuid}.db`).
 - A gateway test that needs a new database file opens it with `createFreshTestDatabase(path)` (`packages/gateway/src/testing/fresh-database.ts`), which copies a schema migrated once per test process in memory instead of replaying every migration on disk for each case. Keep `createDatabase` for tests of migrations, encryption or reopening an existing file.
 - Integration tests use ports 17601+ to avoid conflicts with running services.
+- **Write tests that hold on a slow runner.** Read [`docs/writing-stable-tests.md`](docs/writing-stable-tests.md) before writing a test that waits, measures time, touches the file system, binds a port or spawns a process: wait for the condition instead of sleeping, never assert an upper bound on elapsed time, give every test its own directory and a system-assigned port, and await every teardown. `npm run test-stability:check` fails a test file that gains one of these; fix the test, or mark a line that is right as written with `// stability-ok: <why>`.
 
 ## Fast inner loops
 
