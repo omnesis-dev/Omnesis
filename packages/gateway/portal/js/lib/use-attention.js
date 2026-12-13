@@ -113,7 +113,13 @@ async function readWatchDecisions(api, route) {
       const decisions = await api.getWatchPendingDecisions();
       const total = Number(decisions?.total);
       route.current = "present";
-      return { count: Number.isFinite(total) && total > 0 ? total : 0, nextExpiry: null };
+      const ids = decisions?.watchIds;
+      return {
+        count: Number.isFinite(total) && total > 0 ? total : 0,
+        nextExpiry: null,
+        ...(total === 1 && decisions?.taskConfirmations === 1 ? { taskOnly: true } : {}),
+        watchId: Array.isArray(ids) && ids.length === 1 && typeof ids[0] === "string" ? ids[0] : null,
+      };
     } catch (error) {
       if (error?.status !== 404) throw error;
       route.current = "absent";

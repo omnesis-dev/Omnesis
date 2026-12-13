@@ -53,8 +53,8 @@ export const accessFlow = {
   "access.flow.release.unreviewedInfo":
     "L’agente vede solo i dati dei record consentiti, ma nessun revisore della privacy controlla la risposta.",
   "access.flow.watches.off": "Nessun watch",
-  "access.flow.watches.policy": "Sì, la policy sulla privacy decide ogni watch",
-  "access.flow.watches.ask": "Sì, e approvo io ogni watch",
+  "access.flow.watches.policy": "Segui la policy sulla privacy",
+  "access.flow.watches.ask": "Chiedimi per ogni watch",
   "access.flow.watches.needsEverySource":
     "Gli agenti scoprono cosa ha rilevato un watch solo chiedendolo ad Answer, quindi i watch richiedono che Answer usi tutte le sorgenti, comprese le nuove.",
   "access.flow.watches.needsUnfiltered":

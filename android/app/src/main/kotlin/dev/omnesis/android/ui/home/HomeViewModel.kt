@@ -41,7 +41,7 @@ import dev.omnesis.android.ui.search.SearchLaunchBus
 import dev.omnesis.android.ui.tasks.TaskCountsStore
 import dev.omnesis.android.ui.tasks.TaskFocusBus
 import dev.omnesis.android.ui.watches.WatchSignalBus
-import dev.omnesis.android.ui.watches.watchHasInstructionChange
+import dev.omnesis.android.ui.watches.watchNeedsDecision
 import dev.omnesis.android.transport.client.PrivacySignal
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -105,6 +106,8 @@ class HomeViewModel @Inject constructor(
     val modelHealth = session.modelHealth
     val experimentalEnabled: StateFlow<Boolean> = session.experimentalEnabled
     val lab = session.lab
+    suspend fun watchLaunchAllowed(): Boolean =
+        awaitWatchLaunch({ lab.value.watches }, session::awaitStatusProbe)
     val labAvailable = session.labAvailable
 
     /** The experimental Recordings entry: shown whenever the gateway speaks the recordings capability. */
@@ -372,8 +375,8 @@ class HomeViewModel @Inject constructor(
                 val changes = attempt { current.watches.pendingDecisions() }
                 // Which watches carry a waiting change is on their own records; they are read only
                 // when the count says there is one.
-                val changed = if ((changes?.instructionChanges ?: 0) > 0) {
-                    attempt { current.watches.list() }?.filter(::watchHasInstructionChange)?.map { it.id }
+                val changed = if ((changes?.instructionChanges ?: 0) > 0 || (changes?.taskConfirmations ?: 0) > 0) {
+                    attempt { current.watches.list() }?.filter(::watchNeedsDecision)?.map { it.id }
                 } else {
                     null
                 }
@@ -383,6 +386,7 @@ class HomeViewModel @Inject constructor(
                         watches?.totalCount,
                         experimental = true,
                         instructionChanges = changes?.instructionChanges,
+                        taskConfirmations = changes?.taskConfirmations,
                     )
                     if (!offeredAnswer && readRevision != null && readRevision == pendingApprovalPresentation.revision) {
                         pendingApprovalOfferRevision = readRevision
@@ -398,7 +402,10 @@ class HomeViewModel @Inject constructor(
     /** One stream only while visible. Ready re-reads after reconnect; no push permission needed. */
     suspend fun observePrivacyApprovals() {
         var observedSession = session.session
-        combine(session.state, session.privacyRouteRevision) { _, revision -> session.session to revision }
+        // The first queue read can finish before status reveals Watches on a cold launch.
+        combine(session.state, session.privacyRouteRevision, lab.map { it.watches }.distinctUntilChanged()) { _, revision, _ ->
+            session.session to revision
+        }
             .collectLatest { (current, _) ->
                 if (observedSession !== current) {
                     observedSession = current
@@ -621,7 +628,8 @@ internal fun privacyDecisionsWaiting(
     watchRequests: Int?,
     experimental: Boolean,
     instructionChanges: Int? = null,
-): Int = (heldAnswers ?: 0) + if (experimental) (watchRequests ?: 0) + (instructionChanges ?: 0) else 0
+    taskConfirmations: Int? = null,
+): Int = (heldAnswers ?: 0) + if (experimental) (watchRequests ?: 0) + (instructionChanges ?: 0) + (taskConfirmations ?: 0) else 0
 
 /** A best-effort read: a failure is "no answer", but cancellation is never swallowed. */
 private suspend fun <T> attempt(block: suspend () -> T): T? = try {

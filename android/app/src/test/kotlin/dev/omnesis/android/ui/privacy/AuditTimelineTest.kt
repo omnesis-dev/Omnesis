@@ -40,6 +40,22 @@ class AuditTimelineTest {
             WatchAgentActivity(id = id, at = at, kind = kind, connection = WatchActivityConnection(externalAgent = jamie)).block(),
         )
 
+    @Test
+    fun a_watch_audit_includes_linked_answers_reviews_calls_and_activity_only() {
+        val scope = AuditWatch("w", "sub")
+        assertTrue(scope.includes(AuditTimelineEntry.Answer(answer("a", 20).exchange.copy(
+            watchFiring = PrivacyExchangeWatchFiring("f", "sub"),
+        ))))
+        assertFalse(scope.includes(answer("other", 20)))
+        assertFalse(scope.includes(direct("d", 20)))
+        assertTrue(scope.includes(AuditTimelineEntry.Review(PrivacySubscriptionApprovalSummary(subscriptionId = "sub"))))
+        assertFalse(scope.includes(AuditTimelineEntry.Review(PrivacySubscriptionApprovalSummary(subscriptionId = "other"))))
+        assertTrue(scope.includes(activity("call", 10) { copy(subject = WatchActivityCallSubject(watchId = "w")) }))
+        assertTrue(scope.includes(activity("event", 10) { copy(watch = WatchActivityWatch("w")) }))
+        assertFalse(scope.includes(activity("unrelated", 10) { copy(watchId = "another", subscriptionId = "sub") }))
+        assertFalse(AuditWatch("w", "").matches(null, ""))
+    }
+
     /* ── The window ── */
 
     @Test
@@ -198,6 +214,14 @@ class AuditTimelineTest {
         assertEquals(
             AuditStatus("Refused by your privacy policy", AuditTone.KEPT),
             watchReviewStatus(request.copy(status = "denied", resolvedBy = PrivacySubscriptionResolver.POLICY)),
+        )
+        assertEquals(
+            AuditStatus("Approved by the approval service", AuditTone.DONE),
+            watchReviewStatus(request.copy(status = "approved", resolvedBy = PrivacySubscriptionResolver.HOOK)),
+        )
+        assertEquals(
+            AuditStatus("Denied by the approval service", AuditTone.KEPT),
+            watchReviewStatus(request.copy(status = "denied", resolvedBy = PrivacySubscriptionResolver.HOOK)),
         )
         assertEquals(AuditTone.NEUTRAL, watchReviewStatus(request.copy(status = "expired")).tone)
         assertEquals(AuditStatus("Unknown", AuditTone.NEUTRAL), watchReviewStatus(request.copy(status = "later")))

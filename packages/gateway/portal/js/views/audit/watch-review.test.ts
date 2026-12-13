@@ -36,7 +36,7 @@ const review = {
 };
 
 const STATUSES = ["pending", "approved", "denied", "expired"] as const;
-const DECIDERS = ["policy", "owner", "operator", null, undefined] as const;
+const DECIDERS = ["policy", "hook", "owner", "operator", null, undefined] as const;
 
 /** Every outcome label, keyed `status/resolvedBy/reviewed`. */
 const EXPECTED: Record<string, { label: string; tone: string }> = {};
@@ -58,6 +58,10 @@ for (const decider of DECIDERS) {
         : decider === "owner" || decider === "operator"
           ? { label: "You declined", tone: "kept" }
           : { label: "Not allowed", tone: "kept" };
+    if (decider === "hook") {
+      EXPECTED[key("approved")] = { label: "Approved by your approval service", tone: "released" };
+      EXPECTED[key("denied")] = { label: "Declined by your approval service", tone: "kept" };
+    }
     EXPECTED[key("expired")] = { label: "Expired without a decision", tone: "unknown" };
   }
 }

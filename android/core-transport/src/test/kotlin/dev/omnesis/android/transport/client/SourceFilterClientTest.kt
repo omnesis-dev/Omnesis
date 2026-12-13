@@ -167,6 +167,18 @@ class SourceFilterClientTest {
             }
         }
     }
+    @Test fun onlyAnExplicitRevocationNamesOffWhileEditingOtherPermissions() = runTest {
+        val answer = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()), AccessAnswerRelease.unreviewed())
+        val update = AccessLevelUpdateBody("Plan", listOf(answer, AccessGrantRule.notes()), 7, mapOf("answer" to 0))
+        for (held in listOf(false, true)) {
+            server.enqueue(MockResponse().setBody("""{"level":{"id":"example","name":"Plan","revision":8,"rules":[],"connectionCount":0}}"""))
+            client().updateAccessLevel("example", update, previouslyWatching = held)
+            val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val rules = body.getValue("rules").jsonArray
+            assertEquals(if (held) "off" else null, rules.first().jsonObject["watches"]?.jsonPrimitive?.content)
+            assertFalse("watches" in rules.last().jsonObject)
+        }
+    }
     @Test fun staleUpdateCarriesRemovedCapabilityRevisionsWithoutRetrying() = runTest {
         server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"stale-filter-revision"}"""))
         try {

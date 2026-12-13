@@ -48,7 +48,7 @@ internal fun AccessLevelEditor(
     val original = draft.savedLevel(overview)
     val conflict = state.conflict || (!creating && overview.levels.firstOrNull { it.id == draft.id }?.revision != draft.expectedRevision)
     // What a reversed choice set aside is not itself a change.
-    val changed = if (creating) draft.copy(removedRules = emptyMap(), separateDirect = null) != AccessLevelDraft.opening(null, overview) else draft.isChangedFrom(original)
+    val changed = if (creating) draft.copy(removedRules = emptyMap(), separateDirect = null, watchesOffered = false) != AccessLevelDraft.opening(null, overview) else draft.isChangedFrom(original)
     val pages = draft.createPages()
     fun leave() { if (state.loading) return; if (changed) discard = true else close() }
     fun back() {
@@ -107,7 +107,7 @@ internal fun AccessLevelEditor(
                         requiredReviewPages = if (page == AccessLevelPage.PERMISSIONS) {
                             val added = draft.readingCapabilities.filter { it !in reviewCapabilities }
                             draft.createPages().filter { candidate -> when (candidate) {
-                                AccessLevelPage.ANSWER_DATA, AccessLevelPage.RELEASE -> AccessCapability.ANSWER in added
+                                AccessLevelPage.ANSWER_DATA, AccessLevelPage.RELEASE, AccessLevelPage.WATCHES -> AccessCapability.ANSWER in added
                                 AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> AccessCapability.DIRECT in added
                                 AccessLevelPage.FUTURE -> added.isNotEmpty()
                                 else -> false

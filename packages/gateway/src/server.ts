@@ -2406,6 +2406,7 @@ export function createServer(
         isEnabled: () => labFeatureEnabled(db, "watches"),
       });
       mountWatchHookRoutes(app, {
+        onChanged: () => portalSignals.publish("watches"),
         db,
         writer: w,
         transport: opts.mcpEventsTransport,

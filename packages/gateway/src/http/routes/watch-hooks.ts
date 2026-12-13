@@ -66,6 +66,7 @@ export interface WatchHookRoutesDeps {
   transport: WebhookTransport;
   connectionWatches: () => ConnectionWatchService | undefined;
   isEnabled: () => boolean;
+  onChanged?: () => void;
   now?: () => number;
 }
 
@@ -161,6 +162,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
       });
       if (result.outcome === "not_found")
         throw new NotFoundError("This watch's connection is gone.");
+      deps.onChanged?.();
       log.info(`Watch ${watchId} hook ${result.hook.id} saved as ${result.hook.format}`);
       return c.json(
         { hook: result.hook, ...(result.secret ? { secret: result.secret } : {}) },
@@ -222,6 +224,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
         now: now(),
       });
       if (!hook) throw new NotFoundError("This watch has no Claude task waiting to be confirmed.");
+      deps.onChanged?.();
       log.info(`Watch ${watchId} hook ${hook.id} confirmed by the owner`);
       return c.json({ hook });
     },
@@ -250,6 +253,7 @@ export function mountWatchHookRoutes(app: RouteApp, deps: WatchHookRoutesDeps): 
       throw new HttpError(409, "TASK_NOT_AWAITING", "This task no longer waits for you.");
     }
     if (!removed) throw new NotFoundError("This watch has no hook.");
+    deps.onChanged?.();
     log.info(`Watch ${watchId} hook removed`);
     return c.json({ removed: true });
   });

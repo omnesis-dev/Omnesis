@@ -511,3 +511,52 @@ test(
     await $.session.end({ reason: "exit" });
   },
 );
+
+test(
+  "checking a held Answer while waiting preserves the later decision notification",
+  { options: URL_OPTION },
+  async ($, on) => {
+    const clock = mock.clock(on, { now: STARTED_AT });
+    memoryStore(on, {
+      "session:session-decision": {
+        streams: {
+          "watch-1": { ticket: TICKET, cursor: "c1_1_0", resource: URL_OPTION.omnesis_mcp_url },
+        },
+        updatedAt: STARTED_AT,
+      },
+    });
+    const prompts: string[] = [];
+    on("session.start", (_, e) => ({ cwd: e.cwd }));
+    on("session.id", () => ({ value: "session-decision" }));
+    on("session.end", () => ({ sessionId: "session-decision" }));
+    on("session.machine", () => ({ value: MACHINE }));
+    on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_ROOT: "/plugins/omnesis-claude" } }));
+    on("process.spawn", async function* () {
+      const event = {
+        type: "answer",
+        watchId: "watch-1",
+        eventId: "evt-decided",
+        taskId: "task-1",
+        decision: "approved",
+        cursor: "c1_2_0",
+      };
+      yield { stream: "stdout" as const, text: JSON.stringify(event) + "\n" };
+      return { value: { code: 0, signal: null } };
+    });
+    on("tool.call", () => ({
+      result: JSON.stringify({ taskId: "task-1", status: "approval_required" }),
+    }));
+    on("prompt.submit", (_, e) => {
+      prompts.push(e.text);
+      return { text: e.text };
+    });
+    await $.session.start({ cwd: "/", surface: "terminal", isInteractive: true });
+    await clock.settle();
+    await $.tool.call({ tool: "mcp__plugin_omnesis_omnesis__get_answer_status", taskId: "task-1" });
+    await clock.settle();
+    await clock.advance(3_000);
+    expect(prompts.length).toBe(1);
+    expect(prompts[0]).toContain("get_answer_status taskId=task-1");
+    await $.session.end({ reason: "exit" });
+  },
+);

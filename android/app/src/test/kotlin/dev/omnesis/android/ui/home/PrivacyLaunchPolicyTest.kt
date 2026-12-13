@@ -13,6 +13,11 @@ import org.junit.Test
  * about them — the two rules that decide whether an operator ever sees a held answer.
  */
 class PrivacyLaunchPolicyTest {
+    @Test fun the_badge_counts_separate_tasks_only_when_watches_are_available() {
+        assertEquals(3, privacyDecisionsWaiting(1, 0, experimental = true, taskConfirmations = 2))
+        assertEquals(1, privacyDecisionsWaiting(1, 0, experimental = false, taskConfirmations = 2))
+    }
+
     @Test
     fun aHeldAnswerIsOpenedWhenTheAppComesForwardWithNothingElseAsked() {
         val presentation = PendingApprovalPresentation()

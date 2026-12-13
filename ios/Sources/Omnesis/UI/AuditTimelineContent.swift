@@ -120,6 +120,7 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
         narrowing.kind = kind
         if !applyingOutcome { narrowing.outcome = .all }
         return model.window(for: kind).entries.filter { entry in
+            if let scope = model.scope { return scope.matches(entry) && narrowing.matches(entry) }
             switch entry.value {
             case .answer(let exchange):
                 if privacyExchangeIsPendingReview(exchange) { return false }
@@ -156,7 +157,7 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
     }
 
     private func emptyTitle(_ kind: AuditTimelineKind, canLookBack: Bool) -> String {
-        if canLookBack || filter.agent != nil || (kind == .answer && filter.outcome != .all) {
+        if model.scope != nil || canLookBack || filter.agent != nil || (kind == .answer && filter.outcome != .all) {
             return "No matching activity loaded"
         }
         switch kind {

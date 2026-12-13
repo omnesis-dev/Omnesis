@@ -8,6 +8,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const router = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("../lib/router.js", () => router);
 // @ts-expect-error — portal modules are plain JS.
+import { WaitingApprovals } from "./waiting-approvals.js";
+// @ts-expect-error — portal modules are plain JS.
 import { WaitingDevicesBanner } from "./waiting-devices-banner.js";
 // @ts-expect-error — portal modules are plain JS.
 import { PendingRequests } from "../views/access/pending-requests.js";
@@ -96,4 +98,24 @@ test("it is the same strip an access request from an MCP client uses, and both c
   }
   expect(strips[1].querySelector("h3")?.textContent).toBe("1 access request waiting");
   expect(strips[1].querySelector("button")?.textContent?.trim()).toBe("Configure & Approve");
+});
+
+test("agent decisions stay visible outside their inbox and lead to the right review", async () => {
+  const attention = { access: { count: 1 }, answers: { count: 2 }, watches: { count: 1, watchId: "a/b" } };
+  const showApprovals = async (route: Record<string, string>) => {
+    await act(async () => render(h(WaitingApprovals, { attention, route }), host));
+    return [...host.querySelectorAll("button")];
+  };
+  const actions = await showApprovals({ view: "search" });
+  expect(host.querySelector('[aria-live="polite"]')).not.toBeNull();
+  expect(actions.map((action) => action.textContent?.trim())).toEqual(["Review access", "Review answers", "Review watches"]);
+  for (const action of actions) action.click();
+  expect(router.navigate.mock.calls).toEqual([["/portal/settings/access"], ["/portal/audit"], ["/portal/watches/a%2Fb"]]);
+  expect(await showApprovals({ view: "watches", watchId: "a/b" })).toHaveLength(2);
+  expect(await showApprovals({ view: "watches", watchId: "other" })).toHaveLength(3);
+  Object.assign(attention.watches, { taskOnly: true });
+  const task = (await showApprovals({ view: "search" }))[2]!;
+  expect(task.textContent?.trim()).toBe("Review delivery");
+  task.click();
+  expect(router.navigate).toHaveBeenLastCalledWith("/portal/watches/a%2Fb/delivery");
 });

@@ -54,8 +54,8 @@ extension AccessAnswerRelease: Codable {
 
 /// Whether an Answer rule lets its connections keep watches, and who approves
 /// each watch: `off` keeps none, `ask` waits for the owner, `policy` is
-/// approved by the privacy policy. Absent on the wire means `off`, and `off`
-/// is never sent.
+/// approved by the privacy policy. Omission means off on older gateways.
+/// When revoking a saved permission, say so explicitly on a level update.
 public enum AccessWatchApproval: String, Codable, Equatable, Sendable {
     case off
     case policy
@@ -121,6 +121,10 @@ extension AccessGrantRule: Codable {
     }
 
     public func encode(to encoder: Encoder) throws {
+        try encode(to: encoder, revokingWatches: false)
+    }
+
+    func encode(to encoder: Encoder, revokingWatches: Bool) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         func encodeFilters(_ revision: Int?, _ policies: [ScopePolicy]) throws {
             if !policies.isEmpty {
@@ -143,7 +147,7 @@ extension AccessGrantRule: Codable {
             try values.encode(sources, forKey: .sources)
             try encodeFilters(revision, policies)
             try values.encode(release, forKey: .release)
-            if watches != .off {
+            if watches != .off || revokingWatches {
                 try values.encode(watches, forKey: .watches)
             }
         }

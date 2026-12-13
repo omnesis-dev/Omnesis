@@ -86,6 +86,7 @@ struct AccessLevelChangeReview {
         }
         if newSourcesChanged { titles.append(AccessDecisionTitle.newSources) }
         if before.releaseSummary != after.releaseSummary { titles.append(AccessDecisionTitle.release) }
+        if before.watches != after.watches { titles.append(AccessDecisionTitle.watches) }
         return titles
     }
 

@@ -96,7 +96,40 @@ object PrivacyWatchTaskDestinationSerializer : KSerializer<PrivacyWatchTaskDesti
  * task waiting, which only a gateway that understands it shows.
  */
 @Serializable
-class SubscriptionTaskConfirmation
+data class SubscriptionTaskConfirmation(val askGrantId: String? = null)
+
+@Serializable
+data class WatchAskConnection(val grantId: String, val name: String)
+
+/** Read just the fields for an owner decision, never delivery URLs or credentials. */
+@Serializable
+data class WatchHook(
+    val id: String,
+    val watchId: String,
+    val format: String,
+    val suppliedBy: String,
+    val awaitingOwner: Boolean,
+    val triggerId: String? = null,
+    val askGrantId: String? = null,
+)
+
+@Serializable
+data class WatchHookResponse(
+    val hook: WatchHook? = null,
+    val askConnections: List<WatchAskConnection> = emptyList(),
+) {
+    fun pendingTask(watchId: String): PrivacyWatchTaskDestination? {
+        val task = hook ?: return null
+        if (task.watchId != watchId || task.format != "claude_task" || task.suppliedBy != "agent" ||
+            !task.awaitingOwner || task.id.isBlank() || task.triggerId.isNullOrBlank()
+        ) return null
+        return PrivacyWatchTaskDestination(
+            watchId, task.triggerId, awaitingOwner = true, askGrantId = task.askGrantId,
+            askConnectionName = askConnections.firstOrNull { it.grantId == task.askGrantId }?.name,
+            hookId = task.id,
+        )
+    }
+}
 
 /** What a watch request says about the Claude task its agent supplied. */
 data class PrivacyWatchTaskCopy(val explanation: String, val asker: String, val state: String) {

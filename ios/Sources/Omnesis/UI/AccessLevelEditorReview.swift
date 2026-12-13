@@ -13,7 +13,7 @@ extension AccessLevelEditorView {
 
     @ViewBuilder var reviewContent: some View {
         if isEditing { changedDecisions } else { newLevelDecisions }
-        AccessProblemText(text: decisions.wrappedValue.sourcesProblem)
+        AccessProblemText(text: decisions.wrappedValue.sourcesProblem ?? decisions.wrappedValue.watchesProblem)
     }
 
     @ViewBuilder private var changedDecisions: some View {
@@ -57,6 +57,12 @@ extension AccessLevelEditorView {
         case AccessDecisionTitle.newSources:
             decisionHeading(title, step: .future)
             AccessBeforeAfter(before: review.before.newSourcesSummary, after: review.after.newSourcesSummary)
+        case AccessDecisionTitle.watches:
+            decisionHeading(title, step: review.after.holds("answer") ? .watches : .permissions)
+            AccessBeforeAfter(
+                before: accessWatchesReviewSummary(review.before.watches),
+                after: accessWatchesReviewSummary(review.after.watches)
+            )
         default:
             decisionHeading(title, step: .release)
             AccessBeforeAfter(before: review.before.releaseSummary, after: review.after.releaseSummary)

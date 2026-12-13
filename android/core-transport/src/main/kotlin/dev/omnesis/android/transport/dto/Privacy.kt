@@ -646,6 +646,7 @@ data class PrivacySubscriptionApprovalSummary(
     val resolvedBy: PrivacySubscriptionResolver? = null,
     /** Whether the privacy policy reviewed the request; false from a gateway that predates it. */
     val reviewed: Boolean = false,
+    val watchId: String? = null,
 )
 
 @Serializable
@@ -737,12 +738,13 @@ data class PrivacySubscriptionApprovalDetail(
 
 /**
  * Who decided a watch request: the privacy [POLICY], the [OWNER] from a paired device or the
- * portal, or the [OPERATOR] for a watch the owner wrote.
+ * portal, the configured approval service [HOOK], or the [OPERATOR] for a watch the owner wrote.
  */
 enum class PrivacySubscriptionResolver(val wire: String) {
     POLICY("policy"),
     OWNER("owner"),
     OPERATOR("operator"),
+    HOOK("hook"),
 }
 
 /** A decider this build does not know, or any value that is not a string, reads as undecided. */

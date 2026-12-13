@@ -14,6 +14,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t } from "../../lib/i18n.js";
+import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
 import { WatchNeedsApprovalMark } from "./needs-approval.js";
 
 import { decideWatchInstructions, getWatchInstructions } from "../../api.js";
@@ -76,13 +77,13 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
   const inFlightRef = useRef(false);
   const generation = useRef(0);
 
-  async function load() {
+  async function load(background = false) {
     const current = ++generation.current;
     try {
       const value = await getWatchInstructions(watchId);
       if (current === generation.current) setState({ loaded: true, available: true, value });
     } catch (thrown) {
-      if (current !== generation.current) return;
+      if (current !== generation.current || (background && thrown?.status !== 404)) return;
       setState({ loaded: true, available: false, value: null });
       if (thrown?.status !== 404) setError(errorMessage(thrown, t("watches.instructions.loadFailed")));
     }
@@ -95,6 +96,12 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
       generation.current += 1;
     };
   }, [watchId]);
+
+  const refresh = () => {
+    if (!inFlightRef.current) void load(true);
+  };
+  usePortalSignal("watches", refresh);
+  useSignalFallback(refresh, { enabled: state.available });
 
   async function decide(decision) {
     const change = state.value?.change;

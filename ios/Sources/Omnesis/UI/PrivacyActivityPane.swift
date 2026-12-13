@@ -27,6 +27,7 @@ struct PrivacyActivityPane: View {
     @Environment(AppStore.self) private var store
 
     let refreshToken: Int
+    let scope: WatchAuditScope?
 
     @State private var model: AuditTimelineModel?
     @State private var modelKey: String?
@@ -44,7 +45,8 @@ struct PrivacyActivityPane: View {
     private let previewSubscriptionApprovals: [PrivacySubscriptionApprovalSummary]
     #endif
 
-    init(refreshToken: Int) {
+    init(refreshToken: Int, scope: WatchAuditScope? = nil) {
+        self.scope = scope
         self.refreshToken = refreshToken
         self.isPreview = false
         #if DEBUG
@@ -68,8 +70,10 @@ struct PrivacyActivityPane: View {
         previewDirectUnavailable: Bool = false,
         previewDirectError: Error? = nil,
         previewWatchActivity: [WatchAgentActivity]? = nil,
-        previewWatchReviews: [PrivacySubscriptionApprovalSummary]? = nil
+        previewWatchReviews: [PrivacySubscriptionApprovalSummary]? = nil,
+        scope: WatchAuditScope? = nil
     ) {
+        self.scope = scope
         self.refreshToken = 0
         var streams: [AuditTimelineSource: AuditTimelineModel.Stream] = [
             .answer: AuditTimelineModel.Stream(
@@ -101,7 +105,8 @@ struct PrivacyActivityPane: View {
         }
         self._model = State(initialValue: AuditTimelineModel(
             preview: streams,
-            loaders: watches ? .previewWithWatches : .unavailable
+            loaders: watches ? .previewWithWatches : .unavailable,
+            scope: scope
         ))
         self._resolution = State(initialValue: previewResolution)
         self._filter = State(initialValue: AuditTimelineFilter(
@@ -130,6 +135,12 @@ struct PrivacyActivityPane: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                if let scope {
+                    Label(scope.title, systemImage: "eye")
+                        .scaledFont(size: 15, weight: .semibold)
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.top, Theme.Spacing.sm)
+                }
                 if let resolution {
                     PrivacyBanner(
                         text: "\(resolution.title) — \(resolution.message)",
@@ -157,8 +168,8 @@ struct PrivacyActivityPane: View {
             AuditTimelineContent(
                 model: model,
                 filter: $filter,
-                pinned: pinnedReviews(model),
-                watchRequests: watchRequests,
+                pinned: Group { if scope == nil { pinnedReviews(model) } },
+                watchRequests: Group { if scope == nil { watchRequests } },
                 onRetry: { source in Task { await model.refresh(source) } }
             )
         } else if store.privacy == nil {
@@ -240,8 +251,9 @@ struct PrivacyActivityPane: View {
             current = AuditTimelineModel(loaders: .gateway(
                 privacy: privacy,
                 watches: store.watches,
-                watchesEnabled: store.watchesEnabled
-            ))
+                watchesEnabled: store.watchesEnabled,
+                watchId: scope?.watchId
+            ), scope: scope)
             model = current
             modelKey = key
         }

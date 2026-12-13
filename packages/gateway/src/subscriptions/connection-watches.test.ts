@@ -2493,6 +2493,7 @@ describe("a watch delivered to a Claude task", () => {
       askGrantId: "grant-jamie",
     });
     expect(resolved.status).toBe("approved");
+    expect(h.service.ownerPendingDecisions().total).toBe(0);
     expect(resolved.deliverTo).toMatchObject({
       awaitingOwner: false,
       askGrantId: "grant-jamie",
@@ -2511,6 +2512,13 @@ describe("a watch delivered to a Claude task", () => {
       deliverTo: { kind: "claude_task", url: TRIGGER, token: TOKEN },
     });
     expect(view.deliverTo).toMatchObject({ confirmed: false });
+    expect(h.service.ownerPendingDecisions()).toEqual({
+      total: 1,
+      taskConfirmations: 1,
+      instructionChanges: 0,
+      newWatches: 0,
+      watchIds: [view.watchId],
+    });
     expect(getWatchHook(h.db, view.watchId, h.now)).toMatchObject({ awaitingOwner: true });
   });
 

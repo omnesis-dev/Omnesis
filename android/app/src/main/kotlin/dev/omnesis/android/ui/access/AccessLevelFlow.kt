@@ -8,7 +8,7 @@ import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.*
 
-enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, REVIEW }
+enum class AccessLevelPage { OVERVIEW, NAME, PERMISSIONS, ANSWER_DATA, DIRECT_CHOICE, DIRECT_DATA, FUTURE, RELEASE, WATCHES, REVIEW }
 /** The three capabilities in the order every list states them, so a capability keeps its place wherever they are listed. */
 internal val ACCESS_CAPABILITIES = listOf(AccessCapability.ANSWER, AccessCapability.DIRECT, AccessCapability.NOTES)
 /** A capability as an audience and a filter revision name it: "answer". */
@@ -37,6 +37,7 @@ internal fun AccessLevelDraft.createPages(): List<AccessLevelPage> = buildList {
     if (rule(AccessCapability.DIRECT) != null) add(if (rule(AccessCapability.ANSWER) != null) AccessLevelPage.DIRECT_CHOICE else AccessLevelPage.DIRECT_DATA)
     if (readingCapabilities.isNotEmpty()) add(AccessLevelPage.FUTURE)
     if (rule(AccessCapability.ANSWER) != null) add(AccessLevelPage.RELEASE)
+    if (showsWatches) add(AccessLevelPage.WATCHES)
     add(AccessLevelPage.REVIEW)
 }
 internal fun AccessLevelPage.capability(): AccessCapability? = when (this) {
@@ -54,6 +55,7 @@ internal fun AccessLevelPage.questionRes(creating: Boolean): Int = when (this) {
     AccessLevelPage.DIRECT_CHOICE, AccessLevelPage.DIRECT_DATA -> R.string.access_flow_question_direct_data
     AccessLevelPage.FUTURE -> R.string.access_flow_question_future
     AccessLevelPage.RELEASE -> R.string.access_flow_question_release
+    AccessLevelPage.WATCHES -> R.string.access_flow_question_watches
     AccessLevelPage.REVIEW -> if (creating) R.string.access_flow_question_review_create else R.string.access_flow_question_review_edit
 }
 @Composable
@@ -73,7 +75,8 @@ internal fun AccessLevelDraft.pageError(page: AccessLevelPage, overview: AccessO
     AccessLevelPage.PERMISSIONS -> NO_PERMISSION_MESSAGE.takeIf { rules.isEmpty() }
     AccessLevelPage.ANSWER_DATA -> dataError(AccessCapability.ANSWER, overview)
     AccessLevelPage.DIRECT_DATA, AccessLevelPage.DIRECT_CHOICE -> dataError(AccessCapability.DIRECT, overview)
-    AccessLevelPage.RELEASE -> RELEASE_CHOICE_MESSAGE.takeIf { !releaseValid(overview) } ?: watchesError
+    AccessLevelPage.RELEASE -> RELEASE_CHOICE_MESSAGE.takeIf { !releaseValid(overview) }
+    AccessLevelPage.WATCHES -> watchesError
     AccessLevelPage.REVIEW -> NO_PERMISSION_MESSAGE.takeIf { rules.isEmpty() } ?: nameError(overview) ?: permissionsError(overview)
     else -> null
 }
@@ -180,7 +183,7 @@ internal fun releaseSummary(rule: AccessGrantRule?, overview: AccessOverview): S
     rule == null -> NOT_GRANTED
     rule.release?.mode == AccessAnswerReleaseMode.UNREVIEWED -> "No privacy review"
     else -> "Privacy review · ${overview.policyFamilies.firstOrNull { it.id == rule.release?.policyFamilyId }?.name ?: "Saved policy unavailable"}"
-} + (rule?.let { watchesReviewSummary(it.watches) }?.let { "\n$it" } ?: "")
+}
 
 /**
  * Why Answer cannot keep watches as drawn. A connection learns what a watch saw only by asking Answer, and a watch's
@@ -188,29 +191,24 @@ internal fun releaseSummary(rule: AccessGrantRule?, overview: AccessOverview): S
  * filters. The gateway refuses the same combination.
  */
 internal const val WATCHES_NEED_ANSWER_MESSAGE =
-    "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer."
+    "Allow all current and future sources without filters for Answer, or choose No watches."
 
-/** What the watches box says while Answer is narrower than every source or filtered: [WATCHES_NEED_ANSWER_MESSAGE] and how to meet it. */
-internal val WATCHES_BLOCKED_DETAIL: String @Composable get() = stringResource(R.string.access_flow_watches_blocked_detail)
-
-/** What the watches box says when it can be checked. */
-internal val WATCHES_DETAIL: String @Composable get() = stringResource(R.string.access_flow_watches_detail)
-
-/** One way of approving the watches Answer's connections create, as the release step offers it. */
+/** One way of approving the watches Answer's connections create, as the Watches step offers it. */
 data class AccessWatchApprovalOption(val value: AccessWatchApproval, @StringRes val titleRes: Int, @StringRes val detailRes: Int) {
     val title: String @Composable get() = stringResource(titleRes)
     val detail: String @Composable get() = stringResource(detailRes)
 }
 
-/** The two ways a checked watches box can approve each watch, in the order the portal offers them. */
+/** The grant choices in the same order as the portal. */
 internal val WATCH_APPROVAL_OPTIONS = listOf(
+    AccessWatchApprovalOption(AccessWatchApproval.OFF, R.string.access_flow_watch_approval_off, R.string.access_flow_watch_approval_off_detail),
     AccessWatchApprovalOption(AccessWatchApproval.POLICY, R.string.access_flow_watch_approval_policy, R.string.access_flow_watch_approval_policy_detail),
     AccessWatchApprovalOption(AccessWatchApproval.ASK, R.string.access_flow_watch_approval_ask, R.string.access_flow_watch_approval_ask_detail),
 )
 
-/** The review's line under Answer for a grant that keeps watches: who approves each one. Null when watches are off. */
-internal fun watchesReviewSummary(watches: AccessWatchApproval): String? = when (watches) {
-    AccessWatchApproval.OFF -> null
+/** Who approves the watches this level permits. */
+internal fun watchesReviewSummary(watches: AccessWatchApproval): String = when (watches) {
+    AccessWatchApproval.OFF -> "No watches"
     AccessWatchApproval.POLICY -> "Keeps watches your privacy policy allows."
     AccessWatchApproval.ASK -> "Keeps watches you approve."
 }
@@ -249,7 +247,7 @@ internal data class AccessDecision(val page: AccessLevelPage, val title: String,
  * Every decision a set of rules holds, in the order the level page lists them. [linked] is a level whose
  * Direct uses Answer's sources, which states that once and not as a second list.
  */
-internal fun levelDecisions(name: String, rules: List<AccessGrantRule>, overview: AccessOverview, linked: Boolean = false): List<AccessDecision> = buildList {
+internal fun levelDecisions(name: String, rules: List<AccessGrantRule>, overview: AccessOverview, linked: Boolean = false, showWatches: Boolean = false): List<AccessDecision> = buildList {
     add(AccessDecision(AccessLevelPage.NAME, "Name", name))
     val holdings = AccessCapabilityHoldings.of(rules)
     add(AccessDecision(AccessLevelPage.PERMISSIONS, "Permissions", holdings.description, holdings))
@@ -263,6 +261,9 @@ internal fun levelDecisions(name: String, rules: List<AccessGrantRule>, overview
         (if (linked && direct != null) listOf(AccessCapability.ANSWER to reading.first().sources, AccessCapability.DIRECT to reading.first().sources) else reading.map { it.capability to it.sources })
             .joinToString(" / ") { (capability, sources) -> "${capability.title}: ${newSourcesSummary(sources)}" }))
     answer?.let { add(AccessDecision(AccessLevelPage.RELEASE, "Answer release", releaseSummary(it, overview))) }
+    if (answer != null && (showWatches || answer.watches != AccessWatchApproval.OFF)) {
+        add(AccessDecision(AccessLevelPage.WATCHES, "Watches", watchesReviewSummary(answer.watches)))
+    }
 }
 
 /** Whether the draft's Direct uses Answer's sources and filters, now and after later edits of Answer. */
@@ -308,12 +309,14 @@ internal fun AccessLevelDraft.changes(overview: AccessOverview): List<AccessLeve
     val previous = savedLevel(overview) ?: return emptyList()
     val before = levelDecisions(previous.name, previous.rules, overview)
     val after = levelDecisions(name.trim(), serializedRules, overview)
-    val stated = levelDecisions(previous.name, previous.rules, overview, directLinkedIn(previous.rules)) to levelDecisions(name.trim(), serializedRules, overview, directLinked)
+    // A deliberate switch to or from Off should read "No watches" on the appropriate side.
+    val stated = levelDecisions(previous.name, previous.rules, overview, directLinkedIn(previous.rules), showWatches = true) to
+        levelDecisions(name.trim(), serializedRules, overview, directLinked, showWatches = true)
     return (before + after).map { it.page }.distinct().sortedBy { it.ordinal }.mapNotNull { page ->
         // Two policies can share a name, so the release is compared as saved and not as stated.
         val changed = page.capability()?.let { changedAccounts(it, overview).isNotEmpty() }
             ?: if (page == AccessLevelPage.RELEASE) previous.rules.firstOrNull { it.capability == AccessCapability.ANSWER }
-                .let { it?.release != rule(AccessCapability.ANSWER)?.release || (it?.watches ?: AccessWatchApproval.OFF) != watches }
+                .let { it?.release != rule(AccessCapability.ANSWER)?.release }
             else before.firstOrNull { it.page == page }?.value != after.firstOrNull { it.page == page }?.value
         if (!changed) return@mapNotNull null
         val old = stated.first.firstOrNull { it.page == page }

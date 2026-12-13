@@ -110,6 +110,13 @@ export function watchReviewOutcome(approval) {
             sentence: t("access.audit.watchReview.pendingDirectSentence"),
           };
     case "approved":
+      if (by === "hook") {
+        return {
+          label: t("access.audit.watchReview.approvedHookLabel"),
+          tone: "released",
+          sentence: t("access.audit.watchReview.approvedHookSentence"),
+        };
+      }
       if (by === "policy") {
         return {
           label: t("access.audit.watchReview.approvedPolicyLabel"),
@@ -130,6 +137,13 @@ export function watchReviewOutcome(approval) {
         sentence: t("access.audit.watchReview.approvedSentence"),
       };
     case "denied":
+      if (by === "hook") {
+        return {
+          label: t("access.audit.watchReview.deniedHookLabel"),
+          tone: "kept",
+          sentence: t("access.audit.watchReview.deniedHookSentence"),
+        };
+      }
       if (by === "policy") {
         return {
           label: t("access.audit.watchReview.deniedPolicyLabel"),

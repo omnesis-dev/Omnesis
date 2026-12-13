@@ -233,6 +233,15 @@ describe("the push stream helper", () => {
 });
 
 describe("reading server-sent events", () => {
+  it("reads successive CRLF events even when every line ending is split", () => {
+    const reader = new SseReader();
+    const bytes = (active("c1_1_0") + event("firing-1", "c1_2_0")).replaceAll("\n", "\r\n");
+    expect([...bytes].flatMap((byte) => reader.push(byte)).map((msg) => msg.method)).toEqual([
+      "notifications/events/active",
+      "notifications/events/event",
+    ]);
+  });
+
   it("keeps a partial frame until the rest arrives", () => {
     const reader = new SseReader();
     const text = event("firing-1", "c1_2_0");

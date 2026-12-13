@@ -437,9 +437,15 @@ fun HomeScaffold(
 
     // Opens one decision screen: a second decision of the same kind replaces the first rather
     // than reusing its screen, which would keep showing the first.
-    fun openDecision(pattern: String, argument: String, id: String, route: String) {
+    fun openDecision(pattern: String, argument: String, id: String, route: String, firingKey: String? = null, offer: Boolean = false) {
         val entry = nav.currentBackStackEntry
-        when (decisionNavigation(entry?.destination?.route, entry?.arguments?.getString(argument), pattern, id)) {
+        val arguments = entry?.arguments
+        val navigation = decisionNavigation(
+            entry?.destination?.route, arguments?.getString(argument), pattern, id,
+            currentFiring = arguments?.getString("firingKey"), targetFiring = firingKey,
+            offeringChange = arguments?.getString(WATCH_OFFER_ARGUMENT) == "true", targetOffersChange = offer,
+        )
+        when (navigation) {
             DecisionNavigation.STAY -> Unit
             DecisionNavigation.REPLACE -> nav.navigate(route) {
                 popUpTo(checkNotNull(entry).destination.id) { inclusive = true }
@@ -452,7 +458,7 @@ fun HomeScaffold(
         openDecision(WATCH_REQUEST_ROUTE, "subscriptionApprovalId", approvalId, "privacy/subscription-approvals/${Uri.encode(approvalId)}")
 
     fun openWatch(watchId: String, firingKey: String? = null, offer: Boolean = false) {
-        openDecision(WATCH_DETAIL_ROUTE, "watchId", watchId, watchDetailPath(watchId, firingKey, offer, Uri::encode))
+        openDecision(WATCH_DETAIL_ROUTE, "watchId", watchId, watchDetailPath(watchId, firingKey, offer, Uri::encode), firingKey, offer)
     }
 
     // A tapped privacy notification always lands on the decision it names. Not gated on
@@ -628,7 +634,9 @@ fun HomeScaffold(
     LaunchedEffect(watchFiringRequest, setupPresenting, lab.watches) {
         val request = watchFiringRequest
         if (request != null && !vm.setupPresenting.value) {
-            if (!lab.watches) { vm.consumeWatchFiringRequest(); return@LaunchedEffect }
+            val allowed = vm.watchLaunchAllowed()
+            if (request != vm.watchFiringRequest.value || vm.setupPresenting.value) return@LaunchedEffect
+            if (!allowed) { vm.consumeWatchFiringRequest(); return@LaunchedEffect }
             vm.recordExplicitLaunch()
             closeDrawer()
             openWatch(request.watchId, request.firingKey)
@@ -958,7 +966,26 @@ fun HomeScaffold(
             ) {
                 WatchDetailScreen(
                     onBack = { nav.popBackStack() },
+                    onAudit = { id, subscription ->
+                        nav.navigate("privacy/watch/${Uri.encode(id)}?subscription=${Uri.encode(subscription.orEmpty())}")
+                    },
                     onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
+                    onOpenSettings = openSettings,
+                )
+            }
+            composable(
+                "privacy/watch/{auditWatchId}?subscription={auditSubscription}",
+                arguments = listOf(
+                    navArgument("auditWatchId") { type = NavType.StringType },
+                    navArgument("auditSubscription") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) {
+                PrivacyScreen(
+                    onOpenMenu = { nav.popBackStack() },
+                    onOpenExchange = openPrivacyExchange,
+                    onOpenSubscriptionApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
+                    onOpenDirectSession = {},
+                    onOpenWatch = { nav.popBackStack() },
                     onOpenSettings = openSettings,
                 )
             }

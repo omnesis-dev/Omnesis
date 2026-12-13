@@ -82,6 +82,7 @@ data class PrivacySubscriptionApprovalUiState(
     val taskFailure: WatchTaskFailure? = null,
     /** The owner removed the request's Claude task here. */
     val taskRemoved: Boolean = false,
+    val taskChoice: WatchTaskChoice = WatchTaskChoice(),
     /** The watch's page in the gateway's portal, for a gateway that confirms the task only there. */
     val watchPortalUrl: String? = null,
 ) {
@@ -223,11 +224,26 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
             }
                 .fold(
                     onSuccess = {
+                        val task = it.deliverTo?.takeIf { destination ->
+                            destination.awaitingOwner && (it.status == "pending" || it.status == "approved")
+                        }
+                        val options = if (task != null && task.hookId != null) {
+                            try {
+                                captured?.watches?.hook(task.watchId)?.choiceFor(task)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // Older gateways can confirm using the connection on the request.
+                                null
+                            }
+                        } else null
                         if (requestGate.owns(request) && session.session === captured) {
                             loadedSession = captured
+                            val selected = _state.value.taskChoice.selectedId.takeIf { _state.value.detail?.deliverTo == task }
                             _state.value = PrivacySubscriptionApprovalUiState(
                                 loading = false,
                                 detail = it,
+                                taskChoice = options?.select(selected) ?: WatchTaskChoice(),
                                 watchPortalUrl = it.deliverTo?.watchId?.let { watchId ->
                                     captured?.let { s -> watchPortalUrl(s.pairing.url, watchId) }
                                 },
@@ -243,6 +259,11 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
         }
     }
 
+    fun chooseConnection(id: String?) {
+        val ui = _state.value
+        if (!ui.resolving && ui.taskAnswering == null) _state.value = ui.copy(taskChoice = ui.taskChoice.select(id))
+    }
+
     fun resolve(approve: Boolean) {
         if (_state.value.resolving || _state.value.detail?.status != "pending") return
         val captured = session.session ?: return
@@ -252,6 +273,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
         }
         val request = requestGate.begin()
         // A request showing a task waiting for the owner approves the watch and the task together.
+        val choice = _state.value.taskChoice
         val confirmTask = approve && _state.value.detail?.approvesTask() == true
         // Where the gateway guards watch approvals for apps that can confirm, this app says so and
         // answers its passkey request on the gateway's page. Elsewhere it sends what an older app
@@ -263,7 +285,9 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
                 resolve = {
                     val admin = captured.admin
                     if (approve) {
-                        admin.approvePrivacySubscription(approvalId, confirmTask = confirmTask, confirm = confirm)
+                        admin.approvePrivacySubscription(
+                            approvalId, confirmTask = confirmTask, askGrantId = choice.selectedId, confirm = confirm,
+                        )
                     } else {
                         admin.denyPrivacySubscription(approvalId)
                     }
@@ -295,6 +319,9 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         resolving = false,
                         detail = outcome.latest ?: _state.value.detail,
+                        taskChoice = if (outcome.latest != null && outcome.latest.deliverTo != _state.value.detail?.deliverTo) {
+                            WatchTaskChoice()
+                        } else _state.value.taskChoice,
                         error = outcome.error,
                     )
                 }
@@ -322,7 +349,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
             val outcome = answerWatchTaskAndReconcile(
                 answer = {
                     when (answer) {
-                        WatchTaskAnswer.CONFIRM -> captured.watches.confirmTask(watchId, stepUpBrowser::confirm)
+                        WatchTaskAnswer.CONFIRM -> captured.watches.confirmTask(watchId, stepUpBrowser::confirm, current.taskChoice.selectedId)
                         WatchTaskAnswer.REMOVE -> captured.watches.removeTask(watchId, waiting.hookId)
                     }
                 },
@@ -384,6 +411,7 @@ fun PrivacySubscriptionApprovalScreen(
         onApprove = { vm.resolve(true) },
         onDeny = { vm.resolve(false) },
         onAnswerTask = vm::answerTask,
+        onChoose = vm::chooseConnection,
         onOpenSettings = onOpenSettings,
         onOpenPolicy = onOpenPolicy,
     )
@@ -398,6 +426,7 @@ fun PrivacySubscriptionApprovalContent(
     onApprove: () -> Unit,
     onDeny: () -> Unit,
     onAnswerTask: (WatchTaskAnswer) -> Unit = {},
+    onChoose: (String?) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenPolicy: PrivacyPolicyOpener? = null,
 ) {
@@ -439,6 +468,8 @@ fun PrivacySubscriptionApprovalContent(
                 resolving = state.resolving,
                 error = state.error,
                 taskActions = state.taskActions,
+                choice = state.taskChoice,
+                onChoose = onChoose,
                 taskRemoved = state.taskRemoved,
                 onApprove = onApprove,
                 onDeny = onDeny,
@@ -456,6 +487,8 @@ private fun SubscriptionApprovalBody(
     resolving: Boolean,
     error: Throwable?,
     taskActions: WatchTaskActionsUi?,
+    choice: WatchTaskChoice,
+    onChoose: (String?) -> Unit,
     taskRemoved: Boolean,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
@@ -505,7 +538,7 @@ private fun SubscriptionApprovalBody(
         }
         val task = detail.deliverTo
         if (task != null) {
-            item { PrivacyWatchTaskCard(task, taskActions, onAnswerTask) }
+            item { PrivacyWatchTaskCard(task, taskActions, onAnswerTask, choice, onChoose, enabled = !resolving) }
         } else if (taskRemoved) {
             item { PrivacyWatchTaskRemovedLine() }
         }
@@ -618,6 +651,8 @@ internal fun watchRequestDecidedLine(detail: PrivacySubscriptionApprovalDetail):
         PrivacyWatchDecision.OWNER_DECLINED -> R.string.watch_request_you_denied
         PrivacyWatchDecision.POLICY_ALLOWED -> R.string.watch_request_policy_approved
         PrivacyWatchDecision.POLICY_REFUSED -> R.string.watch_request_policy_denied
+        PrivacyWatchDecision.HOOK_APPROVED -> R.string.watch_request_hook_approved
+        PrivacyWatchDecision.HOOK_DECLINED -> R.string.watch_request_hook_denied
         PrivacyWatchDecision.EXPIRED -> R.string.watch_request_expired
         // A decision with no recorded decider names nobody; the outcome chip above says what it was.
         PrivacyWatchDecision.APPROVED, PrivacyWatchDecision.NOT_ALLOWED,

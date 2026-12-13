@@ -225,6 +225,48 @@ final class GatewayLiveE2ETests: XCTestCase {
         _ = try await tasks.perform(.delete, on: task.id)
     }
 
+    /// The paired owner's watch choice must round-trip through the same rules the editor sends.
+    func testPairedOwnerCanGrantReviewAndRemoveWatches() async throws {
+        let access = AccessClient(baseURL: baseURL, token: apiKey, session: session)
+        let boundary = AccessSourceBoundary(mode: .all, sourceIds: [])
+        let created = try await access.createLevel(
+            name: "Watch review \(UUID().uuidString)",
+            rules: [.answer(sources: boundary, release: .unreviewed, watches: .ask)]
+        )
+        var expected = AccessWatchApproval.ask
+        for permission in [AccessWatchApproval.policy, .off] {
+            let overview = try await access.overview()
+            let level = try XCTUnwrap(overview.levels.first { $0.id == created.id })
+            let draft = AccessLevelDraft(level: level, overview: overview, offerWatches: true)
+            var decisions = AccessDraftDecisions(draft: draft, overview: overview, original: draft)
+            XCTAssertEqual(decisions.watches, expected)
+            XCTAssertEqual(decisions.decisionLines.last?.step, .watches)
+            decisions.setWatches(permission)
+            if permission == .off { decisions.setHeld("notes", true) }
+            _ = try await access.updateLevel(
+                id: level.id,
+                name: level.name,
+                rules: XCTUnwrap(decisions.sendableRules),
+                expectedRevision: level.revision,
+                expectedFilterRevisions: draft.expectedFilterRevisions,
+                revokingWatches: draft.keepsWatches && !decisions.draft.keepsWatches
+            )
+            expected = permission
+        }
+        let latest = try await access.overview()
+        let saved = try XCTUnwrap(latest.levels.first { $0.id == created.id })
+        XCTAssertFalse(AccessLevelDraft(level: saved, overview: latest).keepsWatches)
+        XCTAssertTrue(saved.rules.contains(.notes))
+        try await access.deleteLevel(id: created.id)
+
+        let watches = WatchesClient(baseURL: baseURL, token: apiKey, session: session)
+        let pending = try await watches.pendingDecisions()
+        XCTAssertEqual(pending.total, pending.newWatches + pending.instructionChanges + pending.taskConfirmations)
+        _ = try await watches.listAgentActivity()
+        let scoped = try await watches.listAgentActivity(watchId: UUID().uuidString)
+        XCTAssertTrue(scoped.items.isEmpty)
+    }
+
     func testPairedOwnerCanCreateReopenAndEditASourceFilteredLevel() async throws {
         let access = AccessClient(baseURL: baseURL, token: apiKey, session: session)
         var source: AccessSourceInstance?

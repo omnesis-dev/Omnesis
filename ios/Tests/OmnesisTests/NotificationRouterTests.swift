@@ -336,6 +336,14 @@ extension NotificationRouterTests {
         XCTAssertEqual(homeTab(for: .privacyApproval(approvalId: "approval-example", approvalKind: .watch)), .privacy)
     }
 
+    func testUnknownTaskNotificationsCannotOpenOrConfirmAWatch() {
+        for kind in ["watch-task", "future-watch", ""] {
+            XCTAssertNil(PushTarget.fromUserInfo(["omnesis": ["kind": kind, "targetId": "watch-example"]]))
+        }
+        let target = PushTarget.fromUserInfo(["omnesis": ["kind": "watch", "targetId": "watch-example", "confirmTask": "true"]])
+        XCTAssertEqual(target, .watch(watchId: "watch-example"))
+    }
+
     func testFromUserInfoParsesContentFreeAccessAuthorization() {
         XCTAssertEqual(
             PushTarget.fromUserInfo([

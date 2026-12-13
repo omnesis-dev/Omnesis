@@ -31,6 +31,23 @@ final class AuditTimelineTests: XCTestCase {
         XCTAssertEqual(page.items[0].connection.externalAgent?.clientName, "Claude Code")
         XCTAssertEqual(page.items[1].watchId, "w1")
         XCTAssertEqual(page.items[1].firing?.firingId, "f1")
+        let scope = WatchAuditScope(watchId: "w1", subscriptionId: nil, title: "Invoices")
+        XCTAssertEqual(page.items.filter { scope.matches(.activity($0)) }.map(\.id), ["d1", "o1"])
+        let older = WatchAuditScope(watchId: "other", subscriptionId: "s1", title: "Invoices")
+        XCTAssertEqual(page.items.filter { older.matches(.activity($0)) }.map(\.id), ["d1"])
+        let unrelated = WatchAuditScope(watchId: "w2", subscriptionId: nil, title: "Other")
+        XCTAssertFalse(page.items.contains { unrelated.matches(.activity($0)) })
+    }
+
+    func testDecisionStillBelongsToTheWatchAfterItsLabelIsGone() throws {
+        let json = """
+        {"items":[{"kind":"decision","id":"decision-1","at":40,"decision":"instructions_approved",
+          "watchId":"w1","watch":null}],"pageInfo":{"hasMore":false}}
+        """
+        let page = try JSONDecoder().decode(WatchAgentActivityPage.self, from: Data(json.utf8))
+        let scope = WatchAuditScope(watchId: "w1", subscriptionId: nil, title: "Updates")
+        let entry = try XCTUnwrap(page.items.first)
+        XCTAssertTrue(scope.matches(.activity(entry)))
     }
 
     func testActivityPageWithoutMoreHasNoCursor() throws {

@@ -331,26 +331,21 @@ let accessNoCapabilityMessage = String(localized: "Choose at least one permissio
 /// selected sources, so watches need Answer over every source. The gateway
 /// refuses the same combination.
 let accessWatchesNeedAnswerMessage =
-    String(localized: "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.")
+    String(localized: "Watches require Answer to use all current and future sources without filters.")
 
-/// What the watches box says while Answer is narrower than every source.
-let accessWatchesBlockedDetail = accessWatchesNeedAnswerMessage
-    + " " + String(localized: "Allow every source for Answer, without filters, and allow new sources automatically.")
-
-/// What the watches box says when it can be checked.
+/// What a watch grant enables.
 let accessWatchesDetail = String(localized: "An agent can ask Omnesis to tell it when something happens.")
 
-/// One way of approving the watches Answer's connections create, as the
-/// choice beneath the watches box offers it.
+/// A watch permission and the approval it requires.
 struct AccessWatchApprovalOption: Equatable {
     let value: AccessWatchApproval
     let title: String
     let detail: String
 }
 
-/// The two ways a checked watches box can approve each watch, in the order
-/// the portal offers them: the privacy policy decides, or the owner does.
+let accessNoWatches = String(localized: "No watches")
 let accessWatchApprovalOptions = [
+    AccessWatchApprovalOption(value: .off, title: accessNoWatches, detail: ""),
     AccessWatchApprovalOption(
         value: .policy,
         title: String(localized: "Follow the privacy policy"),
@@ -363,11 +358,10 @@ let accessWatchApprovalOptions = [
     ),
 ]
 
-/// The review's line under Answer for a grant that keeps watches: who
-/// approves each one. Nil when watches are off.
-func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String? {
+/// What the Watches row says in a review.
+func accessWatchesReviewSummary(_ watches: AccessWatchApproval) -> String {
     switch watches {
-    case .off: nil
+    case .off: accessNoWatches
     case .policy: String(localized: "Keeps watches your privacy policy allows.")
     case .ask: String(localized: "Keeps watches you approve.")
     }
@@ -386,7 +380,7 @@ enum AccessAuthorizationStep: CaseIterable, Hashable {
         switch step {
         case .name, .overview: self = .connection
         case .permissions: self = .permissions
-        case .answerData, .directChoice, .directData, .future, .release: self = .data
+        case .answerData, .directChoice, .directData, .future, .release, .watches: self = .data
         case .review: self = .review
         }
     }
@@ -433,11 +427,13 @@ extension AccessLevelDraft {
     static func approving(
         request: AccessAuthorizationRequest,
         overview: AccessOverview,
-        prefill: [AccessGrantRule]?
+        prefill: [AccessGrantRule]?,
+        offerWatches: Bool = false
     )
         -> AccessLevelDraft {
-        var draft = AccessLevelDraft(level: nil, overview: overview)
+        var draft = AccessLevelDraft(level: nil, overview: overview, offerWatches: offerWatches)
         if let prefill { draft.adopt(prefill, overview: overview) }
+        if draft.keepsWatches { draft.offerWatches = true }
         if request.requiresAnswer { draft.setEnabled("answer", true, overview: overview) }
         return draft
     }

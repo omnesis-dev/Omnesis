@@ -115,12 +115,15 @@ struct AccessLevelDraft: Equatable {
     var expectedRevision: Int?
     var expectedFilterRevisions: [String: Int]
     var directSameAsAnswer: Bool
+    /// Keep the question available after turning off a saved grant, even if Lab is now off.
+    var offerWatches: Bool
     /// The rule each capability held when it was switched off, restored when it is switched back on.
     private var removedRules: [String: AccessGrantRule] = [:]
     /// The Direct rule that using Answer's data replaced, restored when Direct is chosen separately again.
     private var separateDirect: AccessGrantRule?
 
-    init(level: AccessLevelSummary?, overview: AccessOverview) {
+    init(level: AccessLevelSummary?, overview: AccessOverview, offerWatches: Bool = false) {
+        self.offerWatches = offerWatches
         id = level?.id ?? "new"
         name = level?.name ?? ""
         expectedRevision = level?.revision
@@ -131,6 +134,7 @@ struct AccessLevelDraft: Equatable {
         expectedFilterRevisions = Dictionary(uniqueKeysWithValues: rules.filter { $0.capability != "notes" }
             .map { ($0.capability, $0.filterRevision ?? 0) })
         directSameAsAnswer = level == nil || accessDirectMirrorsAnswer(rules)
+        if keepsWatches { self.offerWatches = true }
     }
 
     func rule(_ capability: String) -> AccessGrantRule? {
@@ -247,7 +251,7 @@ struct AccessLevelDraft: Equatable {
 
 /// Navigation never mutates permissions; only explicit decisions change the draft.
 enum AccessFlowStep: String, Hashable {
-    case overview, name, permissions, answerData, directChoice, directData, future, release, review
+    case overview, name, permissions, answerData, directChoice, directData, future, release, watches, review
 }
 
 extension AccessLevelDraft {
@@ -259,7 +263,10 @@ extension AccessLevelDraft {
             if rule("answer") == nil || !directSameAsAnswer { result.append(.directData) }
         }
         if rule("answer") != nil || rule("direct") != nil { result.append(.future) }
-        if rule("answer") != nil { result.append(.release) }
+        if rule("answer") != nil {
+            result.append(.release)
+            if offerWatches || keepsWatches { result.append(.watches) }
+        }
         return result + [.review]
     }
 

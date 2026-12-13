@@ -66,6 +66,13 @@ class WatchListTest {
         assertTrue(sections.watches.isEmpty())
     }
 
+    @Test fun aTaskWaitingOnAnApprovedWatchHasItsOwnDecision() {
+        val task = watch("w-task").copy(awaitingTaskConfirmation = true)
+        val sections = watchListSections(listOf(task), emptyList(), emptyList())
+        assertEquals(WatchWaiting.TASK_CONFIRMATION, (sections.needsApproval.single() as WatchListEntry.Watch).waiting)
+        assertTrue(sections.watches.isEmpty())
+    }
+
     @Test fun aWatchWhoseInstructionChangeWaitsJoinsTheGroup() {
         val sections = watchListSections(
             watches = listOf(watch("w-change", change = WatchInstructionsChangeRef(id = "change-1")), watch("w-plain")),

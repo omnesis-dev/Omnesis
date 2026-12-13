@@ -156,10 +156,11 @@ describe("SubscriptionDeliveryService", () => {
   function service(
     deliveryTransport: SubscriptionDeliveryTransport,
     overrides: ConstructorParameters<typeof SubscriptionDeliveryService>[0]["config"] = {},
+    writeGate = directWriteGate(db),
   ): SubscriptionDeliveryService {
     let authoritySequence = 0;
     return new SubscriptionDeliveryService({
-      writeGate: directWriteGate(db),
+      writeGate,
       transport: deliveryTransport,
       getDevice: (id) => getDevice(db, id),
       policyStore: {
@@ -238,6 +239,66 @@ describe("SubscriptionDeliveryService", () => {
     expect(payload.outcome.expiresAt).toBeGreaterThan(payload.answer.expiresAt);
     expect(JSON.stringify(payload)).not.toContain("doc_fictional_launch");
   });
+
+  it.each(["hermes", "openclaw"] as const)(
+    "keeps v4 bindings on %s without a reporting credential, including commit refresh",
+    async (harness) => {
+      updateDeviceCapabilities(db, deviceId, {
+        agentIntegration: {
+          harness,
+          deliveryProtocolMin: 3,
+          deliveryProtocolMax: 4,
+          maxConcurrentRuns: 1,
+        },
+      });
+      db.prepare(
+        "UPDATE subscription_revisions SET reaction_json = ? WHERE subscription_id = ?",
+      ).run(
+        JSON.stringify({
+          kind: "agent-workflow",
+          instruction: "File a fictional report.",
+          bindings: { channel: "fictional-desk" },
+        }),
+        "sub_fictional_launch",
+      );
+      const gate = directWriteGate(db);
+      vi.spyOn(gate, "issueSubscriptionFiringOutcomeAuthority").mockRejectedValue(
+        new Error("Report storage unavailable"),
+      );
+      const prepared: WsRequestPayload<"subscription.prepare">[] = [];
+      const tx = transport(async (_device, type, payload) => {
+        if (type === "subscription.prepare") {
+          prepared.push(payload);
+          return { status: "prepared", preparedAt: now, duplicate: prepared.length > 1 };
+        }
+        if (prepared.length === 1) throw Object.assign(new Error("expired"), { code: "expired" });
+        return {
+          status: "accepted",
+          acceptedAt: now,
+          localRunId: "fictional-run",
+          duplicate: false,
+        };
+      });
+      await expect(service(tx, {}, gate).drainOnce()).resolves.toMatchObject({ delivered: 1 });
+      expect(prepared).toHaveLength(2);
+      for (const frame of prepared) {
+        expect(frame).toMatchObject({
+          protocolVersion: 4,
+          reaction: { bindings: { channel: "fictional-desk" } },
+        });
+        if (harness === "hermes") {
+          expect(frame).toMatchObject({
+            outcome: {
+              expiresAt: 1,
+              token: "unavailable",
+              endpoint: "/subscriptions/firings/sfiring_fictional_launch/outcome",
+            },
+          });
+          expect(lookupToken(db, "unavailable")).toBeFalsy();
+        } else expect(frame).not.toHaveProperty("outcome");
+      }
+    },
+  );
 
   it("delivers only identifiers plus the subscriber-authored reaction and a firing token", async () => {
     let payload: WsRequestPayload<"subscription.prepare"> | undefined;

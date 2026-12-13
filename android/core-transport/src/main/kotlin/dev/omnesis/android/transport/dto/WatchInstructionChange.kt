@@ -66,6 +66,7 @@ data class WatchPendingDecisions(
     val newWatches: Int = 0,
     val instructionChanges: Int = 0,
     val watchIds: List<String> = emptyList(),
+    val taskConfirmations: Int = 0,
 )
 
 private fun JsonElement?.text(key: String): String? =
