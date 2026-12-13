@@ -966,7 +966,26 @@ fun HomeScaffold(
             ) {
                 WatchDetailScreen(
                     onBack = { nav.popBackStack() },
+                    onAudit = { id, subscription ->
+                        nav.navigate("privacy/watch/${Uri.encode(id)}?subscription=${Uri.encode(subscription.orEmpty())}")
+                    },
                     onOpenApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
+                    onOpenSettings = openSettings,
+                )
+            }
+            composable(
+                "privacy/watch/{auditWatchId}?subscription={auditSubscription}",
+                arguments = listOf(
+                    navArgument("auditWatchId") { type = NavType.StringType },
+                    navArgument("auditSubscription") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) {
+                PrivacyScreen(
+                    onOpenMenu = { nav.popBackStack() },
+                    onOpenExchange = openPrivacyExchange,
+                    onOpenSubscriptionApproval = { nav.navigate("privacy/subscription-approvals/${Uri.encode(it)}") },
+                    onOpenDirectSession = {},
+                    onOpenWatch = { nav.popBackStack() },
                     onOpenSettings = openSettings,
                 )
             }

@@ -512,6 +512,17 @@ class AccessConnectionChoiceTest {
         assertEquals(AccessLevelPage.WATCHES, disabled.changes(gateway).single().page)
     }
 
+    @Test fun editing_a_name_preserves_saved_watch_rules_when_status_lacks_the_editor_or_lab() {
+        val gateway = overview()
+        val saved = gateway.levels.first().copy(rules = watchesRules)
+        for (payload in listOf("{}", """{"lab":{"watches":true}}""", """{"experimental":true}""")) {
+            val status = OmnesisJson.decodeFromString(StatusSnapshot.serializer(), payload)
+            val draft = AccessLevelDraft.forSettings(saved, gateway, status.effectiveLabFlags, status.accessLevelEditing)
+            assertEquals(watchesRules, draft.copy(name = "Revised name").rules)
+            assertEquals(AccessWatchApproval.POLICY, draft.watches)
+        }
+    }
+
     @Test fun the_step_is_offered_only_with_lab_watches_or_when_already_on() {
         assertFalse(AccessAuthorizationForm.initial(request(), overview(), proposal()).level.showsWatches)
 

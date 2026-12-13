@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import dev.omnesis.android.ui.watches.BackButton
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -122,10 +123,10 @@ fun PrivacyScreen(
     onOpenWatch: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
     vm: PrivacyViewModel = hiltViewModel(),
-    directVm: DirectAuditViewModel = hiltViewModel(),
+    directVm: DirectAuditViewModel? = if (vm.state.value.auditWatch == null) hiltViewModel<DirectAuditViewModel>() else null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val directState by directVm.state.collectAsStateWithLifecycle()
+    val directState = directVm?.state?.collectAsStateWithLifecycle()?.value ?: DirectAuditUiState(loading = false, unavailable = true)
     val logos by vm.logos.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalAgentLogos provides logos) {
         PrivacyContent(
@@ -139,13 +140,13 @@ fun PrivacyScreen(
             onOpenSettings = onOpenSettings,
             onRetry = {
                 vm.load()
-                directVm.load()
+                directVm?.load()
             },
             onPullRefresh = {
                 vm.load(showLoadingIndicator = false)
-                directVm.load(showLoadingIndicator = false)
+                directVm?.load(showLoadingIndicator = false)
             },
-            onRetrySource = { source -> if (source == AuditSource.DIRECT) directVm.load() else vm.retry(source) },
+            onRetrySource = { source -> if (source == AuditSource.DIRECT) directVm?.load() else vm.retry(source) },
             onLoadOlder = vm::loadOlder,
             onApprove = vm::approve,
             onDeny = vm::deny,
@@ -183,11 +184,13 @@ fun PrivacyContent(
         topBar = {
             CenterAlignedTopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = onOpenMenu) {
+                    if (state.auditWatch != null) BackButton(onOpenMenu) else IconButton(onClick = onOpenMenu) {
                         Icon(Icons.Default.Menu, contentDescription = "Menu", tint = c.accent)
                     }
                 },
-                title = { Text("Audit") },
+                title = {
+                    Text(if (state.auditWatch == null) "Audit" else stringResource(R.string.watch_audit_title))
+                },
             )
         },
     ) { padding ->
@@ -337,6 +340,9 @@ private fun AuditTimelinePane(
         contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
+        state.auditWatch?.name?.let { name ->
+            item("watch-name") { Text(name, style = MaterialTheme.typography.titleMedium, color = OmTheme.colors.textPrimary) }
+        }
         state.resolution?.let { resolution ->
             item("resolution") {
                 PrivacyBanner(
@@ -965,7 +971,7 @@ private fun PendingInstructionChangeCard(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmSpacing.xs)) {
             Text(
                 stringResource(
-                    R.string.privacy_watch_instruction_change_title,
+                    if (watch.awaitingTaskConfirmation) R.string.watch_task_request else R.string.privacy_watch_instruction_change_title,
                     watchInstructionsAgentLabel(watchInstructionsAgentName(watch.disclosure)),
                 ),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),

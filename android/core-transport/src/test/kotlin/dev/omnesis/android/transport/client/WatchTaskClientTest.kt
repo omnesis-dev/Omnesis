@@ -201,4 +201,42 @@ class WatchTaskClientTest {
 
         assertEquals("/admin/watch/watches/w%2Fodd%20id/hook", server.takeRequest().path)
     }
+
+    @Test fun only_the_exact_waiting_agent_task_can_choose_an_ask_connection() = runTest {
+        server.enqueue(MockResponse().setBody(
+            """{"hook":{"id":"hook-1","watchId":"w-northstar","format":"claude_task","triggerId":"trigger-1",
+                "suppliedBy":"agent","awaitingOwner":true,"askGrantId":"g1"},
+                "askConnections":[{"grantId":"g1","name":"Planner"},{"grantId":"g2","name":"Reader"}]}""",
+        ))
+        val result = client().hook("w-northstar")
+        assertEquals(hookPath, server.takeRequest().path)
+        assertEquals("Planner", result.pendingTask("w-northstar")?.askConnectionName)
+        assertNull(result.pendingTask("other"))
+        val task = checkNotNull(result.hook)
+        assertNull(result.copy(hook = task.copy(awaitingOwner = false)).pendingTask("w-northstar"))
+        assertNull(result.copy(hook = task.copy(format = "signed")).pendingTask("w-northstar"))
+        assertNull(result.copy(hook = task.copy(suppliedBy = "owner")).pendingTask("w-northstar"))
+        val admin = AdminClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
+        server.enqueue(MockResponse().setBody("{}"))
+        admin.approvePrivacySubscription("a", confirmTask = true, askGrantId = "g2")
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("g2", body.getValue("confirmTask").jsonObject.getValue("askGrantId").jsonPrimitive.content)
+        server.enqueue(MockResponse().setBody("{}"))
+        admin.approvePrivacySubscription("legacy", askGrantId = "g2")
+        assertFalse("confirmTask" in Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject)
+    }
+
+    @Test fun older_gateways_omit_standalone_tasks_and_audit_filters_encode_watch_ids() = runTest {
+        server.enqueue(MockResponse().setBody("""{"total":1,"instructionChanges":1}"""))
+        assertEquals(0, client().pendingDecisions().taskConfirmations)
+        server.takeRequest()
+        server.enqueue(MockResponse().setBody("""{"total":1,"taskConfirmations":1,"watchIds":["w"]}"""))
+        assertEquals(1, client().pendingDecisions().taskConfirmations)
+        server.takeRequest()
+        server.enqueue(MockResponse().setBody("""{"items":[]}"""))
+        client().agentActivity(cursor = "older", watchId = "one & two")
+        val url = checkNotNull(server.takeRequest().requestUrl)
+        assertEquals("older", url.queryParameter("cursor"))
+        assertEquals("one & two", url.queryParameter("watchId"))
+    }
 }

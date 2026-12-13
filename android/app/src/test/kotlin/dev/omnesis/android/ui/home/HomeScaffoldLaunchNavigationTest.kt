@@ -3,6 +3,8 @@
 
 package dev.omnesis.android.ui.home
 
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -66,6 +68,52 @@ class HomeScaffoldLaunchNavigationTest {
         assertEquals("agent", harness.nav.previousBackStackEntry?.destination?.route)
         assertFalse(harness.session.experimentalEnabled.value)
         compose.runOnIdle { assertNull(harness.launchBus.privacyApproval.value) }
+    }
+
+    @Test
+    fun aWatchNotificationOpensTheClaudeTaskAndItsOwnAudit() {
+        val confirmed = java.util.concurrent.atomic.AtomicBoolean()
+        val path = "/admin/watch/watches/watch-example"
+        harness.gateway.statusJson = """{"documents":{"total":0,"bySource":{}},"experimental":true,
+            "lab":{"watches":true},"capabilities":{"watchTaskConfirm":{"min":1,"max":1}}}"""
+        harness.gateway.extraRoutes = { request ->
+            val payload = when (request.path?.substringBefore('?')) {
+                "/admin/watch/watches" -> """{"watches":[{"id":"watch-example","name":"Delivery","status":"active",
+                    "disclosure":{"subscriptionId":"sub-example","status":"active","authoredBy":"integration"},
+                    "awaitingTaskConfirmation":${!confirmed.get()}}]}"""
+                "$path/firings" -> """{"firings":[]}"""
+                "$path/hook" -> """{"hook":{"id":"hook-1","watchId":"watch-example","format":"claude_task",
+                    "triggerId":"trigger-1","suppliedBy":"agent","awaitingOwner":true,"askGrantId":"planner"},
+                    "askConnections":[{"grantId":"planner","name":"Planner"},{"grantId":"reader","name":"Reader"}]}"""
+                "$path/hook/confirm" -> {
+                    confirmed.set(true)
+                    """{"hook":{"awaitingOwner":false}}"""
+                }
+                "/admin/privacy/exchanges" -> """{"exchanges":[]}"""
+                "/admin/privacy/subscription-approvals" -> """{"approvals":[],"totalCount":0}"""
+                // An older gateway may ignore the filter and send both watches.
+                "/admin/watch/agents/activity" -> """{"items":[
+                    {"kind":"delivery","id":"1","status":"delivered","watch":{"watchId":"watch-example","condition":"Parcel arrived"}},
+                    {"kind":"delivery","id":"2","status":"delivered","watch":{"watchId":"other","condition":"Other parcel"}}]}"""
+                else -> null
+            }
+            payload?.let { okhttp3.mockwebserver.MockResponse().setBody(it) }
+        }
+        harness.composeShell()
+        harness.waitUntil { harness.viewModel.lab.value.watches && harness.session.watchTaskConfirm.value }
+        harness.launchBus.postWatchFiring("watch-example", null)
+        harness.waitUntil { compose.onAllNodesWithTag("watch-task-connection").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("watch-task-connection").performClick()
+        compose.onNodeWithText("Reader").performClick()
+        compose.onNodeWithTag("privacy-watch-task-confirm").performClick()
+        harness.waitUntil { confirmed.get() && compose.onAllNodesWithTag("privacy-watch-task-confirm").fetchSemanticsNodes().isEmpty() }
+        val sent = harness.gateway.recordedRequests.single { it.path == "$path/hook/confirm" }
+        assertEquals("POST", sent.method)
+        assertEquals("""{"askGrantId":"reader"}""", sent.body.clone().readUtf8())
+        compose.onNodeWithText("Audit").performClick()
+        harness.waitUntil { compose.onAllNodesWithText("Parcel arrived", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithText("Other parcel", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(harness.gateway.requestPaths.any { it.startsWith("/admin/watch/agents/activity?") && "watchId=watch-example" in it })
     }
 
     @Test

@@ -675,13 +675,14 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     suspend fun approvePrivacySubscription(
         id: String,
         confirmTask: Boolean = false,
+        askGrantId: String? = null,
         confirm: StepUpConfirm? = null,
     ) {
         val body = OmnesisJson.encodeToString(
             SubscriptionApprovalDecisionBody.serializer(),
             SubscriptionApprovalDecisionBody(
                 "approve",
-                confirmTask = if (confirmTask) SubscriptionTaskConfirmation() else null,
+                confirmTask = if (confirmTask) SubscriptionTaskConfirmation(askGrantId) else null,
             ),
         )
         val request = http.newRequest(

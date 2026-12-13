@@ -481,4 +481,11 @@
     <string name="access_filter_unchecked_empty">No unchecked records remain.</string>
     <string name="access_filter_repair_required">This saved filter contains identifiers this gateway cannot read. Its records stay hidden. Remove or replace the affected entries before saving.</string>
     <string name="access_filter_pairing_changed">Gateway pairing changed. Close this inspector and reopen Access.</string>
+    <string name="watch_task_ask">Connection Claude can use to ask about firings</string>
+    <string name="watch_task_default">This watch’s connection</string>
+    <string name="watch_task_waiting">Review task</string>
+    <string name="watch_task_retry">Couldn’t load the Claude task. Try again</string>
+    <string name="watch_task_request">%1$s wants to send alerts to a Claude task</string>
+    <string name="watch_audit">Audit</string>
+    <string name="watch_audit_title">Watch audit</string>
 </resources>

@@ -41,7 +41,7 @@ import dev.omnesis.android.ui.search.SearchLaunchBus
 import dev.omnesis.android.ui.tasks.TaskCountsStore
 import dev.omnesis.android.ui.tasks.TaskFocusBus
 import dev.omnesis.android.ui.watches.WatchSignalBus
-import dev.omnesis.android.ui.watches.watchHasInstructionChange
+import dev.omnesis.android.ui.watches.watchNeedsDecision
 import dev.omnesis.android.transport.client.PrivacySignal
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -375,8 +375,8 @@ class HomeViewModel @Inject constructor(
                 val changes = attempt { current.watches.pendingDecisions() }
                 // Which watches carry a waiting change is on their own records; they are read only
                 // when the count says there is one.
-                val changed = if ((changes?.instructionChanges ?: 0) > 0) {
-                    attempt { current.watches.list() }?.filter(::watchHasInstructionChange)?.map { it.id }
+                val changed = if ((changes?.instructionChanges ?: 0) > 0 || (changes?.taskConfirmations ?: 0) > 0) {
+                    attempt { current.watches.list() }?.filter(::watchNeedsDecision)?.map { it.id }
                 } else {
                     null
                 }
@@ -386,6 +386,7 @@ class HomeViewModel @Inject constructor(
                         watches?.totalCount,
                         experimental = true,
                         instructionChanges = changes?.instructionChanges,
+                        taskConfirmations = changes?.taskConfirmations,
                     )
                     if (!offeredAnswer && readRevision != null && readRevision == pendingApprovalPresentation.revision) {
                         pendingApprovalOfferRevision = readRevision
@@ -627,7 +628,8 @@ internal fun privacyDecisionsWaiting(
     watchRequests: Int?,
     experimental: Boolean,
     instructionChanges: Int? = null,
-): Int = (heldAnswers ?: 0) + if (experimental) (watchRequests ?: 0) + (instructionChanges ?: 0) else 0
+    taskConfirmations: Int? = null,
+): Int = (heldAnswers ?: 0) + if (experimental) (watchRequests ?: 0) + (instructionChanges ?: 0) + (taskConfirmations ?: 0) else 0
 
 /** A best-effort read: a failure is "no answer", but cancellation is never swallowed. */
 private suspend fun <T> attempt(block: suspend () -> T): T? = try {

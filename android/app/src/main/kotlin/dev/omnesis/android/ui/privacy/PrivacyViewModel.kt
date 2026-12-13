@@ -29,7 +29,7 @@ import dev.omnesis.android.ui.common.appendUnique
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.gatewayErrorDetail
 import dev.omnesis.android.ui.common.prependUnique
-import dev.omnesis.android.ui.watches.watchHasInstructionChange
+import dev.omnesis.android.ui.watches.watchNeedsDecision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -113,6 +113,7 @@ data class PrivacyUiState(
     // ── Watch activity: what connected agents did with watches, read only while the gateway
     // has Watches on.
     val watchesEnabled: Boolean = false,
+    val auditWatch: AuditWatch? = null,
     val watchActivity: List<WatchAgentActivity> = emptyList(),
     val watchActivityPaging: CursorPagingState = CursorPagingState(),
     val watchActivityLoaded: Boolean = false,
@@ -266,6 +267,7 @@ internal fun approvalAsExchange(detail: PrivacyApprovalDetail): PrivacyExchangeP
 
 @HiltViewModel
 class PrivacyViewModel @Inject constructor(
+    savedState: androidx.lifecycle.SavedStateHandle,
     private val session: SessionManager,
     private val resolutionBus: PrivacyResolutionBus,
     subscriptionResolutionBus: PrivacySubscriptionResolutionBus,
@@ -273,7 +275,8 @@ class PrivacyViewModel @Inject constructor(
     val catalog: SourceCatalog,
     private val agentLogos: AgentLogoStore,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(PrivacyUiState(watchesEnabled = session.lab.value.watches))
+    private val auditWatch = savedState.get<String>("auditWatchId")?.let { AuditWatch(it, savedState["auditSubscription"]) }
+    private val _state = MutableStateFlow(PrivacyUiState(watchesEnabled = session.lab.value.watches, auditWatch = auditWatch))
     val state = _state.asStateFlow()
     private val requestGate = PrivacyRequestGate()
     private var subscriptionsGeneration = 0L
@@ -356,7 +359,10 @@ class PrivacyViewModel @Inject constructor(
                 return@launch
             }
             if (generation != instructionChangesGeneration) return@launch
-            _state.value = _state.value.copy(instructionChanges = watches.filter(::watchHasInstructionChange))
+            _state.value = _state.value.copy(
+                instructionChanges = watches.filter(::watchNeedsDecision),
+                auditWatch = auditWatch?.copy(name = watches.firstOrNull { it.id == auditWatch.id }?.name),
+            )
         }
     }
 
@@ -617,7 +623,7 @@ class PrivacyViewModel @Inject constructor(
         val refresh = _state.value.watchActivityPaging.beginRefresh()
         _state.value = _state.value.copy(watchActivityPaging = refresh.state)
         viewModelScope.launch {
-            runCatching { session.requireSession().watches.agentActivity() }.fold(
+            runCatching { session.requireSession().watches.agentActivity(watchId = auditWatch?.id) }.fold(
                 onSuccess = { page ->
                     if (generation != activityGeneration) return@fold
                     val latest = _state.value
@@ -660,7 +666,7 @@ class PrivacyViewModel @Inject constructor(
         _state.value = current.copy(watchActivityPaging = started.state)
         viewModelScope.launch {
             runCatching {
-                session.requireSession().watches.agentActivity(cursor = started.request.cursor)
+                session.requireSession().watches.agentActivity(cursor = started.request.cursor, watchId = auditWatch?.id)
             }.fold(
                 onSuccess = { page ->
                     val latest = _state.value

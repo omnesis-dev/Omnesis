@@ -482,4 +482,11 @@
     <string name="access_filter_unchecked_empty">Non restano record da verificare.</string>
     <string name="access_filter_repair_required">Questo filtro salvato contiene identificatori che il gateway non può leggere. I record restano nascosti. Rimuovi o sostituisci le voci interessate prima di salvare.</string>
     <string name="access_filter_pairing_changed">L’abbinamento al gateway è cambiato. Chiudi questa finestra e riapri Accesso.</string>
+    <string name="watch_task_ask">Connessione che Claude può usare per chiedere informazioni sulle attivazioni</string>
+    <string name="watch_task_default">Connessione di questo watch</string>
+    <string name="watch_task_waiting">Verifica attività</string>
+    <string name="watch_task_retry">Impossibile caricare l’attività di Claude. Riprova</string>
+    <string name="watch_task_request">%1$s vuole inviare avvisi a un’attività di Claude</string>
+    <string name="watch_audit">Registro</string>
+    <string name="watch_audit_title">Registro del watch</string>
 </resources>

@@ -646,6 +646,7 @@ data class PrivacySubscriptionApprovalSummary(
     val resolvedBy: PrivacySubscriptionResolver? = null,
     /** Whether the privacy policy reviewed the request; false from a gateway that predates it. */
     val reviewed: Boolean = false,
+    val watchId: String? = null,
 )
 
 @Serializable

@@ -136,6 +136,9 @@ internal fun decisionNavigation(
     targetOffersChange: Boolean = false,
 ): DecisionNavigation = when {
     currentRoute != targetRoute -> DecisionNavigation.PUSH
+    // A notification that names only the watch can be a new task on an already open page.
+    // Reopen at the decision even if the reader scrolled down or missed the live update.
+    targetRoute == WATCH_DETAIL_ROUTE && targetFiring == null && !targetOffersChange -> DecisionNavigation.REPLACE
     // The watch detail reads its focus from the back stack entry once. A later firing of the
     // same watch, or a request to review its instructions, needs a fresh entry too.
     currentId == targetId && currentFiring == targetFiring && offeringChange == targetOffersChange -> DecisionNavigation.STAY

@@ -30,6 +30,7 @@ class PendingDecisionOfferTest {
         assertEquals(DecisionNavigation.REPLACE, route("w:1", "w:2"))
         assertEquals(DecisionNavigation.REPLACE, route(null, "w:2"))
         assertEquals(DecisionNavigation.REPLACE, route(null, null, offer = true))
+        assertEquals(DecisionNavigation.REPLACE, route(null, null))
     }
 
     @Test fun answersComeFirstThenWatchRequestsOldestFirstThenInstructionChanges() {

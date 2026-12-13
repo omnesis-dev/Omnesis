@@ -14,6 +14,7 @@ import dev.omnesis.android.transport.dto.WatchListDto
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchAgentActivityPage
 import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.WatchHookResponse
 import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.transport.dto.WatchInstructionsState
 import dev.omnesis.android.transport.dto.WatchPendingDecisions
@@ -101,14 +102,18 @@ class WatchesClient(private val http: GatewayHttp) {
      * one that predates the activity ledger, answers 404; the caller reads that as no activity
      * to show, never as a failure.
      */
-    suspend fun agentActivity(limit: Int = 50, cursor: String? = null): WatchAgentActivityPage =
+    suspend fun agentActivity(limit: Int = 50, cursor: String? = null, watchId: String? = null): WatchAgentActivityPage =
         http.getPrivateJson(
             listOf("admin", "watch", "agents", "activity"),
             buildMap {
                 put("limit", limit.coerceIn(1, 200).toString())
                 cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
+                watchId?.takeIf { it.isNotBlank() }?.let { put("watchId", it) }
             },
         )
+
+    suspend fun hook(watchId: String): WatchHookResponse =
+        http.getPrivateJson(listOf("admin", "watch", "watches", watchId, "hook"))
 
     /**
      * `GET /admin/watch/watches/:id/instructions` — what the watch says to do when it fires, and

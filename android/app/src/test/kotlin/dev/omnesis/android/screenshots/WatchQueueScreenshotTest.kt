@@ -18,6 +18,14 @@ import dev.omnesis.android.transport.dto.PrivacySubscriptionReaction
 import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.PrivacySubscriptionWorkflow
 import dev.omnesis.android.transport.dto.WatchAgentRequestDto
+import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
+import dev.omnesis.android.transport.dto.WatchAskConnection
+import dev.omnesis.android.transport.dto.WatchAgentActivity
+import dev.omnesis.android.transport.dto.WatchActivityWatch
+import dev.omnesis.android.ui.privacy.AuditWatch
+import dev.omnesis.android.ui.privacy.PrivacyContent
+import dev.omnesis.android.ui.privacy.PrivacyUiState
+import dev.omnesis.android.ui.privacy.WatchTaskChoice
 import dev.omnesis.android.transport.dto.WatchCompileDoneDto
 import dev.omnesis.android.transport.dto.WatchCompileEntryDto
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
@@ -321,6 +329,59 @@ class WatchQueueScreenshotTest {
             onRetry = {},
             onApprove = {},
             onDeny = {},
+        )
+    }
+
+    private val task = PrivacyWatchTaskDestination(
+        "w_parcel", "trigger-example", true, "planner", "Planner", "hook-example",
+    )
+    private val choice = WatchTaskChoice(listOf(WatchAskConnection("reader", "Reader")))
+
+    @Test fun watchTaskLight() = capture("watch-task-light", false) { taskDetail() }
+    @Test fun watchTaskDark() = capture("watch-task-dark", true) { taskDetail() }
+
+    @Composable
+    private fun taskDetail() {
+        val active = pendingDisclosure("sub_parcel").copy(status = "active")
+        WatchDetailContent(
+            state = WatchDetailUiState(
+                loading = false, disclosure = active, task = task, taskChoice = choice,
+                watch = queueState.watches.first().copy(disclosure = active, awaitingTaskConfirmation = true),
+            ),
+            onRetry = {}, onShowDefinition = {},
+        )
+    }
+
+    @Test fun watchAuditLight() = capture("watch-audit-scoped-light", false) { watchAudit() }
+    @Test fun watchAuditDark() = capture("watch-audit-scoped-dark", true) { watchAudit() }
+
+    @Composable
+    private fun watchAudit() {
+        val watch = WatchActivityWatch("w_parcel", "A parcel ships")
+        PrivacyContent(
+            state = PrivacyUiState(
+                loading = false, watchesEnabled = true,
+                auditWatch = AuditWatch("w_parcel", "sub_parcel", "Parcel shipping"),
+                watchActivityLoaded = true, subscriptionApprovalsLoaded = true,
+                instructionChanges = listOf(queueState.watches.first().copy(awaitingTaskConfirmation = true)),
+                watchActivity = listOf(
+                    WatchAgentActivity("sent", NOW, "delivery", watch = watch, status = "delivered"),
+                ),
+            ),
+            onOpenMenu = {}, onOpenExchange = { _, _ -> }, onRetry = {},
+        )
+    }
+
+    @Test fun watchTaskRequestDark() = capture("watch-task-request-dark", true) { combinedDecision() }
+    @Test fun watchTaskRequestLight() = capture("watch-task-request-light", false) { combinedDecision() }
+
+    @Composable
+    private fun combinedDecision() {
+        PrivacySubscriptionApprovalContent(
+            state = PrivacySubscriptionApprovalUiState(
+                loading = false, detail = approvalDetail.copy(deliverTo = task), taskChoice = choice,
+            ),
+            onBack = {}, onRetry = {}, onApprove = {}, onDeny = {},
         )
     }
 
