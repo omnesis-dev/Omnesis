@@ -29,15 +29,15 @@
     }
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
-    "ws": "^8.23.0",
+    "@modelcontextprotocol/client": "2.5.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@omnesis/platform": "*",
     "@omnesis/types": "*",
     "@types/ws": "^8.18.2",
-    "openclaw": "2026.11.12"
+    "openclaw": "2026.12.7"
   },
   "files": [
     "dist",

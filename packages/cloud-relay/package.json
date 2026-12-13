@@ -17,12 +17,12 @@
     "@omnesis/core": "*",
     "@peculiar/asn1-schema": "^2.11.1",
     "@peculiar/asn1-x509": "^2.11.1",
-    "@simplewebauthn/server": "^14.1.0",
+    "@simplewebauthn/server": "^14.2.0",
     "acme-client": "^5.4.0",
     "better-sqlite3": "^13.2.0",
-    "jose": "^6.2.18",
+    "jose": "^6.3.1",
     "tsx": "^4.19.0",
-    "ws": "^8.23.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
