@@ -28,6 +28,8 @@ export class AnswerMcpGatewayError extends Error {
     readonly status: number,
     readonly code: string | null,
     readonly detail: Readonly<Record<string, unknown>> | null,
+    /** Internal classification only; never added to the MCP error metadata. */
+    readonly failure?: "provider_unavailable" | "task_failed",
   ) {
     super("Omnesis Answer boundary rejected the request.");
     this.name = "AnswerMcpGatewayError";
@@ -493,6 +495,14 @@ export function safeAnswerErrorMessage(error: unknown): string {
     if (error.status === 403) return "This principal grant does not allow Omnesis Answer.";
     if (error.status === 404)
       return "The requested Omnesis Answer task is unavailable. Ensure the task belongs to this principal.";
+    if (
+      error.status === 400 &&
+      error.code === "BAD_REQUEST" &&
+      error.failure === "provider_unavailable"
+    )
+      return "Omnesis could not complete this answer because its model provider is unavailable. No answer was released.";
+    if (error.status === 409 && error.code === "CONFLICT" && error.failure === "task_failed")
+      return "That Omnesis Answer task failed without releasing an answer.";
     if (error.status === 409 && error.code === "ANSWER_IN_PROGRESS") {
       const rawTaskId = error.detail?.taskId;
       const taskId =

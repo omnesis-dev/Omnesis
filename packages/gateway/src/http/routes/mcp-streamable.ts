@@ -93,11 +93,11 @@ import {
   type DirectMcpExecutionBoundary,
 } from "../../mcp/direct-execution-boundary.js";
 import { HOST_IDENTITY_HEADER } from "../../access/host-identity.js";
+import { AnswerTaskFailedError, type AnswerService } from "../../privacy/answer-service.js";
 import { clientIp } from "./admin/internals.js";
-import { mapAnswerError } from "./agent.js";
+import { answerProviderUnavailable, mapAnswerError } from "./agent.js";
 import type { AppendDirectAuditEventInput } from "../../privacy/store.js";
 import type { OmnesisNotesRuntime } from "../../sources/omnesis-notes/index.js";
-import type { AnswerService } from "../../privacy/answer-service.js";
 import type {
   AccessCapability,
   McpAuditCapability,
@@ -1649,5 +1649,11 @@ function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {
     mapped.detail && typeof mapped.detail === "object" && !Array.isArray(mapped.detail)
       ? (mapped.detail as Readonly<Record<string, unknown>>)
       : null;
-  return new AnswerMcpGatewayError(mapped.status, mapped.code, detail);
+  const failure =
+    error instanceof AnswerTaskFailedError
+      ? "task_failed"
+      : answerProviderUnavailable(error)
+        ? "provider_unavailable"
+        : undefined;
+  return new AnswerMcpGatewayError(mapped.status, mapped.code, detail, failure);
 }

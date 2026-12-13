@@ -16,7 +16,7 @@ import {
   startFictionalGateway,
 } from "../test/fictional-mcp-gateway.js";
 import { ANSWER_CITATIONS_META_KEY } from "./answer-citations.js";
-import { integrationAnswerRequestId } from "./answer-wait.js";
+import { integrationAnswerRequestId, requestIntegrationAnswer } from "./answer-wait.js";
 import { IntegrationHttpError } from "./http.js";
 import { IntegrationOAuthProvider, SerializedIntegrationAuthProvider } from "./oauth.js";
 import {
@@ -805,6 +805,31 @@ describe("native Answer MCP client", () => {
     const client = new NativeAnswerMcpClient(gatewayUrl, "omn_fictional");
     try {
       await expect(client.getTask("task_fictional")).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test.each([
+    { status: 400, code: "BAD_REQUEST" },
+    { status: 409, code: "CONFLICT" },
+  ])("does not implicitly retry a settled Answer failure ($status / $code)", async (meta) => {
+    const calls: Array<{ name: string; args: unknown; meta: unknown }> = [];
+    const client = new NativeAnswerMcpClient(await gateway(calls, meta), "omn_fictional");
+    const sleep = vi.fn(async () => {});
+    try {
+      await expect(
+        requestIntegrationAnswer(
+          client,
+          {
+            runGeneration: "fictional-generation",
+            question: "What is the fictional answer?",
+          },
+          { sleep },
+        ),
+      ).rejects.toMatchObject(meta);
+      expect(calls).toHaveLength(1);
+      expect(sleep).not.toHaveBeenCalled();
     } finally {
       await client.close();
     }
