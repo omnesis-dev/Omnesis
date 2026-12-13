@@ -101,6 +101,16 @@
         }
       }
     },
+    "%@ records are missing up-to-date details for this filter, so agents can’t see them.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per %@ elementi mancano dati aggiornati per applicare il filtro, quindi gli agenti non possono vederli."
+          }
+        }
+      }
+    },
     "%@ shared · %@ hidden": {
       "localizations": {
         "it": {
@@ -317,6 +327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 corrispondente"
+          }
+        }
+      }
+    },
+    "1 record is missing up-to-date details for this filter, so agents can’t see it.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per 1 elemento mancano dati aggiornati per applicare il filtro, quindi gli agenti non possono vederlo."
           }
         }
       }
@@ -1971,6 +1991,16 @@
         }
       }
     },
+    "Missing filter details": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dati del filtro mancanti"
+          }
+        }
+      }
+    },
     "Move its connections and integrations off it first.": {
       "localizations": {
         "it": {
@@ -2251,16 +2281,6 @@
         }
       }
     },
-    "Not refreshed by the latest read": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non aggiornato dall’ultima lettura"
-          }
-        }
-      }
-    },
     "Not shared": {
       "localizations": {
         "it": {
@@ -2361,6 +2381,26 @@
         }
       }
     },
+    "Omnesis can’t tell whether %@ records match this filter, so they stay hidden.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non può stabilire se %@ elementi corrispondono al filtro, quindi li mantiene nascosti."
+          }
+        }
+      }
+    },
+    "Omnesis can’t tell whether 1 record matches this filter, so it stays hidden.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non può stabilire se 1 elemento corrisponde al filtro, quindi lo mantiene nascosto."
+          }
+        }
+      }
+    },
     "Omnesis is turning the request into a watch. This page updates when it is done.": {
       "localizations": {
         "it": {
@@ -2407,6 +2447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apre l'informativa sulla privacy mobile di Omnesis nel browser"
+          }
+        }
+      }
+    },
+    "Outdated filter details": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dati del filtro non aggiornati"
           }
         }
       }
@@ -2657,16 +2707,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Richiesta rifiutata"
-          }
-        }
-      }
-    },
-    "Required filter details are unavailable": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I dettagli necessari al filtro non sono disponibili"
           }
         }
       }
@@ -3707,6 +3747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "E le nuove sorgenti?"
+          }
+        }
+      }
+    },
+    "What does this sync cover?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa include questa sincronizzazione?"
           }
         }
       }

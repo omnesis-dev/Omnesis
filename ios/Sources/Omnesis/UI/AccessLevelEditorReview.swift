@@ -144,7 +144,7 @@ extension AccessLevelEditorView {
         AccessDecisionRows(lines: decisions.wrappedValue.decisionLines) { edit($0) }
         ForEach(draft.serializedRules.flatMap(\.scopePolicies), id: \.self) { policy in
             if let preview = scopeTotals[canonicalAccessPolicy(policy)]?.preview,
-               preview.needsRepair == true || preview.tooOld + preview.unmatched > 0 {
+               preview.needsRepair == true || !preview.undecidedLines.isEmpty {
                 if let source = overview.sources.first(where: { $0.id == policy.sourceId }) { AccessAccountLine(source: source) }
                 SourceFilterUncheckedSummary(policy: policy, preview: preview)
             }

@@ -37,6 +37,10 @@ public struct ScopeUncheckedRecords: Decodable, Equatable, Sendable {
         public let id: String
         public let title: String
         public let reason: String
+        var reasonLabel: String {
+            reason == "older" ? String(localized: "Outdated filter details") : String(localized: "Missing filter details")
+        }
+
         public init(id: String, title: String, reason: String) {
             self.id = id
             self.title = title

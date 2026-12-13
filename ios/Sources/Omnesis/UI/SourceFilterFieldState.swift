@@ -74,7 +74,7 @@ struct SourceFilterFieldStateView: View {
     }
 }
 
-/// The gateway's sentences for records a filter keeps hidden whatever it says — too old to carry what it needs, or
+/// Reasons a filter keeps records hidden — too old to carry what it needs, or
 /// whose detail is unknown. The filter editor's result and a review's Before and After lines both show them under the
 /// counts; nothing is drawn when there are none.
 struct AccessUndecidedLines: View {
