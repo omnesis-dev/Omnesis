@@ -29,6 +29,11 @@ import {
   installDesktopAccountBridge,
   readDesktopPrepareProgress,
 } from "./desktop-account-bridge.js";
+import {
+  installDesktopLanFixture,
+  exerciseDesktopLan,
+  expectDesktopLanClosed,
+} from "./desktop-account-lan-fixture.js";
 import { startDesktopAccountDns } from "./desktop-account-dns.js";
 import {
   desktopAccountFailureCode,
@@ -118,6 +123,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       startupObservation: true,
       relayUrl: world.relayOrigin,
     });
+    await installDesktopLanFixture(home);
     await installDesktopAccountBridge(home, {
       OMNESIS_ACME_DIRECTORY_URL: authority.directoryUrl,
       OMNESIS_ACME_CA_FILE: acmeRoot,
@@ -182,6 +188,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       mode: "home",
       encrypted: true,
     });
+    await expectDesktopLanClosed(home);
     const stages: unknown[] = [];
     const openPage = followAccountPages(async (destination, interaction) => {
       expect(interaction).toMatchObject({ stage: "signIn", intent: "existing" });
@@ -244,6 +251,11 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     expect(await home.request("/admin/cloud-relay")).toMatchObject({ account: { linked: true } });
     linkedReady = true;
   }, 300_000);
+
+  test("a linked managed home serves the same paired phone directly and through the relay after LAN withdrawal", async () => {
+    if (!linkedReady || !gatewayHostname) throw new Error("The home was not linked");
+    await exerciseDesktopLan(home, world, gatewayHostname, authority.root);
+  }, 90_000);
 
   test("the account-gated owned collector ingests a real source and survives actual daemon restart", async () => {
     if (!linkedReady) throw new Error("The account setup did not complete");
