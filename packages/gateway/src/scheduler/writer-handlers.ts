@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
   type SyncIssue,
   type SyncIssueAssessment,
@@ -22,6 +21,7 @@ import {
   type MultiDeviceMode,
   type SyncRemediation,
 } from "@omnesis/types";
+import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
   membershipInventoryContext,
   pruneMembershipInventories,
@@ -42,6 +42,7 @@ import {
   type FailStorageTrimJob,
 } from "../storage/trim-job-store.js";
 import { initializeLabFlags, setLabFlag, type LabFeatureId, type LabFlags } from "../lab/store.js";
+import { reconcileSourceFilterIndexing } from "../access/filter-indexing.js";
 
 import {
   reserveNoteHandoff,
@@ -95,6 +96,11 @@ const PEOPLE_BACKFILL_SLICE_MS = 50;
 // STAT4, so ANALYZE counts an index's entries exactly whatever the analysis
 // limit. The slice leaves room for one more unit inside the same bound.
 const PLANNER_STATISTICS_SLICE_MS = 50;
+
+// A page of a published filter list is written by the collector's own sync
+// request, at ingestion priority. A short slice keeps one large list from
+// holding back the pages of every other source.
+const FILTER_LIST_STAGE_SLICE_MS = 50;
 
 function sliceDeadline(token: PreemptToken, sliceMs: number): () => boolean {
   const deadline = performance.now() + sliceMs;
@@ -354,7 +360,7 @@ import { physicalDedupSharedAliases, type PhysicalDedupResumeState } from "../ph
 import { pruneNoreplyAliases } from "../bootstrap/prune-noreply-aliases.js";
 import { upgradePlaceholderCanonicalNames } from "../bootstrap/upgrade-placeholder-canonical-names.js";
 import { demoteSharedAddresses } from "../domain/SharedAddressDemotion.js";
-import { reconcileSelfFromConfig } from "../domain/SelfIdentity.js";
+import { electSelf, reconcileSelfFromConfig } from "../domain/SelfIdentity.js";
 import {
   runMergePass,
   collapseTransitiveChains,
@@ -569,10 +575,18 @@ import {
   recordSourceModeTransitionFailure,
   recordSourceModeTransitionPublicationFailure,
 } from "../data/repositories/SourceModeTransitionRepository.js";
+import { completeFilterIndexQueue, type FilterCopyQueueEntry } from "../indexer/filter-copy.js";
 import {
   upsertSourceDocumentProfiles,
   type SourceDocumentProfileEntry,
 } from "../data/repositories/SourceDocumentProfileRepository.js";
+import {
+  deleteFilterLists,
+  stageFilterListPart,
+  sweepFilterListRows,
+  type FilterListKey,
+  type StageFilterListPartArgs,
+} from "../data/repositories/SourceFilterListRepository.js";
 import {
   upsertConversationCitations,
   type ConversationCitationInput,
@@ -747,7 +761,14 @@ import {
   type PairingGenerationFence,
 } from "../data/pairing-generation-fence.js";
 import { applyTranscriptionVocabularyBatch } from "../transcribe/vocabulary/storage.js";
+import {
+  advanceFilterValuePasses,
+  applyFilterValueWork,
+  mergeFilterPostings,
+  type FilterValueWork,
+} from "../access/filter-values.js";
 import { advanceTranscriptionVocabularyRebuild } from "../transcribe/vocabulary/rebuild.js";
+import type { ElectedSelf, SelfChoice } from "../domain/SelfIdentity.js";
 import type { DeviceForgetOptions } from "../data/repositories/DeviceRetirementRepository.js";
 import type { VoiceWindow } from "../recordings/voices/voices.js";
 import type { WorthAnswer } from "../worth/answers.js";
@@ -1003,8 +1024,13 @@ export const writerHandlers = {
     abandonPendingSourcePage(db, args),
   "db.revokeSyncAttempt": (db: Db, sourceId: string, expectedEpoch: number, cursorRow?: string) =>
     revokeSyncAttempt(db, sourceId, expectedEpoch, cursorRow ?? ""),
-  "db.resetMemberCursor": (db: Db, sourceId: string, deviceId: string): void => {
-    resetMemberCursor(db, sourceId, deviceId);
+  "db.resetMemberCursor": (
+    db: Db,
+    sourceId: string,
+    deviceId: string,
+    retainCursor = true,
+  ): void => {
+    resetMemberCursor(db, sourceId, deviceId, retainCursor);
   },
   "db.resetSourceCursors": (db: Db, sourceId: string, memberRows: boolean): void => {
     resetSourceCursors(db, sourceId, memberRows);
@@ -1135,6 +1161,7 @@ export const writerHandlers = {
     configSelf:
       { name?: string; emails?: readonly string[]; phones?: readonly string[] } | undefined,
   ): string | null => reconcileSelfFromConfig(db, configSelf),
+  "people.electSelf": (db: Db, choice: SelfChoice): ElectedSelf => electSelf(db, choice),
   "people.mergePeople": (db: Db, winnerId: string, loserId: string): void => {
     mergePeople(db, winnerId, loserId);
   },
@@ -1552,6 +1579,8 @@ export const writerHandlers = {
     id: string,
     patch: {
       config?: Record<string, unknown>;
+      memberConfigOverride?: Record<string, unknown>;
+      expectedRevision?: string;
       enabled?: boolean;
       deviceId?: DeviceId;
       expectDeviceId?: DeviceId;
@@ -1610,6 +1639,7 @@ export const writerHandlers = {
     configOverride: Record<string, unknown>,
     memberScopedParams: readonly string[],
     pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
   ) =>
     withPairingGenerationFence(db, pairingFence, () =>
       updateExistingSourceMemberConfigOverride(
@@ -1618,6 +1648,7 @@ export const writerHandlers = {
         DeviceId(deviceId),
         configOverride,
         memberScopedParams,
+        expectedRevision,
       ),
     ),
   "sources.removeMember": (
@@ -1665,9 +1696,14 @@ export const writerHandlers = {
     recordSourceStreamCleanupFailure(db, job, message),
   "sources.completeStreamCleanup": (db: Db, job: SourceStreamCleanupJob) =>
     completeSourceStreamCleanup(db, job),
-  "sources.removeSource": (db: Db, id: string, pairingFence?: PairingGenerationFence) =>
+  "sources.removeSource": (
+    db: Db,
+    id: string,
+    pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
+  ) =>
     withPairingGenerationFence(db, pairingFence, () =>
-      removeSourceWithPermissionInvalidation(db, SourceId(id)),
+      removeSourceWithPermissionInvalidation(db, SourceId(id), Date.now(), expectedRevision),
     ),
   "sources.markSourceRemoved": (db: Db, id: string, opts?: { cleanupPending?: boolean }) =>
     markSourceRemoved(db, SourceId(id), opts),
@@ -1675,11 +1711,18 @@ export const writerHandlers = {
   "sources.clearSourceRemoved": (db: Db, id: string) => clearSourceRemoved(db, SourceId(id)),
   "sources.clearRemovedSourcesHostedBy": (db: Db, deviceId: string, sourceTypes: string[]) =>
     clearRemovedSourcesHostedBy(db, DeviceId(deviceId), sourceTypes),
+  "documents.completeFilterIndexQueue": (db: Db, entries: FilterCopyQueueEntry[]) =>
+    completeFilterIndexQueue(db, entries),
   "sources.upsertDocumentProfiles": (
     db: Db,
     entries: readonly SourceDocumentProfileEntry[],
     publishedAt: number,
   ) => upsertSourceDocumentProfiles(db, entries, publishedAt),
+  "filterLists.delete": (db: Db, sourceId: string, deviceId?: string) =>
+    deleteFilterLists(db, sourceId, deviceId),
+  "filterLists.sweep": (db: Db, cursor: FilterListKey | null, limit: number) =>
+    sweepFilterListRows(db, cursor, limit),
+  "filterValues.advancePasses": (db: Db, limit: number) => advanceFilterValuePasses(db, limit),
 
   // ── briefs (the Brain run queue) ─────────────────────────────
   "cognition.enqueue": (db: Db, input: EnqueueCognitionRunInput, now: number) =>
@@ -1880,8 +1923,14 @@ export const writerHandlers = {
   ): { openedEpisode: boolean } => recordAgentMessage(db, conversationId, now),
   "conversationReadState.forget": (db: Db, conversationIds: readonly string[]): void =>
     forgetConversationReadState(db, conversationIds),
-  "lab.initialize": (db: Db, flags: Partial<LabFlags>) => initializeLabFlags(db, flags),
-  "lab.set": (db: Db, id: LabFeatureId, enabled: boolean) => setLabFlag(db, id, enabled),
+  // The startup writer also activates the local filter index on upgraded stores.
+  "lab.initialize": (db: Db, flags: Partial<LabFlags>) => {
+    initializeLabFlags(db, flags);
+    reconcileSourceFilterIndexing(db);
+  },
+  "lab.set": (db: Db, id: LabFeatureId, enabled: boolean) => {
+    setLabFlag(db, id, enabled);
+  },
   "devAnnotations.create": (db: Db, input: CreateDevAnnotationInput, now: number) =>
     createDevAnnotation(db, input, now),
   "devAnnotations.resolve": (db: Db, id: string, now: number, resolvedNote?: string | null) =>
@@ -2381,6 +2430,25 @@ import type {
 
 export const writerYieldableHandlers = {
   /**
+   * One page of a published filter list, written in sub-batches. Gives the
+   * writer back once the slice is spent or a higher-priority write waits; the
+   * resumed call carries on from the row it stopped at.
+   */
+  "filterLists.stagePart": (
+    db: Db,
+    token: PreemptToken,
+    args: Omit<StageFilterListPartArgs, "resume">,
+    resume?: StageFilterListPartArgs["resume"],
+  ) => {
+    const result = stageFilterListPart(
+      db,
+      { ...args, resume },
+      { shouldYield: sliceDeadline(token, FILTER_LIST_STAGE_SLICE_MS) },
+    );
+    if (result.kind === "yield") return { kind: "yield" as const, resume: [args, result.resume] };
+    return result.outcome;
+  },
+  /**
    * Bounded by its step limit, by the preempt token and by a time slice
    * between steps; the frontier is durable per step, so stopping early only
    * leaves it pending for the caller's next call.
@@ -2391,6 +2459,16 @@ export const writerYieldableHandlers = {
     }),
   "vocabulary.advanceRebuild": (db: Db, token: PreemptToken, settings: VocabularySettings) =>
     advanceTranscriptionVocabularyRebuild(db, settings, token),
+  "filterValues.apply": (db: Db, token: PreemptToken, work: FilterValueWork[]) => {
+    const result = applyFilterValueWork(db, work, sliceDeadline(token, BACKGROUND_BATCH_SLICE_MS));
+    if (result.remaining.length) return { kind: "yield" as const, resume: [result.remaining] };
+    return { applied: result.applied };
+  },
+  "filterValues.mergePostings": (db: Db, token: PreemptToken, level: number) => {
+    const result = mergeFilterPostings(db, level, sliceDeadline(token, BACKGROUND_BATCH_SLICE_MS));
+    if (!result.done) return { kind: "yield" as const, resume: [level] };
+    return { moved: result.moved };
+  },
   "vocabulary.applyBatch": (db: Db, token: PreemptToken, docs: ExtractedVocabularyDocument[]) => {
     const result = applyTranscriptionVocabularyBatch(db, docs, token);
     if (result.remaining.length) return { kind: "yield" as const, resume: [result.remaining] };

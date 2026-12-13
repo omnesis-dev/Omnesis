@@ -103,8 +103,30 @@ class HealthPresenceRecoveryTest {
         assertNull(present(pages))
         assertEquals(0, outcome.cursor.presence["hc_body"]!!.confirmations)
         assertTrue(outcome.failed.any { "inventory incomplete" in it })
+        assertTrue(outcome.failed.any { "Weight history paging incomplete" in it })
         assertFalse(policy(outcome.cursor, now.plusSeconds(3600)).inventories.containsKey("hc_body"))
         assertTrue(policy(outcome.cursor, now.plusSeconds(86400)).inventories.containsKey("hc_body"))
+    }
+
+    @Test fun cappedInventoryAfterIncrementalSyncReportsOnlyTheLimitAndKeepsProgress() = runTest {
+        val fake = fake()
+        val permissions = fake.permissionController as FakePermissionController
+        permissions.revokePermission(history)
+        val previous = source(fake).sync(HealthCursor()) {}.cursor
+        permissions.grantPermission(history)
+        val added = fake.insertRecords(listOf(weight(), weight(time = now.minusSeconds(7200)))).recordIdsList
+
+        val pages = mutableListOf<HealthPage>()
+        val outcome = source(fake, limit = 1).sync(previous) { pages += it }
+
+        assertEquals(added.map { JsonPrimitive(it) }.toSet(),
+            pages.flatMap { it.records }.map { it.getValue("record_id") }.toSet())
+        assertNotEquals(previous.tokenFor("Weight"), outcome.cursor.tokenFor("Weight"))
+        assertNull(present(pages))
+        assertEquals(0, outcome.cursor.presence.getValue("hc_body").confirmations)
+        assertEquals(1, outcome.failed.size)
+        assertTrue(outcome.failed.single().contains("membership exceeds the supported limit"))
+        assertFalse(policy(outcome.cursor, now.plusSeconds(3600)).inventories.containsKey("hc_body"))
     }
 
     @Test fun capAndEmptyNonterminalPageNeverAssertPartialMembership() = runTest {

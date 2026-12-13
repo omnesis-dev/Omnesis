@@ -9,6 +9,7 @@ import {
   reconcileSelfIdentity,
   reconcileSelfFromConfig,
   computeSelfCandidate,
+  electSelf,
 } from "./SelfIdentity.js";
 import type { Db } from "../data/types.js";
 
@@ -332,5 +333,100 @@ describe("a source that says who its account is", () => {
     insertDoc(db, "d1", "gmail:maya@example.com");
 
     expect(computeSelfCandidate(db)?.email).toBe("maya@example.com");
+  });
+});
+
+function insertPerson(
+  id: string,
+  name: string,
+  opts: { self?: boolean; mergedInto?: string } = {},
+): void {
+  db.prepare(
+    `INSERT INTO people (id, canonical_name, source, is_self, merged_into, first_seen, last_seen, created_at, updated_at)
+     VALUES (?, ?, 'test', ?, ?, '2026-01-01', '2026-01-01', '2026-01-01', '2026-01-01')`,
+  ).run(id, name, opts.self ? 1 : 0, opts.mergedInto ?? null);
+}
+
+function insertAlias(personId: string, type: string, alias: string): void {
+  db.prepare(
+    `INSERT INTO person_aliases (id, person_id, alias, alias_type, source_id, created_at)
+     VALUES (?, ?, ?, ?, 'test', '2026-01-01')`,
+  ).run(`${personId}:${type}:${alias}`, personId, alias, type);
+}
+
+function selfIds(): string[] {
+  return db
+    .prepare<[], { id: string }>("SELECT id FROM people WHERE is_self = TRUE ORDER BY id")
+    .all()
+    .map((r) => r.id);
+}
+
+describe("electSelf", () => {
+  test("a chosen person becomes self and the identity it returns is theirs", () => {
+    insertPerson("maya", "Maya");
+    insertAlias("maya", "email", "maya@example.com");
+    insertAlias("maya", "phone", "+15550100123");
+    insertAlias("maya", "name", "Maya");
+    expect(electSelf(db, { personId: "maya" })).toEqual({
+      id: "maya",
+      name: "Maya",
+      emails: ["maya@example.com"],
+      phones: ["+15550100123"],
+    });
+    expect(selfIds()).toEqual(["maya"]);
+  });
+
+  test("choosing someone else moves self: the previous self is no longer you", () => {
+    insertPerson("wrong", "jamie@example.com", { self: true });
+    insertAlias("wrong", "email", "jamie@example.com");
+    insertPerson("maya", "Maya");
+    insertAlias("maya", "email", "maya@example.com");
+    electSelf(db, { personId: "maya" });
+    expect(selfIds()).toEqual(["maya"]);
+    // A start that reconciles the recorded identity enriches the chosen self, not the old one.
+    reconcileSelfFromConfig(db, { name: "Maya", emails: ["maya@example.com"] });
+    expect(selfIds()).toEqual(["maya"]);
+  });
+
+  test("an address someone is known by elects that person", () => {
+    insertPerson("maya", "Maya");
+    insertAlias("maya", "email", "maya@example.com");
+    expect(electSelf(db, { email: " Maya@Example.com " }).id).toBe("maya");
+    expect(selfIds()).toEqual(["maya"]);
+  });
+
+  test("an address nobody is known by becomes a new self in place of the old one", () => {
+    insertPerson("old", "Former", { self: true });
+    const elected = electSelf(db, { email: "david@example.org" });
+    expect(elected.id).not.toBe("old");
+    expect(elected.emails).toEqual(["david@example.org"]);
+    expect(elected.name).toBeUndefined();
+    expect(selfIds()).toEqual([elected.id]);
+  });
+
+  test("a merged person's choice lands on the person it now lives in", () => {
+    insertPerson("head", "Sarah");
+    insertPerson("tail", "S.", { mergedInto: "head" });
+    expect(electSelf(db, { personId: "tail" }).id).toBe("head");
+    expect(selfIds()).toEqual(["head"]);
+  });
+
+  test("choosing the current self again changes nothing", () => {
+    insertPerson("maya", "Maya", { self: true });
+    expect(electSelf(db, { personId: "maya" }).id).toBe("maya");
+    expect(selfIds()).toEqual(["maya"]);
+  });
+
+  test("a choice that names nothing is refused", () => {
+    expect(() => electSelf(db, { personId: "missing" })).toThrow("No such person");
+    expect(() => electSelf(db, { email: "not-an-address" })).toThrow("Not an email address");
+    expect(() => electSelf(db, { phone: "abc" })).toThrow("Not a phone number");
+  });
+
+  test("once self exists, no suggestion is offered", () => {
+    insertDoc(db, "d1", "gmail:maya@example.com");
+    expect(computeSelfCandidate(db)).not.toBeNull();
+    electSelf(db, { email: "maya@example.com" });
+    expect(computeSelfCandidate(db)).toBeNull();
   });
 });

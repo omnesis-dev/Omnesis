@@ -291,9 +291,23 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private var policiesDestinationView: some View {
+        #if DEBUG
+        if destinationMode == .preview {
+            PoliciesListView(previewFamilies: PreviewMocks.privacyPolicyFamilies)
+        } else {
+            PoliciesListView()
+        }
+        #else
+        PoliciesListView()
+        #endif
+    }
+
+    @ViewBuilder
     private func destinationView(_ destination: SettingsDestination) -> some View {
         switch destination {
         case .root: EmptyView()
+        case .access: AccessHomeView()
         case .permissions(let sourceId):
             SourcePermissionHealthView(focusedSourceId: sourceId)
         case .remotePermissions(let sourceId, let deviceId, let sourceName, let deviceName):
@@ -328,15 +342,7 @@ struct SettingsView: View {
         case .safari:
             safariCaptureDestination
         case .policies:
-            #if DEBUG
-            if destinationMode == .preview {
-                PoliciesListView(previewFamilies: PreviewMocks.privacyPolicyFamilies)
-            } else {
-                PoliciesListView()
-            }
-            #else
-            PoliciesListView()
-            #endif
+            policiesDestinationView
         case .policy(let familyId, let name):
             #if DEBUG
             if destinationMode == .preview {
@@ -809,6 +815,11 @@ extension SettingsView {
             NavigationLink(value: SettingsDestination.policies) {
                 Label("Policies", systemImage: "doc.text")
             }
+            if store.statusSnapshot?.capabilities.supportsAccessLevelEditing ?? false {
+                NavigationLink(value: SettingsDestination.access) {
+                    Label("Access", systemImage: "person.badge.key")
+                }
+            }
             Button {
                 showAccessAuthorization = true
             } label: {
@@ -893,7 +904,8 @@ extension SettingsView {
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                if case .noDirectCredential = store.pushGatewayConfiguration,
+                if case .noDirectCredential(let installation) = store.pushGatewayConfiguration,
+                   PushTestBuildCopy(installation: installation).showsAppId,
                    let appId = store.pushConfigurationAppId {
                     Text(appId)
                         .font(.footnote.monospaced())
@@ -954,11 +966,13 @@ extension SettingsView {
                     .foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Retry push registration") {
-                Task { await store.requestPushAndRegister() }
+            if offersPushSetupActions {
+                Button("Retry push registration") {
+                    Task { await store.requestPushAndRegister() }
+                }
+                .disabled(store.pairing == nil)
+                Link("Notification setup guide", destination: URL(string: "https://omnesis.dev/docs/notifications")!)
             }
-            .disabled(store.pairing == nil)
-            Link("Notification setup guide", destination: URL(string: "https://omnesis.dev/docs/notifications")!)
         } header: {
             Text("Push delivery")
         }
@@ -984,6 +998,17 @@ extension SettingsView {
             self.symbol = symbol
             self.isWarning = isWarning
         }
+
+        init(_ copy: PushTestBuildCopy) {
+            self.init(copy.title, copy.detail, "exclamationmark.triangle.fill", true)
+        }
+    }
+
+    /// A test build on a library the desktop app runs has nothing to set up
+    /// or retry: only the App Store app receives its notifications.
+    private var offersPushSetupActions: Bool {
+        guard case .noDirectCredential(let installation) = store.pushGatewayConfiguration else { return true }
+        return PushTestBuildCopy(installation: installation).offersSetupActions
     }
 
     private var gatewayPushStatus: GatewayPushStatus {
@@ -1026,14 +1051,8 @@ extension SettingsView {
                 "hand.raised",
                 true
             )
-        case .noDirectCredential:
-            GatewayPushStatus(
-                "Background notifications aren't configured",
-                "Your gateway has no Apple push credentials for this app. Run `omnesis push setup` "
-                    + "on your gateway host, selecting iOS and the app identifier below.",
-                "exclamationmark.triangle.fill",
-                true
-            )
+        case .noDirectCredential(let installation):
+            GatewayPushStatus(PushTestBuildCopy(installation: installation))
         case .unavailable(let reason):
             GatewayPushStatus("Background notifications unavailable", reason, "exclamationmark.triangle.fill", true)
         case .gatewayUnavailable:
@@ -1390,74 +1409,6 @@ struct SourceDepartureConfirmation: View {
             appleHealthEnabled: false,
             coreLocationVisitsEnabled: true
         ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — push denied") {
-    SettingsView(initialDestination: .root, previewData: true)
-        .environment(AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshot,
-            indexStats: PreviewMocks.indexStats,
-            pushDeliveryHealth: .permissionDenied
-        ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — push Scheduled Summary") {
-    SettingsView(initialDestination: .root, previewData: true)
-        .environment(AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshot,
-            indexStats: PreviewMocks.indexStats,
-            pushDeliveryHealth: .scheduledSummary
-        ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — push alerts off") {
-    SettingsView(initialDestination: .root, previewData: true)
-        .environment(AppStore.preview(
-            statusSnapshot: PreviewMocks.statusSnapshot,
-            indexStats: PreviewMocks.indexStats,
-            pushDeliveryHealth: .alertsOff
-        ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — direct push setup missing") {
-    SettingsView(initialDestination: .notifications, previewData: true)
-        .environment(AppStore.preview(
-            pairedDeviceId: "dev_iphone",
-            statusSnapshot: PreviewMocks.statusSnapshot,
-            indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .noDirectCredential,
-            pushConfigurationAppId: PreviewMocks.independentlySignedAppId
-        ))
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — push gateway unavailable, large text") {
-    SettingsView(initialDestination: .notifications, previewData: true)
-        .environment(AppStore.preview(
-            pairedDeviceId: "dev_iphone",
-            statusSnapshot: PreviewMocks.statusSnapshot,
-            indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .gatewayUnavailable,
-            pushRegistrationFailure: "No valid aps-environment entitlement"
-        ))
-        .dynamicTypeSize(.accessibility2)
-}
-
-@available(iOS 17.0, *)
-#Preview("Settings — direct push selected, narrow") {
-    SettingsView(initialDestination: .notifications, previewData: true)
-        .environment(AppStore.preview(
-            pairedDeviceId: "dev_iphone",
-            statusSnapshot: PreviewMocks.statusSnapshot,
-            indexStats: PreviewMocks.indexStats,
-            pushGatewayConfiguration: .direct,
-            pushConfigurationAppId: PreviewMocks.independentlySignedAppId
-        ))
-        .frame(width: 320)
 }
 
 @available(iOS 17.0, *)

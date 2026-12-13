@@ -42,6 +42,7 @@
     "validate-universes": "tsx scripts/validate-universes.mjs",
     "briefs:footprint": "tsx evals/briefs/src/footprint.ts",
     "briefs:scorecard": "tsx evals/briefs/src/scorecard.ts",
+    "brain:task-run": "tsx evals/brain-tasks/src/runner.ts",
     "parity:check": "node scripts/check-parity.mjs",
     "generate:omnesis-direct-skill": "tsx scripts/generate-omnesis-direct-skill.ts --write",
     "generate:android-play-assets": "node android/scripts/generate-play-store-assets.mjs",
@@ -64,6 +65,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "privacy:scan": "node scripts/pii-scan.mjs --all",
+    "test-stability:check": "node scripts/test-stability.mjs",
     "audit:prod": "node scripts/audit-prod.mjs",
     "prepare": "lefthook install || true",
     "gateway": "tsx packages/gateway/src/index.ts",
@@ -213,6 +215,14 @@
         "command": "node scripts/nx/run-full.mjs",
         "cache": false
       },
+      "nx-bundle-desktop-account": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-account",
+        "cache": false
+      },
+      "nx-bundle-desktop-runtime": {
+        "command": "node scripts/nx/run-bundle.mjs desktop-runtime",
+        "cache": false
+      },
       "nx-bundle-source-lifecycle": {
         "command": "node scripts/nx/run-bundle.mjs source-lifecycle",
         "cache": false
@@ -251,6 +261,18 @@
       },
       "nx-bundle-ios-logic": {
         "command": "node scripts/nx/run-bundle.mjs ios-logic",
+        "cache": false
+      },
+      "nx-bundle-macos-logic": {
+        "command": "node scripts/nx/run-bundle.mjs macos-logic",
+        "cache": false
+      },
+      "nx-bundle-macos-test": {
+        "command": "node scripts/nx/run-bundle.mjs macos-test",
+        "cache": false
+      },
+      "nx-bundle-macos-build": {
+        "command": "node scripts/nx/run-bundle.mjs macos-build",
         "cache": false
       },
       "nx-bundle-ios-snapshot": {

@@ -76,6 +76,7 @@ export function verifyStravaAthlete(
 
 export default defineProvider<StravaContext>({
   provider: { id: "strava", name: "Strava" },
+  permissionRequirements: [],
   authType: "oauth",
   credentials: stravaCredentialsSpec,
 
@@ -215,6 +216,7 @@ export default defineProvider<StravaContext>({
       attribution: stravaAttribution,
       analyticsSchemas: allSchemas,
       contract: {
+        outputRevision: 1,
         // The host resolves the stored cursor against this before
         // `syncStructured` runs. See `state.ts` for what a lost cursor costs
         // here and why that cost picks `onUnreadable: "stop"`.

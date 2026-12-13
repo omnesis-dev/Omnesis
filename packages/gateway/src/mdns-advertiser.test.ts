@@ -31,7 +31,11 @@ vi.mock("@omnesis/core", async (orig) => ({
   networkInterfacesUsable: () => networkInterfacesUsableMock(),
 }));
 
-import { MdnsAdvertiser, type BonjourRegistration } from "./mdns-advertiser.js";
+import {
+  MdnsAdvertiser,
+  mdnsAdvertisingEnabled,
+  type BonjourRegistration,
+} from "./mdns-advertiser.js";
 
 const FP = "ab".repeat(32);
 const OPTS = {
@@ -325,5 +329,21 @@ describe("MdnsAdvertiser on macOS (system Bonjour responder)", () => {
     expect(registrations).toHaveLength(0);
     expect(constructed).toBe(1);
     expect(constructOpts).toEqual({ interface: "192.168.1.50", bind: "0.0.0.0" });
+  });
+});
+
+describe("mdnsAdvertisingEnabled", () => {
+  test("advertises by default", () => {
+    expect(mdnsAdvertisingEnabled(undefined, {})).toBe(true);
+    expect(mdnsAdvertisingEnabled({}, { OMNESIS_MDNS_DISABLE: "0" })).toBe(true);
+  });
+
+  test("config turns it off", () => {
+    expect(mdnsAdvertisingEnabled({ enabled: false }, {})).toBe(false);
+  });
+
+  test("a launcher that owns reachability turns it off whatever the config says", () => {
+    expect(mdnsAdvertisingEnabled({ enabled: true }, { OMNESIS_MDNS_DISABLE: "1" })).toBe(false);
+    expect(mdnsAdvertisingEnabled(undefined, { OMNESIS_MDNS_DISABLE: "1" })).toBe(false);
   });
 });

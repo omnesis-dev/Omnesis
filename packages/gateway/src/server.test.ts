@@ -56,6 +56,8 @@ import {
 } from "./data/repositories/DeviceRepository.js";
 import { initializeOrAssertSourceMemberConfigContract } from "./data/repositories/SourceMemberConfigContractRepository.js";
 import { createSession, createToken, lookupToken } from "./data/repositories/TokenRepository.js";
+import { upsertSourceDocumentProfiles } from "./data/repositories/SourceDocumentProfileRepository.js";
+import { startFilterIndexing } from "./access/filter-test-utils.js";
 import { directWriteGate, type WriteGate } from "./write-gate.js";
 import { DEFAULT_SEARCH_PARAMS, DEFAULT_SEARCH_BOOSTS } from "./search/search-config.js";
 import type { IComputeScheduler } from "./http/services/ports.js";
@@ -464,6 +466,44 @@ describe("health endpoint", () => {
     expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
   });
 
+  test("tells only an authenticated caller whether the library is encrypted at rest", async () => {
+    const server = createServer(db, undefined, {
+      storageProtection: { version: 1, atRest: "unprotected" },
+    });
+    const health = (await (await server.request("/health")).json()) as Record<string, unknown>;
+    expect(health).not.toHaveProperty("storageProtection");
+    const whoami = await server.request("/whoami", {
+      headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+    });
+    expect(await whoami.json()).toMatchObject({
+      storageProtection: { version: 1, atRest: "unprotected" },
+    });
+  });
+
+  test("/status carries content-protection progress only where encryption is required", async () => {
+    const running = {
+      state: "running" as const,
+      examined: 2,
+      total: 9,
+      encrypted: 1,
+      problems: [],
+      completedAt: null,
+    };
+    const read = async (
+      state: typeof running | (Omit<typeof running, "state"> & { state: "not-required" }),
+    ) => {
+      const server = createServer(db, undefined, { getContentProtection: () => state });
+      const res = await server.request("/status", {
+        headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+      });
+      return (await res.json()) as Record<string, unknown>;
+    };
+    expect((await read(running)).contentProtection).toEqual(running);
+    expect(await read({ ...running, state: "not-required" })).not.toHaveProperty(
+      "contentProtection",
+    );
+  });
+
   test("exposes the public feature gate and compat subset", async () => {
     const res = await app.request("/health");
     const body = (await res.json()) as {
@@ -502,6 +542,8 @@ describe("health endpoint", () => {
         phoneWebCapture: { min: 1, max: 1 },
         deviceKeyBinding: { min: 1, max: 1 },
         appStepUp: { min: 1, max: 1 },
+        accessLevelEditing: { min: 1, max: 1 },
+        sourceSettings: { min: 1, max: 1 },
       });
 
       process.env.OMNESIS_SYNTHETIC = "1";
@@ -523,9 +565,15 @@ describe("health endpoint", () => {
         phoneWebCapture: { min: 1, max: 1 },
         deviceKeyBinding: { min: 1, max: 1 },
         appStepUp: { min: 1, max: 1 },
-        // The owner's pause and the app step-up header on watch approvals, once Watches is on.
+        // The owner's pause, the app step-up header on watch approvals and app
+        // decisions on instruction changes, once Watches is on.
         watchOwnerPause: { min: 1, max: 1 },
         watchApprovalStepUp: { min: 1, max: 1 },
+        accessLevelEditing: { min: 1, max: 1 },
+        watchInstructionsDecide: { min: 1, max: 1 },
+        watchCompileTranscript: { min: 1, max: 1 },
+        watchTaskConfirm: { min: 1, max: 1 },
+        sourceSettings: { min: 1, max: 1 },
         browserNotes: { min: 1, max: 1 },
         browserFind: { min: 1, max: 2 },
         browserFindSuggest: { min: 1, max: 1 },
@@ -1007,7 +1055,11 @@ describe("auth middleware", () => {
     expect(cursorRes.status).toBe(403);
 
     const state = await (await req("/sync-state/google-calendar")).json();
-    expect(state).toEqual({ cursor: null, lastSyncedAt: null, wipeEpoch: 0 });
+    expect(state).toEqual({
+      cursor: null,
+      lastSyncedAt: null,
+      wipeEpoch: 0,
+    });
   });
 
   test("source-scoped write token cannot wipe another source or an entire provider", async () => {
@@ -1436,6 +1488,33 @@ describe("GET /admin/sources — pushBased derivation", () => {
       items: Array<{ type: string; pushBased?: boolean }>;
     };
     expect(body.items.find((s) => s.type === "browser")?.pushBased).toBe(true);
+  });
+
+  test("a gateway-hosted source first pushed by a desktop app's own device is push-based", async () => {
+    const desktop = createDevice(db, { name: "fictional-desktop", kind: "cli" });
+    const token = createToken(db, desktop.id, [writeScope(SourceType("web"))]);
+    const doc = {
+      ...makeDocPayload("web-page-desktop-1"),
+      providerId: "web",
+      sourceId: "web",
+      title: "Example page read in Safari",
+      metadata: { sourceUrl: "https://example.com/articles/desktop-capture" },
+    };
+    const ingest = await app.request("/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token.token}` },
+      body: JSON.stringify({ documents: [doc] }),
+    });
+    expect(ingest.status).toBe(200);
+
+    const res = await req("/admin/sources");
+    const body = (await res.json()) as {
+      items: Array<{ type: string; deviceId: string; pushBased?: boolean; resyncModes?: string[] }>;
+    };
+    const web = body.items.find((s) => s.type === "web");
+    expect(web?.deviceId).toBe(desktop.id);
+    expect(web?.pushBased).toBe(true);
+    expect(web?.resyncModes).toEqual([]);
   });
 });
 
@@ -5240,7 +5319,11 @@ describe("sync state endpoints", () => {
     const res = await req("/sync-state/unknown");
     expect(res.status).toBe(200);
     // wipeEpoch is 0 for a source that has never been wiped.
-    expect(await res.json()).toEqual({ cursor: null, lastSyncedAt: null, wipeEpoch: 0 });
+    expect(await res.json()).toEqual({
+      cursor: null,
+      lastSyncedAt: null,
+      wipeEpoch: 0,
+    });
   });
 
   test("stores and retrieves sync state", async () => {
@@ -6919,6 +7002,11 @@ describe("POST /documents/by-url", () => {
       body: "{}",
     });
     expect(recompute.status).toBe(200);
+    expect(await recompute.json()).toEqual({
+      scanned: expect.any(Number),
+      touched: expect.any(Number),
+      duration_ms: expect.any(Number),
+    });
 
     // Look up by THREE browser-flavor URLs of the same message — all
     // three should resolve to the one row.
@@ -8061,7 +8149,11 @@ describe("POST /documents/delete-all/source/:sourceId", () => {
     // rather than resurrecting the old cursor.
     const afterRes = await req("/sync-state/gmail");
     const afterData = await afterRes.json();
-    expect(afterData).toEqual({ cursor: null, lastSyncedAt: null, wipeEpoch: 1 });
+    expect(afterData).toEqual({
+      cursor: null,
+      lastSyncedAt: null,
+      wipeEpoch: 1,
+    });
 
     // Other sources' cursors must be untouched.
     await req("/sync-state/google-calendar", {
@@ -9361,7 +9453,11 @@ describe("GET /documents/:id/attachments", () => {
       // A parent whose external id starts with a wildcard has no upper bound.
       expect((await attachmentsOf("9a1ead00-0000-4000-8000-0000000000a4")).status).toBe(200);
     });
-    expect(reads).toHaveLength(6);
+    // Each request reads the parent and its children; the readability fence
+    // adds a primary-key lookup per document it judges.
+    const fenceReads = reads.filter(({ sql }) => /WHERE id\s*=\s*\?$/.test(sql.trim()));
+    expect(reads.length - fenceReads.length).toBe(6);
+    expect(fenceReads).toHaveLength(5);
     expectEveryReadSeeks(reads);
   });
 });
@@ -9780,6 +9876,8 @@ describe("GET /status", () => {
       phoneWebCapture: { min: 1, max: 1 },
       deviceKeyBinding: { min: 1, max: 1 },
       appStepUp: { min: 1, max: 1 },
+      accessLevelEditing: { min: 1, max: 1 },
+      sourceSettings: { min: 1, max: 1 },
     });
   });
 
@@ -12809,6 +12907,262 @@ describe("POST /admin/sources/:id/resync", () => {
       expect(modesOf(pulled.id)).toEqual(["in-place", "from-scratch"]);
       expect(modesOf(pushed.id)).toEqual([]);
     });
+  });
+});
+
+describe("filter lists on a sync page", () => {
+  const SOURCE = "ledger:northstar";
+  const digest = (name: string) => name.padEnd(64, "0").replace(/[^0-9a-f]/g, "a");
+  const page = (filterLists: unknown) => ({
+    providerId: "ledger",
+    sourceId: SOURCE,
+    documents: [],
+    hasMore: false,
+    cursor: { page: 1 },
+    filterLists,
+  });
+  const labels = (name: string, items: unknown[], part = 0, final = true) => ({
+    field: "extra.labelIds",
+    digest: digest(name),
+    part,
+    final,
+    items,
+  });
+  const post = (body: unknown) =>
+    req("/documents/with-cursor", { method: "POST", body: JSON.stringify(body) });
+  const digests = async () =>
+    (
+      (await (await req(`/sync-state/${encodeURIComponent(SOURCE)}`)).json()) as {
+        filterListDigests: Record<string, string>;
+      }
+    ).filterListDigests;
+  const storedLabels = () =>
+    db
+      .prepare<[string], { item_id: string; label: string }>(
+        `SELECT i.item_id, i.label FROM source_filter_lists l
+           JOIN source_filter_items i
+             ON i.source_id = l.source_id AND i.field = l.field
+            AND i.device_id = l.device_id AND i.generation = l.generation
+          WHERE l.source_id = ? ORDER BY i.item_id`,
+      )
+      .all(SOURCE);
+
+  test("a gateway without filter indexing sends no digests, so collectors read no lists", async () => {
+    db.prepare("UPDATE source_filter_indexing SET active = 0").run();
+    expect(await digests()).toBeUndefined();
+  });
+
+  beforeEach(() => {
+    startFilterIndexing(db);
+    upsertSourceDocumentProfiles(
+      db,
+      [
+        {
+          sourceType: "ledger",
+          outputRevision: 1,
+          profile: {
+            documentTypes: ["entry"],
+            personRoles: [],
+            metadataFields: [
+              {
+                path: "extra.labelIds",
+                type: "string-array",
+                description: "Label ids.",
+                filter: {
+                  capability: "membership",
+                  minVersion: 0,
+                  scope: "global",
+                  noun: { one: "label", many: "labels" },
+                  picker: "search",
+                },
+              },
+            ],
+          },
+        },
+      ],
+      1000,
+    );
+  });
+
+  test("a page's lists are stored, answered for, and reported back as digests", async () => {
+    expect(await digests()).toEqual({});
+    const res = await post(page([labels("v1", [{ id: "l-finance", label: "Finance" }])]));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { filterLists: unknown }).filterLists).toEqual([
+      { field: "extra.labelIds", digest: digest("v1"), part: 0, outcome: "published" },
+    ]);
+    expect(storedLabels()).toEqual([{ item_id: "l-finance", label: "Finance" }]);
+    expect(await digests()).toEqual({ "extra.labelIds": digest("v1") });
+
+    const again = await post(page([labels("v1", [{ id: "l-finance", label: "Finance" }])]));
+    expect(
+      ((await again.json()) as { filterLists: Array<{ outcome: string }> }).filterLists,
+    ).toEqual([expect.objectContaining({ outcome: "current" })]);
+  });
+
+  test("a device's own list is filed under the stream its page's documents are written to, at the page's version", async () => {
+    const { createSource } = await import("./data/repositories/SourceRepository.js");
+    const type = SourceType("visits-synth");
+    upsertSourceDocumentProfiles(
+      db,
+      [
+        {
+          sourceType: type,
+          outputRevision: 2,
+          profile: {
+            documentTypes: ["visit"],
+            personRoles: [],
+            metadataFields: [
+              {
+                path: "extra.directory",
+                type: "string",
+                description: "Directory id.",
+                filter: {
+                  capability: "membership",
+                  minVersion: 2,
+                  scope: "device",
+                  noun: { one: "directory", many: "directories" },
+                  picker: "search",
+                },
+              },
+            ],
+          },
+        },
+      ],
+      1000,
+    );
+    const host = (name: string) =>
+      createDevice(db, {
+        name: `${name}-${randomUUID()}`,
+        kind: "collector",
+        capabilities: {
+          hostableSourceTypes: [type],
+          multiDeviceModes: { [type]: "partitioned" as const },
+          memberScopedParams: { [type]: [] },
+          syncLease: true,
+        },
+      });
+    const laptop = host("laptop");
+    const desktop = host("desktop");
+    const source = createSource(db, {
+      type,
+      accountId: AccountId("local"),
+      deviceId: laptop.id,
+      multiDeviceMode: "partitioned",
+    });
+    addSourceMember(db, source.id, desktop.id);
+
+    for (const device of [laptop, desktop]) {
+      const res = await app.request("/documents/with-cursor", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${createToken(db, device.id, [SCOPE_WRITE_ALL, SCOPE_READ]).token}`,
+        },
+        body: JSON.stringify({
+          providerId: "visits-synth",
+          sourceId: source.id,
+          documents: [makeDocPayload("day-1", "visits-synth", source.id)],
+          hasMore: false,
+          cursor: { page: 1 },
+          sourceVersion: 2,
+          filterLists: [
+            {
+              field: "extra.directory",
+              digest: digest(device.name),
+              part: 0,
+              final: true,
+              items: [{ id: "dir-1", label: "Atlas" }],
+            },
+          ],
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        ingested: 1,
+        filterLists: [{ field: "extra.directory", outcome: "published" }],
+      });
+    }
+
+    const streams = [laptop.id, desktop.id].sort();
+    expect(
+      db
+        .prepare<[string], { stream_id: string; source_version: number }>(
+          "SELECT stream_id, source_version FROM documents WHERE source_id = ? ORDER BY stream_id",
+        )
+        .all(source.id),
+    ).toEqual(streams.map((stream_id) => ({ stream_id, source_version: 2 })));
+    expect(
+      db
+        .prepare<[string], { device_id: string }>(
+          "SELECT device_id FROM source_filter_lists WHERE source_id = ? AND field = 'extra.directory' ORDER BY device_id",
+        )
+        .all(source.id),
+    ).toEqual(streams.map((device_id) => ({ device_id })));
+  });
+
+  test("a page without lists answers without the key", async () => {
+    const res = await post({ ...page(undefined) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty("filterLists");
+  });
+
+  test("a list for a field the profile does not declare is answered as undeclared and not stored", async () => {
+    const res = await post(page([{ ...labels("v1", []), field: "extra.unknown" }]));
+    expect(((await res.json()) as { filterLists: Array<{ outcome: string }> }).filterLists).toEqual(
+      [expect.objectContaining({ field: "extra.unknown", outcome: "undeclared" })],
+    );
+    expect(await digests()).toEqual({});
+  });
+
+  test.each([
+    ["a digest that is not a sha256", [{ ...labels("v1", []), digest: "abc" }]],
+    ["an item without an id", [labels("v1", [{ id: "", label: "Nameless" }])]],
+    [
+      "a member of an unknown kind",
+      [labels("v1", [{ id: "l-1", label: "L", members: [{ type: "handle", value: "maya" }] }])],
+    ],
+    ["a negative page number", [labels("v1", [], -1)]],
+    [
+      "more members than a list page may hold",
+      [
+        labels(
+          "v1",
+          Array.from({ length: 6 }, (_, i) => ({
+            id: `l-${i}`,
+            label: "L",
+            members: Array.from({ length: 10_000 }, (_, m) => ({
+              type: "email",
+              value: `m${i}-${m}@example.com`,
+            })),
+          })),
+        ),
+      ],
+    ],
+    ["more lists than a page may carry", Array.from({ length: 9 }, () => labels("v1", []))],
+    [
+      "more items than a list page may hold",
+      [
+        labels(
+          "v1",
+          Array.from({ length: 2001 }, (_, i) => ({ id: `l-${i}`, label: "L" })),
+        ),
+      ],
+    ],
+  ])("refuses %s before writing anything", async (_name, filterLists) => {
+    const res = await post(page(filterLists));
+    expect(res.status).toBe(400);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM source_filter_lists").get()).toEqual({ n: 0 });
+  });
+
+  test("starting the source over keeps its lists, which describe the account and not its records", async () => {
+    await post(page([labels("v1", [{ id: "l-finance", label: "Finance" }])]));
+    const wipe = await req(`/documents/delete-all/source/${encodeURIComponent(SOURCE)}`, {
+      method: "POST",
+    });
+    expect(wipe.status).toBe(200);
+    expect(storedLabels()).toEqual([{ item_id: "l-finance", label: "Finance" }]);
+    expect(await digests()).toEqual({ "extra.labelIds": digest("v1") });
   });
 });
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, afterEach } from "vitest";
 import {
+  gatewayRefusalText,
   resolvePatterns,
   configSourceEntries,
   buildResultUrl,
@@ -203,4 +204,25 @@ test("a remote gateway's private loopback adapter is not mistaken for a gateway 
     if (priorOrigin === undefined) delete process.env.OMNESIS_GATEWAY_URL;
     else process.env.OMNESIS_GATEWAY_URL = priorOrigin;
   }
+});
+
+describe("gatewayRefusalText", () => {
+  test("shows a managed-setting refusal as its plain sentence", () => {
+    const body = JSON.stringify({
+      code: "MANAGED_SETTING",
+      error: "Managed by the example app — change it there.",
+      detail: { by: "the example app" },
+    });
+    expect(gatewayRefusalText(409, body, "raw")).toBe(
+      "Managed by the example app — change it there.",
+    );
+  });
+
+  test("keeps every other failure as the caller's own text", () => {
+    expect(gatewayRefusalText(409, JSON.stringify({ code: "DEVICE_NAME_TAKEN" }), "raw")).toBe(
+      "raw",
+    );
+    expect(gatewayRefusalText(500, "not json", "raw")).toBe("raw");
+    expect(gatewayRefusalText(409, "not json", "raw")).toBe("raw");
+  });
 });

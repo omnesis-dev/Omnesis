@@ -6,7 +6,8 @@
     "composite": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts"],
+  // Gateway bootstrap fixtures belong to the test program, not published collector output.
+  "exclude": ["src/**/*.test.ts", "src/e2e/fixtures/**/*.ts"],
   "references": [
     { "path": "../core" },
     { "path": "../gateway-client" },

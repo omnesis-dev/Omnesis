@@ -15,7 +15,7 @@ import {
   deleteMergeRule,
   getDocumentsPeopleBulk,
   getSelfCandidate,
-  patchAdminConfig,
+  setSelf,
 } from "../api.js";
 import { AnnotationList, OmnesisSparkle } from "../components/annotation-list.js";
 import { PageState } from "../components/page-state.js";
@@ -70,19 +70,20 @@ export function personMergeRuleBoundaryState(page) {
 /**
  * Nudge shown on the People page when no canonical self exists yet but the
  * gateway can infer one from a synced account (the account email IS the source
- * id). "Set as me" writes it to `config.self`; the gateway materializes the
- * self person on the next boot. A suggestion, never an automatic election.
+ * id). "Set as me" makes it the self person at once and records it in
+ * `config.self`. A suggestion, never an automatic election.
  */
-function SelfCandidateBanner({ candidate, onDismiss }) {
+function SelfCandidateBanner({ candidate, onDismiss, onSaved }) {
   const [state, setState] = useState("idle"); // idle | saving | saved | error
   const [error, setError] = useState(null);
 
   async function setAsMe() {
     setState("saving");
     setError(null);
-    const res = await patchAdminConfig({ self: { emails: [candidate.email] } });
+    const res = await setSelf({ email: candidate.email });
     if (res.ok) {
       setState("saved");
+      onSaved?.();
     } else {
       setState("error");
       setError(res.body?.error || `HTTP ${res.status}`);
@@ -207,7 +208,7 @@ function PersonList({ initialQuery = "" }) {
       </div>
 
       ${candidate && !candidateDismissed && stats && !stats.selfDetected && html`
-        <${SelfCandidateBanner} candidate=${candidate} onDismiss=${dismissCandidate} />
+        <${SelfCandidateBanner} candidate=${candidate} onDismiss=${dismissCandidate} onSaved=${peoplePage.reload} />
       `}
 
       ${stats && html`

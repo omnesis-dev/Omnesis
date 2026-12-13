@@ -302,3 +302,10 @@ writeJson(
 for (const file of ["fake-corpus.json", "clock.json"]) {
   writeJson(dstPath("kondo", file), readJson(srcPath("kondo", file)));
 }
+
+// Beeper's inbox is a few invented chats across three networks plus the
+// messages a test posts later, already below the minimal cap; its clock pins
+// the history window.
+for (const file of ["fake-corpus.json", "clock.json"]) {
+  writeJson(dstPath("beeper", file), readJson(srcPath("beeper", file)));
+}

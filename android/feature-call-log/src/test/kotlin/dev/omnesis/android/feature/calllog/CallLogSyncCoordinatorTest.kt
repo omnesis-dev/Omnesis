@@ -195,7 +195,9 @@ class CallLogSyncCoordinatorTest {
         val requests = List(server.requestCount) { server.takeRequest() }
         val writes = requests.filter { it.method == "POST" && it.path == "/sync-state/android-call-log:local" }
         assertEquals(1, writes.size)
-        assertEquals("Android Call Log", body(writes.single())["label"]!!.jsonPrimitive.content)
+        val state = body(writes.single())
+        assertEquals("Android Call Log", state["label"]!!.jsonPrimitive.content)
+        assertEquals("0", state["writeEpoch"]!!.jsonPrimitive.content)
         assertEquals(listOf("syncing", "completed"), eventStates())
     }
 

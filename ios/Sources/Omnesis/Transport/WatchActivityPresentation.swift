@@ -7,11 +7,11 @@ import Foundation
 // (`packages/gateway/portal/js/views/audit/watches.js`), so a row reads the
 // same on every client.
 
-struct WatchActivityDisplay: Equatable, Sendable {
-    let sentence: String
-    let status: AuditTimelineStatus?
+public struct WatchActivityDisplay: Equatable, Sendable {
+    public let sentence: String
+    public let status: AuditTimelineStatus?
     /// A muted line after the status: a webhook host, an error, a reason.
-    let detail: String?
+    public let detail: String?
 }
 
 /// What each call did, and how to say it when the call did not go through.
@@ -87,7 +87,7 @@ private func watchCallAction(
     }
 }
 
-func watchActivityDisplay(_ item: WatchAgentActivity) -> WatchActivityDisplay {
+public func watchActivityDisplay(_ item: WatchAgentActivity) -> WatchActivityDisplay {
     let agent = externalAgentNarrativeName(item.connection.externalAgent)
     let name = watchActivityName(item.watch)
     switch item.detail {

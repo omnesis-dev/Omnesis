@@ -698,7 +698,7 @@ test("a passkey keeps the sign-in that vouched for it until the passkey is remov
 test("an invite-only store creates an account only with an unused, unexpired invite or an admitted gateway", () => {
   const { db, accounts } = fixture();
   try {
-    accounts.invitesRequired = true;
+    accounts.signupPolicy = () => "invite";
     const count = () =>
       (db.prepare("SELECT count(*) AS n FROM omnesis_accounts").get() as { n: number }).n;
     // Neither a bare sign-in nor a gateway admission without an invite creates anything.
@@ -741,6 +741,54 @@ test("an invite-only store creates an account only with an unused, unexpired inv
     expect(count()).toBe(2);
     // Signing in to an account that exists needs nothing.
     expect(accounts.signInFederated("google", "a".repeat(64))).toBe(created);
+  } finally {
+    db.close();
+  }
+});
+
+test("where an invite isn't needed, one a sign-up carries is neither checked nor spent", () => {
+  const { db, accounts } = fixture();
+  try {
+    const invite = { id: "FixtureInvite000000003", expiresAt: Math.floor(Date.now() / 1000) + 60 };
+    // Started while invite-only, finished after the relay opened: the account needs no invite.
+    accounts.signupPolicy = () => "open";
+    accounts.signInFederated("google", "d".repeat(64), { ...testAccountAdmission(), invite });
+    expect(accounts.inviteRedeemed(invite.id)).toBe(false);
+    // Nor does an expired one stop it.
+    accounts.signInFederated("google", "e".repeat(64), {
+      ...testAccountAdmission(),
+      invite: { id: "FixtureInvite000000004", expiresAt: Math.floor(Date.now() / 1000) - 1 },
+    });
+    // Invite-only again, the same invite creates an account and is spent.
+    accounts.signupPolicy = () => "invite";
+    accounts.signInFederated("google", "f".repeat(64), { ...testAccountAdmission(), invite });
+    expect(accounts.inviteRedeemed(invite.id)).toBe(true);
+    // Closed, an invite creates nothing.
+    accounts.signupPolicy = () => "closed";
+    expect(() =>
+      accounts.signInFederated("google", "1".repeat(64), {
+        ...testAccountAdmission(),
+        invite: { id: "FixtureInvite000000005", expiresAt: Math.floor(Date.now() / 1000) + 60 },
+      }),
+    ).toThrow(expect.objectContaining({ status: 403, code: "signup-closed" }));
+    expect(accounts.inviteRedeemed("FixtureInvite000000005")).toBe(false);
+  } finally {
+    db.close();
+  }
+});
+
+test("the last sign-up policy the relay learned is kept, and a row it can't read is no policy", () => {
+  const { db, accounts } = fixture();
+  try {
+    expect(accounts.signupPolicyStore.load()).toBeUndefined();
+    accounts.signupPolicyStore.save("closed");
+    accounts.signupPolicyStore.save("open");
+    expect(accounts.signupPolicyStore.load()).toBe("open");
+    expect(
+      (db.prepare("SELECT count(*) AS n FROM omnesis_signup_policy").get() as { n: number }).n,
+    ).toBe(1);
+    db.prepare("UPDATE omnesis_signup_policy SET policy = 'everyone'").run();
+    expect(accounts.signupPolicyStore.load()).toBeUndefined();
   } finally {
     db.close();
   }

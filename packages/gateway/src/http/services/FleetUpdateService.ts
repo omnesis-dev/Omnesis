@@ -40,11 +40,13 @@ import type { VersionedDevice as VersionedDeviceRow } from "../../device-version
 import type Database from "better-sqlite3";
 import type { WriteGate } from "../../write-gate.js";
 import type { DeviceWsServer } from "../../ws.js";
+import type { ManagedInstallationService } from "./ManagedInstallationService.js";
 
 const log = createLogger("gateway:http").child("fleet-update");
 
 /** The slice of a device row a fleet-update disposition is computed from. */
-type FleetUpdateDevice = VersionedDeviceRow & Pick<DeviceRecord, "updateState" | "capabilities">;
+type FleetUpdateDevice = VersionedDeviceRow &
+  Pick<DeviceRecord, "id" | "updateState" | "capabilities">;
 
 /**
  * How long a device has to acknowledge the command. It is a receipt, not the
@@ -91,6 +93,8 @@ export interface FleetUpdateServiceDeps {
   targetVersion?: string;
   /** Exact source commit this running gateway has attested, when source-managed. */
   sourceCommit?: string | null;
+  /** A managing program's devices are updated by that program, never commanded from here. */
+  managedInstallation?: Pick<ManagedInstallationService, "refusal">;
 }
 
 type FleetTarget = { kind: "release"; version: string } | { kind: "commit"; commit: string };
@@ -141,6 +145,7 @@ export class FleetUpdateService {
   private readonly resolveWsServer: () => DeviceWsServer | undefined;
   readonly targetVersion: string;
   readonly sourceCommit: string | null;
+  private readonly managedInstallation: FleetUpdateServiceDeps["managedInstallation"];
 
   constructor(deps: FleetUpdateServiceDeps) {
     this.db = deps.db;
@@ -148,6 +153,7 @@ export class FleetUpdateService {
     this.resolveWsServer = deps.wsServer ?? (() => undefined);
     this.targetVersion = deps.targetVersion ?? GATEWAY_VERSION;
     this.sourceCommit = deps.sourceCommit ?? null;
+    this.managedInstallation = deps.managedInstallation;
   }
 
   private assertRunningCommit(commit: string): void {
@@ -168,6 +174,12 @@ export class FleetUpdateService {
     device: FleetUpdateDevice,
     target: FleetTarget = { kind: "release", version: this.targetVersion },
   ): FleetUpdateDisposition {
+    const managed = this.managedInstallation?.refusal({
+      action: "device.update",
+      deviceIds: [device.id],
+    });
+    if (managed && device.revokedAt === null)
+      return { kind: "refused", code: "host-managed", reason: managed.message };
     const candidate = {
       deviceKind: device.kind,
       versionState: deviceVersionState(device),

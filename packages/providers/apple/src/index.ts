@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_CONFIG_DIR,
@@ -10,10 +10,17 @@ import {
   ownedProcessCleanupReceipt,
   resolveAttachmentConfig,
 } from "@omnesis/core";
-import { defineProvider } from "@omnesis/source-sdk";
+import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
+import { appleStorePermissions } from "./permissions.js";
+import { IMESSAGE_CHAT_FIELD } from "./imessage-chat-list.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
 import { AppleProvider } from "./provider.js";
+import {
+  AppleAccountResolver,
+  resolveHostAppleAccount,
+  withVerifiedAppleAccount,
+} from "./account-resolver.js";
 import { appleFileReadAccess, probeAppleStoresReadAccess } from "./read-access.js";
 import { AppleNotesSource } from "./notes.js";
 import { AppleRemindersSource } from "./reminders.js";
@@ -28,6 +35,7 @@ import {
   REMINDERS_DIR,
   IMESSAGE_DB_PATH,
   CONTACTS_DB_PATH,
+  CONTACTS_DIR,
   CALENDAR_DB_PATH,
   CALL_LOG_DB_PATH,
   VOICEMAIL_DB_PATH,
@@ -94,9 +102,25 @@ function storeUnavailable<TCursor extends SyncCursor>(
 }
 
 export { AppleProvider } from "./provider.js";
+export {
+  AppleAccountResolver,
+  resolveHostAppleAccount,
+  resolveHostAppleAccountWithStep,
+  type HostAppleAccountStep,
+  type HostAppleAccountResolution,
+  withVerifiedAppleAccount,
+} from "./account-resolver.js";
+export {
+  choosePrimaryAppleAccount,
+  locateAccountsDatabase,
+  readAppleAccounts,
+  type AppleAccountRecord,
+  type AppleAccountsRead,
+} from "./db-helpers/accounts-db.js";
 export { AppleNotesSource } from "./notes.js";
 export { AppleRemindersSource } from "./reminders.js";
 export { AppleIMessageSource } from "./imessage.js";
+export { IMESSAGE_CHAT_FIELD } from "./imessage-chat-list.js";
 export { AppleContactsSource } from "./contacts.js";
 export { AppleCalendarSource } from "./calendar.js";
 export { AppleCallLogSource } from "./call-log.js";
@@ -114,14 +138,21 @@ const APPLE_DATABASE_PATHS = [
   VOICEMAIL_DB_PATH,
 ] as const;
 
-/** Discover the local Apple account only when one of the requested stores exists. */
-async function discoverAppleAccounts(paths: readonly string[]): Promise<string[]> {
+/** Discover available stores and retain the identity of existing local sources. */
+function discoverAppleAccounts(paths: readonly string[], configDir: string | undefined): string[] {
   if (process.platform !== "darwin" || !paths.some((path) => existsSync(path))) return [];
-  const provider = new AppleProvider();
-  await provider.initialize();
-  const accountId = provider.accountId ?? "local";
-  await provider.disconnect();
-  return [String(accountId)];
+  const account = resolveHostAppleAccount(new AppleAccountResolver());
+  const accounts = [account];
+  if (account !== "local") {
+    try {
+      if (statSync(join(configDir ?? DEFAULT_CONFIG_DIR, "apple", "local")).isDirectory()) {
+        accounts.push("local");
+      }
+    } catch {
+      // A missing state directory means this host has no legacy local source.
+    }
+  }
+  return accounts;
 }
 
 /**
@@ -211,8 +242,8 @@ export default defineProvider<AppleContext>({
   // "add another" that can only dead-end.
   singleInstance: true,
 
-  async discover() {
-    return discoverAppleAccounts(APPLE_DATABASE_PATHS);
+  discover(ctx) {
+    return Promise.resolve(discoverAppleAccounts(APPLE_DATABASE_PATHS, ctx?.configDir));
   },
 
   async createContext({ accountId, dataCutoff, host }) {
@@ -239,10 +270,14 @@ export default defineProvider<AppleContext>({
   sources: [
     {
       id: "apple-notes",
+      ...appleStorePermissions("Selected Notes store", ({ signal }) =>
+        appleFileReadAccess(NOTES_DB_PATH)({ signal }),
+      ),
       name: "Apple Notes",
       description: "Notes from Apple Notes app",
       unitName: "notes",
       contract: {
+        outputRevision: 1,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.
@@ -255,7 +290,7 @@ export default defineProvider<AppleContext>({
         imageDataUri: appleNotesIconDataUri,
       },
       documentEventProfile: appleNotesDocumentProfile,
-      discover: async () => discoverAppleAccounts([NOTES_DB_PATH]),
+      discover: (ctx) => Promise.resolve(discoverAppleAccounts([NOTES_DB_PATH], ctx?.configDir)),
       async create({ sourceId, providerId, dataCutoff }, ctx) {
         const probeReadAccess = appleFileReadAccess(ctx.provider.notesDbFilePath);
         if (!ctx.provider.hasNotes) {
@@ -264,7 +299,7 @@ export default defineProvider<AppleContext>({
         const source = new AppleNotesSource(ctx.provider, { sourceId, providerId, dataCutoff });
         return {
           probeReadAccess,
-          sync: (cursor) => source.sync(cursor),
+          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
           watchPaths: source.watchPaths,
           freshness: APPLE_NOTES_FRESHNESS,
         };
@@ -272,10 +307,14 @@ export default defineProvider<AppleContext>({
     },
     {
       id: "apple-reminders",
+      ...appleStorePermissions("Selected Reminders stores", ({ signal }) =>
+        probeAppleStoresReadAccess(REMINDERS_DIR, "reminders", signal),
+      ),
       name: "Apple Reminders",
       description: "Tasks and reminders from Apple Reminders",
       unitName: "reminders",
       contract: {
+        outputRevision: 1,
         state: appleRemindersStateSpec,
       },
       icon: {
@@ -349,7 +388,7 @@ export default defineProvider<AppleContext>({
             boundPath
               ? appleFileReadAccess(boundPath)({ signal })
               : probeAppleStoresReadAccess(storesDir, "reminders", signal),
-          sync,
+          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => sync(cursor)),
           watchPaths: [storesDir],
           watchDirectoryPaths: [storesDir],
           watchFileExtensions: [".sqlite", ".sqlite-wal"],
@@ -358,9 +397,13 @@ export default defineProvider<AppleContext>({
     },
     {
       id: "apple-imessage",
+      ...appleStorePermissions("Selected Messages store", ({ signal }) =>
+        appleFileReadAccess(IMESSAGE_DB_PATH)({ signal }),
+      ),
       name: "Apple iMessage",
       description: "Messages from iMessage",
       unitName: "messages",
+      readsAttachments: true,
       // Voice clips are transcribed inline into the conversation rather than
       // emitted as separate attachment child-docs. iMessage only — the other
       // Apple sources are not conversation streams.
@@ -370,6 +413,7 @@ export default defineProvider<AppleContext>({
       // source's `documentPreviews` setting switches them off.
       documentPreviews: true,
       contract: {
+        outputRevision: 1,
         state: appleImessageStateSpec,
         requires: ["state-envelope"],
       },
@@ -380,6 +424,8 @@ export default defineProvider<AppleContext>({
         imageDataUri: appleIMessageIconDataUri,
       },
       documentEventProfile: appleIMessageDocumentProfile,
+      resyncCost:
+        "Reads the Messages database and its attachments on this Mac again; nothing is downloaded, and voice clips already transcribed are not transcribed again.",
       async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const probeReadAccess = appleFileReadAccess(ctx.provider.imessageDbFilePath);
         const probeLocalStores = async ({ signal }: { signal: AbortSignal }) => [
@@ -415,17 +461,23 @@ export default defineProvider<AppleContext>({
           thumbnailsSwitchedOff: sourceConfig?.documentPreviews === false,
         });
 
-        return {
-          probeReadAccess,
-          probeLocalStores,
-          sync: (cursor) => source.sync(cursor),
-          watchPaths: source.watchPaths,
-          dispose: async () => source.dispose(),
-        };
+        return withFilterLists(
+          {
+            probeReadAccess,
+            probeLocalStores,
+            sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
+            watchPaths: source.watchPaths,
+            dispose: async () => source.dispose(),
+          },
+          { [IMESSAGE_CHAT_FIELD]: () => source.listChats() },
+        );
       },
     },
     {
       id: "apple-contacts",
+      ...appleStorePermissions("Selected Contacts stores", ({ signal }) =>
+        probeAppleStoresReadAccess(CONTACTS_DIR, "contacts", signal),
+      ),
       // See #78 — Contact ZUNIQUEID values are host-local even for the
       // same iCloud address book. Joining replicas would duplicate every
       // logical person.
@@ -433,7 +485,10 @@ export default defineProvider<AppleContext>({
       name: "Apple Contacts",
       description: "Contacts from Apple Contacts app",
       unitName: "contacts",
+      // Contacts are kept however old they are, so an age limit skips none.
+      maxAgeApplies: false,
       contract: {
+        outputRevision: 1,
         state: appleContactsStateSpec,
         apiVersion: 2,
         requires: ["snapshot-sessions"],
@@ -461,13 +516,16 @@ export default defineProvider<AppleContext>({
 
         return {
           probeReadAccess,
-          sync: (cursor) => source.sync(cursor),
+          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
           watchPaths: source.watchPaths,
         };
       },
     },
     {
       id: "apple-calendar",
+      ...appleStorePermissions("Selected Calendar store", ({ signal }) =>
+        appleFileReadAccess(CALENDAR_DB_PATH)({ signal }),
+      ),
       // See #78 — CalendarItem.UUID is host-local across macOS replicas.
       // Keep this exclusive until the provider owns a stable cross-host key.
       multiDevice: { mode: "exclusive" },
@@ -475,6 +533,7 @@ export default defineProvider<AppleContext>({
       description: "Events from Apple Calendar app",
       unitName: "events",
       contract: {
+        outputRevision: 1,
         state: appleCalendarStateSpec,
       },
       icon: {
@@ -501,8 +560,9 @@ export default defineProvider<AppleContext>({
         // `apple_calendar_events` table and the synthesized doc↔row edge.
         return {
           probeReadAccess,
-          sync: (cursor) => source.sync(cursor),
-          syncStructured: (cursor) => source.syncStructured(cursor),
+          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
+          syncStructured: (cursor) =>
+            withVerifiedAppleAccount(sourceId, () => source.syncStructured(cursor)),
           analyticsSchemas: source.analyticsSchemas,
           watchPaths: source.watchPaths,
         };
@@ -510,10 +570,14 @@ export default defineProvider<AppleContext>({
     },
     {
       id: "apple-call-log",
+      ...appleStorePermissions("Selected call history store", ({ signal }) =>
+        appleFileReadAccess(CALL_LOG_DB_PATH)({ signal }),
+      ),
       name: "Apple Call Log",
       description: "Phone and FaceTime calls (macOS iCloud call-history sync)",
       unitName: "calls",
       contract: {
+        outputRevision: 1,
         state: appleCallLogStateSpec,
         requires: ["state-envelope"],
       },
@@ -541,8 +605,9 @@ export default defineProvider<AppleContext>({
         // analytics dual-push: one `apple_call_log` row per raw call.
         return {
           probeReadAccess,
-          sync: (cursor) => source.sync(cursor),
-          syncStructured: (cursor) => source.syncStructured(cursor),
+          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
+          syncStructured: (cursor) =>
+            withVerifiedAppleAccount(sourceId, () => source.syncStructured(cursor)),
           analyticsSchemas: source.analyticsSchemas,
           watchPaths: source.watchPaths,
         };
@@ -550,10 +615,16 @@ export default defineProvider<AppleContext>({
     },
     {
       id: "apple-voicemail",
+      ...appleStorePermissions(
+        "Selected voicemail store",
+        ({ signal }) => appleFileReadAccess(VOICEMAIL_DB_PATH, false)({ signal }),
+        false,
+      ),
       name: "Apple Voicemail",
       description: "Carrier voicemail transcripts synchronized by macOS Phone",
       unitName: "voicemails",
       contract: {
+        outputRevision: 1,
         state: appleVoicemailStateSpec,
         requires: ["state-envelope"],
       },
@@ -578,7 +649,7 @@ export default defineProvider<AppleContext>({
           phoneRegion: ctx.phoneRegion,
         });
         return {
-          sync: (cursor) => source.sync(cursor),
+          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
           watchPaths: source.watchPaths,
           freshness: APPLE_VOICEMAIL_FRESHNESS,
           probeReadAccess: appleFileReadAccess(ctx.provider.voicemailDbFilePath, false),

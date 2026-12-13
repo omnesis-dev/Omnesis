@@ -44,6 +44,10 @@ import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.R
+import dev.omnesis.android.ui.watches.WatchSignalBus
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.SessionManager.GatewaySession
 import dev.omnesis.android.session.StepUpBrowser
@@ -54,10 +58,14 @@ import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.StepUpRefusal
 import dev.omnesis.android.ui.common.stepUpRefusal
 import dev.omnesis.android.ui.common.TimeFormat
+import dev.omnesis.android.ui.watches.watchPortalUrl
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class PrivacySubscriptionApprovalUiState(
@@ -66,7 +74,25 @@ data class PrivacySubscriptionApprovalUiState(
     val resolved: Boolean = false,
     val detail: PrivacySubscriptionApprovalDetail? = null,
     val error: Throwable? = null,
-)
+    /** The gateway's status says it takes this app's answer to a task waiting on an approved watch. */
+    val watchTaskConfirm: Boolean = false,
+    /** The answer to the request's Claude task on its way to the gateway. */
+    val taskAnswering: WatchTaskAnswer? = null,
+    /** Why the last answer to the task did not go through. */
+    val taskFailure: WatchTaskFailure? = null,
+    /** The owner removed the request's Claude task here. */
+    val taskRemoved: Boolean = false,
+    /** The watch's page in the gateway's portal, for a gateway that confirms the task only there. */
+    val watchPortalUrl: String? = null,
+) {
+    /** The task's own buttons, where the owner answers it apart from the approval. */
+    val taskActions: WatchTaskActionsUi?
+        get() = if (detail?.taskAwaitsOwnAnswer(watchTaskConfirm) == true) {
+            WatchTaskActionsUi(answering = taskAnswering, failure = taskFailure, portalUrl = watchPortalUrl)
+        } else {
+            null
+        }
+}
 
 internal sealed interface PrivacySubscriptionResolutionOutcome {
     data object Accepted : PrivacySubscriptionResolutionOutcome
@@ -152,16 +178,23 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     private val session: SessionManager,
     private val resolutionBus: PrivacySubscriptionResolutionBus,
     private val stepUpBrowser: StepUpBrowser,
+    watchSignals: WatchSignalBus,
 ) : ViewModel() {
     private val approvalId: String = checkNotNull(savedStateHandle["subscriptionApprovalId"])
     private val _state = MutableStateFlow(PrivacySubscriptionApprovalUiState())
-    val state = _state.asStateFlow()
+
+    /** The screen as shown: a status read after the page opened updates the task's buttons. */
+    val state: StateFlow<PrivacySubscriptionApprovalUiState> =
+        combine(_state, session.watchTaskConfirm) { ui, capability -> ui.copy(watchTaskConfirm = capability) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, _state.value.copy(watchTaskConfirm = session.watchTaskConfirm.value))
     private val requestGate = PrivacyApprovalRequestGate()
     private var loadedSession: GatewaySession? = null
     private var observedSession = session.session
 
     init {
         load()
+        // Decided on another device or by the policy while open: the page says so at once.
+        viewModelScope.launch { watchSignals.changed.collect { load() } }
         viewModelScope.launch {
             session.state.collect {
                 val current = session.session
@@ -177,7 +210,7 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
     }
 
     fun load() {
-        if (_state.value.resolving || _state.value.resolved) return
+        if (_state.value.resolving || _state.value.resolved || _state.value.taskAnswering != null) return
         val request = requestGate.begin()
         val captured = session.session
         _state.value = _state.value.copy(loading = true, error = null)
@@ -195,6 +228,9 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
                             _state.value = PrivacySubscriptionApprovalUiState(
                                 loading = false,
                                 detail = it,
+                                watchPortalUrl = it.deliverTo?.watchId?.let { watchId ->
+                                    captured?.let { s -> watchPortalUrl(s.pairing.url, watchId) }
+                                },
                             )
                         }
                     },
@@ -265,6 +301,60 @@ class PrivacySubscriptionApprovalViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * Confirm or remove the Claude task waiting on an approved watch, then show the request as it
+     * stands. Confirming may ask for the owner's passkey on the gateway's page.
+     */
+    fun answerTask(answer: WatchTaskAnswer) {
+        val current = state.value
+        if (current.taskActions == null || current.taskAnswering != null || current.resolving) return
+        val waiting = current.detail?.deliverTo ?: return
+        val watchId = waiting.watchId
+        val captured = session.session ?: return
+        if (loadedSession !== captured) {
+            load()
+            return
+        }
+        val request = requestGate.begin()
+        _state.value = _state.value.copy(taskAnswering = answer, taskFailure = null, taskRemoved = false)
+        viewModelScope.launch {
+            val outcome = answerWatchTaskAndReconcile(
+                answer = {
+                    when (answer) {
+                        WatchTaskAnswer.CONFIRM -> captured.watches.confirmTask(watchId, stepUpBrowser::confirm)
+                        WatchTaskAnswer.REMOVE -> captured.watches.removeTask(watchId, waiting.hookId)
+                    }
+                },
+                reload = {
+                    captured.admin.privacySubscriptionApproval(
+                        approvalId,
+                        appStepUp = session.watchApprovalStepUp.value,
+                    )
+                },
+            )
+            if (!requestGate.owns(request) || session.session !== captured) return@launch
+            val ui = _state.value
+            _state.value = when (outcome) {
+                is WatchTaskOutcome.Settled -> {
+                    resolutionBus.notifyChanged()
+                    val detail = outcome.latest
+                        ?: ui.detail?.takeIf { outcome.taken }?.afterTaskAnswer(answer)
+                        ?: ui.detail
+                    ui.copy(
+                        detail = detail,
+                        taskAnswering = null,
+                        taskRemoved = answer == WatchTaskAnswer.REMOVE && detail?.deliverTo == null,
+                    )
+                }
+                is WatchTaskOutcome.Failed -> ui.copy(
+                    detail = outcome.latest ?: ui.detail,
+                    taskAnswering = null,
+                    taskFailure = watchTaskFailure(outcome.error),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -293,6 +383,7 @@ fun PrivacySubscriptionApprovalScreen(
         onRetry = vm::load,
         onApprove = { vm.resolve(true) },
         onDeny = { vm.resolve(false) },
+        onAnswerTask = vm::answerTask,
         onOpenSettings = onOpenSettings,
         onOpenPolicy = onOpenPolicy,
     )
@@ -306,10 +397,12 @@ fun PrivacySubscriptionApprovalContent(
     onRetry: () -> Unit,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
+    onAnswerTask: (WatchTaskAnswer) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenPolicy: PrivacyPolicyOpener? = null,
 ) {
     Scaffold(
+        containerColor = OmTheme.colors.bgPrimary,
         topBar = {
             CenterAlignedTopAppBar(
                 navigationIcon = {
@@ -329,8 +422,11 @@ fun PrivacySubscriptionApprovalContent(
             )
         },
     ) { padding ->
+        // The request stays on screen while it is read again — on returning to the app, after a
+        // reconnect, or when the gateway says it changed. Only the first read shows a spinner.
         when {
-            state.loading -> LoadingView(Modifier.padding(padding))
+            state.detail == null && state.loading ->
+                LoadingView(Modifier.padding(padding).background(OmTheme.colors.bgPrimary))
             state.error != null && state.detail == null -> GatewayErrorView(
                 context = "load the watch request",
                 error = state.error,
@@ -342,8 +438,11 @@ fun PrivacySubscriptionApprovalContent(
                 detail = state.detail,
                 resolving = state.resolving,
                 error = state.error,
+                taskActions = state.taskActions,
+                taskRemoved = state.taskRemoved,
                 onApprove = onApprove,
                 onDeny = onDeny,
+                onAnswerTask = onAnswerTask,
                 onOpenPolicy = onOpenPolicy,
                 modifier = Modifier.padding(padding),
             )
@@ -356,8 +455,11 @@ private fun SubscriptionApprovalBody(
     detail: PrivacySubscriptionApprovalDetail,
     resolving: Boolean,
     error: Throwable?,
+    taskActions: WatchTaskActionsUi?,
+    taskRemoved: Boolean,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
+    onAnswerTask: (WatchTaskAnswer) -> Unit,
     onOpenPolicy: PrivacyPolicyOpener?,
     modifier: Modifier = Modifier,
 ) {
@@ -368,6 +470,19 @@ private fun SubscriptionApprovalBody(
         verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         item { PrivacyWatchRequestHead(detail) }
+        watchRequestDecidedLine(detail)?.let { line ->
+            item {
+                Text(
+                    stringResource(line),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.bgSecondary, RoundedCornerShape(OmRadius.medium))
+                        .padding(OmSpacing.md),
+                )
+            }
+        }
         if (detail.status == "pending") {
             item {
                 Row(
@@ -388,8 +503,11 @@ private fun SubscriptionApprovalBody(
                 }
             }
         }
-        detail.deliverTo?.let { task ->
-            item { PrivacyWatchTaskCard(task) }
+        val task = detail.deliverTo
+        if (task != null) {
+            item { PrivacyWatchTaskCard(task, taskActions, onAnswerTask) }
+        } else if (taskRemoved) {
+            item { PrivacyWatchTaskRemovedLine() }
         }
         detail.firingEstimate?.let { estimate ->
             item { TrustedTextCard("Expected activity", estimate.explanation) }
@@ -487,6 +605,25 @@ private fun SubscriptionApprovalBody(
         }
     }
 }
+
+/**
+ * What a request that no longer waits says at its top, so a notification opened after the
+ * decision — here, on another device, or by the privacy policy — shows what was decided rather
+ * than buttons that can no longer act. Null while it waits and for a status this build cannot read.
+ */
+@StringRes
+internal fun watchRequestDecidedLine(detail: PrivacySubscriptionApprovalDetail): Int? =
+    when (privacyWatchDecision(detail)) {
+        PrivacyWatchDecision.OWNER_APPROVED -> R.string.watch_request_you_approved
+        PrivacyWatchDecision.OWNER_DECLINED -> R.string.watch_request_you_denied
+        PrivacyWatchDecision.POLICY_ALLOWED -> R.string.watch_request_policy_approved
+        PrivacyWatchDecision.POLICY_REFUSED -> R.string.watch_request_policy_denied
+        PrivacyWatchDecision.EXPIRED -> R.string.watch_request_expired
+        // A decision with no recorded decider names nobody; the outcome chip above says what it was.
+        PrivacyWatchDecision.APPROVED, PrivacyWatchDecision.NOT_ALLOWED,
+        PrivacyWatchDecision.POLICY_ASKED, PrivacyWatchDecision.WAITING, PrivacyWatchDecision.UNKNOWN,
+        -> null
+    }
 
 internal fun canRevokePrivacySubscription(status: String): Boolean =
     status == "pending_approval" || status == "active" || status == "paused"

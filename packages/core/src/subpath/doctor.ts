@@ -70,6 +70,7 @@ export type {
   DiskUsageSnapshot,
   DiskUsageStore,
   OverallStatusResult,
+  ContentProtectionSummary,
   ProcessVitalsResult,
   StallsResult,
 } from "../doctor/types.js";

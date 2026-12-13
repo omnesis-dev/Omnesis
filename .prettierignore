@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+/evidence/
 test-results/
 *.tsbuildinfo
 
@@ -13,6 +14,18 @@ ios/.build/
 ios/build/
 ios/Omnesis.xcodeproj/
 ios/DerivedData/
+
+# macOS build outputs and integrity-verified native fixture payloads
+macos-experimental/.build/
+macos-experimental/.swiftpm/
+macos-experimental/build/
+macos-experimental/DerivedData/
+macos-experimental/OmnesisDesktop.xcodeproj/
+macos-experimental/.node-fixture/
+macos-experimental/.codex-keychain-fixture/
+macos-experimental/.codex-backend-fixture/
+macos-experimental/.analytics-build-fixture/
+macos-experimental/.package-build-fixture/
 
 # Generated SwiftLint baseline — managed by `swiftlint`, not prettier
 .swiftlint-baseline.json

@@ -251,6 +251,17 @@ describe("each address gets its own flow", () => {
     expect(nav.onSelectType).not.toHaveBeenCalled();
   });
 
+  test("the catalogue sorts descriptors by name regardless of discovery order", async () => {
+    api.getSourceDescriptorsUnion.mockResolvedValue({ items: [notes, mail, journal] });
+    await flow(null);
+    const tiles = [...host.querySelectorAll(".add-source-tile")];
+    expect(tiles.map((tile) => tile.querySelector(".add-source-tile-name")?.textContent)).toEqual([
+      "Synthetic journal",
+      "Synthetic mail",
+      "Synthetic notes",
+    ]);
+  });
+
   test("a type's address names it in the heading and runs its flow", async () => {
     await flow("notes-synth");
     expect(host.querySelector("h1")?.textContent).toContain("Synthetic notes");
@@ -262,7 +273,7 @@ describe("each address gets its own flow", () => {
   test("an address for a type no collector offers says so, and the catalogue still opens", async () => {
     await flow("does-not-exist");
     expect(host.textContent).toContain("No connected collector offers a source called “does-not-exist”.");
-    await click("back");
+    await click("Back");
     expect(nav.onBackToCatalogue).toHaveBeenCalled();
     await flow(null);
     expect(host.querySelectorAll(".add-source-tile")).toHaveLength(3);

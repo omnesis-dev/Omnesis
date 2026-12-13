@@ -67,12 +67,12 @@ declare global {
       function openOptionsPage(): Promise<void>;
       function getURL(path: string): string;
       /**
-       * This build's manifest. Only `version` is declared: it is the
-       * extension's product version, which the store-package contract keeps
-       * equal to the package manifest's, and the gateway's version ledger
-       * reads it from the pairing capabilities.
+       * This build's manifest. `version` is the extension's product version,
+       * which the store-package contract keeps equal to the package
+       * manifest's, and the gateway's version ledger reads it from the pairing
+       * capabilities. `host_permissions` names the websites it may read.
        */
-      function getManifest(): { version: string };
+      function getManifest(): { version: string; host_permissions?: string[] };
       /** Fire-and-forget / awaitable message from a content script to the SW. */
       function sendMessage<T = unknown>(message: unknown): Promise<T>;
       const onMessage: {

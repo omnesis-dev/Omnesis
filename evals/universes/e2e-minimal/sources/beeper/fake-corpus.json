@@ -1,0 +1,116 @@
+{
+  "owner": {
+    "userId": "@demo:beeper.example",
+    "username": "@demo"
+  },
+  "accounts": [
+    {
+      "accountID": "linkedin",
+      "network": "LinkedIn",
+      "bridgeType": "linkedin"
+    },
+    {
+      "accountID": "instagramgo",
+      "network": "Instagram",
+      "bridgeType": "instagramgo"
+    },
+    {
+      "accountID": "whatsapp",
+      "network": "WhatsApp",
+      "bridgeType": "whatsapp"
+    }
+  ],
+  "chats": [
+    {
+      "id": "!linkedin-example-jane:beeper.example",
+      "accountID": "linkedin",
+      "participants": ["self", "p_jane"],
+      "labels": ["Follow up"],
+      "messages": [
+        {
+          "from": "p_jane",
+          "time": "2026-11-18T09:12:00.000Z",
+          "text": "We are looking for someone to lead the ingestion rewrite. Would you be open to a short call this week?"
+        },
+        {
+          "from": "self",
+          "time": "2026-11-18T10:03:00.000Z",
+          "text": "Happy to talk. Thursday afternoon is open."
+        },
+        {
+          "from": "p_jane",
+          "time": "2026-11-19T08:45:00.000Z",
+          "text": "Thursday at three then. I will send an invite."
+        }
+      ]
+    },
+    {
+      "id": "!instagram-example-alex:beeper.example",
+      "accountID": "instagramgo",
+      "participants": ["self", "p_alex"],
+      "messages": [
+        {
+          "from": "p_alex",
+          "time": "2026-11-15T19:30:00.000Z",
+          "text": "That ridge photo is great. Which trail was it?"
+        },
+        {
+          "from": "self",
+          "time": "2026-11-15T19:42:00.000Z",
+          "text": "The north loop, about two hours from the car park."
+        }
+      ]
+    },
+    {
+      "id": "!whatsapp-example-climbing:beeper.example",
+      "accountID": "whatsapp",
+      "title": "Climbing wall regulars",
+      "type": "group",
+      "participants": ["self", "p_emma", "p_dave"],
+      "messages": [
+        {
+          "from": "p_emma",
+          "time": "2026-11-10T17:05:00.000Z",
+          "text": "Is anyone going to the wall on Saturday morning?"
+        },
+        {
+          "from": "p_dave",
+          "time": "2026-11-10T17:20:00.000Z",
+          "text": "I can be there by ten."
+        },
+        {
+          "from": "self",
+          "time": "2026-11-10T17:31:00.000Z",
+          "text": "Count me in, I will bring the spare harness."
+        }
+      ]
+    },
+    {
+      "id": "!linkedin-example-carol:beeper.example",
+      "accountID": "linkedin",
+      "participants": ["self", "p_carol"],
+      "archived": true,
+      "messages": [
+        {
+          "from": "self",
+          "time": "2026-10-02T14:00:00.000Z",
+          "text": "Thanks for the introduction last month. The pricing notes you sent were useful."
+        }
+      ]
+    }
+  ],
+  "postedLater": [
+    {
+      "chatId": "!linkedin-example-jane:beeper.example",
+      "from": "self",
+      "time": "2026-11-19T15:10:00.000Z",
+      "text": "Accepted, see you then."
+    },
+    {
+      "chatId": "!linkedin-example-jane:beeper.example",
+      "from": "p_jane",
+      "time": "2026-11-20T16:40:00.000Z",
+      "text": "Good talking today. I will follow up with the role description."
+    }
+  ]
+}

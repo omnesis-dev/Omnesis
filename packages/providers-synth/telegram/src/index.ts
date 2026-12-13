@@ -78,7 +78,9 @@ export default defineProvider<TelegramProvider>({
     ...source,
     // A double never inherits the real state declaration (the isolation test
     // pins it). The real source decodes its own cursor at the top of sync().
-    contract: undefined,
+    // Only the output revision is inherited, so its documents carry the real
+    // build's version.
+    contract: { outputRevision: source.contract?.outputRevision },
     async create(options, provider) {
       const instance = await source.create!(options, provider);
       const sourceId = String(options.sourceId);

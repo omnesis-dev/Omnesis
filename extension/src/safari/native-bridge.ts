@@ -12,7 +12,8 @@ import type { FetchLike, FetchLikeResponse } from "../push/types.js";
  */
 export type NativeMessage =
   | { type: "status" }
-  | { type: "request"; deviceId: string; method: string; path: string; body?: string };
+  | { type: "request"; deviceId: string; method: string; path: string; body?: string }
+  | { type: "access"; websites: boolean };
 
 export type NativeStatus =
   { paired: true; deviceId: string; gatewayHost: string } | { paired: false };

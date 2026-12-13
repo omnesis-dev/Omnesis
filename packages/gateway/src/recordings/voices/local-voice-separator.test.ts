@@ -9,8 +9,8 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { MAX_TRANSCRIPTION_MS } from "@omnesis/core";
 import { resolveFfmpegPath, PCM_SAMPLE_RATE } from "../../transcribe/audio-decode.js";
 import { MAX_CHUNK_SAMPLES } from "../../transcribe/chunks.js";
-import { LocalVoiceSeparator, type VoiceWorkerProcess } from "./local-voice-separator.js";
 import { readEnrolmentClip } from "../enrolment.js";
+import { LocalVoiceSeparator, type VoiceWorkerProcess } from "./local-voice-separator.js";
 import type { VoiceRequestHeader, VoiceWorkerMessage } from "./voice-worker-protocol.js";
 
 class VoiceFixture implements VoiceWorkerProcess {
@@ -21,6 +21,8 @@ class VoiceFixture implements VoiceWorkerProcess {
   onRequest?: (header: VoiceRequestHeader, reply: () => void) => void;
   private message!: (value: VoiceWorkerMessage) => void;
   private exit!: Parameters<VoiceWorkerProcess["onExit"]>[0];
+  private readonly exited = Promise.withResolvers<void>();
+  readonly joined = this.exited.promise;
   onMessage(handler: (value: VoiceWorkerMessage) => void): void {
     this.message = handler;
     if (this.autoReady) queueMicrotask(() => handler({ type: "ready" }));
@@ -57,6 +59,7 @@ class VoiceFixture implements VoiceWorkerProcess {
   }
   emitExit(): void {
     this.exit?.({ code: null, signal: "SIGKILL" });
+    this.exited.resolve();
   }
   emitReady(): void {
     this.message({ type: "ready" });

@@ -12,7 +12,7 @@ import { validateDocumentEventProfile } from "@omnesis/source-sdk";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { DAVID, JAMIE, MAYA, msg } from "./fake-discord.js";
 import { normalizeChannelDay } from "./normalizer.js";
-import discordProvider from "./index.js";
+import discordProvider, { DISCORD_OUTPUT_REVISION } from "./index.js";
 import type { DocumentMetadataFieldSpec } from "@omnesis/source-sdk";
 import type { PersonRole } from "@omnesis/types";
 
@@ -26,6 +26,7 @@ const doc = normalizeChannelDay(
     name: "Q4 budget review",
     kind: "forum-post",
     parentName: "planning",
+    parentId: "20",
   },
   "2026-03-08",
   [
@@ -50,7 +51,12 @@ const TYPE_CHECKS: Record<DocumentMetadataFieldSpec["type"], (v: unknown) => boo
 
 describe("discord documentEventProfile", () => {
   it("is a valid profile", () => {
-    expect(() => validateDocumentEventProfile(profile, "provider-discord")).not.toThrow();
+    expect(() =>
+      validateDocumentEventProfile(profile, "provider-discord", {
+        outputRevision: DISCORD_OUTPUT_REVISION,
+        partitioned: false,
+      }),
+    ).not.toThrow();
   });
 
   it("declares exactly the document types and roles the normalizer emits", () => {

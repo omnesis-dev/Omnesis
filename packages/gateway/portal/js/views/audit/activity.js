@@ -38,6 +38,7 @@ import {
   reviewFindings,
 } from "./shared.js";
 import { t } from "../../lib/i18n.js";
+import { currentPortalPath } from "../../lib/return-path.js";
 
 export function isPendingReview(exchange) {
   return exchange?.outcome === "needs_review" && exchange?.approval?.status === "pending";
@@ -141,7 +142,7 @@ export function privacyFeedRowInstant(exchange) {
  */
 export function PrivacyFeedRow({ exchange, instant = privacyFeedRowInstant(exchange) }) {
   const agentName = externalAgentNarrativeName(exchange);
-  const href = exchangeDetailPath(exchange.conversationId, exchange.taskId);
+  const href = exchangeDetailPath(exchange.conversationId, exchange.taskId, currentPortalPath());
   const at = instant;
   // The chip already says an answer failed; this says which failure it was, so
   // a run of failed rows is legible as one cause or several without opening

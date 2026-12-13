@@ -498,19 +498,21 @@ func privacyExchangeIsPendingReview(_ exchange: PrivacyExchangePresentation) -> 
 /// already excludes a decision whose deadline has lapsed, so an expired held
 /// answer never sits on the badge.
 ///
-/// A request for a standing watch is the same kind of open decision, and is
-/// counted alongside held answers wherever that surface exists. It is
-/// best-effort on its own: a gateway that does not serve the route must not
-/// take the held answers down with it.
+/// A request for a standing watch, and a change an agent asked for to what its
+/// watch does when it fires, are the same kind of open decision, and are
+/// counted alongside held answers wherever the Watches surface exists
+/// (`watches` is non-nil). Each is best-effort on its own: a gateway that does
+/// not serve the route must not take the held answers down with it.
 func privacyPendingDecisionTotal(
     client: PrivacyClient,
-    includesWatchRequests: Bool
+    watches: WatchesClient?
 ) async throws
     -> Int {
     let heldAnswers = try await client.listApprovals(status: "pending", limit: 1).totalCount
-    guard includesWatchRequests else { return heldAnswers }
+    guard let watches else { return heldAnswers }
     let watchRequests = try? await client.listSubscriptionApprovals(status: "pending", limit: 1)
-    return heldAnswers + (watchRequests?.totalCount ?? 0)
+    let instructionChanges = try? await watches.pendingDecisions().instructionChanges
+    return heldAnswers + (watchRequests?.totalCount ?? 0) + (instructionChanges ?? 0)
 }
 
 /// Everything a pinned review card needs to let the owner decide in place.

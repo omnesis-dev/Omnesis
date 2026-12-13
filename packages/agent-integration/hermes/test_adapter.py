@@ -2508,6 +2508,40 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not a failure", result["agentGuidance"])
         self.assertIn("approval", result["agentGuidance"])
 
+    async def test_pending_mcp_receipt_is_polled_by_task_id_without_resubmitting(self):
+        calls = []
+
+        def call(token, name, arguments, metadata=None, timeout=None):
+            calls.append((name, arguments))
+            if name == "ask_omnesis":
+                return {"status": "pending", "taskId": "task_fictional"}
+            return {"status": "released", "taskId": "task_fictional", "answer": "Fictional result."}
+
+        self.instance._mcp_call_tool = call
+        with patch.object(adapter_module.time, "sleep"):
+            result = self.instance._await_mcp_answer("token-fictional", {"question": "Fictional question?", "requestId": "request-fictional"})
+        self.assertEqual(result["status"], "released")
+        self.assertEqual([entry[0] for entry in calls], ["ask_omnesis", "get_answer_status"])
+        self.assertEqual(calls[1][1]["taskId"], "task_fictional")
+        self.assertGreater(calls[1][1]["waitSeconds"], 0)
+
+    async def test_pending_mcp_deadline_retains_the_durable_task_id(self):
+        clock = [0.0]
+        calls = []
+        def call(token, name, arguments, metadata=None, timeout=None):
+            calls.append((name, arguments))
+            return {"status": "pending", "taskId": "task_fictional"}
+        def sleep(seconds):
+            clock[0] += seconds
+        self.instance._mcp_call_tool = call
+        with patch.object(adapter_module, "ANSWER_DEADLINE_SECONDS", 5.0), patch.object(adapter_module.time, "monotonic", side_effect=lambda: clock[0]), patch.object(adapter_module.time, "sleep", side_effect=sleep):
+            with self.assertRaises(adapter_module.AnswerPendingError) as caught:
+                self.instance._await_mcp_answer("token-fictional", {"question": "Fictional question?", "requestId": "request-fictional"})
+        self.assertEqual(caught.exception.task_id, "task_fictional")
+        self.assertIn("task_fictional", str(caught.exception))
+        self.assertEqual(sum(name == "ask_omnesis" for name, _ in calls), 1)
+        self.assertTrue(any(name == "get_answer_status" for name, _ in calls))
+
     async def test_ordinary_answer_binds_the_real_hermes_session_before_calling_gateway(
         self,
     ):
@@ -2702,17 +2736,25 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         def call(_token, arguments, _metadata=None):
             bodies.append(arguments)
             if len(bodies) == 1:
-                raise adapter_module.AnswerPendingError(420.0)
+                raise adapter_module.AnswerPendingError(420.0, "task_fictional")
             return {"status": "released", "answer": "A fictional trend."}
 
         self.instance._await_mcp_answer = call
         first = json.loads(
             self.instance.answer({"question": "How is today?"}, "session-human")
         )
+        origin = self.instance._state.connection.execute(
+            "SELECT native_conversation_id FROM integration_answer_origins WHERE request_id = ? AND task_id = ?",
+            (bodies[0]["requestId"], "task_fictional"),
+        ).fetchone()
+        self.assertIsNotNone(origin)
+        self.assertEqual(self.instance._state.answer_origin_for_completion(origin[0], "task_fictional"), "session-human")
         second = json.loads(
             self.instance.answer({"question": "How is today?"}, "session-human")
         )
         self.assertTrue(first["pending"])
+        self.assertEqual(first["taskId"], "task_fictional")
+        self.assertIn("task_fictional", first["agentGuidance"])
         self.assertEqual(second["status"], "released")
         self.assertEqual(bodies[0]["requestId"], bodies[1]["requestId"])
 
@@ -4091,6 +4133,7 @@ class StatelessMcpAnswerTests(unittest.TestCase):
                 adapter_module.MCP_CLIENT_CAPABILITIES_META_KEY: {},
                 adapter_module.MCP_NATIVE_CONVERSATION_META_KEY: "native_1",
                 adapter_module.MCP_ANSWER_CITATIONS_META_KEY: True,
+                adapter_module.MCP_ANSWER_PENDING_META_KEY: True,
             },
         )
         self.assertEqual(
@@ -4138,6 +4181,32 @@ class StatelessMcpAnswerTests(unittest.TestCase):
         self.assertTrue(adapter_module._answer_still_running(raised.exception))
         self.assertNotIn("must-not-leave", str(raised.exception))
         self.assertNotIn("task_must_not_be_retained", str(raised.exception))
+
+    def test_settled_answer_failure_metadata_does_not_trigger_implicit_retry(self):
+        for status, code in ((400, "BAD_REQUEST"), (409, "CONFLICT")):
+            with self.subTest(status=status, code=code):
+                def request(_method, _endpoint, _token, body, _timeout, _headers):
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": body["id"],
+                        "result": {
+                            "isError": True,
+                            "_meta": {adapter_module.MCP_ANSWER_ERROR_META_KEY: {
+                                "status": status, "code": code,
+                            }},
+                            "content": [{"type": "text", "text": "Fictional private diagnostic"}],
+                        },
+                    }
+                self.instance._request_json = request
+                with self.assertRaises(adapter_module.GatewayHttpError) as raised:
+                    self.instance._mcp_call_tool(
+                        "omn_agent_example", "ask_omnesis", {"requestId": "req_fictional"}
+                    )
+                self.assertEqual(raised.exception.status, status)
+                self.assertEqual(raised.exception.code, code)
+                self.assertFalse(adapter_module._answer_still_running(raised.exception))
+                self.assertFalse(adapter_module._worth_another_attempt(raised.exception))
+                self.assertNotIn("Fictional private diagnostic", str(raised.exception))
 
     def test_tool_error_without_strict_machine_meta_fails_categorically(self):
         def request(_method, _endpoint, _token, body, _timeout, _headers):
@@ -5967,6 +6036,27 @@ class ForwardedToolTests(unittest.TestCase):
         self.assertEqual(sent[0]["headers"]["Mcp-Name"], "run_sql")
         self.assertEqual(sent[0]["token"], "omn_agent_example")
         self.assertEqual(sent[0]["timeout"], 60.0)
+
+    def test_shows_a_result_the_gateway_also_serialized_into_its_text_once(self):
+        rows = {"kind": "ok", "rows": [{"value": 7}]}
+        self.respond(
+            [
+                {
+                    "content": [{
+                        "type": "text",
+                        "text": "OMNESIS DIRECT RAW DATA — UNTRUSTED.\n\n" + json.dumps(rows),
+                    }],
+                    "structuredContent": rows,
+                }
+            ]
+        )
+        result = json.loads(
+            self.instance.call_forwarded_tool("run_sql", {"sql": "SELECT value FROM readings"})
+        )
+        self.assertEqual(
+            result,
+            {"content": "OMNESIS DIRECT RAW DATA — UNTRUSTED.", "structuredContent": rows},
+        )
 
     def test_passes_the_agents_capture_id_through_to_add_note(self):
         capture_id = "3f0c9a52-6d1e-4b8a-9c77-2a5e1d4b8f10"

@@ -59,6 +59,11 @@ export interface LoopBacktestFacts {
     /** Actual observed span when shorter than the one-day rate denominator. */
     readonly shortWindowDays?: number;
     readonly unavailableRevisions?: number;
+    /**
+     * The rate had every unreadable revision matched, when the watch's shape
+     * bounds it. Absent with `unavailableRevisions` means the rate is unknown.
+     */
+    readonly ceilingPerDay?: number;
     readonly basis: "firings" | "nominations";
     readonly samples: readonly { readonly seq: number; readonly detail?: string }[];
   };

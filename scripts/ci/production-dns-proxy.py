@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Adrien Conrath
 
-"""Disposable Windows CI DNS proxy; production questions are refused and recorded."""
+"""Disposable Windows CI DNS proxy; production questions are refused and recorded.
+
+Every resolver on the runner, the runner's own connection to GitHub included,
+asks this proxy, so it must keep answering for the whole job.
+"""
 import asyncio
 import json
 import socket
@@ -34,6 +38,9 @@ async def main():
     config = json.load(open(sys.argv[1], encoding="utf-8-sig"))
     loop = asyncio.get_running_loop()
     pending = set()
+    # Tests name loopback ports; the runner's resolver uses port 53 on both sides.
+    listen_port = int(config.get("listen_port", 53))
+    upstream_port = int(config.get("upstream_port", 53))
 
     async def answer(packet, tcp=False):
         try:
@@ -47,7 +54,9 @@ async def main():
         for server in config["upstream"]:
             try:
                 if tcp:
-                    reader, writer = await asyncio.wait_for(asyncio.open_connection(server, 53), 2)
+                    reader, writer = await asyncio.wait_for(
+                        asyncio.open_connection(server, upstream_port), 2
+                    )
                     try:
                         writer.write(struct.pack("!H", len(packet)) + packet)
                         await writer.drain()
@@ -59,7 +68,7 @@ async def main():
                 else:
                     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as upstream:
                         upstream.setblocking(False)
-                        await loop.sock_sendto(upstream, packet, (server, 53))
+                        await loop.sock_sendto(upstream, packet, (server, upstream_port))
                         response, peer = await asyncio.wait_for(loop.sock_recvfrom(upstream, 65535), 2)
                         if peer[0] != server:
                             continue
@@ -102,12 +111,19 @@ async def main():
             writer.close()
             await writer.wait_closed()
 
-    await loop.create_datagram_endpoint(UDP, local_addr=("127.0.0.1", 53))
-    server = await asyncio.start_server(tcp, "127.0.0.1", 53)
+    await loop.create_datagram_endpoint(UDP, local_addr=("127.0.0.1", listen_port))
+    server = await asyncio.start_server(tcp, "127.0.0.1", listen_port)
     print("ready", flush=True)
     async with server:
         await server.serve_forever()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    # A client that gives up before its answer arrives makes Windows report
+    # the answer's ICMP port-unreachable on the next receive of this socket.
+    # The default proactor loop then stops reading the UDP endpoint for good
+    # (CPython gh-91227), and every later lookup on the runner goes unanswered
+    # until the runner itself loses GitHub. The selector loop reports the error
+    # to the protocol and keeps reading.
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(main())

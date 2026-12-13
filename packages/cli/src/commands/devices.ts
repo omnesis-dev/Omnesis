@@ -75,6 +75,7 @@ import {
   EXIT_USER_ERROR,
   expandHomePath,
   pickGatewayExitCode,
+  gatewayRefusalText,
   GATEWAY_REQUEST_URL,
 } from "../utils.js";
 import { forgetDeviceFromCli } from "./device-forget.js";
@@ -1774,8 +1775,9 @@ const devicesRevokeCommand = defineCommand({
         ),
     );
     if (!res.ok) {
+      const body = await res.text();
       throw new CliError(
-        `${c.red}Failed: ${res.status} ${await res.text()}${c.reset}`,
+        `${c.red}${gatewayRefusalText(res.status, body, `Failed: ${res.status} ${body}`)}${c.reset}`,
         pickGatewayExitCode(res.status),
       );
     }
@@ -2348,11 +2350,9 @@ export function pairInstructionLines(
 }
 
 /**
- * The store listing of the browser extension. The portal's Sources card and
- * pairing dialog link the same address from
- * `packages/gateway/portal/js/lib/extension-links.js`; the two are asserted
- * equal by the CLI's tests, since the portal's copy is plain JS the CLI
- * cannot import.
+ * The store listing of the browser extension. The provider-owned source
+ * installation guide exposes the same address through the source registry;
+ * the CLI's tests keep the two entry points aligned.
  */
 export const CHROME_WEB_STORE_URL =
   "https://chromewebstore.google.com/detail/omnesis-browser-capture/akojepkcdbncipjdonhnnfmjacknplmn";

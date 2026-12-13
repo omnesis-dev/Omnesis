@@ -45,6 +45,7 @@ const CATALOG: ReadonlyArray<readonly [name: string, mutates: boolean]> = [
   ["lookup_people", false],
   ["count_messages", false],
   ["lookup_document_by_url", false],
+  ["browse_source", false],
   ["watches_list", false],
   ["watch_get", false],
   ["watch_probe", false],

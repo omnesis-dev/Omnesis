@@ -32,15 +32,7 @@ function scratch() {
 }
 
 afterEach(async () => {
-  for (const dir of dirs.splice(0)) {
-    // Owned processes are joined; Windows can still refuse immediate directory removal.
-    await rm(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: process.platform === "win32" ? 3 : 0,
-      retryDelay: 50,
-    });
-  }
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 /**

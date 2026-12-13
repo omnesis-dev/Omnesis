@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import picomatch from "picomatch";
 import {
   createLogger,
@@ -13,14 +15,22 @@ import {
 } from "@omnesis/core";
 import {
   defineSource,
+  isReadAccessDenied,
+  expandHostPath,
+  directoryFilterList,
   probeTreeReadAccess,
+  probeRootReadAccess,
   syncPage,
   SnapshotEnumeration,
+  resolveSourceState,
   config as configSchema,
+  FilterListNotReadyError,
+  withFilterLists,
   type SourceInstance,
   type SyncProgress,
 } from "@omnesis/source-sdk";
 import { type DocumentInput } from "@omnesis/types";
+import { FileIdentityStore } from "./identity-store.js";
 import {
   ALLOWED_EXTENSIONS,
   icloudPlaceholderTarget,
@@ -42,7 +52,10 @@ import { createUnsafePathMatcher } from "./unsafe-paths.js";
 import { containsLocalPath, sameLocalPath } from "./path-boundary.js";
 import { displayLocalFilePath as displayPath } from "./paths.js";
 import { localFilesIconDataUri } from "./icons.js";
-import { localFilesDocumentEventProfile } from "./document-event-profile.js";
+import {
+  LOCAL_FILES_FOLDER_FIELD,
+  localFilesDocumentEventProfile,
+} from "./document-event-profile.js";
 import { localFilesStateSpec } from "./state.js";
 import { SKIP_RETRY_MS } from "./types.js";
 import type { LocalFileEntry, LocalFileState, LocalFilesSyncCursor } from "./types.js";
@@ -90,6 +103,7 @@ function rootRefusal(path: string, label: string): string | null {
 }
 
 interface ScanResult {
+  permissionDenied?: true;
   files: LocalFileEntry[];
   /**
    * Absolute paths of files that are present but were not indexed this cycle:
@@ -109,10 +123,16 @@ interface ScanResult {
    * that a file in an unaffected folder was deleted.
    */
   gaps: Map<string, string>;
+  /**
+   * Every directory the walk went into, by its resolved path, whether or not
+   * it holds a file worth indexing. They are what the source lists as folders.
+   */
+  directories: string[];
   stats: { skipped: Record<string, number>; unreadable: number };
 }
 
 interface WalkState {
+  permissionDenied?: true;
   files: LocalFileEntry[];
   placeholders: string[];
   unsafePaths: string[];
@@ -145,6 +165,8 @@ interface WalkState {
   unreadable: number;
   /** Resolved absolute paths already collected (symlink alias dedupe). */
   seen: Set<string>;
+  /** Resolved paths of the directories walked so far. */
+  directories: Set<string>;
 }
 
 function countSkip(state: WalkState, reason: string): void {
@@ -156,9 +178,13 @@ function countSkip(state: WalkState, reason: string): void {
  * followed with cycle detection but must resolve inside a declared root;
  * symlinked files resolving outside are refused. Every early exit that hides
  * part of the tree marks the scan incomplete so no deletions are asserted.
+ *
+ * `dir` is the path the walk reached the directory by and `resolvedDir` where
+ * it really is; the two differ below a symlinked directory.
  */
 function walkDir(
   dir: string,
+  resolvedDir: string,
   root: string,
   depth: number,
   visited: Set<string>,
@@ -174,7 +200,8 @@ function walkDir(
   let dirents;
   try {
     dirents = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    if (isReadAccessDenied(error)) state.permissionDenied = true;
     state.unreadable += 1;
     state.rootFailure = `Unreadable directory ${displayPath(dir)}`;
     return;
@@ -187,6 +214,7 @@ function walkDir(
     countSkip(state, pruneReason);
     return;
   }
+  state.directories.add(resolvedDir);
 
   for (const entry of dirents) {
     if (state.rootFailure || state.ceiling) return;
@@ -211,7 +239,8 @@ function walkDir(
       let resolvedTarget: string;
       try {
         resolvedTarget = realpathSync(fullPath);
-      } catch {
+      } catch (error) {
+        if (isReadAccessDenied(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -224,7 +253,8 @@ function walkDir(
         const target = statSync(resolvedTarget);
         isDir = target.isDirectory();
         isFile = target.isFile();
-      } catch {
+      } catch (error) {
+        if (isReadAccessDenied(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -242,7 +272,8 @@ function walkDir(
       let resolved: string;
       try {
         resolved = realpathSync(fullPath);
-      } catch {
+      } catch (error) {
+        if (isReadAccessDenied(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -261,7 +292,7 @@ function walkDir(
         continue;
       }
       visited.add(resolved);
-      walkDir(fullPath, root, depth + 1, visited, isInside, isExcluded, state);
+      walkDir(fullPath, resolved, root, depth + 1, visited, isInside, isExcluded, state);
     } else if (isFile) {
       // Ahead of every refusal below, because an evicted iCloud file is a
       // hidden file by construction and `isRefusedPath` refuses hidden files.
@@ -272,7 +303,8 @@ function walkDir(
           // Recorded under the name the file has when its bytes come back,
           // which is the name everything this source stored is keyed on.
           state.placeholders.push(join(realpathSync(dir), icloudPlaceholderTarget(entry.name)));
-        } catch {
+        } catch (error) {
+          if (isReadAccessDenied(error)) state.permissionDenied = true;
           countSkip(state, "dangling-symlink");
         }
         continue;
@@ -293,7 +325,8 @@ function walkDir(
       let resolvedPath: string;
       try {
         resolvedPath = realpathSync(fullPath);
-      } catch {
+      } catch (error) {
+        if (isReadAccessDenied(error)) state.permissionDenied = true;
         countSkip(state, "dangling-symlink");
         continue;
       }
@@ -313,7 +346,8 @@ function walkDir(
         stat = statSync(resolvedPath);
         if (process.platform === "win32")
           fileIdentity = exactFileIdentity(statSync(resolvedPath, { bigint: true }));
-      } catch {
+      } catch (error) {
+        if (isReadAccessDenied(error)) state.permissionDenied = true;
         // There, and momentarily unreadable — a permission that changed, an
         // I/O error. Carried as present so a transient failure cannot be
         // mistaken for the file being gone.
@@ -394,7 +428,7 @@ function changedOnDisk(prev: LocalFileState, file: LocalFileEntry): boolean {
  * it embeds the display path); a matching inode is a rename-plus-edit; a new
  * inode at a path whose old inode is gone from the scan is the same file saved
  * the way most editors save — a temporary file renamed over the original —
- * and keeps the identity the path had; otherwise a fresh `ino:<dev>:<ino>`.
+ * and keeps the identity the path had; otherwise a fresh opaque identity persisted independently of the cursor.
  */
 function resolveStableId(
   rawHash: string,
@@ -422,7 +456,7 @@ function resolveStableId(
     }
   }
   if (replaced) return replaced.stableId;
-  return `ino:${identity}`;
+  return `file:${randomUUID()}`;
 }
 
 export default defineSource({
@@ -430,8 +464,44 @@ export default defineSource({
   name: "Local Files",
   description: "Files on this machine — your documents, joined to what arrived by mail and cloud",
   provider: { id: "local-files", name: "Local Files" },
+  permissionRequirements: [
+    {
+      id: "selected-folders",
+      kind: "selected-folder",
+      summary: "Allow access to the selected folders",
+      scope: "Selected local source roots",
+      blocking: true,
+      actions: [{ kind: "choose-folder" }, { kind: "retry-access" }],
+    },
+  ],
+  async probePermissionAccess({ params, signal }) {
+    if (!params.roots) return { status: "unavailable" };
+    let selected: unknown;
+    try {
+      selected = params.roots.trim().startsWith("[")
+        ? JSON.parse(params.roots)
+        : params.roots
+            .split("\n")
+            .map((value) => value.trim())
+            .filter(Boolean);
+    } catch {
+      return { status: "unavailable" };
+    }
+    if (
+      !Array.isArray(selected) ||
+      selected.length === 0 ||
+      selected.length > 32 ||
+      !selected.every((value) => typeof value === "string" && value.length > 0)
+    )
+      return { status: "unavailable" };
+    return probeRootReadAccess({
+      signal,
+      roots: selected.map((path) => ({ path: expandHostPath(path) })),
+    });
+  },
   authType: "local",
   unitName: "files",
+  readsAttachments: true,
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
   // the union is the truth, and identical paths on two machines are two
@@ -444,6 +514,8 @@ export default defineSource({
   defaultSourcePrior: -0.15,
   defaultSyncInterval: "60m",
   documentEventProfile: localFilesDocumentEventProfile,
+  resyncCost:
+    "Every file in these folders is read again on the computer that holds it: nothing is downloaded, and a large folder of PDFs can take a few hours.",
   icon: {
     sfSymbol: "folder",
     color: "#64748B",
@@ -451,6 +523,7 @@ export default defineSource({
     imageDataUri: localFilesIconDataUri,
   },
   contract: {
+    outputRevision: 2,
     // Checked once by the host before `sync` runs, rather than re-derived on
     // every page for the lifetime of the install.
     state: localFilesStateSpec,
@@ -467,6 +540,7 @@ export default defineSource({
         check: (value, probe) => rootRefusal(probe.resolve(value), value.trim()),
       }),
       {
+        change: "next-sync",
         label: "Folders to index",
         help: "One folder per line",
         // Member-scoped: these name directories on one machine, and a second
@@ -477,6 +551,7 @@ export default defineSource({
       },
     ),
     exclude: configSchema.list(configSchema.string({ label: "Glob pattern" }), {
+      change: "next-sync",
       separator: "newline",
       label: "Exclude",
       help: "Glob patterns to skip, relative to a folder, one per line",
@@ -536,6 +611,31 @@ export default defineSource({
     const isExcluded = (relPath: string): boolean =>
       excludeMatchers.some((m) => m(relPath.split(sep).join("/")));
     const extractAttachment = host?.extractAttachment;
+    const identities = new FileIdentityStore(host?.stateDir);
+    // Retain installed identities even when the source is paused and the
+    // owner's next action clears its cursor before another ordinary sync.
+    if (host?.readSyncState) {
+      const { fileMap, generation } = await identities.begin();
+      if (Object.keys(fileMap).length === 0) {
+        const saved = await host.readSyncState();
+        const previous = resolveSourceState(localFilesStateSpec, saved, {
+          sourceId,
+        });
+        if (previous.kind === "resume" || previous.kind === "migrated") {
+          await identities.write(previous.state.fileMap, generation);
+        } else if (
+          previous.kind === "refused" ||
+          previous.kind === "rebootstrap" ||
+          (previous.kind === "fresh" && saved !== null)
+        ) {
+          // Even an empty folder saves a versioned identity map. A non-null
+          // empty checkpoint has lost that map and cannot safely mint new IDs.
+          throw new Error(
+            "Saved file identities could not be restored; restore source state before resyncing",
+          );
+        }
+      }
+    }
 
     const attachmentConfig: AttachmentExtractionConfig = resolveAttachmentConfig(
       sourceConfig as
@@ -592,6 +692,7 @@ export default defineSource({
         skipped: {},
         unreadable: 0,
         seen: new Set<string>(),
+        directories: new Set<string>(),
       };
       const gaps = new Map<string, string>();
       for (const root of roots) {
@@ -619,11 +720,12 @@ export default defineSource({
             continue;
           }
           visited.add(canonicalRoot);
-        } catch {
+        } catch (error) {
+          if (isReadAccessDenied(error)) state.permissionDenied = true;
           gaps.set(root, `Root unreadable: ${displayPath(root)}`);
           continue;
         }
-        walkDir(root, root, 0, visited, isInside, isExcluded, state);
+        walkDir(root, root, root, 0, visited, isInside, isExcluded, state);
         const failure = state.rootFailure ?? state.ceiling;
         if (failure) gaps.set(root, failure);
       }
@@ -632,11 +734,21 @@ export default defineSource({
         placeholders: [...state.placeholders, ...state.presentButUnread],
         unsafePaths: state.unsafePaths,
         gaps,
+        ...(state.permissionDenied ? { permissionDenied: true as const } : {}),
+        directories: [...state.directories],
         stats: { skipped: state.skipped, unreadable: state.unreadable },
       };
     }
 
-    return {
+    /**
+     * The directories the last sync page knew: the ones its scan walked, and
+     * the ones holding a file it tracks. `undefined` before any page.
+     */
+    let knownDirectories: string[] | undefined;
+
+    const instance: SourceInstance<LocalFilesSyncCursor> = {
+      probePermissionAccess: ({ signal }) =>
+        probeRootReadAccess({ signal, roots: roots.map((path) => ({ path })) }),
       probeReadAccess: ({ signal }) =>
         probeTreeReadAccess({
           signal,
@@ -650,11 +762,26 @@ export default defineSource({
 
       async sync(cursor) {
         const isV1Cursor = cursor?.version === CURSOR_VERSION;
-        const previousFileMap: Record<string, LocalFileState> =
-          isV1Cursor && cursor ? cursor.fileMap : {};
+        const { fileMap: stored, generation } = await identities.begin();
+        // Journal-only entries may come from an upload that never committed.
+        // Keep their identity, but force them back through the read/upload path.
+        const previousFileMap: Record<string, LocalFileState> = Object.fromEntries(
+          Object.entries(stored).map(([path, state]) => [
+            path,
+            {
+              ...state,
+              mtime: -1,
+              contentHash: "",
+              skipped: undefined,
+              skippedAt: undefined,
+            },
+          ]),
+        );
+        if (isV1Cursor && cursor) Object.assign(previousFileMap, cursor.fileMap);
         const isBootstrap = !cursor;
 
         const scan = scanRoots();
+        let permissionDenied = scan.permissionDenied === true;
         // The cutoff decides what is worth reading. It does not decide what is
         // on the disk, so it is applied to the queue and not to the scan: a
         // file whose mtime moved below the window — restored from a backup,
@@ -691,24 +818,6 @@ export default defineSource({
         // never deleted. Otherwise the snapshot machinery would eventually
         // delete every evicted document from the corpus.
         const newFileMap: Record<string, LocalFileState> = { ...previousFileMap };
-        // Terminal outcome: record the skip with the current mtime so the
-        // file leaves the queue instead of pinning it forever. Retried when
-        // the file changes or the skip ages out.
-        const recordSkip = (file: LocalFileEntry, reason: string): void => {
-          const prev = previousFileMap[file.absolutePath];
-          newFileMap[file.absolutePath] = {
-            mtime: file.mtime,
-            contentHash: "",
-            rawHash: "",
-            size: file.size,
-            inode: file.inode,
-            device: file.device,
-            ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
-            stableId: prev?.stableId ?? `ino:${fileIdentityKey(file)}`,
-            skipped: reason,
-            skippedAt: nowMs,
-          };
-        };
         const placeholderSet = new Set(scan.placeholders);
         // A refused alias does not make unrelated paths uncertain. Preserve
         // only known records under the exact file or directory it replaced.
@@ -725,7 +834,8 @@ export default defineSource({
         const disappearedByHash = new Map<string, LocalFileState[]>();
         const disappearedByInode = new Map<string, LocalFileState>();
         const disappearedPaths: string[] = [];
-        const currentSet = new Set(allFiles.map((f) => f.absolutePath));
+        const currentFiles = new Map(allFiles.map((file) => [file.absolutePath, file]));
+        const currentSet = new Set(currentFiles.keys());
         const currentInodes = new Set(allFiles.map(fileIdentityKey));
         /**
          * The file this path held before, when it has been replaced in place:
@@ -739,7 +849,18 @@ export default defineSource({
           return currentInodes.has(fileIdentityKey(prev)) ? undefined : prev;
         };
         for (const [path, stateOf] of Object.entries(previousFileMap)) {
-          if (currentSet.has(path)) continue;
+          if (currentSet.has(path)) {
+            // An occupied old path can still be a move: its original inode
+            // lives elsewhere and a new file now occupies the old name.
+            const atPath = currentFiles.get(path)!;
+            if (
+              fileIdentityKey(atPath) !== fileIdentityKey(stateOf) &&
+              currentInodes.has(fileIdentityKey(stateOf))
+            ) {
+              disappearedByInode.set(fileIdentityKey(stateOf), stateOf);
+            }
+            continue;
+          }
           if (placeholderSet.has(path)) continue;
           const root = rootOf(path);
           if (root !== null && hasUnsafeAncestor(path)) {
@@ -759,6 +880,7 @@ export default defineSource({
           }
           if (stateOf.inode > 0) disappearedByInode.set(fileIdentityKey(stateOf), stateOf);
         }
+        const disappearedRoots = new Set(disappearedPaths.map(rootOf));
         // Disappeared paths leave the cursor only where their deletions are
         // asserted below. Anything else forgets files an incomplete scan
         // refused to delete and leaks their documents forever.
@@ -771,6 +893,34 @@ export default defineSource({
         const documents: DocumentInput[] = [];
         /** Folders holding a file this cycle could not read. */
         const failedRoots = new Set<string>();
+
+        // Terminal outcome: record the skip with the current mtime so the
+        // file leaves the queue instead of pinning it forever. Retried when
+        // the file changes or the skip ages out.
+        const recordSkip = (file: LocalFileEntry, reason: string): void => {
+          const prev = previousFileMap[file.absolutePath];
+          const inherited = prev ?? disappearedByInode.get(fileIdentityKey(file));
+          if (!inherited) {
+            const root = rootOf(file.absolutePath);
+            if (root !== null && disappearedRoots.has(root)) {
+              // Without bytes, this may be a moved file whose device identity
+              // changed. Its prior document cannot be proved absent yet.
+              failedRoots.add(root);
+            }
+          }
+          newFileMap[file.absolutePath] = {
+            mtime: file.mtime,
+            contentHash: "",
+            rawHash: "",
+            size: file.size,
+            inode: file.inode,
+            device: file.device,
+            ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
+            stableId: inherited?.stableId ?? `file:${randomUUID()}`,
+            skipped: reason,
+            skippedAt: nowMs,
+          };
+        };
 
         for (const file of batch) {
           let text: string;
@@ -822,6 +972,7 @@ export default defineSource({
               }
             }
           } catch (err) {
+            if (isReadAccessDenied(err)) permissionDenied = true;
             const root = rootOf(file.absolutePath);
             const previous = previousFileMap[file.absolutePath];
             if (root !== null && !previous) failedRoots.add(root);
@@ -1008,10 +1159,22 @@ export default defineSource({
             `(tree: ${allFiles.length}, hasMore: ${hasMore}, folders vouched for: ` +
             `${strayDocument ? 0 : claims.length}/${roots.length})`,
         );
+        // A tracked file the scan did not reach (its folder was unreadable
+        // this time, or it is evicted to the cloud) still has a document, so
+        // its directory stays listed.
+        knownDirectories = [
+          ...new Set([
+            ...scan.directories,
+            ...Object.keys(newFileMap).map((path) => dirname(path)),
+          ]),
+        ];
+        // Persist before offering the page: even a lost upload must retry the same identities.
+        await identities.write(newFileMap, generation);
         const issue = !hasMore ? enumeration.withheldIssue() : undefined;
         return syncPage(documents, updatedCursor, {
           hasMore,
           issues: hasMore ? undefined : issue ? [issue] : [],
+          ...(permissionDenied ? { permissionDenied: true as const } : {}),
           // The whole-source form when the read was complete; folder by folder
           // when it was not but some folders still read cleanly; and nothing
           // at all otherwise, which an empty claim list would state as if it
@@ -1030,5 +1193,15 @@ export default defineSource({
         });
       },
     };
+    return withFilterLists(instance, {
+      // Listed from what the sync's own scan found, so listing reads nothing
+      // from the disk and costs one step per directory.
+      [LOCAL_FILES_FOLDER_FIELD]: () => {
+        if (knownDirectories === undefined) {
+          throw new FilterListNotReadyError("the folders have not been read yet");
+        }
+        return directoryFilterList(knownDirectories, { roots, home: homedir() });
+      },
+    });
   },
 });

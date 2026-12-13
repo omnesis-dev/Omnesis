@@ -8,7 +8,8 @@
  * externalId emitted to the gateway so renames and moves don't churn the
  * corpus. Identity ladder mirrors Obsidian: a just-vanished file with a
  * matching `(rawHash, size)` is a pure move, a matching inode is a
- * rename-plus-edit, otherwise `ino:<dev>:<ino>`.
+ * rename-plus-edit, otherwise a persisted opaque ID. Filesystem device numbers are observations,
+ * never the identity of a newly indexed document.
  */
 export interface LocalFileState {
   mtime: number;

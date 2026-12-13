@@ -52,6 +52,7 @@ export interface QuoContext {
 
 const callSettings = config.object({
   historyDays: config.number({
+    change: "resync",
     label: "Initial history in days",
     help: "Bounds only the first sync. Indexed calls do not expire.",
     default: 180,
@@ -60,6 +61,7 @@ const callSettings = config.object({
     integer: true,
   }),
   lookbackHours: config.number({
+    change: "next-sync",
     label: "Hours to wait for summaries and transcripts",
     help:
       "Quo writes a call's summary and transcript after it ends. A call indexed before they " +
@@ -74,6 +76,7 @@ const callSettings = config.object({
 
 const settings = config.object({
   historyDays: config.number({
+    change: "resync",
     label: "Initial history in days",
     help: "Bounds only the first sync. Indexed messages do not expire.",
     default: 180,

@@ -116,4 +116,6 @@ export const shell = {
   "settings.tab.ownAddress": "Il tuo dominio",
   "settings.tab.mcp": "Server MCP",
   "settings.tab.tailscale": "Tailscale",
+  "managed.reason": "Gestito da {by}: modificalo lì.",
+  "managed.reason.omnesisDesktop": "Gestito dall'app Omnesis su questo Mac: modificalo lì.",
 };

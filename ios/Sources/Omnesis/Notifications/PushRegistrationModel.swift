@@ -11,18 +11,33 @@ public enum PushGatewayConfiguration: Equatable, Sendable {
     case direct
     case relay
     case relayConsentRequired
-    case noDirectCredential
+    /// No push path serves this app identity: the build is not the published store app, so the
+    /// official relay cannot reach it, and the gateway holds no Apple credential of its own for it.
+    case noDirectCredential(PushGatewayInstallation)
     case unavailable(String)
     case gatewayUnavailable
     case planUnavailable
     case legacyGateway
 }
 
+/// Who sets the paired gateway up, as an unavailable push plan reports it. It decides what the app
+/// may suggest: only an operator who runs the gateway with the `omnesis` CLI can add push
+/// credentials; someone whose gateway the desktop app runs cannot.
+public enum PushGatewayInstallation: Equatable, Sendable {
+    case operatorRun
+    case managed
+
+    /// Gateways that predate the field are always run by an operator.
+    init(wire: String?) {
+        self = wire == "managed" ? .managed : .operatorRun
+    }
+}
+
 enum PushRegistrationModel {
     enum Plan {
         case direct
         case relay(URL)
-        case unavailable(reasonCode: String?, reason: String)
+        case unavailable(reasonCode: String?, reason: String, installation: PushGatewayInstallation)
         case legacy
 
         var isRelay: Bool {
@@ -117,6 +132,7 @@ enum PushRegistrationModel {
         let relayUrl: String?
         let reasonCode: String?
         let reason: String?
+        let installation: String?
     }
 
     struct DirectBody: Encodable {

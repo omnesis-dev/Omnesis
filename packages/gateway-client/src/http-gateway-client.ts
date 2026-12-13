@@ -46,7 +46,7 @@ import type {
   GatewaySearchResponse,
   AnalyticsTableSchema,
   AnalyticsCatalogEntry,
-  DocumentEventProfile,
+  DocumentEventProfilePublication,
   DocumentTemporalProjectionSpec,
   ReconcileResponse,
   SnapshotAbsenceOutcome,
@@ -63,7 +63,14 @@ import type {
   DocumentPreviewUpload,
   DocumentPreviewUploadResult,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, AccountId, SourceId, SourceType, ProviderId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  AccountId,
+  FilterListPublication,
+  SourceId,
+  SourceType,
+  ProviderId,
+} from "@omnesis/types";
 import type {
   TranscriptionResult,
   AudioTranscribeFn,
@@ -837,6 +844,50 @@ export class HttpGatewayClient implements GatewayClient {
     return typeof data.wipeEpoch === "number" ? data.wipeEpoch : undefined;
   }
 
+  async getFilterListDigests(sourceId: SourceId): Promise<Record<string, string> | undefined> {
+    const data = await this.request(`/sync-state/${encodeURIComponent(sourceId)}`);
+    const digests: unknown = data.filterListDigests;
+    if (typeof digests !== "object" || digests === null) return undefined;
+    return Object.fromEntries(
+      Object.entries(digests).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  }
+
+  async getSourceContainerListState(sourceId: SourceId): Promise<
+    | {
+        fields: string[];
+        digests: Record<string, string>;
+      }
+    | undefined
+  > {
+    try {
+      const data = await this.request(
+        `/sync-state/${encodeURIComponent(sourceId)}/container-lists`,
+      );
+      if (
+        !Array.isArray(data.fields) ||
+        !data.fields.every((field: unknown) => typeof field === "string") ||
+        typeof data.digests !== "object" ||
+        data.digests === null
+      )
+        return undefined;
+      return {
+        fields: data.fields as string[],
+        digests: Object.fromEntries(
+          Object.entries(data.digests).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+          ),
+        ),
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Gateway error 404:"))
+        return undefined;
+      throw error;
+    }
+  }
+
   async beginSyncAttempt(
     sourceId: SourceId,
     options: { signal?: AbortSignal; attemptId?: string } = {},
@@ -924,6 +975,52 @@ export class HttpGatewayClient implements GatewayClient {
       initialInventory: data.initialInventory,
       wipeEpoch: data.wipeEpoch,
     };
+  }
+
+  async getSourceBootstrapState(sourceId: SourceId): Promise<SyncCursor | null> {
+    let data: unknown;
+    try {
+      data = await this.request(`/sync-state/${encodeURIComponent(sourceId)}/bootstrap-state`);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Gateway error 404:")) {
+        // Preserve the legacy envelope: getSyncState intentionally discards
+        // its epoch when there is no checkpoint. Supported collectors claim
+        // an epoch before their first write, and every reset advances it.
+        const state: unknown = await this.request(`/sync-state/${encodeURIComponent(sourceId)}`);
+        if (state && typeof state === "object" && !Array.isArray(state) && "cursor" in state) {
+          const cursor = state.cursor;
+          if (
+            cursor &&
+            typeof cursor === "object" &&
+            !Array.isArray(cursor) &&
+            Object.keys(cursor).length > 0
+          )
+            return { ...cursor };
+          if (
+            cursor === null &&
+            "lastSyncedAt" in state &&
+            state.lastSyncedAt === null &&
+            "wipeEpoch" in state &&
+            state.wipeEpoch === 0
+          )
+            return null;
+        }
+        throw new Error(
+          "Gateway cannot retain source identities across a reset. Update the gateway before initializing this source.",
+          { cause: error },
+        );
+      }
+      throw error;
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data) || !("cursor" in data)) {
+      throw new Error("Gateway returned invalid source bootstrap state");
+    }
+    const cursor = data.cursor;
+    if (cursor === null) return null;
+    if (typeof cursor !== "object" || Array.isArray(cursor)) {
+      throw new Error("Gateway returned invalid source bootstrap state");
+    }
+    return { ...cursor };
   }
 
   async getInitialSourceInventory(sourceId: SourceId): Promise<InitialSourceInventory | undefined> {
@@ -1153,9 +1250,7 @@ export class HttpGatewayClient implements GatewayClient {
    * restart the collector has not yet reconnected after. Replaces whatever was
    * previously stored.
    */
-  async setDocumentEventProfiles(
-    entries: Array<{ sourceType: string; profile: DocumentEventProfile }>,
-  ): Promise<void> {
+  async setDocumentEventProfiles(entries: DocumentEventProfilePublication[]): Promise<void> {
     await this.request("/admin/source-document-profiles", {
       method: "POST",
       body: JSON.stringify({ entries }),
@@ -1193,9 +1288,11 @@ export class HttpGatewayClient implements GatewayClient {
    * currently-registered canonicalizers. Idempotent. The collector
    * calls this after registering canonicalizers so documents ingested
    * before the canonicalizers existed get re-canonicalized in place.
+   * Background mode is opt-in; older gateways may still wait for completion.
    */
-  async recomputeSourceUrls(): Promise<void> {
-    await this.request("/admin/url-canonicalizers/recompute-source-urls", {
+  async recomputeSourceUrls(options?: { background?: boolean }): Promise<void> {
+    const query = options?.background === true ? "?background=true" : "";
+    await this.request(`/admin/url-canonicalizers/recompute-source-urls${query}`, {
       method: "POST",
       body: "{}",
     });
@@ -1227,6 +1324,9 @@ export class HttpGatewayClient implements GatewayClient {
     consentExpiresAt?: string | null;
     watermark?: SourceWatermark;
     meta?: Omit<SourceSyncMeta, "contentRetention">;
+    filterLists?: FilterListPublication[];
+    sourceVersion?: number;
+    fullReadComplete?: boolean;
   }): Promise<UpsertWithCursorResponse> {
     return (await this.request("/documents/with-cursor", {
       method: "POST",

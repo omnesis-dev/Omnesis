@@ -49,6 +49,8 @@ export interface StoredSyncState {
    * message it explains; NULL for a failure that carried no remedy.
    */
   last_error_remediation: string | null;
+  /** Authenticated reporter of a shared-row error; absent in older in-memory projections. */
+  last_error_device_id?: string | null;
   /** Content retention mode declared by the source. See SourceDescriptor.contentRetention. */
   content_retention: string | null;
   /**
@@ -89,6 +91,11 @@ export interface StoredSyncState {
    * on startup (`runDowngradeCompatCheck`).
    */
   cursor_compat_keys: string;
+  /**
+   * The source version of the last page committed on this row: what its host
+   * runs now. 0 when that host sends none, or before its first page.
+   */
+  source_version: number;
 }
 
 export interface ListDocumentsOptions {
@@ -118,6 +125,13 @@ export interface ListedDocumentRow {
 
 export interface UpsertDocumentsOptions {
   initialInventory?: { id: string; startedAt: string };
+  /**
+   * The source version each source's documents are written at: what the
+   * host's sync page carried. A source with no entry is written at 0, which
+   * is every write that is not a versioned sync page. A stored document keeps
+   * the highest version it was written or re-read at.
+   */
+  sourceVersions?: Readonly<Record<string, number>>;
   /**
    * Conflict policy for shared documents emitted by independent replicas.
    * `source-updated-at` makes the source's canonical update timestamp the

@@ -331,6 +331,9 @@ export async function normalizeMessage(
       extra: {
         threadId: msg.conversationId,
         conversationId: msg.conversationId,
+        // The folder the message sits in. Moving a message gives it a new
+        // Graph id, so a move reaches the index as a deletion and a new record.
+        ...(msg.parentFolderId ? { folderId: msg.parentFolderId } : {}),
         internetMessageId: msg.internetMessageId,
         importance: msg.importance,
         isRead: msg.isRead,

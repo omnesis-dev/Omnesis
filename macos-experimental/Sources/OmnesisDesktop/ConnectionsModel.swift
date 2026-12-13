@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import DesktopCore
+import Foundation
+import Observation
+import Omnesis
+
+struct DesktopAccessEnvelope: Decodable {
+    let overview: AccessOverview
+    let oauth: OAuth?
+    struct OAuth: Decodable {
+        let resource: String
+        let resources: [Resource]?
+        struct Resource: Decodable { let resource: String
+            let certificatePending: Bool?
+            let publiclyTrusted: Bool?
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case oauth }
+    init(from decoder: Decoder) throws {
+        overview = try AccessOverview(from: decoder)
+        oauth = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(OAuth.self, forKey: .oauth)
+    }
+}
+
+@MainActor @Observable
+final class DesktopConnections {
+    var mcpURL: URL?
+    var gatewayOrigin: URL?
+    var overview: AccessOverview?
+    var failure: String?
+    var loading = false
+    /// Whether the secure address can be handed to a new device, as last read.
+    var readiness: DesktopRelayReadiness?
+    /// Set while every new device waits for the owner's approval after a security incident.
+    var hold: DesktopSecurityHold?
+    /// What the hold names as its reason: certificate fingerprints or the changed record's digest.
+    var holdEvidence: [String] = []
+    private var scope: DesktopAPIContext?
+
+    func load(context: DesktopAPIContext) async {
+        if scope !== context {
+            scope = context
+            overview = nil
+            mcpURL = nil
+            gatewayOrigin = nil
+            readiness = nil
+            hold = nil
+            holdEvidence = []
+            loading = false
+        }
+        guard context.isCurrent, !loading else { return }
+        loading = true
+        failure = nil
+        defer { if scope === context { loading = false } }
+        do {
+            async let cloudRequest = context.perform { try await $0.admin.cloudRelayStatus() }
+            async let accessRequest: DesktopAccessEnvelope = context.request("GET", "admin/access")
+            let (cloud, access) = try await (cloudRequest, accessRequest)
+            guard scope === context, context.isCurrent, !Task.isCancelled else { return }
+            overview = access.overview
+            readiness = DesktopRelayReadiness(
+                enabled: cloud.enabled,
+                linked: cloud.account?.linked,
+                certificateState: cloud.certificate?.state,
+                tunnelState: cloud.tunnel?.state,
+                addressReady: cloud.publicMcp?.ready == true
+            )
+            holdEvidence = cloud.incidentHold?.certificates ?? []
+            hold = cloud.incidentHold.flatMap { held in
+                DesktopSecurityHold(
+                    evidence: held.certificates,
+                    certificateIncidents: cloud.certificateMonitor?.incidents.compactMap(\.certificateFingerprint) ?? []
+                )
+            }
+            let resources = access.oauth?.resources?.map(\.resource) ?? access.oauth.map { [$0.resource] } ?? []
+            let url = try DesktopRelayAddress.mcp(
+                enabled: cloud.enabled,
+                ready: cloud.publicMcp?.ready == true,
+                advertised: cloud.publicMcp?.url,
+                authorizedResources: resources
+            )
+            mcpURL = url
+            gatewayOrigin = try DesktopRelayAddress.gatewayOrigin(mcp: url)
+        } catch {
+            guard context.isCurrent else { return }
+            mcpURL = nil
+            gatewayOrigin = nil
+            if error is DesktopRelayAddress.Failure, let readiness, readiness != .ready { failure = readiness.message }
+            else { failure = connectionFailureMessage(error, fallback: "Your library connection could not be checked. Try again.") }
+        }
+    }
+
+    /// Whether the address is missing only for now: the page keeps checking instead of asking for a retry.
+    /// A phone can use the address only once its certificate is issued, so an address that is
+    /// advertised but still being set up counts as missing.
+    var waitingForAddress: Bool {
+        readiness?.resolvesByItself == true
+    }
+}
+
+@MainActor @Observable
+final class DesktopPhonePairing {
+    var kind = "ios"
+    /// The device a repair code brings back with its sources and history; nil pairs a new phone.
+    var repairDeviceId: String?
+    var pending: PendingPairing?
+    var payload: String?
+    /// Phones of this kind that can use the library, online or not, as last read.
+    private(set) var observedPhones: [DesktopDevice] = []
+    /// The phone that joined with this flow's code: a phone that was not there when the code was
+    /// issued or, for a repair, the repaired phone once it is paired again. Nil until that happens.
+    private(set) var joined: DesktopDevice?
+    var failure: String?
+    var working = false
+    private var generation = UUID()
+    private var observation: Task<Void, Never>?
+    private struct Pairing: Equatable {
+        let pairedAt: Double?
+        let revokedAt: Double?
+    }
+
+    /// Every phone of this kind as first read for this code, revoked ones included; nil until a read succeeds.
+    private var baseline: [String: Pairing]?
+    private struct Issued { let code: String
+        let api: DesktopAPI
+    }
+
+    private var issued: Issued?
+    private var cleanup: (context: DesktopAPIContext, id: UUID)?
+    private struct Withdrawal: Hashable {
+        let api: ObjectIdentifier
+        let code: String
+    }
+
+    private var withdrawals: [Withdrawal: Task<Void, Never>] = [:]
+    private var presentationClosed = false
+    private var creation: Task<Void, Never>?
+    /// How long to wait before checking a secure address that is not ready yet again.
+    var addressRetryInterval: Duration = .seconds(5)
+
+    /// Whether a code is being prepared or waited for: the code area shows progress, not a button.
+    var preparing: Bool {
+        creation != nil || working
+    }
+
+    private var closing: Task<Void, Never>?
+
+    /// Presentation owns the whole Create operation, including its connection lookup.
+    /// `renewal` replaces a code that ran out by itself: it never opens a passkey confirmation the
+    /// person didn't ask for, and says a new code needs one instead.
+    @discardableResult
+    func requestCode(context: DesktopAPIContext, connections: DesktopConnections, renewal: Bool = false) -> Task<Void, Never>? {
+        guard !presentationClosed, creation == nil, context.isCurrent else { return nil }
+        let task = context.run { [self] scope in
+            defer { creation = nil }
+            guard !presentationClosed, !Task.isCancelled else { return }
+            // Reusable model cancellation must not join this creation task itself.
+            await cancel()
+            // An address that is only missing for now (still being set up, or reconnecting) is
+            // checked again by itself until it is ready, so the person never has to retry.
+            while !presentationClosed, scope.isCurrent, !Task.isCancelled {
+                await connections.load(context: scope)
+                guard !presentationClosed, scope.isCurrent, !Task.isCancelled else { return }
+                if let origin = connections.gatewayOrigin, !connections.waitingForAddress {
+                    await start(context: scope, gatewayOrigin: origin, renewal: renewal)
+                    return
+                }
+                guard connections.waitingForAddress else { return }
+                try? await Task.sleep(for: addressRetryInterval)
+            }
+        }
+        creation = task
+        return task
+    }
+
+    /// Revoke presentation authority now; join its producer before retiring any issued code.
+    @discardableResult
+    func closePresentation() -> Task<Void, Never> {
+        if let closing { return closing }
+        presentationClosed = true
+        let previous = creation
+        previous?.cancel()
+        let task = Task { @MainActor [self] in
+            await previous?.value
+            await cancel()
+        }
+        closing = task
+        return task
+    }
+
+    func start(context: DesktopAPIContext, gatewayOrigin: URL, renewal: Bool = false) async {
+        guard !presentationClosed else { return }
+        await cancel()
+        guard !presentationClosed, context.isCurrent, !Task.isCancelled else { return }
+        let api = context.api
+        let attempt = UUID()
+        generation = attempt
+        observation?.cancel()
+        payload = nil
+        pending = nil
+        observedPhones = []
+        baseline = nil
+        joined = nil
+        failure = nil
+        working = true
+        defer { if generation == attempt { working = false } }
+        var minted: PendingPairing?
+        do {
+            await refreshPhones(context: context)
+            guard generation == attempt, !Task.isCancelled else { return }
+            let code = try await context.perform(discard: { code, issuingAPI in
+                await self.withdraw(code.pairingCode, api: issuingAPI)
+            }) { try await (renewal ? $0.admin : $0.stepUpAdmin).createPairing(kind: self.kind, repairDeviceId: self.repairDeviceId) }
+            minted = code
+            guard generation == attempt else {
+                await withdraw(code.pairingCode, api: api)
+                return
+            }
+            issued = Issued(code: code.pairingCode, api: api)
+            let cleanupID = try context.retainCleanup { [self] in
+                await cancel()
+                await withdraw(code.pairingCode, api: api)
+            }
+            cleanup = (context, cleanupID)
+            let plan = try await context.perform { try await $0.admin.pairAddresses(pairingCode: code.pairingCode) }
+            guard let address = plan.addresses.first(where: {
+                $0.kind == "relay" && $0.usable && $0.systemTrust == true
+                    && DesktopRelayAddress.matchesPhoneAddress($0.gatewayUrl, gatewayOrigin: gatewayOrigin)
+            }) else { throw DesktopRelayAddress.Failure.notAvailable }
+            let qr = try await context.perform { try await $0.admin.buildPairQr(
+                pairingCode: code.pairingCode,
+                gatewayUrl: address.gatewayUrl
+            ) }
+            guard generation == attempt else {
+                await withdraw(code.pairingCode, api: api)
+                return
+            }
+            pending = code
+            payload = qr
+            observation = context.run { [weak self] _ in
+                while !Task.isCancelled {
+                    do {
+                        try await Task.sleep(for: .seconds(2))
+                        guard let self, self.generation == attempt else { return }
+                        // The page replaces an expired code by itself (`DesktopPairingExpiry`).
+                        if Date().timeIntervalSince1970 * 1000 >= Double(code.expiresAt) { return }
+                        await self.refreshPhones(context: context)
+                    } catch is CancellationError { return }
+                    catch {
+                        if !Task.isCancelled { self?.failure = "Waiting for your phone. Check your connection, then try again." }
+                        return
+                    }
+                }
+            }
+        } catch {
+            if let minted { await withdraw(minted.pairingCode, api: api) }
+            if generation == attempt {
+                failure = DesktopStepUpMessage.pairing(error, device: "phone", renewal: renewal)
+                    ?? connectionFailureMessage(error, fallback: "This phone could not be connected. Try again.")
+                issued = nil
+            }
+        }
+    }
+
+    /// Reads the phones of this kind. The roster does not say which code a phone redeemed, so a
+    /// phone counts as joined only when it differs from the first successful read for this code;
+    /// a failed read changes nothing.
+    func refreshPhones(context: DesktopAPIContext) async {
+        let current = generation
+        guard let roster = try? await context.perform({ try await $0.devices() }),
+              generation == current, !Task.isCancelled else { return }
+        let phones = roster.filter { $0.kind == kind }
+        observedPhones = phones.filter { $0.revokedAt == nil }
+        let marks = Dictionary(phones.map { ($0.id, Pairing(pairedAt: $0.pairedAt, revokedAt: $0.revokedAt)) }) { first, _ in first }
+        guard let baseline else {
+            baseline = marks
+            return
+        }
+        guard joined == nil, issued != nil else { return }
+        if let repairDeviceId {
+            joined = observedPhones.first { $0.id == repairDeviceId && marks[$0.id] != baseline[$0.id] }
+        } else {
+            joined = observedPhones.first { baseline[$0.id] == nil }
+        }
+    }
+
+    func cancel() async {
+        generation = UUID()
+        let previous = observation
+        previous?.cancel()
+        observation = nil
+        payload = nil
+        pending = nil
+        working = false
+        let pending = issued
+        issued = nil
+        let retirement = cleanup
+        await previous?.value
+        if let pending { await withdraw(pending.code, api: pending.api) }
+        if let retirement {
+            retirement.context.releaseCleanup(retirement.id)
+            if cleanup?.id == retirement.id { cleanup = nil }
+        }
+    }
+
+    /// Cleanup authority is only the exact code minted by this instance on its issuing API.
+    private func withdraw(_ code: String, api: DesktopAPI) async {
+        let key = Withdrawal(api: ObjectIdentifier(api), code: code)
+        if let existing = withdrawals[key] {
+            await existing.value
+            return
+        }
+        let cleanup = Task { @MainActor in
+            do { try await self.revoke(code, api: api) }
+            catch { self.failure = "The code could not be withdrawn. It will expire automatically." }
+        }
+        withdrawals[key] = cleanup
+        await cleanup.value
+    }
+
+    private func revoke(_ code: String, api: DesktopAPI) async throws {
+        try await api.mutate("DELETE", "admin/devices/pair", body: ["pairingCode": code])
+    }
+}
+
+@MainActor @Observable
+final class DesktopAgentAuthorization {
+    var code = "" {
+        didSet {
+            if code != oldValue { clearRequest() }
+        }
+    }
+
+    private(set) var request: AccessAuthorizationLookupEnvelope?
+    private(set) var requestID: UUID?
+    var allowedSources: Set<String> = []
+    var includeFutureSources = false
+    var allowDirect = false
+    var allowAnswers = true
+    var reviewedAnswers = true
+    var policyFamilyId = ""
+    var failure: String?
+    var busy = false
+    enum Decision: Equatable { case approved, denied }
+    private(set) var decision: Decision?
+    private var requestContext: DesktopAPIContext?
+    private var generation = UUID()
+
+    private func clearRequest() {
+        generation = UUID()
+        request = nil
+        requestID = nil
+        requestContext = nil
+        allowedSources = []
+        includeFutureSources = false
+        allowDirect = false
+        allowAnswers = true
+        reviewedAnswers = true
+        policyFamilyId = ""
+        decision = nil
+        failure = nil
+    }
+
+    /// Allows every connected source, as the portal's Allow all does; whether sources added later
+    /// are shared stays as chosen.
+    func allowAllSources(_ overview: AccessOverview) {
+        allowedSources = overview.availableSourceIds
+    }
+
+    /// Shares no source, now or later, as the portal's Block all does: a source added later stays
+    /// blocked until it is chosen.
+    func blockAllSources() {
+        allowedSources = []
+        includeFutureSources = false
+    }
+
+    private func isCurrent(_ identity: UUID, code: String, context: DesktopAPIContext) -> Bool {
+        generation == identity && self.code == code && context.isCurrent
+    }
+
+    @discardableResult
+    func requestLookup(context: DesktopAPIContext, overview: AccessOverview, expectedResource: URL) -> Task<Void, Never>? {
+        guard !busy, context.isCurrent else { return nil }
+        let expectedGeneration = generation
+        let enteredCode = code
+        let typed = enteredCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        return context.run { scope in
+            await self.lookup(
+                expectedGeneration: expectedGeneration,
+                enteredCode: enteredCode,
+                context: scope,
+                overview: overview,
+                expectedResource: expectedResource
+            ) { try await $0.lookup(code: typed) }
+        }
+    }
+
+    /// Opens a request the overview already lists as waiting, without its code.
+    @discardableResult
+    func requestLookup(id: String, context: DesktopAPIContext, overview: AccessOverview, expectedResource: URL) -> Task<Void, Never>? {
+        guard !busy, context.isCurrent else { return nil }
+        let expectedGeneration = generation
+        let enteredCode = code
+        return context.run { scope in
+            await self.lookup(
+                expectedGeneration: expectedGeneration,
+                enteredCode: enteredCode,
+                context: scope,
+                overview: overview,
+                expectedResource: expectedResource
+            ) { try await $0.lookup(id: id) }
+        }
+    }
+
+    private func lookup(
+        expectedGeneration: UUID,
+        enteredCode: String,
+        context: DesktopAPIContext,
+        overview: AccessOverview,
+        expectedResource: URL,
+        find: @escaping @Sendable (AccessClient) async throws -> AccessAuthorizationLookupEnvelope
+    ) async {
+        // A queued Find action cannot clear consent belonging to a later code or lookup.
+        guard !busy, isCurrent(expectedGeneration, code: enteredCode, context: context) else { return }
+        clearRequest()
+        let identity = generation
+        busy = true
+        defer { busy = false }
+        do {
+            let found = try await context.perform { api in
+                guard self.isCurrent(identity, code: enteredCode, context: context) else { throw CancellationError() }
+                let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                return try await find(client)
+            }
+            try context.check()
+            guard isCurrent(identity, code: enteredCode, context: context) else { return }
+            guard found.request.resource == expectedResource.absoluteString, found.request.status == "pending",
+                  found.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
+                throw DesktopAPIError
+                    .message(
+                        "This request has expired or was meant for another address. Start connecting again in your assistant."
+                    )
+            }
+            request = found
+            requestID = identity
+            requestContext = context
+            allowedSources = []
+            policyFamilyId = overview.defaultPolicyFamilyId ?? overview.policyFamilies.first?.id ?? ""
+            reviewedAnswers = !policyFamilyId.isEmpty
+            allowAnswers = true
+            allowDirect = false
+        } catch {
+            if isCurrent(identity, code: enteredCode, context: context) {
+                failure = connectionFailureMessage(
+                    error,
+                    fallback: "No connection request matches this code. Check the code and try again."
+                )
+            }
+        }
+    }
+
+    func decide(approve: Bool, requestID identity: UUID, context: DesktopAPIContext, overview: AccessOverview) async {
+        guard let request, !busy, requestID == identity, generation == identity,
+              requestContext === context, context.isCurrent else { return }
+        let enteredCode = code
+        busy = true
+        failure = nil
+        defer { busy = false }
+        do {
+            let decision: AccessAuthorizationDecision
+            if approve {
+                guard request.request.status == "pending",
+                      request.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
+                    throw DesktopAPIError.message("This request has expired. Start connecting again in your assistant.")
+                }
+                let available = overview.availableSourceIds
+                guard allowedSources.isSubset(of: available), !allowedSources.isEmpty else {
+                    throw DesktopAPIError.message("Choose at least one connected source to share.")
+                }
+                guard allowAnswers || allowDirect, !request.request.requiresAnswer || allowAnswers else {
+                    throw DesktopAPIError.message("This assistant needs permission to ask Omnesis questions.")
+                }
+                let boundary = AccessSourceBoundary(
+                    mode: includeFutureSources ? .denylist : .allowlist,
+                    sourceIds: (includeFutureSources ? available.subtracting(allowedSources) : allowedSources).sorted()
+                )
+                var rules: [AccessGrantRule] = []
+                if allowAnswers {
+                    if reviewedAnswers {
+                        guard overview.policyFamilies.contains(where: { $0.id == policyFamilyId }) else {
+                            throw DesktopAPIError.message("Choose a current privacy policy for answers.")
+                        }
+                    }
+                    let release: AccessAnswerRelease = reviewedAnswers ? .reviewed(policyFamilyId: policyFamilyId) : .unreviewed
+                    rules.append(.answer(sources: boundary, release: release))
+                }
+                if allowDirect { rules.append(.direct(sources: boundary)) }
+                let label = request.connection?.defaultName ?? request.request.clientName
+                let selection: AccessAuthorizationSelection = if let connection = request.connection {
+                    .newConnection(name: label, level: .new(name: connection.defaultLevelName, rules: rules))
+                } else { .connect(rules: rules, credentialLabel: label) }
+                decision = .approve(selection)
+            } else { decision = .deny }
+            try await context.perform { api in
+                guard self.isCurrent(identity, code: enteredCode, context: context), self.requestID == identity,
+                      self.requestContext === context else { throw CancellationError() }
+                let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                // An edit after dispatch retires presentation, not the server decision already sent.
+                try await client.decide(approvalId: request.request.approvalId, decision: decision)
+            }
+            try context.check()
+            guard isCurrent(identity, code: enteredCode, context: context) else { return }
+            clearRequest()
+            self.decision = approve ? .approved : .denied
+        } catch {
+            if isCurrent(identity, code: enteredCode, context: context) {
+                failure = connectionFailureMessage(error, fallback: "This connection could not be saved. Try again.")
+            }
+        }
+    }
+}
+
+/// Only the gateway's human error envelope and known local guidance are displayable here.
+private func connectionFailureMessage(_ error: Error, fallback: String) -> String {
+    if let message = (error as? GatewayClient.Error)?.gatewayMessage,
+       !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
+    if let api = error as? DesktopAPIError, let message = api.errorDescription,
+       !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return message }
+    if let address = error as? DesktopRelayAddress.Failure { return address.localizedDescription }
+    return fallback
+}

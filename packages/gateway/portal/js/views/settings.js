@@ -12,6 +12,7 @@
 // off the critical path until they're actually asked for.
 
 import { html } from "htm/preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { lazy } from "../lib/lazy.js";
 import { WarningTriangle } from "../components/model-health.js";
@@ -76,6 +77,7 @@ export function SettingsView({
   onLocaleChange,
   onLogout,
 } = {}) {
+  const shell = useRef(null);
   // The URL is the single source of truth for which tab is open — no mirrored
   // local state to drift out of sync — so a link into a specific tab (the
   // sidebar item, an agent error's "Configure the agent" link, a bookmark)
@@ -89,6 +91,26 @@ export function SettingsView({
   // A detail page (the Omnesis account, the Tailscale device) shows its parent tab as current.
   const parent = settingsTabParent(page);
   const activeTab = parent ?? page;
+
+  const accessTask = activeTab === "access" && Boolean(accessNewLevel || accessLevelId);
+  useLayoutEffect(() => {
+    if (!accessTask) return;
+    const active = shell.current?.querySelector(".config-tab.active");
+    const tabs = active?.parentElement;
+    if (!tabs?.getBoundingClientRect || !active?.getBoundingClientRect) return;
+    const reveal = () => {
+      const item = active.getBoundingClientRect(),
+        bounds = tabs.getBoundingClientRect();
+      if (item.left < bounds.left + 8) tabs.scrollLeft += item.left - bounds.left - 8;
+      else if (item.right > bounds.right - 8) tabs.scrollLeft += item.right - bounds.right + 8;
+    };
+    reveal();
+    const Observer = globalThis.ResizeObserver;
+    if (!Observer) return;
+    const observer = new Observer(reveal);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [accessTask, activeTab]);
 
   // Page changes push history; route navigation preserves editor leave guards.
   const switchTab = (next) => {
@@ -107,7 +129,10 @@ export function SettingsView({
   };
 
   return html`
-    <div class="settings-view">
+    <div
+      ref=${shell}
+      class=${`settings-view${accessTask ? " settings-view--access-task" : ""}`}
+    >
       <div class="settings-header">
         <div>
           <h1 class="settings-title">${t("settings.title")}</h1>

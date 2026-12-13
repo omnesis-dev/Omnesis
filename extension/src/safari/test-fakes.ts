@@ -63,11 +63,17 @@ export class FakeNativeApp {
   allowsPreviews = true;
   readonly requests: NativeRequest[] = [];
   statusReads = 0;
+  /** What each website-access report said, in order. */
+  readonly accessReports: boolean[] = [];
 
   readonly send = (message: NativeMessage): Promise<unknown> => {
     if (message.type === "status") {
       this.statusReads += 1;
       return Promise.resolve(this.pairing ? { paired: true, ...this.pairing } : { paired: false });
+    }
+    if (message.type === "access") {
+      this.accessReports.push(message.websites);
+      return Promise.resolve({ ok: true });
     }
     if (!this.pairing || message.deviceId !== this.pairing.deviceId) {
       return Promise.resolve({ ok: false, reason: "unpaired" });

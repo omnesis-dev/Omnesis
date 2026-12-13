@@ -70,6 +70,7 @@ import {
   setupKeys,
   sortSuppliedSettings,
 } from "./add-settings.js";
+import { gatewaySpeaksSourceSettings } from "./source-settings.js";
 import type { ConfiguredSourcesSnapshot, SerializedDescriptor } from "../utils.js";
 import type { MultiDeviceMode } from "@omnesis/types";
 
@@ -816,6 +817,25 @@ export async function runMultiCollectorAddFlow(
     };
     await runAddFlow(addCtx, id, undefined, deps);
   }
+}
+
+/**
+ * Why `host`, the device a source is being added on, cannot take `names`
+ * while adding it, or null when it can or nothing is asked of it. Only a
+ * collector that announces the settings contract applies settings beyond the
+ * form before the first sync; one that announces nothing, or an older one,
+ * would have the add refused by the gateway. A host the device listing does
+ * not name is left to the gateway.
+ */
+export function addTimeSettingsRefusal(
+  host: Pick<AdminDeviceEntry, "name" | "capabilities"> | undefined,
+  names: readonly string[],
+): string | null {
+  if (names.length === 0 || !host || host.capabilities?.sourceSettings) return null;
+  return (
+    `${host.name} runs a collector too old to apply ${names.join(", ")} while adding a source. ` +
+    `Update it, or add the source without them and change them afterwards with omnesis sources settings.`
+  );
 }
 
 /**
@@ -1580,6 +1600,46 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
     }
   }
 
+  // Settings the form does not ask for, given on the command line: checked on
+  // the collector's machine when the source says only it can, as the form's
+  // are.
+  const formNames = new Set(formParams.map((param) => param.name));
+  const advancedKeys = new Map(setupKeys(descriptor).map((key) => [key.key, key]));
+  for (const [name, given] of Object.entries(supplied.params)) {
+    if (formNames.has(name)) continue;
+    const key = advancedKeys.get(name);
+    const value =
+      key?.type === "path" && given !== ""
+        ? pathValueForCollector(given, ctx.collectorHostname)
+        : given;
+    if (key?.hostCheck) {
+      const err = await validateParam(ctx, descriptor.id, name, value);
+      if (err) refuseParam(err, key.type === "path" && value !== "" ? value : null);
+    }
+    params[name] = value;
+  }
+  // Omnesis's own settings go with the add so the first sync honours them. An
+  // older gateway would drop them without a word, so it is asked first.
+  const omnesisSettings = supplied.settings;
+  if (Object.keys(omnesisSettings).length > 0 && !(await gatewaySpeaksSourceSettings())) {
+    throw new CliError(
+      `${c.red}This gateway is too old to apply ${Object.keys(omnesisSettings).join(", ")} while adding a source. ` +
+        `Update it, or add the source without them and change them afterwards with omnesis sources settings.${c.reset}`,
+      EXIT_USER_ERROR,
+    );
+  }
+  // A collector built before the settings contract cannot apply them either;
+  // the gateway would refuse the add, so say so before any sign-in.
+  const beyondForm = [
+    ...Object.keys(omnesisSettings),
+    ...Object.keys(supplied.params).filter((name) => !formNames.has(name)),
+  ];
+  const tooOld = addTimeSettingsRefusal(
+    ctx.devices.find((d) => d.id === ctx.deviceId),
+    beyondForm,
+  );
+  if (tooOld) throw new CliError(`${c.red}${tooOld}${c.reset}`, EXIT_USER_ERROR);
+
   // Resolve account IDs (auth flow / local discover / "local")
   let accountIds: string[] | undefined;
 
@@ -1831,6 +1891,7 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
           descriptorId: descriptor.id,
           accountIds: fresh,
           params: Object.keys(params).length > 0 ? params : undefined,
+          ...(Object.keys(omnesisSettings).length > 0 ? { settings: omnesisSettings } : {}),
         }),
       }),
     );

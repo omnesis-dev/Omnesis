@@ -13,6 +13,7 @@ import {
   type SourceConformanceOptions,
 } from "@omnesis/source-sdk/testing";
 import {
+  mergeContractDeclarations,
   resolveSourceState,
   type SourceDefinition,
   type SourceInstance,
@@ -246,6 +247,24 @@ const current: Record<string, unknown> = {
     lastSnapshotAt: timestamp,
     snapshot: { ids: { documents: ["3", "7", "9"] } },
   },
+  beeper: {
+    v: 1,
+    accounts: { linkedin: { watermark: 700, recent: { "!chat-1:beeper.example": 690 } } },
+    pass: {
+      queue: ["instagramgo"],
+      walk: {
+        account: "linkedin",
+        floor: 600,
+        target: 900,
+        listing: true,
+        listCursor: "opaque-cursor",
+        pending: [{ chatId: "!chat-2:beeper.example", activityAt: 850 }],
+        seen: { "!chat-3:beeper.example": 880 },
+      },
+      skipped: 1,
+      truncated: 0,
+    },
+  },
   kondo: {
     v: 1,
     watermark: 700,
@@ -304,6 +323,22 @@ const historical: Record<string, unknown> = {
 // Other cursors an install could hold besides the current fixture. Each must
 // resume as itself, whether stored bare or in the envelope the host writes.
 const installed: Record<string, Record<string, Record<string, unknown>>> = {
+  beeper: {
+    // Between cycles: each account's watermark and its chats inside the late-arrival window.
+    settled: {
+      v: 1,
+      accounts: {
+        linkedin: { watermark: 700, recent: { "!chat-1:beeper.example": 690 } },
+        instagramgo: { watermark: 650, recent: {} },
+      },
+    },
+    // A first cycle between two accounts: one walked, one still queued.
+    bootstrap: {
+      v: 1,
+      accounts: { linkedin: { watermark: 650, recent: {} } },
+      pass: { queue: ["instagramgo"], skipped: 0, truncated: 0 },
+    },
+  },
   kondo: {
     // Between cycles: only the watermark.
     settled: { v: 1, watermark: 700 },
@@ -561,6 +596,28 @@ describe("registered provider contract conformance", () => {
         .map((source) => source.id)
         .sort(),
     ).toEqual(Object.keys(historical).sort());
+  });
+
+  it("every registered source declares the revision of its output", () => {
+    // The revision is stored on every document a source writes and only ever
+    // rises, so each source states its own rather than inheriting a default
+    // nobody chose: a source that starts writing something new raises it in
+    // the same change, and this is where a forgotten declaration surfaces.
+    const undeclared = allDefinitions.flatMap((definition) =>
+      "sources" in definition
+        ? definition.sources
+            .filter(
+              (source) =>
+                mergeContractDeclarations(definition.contract, source.contract)?.outputRevision ===
+                undefined,
+            )
+            .map((source) => source.id)
+        : definition.contract?.outputRevision === undefined
+          ? [definition.id]
+          : [],
+    );
+    expect(allDefinitions.length).toBeGreaterThan(10);
+    expect(undeclared).toEqual([]);
   });
 
   for (const definition of allDefinitions) {

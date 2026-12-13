@@ -28,6 +28,7 @@ export interface KondoContext {
 
 const settings = config.object({
   historyDays: config.number({
+    change: "resync",
     label: "Initial history in days",
     help: "How far back the first sync reads conversations. Leave it at the default to read a year; indexed history does not expire.",
     default: DEFAULT_HISTORY_DAYS,

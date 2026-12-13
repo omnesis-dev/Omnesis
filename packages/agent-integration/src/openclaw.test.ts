@@ -8,11 +8,13 @@ import { isToolResultError } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { writePrivateFixture as writeFileSync } from "../test/private-fixtures.js";
 
+import { startFictionalGateway } from "../test/fictional-mcp-gateway.js";
 import { AgentIntegrationClient } from "./client.js";
 import {
   firingAnswerConversationHandle,
   firingAnswerRequestId,
   integrationAnswerRequestId,
+  AnswerTaskPendingError,
 } from "./answer-wait.js";
 import {
   GatewayRequestTimeoutError,
@@ -26,7 +28,11 @@ import {
   SESSION_ROUTE_CHANNEL,
 } from "./openclaw-completion-routes.js";
 import { DurableTranscriptIngestor } from "./ingestion.js";
-import { NativeAnswerMcpClient } from "./native-answer-mcp.js";
+import {
+  ANSWER_PENDING_META_KEY,
+  NATIVE_CONVERSATION_META_KEY,
+  NativeAnswerMcpClient,
+} from "./native-answer-mcp.js";
 import { type IntegrationOAuthProvider, SerializedIntegrationAuthProvider } from "./oauth.js";
 import {
   identityFromSession,
@@ -144,7 +150,15 @@ describe("who owns an answer's identity", () => {
 });
 
 describe("answer completion transport during a rolling upgrade", () => {
-  async function setupCompletion(chat = false) {
+  async function setupCompletion(
+    chat = false,
+    duringStart?: (context: {
+      delivery: AnswerCompletionDelivery;
+      run: () => Promise<void>;
+      stateDir: string;
+      fake: ReturnType<typeof api>;
+    }) => Promise<void>,
+  ) {
     const stateDir = mkdtempSync(join(tmpdir(), "omnesis-openclaw-completion-transport-"));
     tempDirs.push(stateDir);
     mkdirSync(join(stateDir, "omnesis"));
@@ -183,7 +197,6 @@ describe("answer completion transport during a rolling upgrade", () => {
       start(context: { stateDir: string; logger: { warn(message: string): void } }): Promise<void>;
       stop(): Promise<void>;
     };
-    await service.start({ stateDir, logger: { warn: vi.fn() } });
     const routes = new OpenClawCompletionRoutes(
       join(stateDir, "omnesis", "answer-completion-routes.sqlite"),
     );
@@ -225,8 +238,105 @@ describe("answer completion transport during a rolling upgrade", () => {
       taskId: "task_completion",
       nativeConversationId: "native_completion",
     };
-    return { fake, service, delivery, stateDir, run: () => completionStarter!(delivery) };
+    const run = () => completionStarter!(delivery);
+    const starting = service.start({ stateDir, logger: { warn: vi.fn() } });
+    try {
+      await duringStart?.({ delivery, run, stateDir, fake });
+      await starting;
+    } catch (error) {
+      await starting.catch(() => {});
+      await service.stop();
+      throw error;
+    }
+    return { fake, service, delivery, stateDir, run };
   }
+
+  test("retries the same held chat completion after startup without losing or duplicating it", async () => {
+    let releaseHealth!: () => void;
+    const healthGate = new Promise<void>((resolve) => {
+      releaseHealth = resolve;
+    });
+    vi.spyOn(PinnedGatewayHttpClient.prototype, "requestJson").mockImplementation(async () => {
+      await healthGate;
+      return { status: "ok", experimental: false };
+    });
+    vi.spyOn(NativeAnswerMcpClient.prototype, "listTools").mockResolvedValue([]);
+    vi.spyOn(SerializedIntegrationAuthProvider.prototype, "renew").mockResolvedValue();
+    vi.spyOn(NativeAnswerMcpClient.prototype, "getTask").mockResolvedValue({
+      workflowId: "wf_fictional",
+      conversationId: "conv_fictional",
+      taskId: "task_completion",
+      status: "released",
+      releaseId: "release_fictional",
+      answer: "Fictional approved answer.",
+    });
+    let inbox: DurableIntegrationInbox | undefined;
+    try {
+      const { fake, service, delivery, run } = await setupCompletion(true, async (context) => {
+        inbox = new DurableIntegrationInbox(
+          join(context.stateDir, "omnesis", "integration.sqlite"),
+        );
+        try {
+          // The v4 delivery can arrive as soon as its socket connects, while
+          // the public capability probe still holds the service's current slot.
+          inbox.prepareAnswerCompletion(context.delivery);
+          await expect(
+            inbox.commitAnswerCompletion(context.delivery.deliveryId, context.run),
+          ).rejects.toThrow("integration service is not running");
+          expect(inbox.getAnswerCompletionState(context.delivery.deliveryId)).toBe("starting");
+          expect(context.fake.runtime.subagent.run).not.toHaveBeenCalled();
+        } finally {
+          releaseHealth();
+        }
+      });
+      try {
+        // The gateway already retries failed commits with this same identity.
+        // Preserve the finite ambiguous-start budget rather than refunding it.
+        await expect(
+          inbox!.commitAnswerCompletion(delivery.deliveryId, run),
+        ).resolves.toMatchObject({ status: "accepted", duplicate: false });
+        await expect(
+          inbox!.commitAnswerCompletion(delivery.deliveryId, run),
+        ).resolves.toMatchObject({ status: "accepted", duplicate: true });
+        expect(fake.runtime.subagent.run).toHaveBeenCalledTimes(1);
+        expect(fake.runtime.subagent.run).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionKey: "agent:main:telegram:dm:fictional",
+            idempotencyKey: `answer-completion:${delivery.deliveryId}`,
+            assertCurrent: expect.any(Function),
+          }),
+        );
+      } finally {
+        await service.stop();
+      }
+    } finally {
+      releaseHealth();
+      inbox?.close();
+    }
+  });
+
+  test("keeps stopped completion attempts bounded without invoking the native host", async () => {
+    vi.spyOn(NativeAnswerMcpClient.prototype, "listTools").mockResolvedValue([]);
+    vi.spyOn(PinnedGatewayHttpClient.prototype, "requestJson").mockResolvedValue({ status: "ok" });
+    vi.spyOn(SerializedIntegrationAuthProvider.prototype, "renew").mockResolvedValue();
+    const { fake, service, delivery, stateDir, run } = await setupCompletion(true);
+    await service.stop();
+    const inbox = new DurableIntegrationInbox(join(stateDir, "omnesis", "integration.sqlite"));
+    try {
+      inbox.prepareAnswerCompletion(delivery);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await expect(inbox.commitAnswerCompletion(delivery.deliveryId, run)).rejects.toThrow(
+          "integration service is not running",
+        );
+      }
+      await expect(inbox.commitAnswerCompletion(delivery.deliveryId, run)).rejects.toMatchObject({
+        name: "AmbiguousDeliveryError",
+      });
+      expect(fake.runtime.subagent.run).not.toHaveBeenCalled();
+    } finally {
+      inbox.close();
+    }
+  });
 
   test("retrieves a completion through the installation OAuth principal", async () => {
     const tokens: string[] = [];
@@ -1854,13 +1964,26 @@ describe("OpenClaw plugin registration", () => {
   }, 30_000);
 
   test("a conversational pending retry reuses its identifier across different tool calls", async () => {
+    let pending = true;
+    const gateway = await startFictionalGateway(["answer"], () =>
+      pending
+        ? { status: "pending", taskId: "task_fictional" }
+        : {
+            status: "released",
+            taskId: "task_fictional",
+            workflowId: "workflow_fictional",
+            conversationId: "conversation_fictional",
+            releaseId: "release_fictional",
+            answer: "A fictional answer.",
+          },
+    );
     const stateDir = mkdtempSync(join(tmpdir(), "omnesis-openclaw-conversation-pending-"));
     tempDirs.push(stateDir);
     mkdirSync(join(stateDir, "omnesis"));
     writeFileSync(
       join(stateDir, "omnesis", "integration.json"),
       JSON.stringify({
-        gatewayUrl: "http://127.0.0.1:1",
+        gatewayUrl: gateway.url,
         deliveryToken: "omn_fictional_delivery",
         ingestionToken: "omn_fictional_ingestion",
         managementToken: "omn_fictional_management",
@@ -1875,11 +1998,6 @@ describe("OpenClaw plugin registration", () => {
     vi.spyOn(DurableTranscriptIngestor.prototype, "start").mockImplementation(() => {});
     vi.spyOn(AgentIntegrationClient.prototype, "stop").mockResolvedValue();
     vi.spyOn(DurableTranscriptIngestor.prototype, "stop").mockResolvedValue();
-    const postJson = vi
-      .spyOn(NativeAnswerMcpClient.prototype, "postJson")
-      .mockRejectedValue(
-        new IntegrationHttpError(409, "still running", undefined, "ANSWER_IN_PROGRESS"),
-      );
     const fake = api("full");
     registerOpenClawIntegration(fake as never);
     const service = fake.services[0] as {
@@ -1893,27 +2011,44 @@ describe("OpenClaw plugin registration", () => {
       execute(id: string, input: Record<string, unknown>): Promise<unknown>;
     };
 
-    await expect(
-      tool.execute("first-tool-call", { question: "A fictional question?", timeoutMs: 20 }),
-    ).resolves.toMatchObject({ details: { pending: true } });
-    const firstRequestIds = postJson.mock.calls.map(
-      (call) => (call[1] as { clientRequestId: string }).clientRequestId,
-    );
-    expect(new Set(firstRequestIds).size).toBe(1);
-    postJson.mockResolvedValueOnce({ status: "released", answer: "A fictional answer." });
-    await expect(
-      tool.execute("second-tool-call", { question: "A fictional question?", timeoutMs: 20 }),
-    ).resolves.toMatchObject({ details: { response: { status: "released" } } });
-    const secondRequestId = (
-      postJson.mock.calls.at(-1)?.[1] as { clientRequestId: string } | undefined
-    )?.clientRequestId;
-    expect(secondRequestId).toBe(firstRequestIds[0]);
-    await service.stop();
+    try {
+      // Exercise the real SDK negotiation and both pending tool methods; a
+      // submission-only mock would leave status polling outside this fixture.
+      await expect(
+        tool.execute("first-tool-call", { question: "A fictional question?", timeoutMs: 6_000 }),
+      ).resolves.toMatchObject({ details: { pending: true, taskId: "task_fictional" } });
+      const firstAsk = gateway.calls.find((call) => call.name === "ask_omnesis")!;
+      expect(firstAsk.args.requestId).toEqual(expect.any(String));
+      expect(gateway.calls.some((call) => call.name === "get_answer_status")).toBe(true);
+      expect(gateway.calls.filter((call) => call.name === "get_answer_status")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ args: expect.objectContaining({ taskId: "task_fictional" }) }),
+        ]),
+      );
+      pending = false;
+      await expect(
+        tool.execute("second-tool-call", { question: "A fictional question?", timeoutMs: 6_000 }),
+      ).resolves.toMatchObject({ details: { response: { status: "released" } } });
+      const asks = gateway.calls.filter((call) => call.name === "ask_omnesis");
+      expect(asks).toHaveLength(2);
+      expect(asks[1]!.args.requestId).toBe(firstAsk.args.requestId);
+      const nativeIds = gateway.calls.map((call) => {
+        expect(call.meta).toMatchObject({ [ANSWER_PENDING_META_KEY]: true });
+        return (call.meta as Record<string, unknown>)[NATIVE_CONVERSATION_META_KEY];
+      });
+      expect(nativeIds[0]).toEqual(expect.any(String));
+      expect(new Set(nativeIds).size).toBe(1);
+    } finally {
+      await service.stop();
+      await gateway.close();
+    }
   });
 
   test.each(["context", "store", "unavailable"] as const)(
     "captures session identity from %s without accepting model routing",
     async (identitySource) => {
+      // identity assertions need an unelapsed default submission budget.
+      vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
       const stateDir = mkdtempSync(join(tmpdir(), "omnesis-openclaw-ordinary-answer-"));
       tempDirs.push(stateDir);
       mkdirSync(join(stateDir, "omnesis"));

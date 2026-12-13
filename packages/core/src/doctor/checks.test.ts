@@ -2556,3 +2556,49 @@ describe("storage footprint", () => {
     expect(findCheck(report.checks, "storage.db")?.message).toBe("Gateway DB size: 2.0 GB");
   });
 });
+
+describe("content protection", () => {
+  const summary = (
+    state: "pending" | "running" | "complete" | "blocked",
+    problems: { code: string; path: string; message: string }[] = [],
+  ) => ({ dbSizeBytes: null, contentProtection: { state, examined: 3, total: 10, problems } });
+
+  test("says nothing where encryption is not required", () => {
+    const report = evaluateDoctor({ ...healthyData(), overall: { dbSizeBytes: null } });
+    expect(findCheck(report.checks, "security.contentProtection")).toBeUndefined();
+  });
+
+  test("reports progress while the background pass runs", () => {
+    const report = evaluateDoctor({ ...healthyData(), overall: summary("running") });
+    const check = findCheck(report.checks, "security.contentProtection");
+    expect(check?.status).toBe("pass");
+    expect(check?.message).toContain("3 of 10 files");
+  });
+
+  test("groups files it could not protect into one warning per kind", () => {
+    const report = evaluateDoctor({
+      ...healthyData(),
+      overall: summary("complete", [
+        { code: "linked-file", path: "OMNESIS.md", message: "Replace the link." },
+        { code: "hard-linked-file", path: "conversations/a.json", message: "Remove the link." },
+        { code: "hard-linked-file", path: "conversations/b.json", message: "Remove the link." },
+      ]),
+    });
+    expect(findCheck(report.checks, "security.contentProtection.linked-file")?.status).toBe("warn");
+    const hard = findCheck(report.checks, "security.contentProtection.hard-linked-file");
+    expect(hard?.message).toBe("Not encrypted at rest: conversations/a.json, conversations/b.json");
+    expect(report.ok).toBe(true);
+  });
+
+  test("fails while the key is locked and plaintext remains", () => {
+    const report = evaluateDoctor({
+      ...healthyData(),
+      overall: summary("blocked", [
+        { code: "key-unavailable", path: "conversations/a.json", message: "Unlock the keyring." },
+      ]),
+    });
+    expect(findCheck(report.checks, "security.contentProtection.key-unavailable")?.status).toBe(
+      "fail",
+    );
+  });
+});

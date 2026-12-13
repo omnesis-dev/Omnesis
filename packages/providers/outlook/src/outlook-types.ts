@@ -93,6 +93,8 @@ export interface GraphMessage {
 export interface GraphMailFolder {
   id: string;
   displayName: string;
+  /** The folder this one sits in; a top-level folder names the mailbox's hidden root. */
+  parentFolderId?: string;
   wellKnownName?: string;
   totalItemCount: number;
   childFolderCount: number;

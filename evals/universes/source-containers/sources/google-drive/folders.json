@@ -1,0 +1,17 @@
+[
+  {
+    "id": "drive-observatory",
+    "name": "Observatory",
+    "parentIds": []
+  },
+  {
+    "id": "drive-guides",
+    "name": "Guides",
+    "parentIds": ["drive-observatory"]
+  },
+  {
+    "id": "drive-closed",
+    "name": "Closed lab",
+    "parentIds": []
+  }
+]

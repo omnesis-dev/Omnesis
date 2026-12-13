@@ -28,6 +28,7 @@ import dev.omnesis.android.transport.dto.CloudRelayStatus
 import dev.omnesis.android.transport.dto.CloudRelayTunnel
 import dev.omnesis.android.transport.dto.DeviceEnrollmentSettings
 import dev.omnesis.android.ui.settings.CloudAccountContent
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,6 +118,17 @@ class CloudAccountScreenshotTest {
     @Test
     @Config(qualifiers = TALL)
     fun not_connected_large_text() = capture("not-connected-large", shown(fresh), large = true)
+
+    /** The relay's sign-up policy, as the gateway reports it before it is on an account. */
+    private fun signup(flag: String) = fresh.copy(signup = JsonObject(mapOf(flag to JsonPrimitive(true))))
+
+    @Test fun invite_only_keeps_signing_in_and_points_at_the_portal() = capture("invite-only", shown(signup("inviteOnly")))
+
+    @Test fun closed_offers_only_an_existing_account() = capture("closed", shown(signup("closed")))
+
+    @Test
+    @Config(qualifiers = TALL)
+    fun closed_large_text() = capture("closed-large", shown(signup("closed")), large = true)
 
     @Test fun waiting_shows_the_code_for_another_device() = capture(
         "waiting",

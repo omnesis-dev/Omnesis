@@ -260,6 +260,42 @@ struct PrivacyApprovalOffers {
     func next(in approvals: [PrivacyApprovalSummary]) -> PrivacyApprovalSummary? {
         approvals.first { $0.status == .pending && !offered.contains($0.id) }
     }
+
+    /// The next decision to offer, one at a time. Held answers go first: an
+    /// agent is waiting on each. Watch requests follow in the order they
+    /// arrived, then changes to watches' instructions.
+    func next(
+        answers: [PrivacyApprovalSummary],
+        watchRequests: [PrivacySubscriptionApprovalSummary],
+        instructionChangeWatchIds: [String]
+    )
+        -> PrivacyApprovalOffer? {
+        if let answer = next(in: answers) { return .answer(id: answer.id) }
+        let request = watchRequests
+            .filter { $0.status == "pending" && !offered.contains($0.id) }
+            .min { $0.createdAt < $1.createdAt }
+        if let request { return .watchRequest(id: request.id) }
+        return instructionChangeWatchIds
+            .map { PrivacyApprovalOffer.instructionChange(watchId: $0) }
+            .first { !offered.contains($0.key) }
+    }
+}
+
+/// One waiting decision the app can open on its own.
+enum PrivacyApprovalOffer: Equatable {
+    case answer(id: String)
+    case watchRequest(id: String)
+    /// A change an agent asked for to what its watch does when it fires.
+    case instructionChange(watchId: String)
+
+    /// What `PrivacyApprovalOffers` remembers it by. An approval is
+    /// remembered by its id, as a notification tap names it.
+    var key: String {
+        switch self {
+        case .answer(let id), .watchRequest(let id): id
+        case .instructionChange(let watchId): "watch-instructions:\(watchId)"
+        }
+    }
 }
 
 /// A confirmed waiting review handed across Settings' asynchronous sheet dismissal.
@@ -267,6 +303,8 @@ struct PrivacyApprovalHandoff {
     let approvalId: String
     let pairing: Pairing
     let navigationRevision: UInt64
+    /// Which kind of decision it is; an answer when not said.
+    var offer: PrivacyApprovalOffer?
 
     func isCurrent(pairing: Pairing?, navigationRevision: UInt64, capturePending: Bool) -> Bool {
         self.pairing == pairing && self.navigationRevision == navigationRevision && !capturePending

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { waitForAnswerSubmission } from "../mcp/answer-wait.js";
 import { BadRequestError, ConflictError } from "./errors.js";
+import type { PendingAnswerMcpResponse } from "../mcp/answer-server.js";
 import type { AnswerService } from "../privacy/answer-service.js";
 import type { AnswerProfileReport } from "../privacy/answer-profile.js";
 import type {
@@ -19,6 +21,8 @@ export type DeviceAnswerAuthority = NonNullable<RecordAnswerEgressInput["deviceA
 export interface AnswerEgressOptions {
   /** MCP status calls may wait on a hold before recording their single egress. */
   waitSeconds?: number;
+  /** Only clients explicitly declaring receipt support accept a pending result. */
+  allowPending?: boolean;
   mcpInvocationAudit?: McpToolInvocationAuditInput;
   deviceAnswerAuthority?: DeviceAnswerAuthority;
   /** The caller declared it accepts citations; see `AnswerResponseShape`. */
@@ -86,8 +90,18 @@ export async function submitAnswerBoundaryWithProfile(
   endpoint: AnswerEgressEndpoint,
   signal?: AbortSignal,
   egressOptions: AnswerEgressOptions = {},
-): Promise<{ egress: RecordedAnswerEgress; profile: AnswerProfileReport | null }> {
-  const { response, profile } = await service.answerWithProfile({ ownerId, ...input });
+): Promise<{
+  egress: RecordedAnswerEgress | { response: PendingAnswerMcpResponse };
+  profile: AnswerProfileReport | null;
+}> {
+  const { response, profile } =
+    egressOptions.allowPending === true
+      ? await waitForAnswerSubmission(service, { ownerId, ...input })
+      : await service.answerWithProfile({ ownerId, ...input });
+  if (response.status === "pending") {
+    signal?.throwIfAborted();
+    return { egress: { response }, profile: null };
+  }
   const egress = await releaseAnswerBoundary(
     service,
     response.taskId,
@@ -97,6 +111,32 @@ export async function submitAnswerBoundaryWithProfile(
     egressOptions,
   );
   return { egress, profile };
+}
+
+/** Running-task receipts contain no candidate content and are scoped to their owner. */
+export async function getMcpAnswerBoundary(
+  service: AnswerService,
+  taskId: string,
+  ownerId: string,
+  signal?: AbortSignal,
+  options: AnswerEgressOptions = {},
+): Promise<RecordedAnswerEgress | { response: PendingAnswerMcpResponse }> {
+  if (options.allowPending !== true)
+    return getAnswerBoundary(service, taskId, ownerId, "/mcp", signal, options);
+  const response = options.waitSeconds
+    ? await service.getResponse(taskId, ownerId, {
+        waitSeconds: options.waitSeconds,
+        signal,
+        waitForGeneration: true,
+      })
+    : await service.getResponse(taskId, ownerId);
+  signal?.throwIfAborted();
+  if (!response) {
+    const pending = service.getPendingTask(taskId, ownerId);
+    if (pending) return { response: pending };
+    throw new ConflictError("Answer task has not reached a release decision.");
+  }
+  return releaseAnswerBoundary(service, taskId, ownerId, "/mcp", signal, options);
 }
 
 export async function getAnswerBoundary(
@@ -125,9 +165,10 @@ async function releaseAnswerBoundary(
   if (signal?.aborted) {
     throw new ConflictError("Answer task completed after the client disconnected.");
   }
+  const { allowPending: _allowPending, ...recordOptions } = options;
   const egress = options.release
     ? await options.release(taskId)
-    : await service.recordEgress(taskId, ownerId, endpoint, options);
+    : await service.recordEgress(taskId, ownerId, endpoint, recordOptions);
   if (!egress) throw new ConflictError("Answer task has not reached a release decision.");
   return egress;
 }

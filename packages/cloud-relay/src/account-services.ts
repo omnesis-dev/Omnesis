@@ -13,6 +13,8 @@ import { ConnectCodes } from "./connect-codes.js";
 import { ConnectHttp } from "./connect-http.js";
 import { GatewaySignup, type SignupConfiguration } from "./gateway-signup.js";
 import { GatewaySignupHttp } from "./gateway-signup-http.js";
+import { GATEWAY_SIGNUP_PATH } from "./gateway-signup-contract.js";
+import { SignupPolicySource } from "./signup-policy.js";
 import { InviteHttp } from "./invite-http.js";
 import { GatewayDirectory } from "./gateway-directory.js";
 import { NativeAccountAuthentication } from "./native-account-authentication.js";
@@ -58,6 +60,9 @@ export class AccountServices {
   private readonly signup?: GatewaySignup;
   private readonly signupHttp?: GatewaySignupHttp;
   private readonly inviteHttp?: InviteHttp;
+  private readonly policy: SignupPolicySource;
+  /** Whether the operator chose a sign-up policy (env, invite keys or a flag). */
+  private readonly chosen: boolean;
   constructor(
     private readonly options: {
       origin: string;
@@ -88,9 +93,18 @@ export class AccountServices {
     },
   ) {
     const accounts = options.accounts.identities;
-    const signupPolicy = options.configuration.signup?.policy ?? "closed";
-    // Under `closed` no sign-up reaches account creation at all; under `invite` each must bring one.
-    accounts.invitesRequired = signupPolicy === "invite";
+    const signupConfiguration = options.configuration.signup ?? { policy: "closed" };
+    this.policy = new SignupPolicySource({
+      configured: signupConfiguration.policy,
+      flag: signupConfiguration.flag,
+      store: accounts.signupPolicyStore,
+    });
+    const policy = () => this.policy.current();
+    // A relay whose operator chose no sign-up policy keeps public sign-up shut but lets gateways
+    // the operator registered create accounts from their own pages. A chosen policy governs every
+    // path that creates an account, inside the transaction that creates it.
+    const chosen = (this.chosen = options.configuration.signup !== undefined);
+    accounts.signupPolicy = chosen ? policy : () => "open";
     const linkedOwners = (account: string) =>
       accounts
         .gatewayLinks(account)
@@ -276,7 +290,8 @@ export class AccountServices {
       });
       this.signup = new GatewaySignup({
         origin: options.origin,
-        configuration: options.configuration.signup ?? { policy: "closed" },
+        configuration: signupConfiguration,
+        policy,
         inviteRedeemed: (id) => accounts.inviteRedeemed(id),
         authority: options.configuration.enrollmentAuthority,
         sessions: options.sessions,
@@ -293,12 +308,14 @@ export class AccountServices {
         linkAccount,
         setDisplayName: (owner, name) => options.accounts.setGatewayDisplayName(owner, name),
       });
-      if (signupPolicy === "invite") this.inviteHttp = new InviteHttp(options.origin);
+      // An invite link someone holds opens its page under every policy, which says what applies now.
+      if (signupConfiguration.invites) this.inviteHttp = new InviteHttp(options.origin);
       this.signupHttp = new GatewaySignupHttp({
         signup: this.signup,
         admission: options.admission,
         ownerAdmission,
         authenticateOwner: options.authenticateOwner,
+        served: chosen,
       });
     }
     this.desktop = new DesktopAccountBrowser({
@@ -341,14 +358,18 @@ export class AccountServices {
       desktop: this.desktop,
       signup: this.signup,
       portal: this.portal,
-      // Under `invite`, a new account comes only from gateway sign-up, which checks the invite: a
-      // registered gateway that never linked one could otherwise create accounts from its own page.
+      // A registered gateway that never linked an account may create one from its own page only
+      // where the policy lets anyone, or no policy was chosen: under `invite` a new account comes
+      // only from gateway sign-up, which checks the invite, and under `closed` none is created.
       signupAdmission: (id, cookie) =>
-        id && !accounts.invitesRequired ? this.browser?.signupAdmission(id, cookie) : undefined,
+        id && (chosen ? policy() === "open" : true)
+          ? this.browser?.signupAdmission(id, cookie)
+          : undefined,
     });
   }
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    if (this.policyApplies(req)) await this.policy.refresh();
     return (
       Boolean(this.options.configuration.associations?.handle(req, res)) ||
       (await this.desktopHttp.handle(req, res)) ||
@@ -364,12 +385,13 @@ export class AccountServices {
   googleContext(req: IncomingMessage) {
     return this.web.googleContext(req);
   }
-  completeGoogle(
+  async completeGoogle(
     token: string,
     nonce: string,
     context: string | undefined,
     request: IncomingMessage,
   ) {
+    await this.policy.refresh();
     return this.web.completeGoogle(token, nonce, context, request);
   }
   googleFailure(context: string | undefined): string {
@@ -378,9 +400,26 @@ export class AccountServices {
   googleRetry(req: IncomingMessage): string {
     return this.web.googleRetry(req);
   }
-  /** Whether a new gateway can connect here from a sign-in alone. */
+  /**
+   * Whether a new gateway can connect here from a sign-in alone: to an account it creates when the
+   * sign-up policy allows one, and always to an account that already exists. Only where the
+   * operator chose a sign-up policy.
+   */
   signupOpen(): boolean {
-    return this.signup?.enabled() ?? false;
+    return this.signup !== undefined && this.chosen;
+  }
+  /**
+   * Requests whose answer depends on the sign-up policy: a gateway's sign-up and invite checks, and
+   * the account pages' session read and sign-ins, any of which may create an account.
+   */
+  private policyApplies(req: IncomingMessage): boolean {
+    if (!this.policy.dynamic()) return false;
+    const path = new URL(req.url!, "https://relay.invalid").pathname;
+    return (
+      path.startsWith(GATEWAY_SIGNUP_PATH + "/") ||
+      (path === "/_relay/account/api/session" && req.method === "GET") ||
+      (path.startsWith("/_relay/account/") && req.method === "POST")
+    );
   }
   close(): void {
     this.authentication.close();

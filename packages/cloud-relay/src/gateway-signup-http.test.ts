@@ -846,9 +846,10 @@ test("a Google press the browser doesn't label same-origin returns to the sign-u
 test("an existing account signs in with a passkey and connects without an invite", async () => {
   // An invite-only relay lets in any account it has, even one with no gateway yet.
   const allowed = await fixture(inviteOnly());
-  allowed.identities.invitesRequired = false;
+  const policy = allowed.identities.signupPolicy;
+  allowed.identities.signupPolicy = () => "open";
   const existing = allowed.identities.signInFederated("google", "a".repeat(64));
-  allowed.identities.invitesRequired = true;
+  allowed.identities.signupPolicy = policy;
   const keyed = await registeredPasskey(allowed.identities, {
     accountId: existing,
     version: 1,
@@ -871,9 +872,10 @@ test("an existing account signs in with a passkey and connects without an invite
 
 test("a browser already signed in to an account can still create one with a passkey, which spends the invite", async () => {
   const f = await fixture(inviteOnly());
-  f.identities.invitesRequired = false;
+  const policy = f.identities.signupPolicy;
+  f.identities.signupPolicy = () => "open";
   const existing = f.identities.signInFederated("google", "a".repeat(64));
-  f.identities.invitesRequired = true;
+  f.identities.signupPolicy = policy;
   const keyed = await registeredPasskey(f.identities, { accountId: existing, version: 1 });
   // An earlier sign-in left this browser with a session for the existing account.
   const earlier = await f.launched();
@@ -1164,28 +1166,32 @@ test("a gateway ID that already has another owner is refused", async () => {
   expect((await f.start()).response.status).toBe(409);
 });
 
-test("with the closed policy every route says so clearly, and nothing else runs", async () => {
-  for (const signup of [undefined, { policy: "closed" as const }]) {
-    const f = await fixture(signup);
-    for (const path of ["start", "poll", "link", "cancel", "begin", "complete", "unknown"]) {
-      const response = await f.post(path, {});
-      expect(response.status, path).toBe(403);
-      expect(await response.json()).toEqual({
-        reason: "signup-closed",
-        message: "This relay is not accepting new gateways.",
-      });
-    }
-    // Nothing is an invite here, and there is no invite page.
+test("a closed relay says so, refuses every invite, and still lets an existing account connect", async () => {
+  {
+    const f = await fixture({ policy: "closed" });
+    expect(await (await fetch(`${f.url}/_relay/v3/signup/access`)).json()).toEqual({
+      signup: { closed: true },
+    });
+    // Without invite keys there is no invite page; any invite is told the relay is closed.
     expect(await (await f.post("invite", { invite: invite() })).json()).toEqual({
-      status: "invalid",
+      status: "closed",
     });
     expect((await fetch(`${f.url}/invite`)).status).toBe(404);
+    // Sign-up itself stays open, because signing in to an existing account goes through it.
+    const op = await f.launched();
+    expect(op.cookie).toContain("__Host-omnesis-signup-");
     const config = await fetch(`${f.url}/_relay/v2/config?gatewayId=${f.gatewayId}`);
-    expect(await config.json()).toMatchObject({ invitationRequired: true, signup: false });
+    expect(await config.json()).toMatchObject({ invitationRequired: true, signup: true });
   }
-  const open = await fixture({ policy: "open" });
-  const config = await fetch(`${open.url}/_relay/v2/config?gatewayId=${open.gatewayId}`);
-  expect(await config.json()).toMatchObject({ invitationRequired: true, signup: true });
+  // A relay whose operator chose no policy starts no sign-up from a gateway and says nothing of
+  // who may create an account.
+  const unchosen = await fixture(undefined);
+  expect(await (await fetch(`${unchosen.url}/_relay/v3/signup/access`)).json()).toEqual({});
+  const refused = await unchosen.start({}, "existing");
+  expect(refused.response.status).toBe(403);
+  expect(await refused.response.json()).toMatchObject({ reason: "signup-closed" });
+  const config = await fetch(`${unchosen.url}/_relay/v2/config?gatewayId=${unchosen.gatewayId}`);
+  expect(await config.json()).toMatchObject({ signup: false });
 });
 
 test("a relay without account services serves none of these surfaces", async () => {
@@ -1444,7 +1450,7 @@ test("the invite check answers a gateway and the relay's own page, and nobody el
   expect(await started.response.json()).toEqual({ error: "invite-invalid" });
 });
 
-test("an invite-only relay serves its invite page and says it is invite-only; other policies say nothing", async () => {
+test("an invite-only relay serves its invite page and says it is invite-only; a closed one says it is closed", async () => {
   const access = async (url: string, init?: RequestInit) =>
     fetch(`${url}/_relay/v3/signup/access`, init);
   const invited = await fixture(inviteOnly());
@@ -1462,12 +1468,18 @@ test("an invite-only relay serves its invite page and says it is invite-only; ot
   expect(page.status).toBe(200);
   expect(await page.text()).toContain("You're invited to Omnesis");
   expect((await fetch(`${invited.url}/invite/script.js`)).status).toBe(200);
-  for (const signup of [{ policy: "open" as const }, { policy: "closed" as const }, undefined]) {
+  for (const [signup, answer] of [
+    [{ policy: "open" as const }, {}],
+    [{ policy: "closed" as const }, { signup: { closed: true } }],
+    [undefined, {}],
+  ] as const) {
     const f = await fixture(signup);
     const reply = await access(f.url);
     expect(reply.status).toBe(200);
-    expect(await reply.json()).toEqual({});
-    expect(await relaySignupAccess(f.url, AbortSignal.timeout(5000))).toBeUndefined();
+    expect(await reply.json()).toEqual(answer);
+    expect(await relaySignupAccess(f.url, AbortSignal.timeout(5000))).toEqual(
+      "signup" in answer ? answer.signup : undefined,
+    );
     expect((await fetch(`${f.url}/invite`)).status).toBe(404);
   }
   // The routing configuration older gateways read strictly is unchanged.

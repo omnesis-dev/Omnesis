@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
   defineSource,
+  probeRootReadAccess,
   config as configSchema,
   expandHostPath,
   type SourceInstance,
@@ -265,6 +266,8 @@ async function parsePiSession(
   return {
     id: parsedHeader.id,
     cwd: parsedHeader.cwd,
+    // Pi records the working directory once, in the file's header.
+    startCwd: parsedHeader.cwd,
     name,
     model,
     parentSessionId: parentSessionId(parsedHeader.parentSession),
@@ -309,6 +312,25 @@ export default defineSource({
   name: "Pi Sessions",
   description: "Coding-agent conversations saved by Pi",
   provider: { id: "pi", name: "Pi" },
+  permissionRequirements: [
+    {
+      id: "conversation-folder",
+      kind: "selected-folder",
+      summary: "Allow access to the selected conversation folder",
+      scope: "Selected conversation source root",
+      blocking: true,
+      actions: [{ kind: "choose-folder" }, { kind: "retry-access" }],
+    },
+  ],
+  async probePermissionAccess({ params, signal }) {
+    // Resolving the default can read a private settings file; preflight requires an explicit folder instead.
+    const selected = params.sessionsPath || process.env.PI_CODING_AGENT_SESSION_DIR;
+    if (!selected) return { status: "unavailable" };
+    return probeRootReadAccess({
+      signal,
+      roots: [{ path: expandHostPath(selected) }],
+    });
+  },
   authType: "local",
   unitName: "conversation days",
   primaryCount: "documents",
@@ -316,6 +338,7 @@ export default defineSource({
   multiDevice: { mode: "partitioned" },
   conversational: true,
   contract: {
+    outputRevision: 2,
     // The host resolves the stored cursor against this before `sync` runs,
     // so an unrecognised value is refused as unreadable rather than read as
     // "no sessions yet".
@@ -326,10 +349,14 @@ export default defineSource({
   documentEventProfile: createLocalAgentSessionDocumentEventProfile({
     harnessId: "pi",
     agentName: "Pi",
+    projectFolderSince: 2,
   }),
+  resyncCost:
+    "Your Pi session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",
   icon: piIcon,
   config: configSchema.object({
     sessionsPath: configSchema.path({
+      change: "next-sync",
       label: "Sessions directory",
       help: "Where Pi writes session transcripts. Leave blank to use the location this machine already uses.",
       // Member-scoped: it names a directory on one machine. Two hosts running

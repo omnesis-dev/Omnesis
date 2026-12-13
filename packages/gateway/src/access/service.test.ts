@@ -198,3 +198,13 @@ describe("AccessService durable audit admission", () => {
     ).rejects.toThrow("capacity exhausted");
   });
 });
+
+describe("AccessService owner overview dispatch", () => {
+  test("dispatches filter metadata reads to the reader without a Lab opt-in", async () => {
+    const ordinary = new AccessService(db, {} as WriteGate).overview();
+    const filterAccessOverview = vi.fn(async () => ordinary);
+    const service = new AccessService(db, {} as WriteGate, { filterAccessOverview });
+    await expect(service.overviewForRequest()).resolves.toEqual(ordinary);
+    expect(filterAccessOverview).toHaveBeenCalledTimes(1);
+  });
+});

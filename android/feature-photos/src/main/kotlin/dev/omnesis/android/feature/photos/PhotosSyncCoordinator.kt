@@ -103,7 +103,7 @@ class PhotosSyncCoordinator(
      * the pass read from — the identity of a stuck push, since it moves only
      * when a page gets through — and [to] the cursor that resumes after it.
      */
-    private data class PagePush(val from: PhotosCursor, val to: PhotosCursor, val documents: Int)
+    private data class PagePush(val from: PhotosCursor, val to: PhotosCursor, val documents: Int, val writeEpoch: Long?)
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
@@ -218,7 +218,7 @@ class PhotosSyncCoordinator(
 
             var processed = 0
             if (outcome.documents.isNotEmpty()) {
-                pushed = PagePush(from = loaded, to = outcome.cursor, documents = outcome.documents.size)
+                pushed = PagePush(from = loaded, to = outcome.cursor, writeEpoch = existing?.wipeEpoch, documents = outcome.documents.size)
                 reporter.phase("sending", "Sending", outcome.documents.size)
                 val resp = documents.ingest(outcome.documents)
                 resp.rejected.firstOrNull { it.sourceId == SOURCE_ID }?.let {
@@ -233,13 +233,15 @@ class PhotosSyncCoordinator(
                 reporter.advance(outcome.documents.size)
             }
             // Nothing was refused, so any run this page had accumulated is retired.
-            settings.pushRefusals.clearRun(pageKey(loaded))
+            settings.pushRefusals.clearRun(pageKey(loaded), existing?.wipeEpoch)
 
-            reconcileIfDue()
+            val reconciledAt = reconcileIfDue()
 
             // The gateway's last-synced time comes from this row. A successful
             // no-change pass must refresh it too, or the UI reports an old sync.
-            persistCursor(outcome.cursor)
+            persistCursor(outcome.cursor, existing?.wipeEpoch)
+            // A reset during the pass must not suppress the next snapshot.
+            if (reconciledAt != null) settings.lastReconcileAt = reconciledAt
 
             reporter.completed(processed)
             return SyncResult.Success(processed)
@@ -271,8 +273,8 @@ class PhotosSyncCoordinator(
      */
     private suspend fun giveUp(push: PagePush) {
         val now = clock()
-        if (!settings.pushRefusals.noteRefusal(pageKey(push.from), now)) return
-        persistCursor(push.to)
+        if (!settings.pushRefusals.noteRefusal(pageKey(push.from), now, push.writeEpoch)) return
+        persistCursor(push.to, push.writeEpoch)
         val marker = settings.pushRefusals.recordSkipped(describe(push), now)
         Log.w(TAG, "Skipped ${marker.unit} after ${marker.refusals} refusals; the backfill can move on")
     }
@@ -309,27 +311,27 @@ class PhotosSyncCoordinator(
      * the SOLE deletion mechanism for Photos — see `PhotosSource`'s doc
      * comment for why there's no per-id live-path delete.
      */
-    private suspend fun reconcileIfDue() {
+    private suspend fun reconcileIfDue(): Instant? {
         val last = settings.lastReconcileAt
         val now = clock()
-        if (last != null && Duration.between(last, now) < RECONCILE_INTERVAL) return
+        if (last != null && Duration.between(last, now) < RECONCILE_INTERVAL) return null
 
         // A selected-photo grant exposes a subset, not a deletion snapshot.
         // Re-check after enumeration as permission can change while MediaStore is queried.
-        if (!hasFullAccess()) return
+        if (!hasFullAccess()) return null
         // Null means the enumeration did not run — which the two access checks
         // around it cannot detect, because they test the permission and this is
         // the case where the permission is still granted and the provider is
         // simply unavailable. Sending an empty list here would claim the whole
         // library was deleted.
-        val presentIds = sourceFactory().fetchAllExternalIds(reporter) ?: return
-        if (!hasFullAccess()) return
+        val presentIds = sourceFactory().fetchAllExternalIds(reporter) ?: return null
+        if (!hasFullAccess()) return null
         documents.reconcile(
             providerId = PhotosSource.PROVIDER_ID,
             sourceId = SOURCE_ID,
             presentExternalIds = presentIds,
         )
-        settings.lastReconcileAt = now
+        return now
     }
 
     /**
@@ -346,12 +348,13 @@ class PhotosSyncCoordinator(
         return SyncResult.SourceRemoved("Photos was removed in Omnesis")
     }
 
-    private suspend fun persistCursor(cursor: PhotosCursor) {
+    private suspend fun persistCursor(cursor: PhotosCursor, writeEpoch: Long?) {
         val generation = accessGeneration()
         val safeCursor = if (cursor.accessGeneration == generation) cursor else PhotosCursor(accessGeneration = generation)
         analytics.setSyncState(
             SOURCE_ID,
             SyncStateBody(
+                writeEpoch = writeEpoch,
                 cursor = safeCursor.toJsonElement(),
                 label = SOURCE_LABEL,
                 icon = PHOTOS_ICON_DATA_URI,

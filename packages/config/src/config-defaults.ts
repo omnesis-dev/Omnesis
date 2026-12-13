@@ -209,6 +209,8 @@ export const CONFIG_DEFAULTS = {
       relevanceBoostWeight: 0.3,
     },
     vector: {
+      filteredMinSimilarity: 0.4,
+      filteredAnnMaxCandidates: 25_000,
       hnswOverFetch: 10,
       alwaysOverFetch: true,
     },
@@ -268,6 +270,7 @@ export const CONFIG_DEFAULTS = {
     // Mirrors DEFAULTS.searchWorker* in the gateway's runtime-settings (config
     // can't import from gateway); the cross-check test pins the two together.
     searchWorker: {
+      filteredTimeoutMs: 30_000,
       cacheSizeBytes: 64 * 1024 * 1024,
     },
     minFreeDiskMb: 500,
@@ -651,7 +654,7 @@ const CONFIG_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
 
 const SOURCE_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
   syncInterval:
-    "Effective precedence: account setting, source-type setting, sources.default.syncInterval, OMNESIS_SYNC_INTERVAL, then 5 minutes.",
+    "Effective precedence: account setting, source-type setting, the source's own default interval, sources.default.syncInterval, OMNESIS_SYNC_INTERVAL, then 5 minutes. A source a device pushes has no interval.",
   extractAttachments:
     "Effective precedence: account setting, source-type setting, sources.default.extractAttachments, then the source's built-in attachment behavior.",
   attachmentMaxSizeBytes:

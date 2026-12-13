@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { t } from "./i18n.js";
+import { navigate } from "./router.js";
 
 /** Only intercept an ordinary activation; browser shortcuts keep their meaning. */
 export function isPlainNavigation(event) {
@@ -11,6 +12,18 @@ export function isPlainNavigation(event) {
     && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
     && (!targetName || targetName === "_self")
     && !event.currentTarget?.hasAttribute?.("download");
+}
+
+/**
+ * A link's click handler that opens `href` in the portal for an ordinary
+ * click, and leaves a modified one (new tab, new window) to the browser.
+ */
+export function plainNavigation(href) {
+  return (event) => {
+    if (!isPlainNavigation(event)) return;
+    event.preventDefault();
+    navigate(href);
+  };
 }
 
 const LABEL_KEYS = {

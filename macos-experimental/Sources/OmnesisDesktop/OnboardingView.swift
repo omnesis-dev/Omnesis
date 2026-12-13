@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import DesktopCore
+import SwiftUI
+
+/// First run and every state before the library opens: one decision per screen, one primary button,
+/// in a calm centred column.
+struct DesktopOnboardingView: View {
+    @Environment(DesktopStore.self) private var store
+    @State private var choosingHome = false
+    /// Joining a library elsewhere: how this Mac will use it, before signing in finds it.
+    @State private var joining = false
+    /// A fresh install leads with creating an account; signing in is one click away.
+    @State private var accountIntent = DesktopAccountIntent.create
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                        header
+                        step.disabled(store.busy && current != .recovery && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
+                        // Other work shows its progress in the button that started it.
+                        if showsProgress { StartupProgress(step: store.startupStep) }
+                    }
+                    .frame(maxWidth: Self.width, alignment: .leading)
+                    .padding(DesktopDesignTokens.Layout.wideMargin)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                }.disabled(store.startupCancelled)
+            }
+            if store.launchingRuntime {
+                Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
+                    Task { await store.cancelStartup() }
+                }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent).disabled(store.cancellingStartup).padding(.bottom, DesktopDesignTokens.Space.section)
+            }
+        }
+        .background(DesktopTheme.canvas)
+        .onChange(of: store.state.phase) {
+            guard store.state.phase != .welcome else { return }
+            choosingHome = false
+            joining = false
+        }
+        .omnesisTheme()
+    }
+
+    static let width: CGFloat = 600
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+            DesktopBrandMark(size: 56).padding(.bottom, DesktopDesignTokens.Space.small)
+            Text(title).font(DesktopDesignTokens.Typography.display).accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("onboarding-page-title")
+            if let subtitle {
+                Text(subtitle).font(.system(size: 15)).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("onboarding-page-subtitle")
+            }
+        }
+    }
+
+    private enum Step { case account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
+
+    /// A pending backup restore is finished from Backups; every other pending change from Updates.
+    private var restoring: Bool {
+        store.state.pending == "restore"
+    }
+
+    private var current: Step {
+        if store.accountProgress != nil { return .account }
+        if store.interaction != nil { return .question }
+        if store.setupProgress != nil { return .settingUp }
+        if store.backgroundStartupBlock == .ownerMismatch || store.backgroundStartupBlock == .originRequired || store.state.pending != nil {
+            return .recovery
+        }
+        if store.startupRepairRequired { return .startupRepair }
+        if store.state.needsPairingRepair {
+            if let failure = store.failure, failure != store.state.message { return .failure }
+            return .pairingRepair
+        }
+        // On the first screens the welcome stays readable and the failure sits above it.
+        if store.failure != nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
+        if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }
+        switch store.state.phase {
+        case .welcome: return choosingHome ? .home : .welcome
+        case .chooseHome: return .home
+        case .accountRequired: return .signIn
+        case .preparing: return .preparing
+        case .waiting: return .waiting
+        case .ready: return .verifying
+        case .error: return .error
+        }
+    }
+
+    private var title: String {
+        switch current {
+        case .account:
+            guard let progress = store.accountProgress else { return "" }
+            if progress.finished { return "You’re connected" }
+            return progress.intent == .find ? "Sign in to find your library" : "Connect your Omnesis account"
+        case .question: return RuntimeInteractionView.title(for: store.interaction)
+        case .settingUp: return store.setupProgress?.title ?? ""
+        case .recovery:
+            if restoring { return "Omnesis is finishing a restore" }
+            return store.update?.heldTitle ?? "Omnesis is finishing an update"
+        case .startupRepair: return "Let Omnesis open at login"
+        case .pairingRepair: return "Reconnect this Mac"
+        case .failure: return "Something didn’t work"
+        case .welcome: return "Welcome to Omnesis"
+        case .home: return "Where should your library live?"
+        case .join: return "How will you use Omnesis on this Mac?"
+        case .signIn: return DesktopSignInStep.title(policy: store.state.signup?.policy, intent: accountIntent)
+        case .preparing: return "Preparing your library"
+        case .waiting:
+            if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
+            return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
+        case .verifying: return "Checking your library"
+        case .error:
+            return store.state.searchModel?.state == "needs-download" ? "Finish setting up search" : "Something needs your attention"
+        }
+    }
+
+    private var subtitle: String? {
+        switch current {
+        case .welcome: "Ask questions about your mail, messages and notes. Privately, on your own Mac."
+        case .home: "You can use your library from all your devices, wherever it lives."
+        case .join: "Your library stays on the computer that keeps it. This Mac connects to it through your Omnesis account."
+        case .signIn: store.state.signup?.policy == "closed" ? nil
+            : "Your account connects your devices. Your private library stays on the computer where you keep it."
+        case .preparing: "Omnesis is getting search ready on this Mac."
+        case .settingUp: "Omnesis moves on by itself as each step finishes."
+        case .recovery: restoring ? "Your library is safe. Finish the restore to keep collecting."
+            : store.update?.heldDetail ?? "Your library is safe. Review the update to keep collecting."
+        case .startupRepair: "Omnesis needs to open when you sign in so it can keep collecting."
+        default: nil
+        }
+    }
+
+    @ViewBuilder private var step: some View {
+        switch current {
+        case .account: if let progress = store.accountProgress { DesktopAccountProgressView(progress: progress) }
+        case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
+        case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
+        case .recovery:
+            if restoring {
+                Button("Review Restore") { store.openSettings("backups") }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
+                    .controlSize(.large).accessibilityIdentifier("background-review-recovery")
+            } else {
+                DesktopUpdateRecoveryStep()
+            }
+        case .startupRepair: DesktopStartupRepairStep()
+        case .pairingRepair: DesktopPairingRepairStep()
+        case .failure: DesktopOnboardingFailureStep()
+        case .welcome:
+            if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
+            DesktopWelcomeStep(choosingHome: $choosingHome, joining: $joining)
+        case .home:
+            if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
+            DesktopHomeChoiceStep(back: store.state.phase == .welcome ? { choosingHome = false } : nil) { joining = true }
+        case .join:
+            if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
+            DesktopJoinStep { joining = false }
+        case .signIn: DesktopSignInStep(intent: $accountIntent)
+        case .preparing: DesktopPreparingStep()
+        case .waiting: DesktopWaitingStep()
+        case .verifying: DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")
+        case .error: DesktopOnboardingErrorStep()
+        }
+    }
+
+    private var showsProgress: Bool {
+        store.busy && store.launchingRuntime && ![.preparing, .account, .question, .settingUp, .startupRepair, .waiting, .verifying].contains(current)
+    }
+}
+
+/// Startup's current step in plain words, with a bar while files are being counted.
+struct StartupProgress: View {
+    let step: DesktopStartupStep?
+
+    var body: some View {
+        let label = step?.description ?? "Opening Omnesis…"
+        if case .checkingFiles(let checked, let total)? = step, total > 0 {
+            ProgressView(value: Double(checked), total: Double(total)) { Text(label) }
+                .accessibilityIdentifier("onboarding-startup-progress")
+        } else {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                ProgressView().controlSize(.small)
+                Text(label).foregroundStyle(DesktopTheme.secondary)
+            }.accessibilityElement(children: .combine).accessibilityIdentifier("onboarding-startup-progress")
+        }
+    }
+}

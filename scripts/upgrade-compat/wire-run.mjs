@@ -192,6 +192,47 @@ async function document(gateway, externalId, sourceId) {
   return row;
 }
 
+/**
+ * Read a historical collector's source's settings on the candidate gateway and
+ * save a change to one of Omnesis's own. While that release's collector is
+ * connected, the view is built from the description it sends; once it has
+ * gone, nothing describes the source's own settings, but Omnesis's own still
+ * save. Either way the change is written where a collector of any version
+ * receives it.
+ */
+async function changeSourceSettings(gateway, sourceId, { hostOnline }) {
+  const path = `/admin/sources/${encodeURIComponent(sourceId)}/settings`;
+  const before = await requestJson(gateway.base, gateway.token, path);
+  if (hostOnline) {
+    assert.ok(
+      ["legacy", "declared"].includes(before.providerSettings),
+      `The settings of ${sourceId} must be built from its connected collector's description`,
+    );
+  } else {
+    assert.equal(
+      before.providerSettings,
+      "unavailable",
+      `The settings of ${sourceId} must say nothing connected can describe them`,
+    );
+  }
+  assert.equal(
+    before.fields.find((field) => field.name === "syncInterval")?.change,
+    "next-sync",
+    "Omnesis's own settings must be listed with what changing them does",
+  );
+  const saved = await requestJson(
+    gateway.base,
+    gateway.token,
+    path,
+    { revision: before.revision, set: { syncInterval: "45m" } },
+    "PATCH",
+  );
+  assert.deepEqual(saved.settings.shared.syncInterval, { value: "45m", origin: "source" });
+  assert.notEqual(saved.settings.revision, before.revision);
+  const after = await requestJson(gateway.base, gateway.token, path);
+  assert.deepEqual(after.shared.syncInterval, { value: "45m", origin: "source" });
+}
+
 async function stopChildren(report, children) {
   const cleanup = await Promise.allSettled(children.map((child) => child?.stop()));
   const failures = cleanup.filter((result) => result.status === "rejected");
@@ -330,6 +371,11 @@ export async function runWireCompatibility(options) {
       "Document identity must survive actual gateway migration",
     );
     check("gateway-upgrade-retains-device-credential-source-document");
+    // The persistent collector is connected; the one that added the fixture
+    // source ran its sync and left.
+    await changeSourceSettings(gateway, "upgrade-wire:persistent", { hostOnline: true });
+    await changeSourceSettings(gateway, "upgrade-wire:fixture", { hostOnline: false });
+    check("historical-collector-sources-show-and-save-settings-on-current-gateway");
     await sync(baselineCheckout, "old-collector-new-gateway", 3, 2, [
       "wire-seed",
       "wire-before-upgrade",

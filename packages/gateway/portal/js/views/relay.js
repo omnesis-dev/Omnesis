@@ -8,6 +8,11 @@
 // wrong is said in one box with details to copy; the machine detail (tunnel,
 // certificates, monitoring) is what `omnesis cloud status` prints.
 
+import {
+  keepsAccountLinked,
+  managedReason,
+  useManagedInstallation,
+} from "../lib/managed-installation.js";
 import { html } from "htm/preact";
 import { CopyIconButton } from "../components/copy-button.js";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -34,6 +39,7 @@ import {
   relayError,
   dnsVerificationUrl,
   relayClock,
+  relayCreateRefused,
   relayDate,
   relayHttpsUrl,
   relayManagement,
@@ -44,15 +50,15 @@ import { t, tRich } from "../lib/i18n.js";
 
 /**
  * The one state the page is in, from the gateway's status. Order matters: an
- * active connect outranks everything; then a refused invite, which brings back
- * the choice to fix it; then a connection that never finished; then any other
+ * active connect outranks everything; then a refused invite or closed sign-up,
+ * which brings back the choice of account; then a connection that never finished; then any other
  * failure, then the connection.
  */
 export function relayPhase(status) {
   if (!status) return "loading";
   const connect = status.connect?.state;
   if (connect === "waiting" || connect === "registering" || connect === "linking") return connect;
-  if (connect === "failed" && /^invite-/.test(status.connect?.error ?? "")) return "failed";
+  if (connect === "failed" && relayCreateRefused(status.connect?.error)) return "failed";
   if (status.unfinished) return "unfinished";
   if (connect === "failed") return "failed";
   const enrolled = status.enrollment?.state === "enrolled";
@@ -316,6 +322,9 @@ function Unlink({ operation, disabled, busy, run }) {
 function AccountRow({ status, busy, run }) {
   const account = status.account;
   const disabled = Boolean(busy) && busy !== "refresh";
+  // A program that manages this gateway depends on the link; it says so where Unlink would be.
+  const managed = useManagedInstallation();
+  const keepLinked = keepsAccountLinked(managed);
   if (account?.activated || account?.configured || account?.linked || account?.pendingUnlink) {
     return html`<${Row} label=${t("access.relay.thisGatewayRow")}>
       <p class="relay-row-value">
@@ -352,6 +361,7 @@ function AccountRow({ status, busy, run }) {
         ${
           account.linked &&
           account.canUnlink &&
+          !keepLinked &&
           html`<${Unlink}
             operation="account/unlink"
             disabled=${disabled}
@@ -360,6 +370,7 @@ function AccountRow({ status, busy, run }) {
           />`
         }
       </div>
+      ${account.linked && keepLinked && html`<p class="relay-hint relay-managed">${managedReason(managed)}</p>`}
     <//>`;
   }
   // `accountShown` already established that Google is configured or linked here.
@@ -456,6 +467,9 @@ function portalUrl(status) {
 }
 
 function RemoteAccess({ status, busy, run }) {
+  // A program that manages this gateway reaches it through the relay, which stays on.
+  const managed = useManagedInstallation();
+  const keepOn = keepsAccountLinked(managed);
   const address = status.publicMcp?.url;
   const addressHint = addressState(status);
   // Shown alongside the address, once the gateway has one to offer.
@@ -499,7 +513,7 @@ function RemoteAccess({ status, busy, run }) {
             id="relay-turn-off-tip"
             tip=${TURN_OFF_TIP()}
             class="relay-quiet"
-            disabled=${disabled || !status.can?.disable}
+            disabled=${disabled || !status.can?.disable || keepOn}
             onClick=${() => run("disable")}
           >
             ${busy === "disable" ? t("access.relay.turningOffBtn") : t("access.relay.turnOffBtn")}
@@ -507,6 +521,7 @@ function RemoteAccess({ status, busy, run }) {
         }
       >
         <p class="relay-row-value">${status.enabled ? t("access.relay.statusOn") : t("access.relay.statusOff")}</p>
+        ${status.enabled && keepOn && html`<p class="relay-hint relay-managed">${managedReason(managed)}</p>`}
       <//>
     </div>
   </section>`;
@@ -800,11 +815,11 @@ export function RelayView({
   const problems = relayProblems(status, phase);
   // A failed connect or a dropped connection is said in the headline; the details still help.
   // A connection that was only interrupted has nothing to report beyond its headline, and a
-  // refused invite is said under the invite, where it is fixed.
-  const inviteRefused = /^invite-/.test(status.connect?.error ?? "");
+  // refused invite or closed sign-up is said with the choice of account it brings back.
+  const createRefused = relayCreateRefused(status.connect?.error);
   const troubled =
     problems.length > 0 ||
-    (phase === "failed" && !inviteRefused) ||
+    (phase === "failed" && !createRefused) ||
     (phase === "unfinished" && Boolean(status.unfinished?.error)) ||
     phase === "disconnected";
   const problemBox =

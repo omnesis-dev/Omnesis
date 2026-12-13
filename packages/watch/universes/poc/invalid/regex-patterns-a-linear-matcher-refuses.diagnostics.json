@@ -1,0 +1,33 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "REGEX_UNSUPPORTED",
+      "severity": "error",
+      "path": "/watch/nodes/0/recall/lexical/terms/0",
+      "message": "Backreferences such as \\1 are not supported. Write out the text you expect, or a class such as \\d{4}.",
+      "details": { "pattern": "(\\w+)\\s\\1" }
+    },
+    {
+      "code": "REGEX_INVALID",
+      "severity": "error",
+      "path": "/watch/nodes/0/recall/lexical/terms/1",
+      "message": "'ZX-\\d{4' has a '{' that does not form a count such as {4} or {2,5}. Close the count, or escape a literal brace as \\{.",
+      "details": { "pattern": "ZX-\\d{4" }
+    },
+    {
+      "code": "REGEX_MATCHES_EMPTY",
+      "severity": "error",
+      "path": "/watch/nodes/0/recall/lexical/terms/2",
+      "message": "'(?:ZX)?' can match without reading any text, so it would match every document. Require at least one character, for example + instead of *.",
+      "details": { "pattern": "(?:ZX)?" }
+    },
+    {
+      "code": "REGEX_TOO_COMPLEX",
+      "severity": "error",
+      "path": "/watch/nodes/0/recall/lexical/terms/3",
+      "message": "'.{0,500}ZX' is too large to match safely: written out it holds 502 character positions and the limit is 100. Use + or * instead of large {n,m} counts, or split it into several patterns.",
+      "details": { "pattern": ".{0,500}ZX" }
+    }
+  ]
+}

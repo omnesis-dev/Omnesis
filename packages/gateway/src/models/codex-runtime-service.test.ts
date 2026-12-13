@@ -8,7 +8,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { CODEX_RUNTIME_COMPAT, CodexAppServerRuntime } from "@omnesis/agent";
 import { z } from "zod";
-import { CODEX_SUPPORTED_ROLES, ownedProcessCleanupReceipt, type AgentEvent } from "@omnesis/core";
+import {
+  CODEX_SUPPORTED_ROLES,
+  MANAGED_INSTALLATION_FILE,
+  codexPaths,
+  ownedProcessCleanupReceipt,
+  type AgentEvent,
+} from "@omnesis/core";
 import { ConfigStore } from "../config-store.js";
 import { AgentSetupUnavailableError } from "./agent-assignment-setup.js";
 import {
@@ -28,6 +34,53 @@ import type { CodexRuntimeInstaller } from "./codex-runtime-installer.js";
 const fakeCodexPath = fileURLToPath(
   new URL("../../../agent/src/test-fixtures/fake-codex-app-server.mjs", import.meta.url),
 );
+
+describe("Codex service in a managed runtime", () => {
+  it("ignores the managed launch variable on an installation without a managed-runtime declaration", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-headless-"));
+    try {
+      const service = new CodexRuntimeService({
+        configDir: dir,
+        command: process.execPath,
+        env: {
+          PATH: process.env.PATH,
+          HOME: dir,
+          OMNESIS_DESKTOP_MANAGED: "1",
+          OMNESIS_CONFIG_DIR: dir,
+        },
+      });
+      expect((service as unknown as { codexHome: string }).codexHome).toBe(codexPaths(dir).home);
+      await service.dispose();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("requires the installation identity once the declaration says a manager owns the runtime", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omnesis-codex-managed-"));
+    try {
+      await writeFile(
+        join(dir, MANAGED_INSTALLATION_FILE),
+        JSON.stringify({ version: 1, by: "the example app", owns: [{ kind: "runtime" }] }),
+      );
+      expect(
+        () =>
+          new CodexRuntimeService({
+            configDir: dir,
+            command: process.execPath,
+            env: {
+              PATH: process.env.PATH,
+              HOME: dir,
+              OMNESIS_DESKTOP_MANAGED: "1",
+              OMNESIS_CONFIG_DIR: dir,
+            },
+          }),
+      ).toThrow("The managed Codex installation identity is missing");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("Codex service disposal failures", () => {
   it.each(["version", "auth", "models"] as const)(

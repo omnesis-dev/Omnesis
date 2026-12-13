@@ -25,6 +25,7 @@ export default defineSource<SyncCursor>({
   name: "OpenClaw",
   description: "Conversations with the OpenClaw agent harness",
   provider: { id: "openclaw", name: "OpenClaw" },
+  permissionRequirements: [],
   authType: "local",
   unitName: "conversations",
   icon: {
@@ -35,5 +36,6 @@ export default defineSource<SyncCursor>({
   gatewayHosted: true,
   singleInstance: true,
   execution: "external",
+  contract: { outputRevision: 1 },
   documentEventProfile: openClawDocumentEventProfile,
 });

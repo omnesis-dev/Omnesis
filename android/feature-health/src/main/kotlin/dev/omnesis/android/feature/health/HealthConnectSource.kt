@@ -217,9 +217,8 @@ class HealthConnectSource(
                     upserted += result.upserted
                     deleted += result.deleted
                     if (inventory != null && hadToken) {
-                        val complete = readHistory(entry, HealthSyncUnit(entry.name, null), inventory,
+                        readHistory(entry, HealthSyncUnit(entry.name, null), inventory,
                             normalizeRows = false) {}
-                        if (!complete) throw HealthHistoryIncompleteException()
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -490,11 +489,10 @@ class HealthConnectSource(
 
         var upserted = 0
         try {
-            val complete = readHistory(entry, unit, inventory) { emitted ->
+            readHistory(entry, unit, inventory) { emitted ->
                 onPage(emitted)
                 upserted += emitted.records.size
             }
-            if (!complete) throw HealthHistoryIncompleteException()
         } catch (e: HealthInventoryReadException) {
             // A provider may reject the unrestricted audit range. Withhold its
             // table claim and retain the ordinary, already-supported sync path.
@@ -519,7 +517,7 @@ class HealthConnectSource(
         inventory: HealthInventory?,
         normalizeRows: Boolean = true,
         onPage: suspend (HealthPage) -> Unit,
-    ): Boolean {
+    ) {
         // One fixed filter for the whole read: page tokens require the same
         // bounds. Audits include the entire provider millisecond time domain,
         // including existing future-dated records; normal reads end at now.
@@ -532,7 +530,7 @@ class HealthConnectSource(
         // as soon as a page makes no forward progress: zero records, no record id we
         // haven't already seen, or a page token identical to the one we just sent.
         val seenIds = HashSet<String>()
-        var complete = true
+        var stalled = false
         var pageToken: String? = null
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -560,7 +558,9 @@ class HealthConnectSource(
                 freshInPage++
                 if (record.metadata.dataOrigin.packageName == selfPackageName) continue
                 inventory?.add(record.metadata.id)
-                if (!normalizeRows && inventory?.complete == false) return false
+                // An inventory-only scan can stop at its size limit. The table reports
+                // that limit separately while ordinary history uploads keep going.
+                if (!normalizeRows && inventory?.complete == false) return
                 if (normalizeRows) buffer += HealthNormalizer.normalize(record, accountId)
             }
             while (buffer.size >= pageSize) {
@@ -572,7 +572,7 @@ class HealthConnectSource(
             if (next == null) break
             if (response.records.isEmpty() || freshInPage == 0 || next == pageToken) {
                 inventory?.complete = false
-                complete = false
+                stalled = true
                 break
             }
             pageToken = next
@@ -581,7 +581,7 @@ class HealthConnectSource(
         if (buffer.isNotEmpty()) {
             onPage(page(entry, buffer.toList(), unit))
         }
-        return complete
+        if (stalled) throw HealthHistoryIncompleteException()
     }
 
     /** Chunk rows + deletions into pages of at most [pageSize] combined items. */

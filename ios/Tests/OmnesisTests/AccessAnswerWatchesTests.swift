@@ -6,9 +6,10 @@ import XCTest
 
 /// Watches are an option on Answer: off, `ask` or `policy`. Checking the box
 /// writes `policy` and the choice beneath it switches to `ask`; the app keeps
-/// any value it was given through an edit that does not touch it, and offers
-/// the box only where Omnesis Lab's Watches is on or the rules already keep
-/// watches.
+/// any value it was given through an edit that does not touch it, offers the
+/// box only where Omnesis Lab's Watches is on or the rules already keep
+/// watches, and refuses watches while Answer is narrower than every source or
+/// carries a filter.
 final class AccessAnswerWatchesTests: XCTestCase {
     private let fixtures = AccessConnectionFixtures()
 
@@ -16,6 +17,20 @@ final class AccessAnswerWatchesTests: XCTestCase {
 
     private func watchesRules(_ watches: AccessWatchApproval) -> [AccessGrantRule] {
         [.answer(sources: Self.everySource, release: .reviewed(policyFamilyId: "policy-work-safe"), watches: watches)]
+    }
+
+    /// A new level opened from `prefill`, as an approval draws it.
+    private func decisions(prefill: [AccessGrantRule]?, offerWatches: Bool = false) -> AccessDraftDecisions {
+        let overview = fixtures.overview()
+        let draft = AccessLevelDraft.approving(request: fixtures.request(), overview: overview, prefill: prefill)
+        return AccessDraftDecisions(draft: draft, overview: overview, original: draft, offerWatches: offerWatches)
+    }
+
+    private func sentAnswer(_ decisions: AccessDraftDecisions) throws -> [String: Any] {
+        let rules = try XCTUnwrap(decisions.sendableRules)
+        let data = try JSONEncoder().encode(rules)
+        let objects = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        return try XCTUnwrap(objects.first { $0["capability"] as? String == "answer" })
     }
 
     /// A connection the gateway matched whose Answer keeps watches approved
@@ -51,48 +66,23 @@ final class AccessAnswerWatchesTests: XCTestCase {
         return (proposal, overview)
     }
 
-    private func sentRules(_ selection: AccessAuthorizationSelection?) throws -> [[String: Any]] {
-        let data = try JSONEncoder().encode(XCTUnwrap(selection))
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        return try XCTUnwrap(object["rules"] as? [[String: Any]])
-    }
-
     func testAPolicyValueSurvivesAnEditThatDoesNotTouchWatches() throws {
-        let request = fixtures.request()
-        let overview = fixtures.overview()
-        var form = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: watchesRules(.policy)
-        )
-        XCTAssertEqual(form.watches, .policy)
-        form.notesEnabled = true
-        form.answerRelease = .unreviewed
+        var level = decisions(prefill: watchesRules(.policy))
+        XCTAssertEqual(level.watches, .policy)
+        level.setHeld("notes", true)
+        level.setRelease(.unreviewed)
 
-        let rules = form.rules(request: request, overview: overview)
-        XCTAssertEqual(rules, [.notes, .answer(sources: Self.everySource, release: .unreviewed, watches: .policy)])
-        let sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "policy")
+        XCTAssertEqual(level.watches, .policy)
+        XCTAssertEqual(try sentAnswer(level)["watches"] as? String, "policy")
     }
 
-    func testTheToggleWritesPolicyAndOffRemovesTheField() throws {
-        let request = fixtures.request()
-        let overview = fixtures.overview()
-        var form = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: watchesRules(.off),
-            offerWatches: true
-        )
-        form.setKeepsWatches(true)
-        XCTAssertEqual(form.watches, .policy)
-        var sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first?["watches"] as? String, "policy")
+    func testTheBoxWritesPolicyAndOffRemovesTheField() throws {
+        var level = decisions(prefill: watchesRules(.off), offerWatches: true)
+        level.setWatches(.policy)
+        XCTAssertEqual(try sentAnswer(level)["watches"] as? String, "policy")
 
-        form.setKeepsWatches(false)
-        sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first?["capability"] as? String, "answer")
-        XCTAssertNil(sent.first?["watches"])
+        level.setWatches(.off)
+        XCTAssertNil(try sentAnswer(level)["watches"])
     }
 
     func testTheChoiceOffersPolicyThenAskAndSendsWhatIsChosen() throws {
@@ -109,149 +99,100 @@ final class AccessAnswerWatchesTests: XCTestCase {
             ]
         )
 
-        let request = fixtures.request()
-        let overview = fixtures.overview()
-        var form = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: watchesRules(.off),
-            offerWatches: true
-        )
-        form.setKeepsWatches(true)
-        form.watches = .ask
-        var sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "ask")
-
-        form.watches = .policy
-        sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "policy")
-    }
-
-    func testAPrefilledAskSurvivesUntouched() throws {
-        let request = fixtures.request()
-        let overview = fixtures.overview()
-        var form = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: watchesRules(.ask),
-            offerWatches: true
-        )
-        form.notesEnabled = true
-        XCTAssertEqual(form.watches, .ask)
-        let sent = try sentRules(form.selection(request: request, overview: overview))
-        XCTAssertEqual(sent.first { $0["capability"] as? String == "answer" }?["watches"] as? String, "ask")
+        var level = decisions(prefill: watchesRules(.off), offerWatches: true)
+        level.setWatches(.ask)
+        XCTAssertEqual(try sentAnswer(level)["watches"] as? String, "ask")
+        level.setWatches(.policy)
+        XCTAssertEqual(try sentAnswer(level)["watches"] as? String, "policy")
     }
 
     func testTheReviewLineSaysWhoApprovesEachWatch() {
         XCTAssertNil(accessWatchesReviewSummary(.off))
         XCTAssertEqual(accessWatchesReviewSummary(.policy), "Keeps watches your privacy policy allows.")
         XCTAssertEqual(accessWatchesReviewSummary(.ask), "Keeps watches you approve.")
+
+        var level = decisions(prefill: watchesRules(.ask))
+        XCTAssertTrue(level.releaseSummary.hasSuffix("\nKeeps watches you approve."))
+        level.setWatches(.off)
+        XCTAssertFalse(level.releaseSummary.contains("watches"))
     }
 
     func testTheBoxIsOfferedOnlyWithLabWatchesOrWhenAlreadyOn() {
-        let request = fixtures.request()
-        let overview = fixtures.overview()
-        let plain = AccessAuthorizationFormState.opening(request: request, overview: overview, prefill: nil)
-        XCTAssertFalse(plain.watchesOffered)
-        XCTAssertFalse(plain.showsWatches(request: request))
+        XCTAssertFalse(decisions(prefill: nil).showsWatches)
 
-        var lab = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: nil,
-            offerWatches: true
-        )
-        XCTAssertTrue(lab.showsWatches(request: request))
-        lab.answerEnabled = false
-        XCTAssertFalse(lab.showsWatches(request: request), "Watches sit inside Answer")
+        var lab = decisions(prefill: nil, offerWatches: true)
+        XCTAssertTrue(lab.showsWatches)
+        lab.setHeld("notes", true)
+        lab.setHeld("answer", false)
+        XCTAssertFalse(lab.showsWatches, "Watches sit inside Answer")
 
-        let kept = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: watchesRules(.ask)
-        )
-        XCTAssertTrue(kept.showsWatches(request: request), "Watches already on can be turned off")
+        XCTAssertTrue(decisions(prefill: watchesRules(.ask)).showsWatches, "Watches already on can be turned off")
     }
 
-    func testNarrowingAnswerRefusesAndSwitchingItOffDropsWatches() {
-        let request = fixtures.request()
-        let overview = fixtures.overview()
-        var form = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: overview,
-            prefill: watchesRules(.ask)
+    func testNarrowingAnswerRefusesWatches() {
+        var level = decisions(prefill: watchesRules(.ask))
+        XCTAssertTrue(level.answerReadsEverySource)
+        XCTAssertNil(level.problem(.release))
+
+        level.draft.setBoundary(
+            .init(mode: .allowlist, sourceIds: ["github:maya-reeves"]),
+            capability: "answer",
+            authoringEnabled: true
         )
-        XCTAssertTrue(form.answerReadsEverySource(overview: overview))
+        XCTAssertFalse(level.answerReadsEverySource)
+        XCTAssertEqual(level.problem(.release), accessWatchesNeedAnswerMessage)
+        XCTAssertNil(level.sendableRules)
 
-        form.answerSources.setAllowed(false, sourceId: "github:maya-reeves")
-        XCTAssertFalse(form.answerReadsEverySource(overview: overview))
-        XCTAssertEqual(form.watchesError(request: request, overview: overview), accessWatchesNeedAnswerMessage)
-        XCTAssertEqual(form.rules(request: request, overview: overview), [])
-        XCTAssertNil(form.selection(request: request, overview: overview))
+        level.setWatches(.off)
+        XCTAssertNil(level.problem(.release))
+        XCTAssertNotNil(level.sendableRules)
+    }
 
-        form.watches = .off
-        XCTAssertNil(form.watchesError(request: request, overview: overview))
+    /// A filter narrows what Answer reads as surely as a shorter source list,
+    /// so the gateway refuses watches on a filtered Answer and the app says so
+    /// before sending.
+    func testAFilterOnAnswerRefusesWatches() {
+        var level = decisions(prefill: watchesRules(.policy))
+        let filter = ScopePolicy(
+            sourceId: "github:maya-reeves",
+            audience: .init(accessLevel: level.levelId, capability: "answer"),
+            rules: [.init(match: [.tree(field: "extra.folderIds", id: "projects")], action: "hide")],
+            otherwise: "share"
+        )
+        level.setPolicy(filter, sourceId: "github:maya-reeves", capability: "answer")
+        XCTAssertFalse(level.answerReadsEverySource)
+        XCTAssertEqual(level.problem(.release), accessWatchesNeedAnswerMessage)
 
-        form.watches = .ask
-        form.answerSources.setAllowed(true, sourceId: "github:maya-reeves")
-        XCTAssertNil(form.watchesError(request: request, overview: overview))
-
-        form.answerEnabled = false
-        form.notesEnabled = true
-        XCTAssertNil(form.watchesError(request: request, overview: overview))
-        XCTAssertEqual(form.rules(request: request, overview: overview), [.notes])
+        level.setPolicy(nil, sourceId: "github:maya-reeves", capability: "answer")
+        XCTAssertNil(level.problem(.release))
     }
 
     func testANewLevelDrawnFromAWatchesConnectionKeepsItsValue() {
         let (proposal, overview) = watchesProposal(.newLevel)
-        let request = fixtures.request()
         let opening = AccessAuthorizationOpening(
-            request: request,
+            request: fixtures.request(),
             overview: overview,
             connection: proposal,
             reconnect: nil,
             nowMillis: fixtures.now
         )
-        XCTAssertTrue(opening.form.watchesOffered)
-        guard let choice = opening.choice,
-              case .newConnection(_, .new(_, let rules)) = choice.selection(
-                  request: request,
-                  overview: overview,
-                  form: opening.form
-              ) else {
-            return XCTFail("Expected a new level selection")
-        }
-        XCTAssertEqual(rules, watchesRules(.policy))
+        XCTAssertTrue(opening.level.showsWatches)
+        XCTAssertEqual(opening.level.sendableRules, watchesRules(.policy))
     }
 
-    func testTheReviewKeepsWatchesForEveryPath() {
-        let request = fixtures.request()
-        for recommended in [AccessConnectionProposal.Recommendation.newLevel, .existingLevel, .replace] {
-            let (proposal, overview) = watchesProposal(recommended)
-            let opening = AccessAuthorizationOpening(
-                request: request,
-                overview: overview,
-                connection: proposal,
-                reconnect: nil,
-                nowMillis: fixtures.now
-            )
-            let review = opening.choice?.reviewForm(request: request, overview: overview, form: opening.form)
-            XCTAssertEqual(review?.keepsWatches, true, "\(recommended)")
-        }
+    func testAnExistingLevelsReviewSaysItKeepsWatches() throws {
+        let (_, overview) = watchesProposal(.existingLevel)
+        let level = try XCTUnwrap(overview.levels.first)
+        let release = accessLevelSummaryLines(level, overview: overview).first { $0.title == AccessDecisionTitle.release }
+        XCTAssertEqual(release?.value.hasSuffix("Keeps watches your privacy policy allows."), true)
     }
 
     func testRulesWithoutWatchesNeverGainThem() {
-        let request = fixtures.request()
-        let prefilled = AccessAuthorizationFormState.opening(
-            request: request,
-            overview: fixtures.overview(),
-            prefill: AccessConnectionFixtures.answerRules + [.notes],
-            offerWatches: true
-        )
-        XCTAssertFalse(prefilled.keepsWatches)
+        let level = decisions(prefill: AccessConnectionFixtures.answerRules + [.notes], offerWatches: true)
+        XCTAssertEqual(level.watches, .off)
         XCTAssertEqual(
-            prefilled.rules(request: request, overview: fixtures.overview()),
-            [.notes] + AccessConnectionFixtures.answerRules
+            level.sendableRules?.sorted { $0.capability < $1.capability },
+            AccessConnectionFixtures.answerRules + [.notes]
         )
     }
 }

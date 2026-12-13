@@ -226,12 +226,9 @@ async function withClaimGuard<T>(
     command,
     process.platform === "win32"
       ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_CLAIM_GUARD]
-      : [
-          ...args,
-          process.execPath,
-          "-e",
-          "process.stdout.write('ready\\n'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0));",
-        ],
+      : // The keeper is a system shell, not process.execPath: in the desktop app's managed
+        // runtime that path is a launcher that only runs Omnesis entrypoints.
+        [...args, "/bin/sh", "-c", "printf 'ready\\n'; exec cat >/dev/null"],
     {
       stdio: ["pipe", "pipe", "pipe"],
       ...(process.platform === "win32"

@@ -274,6 +274,10 @@ export interface SearchStageReport {
  * `omnesis.json` (see `search-config.ts` for defaults).
  */
 export interface SearchVectorConfig {
+  /** Largest filtered ANN head before cancellable exact streaming takes over. */
+  filteredAnnMaxCandidates?: number;
+  /** Minimum raw cosine of a vector-only candidate under source filters. */
+  filteredMinSimilarity?: number;
   hnswOverFetch?: number;
   /**
    * Apply the `hnswOverFetch` multiplier to every query, not just filtered

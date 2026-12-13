@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync, statSync } from "node:fs";
-import { readIMessageAttachment } from "./imessage-attachment-file.js";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -26,6 +25,7 @@ import {
   assertNever,
 } from "@omnesis/core";
 import { SourceId, ProviderId, isTransientSyncError } from "@omnesis/types";
+import { readIMessageAttachment } from "./imessage-attachment-file.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { parseAttributedBody } from "./imessage-attributed-body.js";
 import {
@@ -48,6 +48,7 @@ import {
   mediaAttachmentNoun,
 } from "./imessage-normalizer.js";
 import { validateAppleIMessageSyncCursor } from "./imessage-types.js";
+import { listIMessageChats } from "./imessage-chat-list.js";
 import {
   DAY_SIGNATURE_NAMES_SEPARATOR,
   DAY_SIGNATURE_STATE_SEPARATOR,
@@ -102,7 +103,7 @@ import type {
   SyncProgress,
   SyncResult,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, SyncIssue } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, SyncIssue } from "@omnesis/types";
 import type { AppleProvider } from "./provider.js";
 import type {
   AppleIMessageSyncCursor,
@@ -769,6 +770,20 @@ export class AppleIMessageSource {
         totalMessages !== undefined && totalMessages > 0 ? totalMessages : undefined,
       ),
     };
+  }
+
+  /**
+   * Every chat Messages holds, with its members, for the list a filter reads.
+   * Throws while `chat.db` cannot be opened: an empty list would read as an
+   * account that has no chats.
+   */
+  listChats(): FilterListItem[] {
+    const db = this.provider.getIMessageDb();
+    if (!db) {
+      throwOnOpenFailure(this.provider.getIMessageOpenFailure());
+      throw new Error("The Messages database is not available");
+    }
+    return listIMessageChats(db, this.id);
   }
 
   /**

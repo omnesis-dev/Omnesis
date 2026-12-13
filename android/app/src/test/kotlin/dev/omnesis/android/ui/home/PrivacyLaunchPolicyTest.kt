@@ -128,6 +128,18 @@ class PrivacyLaunchPolicyTest {
     }
 
     @Test
+    fun theBadgeAddsInstructionChangesBesideWatchRequests() {
+        assertEquals(
+            8,
+            privacyDecisionsWaiting(heldAnswers = 3, watchRequests = 4, experimental = true, instructionChanges = 1),
+        )
+        assertEquals(
+            3,
+            privacyDecisionsWaiting(heldAnswers = 3, watchRequests = 4, experimental = false, instructionChanges = 1),
+        )
+    }
+
+    @Test
     fun anUnreadableQueueCountsAsNoneRatherThanAWrongNumber() {
         assertEquals(
             2,

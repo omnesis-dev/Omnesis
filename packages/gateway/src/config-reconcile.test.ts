@@ -3,6 +3,8 @@
 
 import { unlinkSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { join as fixtureJoin } from "node:path";
+import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 type Db = Database.Database;
 import { type OmnesisConfig } from "@omnesis/config";
@@ -21,8 +23,6 @@ import { initializeOrAssertSourceMemberConfigContract } from "./data/repositorie
 import { reconcileConfig } from "./config-reconcile.js";
 import { directWriteGate, type WriteGate } from "./write-gate.js";
 import type Database from "better-sqlite3";
-import { join as fixtureJoin } from "node:path";
-import { tmpdir as fixtureTmpdir } from "node:os";
 
 let db: Db;
 let dbPath: string;
@@ -90,9 +90,33 @@ describe("reconcileConfig", () => {
 
     const gmail = getSource(db, "gmail:jamesbond@gmail.com" as never);
     const notion = getSource(db, "notion-pages:workspace-123" as never);
-    expect(gmail?.config.syncInterval).toBe("5m");
     expect(gmail?.config.extractAttachments).toBe(true);
-    expect(notion?.config.syncInterval).toBe("5m");
+    expect(notion?.config.extractAttachments).toBe(true);
+    // The all-sources interval reaches the collector as its global default,
+    // below each source's own default interval, so no row carries it.
+    expect(gmail?.config.syncInterval).toBeUndefined();
+    expect(notion?.config.syncInterval).toBeUndefined();
+  });
+
+  test("drops an all-sources interval copied onto a row, keeping type and own intervals", async () => {
+    const dev = mkDevice("macbook");
+    mkSource(dev, "gmail", "maya@example.com", { syncInterval: "5m" });
+    mkSource(dev, "google-drive", "maya@example.com", { syncInterval: "5m" });
+    mkSource(dev, "notion-pages", "workspace-9", { syncInterval: "5m" });
+
+    await reconcileConfig(db, w, {
+      sources: {
+        default: { syncInterval: "5m" },
+        "google-drive": { syncInterval: "30m" },
+        "notion-pages:workspace-9": { syncInterval: "2h" },
+      },
+    });
+
+    expect(getSource(db, "gmail:maya@example.com" as never)?.config.syncInterval).toBeUndefined();
+    expect(getSource(db, "google-drive:maya@example.com" as never)?.config.syncInterval).toBe(
+      "30m",
+    );
+    expect(getSource(db, "notion-pages:workspace-9" as never)?.config.syncInterval).toBe("2h");
   });
 
   test("per-source overrides sources.default per-field", async () => {

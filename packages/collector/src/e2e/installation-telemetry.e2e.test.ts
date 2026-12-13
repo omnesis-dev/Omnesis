@@ -4,9 +4,15 @@
 import { createServer, type Server } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
 import type { AddressInfo } from "node:net";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 60_000 });
 
 interface Report {
   schemaVersion: number;
@@ -128,7 +134,7 @@ describe("installation census through a real isolated gateway and fake HTTP inge
       forcedDisabled: true,
       enabled: false,
     });
-  }, 120_000);
+  });
 });
 
 describe("test gateways cannot acquire a production telemetry transport", () => {

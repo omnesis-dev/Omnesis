@@ -281,6 +281,8 @@ export interface HttpChatBackendOptions {
   modelLimits?: ModelTokenLimits;
   modelControls?: ModelControls;
   modelBehavior?: ModelBehaviorValues;
+  /** Send `reasoning_effort: "none"` and suppress `thinking` blocks (fails open). */
+  disableThinking?: boolean;
 }
 
 export class HttpChatBackend implements ChatBackend {
@@ -298,6 +300,7 @@ export class HttpChatBackend implements ChatBackend {
   private readonly modelLimits: ModelTokenLimits;
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
+  private readonly disableThinking: boolean;
   /** Monotonic runtime capability learned from reasoning output or empty exhaustion. */
   private extendedOutputObserved = false;
 
@@ -305,6 +308,7 @@ export class HttpChatBackend implements ChatBackend {
   // a request shape this provider has already rejected.
   private streamOptionsUnsupported = false;
   private streamingUnsupported = false;
+  private reasoningEffortUnsupported = false;
   /**
    * Set once this server has answered that it does not take a `thinking` block,
    * so later requests on this backend stop offering one. Its life is the
@@ -350,6 +354,7 @@ export class HttpChatBackend implements ChatBackend {
     this.modelLimits = opts.modelLimits ?? {};
     this.modelControls = opts.modelControls;
     this.modelBehavior = opts.modelBehavior;
+    this.disableThinking = opts.disableThinking === true;
   }
 
   async *runTurn(input: TurnInput, signal?: AbortSignal): AsyncIterable<AgentEvent> {
@@ -451,6 +456,7 @@ export class HttpChatBackend implements ChatBackend {
           : this.timeoutMs,
         input.reasoning,
         input.rateLimitPatience,
+        input.requestHeaders,
       );
 
       if (attempt.kind === "error") {
@@ -1135,6 +1141,7 @@ export class HttpChatBackend implements ChatBackend {
     timeoutMs: number,
     reasoning?: ReasoningBound,
     rateLimitPatience?: RateLimitPatience,
+    requestHeaders?: Record<string, string>,
   ): Promise<CompletionAttempt> {
     let selectedFields: Record<string, unknown>;
     try {
@@ -1171,6 +1178,7 @@ export class HttpChatBackend implements ChatBackend {
      * on one ambiguous answer.
      */
     let withdrewThinking = false;
+    let withdrewReasoningEffort = false;
     for (const v of variants) {
       while (true) {
         const body: Record<string, unknown> = {
@@ -1184,6 +1192,14 @@ export class HttpChatBackend implements ChatBackend {
         // `TurnInput.promptCacheKey` is deliberately not sent: this backend
         // serves many OpenAI-compatible servers, and some reject unknown fields.
         Object.assign(body, selectedFields);
+        if (
+          this.disableThinking &&
+          !selected &&
+          !this.reasoningEffortUnsupported &&
+          !withdrewReasoningEffort
+        ) {
+          body.reasoning_effort = "none";
+        }
         // Reasoning and the answer share `outputTokenBudget`, so the budget is
         // computed against it rather than against what the caller asked for: a
         // bound set at the whole budget relocates the failure instead of
@@ -1195,7 +1211,7 @@ export class HttpChatBackend implements ChatBackend {
         // `undefined` means no bound worth having fits, and the request goes out
         // unbounded rather than under one nobody chose.
         const thinkingBudget =
-          selected || this.thinkingBudgetUnsupported || withdrewThinking
+          this.disableThinking || selected || this.thinkingBudgetUnsupported || withdrewThinking
             ? undefined
             : thinkingBudgetTokens(reasoning, outputTokenBudget);
         if (thinkingBudget !== undefined) {
@@ -1226,7 +1242,7 @@ export class HttpChatBackend implements ChatBackend {
           res = await retryRateLimitedRequest(
             (attempt) => {
               if (attempt > 1) deadline = AbortSignal.timeout(timeoutMs);
-              return this.post(body, signal, deadline);
+              return this.post(body, signal, deadline, requestHeaders);
             },
             {
               ...rateLimitPatience,
@@ -1330,6 +1346,20 @@ export class HttpChatBackend implements ChatBackend {
         // ladder and take the turn down with it. That would make an opt-in
         // latency knob into a switch that breaks every compile on such a server,
         // which is the one outcome a bound must never produce.
+        if (
+          body.reasoning_effort === "none" &&
+          this.disableThinking &&
+          !selected &&
+          (lastError.status === 400 || lastError.status === 422)
+        ) {
+          if (lastError.param === "reasoning_effort" || lastError.unsupportedThinkingField) {
+            this.reasoningEffortUnsupported = true;
+          } else {
+            withdrewReasoningEffort = true;
+          }
+          log.info(`model=${this.model} rejected reasoning_effort=none; retrying without it`);
+          continue;
+        }
         if (body.thinking !== undefined && !selected) {
           if (lastError.unsupportedThinkingField) {
             this.thinkingBudgetUnsupported = true;
@@ -1436,8 +1466,12 @@ export class HttpChatBackend implements ChatBackend {
     body: Record<string, unknown>,
     signal?: AbortSignal,
     deadline = AbortSignal.timeout(this.timeoutMs),
+    requestHeaders?: Record<string, string>,
   ): Promise<Response> {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = {
+      ...(requestHeaders ?? {}),
+      "Content-Type": "application/json",
+    };
     if (this.apiKey) headers["Authorization"] = `Bearer ${this.apiKey}`;
     return fetchWithInferenceUrlPolicy(
       `${this.baseUrl}${this.apiPathPrefix}/chat/completions`,

@@ -41,6 +41,13 @@ export class DeepseekLaneRefusedError extends Error {
   }
 }
 
+export class HttpLaneRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HttpLaneRefusedError";
+  }
+}
+
 /**
  * Refuse the lane outright in any CI-like environment. Checked FIRST —
  * before config files are read, before anything network-shaped exists.
@@ -50,6 +57,19 @@ export function assertDeepseekLaneAllowed(env: NodeJS.ProcessEnv): void {
     throw new DeepseekLaneRefusedError(
       "the deepseek scorecard lane hard-refuses to run when CI is set — " +
         "priced runs are deliberate Phase Two iteration steps, never automation",
+    );
+  }
+}
+
+/**
+ * Refuse the generic HTTP OpenAI-compatible lane outright in any CI-like
+ * environment. Manual-invocation only: never runs under CI or `test:*`.
+ */
+export function assertHttpLaneAllowed(env: NodeJS.ProcessEnv): void {
+  if (env.CI !== undefined && env.CI !== "") {
+    throw new HttpLaneRefusedError(
+      "the http scorecard lane hard-refuses to run when CI is set — " +
+        "model-in-the-loop runs are manual-only, never automation",
     );
   }
 }

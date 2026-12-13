@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { mountObservabilityRoutes } from "./admin/observability.js";
-import { mountDeviceRoutes, revokeDevicesJoinedWithSignIn } from "./admin/devices.js";
+import {
+  assertDevicesJoinedWithSignInRevocable,
+  mountDeviceRoutes,
+  revokeDevicesJoinedWithSignIn,
+} from "./admin/devices.js";
 import { mountTokenRoutes } from "./admin/tokens.js";
 import { mountSourceRoutes } from "./admin/sources.js";
 import { mountAuthRoutes } from "./admin/auth.js";
@@ -60,9 +64,16 @@ export function mountAdminRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
   mountWidgetRenderersRoutes(app);
   mountDoctorRoutes(app, deps);
   mountTlsRoutes(app, deps);
-  mountCloudRelayManagementRoutes(app, deps.cloudRelayManagement, {
-    revokeJoinedWith: (signInId) => revokeDevicesJoinedWithSignIn(deps, signInId),
-  });
+  mountCloudRelayManagementRoutes(
+    app,
+    deps.cloudRelayManagement,
+    {
+      assertRevocableJoinedWith: (signInId) =>
+        assertDevicesJoinedWithSignInRevocable(deps, signInId),
+      revokeJoinedWith: (signInId) => revokeDevicesJoinedWithSignIn(deps, signInId),
+    },
+    deps.managedInstallation,
+  );
   mountWatermarkRoutes(app, deps);
   mountHostFleetUpdateRoutes(app, deps);
 }

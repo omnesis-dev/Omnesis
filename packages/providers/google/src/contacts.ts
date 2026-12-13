@@ -17,13 +17,54 @@ import { SourceId, ProviderId } from "@omnesis/types";
 import { mapGoogleApiError } from "./api-error.js";
 import { GOOGLE_PAGE_SIZE, CONTACTS_PERSON_FIELDS } from "./constants.js";
 import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
-import type { DocumentInput, PersonMention } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, PersonMention } from "@omnesis/types";
 import type { CountryCode } from "libphonenumber-js";
 
 const log = createLogger("source:google-contacts");
 
 /** Google's system contact group for starred contacts. */
 const STARRED_CONTACT_GROUP = "contactGroups/starred";
+
+/** Contact groups asked for per listing page, the most the People API allows. */
+const CONTACT_GROUP_PAGE_SIZE = 1000;
+
+/**
+ * Names for Google's system contact groups, used when the listing gives a
+ * group no `formattedName`. The API names these groups by an id such as
+ * `myContacts`, which no person would recognise.
+ */
+const SYSTEM_CONTACT_GROUP_NAMES: Readonly<Record<string, string>> = {
+  "contactGroups/myContacts": "My Contacts",
+  "contactGroups/starred": "Starred",
+  "contactGroups/friends": "Friends",
+  "contactGroups/family": "Family",
+  "contactGroups/coworkers": "Coworkers",
+  "contactGroups/chatBuddies": "Chat contacts",
+  "contactGroups/all": "All contacts",
+  "contactGroups/blocked": "Blocked",
+};
+
+/**
+ * The contact groups of an account as a filter offers them, from the pages of
+ * a `contactGroups.list`: every group, the owner's labels and Google's system
+ * groups alike, under the name Google shows for it.
+ */
+export function contactGroupItems(
+  groups: readonly people_v1.Schema$ContactGroup[],
+): FilterListItem[] {
+  const items: FilterListItem[] = [];
+  for (const group of groups) {
+    const id = group.resourceName;
+    if (!id) continue;
+    const label =
+      group.formattedName ||
+      SYSTEM_CONTACT_GROUP_NAMES[id] ||
+      group.name ||
+      id.replace(/^contactGroups\//, "");
+    items.push({ id, label });
+  }
+  return items;
+}
 
 export interface ContactsSyncCursor extends SyncCursor {
   syncToken?: string;
@@ -124,6 +165,29 @@ export class GoogleContactsSource {
     this.people = google.people({ version: "v1", auth });
     this.id = SourceId(accountId ? `google-contacts:${accountId}` : "google-contacts");
     this.providerId = ProviderId(accountId ? `google:${accountId}` : "google");
+  }
+
+  /**
+   * Every contact group of the account, for the list published for
+   * `extra.groupResourceNames`. The cost grows with the number of groups,
+   * never with the number of contacts. Throws when any page fails.
+   */
+  async listContactGroups(): Promise<FilterListItem[]> {
+    const groups: people_v1.Schema$ContactGroup[] = [];
+    let pageToken: string | undefined;
+    try {
+      do {
+        const res = await this.people.contactGroups.list({
+          pageSize: CONTACT_GROUP_PAGE_SIZE,
+          pageToken,
+        });
+        groups.push(...(res.data.contactGroups ?? []));
+        pageToken = res.data.nextPageToken ?? undefined;
+      } while (pageToken);
+    } catch (error: unknown) {
+      throw mapGoogleApiError(error);
+    }
+    return contactGroupItems(groups);
   }
 
   async sync(cursor: SyncCursor | null): Promise<SyncResult> {
@@ -497,7 +561,7 @@ export class GoogleContactsSource {
           etag: person.etag ?? undefined,
           resourceName: person.resourceName,
           starred: groupResourceNames.includes(STARRED_CONTACT_GROUP),
-          groupResourceNames: groupResourceNames.length > 0 ? groupResourceNames : undefined,
+          groupResourceNames,
           organization: org?.name ?? undefined,
           jobTitle: org?.title ?? undefined,
           department: org?.department ?? undefined,

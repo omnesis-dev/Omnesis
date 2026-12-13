@@ -1335,12 +1335,7 @@ export class SubscriptionService {
     decision: "approve" | "deny",
     snapshot: SubscriptionApprovalHookSnapshot,
   ): Promise<SubscriptionApprovalDetail> {
-    const approval = this.getDecidableApproval(approvalId);
-    if (decision === "approve" && approval.firingEstimate?.requiresOwnerApproval)
-      throw new SubscriptionServiceError(
-        "invalid_update",
-        "This watch requires confirmation by its owner because of its replay firing estimate.",
-      );
+    this.getDecidableApproval(approvalId);
     return this.resolve({ kind: "hook" }, approvalId, decision, undefined, undefined, snapshot);
   }
 
@@ -1561,7 +1556,7 @@ export class SubscriptionService {
    */
   getFiring(subscriptionId: string, firingId: string): TrustedSubscriptionFiringDetail {
     this.getTrusted(subscriptionId);
-    const firing = getSubscriptionFiring(this.deps.db, subscriptionId, firingId);
+    const firing = getSubscriptionFiring(this.deps.db, subscriptionId, firingId, this.now());
     if (!firing) {
       throw new SubscriptionServiceError("not_found", "Subscription firing not found.");
     }

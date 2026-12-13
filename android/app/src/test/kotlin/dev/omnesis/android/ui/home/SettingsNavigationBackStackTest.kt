@@ -37,6 +37,7 @@ class SettingsNavigationBackStackTest {
             composable("models/backends/provider") { Text("Backend provider") }
             composable(DEVICES_ROUTE) { Text("Devices") }
             composable(POLICIES_ROUTE) { Text("Policies") }
+            composable(ACCESS_HOME_ROUTE) { Text("Access") }
             composable(POLICY_ROUTE_PATTERN) { Text("Policy") }
             composable("privacy") { Text("Privacy") }
         }
@@ -49,6 +50,22 @@ class SettingsNavigationBackStackTest {
 
     private fun assertRoute(expected: String) {
         compose.runOnIdle { assertEquals(expected, nav.currentDestination?.route) }
+    }
+
+    @Test
+    fun accessOpensAsASettingsChildWithSettingsBeneathIt() {
+        startGraph()
+
+        compose.runOnIdle {
+            nav.navigate(SETTINGS_ROUTE)
+            nav.navigateToSettingsChild(ACCESS_HOME_ROUTE)
+        }
+        assertRoute(ACCESS_HOME_ROUTE)
+
+        compose.runOnIdle { nav.returnToSettings() }
+        assertRoute(SETTINGS_ROUTE)
+        compose.runOnIdle { nav.popBackStack() }
+        assertRoute("agent")
     }
 
     @Test

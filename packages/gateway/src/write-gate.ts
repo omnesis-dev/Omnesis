@@ -7,7 +7,12 @@ import {
   pruneMembershipInventories,
   type InventoryScope,
 } from "./data/repositories/MembershipInventoryRepository.js";
-import type { MembershipInventoryContext } from "@omnesis/source-sdk";
+import type {
+  MembershipInventoryContext,
+  AccountDescriptor,
+  SourceSyncMeta,
+  SyncCursor,
+} from "@omnesis/source-sdk";
 import type { AbsenceImportWindow } from "./absence/import-window.js";
 import {
   reconcileStorageRetentionBindings,
@@ -34,6 +39,7 @@ import {
   type FailStorageTrimJob,
 } from "./storage/trim-job-store.js";
 import { initializeLabFlags, setLabFlag, type LabFeatureId, type LabFlags } from "./lab/store.js";
+import { reconcileSourceFilterIndexing } from "./access/filter-indexing.js";
 
 import {
   reserveNoteHandoff,
@@ -115,6 +121,7 @@ import type {
   AccountId,
   MultiDeviceMode,
   TokenId,
+  FilterListOutcome,
 } from "@omnesis/types";
 import {
   preparePendingSourcePage,
@@ -223,6 +230,7 @@ import type {
   McpToolInvocationAuditInput,
 } from "./access/types.js";
 
+import { completeFilterIndexQueue, type FilterCopyQueueEntry } from "./indexer/filter-copy.js";
 import {
   upsertDocuments,
   upsertWithCursor,
@@ -562,7 +570,8 @@ import {
 } from "./data/repositories/PersonRepository.js";
 import { upsertSqliteTableStats, type SqliteTableStatsRow } from "./sqlite-catalog.js";
 import { refreshPlannerStatistics } from "./data/planner-statistics.js";
-import { reconcileSelfFromConfig } from "./domain/SelfIdentity.js";
+import { electSelf, reconcileSelfFromConfig } from "./domain/SelfIdentity.js";
+import type { ElectedSelf, SelfChoice } from "./domain/SelfIdentity.js";
 import type { SelfIdentitySource } from "./self-identity-sources.js";
 import {
   type AgentIntegrationPairingResult,
@@ -841,6 +850,19 @@ import {
   upsertSourceDocumentProfiles,
   type SourceDocumentProfileEntry,
 } from "./data/repositories/SourceDocumentProfileRepository.js";
+import {
+  deleteFilterLists,
+  stageFilterListPart,
+  sweepFilterListRows,
+  type FilterListKey,
+  type StageFilterListPartArgs,
+} from "./data/repositories/SourceFilterListRepository.js";
+import {
+  advanceFilterValuePasses,
+  applyFilterValueWork,
+  mergeFilterPostings,
+  type FilterValueWork,
+} from "./access/filter-values.js";
 import { buildSafeUrlCanonicalizerRegistry } from "./known-url-pattern-safety.js";
 import { getUrlCanonicalizers, getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
@@ -1033,8 +1055,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   abandonPendingSourcePage(args: Omit<PreparePendingSourcePage, "payload">): Promise<boolean>;
   /** Revoke `expectedEpoch` only when no newer attempt has claimed that row. */
   revokeSyncAttempt(sourceId: string, expectedEpoch: number, cursorRow?: string): Promise<boolean>;
-  /** Send one member's cursor row back to a bootstrap: no cursor, its epoch advanced, the row kept. */
-  resetMemberCursor(sourceId: string, deviceId: string): Promise<void>;
+  /** Reset one member's checkpoint; false also discards the identity seed for a from-scratch wipe. */
+  resetMemberCursor(sourceId: string, deviceId: string, retainCursor?: boolean): Promise<void>;
   /**
    * Send every cursor row of a source back to a bootstrap, deleting nothing.
    * `memberRows` says its members each sync on a row of their own.
@@ -1171,6 +1193,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     configSelf:
       { name?: string; emails?: readonly string[]; phones?: readonly string[] } | undefined,
   ): Promise<string | null>;
+  /**
+   * Make the owner's choice the canonical self at once: an existing person, or
+   * the person known by an address or number (a new self when nobody is).
+   * Resolves to the self's own identity, for `config.self`.
+   */
+  electSelf(choice: SelfChoice): Promise<ElectedSelf>;
   mergePeople(winnerId: string, loserId: string): Promise<void>;
   runMergePass(): Promise<{ merged: number }>;
   /**
@@ -1789,6 +1817,8 @@ export interface WriteGate extends KnowledgeWriteGate {
     id: SourceId,
     patch: {
       config?: Record<string, unknown>;
+      memberConfigOverride?: Record<string, unknown>;
+      expectedRevision?: string;
       enabled?: boolean;
       deviceId?: DeviceId;
       expectDeviceId?: DeviceId;
@@ -1825,6 +1855,7 @@ export interface WriteGate extends KnowledgeWriteGate {
     configOverride: Record<string, unknown>,
     memberScopedParams: readonly string[],
     pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
   ): Promise<boolean>;
   /** Detach a device from a source; ownership passes to the oldest remaining member. */
   removeSourceMember(
@@ -1854,7 +1885,11 @@ export interface WriteGate extends KnowledgeWriteGate {
   recordSourceStreamCleanupFailure(job: SourceStreamCleanupJob, message: string): Promise<boolean>;
   completeSourceStreamCleanup(job: SourceStreamCleanupJob): Promise<boolean>;
   /** Capture former members, delete the live row and establish its tombstone atomically. */
-  removeSource(id: SourceId, pairingFence?: PairingGenerationFence): Promise<RemovedSource | null>;
+  removeSource(
+    id: SourceId,
+    pairingFence?: PairingGenerationFence,
+    expectedRevision?: string,
+  ): Promise<RemovedSource | null>;
   /** Record a durable removal tombstone for `id` (see SourceRepository). */
   markSourceRemoved(id: SourceId, opts?: { cleanupPending?: boolean }): Promise<void>;
   /** Record that the post-removal sweep for `id` has finished. */
@@ -1870,6 +1905,13 @@ export interface WriteGate extends KnowledgeWriteGate {
     sourceTypes: readonly string[],
   ): Promise<SourceId[]>;
   /**
+   * Forget queued version-only changes the indexer has copied into the
+   * search index, each only while its document keeps the version copied.
+   * One batch of at most a few hundred entries.
+   */
+  completeFilterIndexQueue(entries: readonly FilterCopyQueueEntry[]): Promise<void>;
+
+  /**
    * Replace the stored per-source-type document-event profiles with the
    * publishing collector's full declaration. See
    * `data/repositories/SourceDocumentProfileRepository.ts`.
@@ -1877,7 +1919,25 @@ export interface WriteGate extends KnowledgeWriteGate {
   upsertSourceDocumentProfiles(
     entries: readonly SourceDocumentProfileEntry[],
     publishedAt: number,
-  ): Promise<{ stored: number }>;
+  ): Promise<{ stored: number; skipped: number }>;
+  /**
+   * Apply one page of a published filter list, in bounded sub-batches. See
+   * `data/repositories/SourceFilterListRepository.ts`.
+   */
+  stageFilterListPart(args: Omit<StageFilterListPartArgs, "resume">): Promise<FilterListOutcome>;
+  /** Forget the filter lists of a source, or of one of its devices. Returns the lists dropped. */
+  deleteFilterLists(sourceId: string, deviceId?: string): Promise<number>;
+  /** Delete a bounded number of filter-list rows no read can reach, from `cursor` on. */
+  sweepFilterListRows(
+    cursor: FilterListKey | null,
+    limit: number,
+  ): Promise<{ deleted: number; cursor: FilterListKey | null }>;
+  /** Apply the filter rows a reader cut for queued records; see `access/filter-values.ts`. */
+  applyFilterValueWork(work: FilterValueWork[]): Promise<{ applied: number }>;
+  /** Queue the next records of an account whose filter rows must be cut again. */
+  advanceFilterValuePasses(limit: number): Promise<{ queued: number; changed: boolean }>;
+  /** Move the filter postings of a full level into the next. */
+  mergeFilterPostings(level: number): Promise<void>;
 
   // ── briefs (the Brain run queue) ─────────────────────────────
   /** Enqueue one Brain run (or fold into a pending row by dedupe key). */
@@ -2706,7 +2766,6 @@ import type {
 } from "./brain/storage/types.js";
 import type { StoredHistoryCleanupJob } from "./storage/history-cleanup-types.js";
 import type { KnowledgeCanonicalFence } from "./brain/knowledge/canonical-fence.js";
-import type { AccountDescriptor, SourceSyncMeta, SyncCursor } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 /**
  * Dispatch function signature — takes an op name + positional args and
@@ -2865,7 +2924,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     abandonPendingSourcePage: (args) => call("db.abandonPendingSourcePage", [args]),
     revokeSyncAttempt: (sourceId, expectedEpoch, cursorRow) =>
       call("db.revokeSyncAttempt", [sourceId, expectedEpoch, cursorRow]),
-    resetMemberCursor: (sourceId, deviceId) => call("db.resetMemberCursor", [sourceId, deviceId]),
+    resetMemberCursor: (sourceId, deviceId, retainCursor) =>
+      call("db.resetMemberCursor", [sourceId, deviceId, retainCursor]),
     resetSourceCursors: (sourceId, memberRows) =>
       call("db.resetSourceCursors", [sourceId, memberRows]),
 
@@ -2914,6 +2974,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     upsertSeedFromContacts: (plan) => call("people.upsertSeedFromContacts", [plan]),
     detectSelfFromSourceIds: (hooks) => call("people.detectSelfFromSourceIds", [hooks]),
     bootstrapSelfFromConfig: (configSelf) => call("people.bootstrapSelfFromConfig", [configSelf]),
+    electSelf: (choice) => call("people.electSelf", [choice]),
     mergePeople: (winnerId, loserId) => call("people.mergePeople", [winnerId, loserId]),
     runMergePass: () => call("people.runMergePass", []),
     collapseTransitiveChains: () => call("people.collapseTransitiveChains", []),
@@ -3118,6 +3179,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       configOverride,
       memberScopedParams,
       pairingFence,
+      expectedRevision,
     ) =>
       call("sources.updateMemberConfig", [
         id,
@@ -3125,6 +3187,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
         configOverride,
         memberScopedParams,
         pairingFence,
+        expectedRevision,
       ]),
     removeSourceMember: (id, deviceId, pairingFence) =>
       call("sources.removeMember", [id, deviceId, pairingFence]),
@@ -3157,7 +3220,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     recordSourceStreamCleanupFailure: (job, message) =>
       call("sources.failStreamCleanup", [job, message]),
     completeSourceStreamCleanup: (job) => call("sources.completeStreamCleanup", [job]),
-    removeSource: (id, pairingFence) => call("sources.removeSource", [id, pairingFence]),
+    removeSource: (id, pairingFence, expectedRevision) =>
+      call("sources.removeSource", [id, pairingFence, expectedRevision]),
     markSourceRemoved: (id, opts) => call("sources.markSourceRemoved", [id, opts]),
     markSourceCleanupDone: (id) => call("sources.markSourceCleanupDone", [id]),
     clearSourceRemoved: (id) => call("sources.clearSourceRemoved", [id]),
@@ -3165,6 +3229,16 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("sources.clearRemovedSourcesHostedBy", [deviceId, [...sourceTypes]]),
     upsertSourceDocumentProfiles: (entries, publishedAt) =>
       call("sources.upsertDocumentProfiles", [entries, publishedAt]),
+    completeFilterIndexQueue: (entries) =>
+      call("documents.completeFilterIndexQueue", [[...entries]]),
+    stageFilterListPart: (args) => call("filterLists.stagePart", [args]),
+    deleteFilterLists: (sourceId, deviceId) => call("filterLists.delete", [sourceId, deviceId]),
+    sweepFilterListRows: (cursor, limit) => call("filterLists.sweep", [cursor, limit]),
+    applyFilterValueWork: (work) => call("filterValues.apply", [work]),
+    advanceFilterValuePasses: (limit) => call("filterValues.advancePasses", [limit]),
+    mergeFilterPostings: async (level) => {
+      await call("filterValues.mergePostings", [level]);
+    },
 
     enqueueCognitionRun: (input, now) => call("cognition.enqueue", [input, now]),
     claimDueCognitionRuns: (opts) => call("cognition.claimDue", [opts]),
@@ -3542,8 +3616,8 @@ export function directWriteGate(db: Db): WriteGate {
     abandonPendingSourcePage: async (args) => abandonPendingSourcePage(db, args),
     revokeSyncAttempt: async (sourceId, expectedEpoch, cursorRow) =>
       revokeSyncAttempt(db, sourceId, expectedEpoch, cursorRow ?? ""),
-    resetMemberCursor: async (sourceId, deviceId) => {
-      resetMemberCursor(db, sourceId, deviceId);
+    resetMemberCursor: async (sourceId, deviceId, retainCursor) => {
+      resetMemberCursor(db, sourceId, deviceId, retainCursor);
     },
     resetSourceCursors: async (sourceId, memberRows) => {
       resetSourceCursors(db, sourceId, memberRows);
@@ -3610,6 +3684,7 @@ export function directWriteGate(db: Db): WriteGate {
     upsertSeedFromContacts: async (plan) => upsertSeedFromContacts(db, plan),
     detectSelfFromSourceIds: async (hooks) => detectSelfFromSourceIds(db, hooks),
     bootstrapSelfFromConfig: async (configSelf) => reconcileSelfFromConfig(db, configSelf),
+    electSelf: async (choice) => electSelf(db, choice),
     mergePeople: async (winnerId, loserId) => {
       mergePeople(db, winnerId, loserId);
     },
@@ -3876,6 +3951,7 @@ export function directWriteGate(db: Db): WriteGate {
       configOverride,
       memberScopedParams,
       pairingFence,
+      expectedRevision,
     ) =>
       withPairingGenerationFence(db, pairingFence, () =>
         updateExistingSourceMemberConfigOverride(
@@ -3884,6 +3960,7 @@ export function directWriteGate(db: Db): WriteGate {
           deviceId,
           configOverride,
           memberScopedParams,
+          expectedRevision,
         ),
       ),
     removeSourceMember: async (id, deviceId, pairingFence) =>
@@ -3923,9 +4000,9 @@ export function directWriteGate(db: Db): WriteGate {
       recordSourceStreamCleanupFailure(db, job, message),
     completeSourceStreamCleanup: async (job) => completeSourceStreamCleanup(db, job),
     deleteSource: async (id) => deleteSourceWithPermissionInvalidation(db, id),
-    removeSource: async (id, pairingFence) =>
+    removeSource: async (id, pairingFence, expectedRevision) =>
       withPairingGenerationFence(db, pairingFence, () =>
-        removeSourceWithPermissionInvalidation(db, id),
+        removeSourceWithPermissionInvalidation(db, id, Date.now(), expectedRevision),
       ),
     markSourceRemoved: async (id, opts) => markSourceRemoved(db, id, opts),
     markSourceCleanupDone: async (id) => markSourceCleanupDone(db, id),
@@ -3934,6 +4011,22 @@ export function directWriteGate(db: Db): WriteGate {
       clearRemovedSourcesHostedBy(db, deviceId, sourceTypes),
     upsertSourceDocumentProfiles: async (entries, publishedAt) =>
       upsertSourceDocumentProfiles(db, entries, publishedAt),
+    completeFilterIndexQueue: async (entries) => completeFilterIndexQueue(db, entries),
+    stageFilterListPart: async (args) => {
+      let resume: StageFilterListPartArgs["resume"];
+      for (;;) {
+        const result = stageFilterListPart(db, { ...args, resume });
+        if (result.kind === "done") return result.outcome;
+        resume = result.resume;
+      }
+    },
+    deleteFilterLists: async (sourceId, deviceId) => deleteFilterLists(db, sourceId, deviceId),
+    sweepFilterListRows: async (cursor, limit) => sweepFilterListRows(db, cursor, limit),
+    applyFilterValueWork: async (work) => ({ applied: applyFilterValueWork(db, work).applied }),
+    advanceFilterValuePasses: async (limit) => advanceFilterValuePasses(db, limit),
+    mergeFilterPostings: async (level) => {
+      mergeFilterPostings(db, level);
+    },
 
     enqueueCognitionRun: async (input, now) => enqueueCognitionRun(db, input, now),
     claimDueCognitionRuns: async (opts) => claimDueCognitionRuns(db, opts),
@@ -4042,8 +4135,13 @@ export function directWriteGate(db: Db): WriteGate {
     createDevAnnotation: async (input, now) => createDevAnnotation(db, input, now),
     resolveDevAnnotation: async (id, now, resolvedNote) =>
       resolveDevAnnotation(db, id, now, resolvedNote),
-    initializeLabFlags: async (flags) => initializeLabFlags(db, flags),
-    setLabFlag: async (id, enabled) => setLabFlag(db, id, enabled),
+    initializeLabFlags: async (flags) => {
+      initializeLabFlags(db, flags);
+      reconcileSourceFilterIndexing(db);
+    },
+    setLabFlag: async (id, enabled) => {
+      setLabFlag(db, id, enabled);
+    },
     deleteDevAnnotation: async (id) => deleteDevAnnotation(db, id),
     beginAnswerTask: async (input) => beginAnswerTask(db, input),
     completeAnswerTask: async (input) => completeAnswerTask(db, input),

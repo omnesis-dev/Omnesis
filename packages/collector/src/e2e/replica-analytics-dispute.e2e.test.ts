@@ -32,8 +32,13 @@
  */
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MultiCollectorHarness, type PairedCollector } from "./multi-collector-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway in its body, and that boot may take the whole
+// shared boot budget; the fixed part covers the rest of the test's work.
+vi.setConfig({ testTimeout: gatewayBootBudgetMs() + 30_000 });
 
 const SOURCE = "notes-synth:shared@example.com";
 const PROVIDER = "notes-synth";
@@ -412,7 +417,7 @@ describe("replicated analytics dispute across collectors", () => {
     expect(await held()).toEqual(["c-1", "c-2"]);
     expect(verdicts("c-5")).toEqual(["alpha:deleted:0", "beta:deleted:0"]);
     expect(await disputedOnSource()).toBe(0);
-  }, 60_000);
+  });
 
   test("6. a detached restorer closes its dispute; the next tombstone lands with nobody to reset", async () => {
     // A fresh deletion by the holder, restored by the sibling's bootstrap.

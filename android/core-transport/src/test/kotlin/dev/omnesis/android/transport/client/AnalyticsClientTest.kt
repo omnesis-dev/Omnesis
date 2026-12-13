@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.transport.client
 
+import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.AnalyticsColumn
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
 import dev.omnesis.android.transport.dto.AnalyticsTableSchema
@@ -199,6 +200,46 @@ class AnalyticsClientTest {
     fun get_sync_state_maps_404_to_null() = runTest {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
         assertNull(client().getSyncState("health-connect:local"))
+    }
+
+    @Test
+    fun echo_generation_even_with_a_null_cursor_and_omit_it_for_legacy_responses() = runTest {
+        val client = client()
+        for (epoch in listOf(null, 0L, 4_294_967_296L)) {
+            val state = buildJsonObject {
+                put("cursor", JsonNull)
+                if (epoch != null) put("wipeEpoch", epoch)
+            }
+            server.enqueue(MockResponse().setBody(state.toString()))
+            server.enqueue(MockResponse().setBody("""{"ok":true,"future":1}"""))
+            val read = client.getSyncState("health-connect:local")!!
+            assertEquals(epoch, read.wipeEpoch)
+            client.setSyncState(
+                "health-connect:local",
+                SyncStateBody(cursor = buildJsonObject {}, writeEpoch = read.wipeEpoch),
+            )
+            assertEquals("GET", server.takeRequest().method)
+            val write = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals(state["wipeEpoch"], write["writeEpoch"])
+            assertNull(write["wipeEpoch"])
+        }
+    }
+
+    @Test
+    fun read_failure_is_not_an_empty_sync_state() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":"unavailable"}"""))
+        val error = runCatching { client().getSyncState("health-connect:local") }.exceptionOrNull()
+        assertTrue(error is GatewayException.ServerError && error.status == 503)
+    }
+
+    @Test
+    fun refused_or_unconfirmed_cursor_writes_cannot_report_success() = runTest {
+        val body = SyncStateBody(cursor = buildJsonObject { put("cycleIndex", 3) })
+        for (response in listOf("""{"ok":false,"rejected":true}""", """{"ok":false}""", """{"ok":true,"rejected":true}""", "{}")) {
+            server.enqueue(MockResponse().setBody(response))
+            val result = runCatching { client().setSyncState("health-connect:local", body) }
+            assertTrue(response, result.isFailure)
+        }
     }
 
     @Test

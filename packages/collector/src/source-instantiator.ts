@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  sourcePermissionScopeDigest,
   createLogger,
   sourceParamsFingerprint,
   DEFAULT_CONFIG_DIR,
@@ -19,6 +20,7 @@ import {
   resolveDeclaredPaths,
   nodePathProbe,
   mergeContractDeclarations,
+  resolveOutputRevision,
   resolveProvider,
   withVersionedState,
 } from "@omnesis/source-sdk";
@@ -710,7 +712,7 @@ async function setupSourceDefinition(
             // icon. The collector's refreshAllSourceMeta pushes this up
             // keyed by the full sourceId.
             icon: instance.icon ?? def.icon,
-            family: { name: def.name, icon: def.icon },
+            family: { name: def.name, icon: def.icon, resyncCost: def.resyncCost },
             attribution: def.attribution,
             urlPatterns: def.urlPatterns,
             urlCanonicalizer: def.urlCanonicalizer,
@@ -720,12 +722,23 @@ async function setupSourceDefinition(
             conversational: def.conversational,
             selfIdentity: def.selfIdentity,
             unitName: def.unitName,
+            containerFields: (def.documentEventProfile?.metadataFields ?? [])
+              .filter((field) => field.filter?.capability === "tree")
+              .map((field) => field.path),
             instance,
+            permissionRequirements: def.permissionRequirements,
+            permissionScopeDigest: sourcePermissionScopeDigest(
+              def.id,
+              String(accountId),
+              sourceConfig?.params,
+            ),
             factoryParamsFingerprint,
             pushBased: def.pushBased,
+            defaultSyncInterval: def.defaultSyncInterval,
             contentRetention: def.contentRetention,
             documentTemporalProjections: def.documentTemporalProjections,
             multiDeviceMode: ctx.multiDeviceModes?.get(sourceId) ?? def.multiDevice?.mode,
+            sourceVersion: resolveOutputRevision(def.contract),
           },
         ],
       };
@@ -1017,7 +1030,11 @@ async function setupProviderDefinition(
             : undefined,
           providerId,
           icon: instance.icon ?? sourceDef.icon,
-          family: { name: sourceDef.name, icon: sourceDef.icon },
+          family: {
+            name: sourceDef.name,
+            icon: sourceDef.icon,
+            resyncCost: sourceDef.resyncCost,
+          },
           attribution: sourceDef.attribution,
           urlPatterns: sourceDef.urlPatterns,
           urlCanonicalizer: sourceDef.urlCanonicalizer,
@@ -1027,15 +1044,28 @@ async function setupProviderDefinition(
           conversational: sourceDef.conversational,
           selfIdentity: sourceDef.selfIdentity,
           unitName: sourceDef.unitName,
+          containerFields: (sourceDef.documentEventProfile?.metadataFields ?? [])
+            .filter((field) => field.filter?.capability === "tree")
+            .map((field) => field.path),
           instance,
+          permissionRequirements: sourceDef.permissionRequirements ?? def.permissionRequirements,
+          permissionScopeDigest: sourcePermissionScopeDigest(
+            sourceDef.id,
+            String(accountId),
+            sourceConfig?.params,
+          ),
           factoryParamsFingerprint,
           pushBased: sourceDef.pushBased,
+          defaultSyncInterval: sourceDef.defaultSyncInterval,
           contentRetention: sourceDef.contentRetention,
           documentTemporalProjections: sourceDef.documentTemporalProjections,
           multiDeviceMode:
             ctx.multiDeviceModes?.get(sourceId) ??
             sourceDef.multiDevice?.mode ??
             def.multiDevice?.mode,
+          sourceVersion: resolveOutputRevision(
+            mergeContractDeclarations(def.contract, sourceDef.contract),
+          ),
         });
       }
 

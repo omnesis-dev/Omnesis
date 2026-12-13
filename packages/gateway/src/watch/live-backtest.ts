@@ -84,6 +84,13 @@ export function loopBacktestFrom(report: PreflightReport, name: string): LoopBac
             ...(report.unavailableBodyRevisions
               ? { unavailableRevisions: report.unavailableBodyRevisions }
               : {}),
+            ...(report.unavailableBodyRevisions && report.unavailableBodyCeiling !== undefined
+              ? {
+                  ceilingPerDay:
+                    (report.firings + nominations + report.unavailableBodyCeiling) /
+                    Math.max(1, days),
+                }
+              : {}),
             // A startup ingest burst is not evidence of the same throughput
             // continuing all day. Keep the measured span, but never amplify a
             // sub-day sample into a millisecond-derived daily forecast.

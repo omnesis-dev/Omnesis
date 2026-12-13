@@ -137,6 +137,9 @@ try {
   const exactCommit = /^[0-9a-f]{40}$/;
   if (state?.version !== 1 || state?.method !== "source" || state?.rootDir !== rootDir) throw new Error();
   if (state.phase === "complete" && exactCommit.test(state.commit)) process.stdout.write("complete" + String.fromCharCode(10) + state.commit);
+  else if (state.phase === "runtime-starting" && exactCommit.test(state.targetCommit) && exactCommit.test(state.lastCompletedCommit)) {
+    process.stdout.write(state.phase + String.fromCharCode(10) + state.targetCommit);
+  }
   else if (["applying", "rolling-back"].includes(state.phase) && exactCommit.test(state.targetCommit) && exactCommit.test(state.lastCompletedCommit)) {
     process.stdout.write(state.phase + String.fromCharCode(10) + state.lastCompletedCommit);
   } else throw new Error();
@@ -152,6 +155,12 @@ try {
   if [ "$UPDATE_PHASE" = "complete" ]; then
     CURRENT_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD 2>/dev/null || true)"
     if [ "$CURRENT_COMMIT" != "$UPDATE_LAST_COMPLETED" ]; then UPDATE_PHASE="mismatch"; fi
+  elif [ "$UPDATE_PHASE" = "runtime-starting" ]; then
+    CURRENT_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD 2>/dev/null || true)"
+    if [ "$CURRENT_COMMIT" != "$UPDATE_LAST_COMPLETED" ]; then
+      printf '%s\\n' "The target may have written forward-only state. Restore the target checkout and repair forward; automatic rollback is refused." >&2
+      exit 1
+    fi
   fi
 }
 update_unfinished() {

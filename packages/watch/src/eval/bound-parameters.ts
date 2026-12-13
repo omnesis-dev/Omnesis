@@ -141,12 +141,31 @@ export function boundContent(watch: WatchDefinition): { at: string; text: string
     // ["XR-4471", "acme-internal"] passes the "matched subject the request
     // names" check on the strength of the first term and the second is never
     // looked at — and a term nobody asked for is exactly what that check is for.
+    // A pattern's subject is its literal text: `(?:invoice|facture)\s+INV-\d+`
+    // names "invoice", "facture" and "INV", and its syntax names nothing. A
+    // pattern of pure shape, such as `[A-Z]{2}\d{6}`, names no subject to check.
     if ("recall" in node && node.recall?.lexical) {
+      const regex = node.recall.lexical.match === "regex";
       for (const [index, term] of node.recall.lexical.terms.entries()) {
-        found.push({ at: `${node.id}.lexical_terms.${index}`, text: term });
+        const text = regex ? patternLiteralText(term) : term;
+        if (regex && !/[\p{L}\p{N}]/u.test(text)) continue;
+        found.push({ at: `${node.id}.lexical_terms.${index}`, text });
       }
     }
     if (node.type === "llm") found.push({ at: `${node.id}.proposition`, text: node.proposition });
     return found;
   });
+}
+
+/**
+ * The words a pattern spells out, with its syntax removed: escapes such as
+ * `\d` or `\p{L}`, classes, counts, group markers and operators each become a
+ * space.
+ */
+export function patternLiteralText(pattern: string): string {
+  return pattern
+    .replace(/\\[pP]\{[^}]*\}|\\u\{[0-9A-Fa-f]+\}|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|\\./g, " ")
+    .replace(/\[(?:\\.|[^\]\\])*\]|\{\d+(?:,\d*)?\}|\(\?(?::|<[^>]*>)|[()|?*+.^$]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }

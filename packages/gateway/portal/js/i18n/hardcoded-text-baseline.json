@@ -41,6 +41,5 @@
   "views/watch-debug/history.js": 1,
   "views/watch-debug/pane.js": 1,
   "views/watches/approval.js": 1,
-  "views/watches/installed.js": 11,
-  "views/watches/watch-hook.js": 4
+  "views/watches/installed.js": 11
 }

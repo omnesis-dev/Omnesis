@@ -22,7 +22,7 @@ import type {
   StructuredSyncResult,
   TableWrite,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, PersonMention, SyncIssue } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, PersonMention, SyncIssue } from "@omnesis/types";
 
 const log = createLogger("source:calendar");
 
@@ -212,6 +212,40 @@ export class GoogleCalendarSource {
     }
   }
 
+  /**
+   * The calendars of the account as a filter offers them, for the list
+   * published for `extra.calendarId`: one item per calendar on the account's
+   * calendar list, named as the owner sees it. Throws when any page of the
+   * listing fails.
+   */
+  async listCalendarItems(): Promise<FilterListItem[]> {
+    const calendars = await this.listCalendars().catch((error: unknown) => {
+      throw mapGoogleApiError(error);
+    });
+    return calendars.map((calendar) => ({
+      id: calendar.id,
+      label: calendar.summaryOverride || calendar.summary || calendar.id,
+    }));
+  }
+
+  /** Every calendar on the account's calendar list, followed to its last page. */
+  private async listCalendars(): Promise<
+    Array<calendar_v3.Schema$CalendarListEntry & { id: string }>
+  > {
+    const calendars: Array<calendar_v3.Schema$CalendarListEntry & { id: string }> = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await this.calendar.calendarList.list(pageToken ? { pageToken } : {});
+      for (const c of res.data.items ?? []) {
+        if (typeof c.id === "string") {
+          calendars.push(c as calendar_v3.Schema$CalendarListEntry & { id: string });
+        }
+      }
+      pageToken = res.data.nextPageToken ?? undefined;
+    } while (pageToken);
+    return calendars;
+  }
+
   /** Document-only view of a sync page (kept for callers/tests on the
    * unstructured contract). Delegates to `syncPage`. */
   async sync(cursor: SyncCursor | null): Promise<SyncResult> {
@@ -315,19 +349,7 @@ export class GoogleCalendarSource {
     // 100 entries. A first page mistaken for the whole list would drop every
     // calendar past it from `pending`, finish the cycle, and reconcile against
     // an enumeration missing all of their events.
-    const calendars: Array<calendar_v3.Schema$CalendarListEntry & { id: string }> = [];
-    let calendarListPageToken: string | undefined;
-    do {
-      const calendarsRes = await this.calendar.calendarList.list(
-        calendarListPageToken ? { pageToken: calendarListPageToken } : {},
-      );
-      for (const c of calendarsRes.data.items ?? []) {
-        if (typeof c.id === "string") {
-          calendars.push(c as calendar_v3.Schema$CalendarListEntry & { id: string });
-        }
-      }
-      calendarListPageToken = calendarsRes.data.nextPageToken ?? undefined;
-    } while (calendarListPageToken);
+    const calendars = await this.listCalendars();
 
     // An account always owns at least its primary calendar, so an empty list is
     // a failed read wearing the shape of an emptied account — a transient error
@@ -718,11 +740,12 @@ export class GoogleCalendarSource {
     const seenEmails = new Set<string>();
 
     if (event.organizer?.email) {
-      seenEmails.add(event.organizer.email.toLowerCase());
+      const email = event.organizer.email.toLowerCase();
+      seenEmails.add(email);
       people.push({
         role: "author",
         name: event.organizer.displayName ?? undefined,
-        emails: [event.organizer.email],
+        emails: [email],
       });
     }
 
@@ -734,8 +757,16 @@ export class GoogleCalendarSource {
       people.push({
         role: "attendee",
         name: attendee.displayName ?? undefined,
-        emails: [attendee.email],
+        emails: [emailLower],
       });
+    }
+
+    // Google left guests out of this copy of the event. One attendee with
+    // no address stands for them: a person filter then cannot tell who the
+    // event involves and treats it as unknown, and with no identifier and
+    // no permission to create a person it resolves to nobody.
+    if (event.attendeesOmitted) {
+      people.push({ role: "attendee", allowPersonCreation: false });
     }
 
     // Extract emails/phones from description

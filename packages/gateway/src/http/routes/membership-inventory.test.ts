@@ -4,9 +4,9 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { expect, test, vi } from "vitest";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
-import { mountSyncStateRoutes } from "./documents.js";
 import { strictRoute } from "../scope.js";
 import { errorResponse, HttpError } from "../errors.js";
+import { mountSyncStateRoutes } from "./documents.js";
 import type { AppEnv } from "./types.js";
 
 function fixture(options: { readOnly?: boolean; foreign?: boolean; leaseLost?: boolean } = {}) {
@@ -41,6 +41,8 @@ function fixture(options: { readOnly?: boolean; foreign?: boolean; leaseLost?: b
     membershipInventory: { supported: true, generation: randomUUID() },
   }));
   mountSyncStateRoutes(app, {
+    // The inventory routes read through the document service, never the database.
+    db: {} as any,
     documentService: { membershipInventories: { context, reconcile } } as any,
     sourceService: sourceService as any,
   });

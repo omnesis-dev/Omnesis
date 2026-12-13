@@ -18,13 +18,25 @@ import {
   type AnswerCandidateTrace,
 } from "../agent/service.js";
 import {
+  serializeCorpusAuthorization,
+  type CorpusAuthorizationIdentity,
+  type CorpusAuthorization,
+} from "../access/corpus-authorization.js";
+import {
   AnswerStoreError,
   auditDisplay,
   digestCandidate,
   getAnswerTaskResponse,
   loadPrivacyReviewerContext,
 } from "./store.js";
-import { getTaskByClientRequest } from "./store-internals.js";
+import { getTask, getTaskByClientRequest } from "./store-internals.js";
+import {
+  createAnswerScopeReadObserver,
+  assertAnswerRunScopeCurrent,
+  assertAnswerTaskScopeCurrent,
+  assertAnswerTaskReleaseCurrent,
+  type AnswerScopeReadObserver,
+} from "./answer-scope.js";
 import {
   recordedPolicyFamily,
   reviewedPolicyFamily,
@@ -36,6 +48,13 @@ import {
   timeAnswerStoreOp,
   type AnswerProfileReport,
 } from "./answer-profile.js";
+import type { AnswerHistoryReads } from "./context-reads.js";
+import type {
+  CompleteAnswerTaskInput,
+  AnswerEgressEndpoint,
+  AppendAnswerAuditEventInput,
+  RecordAnswerEgressInput,
+} from "./store-types.js";
 import type { McpToolInvocationAuditInput } from "../access/types.js";
 import type { ChatMessage } from "@omnesis/agent";
 import type {
@@ -51,17 +70,12 @@ import type Database from "better-sqlite3";
 import type { WriteGate } from "../write-gate.js";
 import type { PrivacyPolicyStore } from "./policy-store.js";
 import type {
+  ApprovedWatchFiringContext,
   PrivacyReviewPolicyFamily,
   PrivacyReviewer,
   PrivacyReviewResult,
 } from "./reviewer.js";
 import type { FiringAnswerEvidence } from "./firing-evidence.js";
-import type {
-  AnswerEgressEndpoint,
-  AppendAnswerAuditEventInput,
-  RecordAnswerEgressInput,
-} from "./store-types.js";
-import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 
 const log = createLogger("gateway:privacy:answer");
 
@@ -112,6 +126,8 @@ export interface AnswerRequest {
    * `ask_omnesis` `profiling` flag; every other caller leaves it absent.
    */
   profiling?: boolean;
+  /** Durable task receipt for transports that bound their synchronous wait. */
+  onTaskStarted?: (taskId: string) => void;
 }
 
 export interface AnswerCandidateGenerator {
@@ -124,6 +140,7 @@ export interface AnswerCandidateGenerator {
       evidenceDocumentIds?: readonly string[];
       firingEvidence?: FiringAnswerEvidence;
       corpusAuthorization?: CorpusAuthorization;
+      scopeReads?: AnswerScopeReadObserver;
       profiler?: AnswerProfiler;
     },
   ): ReturnType<AgentService["generateReadOnlyAnswerCandidate"]>;
@@ -131,6 +148,7 @@ export interface AnswerCandidateGenerator {
 
 export interface AnswerServiceDeps {
   db: Database.Database;
+  scopeHistoryReads?: AnswerHistoryReads;
   writeGate: Pick<
     WriteGate,
     | "beginAnswerTask"
@@ -178,6 +196,13 @@ export class AnswerTaskInProgressError extends Error {
   }
 }
 
+export class AnswerTaskFailedError extends Error {
+  constructor() {
+    super("The Answer task failed without releasing an answer.");
+    this.name = "AnswerTaskFailedError";
+  }
+}
+
 export class AnswerCapacityError extends Error {
   constructor() {
     super("Too many answer requests are already running. Try again after one finishes.");
@@ -203,6 +228,10 @@ export class AnswerService {
   private readonly activeByOwner = new Map<string, number>();
   private readonly lastEscalationAt = new Map<string, number>();
   private activeTotal = 0;
+  private readonly scopeObservers = new Map<
+    string,
+    ReturnType<typeof createAnswerScopeReadObserver>
+  >();
 
   constructor(private readonly deps: AnswerServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -317,6 +346,9 @@ export class AnswerService {
     const task = await timeAnswerStoreOp("beginAnswerTask", () =>
       this.deps.writeGate.beginAnswerTask({
         ownerId: request.ownerId,
+        ...(request.corpusAuthorization?.scopePolicies.length
+          ? { scopeAuthorization: serializeCorpusAuthorization(request.corpusAuthorization) }
+          : {}),
         workflowId: request.workflowId,
         conversationId: request.conversationId,
         clientRequestId: request.clientRequestId,
@@ -336,6 +368,7 @@ export class AnswerService {
       }),
     );
 
+    request.onTaskStarted?.(task.taskId);
     if (task.duplicate) {
       const existing = getAnswerTaskResponse(this.deps.db, task.taskId, request.ownerId);
       // A repeat poll runs no turn: there is nothing to profile.
@@ -344,6 +377,17 @@ export class AnswerService {
       throw new AnswerTaskInProgressError(task.taskId);
     }
 
+    if (request.corpusAuthorization?.scopePolicies.length)
+      this.scopeObservers.set(
+        task.taskId,
+        createAnswerScopeReadObserver(() =>
+          assertAnswerRunScopeCurrent(
+            this.deps.db,
+            task.taskId,
+            this.scopeObservers.get(task.taskId)?.snapshot(),
+          ),
+        ),
+      );
     let capturedTrace: AnswerCandidateTrace | undefined;
     let tracePersisted = false;
     let capacityHeld = false;
@@ -379,11 +423,12 @@ export class AnswerService {
             ? Promise.resolve(null)
             : this.deps.policyStore.get(),
         Promise.resolve(
-          loadPrivacyReviewerContext(
-            this.deps.db,
+          this.loadReviewerContext(
             task.workflowId,
             task.conversationId,
             request.ownerId,
+            task.taskId,
+            request.signal,
           ),
         ),
       ]);
@@ -397,12 +442,17 @@ export class AnswerService {
         );
       }
       const policyFamily = policy ? reviewedPolicyFamily(policy) : undefined;
+      if (generationContext.scopeReads)
+        this.scopeObservers.get(task.taskId)?.inherit(generationContext.scopeReads);
       const answerHistory = boundReleasedHistory(
         toChatHistory(generationContext.priorExternalConversation),
       );
       // Known bug: #50 — this in-process agent run can hold the event loop
       // long enough to starve trusted-app reads (incl. the approval surface).
       const candidateOptions = {
+        ...(this.scopeObservers.has(task.taskId)
+          ? { scopeReads: this.scopeObservers.get(task.taskId)! }
+          : {}),
         ...(request.firingEvidence ? { firingEvidence: request.firingEvidence } : {}),
         ...(request.evidenceDocumentIds
           ? { evidenceDocumentIds: request.evidenceDocumentIds }
@@ -412,6 +462,13 @@ export class AnswerService {
           : {}),
         ...(profiler ? { profiler } : {}),
       };
+      assertAnswerRunScopeCurrent(
+        this.deps.db,
+        task.taskId,
+        // Tools and memory have not read anything yet. Their full observer
+        // remains incomplete until AgentService constructs the trusted ports.
+        generationContext.scopeReads ?? { complete: true, documentIds: [] },
+      );
       const candidateResult: AnswerCandidate & { trace?: AnswerCandidateTrace } =
         preparedCandidate ??
         (await this.deps.agent.generateReadOnlyAnswerCandidate(
@@ -423,6 +480,11 @@ export class AnswerService {
           },
           Object.keys(candidateOptions).length > 0 ? candidateOptions : undefined,
         ));
+      assertAnswerRunScopeCurrent(
+        this.deps.db,
+        task.taskId,
+        this.scopeObservers.get(task.taskId)?.snapshot(),
+      );
       const candidate: AnswerCandidate = {
         answer: candidateResult.answer,
         citations: withholdCredentialCitationFields(candidateResult.citations),
@@ -465,11 +527,13 @@ export class AnswerService {
                 : {}),
               workflowPurpose: task.workflowPurpose,
               currentQuestion: request.question,
+              ...approvedWatchFiringOf(request),
               approvalMode: request.approvalMode ?? "allow",
               signal: request.signal,
             },
             profiler,
           );
+      assertAnswerTaskScopeCurrent(this.deps.db, task.taskId);
       if (response.status === "approval_required") {
         this.deps.onApprovalHeld?.();
         this.notifyApprovalBestEffort(request.ownerId, response.approvalId);
@@ -513,34 +577,91 @@ export class AnswerService {
       }
       throw err;
     } finally {
+      this.scopeObservers.delete(task.taskId);
       if (capacityHeld) this.releaseCapacity(request.ownerId);
     }
+  }
+
+  private async loadReviewerContext(
+    workflowId: string,
+    conversationId: string,
+    ownerId: string,
+    taskId: string,
+    signal?: AbortSignal,
+  ) {
+    if (this.scopeObservers.has(taskId) && !this.deps.scopeHistoryReads)
+      throw new AgentError(
+        "agent_unavailable",
+        "Filtered Answer history requires an available read worker.",
+      );
+    return loadPrivacyReviewerContext(this.deps.db, workflowId, conversationId, ownerId, taskId, {
+      reads: this.deps.scopeHistoryReads,
+      signal,
+    });
+  }
+
+  private async completeTask(input: CompleteAnswerTaskInput): Promise<AnswerResponse> {
+    const observer = this.scopeObservers.get(input.taskId);
+    const response = await this.deps.writeGate.completeAnswerTask({
+      ...input,
+      ...(observer ? { scopeReads: observer.snapshot() } : {}),
+    });
+    assertAnswerTaskScopeCurrent(this.deps.db, input.taskId);
+    return response;
+  }
+
+  assertTaskScopeCurrent(taskId: string, currentIdentity?: CorpusAuthorizationIdentity): void {
+    assertAnswerTaskReleaseCurrent(this.deps.db, taskId, currentIdentity);
+  }
+
+  /** Only the authenticated task owner can observe an unfinished task receipt. */
+  getPendingTask(taskId: string, ownerId: string): { status: "pending"; taskId: string } | null {
+    const task = getTask(this.deps.db, taskId);
+    if (!task) return null;
+    if (task.owner_id !== ownerId)
+      throw new AnswerStoreError("owner_mismatch", "Answer task belongs to another caller.");
+    return task.status === "running" ? { status: "pending", taskId: task.id } : null;
   }
 
   async getResponse(
     taskId: string,
     ownerId: string,
-    options: { waitSeconds?: number; signal?: AbortSignal } = {},
+    options: {
+      waitSeconds?: number;
+      signal?: AbortSignal;
+      /** Generation waiting is available only to a caller that negotiated pending receipts. */
+      waitForGeneration?: boolean;
+    } = {},
   ): Promise<AnswerResponse | null> {
+    const readResponse = () => {
+      // Ownership is checked before observing the stored terminal state.
+      const response = getAnswerTaskResponse(this.deps.db, taskId, ownerId);
+      const task = response ? null : getTask(this.deps.db, taskId);
+      if (task?.owner_id === ownerId && task.status === "failed") {
+        throw new AnswerTaskFailedError();
+      }
+      return response;
+    };
     const deadline = performance.now() + (options.waitSeconds ?? 0) * 1_000;
     // Pending observations are local reads, not extra caller invocations or egresses.
     // The caller's authority is revalidated by the single final recordEgress commit.
     for (;;) {
       options.signal?.throwIfAborted();
-      const response = getAnswerTaskResponse(this.deps.db, taskId, ownerId);
+      const response = readResponse();
       const remaining = deadline - performance.now();
-      if (
-        response?.status !== "approval_required" ||
-        response.approvalExpiresAt <= this.now() ||
-        remaining <= 0
-      )
-        break;
+      const running =
+        options.waitForGeneration === true &&
+        response === null &&
+        this.getPendingTask(taskId, ownerId) !== null;
+      const awaitingApproval =
+        response?.status === "approval_required" && response.approvalExpiresAt > this.now();
+      if ((!running && !awaitingApproval) || remaining <= 0) break;
       await delay(Math.min(1_000, remaining), undefined, { signal: options.signal });
     }
     options.signal?.throwIfAborted();
     await this.deps.writeGate.expirePrivacyApprovals(this.now());
     options.signal?.throwIfAborted();
-    return getAnswerTaskResponse(this.deps.db, taskId, ownerId);
+    return readResponse();
   }
 
   async recordEgress(
@@ -564,6 +685,19 @@ export class AnswerService {
       ...(deviceAnswerAuthority ? { deviceAnswerAuthority } : {}),
       ...(includeCitations ? { includeCitations: true } : {}),
     });
+    assertAnswerTaskReleaseCurrent(
+      this.deps.db,
+      taskId,
+      mcpInvocationAudit
+        ? {
+            principalId: mcpInvocationAudit.principalId,
+            grantId: mcpInvocationAudit.grantId,
+            grantRevision: mcpInvocationAudit.grantRevision,
+            credentialId: mcpInvocationAudit.credentialId,
+            accessTokenId: mcpInvocationAudit.accessTokenId,
+          }
+        : undefined,
+    );
     if (recorded?.firstEgress) this.deps.onEgressRecorded?.();
     return recorded;
   }
@@ -583,18 +717,23 @@ export class AnswerService {
       policyFamilyId?: string;
       workflowPurpose: string;
       currentQuestion: string;
+      /** What the approved watch's firing this question is about already disclosed. */
+      approvedWatchFiring?: ApprovedWatchFiringContext;
       approvalMode: "allow" | "never";
       signal?: AbortSignal;
     },
     profiler?: AnswerProfiler,
     attempt = 0,
   ): Promise<AnswerResponse> {
-    const reviewerContext = loadPrivacyReviewerContext(
-      this.deps.db,
+    const reviewerContext = await this.loadReviewerContext(
       input.workflowId,
       input.conversationId,
       input.ownerId,
+      input.taskId,
+      input.signal,
     );
+    if (reviewerContext.scopeReads)
+      this.scopeObservers.get(input.taskId)?.inherit(reviewerContext.scopeReads);
     const reviewHistory = boundReviewerHistory(reviewerContext.priorExternalConversation);
     const cumulativeDisclosure = {
       ...reviewerContext.cumulativeDisclosure,
@@ -603,6 +742,11 @@ export class AnswerService {
     };
     // The review runs inside a task whose answer is already generated, so it
     // waits out a quota reset rather than holding that work for approval.
+    assertAnswerRunScopeCurrent(
+      this.deps.db,
+      input.taskId,
+      this.scopeObservers.get(input.taskId)?.snapshot(),
+    );
     const review = await this.deps.reviewer.review(
       {
         currentQuestion: input.currentQuestion,
@@ -615,11 +759,28 @@ export class AnswerService {
         priorExternalConversation: reviewHistory.messages,
         cumulativeDisclosure,
         reviewStage: "initial",
+        ...(input.approvedWatchFiring ? { approvedWatchFiring: input.approvedWatchFiring } : {}),
       },
       input.signal,
       { ...(profiler ? { profiler } : {}), rateLimitPatience: BACKGROUND_RATE_LIMIT_PATIENCE },
     );
     await this.persistReviewAudit(input.taskId, input.ownerId, review, this.now());
+    assertAnswerRunScopeCurrent(
+      this.deps.db,
+      input.taskId,
+      this.scopeObservers.get(input.taskId)?.snapshot(),
+    );
+    if (reviewerContext.scopeHistoryWithheld)
+      return this.holdOrDenyWithoutApproval(
+        input.taskId,
+        input.ownerId,
+        input.candidate,
+        review.review,
+        this.now(),
+        false,
+        [],
+        input.approvalMode,
+      );
     try {
       return await this.commitReviewedCandidate(
         input.taskId,
@@ -635,6 +796,7 @@ export class AnswerService {
         input.approvalMode,
         input.policyFamilyId,
         profiler,
+        input.approvedWatchFiring,
       );
     } catch (err) {
       if (!(err instanceof AnswerStoreError) || err.code !== "disclosure_changed") throw err;
@@ -670,6 +832,7 @@ export class AnswerService {
     approvalMode: "allow" | "never" = "allow",
     policyFamilyId?: string,
     profiler?: AnswerProfiler,
+    approvedWatchFiring?: ApprovedWatchFiringContext,
   ): Promise<AnswerResponse> {
     const now = this.now();
     if (result.decision === "allow") {
@@ -688,7 +851,7 @@ export class AnswerService {
     }
     if (result.decision === "deny") {
       return timeAnswerStoreOp("completeAnswerTask", () =>
-        this.deps.writeGate.completeAnswerTask({
+        this.completeTask({
           taskId,
           ownerId,
           review: result.review,
@@ -743,6 +906,7 @@ export class AnswerService {
 
     // The reduced answer is judged under the policy the first pass named.
     const policyFamily = recordedPolicyFamily(result.review);
+    assertAnswerRunScopeCurrent(this.deps.db, taskId, this.scopeObservers.get(taskId)?.snapshot());
     const secondReview = await this.deps.reviewer.review(
       {
         currentQuestion,
@@ -755,11 +919,13 @@ export class AnswerService {
         priorExternalConversation,
         cumulativeDisclosure,
         reviewStage: "reduction",
+        ...(approvedWatchFiring ? { approvedWatchFiring } : {}),
       },
       signal,
       { ...(profiler ? { profiler } : {}), rateLimitPatience: BACKGROUND_RATE_LIMIT_PATIENCE },
     );
     await this.persistReviewAudit(taskId, ownerId, secondReview, this.now());
+    assertAnswerRunScopeCurrent(this.deps.db, taskId, this.scopeObservers.get(taskId)?.snapshot());
     const combinedReview = combineReductionReviews(result.review, secondReview.review);
     if (secondReview.decision === "allow") {
       return this.releaseIfPolicyCurrent(
@@ -779,7 +945,7 @@ export class AnswerService {
     }
     if (secondReview.decision === "deny") {
       return timeAnswerStoreOp("completeAnswerTask", () =>
-        this.deps.writeGate.completeAnswerTask({
+        this.completeTask({
           taskId,
           ownerId,
           review: combinedReview,
@@ -815,7 +981,7 @@ export class AnswerService {
     reductions: string[],
   ): Promise<AnswerResponse> {
     return timeAnswerStoreOp("completeAnswerTask", () =>
-      this.deps.writeGate.completeAnswerTask({
+      this.completeTask({
         taskId,
         ownerId,
         review,
@@ -848,7 +1014,7 @@ export class AnswerService {
       return this.holdForApproval(taskId, ownerId, candidate, review, now, reduced, reductions);
     }
     return timeAnswerStoreOp("completeAnswerTask", () =>
-      this.deps.writeGate.completeAnswerTask({
+      this.completeTask({
         taskId,
         ownerId,
         review,
@@ -881,7 +1047,7 @@ export class AnswerService {
     try {
       const operation = () =>
         timeAnswerStoreOp("completeAnswerTask", () =>
-          this.deps.writeGate.completeAnswerTask({
+          this.completeTask({
             taskId,
             ownerId,
             review,
@@ -946,7 +1112,8 @@ export class AnswerService {
     conversationId: string,
     attempt = 0,
   ): Promise<AnswerResponse> {
-    const context = loadPrivacyReviewerContext(this.deps.db, workflowId, conversationId, ownerId);
+    const context = await this.loadReviewerContext(workflowId, conversationId, ownerId, taskId);
+    if (context.scopeReads) this.scopeObservers.get(taskId)?.inherit(context.scopeReads);
     const review: PrivacyReviewRecord = {
       recipeVersion: "explicit-unreviewed-v1",
       provider: null,
@@ -958,7 +1125,7 @@ export class AnswerService {
     };
     try {
       return await timeAnswerStoreOp("completeAnswerTask", () =>
-        this.deps.writeGate.completeAnswerTask({
+        this.completeTask({
           taskId,
           ownerId,
           review,
@@ -1376,4 +1543,24 @@ function idPrefix(kind: Parameters<NonNullable<AnswerServiceDeps["idGen"]>>[0]):
     default:
       return assertNever(kind);
   }
+}
+
+/**
+ * What an approved watch's firing already told the agent asking about it, for
+ * the privacy reviewer. A request carries a firing only once the firing's
+ * authority admitted it: the asker is the agent that keeps the watch, and the
+ * watch fired because the user approved it. Nothing for any other request.
+ */
+export function approvedWatchFiringOf(
+  request: Pick<AnswerRequest, "subscriptionFiringId" | "evidenceDocumentIds" | "firingEvidence">,
+): { approvedWatchFiring?: ApprovedWatchFiringContext } {
+  if (!request.subscriptionFiringId) return {};
+  const documentIds =
+    request.firingEvidence?.kind === "documents"
+      ? request.firingEvidence.documentIds
+      : request.evidenceDocumentIds;
+  if (documentIds && documentIds.length > 0) {
+    return { approvedWatchFiring: { evidence: "documents", documentIds: [...documentIds] } };
+  }
+  return request.firingEvidence ? { approvedWatchFiring: { evidence: "condition" } } : {};
 }

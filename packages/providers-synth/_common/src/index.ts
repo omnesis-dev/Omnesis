@@ -24,6 +24,16 @@ export type {
 export { loadCast, getPerson, resolvePerson, personMention, selfAccountId } from "./cast.js";
 
 export {
+  ChatRoster,
+  loadChatRosterFixtures,
+  registerChatRoster,
+  unregisterChatRoster,
+  getChatRoster,
+  type ChatRosterFixture,
+  type ChatDayFixture,
+} from "./chat-roster.js";
+
+export {
   SYNTH_BATCH_SIZE,
   pageFromFixture,
   syncFromFixture,
@@ -68,7 +78,12 @@ export {
   type UniverseIssue,
 } from "./universe.js";
 
-export { materializeSyntheticFiles, universeAccounts, type SyntheticFile } from "./files.js";
+export {
+  SYNTHETIC_INPUTS_DIR_ENV,
+  materializeSyntheticFiles,
+  universeAccounts,
+  type SyntheticFile,
+} from "./files.js";
 
 export { sourceFixtureClock, type SourceFixtureClock } from "./fixture-clock.js";
 

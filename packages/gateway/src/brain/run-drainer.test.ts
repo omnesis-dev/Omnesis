@@ -533,6 +533,8 @@ describe("Brain run drainer", () => {
       completionTokens: 10,
       cacheReadTokens: 0,
       cacheCreationTokens: 0,
+      toolCalls: 0,
+      toolErrors: 0,
     });
     // Spend is attributed to the run's cognitive WORKFLOW (not its queue
     // kind) and the resolved backend's model.

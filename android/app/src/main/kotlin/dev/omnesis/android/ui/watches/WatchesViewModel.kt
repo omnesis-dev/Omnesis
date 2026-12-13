@@ -8,13 +8,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
+import dev.omnesis.android.transport.dto.WatchAgentRequestDto
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
+import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionRevokeOutcome
 import dev.omnesis.android.ui.privacy.revokeSubscriptionAndReconcile
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -23,30 +27,78 @@ import javax.inject.Inject
 data class WatchesUiState(
     val loading: Boolean = true,
     val watches: List<WatchRecordDto> = emptyList(),
+    /** Watch requests waiting for the owner; empty where the gateway does not list them. */
+    val pendingApprovals: List<PrivacySubscriptionApprovalSummary> = emptyList(),
+    /** Connected apps' requests not yet a watch; empty where the gateway does not list them. */
+    val requests: List<WatchAgentRequestDto> = emptyList(),
     val error: Throwable? = null,
-)
+) {
+    internal val sections: WatchListSections
+        get() = watchListSections(watches, pendingApprovals, requests)
+}
 
 @HiltViewModel
 class WatchesViewModel @Inject constructor(
     private val session: SessionManager,
+    watchSignals: WatchSignalBus,
+    subscriptionResolutions: PrivacySubscriptionResolutionBus,
 ) : ViewModel() {
     private val _state = MutableStateFlow(WatchesUiState())
     val state = _state.asStateFlow()
+    private var generation = 0L
 
     init {
         reload()
+        // A request arriving or decided anywhere, or a compile ending, moves the list at once.
+        viewModelScope.launch { watchSignals.changed.collect { refresh() } }
+        viewModelScope.launch { subscriptionResolutions.changed.collect { refresh() } }
     }
 
-    fun reload() {
+    /**
+     * While the list is on screen, reads it again every few seconds as long as a request is
+     * compiling, so its row turns into the watch or its approval without waiting for a signal.
+     */
+    suspend fun pollWhileCompiling() {
+        while (true) {
+            delay(COMPILING_POLL_MS)
+            if (_state.value.sections.compiling.isNotEmpty()) refresh()
+        }
+    }
+
+    /** Read again with the spinner: the first read, and a retry after a failure. */
+    fun reload() = read(showSpinner = true)
+
+    /** Read again behind what is on screen, which stays until the answer replaces it. */
+    fun refresh() = read(showSpinner = _state.value.loading || _state.value.error != null)
+
+    private fun read(showSpinner: Boolean) {
+        val read = ++generation
+        if (showSpinner) _state.value = _state.value.copy(loading = true, error = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
             try {
-                val watches = session.requireSession().watches.list()
-                _state.value = WatchesUiState(loading = false, watches = watches)
+                val gateway = session.requireSession()
+                val watches = gateway.watches.list()
+                // Both are additions a gateway may lack (404) or fail to read; the watches still
+                // show, and a watch whose request waits still says so from its own record.
+                val approvals = optional {
+                    gateway.admin.privacySubscriptionApprovals(status = "pending", limit = 50).approvals
+                }
+                val requests = optional { gateway.watches.agentRequests() }
+                if (read != generation) return@launch
+                _state.value = WatchesUiState(
+                    loading = false,
+                    watches = watches,
+                    pendingApprovals = approvals.orEmpty(),
+                    requests = requests.orEmpty(),
+                )
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                _state.value = WatchesUiState(loading = false, error = error)
+                if (read != generation) return@launch
+                // A failed background refresh keeps the list the owner is reading.
+                if (_state.value.loading || _state.value.error != null) {
+                    _state.value = WatchesUiState(loading = false, error = error)
+                }
             }
         }
     }
@@ -79,6 +131,8 @@ data class WatchDetailUiState(
     val egressUnavailable: Boolean = false,
     val revoking: Boolean = false,
     val actionError: Throwable? = null,
+    /** The watch request that waits for the owner before this watch runs, when one does. */
+    val pendingApprovalId: String? = null,
 )
 
 /**
@@ -115,6 +169,8 @@ internal class WatchDetailRequestGate {
 class WatchDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val session: SessionManager,
+    watchSignals: WatchSignalBus,
+    subscriptionResolutions: PrivacySubscriptionResolutionBus,
 ) : ViewModel() {
     private val watchId: String = checkNotNull(savedStateHandle["watchId"])
     private val targetFiringSeq = watchFiringSequence(
@@ -127,12 +183,22 @@ class WatchDetailViewModel @Inject constructor(
 
     init {
         reload()
+        // The request being decided, or the watch changing, re-reads behind what is on screen.
+        viewModelScope.launch { watchSignals.changed.collect { refresh() } }
+        viewModelScope.launch { subscriptionResolutions.changed.collect { refresh() } }
     }
 
-    fun reload() {
+    fun reload() = read(showSpinner = true)
+
+    private fun refresh() {
+        if (_state.value.revoking) return
+        read(showSpinner = _state.value.watch == null)
+    }
+
+    private fun read(showSpinner: Boolean) {
         val generation = gate.beginLoad()
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
+            if (showSpinner) _state.value = _state.value.copy(loading = true, error = null)
             try {
                 val gateway = session.requireSession()
                 val client = gateway.watches
@@ -155,9 +221,23 @@ class WatchDetailViewModel @Inject constructor(
                         // ever widened that read cannot leak another watch's disclosures here.
                         ?.filter { it.watchId == null || it.watchId == watchId }
                 }
+                // Only a watch whose request still waits has one to open; the request is found
+                // by the subscription it was asked under.
+                val pendingApprovalId = if (watch != null && (watchAwaitsApproval(watch) ||
+                        disclosure?.status == WATCH_PENDING_APPROVAL)
+                ) {
+                    optional {
+                        gateway.admin.privacySubscriptionApprovals(status = "pending", limit = 50).approvals
+                    }?.let { approvals -> pendingApprovalIdFor(watch.copy(disclosure = disclosure ?: watch.disclosure), approvals) }
+                } else {
+                    null
+                }
                 if (!gate.ownsLoad(generation)) return@launch
+                val previous = _state.value
                 _state.value = WatchDetailUiState(
                     loading = false,
+                    pendingApprovalId = pendingApprovalId,
+                    definition = previous.definition,
                     watch = watch,
                     firings = firings,
                     disclosure = disclosure,
@@ -171,6 +251,11 @@ class WatchDetailViewModel @Inject constructor(
                 throw cancellation
             } catch (error: Throwable) {
                 if (!gate.ownsLoad(generation)) return@launch
+                // A failed background refresh keeps the page the owner is reading.
+                if (!showSpinner && _state.value.watch != null) {
+                    _state.value = _state.value.copy(loading = false)
+                    return@launch
+                }
                 _state.value = WatchDetailUiState(loading = false, error = error)
             }
         }

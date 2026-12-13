@@ -497,6 +497,10 @@ export interface CognitionRunUsage {
   cacheCreationTokens?: number;
   /** How much of the context window the attempt's conversation occupied. */
   context?: CognitionRunContextUsage;
+  /** Total tool calls invoked during the attempt. */
+  toolCalls?: number;
+  /** Tool calls whose result had `kind: "error"`. */
+  toolErrors?: number;
 }
 
 /**

@@ -41,6 +41,10 @@ const METRICS: ScorecardMetrics = {
   malformedToolCallRate: 0.04,
   malformedToolCallRateRaw: 0.08,
   scheduledRuns: 3,
+  taskPassRate: 0.9,
+  contextExhaustionRate: 0.05,
+  outputTokensPerRun: 45,
+  toolCallsPerRun: 2.5,
 };
 
 const SNAKE: Record<string, number> = {
@@ -178,6 +182,8 @@ describe("formatLedgerRow / assembleScorecard", () => {
       metrics: METRICS,
       counts: {
         arcs: 14,
+        tasksTotal: 14,
+        tasksPassed: 13,
         loopsTotal: 9,
         loopsJustified: 9,
         duplicatesMinted: 0,
@@ -204,7 +210,25 @@ describe("formatLedgerRow / assembleScorecard", () => {
         scheduledRuns: 3,
         promptTokens: 99_000,
         completionTokens: 1_000,
+        contextExhaustions: 1,
+        toolCalls: 55,
+        toolErrors: 2,
       },
+      tasks: [
+        {
+          id: "invoice",
+          kind: "invoice" as const,
+          pass: true,
+          runs: 2,
+          contextExhaustions: 0,
+          contextExhaustionRate: 0,
+          outputTokens: 90,
+          outputTokensPerRun: 45,
+          toolCalls: 5,
+          toolCallsPerRun: 2.5,
+          toolErrors: 0,
+        },
+      ],
       prices: PRICES,
       cumulativeSpendUsd: 1.23,
       footprint: { sharedTotalLines: 1861, base: "abc123" },
@@ -220,6 +244,16 @@ describe("formatLedgerRow / assembleScorecard", () => {
     expect(clean.report.estimatedUsdPerDay).toBeCloseTo(0.0101, 10);
     expect(clean.report.ledgerRow).toBe(clean.ledgerRow);
     expect(clean.report.metrics.duplicate_rate).toBe(0.1);
+    expect(clean.report.metrics.task_pass_rate).toBe(0.9);
+    expect(clean.report.metrics.context_exhaustion_rate).toBe(0.05);
+    expect(clean.report.metrics.output_tokens_per_run).toBe(45);
+    expect(clean.report.metrics.tool_calls_per_run).toBe(2.5);
+    expect(clean.report.tasks).toHaveLength(1);
+    expect(clean.report.tasks[0]).toMatchObject({
+      id: "invoice",
+      pass: true,
+      toolCallsPerRun: 2.5,
+    });
 
     const breached = assembleScorecard({
       ...input,

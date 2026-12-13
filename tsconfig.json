@@ -1,5 +1,6 @@
 {
   "references": [
+    { "path": "evals/brain-tasks" },
     { "path": "evals/briefs" },
     { "path": "evals/search" },
     { "path": "evals/speakers" },
@@ -40,7 +41,9 @@
     { "path": "packages/providers/paperless" },
     { "path": "packages/providers/plaud" },
     { "path": "packages/providers/hermes" },
+    { "path": "packages/providers/beeper" },
     { "path": "packages/providers/kondo" },
+    { "path": "packages/providers-synth/beeper" },
     { "path": "packages/providers-synth/kondo" },
     { "path": "packages/providers/immich" },
     { "path": "packages/providers/imap" },
@@ -69,6 +72,7 @@
     { "path": "packages/providers-synth/chrome" },
     { "path": "packages/providers-synth/coinbase" },
     { "path": "packages/providers-synth/core-location-visits" },
+    { "path": "packages/providers-synth/discord" },
     { "path": "packages/providers-synth/enable-banking" },
     { "path": "packages/providers-synth/github" },
     { "path": "packages/providers-synth/google" },
@@ -96,6 +100,7 @@
     { "path": "packages/providers-synth/openclaw" },
     { "path": "packages/providers-synth/hermes" },
     { "path": "packages/providers-synth/photos" },
+    { "path": "packages/providers-synth/filing" },
     { "path": "packages/providers-synth/activity-segments" }
   ],
   "files": []

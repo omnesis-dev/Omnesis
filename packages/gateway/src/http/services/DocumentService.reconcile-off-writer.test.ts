@@ -16,18 +16,17 @@
  * All fixture data is invented — never corpus-derived.
  */
 
-import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
-import {
-  recordDeletionClaims,
-  recordPresenceClaims,
-} from "../../data/repositories/ReplicaDeletionClaimRepository.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SCOPE_WRITE_ALL, SourceId, type DocumentInput } from "@omnesis/types";
-import type { OmnesisConfig } from "@omnesis/config";
+import {
+  recordDeletionClaims,
+  recordPresenceClaims,
+} from "../../data/repositories/ReplicaDeletionClaimRepository.js";
+import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
 import { upsertDocuments, bumpWipeEpoch, countPendingAbsences } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { getActivePriority, runWithPriority } from "../../priority.js";
@@ -40,6 +39,7 @@ import { markSourceRemoved } from "../../data/repositories/SourceRepository.js";
 import { directWriteGate, type WriteGate } from "../../write-gate.js";
 import { DocumentService } from "./DocumentService.js";
 import { EventService } from "./EventService.js";
+import type { OmnesisConfig } from "@omnesis/config";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;

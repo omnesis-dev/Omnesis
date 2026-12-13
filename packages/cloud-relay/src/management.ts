@@ -12,6 +12,7 @@ export type CloudRelayManagementError =
   | "invite-invalid"
   | "invite-expired"
   | "invite-used"
+  | "signup-closed"
   | "invitation-required"
   | "enrollment-refused"
   | "hostname-required"
@@ -87,7 +88,14 @@ export interface CloudRelayManagementStatus {
     lastRenewedAt?: string;
     lastError?: CloudRelayManagementError;
   };
-  publicMcp: { ready: boolean; url?: string; lastError?: "public-endpoint-unreachable" };
+  publicMcp: {
+    ready: boolean;
+    url?: string;
+    lastError?: "public-endpoint-unreachable";
+    /** Actual public-route probe completion and expiry, Unix milliseconds; not assistant usage. */
+    checkedAt?: number;
+    validUntil?: number;
+  };
   google: {
     configured: boolean;
     linked?: boolean;
@@ -121,6 +129,8 @@ export interface CloudRelayManagementStatus {
      * doesn't say which happened.
      */
     existingAccount?: true;
+    /** With `existingAccount`: the owner sent an invite, which was not used. */
+    inviteUnused?: true;
     /** An independent DNS broker check before this gateway obtains its public name. */
     verification?: { url: string; expiresAt: number };
     authorizeUrl?: string;
@@ -139,7 +149,8 @@ export interface CloudRelayManagementStatus {
       | "dns-allocation-rate"
       | "invite-invalid"
       | "invite-expired"
-      | "invite-used";
+      | "invite-used"
+      | "signup-closed";
   };
   /**
    * The certificate monitor saw a certificate for this gateway's name with a key the gateway

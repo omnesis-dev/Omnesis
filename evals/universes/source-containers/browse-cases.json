@@ -1,0 +1,101 @@
+[
+  {
+    "sourceType": "gmail",
+    "field": "extra.labelIds",
+    "scope": "global",
+    "label": "Observatory",
+    "markers": ["CONTAINER_GMAIL_PUBLIC_A", "CONTAINER_GMAIL_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-google-synth"
+  },
+  {
+    "sourceType": "google-drive",
+    "field": "extra.folderIds",
+    "scope": "global",
+    "label": "Observatory",
+    "markers": ["CONTAINER_GOOGLE_DRIVE_PUBLIC_A", "CONTAINER_GOOGLE_DRIVE_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-google-synth"
+  },
+  {
+    "sourceType": "outlook-email",
+    "field": "extra.folderId",
+    "scope": "global",
+    "label": "Observatory",
+    "markers": ["CONTAINER_OUTLOOK_EMAIL_PUBLIC_A", "CONTAINER_OUTLOOK_EMAIL_PUBLIC_B"],
+    "directCount": 2,
+    "syntheticPackage": "@omnesis/provider-outlook-synth"
+  },
+  {
+    "sourceType": "github",
+    "field": "extra.repositoryIds",
+    "scope": "global",
+    "label": "riley-observatory/observatory",
+    "markers": ["CONTAINER_GITHUB_PUBLIC_A", "CONTAINER_GITHUB_PUBLIC_B"],
+    "directCount": 2,
+    "syntheticPackage": "@omnesis/provider-github-synth"
+  },
+  {
+    "sourceType": "github-commits",
+    "field": "extra.repositoryIds",
+    "scope": "global",
+    "label": "riley-observatory/observatory",
+    "markers": ["CONTAINER_GITHUB_COMMITS_PUBLIC_A", "CONTAINER_GITHUB_COMMITS_PUBLIC_B"],
+    "directCount": 2,
+    "syntheticPackage": "@omnesis/provider-github-synth"
+  },
+  {
+    "sourceType": "discord",
+    "field": "extra.channelId",
+    "scope": "global",
+    "label": "Observatory",
+    "markers": ["CONTAINER_DISCORD_PUBLIC_A", "CONTAINER_DISCORD_PUBLIC_B"],
+    "directCount": 0,
+    "syntheticPackage": "@omnesis/provider-discord-synth"
+  },
+  {
+    "sourceType": "local-files",
+    "field": "extra.folder",
+    "scope": "device",
+    "label": "Observatory",
+    "markers": ["CONTAINER_LOCAL_FILES_PUBLIC_A", "CONTAINER_LOCAL_FILES_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-local-files-synth"
+  },
+  {
+    "sourceType": "claude-code",
+    "field": "extra.projectFolder",
+    "scope": "device",
+    "label": "Observatory",
+    "markers": ["CONTAINER_CLAUDE_CODE_PUBLIC_A", "CONTAINER_CLAUDE_CODE_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-claude-code-synth"
+  },
+  {
+    "sourceType": "codex",
+    "field": "extra.projectFolder",
+    "scope": "device",
+    "label": "Observatory",
+    "markers": ["CONTAINER_CODEX_PUBLIC_A", "CONTAINER_CODEX_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-codex-synth"
+  },
+  {
+    "sourceType": "pi",
+    "field": "extra.projectFolder",
+    "scope": "device",
+    "label": "Observatory",
+    "markers": ["CONTAINER_PI_PUBLIC_A", "CONTAINER_PI_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-pi-synth"
+  },
+  {
+    "sourceType": "antigravity",
+    "field": "extra.projectFolder",
+    "scope": "device",
+    "label": "Observatory",
+    "markers": ["CONTAINER_ANTIGRAVITY_PUBLIC_A", "CONTAINER_ANTIGRAVITY_PUBLIC_B"],
+    "directCount": 1,
+    "syntheticPackage": "@omnesis/provider-antigravity-synth"
+  }
+]

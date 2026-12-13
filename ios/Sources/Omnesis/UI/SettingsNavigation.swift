@@ -26,6 +26,7 @@ enum SettingsDestination: Hashable, Identifiable {
     /// Every policy a grant can be judged against, listed. Sits beside
     /// Devices because both answer "what has this gateway agreed to".
     case policies
+    case access
     /// One policy's read-only text, opened from the list. Carries the name so
     /// the screen is titled before the document arrives.
     case policy(familyId: String, name: String?)
@@ -43,6 +44,7 @@ enum SettingsDestination: Hashable, Identifiable {
         case .notifications: "notifications"
         case .source(let source): "source:\(source.rawValue)"
         case .safari: "safari"
+        case .access: "access"
         case .policies: "policies"
         case .policy(let familyId, _): "policy:\(familyId)"
         case .omnesisAccount: "omnesis-account"

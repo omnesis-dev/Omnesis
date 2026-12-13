@@ -176,7 +176,7 @@ export function normalizeChannelDay(
       extra: {
         guildId: channel.guildId,
         guildName: channel.guildName,
-        channelId: channel.id,
+        ...channelField(channel),
         channelName: channel.name,
         channelKind: channel.kind,
         ...(channel.parentName ? { parentChannelName: channel.parentName } : {}),
@@ -188,4 +188,16 @@ export function normalizeChannelDay(
     sourceCreatedAt: toIso(first.timestamp),
     sourceUpdatedAt: updatedAt,
   };
+}
+
+/**
+ * The channel a day is filed under for a filter: the channel itself, or for a
+ * thread or forum post the channel it was opened in, which is what the
+ * published list holds. A thread whose channel is not known carries none.
+ */
+function channelField(channel: ChannelRef): { channelId?: string } {
+  if (channel.kind === "thread" || channel.kind === "forum-post") {
+    return channel.parentId ? { channelId: channel.parentId } : {};
+  }
+  return { channelId: channel.id };
 }

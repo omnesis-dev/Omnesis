@@ -121,7 +121,7 @@ class ActivitySegmentsSyncCoordinator(
      * buffer's oldest row (the identity of a stuck push — it moves only when
      * the buffer drains) and [throughId] the last row the push resolved.
      */
-    private data class BufferRange(val headId: Long, val throughId: Long)
+    private data class BufferRange(val headId: Long, val throughId: Long, val writeEpoch: Long?)
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
@@ -236,7 +236,9 @@ class ActivitySegmentsSyncCoordinator(
         // push so the catch below can count a refusal against it.
         var pushed: BufferRange? = null
         try {
-            var cursor = analytics.getSyncState(SOURCE_ID)?.cursor as? JsonObject ?: buildJsonObject { put("lastConsumedId", 0L) }
+            val existing = analytics.getSyncState(SOURCE_ID)
+            val writeEpoch = existing?.wipeEpoch
+            var cursor = existing?.cursor as? JsonObject ?: buildJsonObject { put("lastConsumedId", 0L) }
             var processed = 0
             // The gateway's member cursor is the authority: detach, resync, or
             // re-pair can clear it while this phone still retains its history.
@@ -262,7 +264,7 @@ class ActivitySegmentsSyncCoordinator(
                     }
                     // Commit a page only after both planes accept it. A process
                     // death or a failed cursor write repeats stable upsert IDs.
-                    persistCursor(next)
+                    persistCursor(next, writeEpoch)
                     cursor = next
                     if (!more) break
                     afterId = ActivitySegmentsNormalizer.segmentId(page.last())
@@ -277,10 +279,10 @@ class ActivitySegmentsSyncCoordinator(
                 // or they accumulate in the buffer forever. Left unresolved,
                 // readAll()'s fixed 5000-row window would eventually fill
                 // entirely with dead rows and stop surfacing new real events.
-                persistCursor(cursorWithConsumed(cursor, outcome.consumedThroughId))
+                persistCursor(cursorWithConsumed(cursor, outcome.consumedThroughId), writeEpoch)
                 outcome.consumedThroughId?.let {
                     buffer.deleteUpTo(it)
-                    settings.pushRefusals.clearRun(events.first().id.toString())
+                    settings.pushRefusals.clearRun(events.first().id.toString(), writeEpoch)
                 }
                 // A successful empty pass is still a sync. Persisting the
                 // existing cursor stamps lastSyncedAt so the UI does not fall
@@ -290,7 +292,7 @@ class ActivitySegmentsSyncCoordinator(
                 return SyncResult.Success(processed)
             }
 
-            pushed = outcome.consumedThroughId?.let { BufferRange(headId = events.first().id, throughId = it) }
+            pushed = outcome.consumedThroughId?.let { BufferRange(headId = events.first().id, throughId = it, writeEpoch = writeEpoch) }
             history.upsertAll(outcome.closedSegments)
 
             reporter.phase("sending", "Sending new activity", outcome.closedSegments.size)
@@ -298,14 +300,14 @@ class ActivitySegmentsSyncCoordinator(
             if (upload !is SyncResult.Success) return upload
             processed += upload.processed
             reporter.advance(outcome.closedSegments.size)
-            persistCursor(cursorWithConsumed(cursor, outcome.consumedThroughId))
+            persistCursor(cursorWithConsumed(cursor, outcome.consumedThroughId), writeEpoch)
 
             // Both pushes succeeded — safe to drop the resolved events. A
             // held-back trailing open segment's events are never touched
             // (consumedThroughId excludes them; see mergeIntoSegments).
             outcome.consumedThroughId?.let { buffer.deleteUpTo(it) }
             pushed?.let {
-                settings.pushRefusals.clearRun(it.headId.toString())
+                settings.pushRefusals.clearRun(it.headId.toString(), writeEpoch)
                 settings.pushRefusals.blocked = false
             }
 
@@ -353,7 +355,7 @@ class ActivitySegmentsSyncCoordinator(
      */
     private suspend fun noteRefusal(range: BufferRange) {
         val now = clock()
-        if (!settings.pushRefusals.noteRefusal(range.headId.toString(), now)) return
+        if (!settings.pushRefusals.noteRefusal(range.headId.toString(), now, range.writeEpoch)) return
         val moved = buffer.quarantine(range.throughId)
         val marker = settings.pushRefusals.recordSkipped(countOf(moved, "buffered activity transition event"), now)
         Log.w(TAG, "Quarantined $moved refused transition event(s) after ${marker.refusals} refusals; the buffer can drain again")
@@ -405,10 +407,11 @@ class ActivitySegmentsSyncCoordinator(
         return SyncResult.Success(analyticsRows.size + dayDocuments.size)
     }
 
-    private suspend fun persistCursor(cursor: JsonObject) {
+    private suspend fun persistCursor(cursor: JsonObject, writeEpoch: Long?) {
         analytics.setSyncState(
             SOURCE_ID,
             SyncStateBody(
+                writeEpoch = writeEpoch,
                 cursor = cursor,
                 label = SOURCE_LABEL,
                 icon = ACTIVITY_SEGMENTS_ICON_DATA_URI,

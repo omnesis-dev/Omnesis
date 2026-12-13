@@ -8,7 +8,7 @@ import { RelayAccounts } from "./accounts.js";
 import { accountId, RelaySessions } from "./identity.js";
 import { LoginAdmission } from "./admission.js";
 import { RelayError } from "./tunnels.js";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const request = { headers: {} } as IncomingMessage;
 
@@ -243,6 +243,68 @@ test("legacy account admission skips revoked, spent and untrusted registrations 
         if (mode === "spent")
           expect(accounts.identities.federatedAccount("fixture", "c".repeat(64))).toBeDefined();
       }
+    } finally {
+      service.close();
+      accounts.close();
+    }
+  }
+});
+
+test("with a sign-up flag, only requests whose answer depends on the policy ask it", async () => {
+  const cases = [
+    { method: "GET", path: "/_relay/v3/signup/access", asks: true },
+    { method: "GET", path: "/_relay/account/api/session", asks: true },
+    { method: "POST", path: "/_relay/account/api/passkey/options", asks: true },
+    { method: "GET", path: "/_relay/account/", asks: false },
+    { method: "GET", path: "/healthz", asks: false },
+  ];
+  for (const { method, path, asks } of cases) {
+    const accounts = new RelayAccounts(":memory:");
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ flagKey: "signup-policy", value: "open", reason: "STATIC" })),
+    ) as unknown as typeof globalThis.fetch;
+    const service = new AccountServices({
+      origin: "https://relay.example.test",
+      accounts,
+      sessions: new RelaySessions(randomBytes(32)),
+      configuration: {
+        signup: {
+          policy: "invite",
+          flag: {
+            accountId: "0123456789abcdef0123456789abcdef",
+            appId: "00000000-0000-4000-8000-000000000001",
+            token: "fictional-evaluate-token",
+            flagKey: "signup-policy",
+            fetch,
+          },
+        },
+      },
+      admission: new LoginAdmission(),
+      ownerAdmission: new LoginAdmission(),
+      gatewayAccounts: () => [],
+      gatewayBinding: () => undefined,
+      currentOwner: () => undefined,
+      deleteAccount: () => {},
+      deleteGateway: () => {},
+      removeGateway: () => {},
+      gatewayOnline: () => false,
+      authenticateOwner: async () => {
+        throw new RelayError(401, "Synthetic unauthorized owner");
+      },
+      assertCurrent() {},
+    });
+    const req = { method, url: path, headers: {} } as IncomingMessage;
+    const res = {
+      headersSent: false,
+      setHeader: () => res,
+      writeHead: () => res,
+      end: () => res,
+      on: () => res,
+    } as unknown as ServerResponse;
+    try {
+      await service.handle(req, res).catch(() => false);
+      expect(vi.mocked(fetch).mock.calls.length, `${method} ${path}`).toBe(asks ? 1 : 0);
     } finally {
       service.close();
       accounts.close();

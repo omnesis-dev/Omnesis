@@ -423,7 +423,10 @@ cannot add a device. The gateway checks this in `gateway/src/http/step-up.ts`.
   (`POST /admin/cloud-relay/passkeys/confirm`), minting a pairing code
   (`POST /admin/devices/pair`), registering a device with its token
   (`POST /admin/devices`), creating a token (`POST /admin/tokens`) and moving a
-  device to another access level (`PUT /admin/access/devices/:id/level`).
+  device to another access level (`PUT /admin/access/devices/:id/level`). Also
+  for downloading a readable copy of an encrypted export
+  (`POST /admin/artifacts/:id/readable-download`), which decrypts the whole
+  library.
 - **Never for** what makes the gateway stricter: declining a request, `ask`,
   removing a sign-in, revoking a device. Nor for a phone minting its own
   notification credential: `POST /admin/tokens` for the requesting device itself
@@ -1099,7 +1102,10 @@ certificate. Only a matching comparison and gateway approval let it redeem a cre
 
 `POST /_relay/v3/signup/start` is signed by the gateway's owner key and returns
 `authorizeUrl`, `connectUrl`, `code`. After sign-in, subject to the relay's
-`OMNESIS_CLOUD_RELAY_SIGNUP_POLICY` (`closed`, `invite`, `open`),
+sign-up policy (`closed`, `invite`, `open`; set by
+`OMNESIS_CLOUD_RELAY_SIGNUP_POLICY` or, while the relay runs, a sign-up flag;
+see `packages/cloud-relay/README.md`), which decides only whether a new account
+may be created,
 `POST /_relay/v3/signup/poll` returns an enrollment invitation and sign-in proof.
 The gateway registers with the invitation, then `POST /_relay/v3/signup/link`
 binds the account using its new owner session.

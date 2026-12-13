@@ -45,6 +45,7 @@
  *   - Authentication / HTTP routing.
  */
 
+import { SchedulerDisposedError } from "./types.js";
 import { SchedulerCore } from "./core.js";
 import { MetricsCollector, type RunnerSnapshotInput } from "./metrics-collector.js";
 import { PeriodicScheduler } from "./periodic-scheduler.js";
@@ -157,7 +158,7 @@ export class Scheduler {
   }
 
   start(): Promise<void> {
-    if (this.core.disposed) return Promise.reject(new Error("scheduler disposed"));
+    if (this.core.disposed) return Promise.reject(new SchedulerDisposedError());
     if (this.starting) return this.starting;
     this.starting = this.core
       .start()

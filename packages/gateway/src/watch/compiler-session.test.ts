@@ -15,7 +15,7 @@
  * Fixture data is invented — no corpus content.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { compilerTools, createCompilerSession } from "./compiler-session.js";
 import type { ToolHandle } from "@omnesis/agent";
@@ -390,6 +390,39 @@ describe("the caller's deadline", () => {
       .catch(() => undefined);
 
     expect(stalling.aborted(), "the stalled turn was left running").toBe(true);
+  });
+
+  it("cancels the turn when its request is withdrawn, long before the deadline", async () => {
+    const stalling = backendThatStalls();
+    const withdrawal = new AbortController();
+    const { model } = createCompilerSession(
+      {
+        backend: () => stalling.backend as never,
+        tools: () => [],
+        timeoutMs: 60_000,
+        signal: withdrawal.signal,
+      },
+      "compile-withdrawn",
+    )!;
+    const turn = model
+      .complete([
+        { role: "system", content: "the contract" },
+        { role: "user", content: "Request: tell me when a parcel ships" },
+      ])
+      .then(
+        () => null,
+        (error: unknown) => error as Error,
+      );
+    // Withdrawn once the turn is under way.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    withdrawal.abort();
+
+    const failure = await turn;
+    expect(failure?.name).toBe("AbortError");
+    expect(failure?.message).toContain("withdrawn");
+    await vi.waitFor(() =>
+      expect(stalling.aborted(), "the withdrawn turn was left running").toBe(true),
+    );
   });
 });
 

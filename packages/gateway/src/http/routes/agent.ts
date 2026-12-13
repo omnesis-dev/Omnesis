@@ -58,6 +58,7 @@ import {
   AnswerCandidateLimitError,
   AnswerCapacityError,
   AnswerTaskInProgressError,
+  AnswerTaskFailedError,
 } from "../../privacy/answer-service.js";
 import { AnswerStoreError } from "../../privacy/store.js";
 import { tokenAnswerOwnerId } from "../../privacy/token-answer-owner.js";
@@ -1012,8 +1013,10 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
         // `subscribe` replays any buffered events past `sinceSeq` through
         // `send` synchronously before attaching the live listener, so a
         // reconnect with `Last-Event-ID` loses nothing.
-        unsubscribe = service.subscribe(callerId, send, sinceSeq);
-        hbTimer = setInterval(heartbeat, deps.heartbeatMs ?? SSE_HEARTBEAT_MS);
+        // A service disposed by a model change ends the stream, so the client
+        // reconnects to the service that answers from then on.
+        unsubscribe = service.subscribe(callerId, send, sinceSeq, () => teardown());
+        if (!closed) hbTimer = setInterval(heartbeat, deps.heartbeatMs ?? SSE_HEARTBEAT_MS);
 
         // Race: a client can disconnect before the ReadableStream's
         // `start()` callback runs. If the signal is already aborted, fire
@@ -1124,7 +1127,22 @@ function mapAgentError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+/** A model-provider server failure, never the provider's own error prose. */
+export function answerProviderUnavailable(err: unknown): boolean {
+  return (
+    err instanceof AgentError &&
+    (err.code === "http_api_error" || err.code === "anthropic_api_error") &&
+    typeof err.provider?.status === "number" &&
+    Number.isInteger(err.provider.status) &&
+    err.provider.status >= 500 &&
+    err.provider.status <= 599
+  );
+}
+
 export function mapAnswerError(err: unknown): Error {
+  if (err instanceof AnswerTaskFailedError) {
+    return new ConflictError("The Answer task failed without releasing an answer.");
+  }
   if (err instanceof AnswerCapacityError) {
     // Its own code, distinct from a gateway that is simply unavailable.
     // "The turn limit is full, ask again shortly" and "this gateway is not
@@ -1161,6 +1179,12 @@ export function mapAnswerError(err: unknown): Error {
     return new ConflictError(err.message);
   }
   if (err instanceof AgentError) {
+    if (answerProviderUnavailable(err)) {
+      // Keep the settled 400 contract: existing integrations retry 5xx errors.
+      return new BadRequestError(
+        "Omnesis could not complete this answer because its model provider is unavailable. No answer was released.",
+      );
+    }
     if (err.code === "session_not_found") return new NotFoundError(err.message);
     if (err.code === "session_busy" || err.code === "conversation_permanent")
       return new ConflictError(err.message);

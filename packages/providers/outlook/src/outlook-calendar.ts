@@ -17,6 +17,7 @@ import {
   type SourceId as SourceIdType,
   type ProviderId as ProviderIdType,
   type DocumentInput,
+  type FilterListItem,
   type PersonMention,
 } from "@omnesis/types";
 import { SnapshotEnumeration, tableWrites } from "@omnesis/source-sdk";
@@ -372,6 +373,23 @@ export class OutlookCalendarSource {
       url = page["@odata.nextLink"];
     }
     return calendars;
+  }
+
+  /**
+   * The calendars of the account as a filter offers them, for the list
+   * published for `extra.calendarId`: one item per calendar,
+   * named as its owner named it. A calendar shared in from another mailbox is
+   * also named after that mailbox, since several mailboxes each call their
+   * own "Calendar". Throws when any page of the listing fails.
+   */
+  async listCalendarItems(): Promise<FilterListItem[]> {
+    const calendars = await this.listCalendars();
+    return calendars.map((calendar) => {
+      const name = calendar.name || calendar.id;
+      const owner = calendar.owner?.name || calendar.owner?.address;
+      const label = !this.ownsCalendar(calendar) && owner ? `${name} (${owner})` : name;
+      return { id: calendar.id, label };
+    });
   }
 
   /**

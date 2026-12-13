@@ -34,7 +34,7 @@ data class PermissionHealthSnapshot(
     val validForMs: Long = DEFAULT_VALID_FOR_MS,
     val capabilities: List<PermissionCapability>,
 ) {
-    companion object { const val DEFAULT_VALID_FOR_MS = 6 * 60 * 60 * 1_000L }
+    companion object { const val DEFAULT_VALID_FOR_MS = 36 * 60 * 60 * 1_000L }
 }
 
 @Serializable

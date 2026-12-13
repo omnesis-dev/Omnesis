@@ -139,6 +139,19 @@ export function buildSourceHost(
     isTranscriptionVocabularyEnabled: input.isTranscriptionVocabularyEnabled,
     transcribeAudio: input.transcribeAudio,
     includeAudioTypes: input.includeAudioTypes ?? false,
+    readSyncState:
+      input.gateway &&
+      (typeof input.gateway.getSourceBootstrapState === "function" ||
+        typeof input.gateway.getSyncState === "function")
+        ? async () => {
+            const gateway = input.gateway!;
+            const sourceId = SourceId(input.sourceId);
+            const cursor = gateway.getSourceBootstrapState
+              ? await gateway.getSourceBootstrapState(sourceId)
+              : (await gateway.getSyncState(sourceId))?.cursor;
+            return cursor ? structuredClone(cursor) : null;
+          }
+        : undefined,
     checkExistingExternalIds:
       input.gateway && typeof input.gateway.checkExistingExternalIds === "function"
         ? async (externalIds) => {

@@ -14,7 +14,8 @@
  * item reads, `onSelect` is what it does, `danger` tints it, `disabled`
  * greys it out, and `hint` is a short line under the label — the reason a
  * disabled item cannot be chosen, read as part of its name. `title` provides
- * the explanation as a tooltip without a visible hint.
+ * the explanation as a tooltip without a visible hint. `icon` is a small
+ * decorative mark drawn before the label.
  *
  * A disabled item with an explanation is marked `aria-disabled` rather than disabled,
  * so it stays focusable and the arrow keys still reach it: a reason the
@@ -57,7 +58,7 @@ export function handleMenuKeyNav(event, onClose) {
 
 /**
  * @param {object} props
- * @param {Array<{label: string, onSelect: () => void, danger?: boolean, disabled?: boolean, hint?: string, title?: string, checked?: boolean}>} props.items
+ * @param {Array<{label: string, onSelect: () => void, danger?: boolean, disabled?: boolean, hint?: string, title?: string, checked?: boolean, icon?: import("preact").ComponentChildren}>} props.items
  * @param {string} [props.label="Actions"]  accessible name for the trigger.
  * @param {import("preact").ComponentChildren} [props.triggerContent] Content for a labelled toolbar menu.
  */
@@ -203,6 +204,7 @@ export function RowActionMenu({
               disabled=${item.disabled && !explained}
               aria-disabled=${explained ? "true" : undefined}
             >
+              ${item.icon ? html`<span class="row-action-item-icon" aria-hidden="true">${item.icon}</span>` : null}
               ${item.label}
               ${item.checked ? html`<svg class="row-action-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4 10-10" /></svg>` : null}
               ${item.hint ? html`<small class="row-action-item-hint">${item.hint}</small>` : null}

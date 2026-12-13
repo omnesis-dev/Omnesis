@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { matchDocumentIdPrefix } from "../../data/like-prefix-seek.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import {
@@ -34,6 +35,20 @@ export function isKnowledgeDocumentReadable(
   sourceId?: string,
 ): boolean {
   return knowledgeDocumentsReadable(db, [{ documentId, sourceId }])[0]!;
+}
+
+/**
+ * The readable documents an id or id prefix names, as `matchDocumentIdPrefix`
+ * finds them. Routes that serve data derived from one document resolve it
+ * here, so a document `GET /documents/:id` hides is hidden from them too.
+ */
+export function matchReadableDocumentIdPrefix(db: Database.Database, input: string): string[] {
+  const ids = matchDocumentIdPrefix(db, input);
+  const readable = knowledgeDocumentsReadable(
+    db,
+    ids.map((documentId) => ({ documentId })),
+  );
+  return ids.filter((_, index) => readable[index]);
 }
 
 const generated = (id: string) => id === KNOWLEDGE_SOURCE_ID || id === OPEN_LOOP_SOURCE_ID;

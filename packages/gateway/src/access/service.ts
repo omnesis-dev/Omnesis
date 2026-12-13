@@ -9,7 +9,6 @@ import {
   getAuthorizationRequestById,
   getAuthorizationRequestByUserCode,
   getRefreshTokenAudience,
-  issueAuthorizationCodeById,
   getOAuthClient,
   listAccessAuditEvents,
   listAccessOverview,
@@ -20,7 +19,6 @@ import {
   preflightExecutionTokensReissue,
   preflightOAuthTokenExchange,
   preflightOAuthTokenRevocation,
-  upsertOAuthMetadataClient,
 } from "./store.js";
 import { registeredRedirectMatches } from "./redirect-uri.js";
 import { exceedsCeiling } from "./host-call-authority.js";
@@ -28,6 +26,7 @@ import { getLiveLevelRow } from "./store-level-summaries.js";
 import { getConnectionGrant } from "./store-levels.js";
 import { getGrantCapabilities, getLevelCapabilities } from "./store-rules.js";
 import { levelHasUsableAnswer } from "./store-level-writes.js";
+import type { AccessSummaryReads } from "./summary-reads.js";
 import type { Db } from "../data/types.js";
 import type { WriteGate } from "../write-gate.js";
 import type {
@@ -74,7 +73,16 @@ export class AccessService {
   constructor(
     private readonly reader: Db,
     private readonly writer: WriteGate,
+    private readonly summaryReads?: Partial<AccessSummaryReads>,
   ) {}
+
+  isNativeAccessEditorDevice(deviceId: string): boolean {
+    return !!this.reader
+      .prepare(
+        "SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL AND kind IN ('ios','android')",
+      )
+      .get(deviceId);
+  }
 
   registerOAuthClient(input: OAuthClientRegistrationInput) {
     return this.writer.registerOAuthClient(input);
@@ -301,6 +309,12 @@ export class AccessService {
       ...listAccessOverview(this.reader),
       pendingRequests: this.pendingRequests(),
     };
+  }
+
+  /** Filter-enabled owner requests avoid materializing the overview on the event loop. */
+  overviewForRequest() {
+    if (!this.summaryReads?.filterAccessOverview) return Promise.resolve(this.overview());
+    return this.summaryReads.filterAccessOverview();
   }
 
   /** The agent access requests waiting for the owner, without the rest of the overview. */

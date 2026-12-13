@@ -25,9 +25,21 @@ describe("answer skill", () => {
   });
 
   it("explains every public Answer outcome", () => {
-    for (const status of ["released", "released_with_reductions", "approval_required", "denied"]) {
+    for (const status of [
+      "pending",
+      "released",
+      "released_with_reductions",
+      "approval_required",
+      "denied",
+    ]) {
       expect(claudeAnswer).toContain(`\`${status}\``);
     }
+  });
+
+  it("keeps a generation receipt distinct from an approval request", () => {
+    expect(claudeAnswer).toContain("this is not an approval request");
+    expect(claudeAnswer).toContain("Retain its `taskId`");
+    expect(claudeAnswer).toContain("do not submit a new question");
   });
 
   it("keeps Answer and Direct as separate boundaries within one connection", () => {

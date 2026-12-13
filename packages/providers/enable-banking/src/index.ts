@@ -64,6 +64,7 @@ export const ENABLE_BANKING_ACCOUNTS_SOURCE_ID = "enable-banking-accounts";
 
 export default defineProvider<EnableBankingContext>({
   provider: { id: "enable-banking", name: "Enable Banking" },
+  permissionRequirements: [],
   authType: "oauth",
   // The flow consumes externally delivered authorization codes via
   // `callbacks.receiveCode` (gateway /oauth/callback or CLI/portal paste) —
@@ -140,6 +141,7 @@ export default defineProvider<EnableBankingContext>({
       description: "Connect Revolut or any EU/UK bank via PSD2 open banking (Enable Banking)",
       unitName: "transactions",
       contract: {
+        outputRevision: 1,
         // The host resolves the stored cursor against this before
         // `syncStructured` runs, so an unrecognised value is refused as
         // unreadable rather than read as "no accounts yet".

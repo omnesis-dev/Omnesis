@@ -47,6 +47,21 @@ class PrivacyWatchTaskDestinationTest {
         val copy = PrivacyWatchTaskCopy.of(detail.deliverTo!!)
         assertTrue(copy.explanation.contains("trig_01Example"))
         assertEquals("Asks Omnesis through Stellar Assistant.", copy.asker)
+        assertNull(detail.deliverTo?.hookId)
+    }
+
+    @Test fun a_task_reads_the_hook_id_removing_it_names() {
+        val detail = approval(
+            ""","deliverTo":{"kind":"claude_task","watchId":"watch-example","triggerId":"trig_01Example",""" +
+                """"hookId":"whook_example","awaitingOwner":true}""",
+        )
+        assertEquals("whook_example", detail.deliverTo?.hookId)
+        val unreadable = approval(
+            ""","deliverTo":{"kind":"claude_task","watchId":"watch-example","triggerId":"trig_01Example",""" +
+                """"hookId":7,"awaitingOwner":true}""",
+        )
+        assertEquals("trig_01Example", unreadable.deliverTo?.triggerId)
+        assertNull(unreadable.deliverTo?.hookId)
     }
 
     @Test fun an_unknown_or_malformed_destination_reads_as_none() {

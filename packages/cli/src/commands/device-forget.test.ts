@@ -64,6 +64,16 @@ test("a stale review is refused without automatically repeating deletion", async
   ).rejects.toThrow("sources changed");
   expect(mocks.gatewayFetch).toHaveBeenCalledTimes(1);
 });
+test("a device the managing program owns is refused with its sentence, not as a stale review", async () => {
+  const sentence = "Managed by the example app. Change it there.";
+  mocks.gatewayFetch.mockResolvedValue(
+    new Response(JSON.stringify({ error: sentence, code: "MANAGED_SETTING" }), { status: 409 }),
+  );
+  const refusal = forgetDeviceFromCli("old", "Old phone", { yes: true });
+  await expect(refusal).rejects.toThrow(sentence);
+  await expect(refusal).rejects.not.toThrow("sources changed");
+  expect(mocks.gatewayFetch).toHaveBeenCalledTimes(1);
+});
 
 async function withInteractiveTerminal(action: () => Promise<void>): Promise<void> {
   const input = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");

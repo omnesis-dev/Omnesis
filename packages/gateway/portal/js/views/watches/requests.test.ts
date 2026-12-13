@@ -59,6 +59,7 @@ describe("how a compile ended", () => {
       "Could not be compiled",
     );
     expect(watchCompileOutcome({ status: "failed", failureCode: "timed_out" }).label).toBe("Timed out");
+    expect(watchCompileOutcome({ status: "failed", failureCode: "withdrawn" }).label).toBe("Withdrawn");
     expect(watchCompileOutcome({ status: "failed", failureCode: "compiler_failed" }).label).toBe("Failed");
   });
 });

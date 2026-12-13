@@ -12,6 +12,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.omnesis.android.access.PairingPendingRequests
 import dev.omnesis.android.ui.home.HomeScaffoldHarnessEntryPoint
 import dev.omnesis.android.ui.home.MockGateway
+import dev.omnesis.android.ui.home.initializeHiltWorkManager
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
@@ -43,6 +44,7 @@ class PairSheetRequestsTest {
     }
 
     private fun pair() {
+        initializeHiltWorkManager()
         gateway.extraRoutes = { request ->
             when (request.method to request.path.orEmpty().substringBefore('?')) {
                 "POST" to "/admin/devices/pair" -> json("""{"pairingCode":"7K3M-9QX2","expiresAt":2000000000000}""")

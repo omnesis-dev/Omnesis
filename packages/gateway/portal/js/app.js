@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // First, so a sign-in handed over in the URL fragment leaves the address bar before anything reads it.
+import { setManagedInstallation } from "./lib/managed-installation.js";
 import {
   redeemPortalHandoff,
   takeAccountSignIn,
@@ -20,6 +21,7 @@ import { lazy } from "./lib/lazy.js";
 // etc. transitively pulled in by the heavier views) down to just the
 // preact + htm + search-view shell on first paint of /portal/.
 import { SearchView } from "./views/search.js";
+import { RecordingRestoreReview } from "./components/recording-restore-review.js";
 import {
   checkSession,
   login,
@@ -71,6 +73,7 @@ import { navAttention } from "./lib/attention.js";
 import { useAttention } from "./lib/use-attention.js";
 
 const DocumentView = lazy(() => import("./views/document.js").then((m) => m.DocumentView));
+const DocumentAccessView = lazy(() => import("./views/document-access.js").then((m) => m.DocumentAccessView));
 const PeopleView = lazy(() => import("./views/people.js").then((m) => m.PeopleView));
 const SourcesView = lazy(() => import("./views/sources.js").then((m) => m.SourcesView));
 const AddSourcePage = lazy(() => import("./views/add-source.js").then((m) => m.AddSourcePage));
@@ -463,6 +466,7 @@ function App() {
         recordings: status?.lab?.recordings === true,
       });
       setTailscaleEmbed(status?.tailscaleEmbed === true);
+      setManagedInstallation(status?.managed ?? null);
       setDeveloper(status?.developer === true);
       setDemo(status?.demo === true);
       setTestInstance(status?.testInstance ?? null);
@@ -867,12 +871,15 @@ function App() {
       </aside>
 
       <main class="app-main" id="portal-main" tabindex="-1" ref=${mainRef} aria-label=${routeLabel(route)}>
+        <${RecordingRestoreReview} refreshKey=${`${route.view}:${route.tab ?? ""}`} />
         <${WaitingDevicesBanner}
           devices=${attention.devices}
           paused=${route.view === "settings" && route.tab === "devices"}
         />
         ${route.view === "document"
           ? html`<${DocumentView} id=${route.id} />`
+          : route.view === "document-access"
+          ? html`<${DocumentAccessView} id=${route.id} />`
           : route.view === "people"
           ? html`<${PeopleView} personId=${route.personId} tab=${route.tab} initialQuery=${route.query} experimental=${experimental} />`
           : route.view === "sources" && route.addSource
@@ -932,6 +939,7 @@ function App() {
               watchesAvailable=${lab.watches === true}
               directSessionId=${route.directSessionId ?? null}
               watchReviewId=${route.watchReviewId ?? null}
+              auditWatchId=${route.auditWatchId ?? null}
               waitingAnswers=${attention.answers.count}
             />`
           : route.view === "recordings" && lab.recordings
@@ -941,10 +949,13 @@ function App() {
               watchApprovalId=${route.watchApprovalId}
               watchId=${route.watchId}
               watchFiringId=${route.watchFiringId}
+              watchRecordId=${route.watchRecordId ?? null}
               watchCompileId=${route.watchCompileId ?? null}
+              watchTab=${route.watchTab ?? "activity"}
+              watchSeq=${route.watchSeq ?? null}
             />`
           : route.view === "debug"
-          ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} watchDebugId=${route.watchDebugId} watchDebugSeq=${route.watchDebugSeq} />`
+          ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} />`
           : route.view === "agent"
           ? html`<${AgentView} convoId=${route.convoId} experimental=${experimental} developer=${developer} />`
           : html`<${SearchView} initialQuery=${route.query || ""} />`

@@ -2463,6 +2463,55 @@ describe("SyncEngine restart", () => {
     return { source, runs };
   }
 
+  test("a restart asked for while a replaced instance's run is still unwinding starts the fresh run", async () => {
+    const runs: string[] = [];
+    let releaseOld!: () => void;
+    const oldStopped = new Promise<void>((resolve) => (releaseOld = resolve));
+    const blockingSource = (tag: string, stop: (signal: AbortSignal) => Promise<void>) => {
+      const source = makeSource("chat-synth:acct", "test", async () => {
+        throw new Error("replaced below");
+      });
+      let calls = 0;
+      source.instance = {
+        sync: async (_cursor: SyncCursor | null, opts?: { signal?: AbortSignal }) => {
+          calls++;
+          runs.push(`${tag}-${calls}`);
+          if (calls === 1) {
+            await stop(opts!.signal!);
+            throw new Error("sync aborted");
+          }
+          return { documents: [], deletedExternalIds: [], cursor: {}, hasMore: false };
+        },
+      };
+      return source;
+    };
+    const untilAborted = (signal: AbortSignal) =>
+      new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    // The old instance notices its abort only after the restart is asked for,
+    // the way a source busy reading a file checks its signal between files.
+    const oldSource = blockingSource("old", async (signal) => {
+      await untilAborted(signal);
+      await oldStopped;
+    });
+    const newSource = blockingSource("new", untilAborted);
+
+    engine.registerProvider(makeProvider("test", true, [oldSource]));
+    const oldRun = engine.syncSource(oldSource);
+    await vi.waitFor(() => expect(runs).toEqual(["old-1"]));
+
+    engine.registerProvider(makeProvider("test", true, [newSource]));
+    const newRun = engine.syncSource(newSource);
+    await vi.waitFor(() => expect(runs).toEqual(["old-1", "new-1"]));
+
+    const result = engine.triggerSync("chat-synth:acct", { restart: true });
+    expect(result.restarting).toEqual(["chat-synth:acct"]);
+    releaseOld();
+    await Promise.all([oldRun, newRun]);
+
+    await vi.waitFor(() => expect(runs).toEqual(["old-1", "new-1", "new-2"]));
+    await vi.waitFor(() => expect(engine.getStatuses()[0]!.state).toBe("idle"));
+  });
+
   test("a restart aborts the run in flight and starts over once it has stopped, after onResync", async () => {
     const events: string[] = [];
     const { source, runs } = abortableSource(() => events.push("onResync"));

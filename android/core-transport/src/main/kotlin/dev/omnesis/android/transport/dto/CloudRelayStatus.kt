@@ -5,7 +5,9 @@ package dev.omnesis.android.transport.dto
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import java.time.Instant
 
@@ -38,7 +40,31 @@ data class CloudRelayStatus(
     val recovery: CloudRelayRecovery? = null,
     val certificateMonitor: CloudRelayCertificateMonitor? = null,
     val can: CloudRelayAbilities? = null,
+    /**
+     * Whether the relay creates new accounts, present only while this gateway is not on one:
+     * `{"inviteOnly":true}` or `{"closed":true}`. Kept as raw JSON so a shape this build does not
+     * know never fails the whole status; read it with [relaySignupAccess].
+     */
+    val signup: JsonElement? = null,
 )
+
+/**
+ * Who may create an Omnesis account on the gateway's relay. Signing in to an account that exists
+ * is never affected. [Open] is also what an older gateway, or one whose relay has not answered,
+ * looks like: no restriction is known.
+ */
+enum class RelaySignupAccess { Open, InviteOnly, Closed }
+
+/** The gateway's `signup` field; anything absent, malformed or unknown reads as [RelaySignupAccess.Open]. */
+fun relaySignupAccess(status: CloudRelayStatus): RelaySignupAccess {
+    val signup = status.signup as? JsonObject ?: return RelaySignupAccess.Open
+    fun flag(name: String) = (signup[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+    return when {
+        flag("closed") -> RelaySignupAccess.Closed
+        flag("inviteOnly") -> RelaySignupAccess.InviteOnly
+        else -> RelaySignupAccess.Open
+    }
+}
 
 @Serializable
 data class CloudRelayConfig(
@@ -178,7 +204,11 @@ internal class CloudRelayEmptyBody
 
 /** The Omnesis account settings a paired admin device can read and change on its gateway. */
 interface CloudRelayManaging {
-    suspend fun cloudRelayStatus(): CloudRelayStatus
+    /**
+     * [signup]: the read is for the screen that offers to create an account, so the gateway may
+     * ask its relay whether new accounts need an invite or are closed. Every other read stays local.
+     */
+    suspend fun cloudRelayStatus(signup: Boolean = false): CloudRelayStatus
 
     /** Start connecting by sign-in. [intent] is `create` for a new account, `existing` otherwise. */
     suspend fun connectCloudRelay(intent: String): CloudRelayStatus

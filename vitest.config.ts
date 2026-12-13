@@ -30,6 +30,7 @@ export default defineConfig({
     // is not globbed here; the release tooling tests and the PII guard run
     // under vitest from scripts/.
     include: [
+      "evals/brain-tasks/src/**/*.test.ts",
       "evals/briefs/src/**/*.test.ts",
       "evals/search/src/**/*.test.ts",
       "evals/speakers/src/**/*.test.ts",
@@ -45,11 +46,14 @@ export default defineConfig({
       "scripts/site/**/*.test.mjs",
       "scripts/i18n/**/*.test.mjs",
       "scripts/docker/**/*.test.mjs",
+      "scripts/desktop/**/*.test.mjs",
+      "scripts/desktop/**/*.test.ts",
       "scripts/ci/**/*.test.mjs",
       "scripts/install-e2e/**/*.test.mjs",
       "scripts/nx/**/*.test.mjs",
       "scripts/build-projects.test.mjs",
       "scripts/pii-scan.test.mjs",
+      "scripts/test-stability.test.mjs",
       "scripts/text-files.test.mjs",
       "scripts/typecheck-lanes.test.mjs",
       "scripts/dev-scripts-smoke.test.mjs",

@@ -264,6 +264,37 @@ class PhotosSyncCoordinatorTest {
     }
 
     @Test
+    fun `a declined cursor replays the photo and snapshot from the new generation`() = runTest {
+        insertImage(1000)
+        val settings = enabledSettings()
+        val sync = coordinator(settings)
+        suspend fun pass(epoch: Int, accepted: Boolean): JsonObject {
+            enqueueOk("""{"cursor":null,"wipeEpoch":$epoch}""")
+            enqueueOk(); enqueueOk()
+            enqueueOk(if (accepted) """{"ok":true}""" else """{"ok":false,"rejected":true}""")
+            val result = sync.syncNow()
+            assertEquals(if (accepted) 8 else 4, server.requestCount)
+            if (accepted) assertEquals(PhotosSyncCoordinator.SyncResult.Success(1), result)
+            else assertTrue(result is PhotosSyncCoordinator.SyncResult.Failed && result.retryable)
+            assertEquals("GET", server.takeRequest().method)
+            val photo = body(server.takeRequest())["documents"]!!.jsonArray.single().jsonObject
+            assertEquals("/documents/reconcile", server.takeRequest().path)
+            assertEquals(epoch.toString(), body(server.takeRequest())["writeEpoch"]!!.jsonPrimitive.content)
+            return photo
+        }
+
+        val first = pass(0, false)
+        assertNull(settings.lastReconcileAt)
+        assertTrue(settings.pushRefusals.skipped.isEmpty())
+        assertEquals(listOf("syncing", "error"), eventStates())
+        val replayed = pass(1, true)
+        assertEquals(first["externalId"], replayed["externalId"])
+        assertEquals(first["contentHash"], replayed["contentHash"])
+        assertEquals(fixedClock(), settings.lastReconcileAt)
+        assertEquals(8, server.requestCount)
+    }
+
+    @Test
     fun `a successful no-change pass persists a fresh sync timestamp`() = runTest {
         insertImage(1000)
         val settings = enabledSettings().apply { lastReconcileAt = fixedClock() }
@@ -507,6 +538,30 @@ class PhotosSyncCoordinatorTest {
             }
         }
         return cursors
+    }
+
+    @Test
+    fun `a refused skip cannot spend the next generation's photo budget`() = runTest {
+        insertImage(1000)
+        val settings = enabledSettings().apply { lastReconcileAt = fixedClock() }
+        suspend fun refuse(epoch: Int, now: Instant) {
+            enqueueOk("""{"cursor":null,"wipeEpoch":$epoch}""")
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"refused"}"""))
+            if (now != fixedClock()) enqueueOk("""{"ok":false,"rejected":true}""")
+            assertTrue(coordinator(settings, now = now).syncNow() is PhotosSyncCoordinator.SyncResult.Failed)
+        }
+        repeat(RefusalPolicy.MAX_REFUSALS) { refuse(0, fixedClock()) }
+        val later = fixedClock().plus(RefusalPolicy.GRACE)
+        refuse(0, later)
+        val requests = List(server.requestCount) { server.takeRequest() }
+        val skip = requests.single { it.method == "POST" && it.path == "/sync-state/photos:local" }
+        assertEquals("0", body(skip)["writeEpoch"]!!.jsonPrimitive.content)
+        assertTrue(settings.pushRefusals.skipped.isEmpty())
+
+        refuse(1, later)
+        assertEquals(requests.size + 2, server.requestCount)
+        assertEquals(1, settings.pushRefusals.openRun?.count)
+        assertTrue(settings.pushRefusals.skipped.isEmpty())
     }
 
     @Test

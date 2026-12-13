@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Omnesis
+import SwiftUI
+
+/// What the Audit page shows of the timeline: the pinned items still waiting for the owner, and
+/// the rest narrowed as the controls ask, as the portal's Audit timeline does.
+enum DesktopAuditFeed {
+    /// A held answer waits for the owner: it is pinned above the timeline, not listed in it.
+    static func isWaiting(_ exchange: PrivacyExchangePresentation) -> Bool {
+        exchange.outcome == .needsReview && exchange.approval?.status == .pending
+    }
+
+    static func entries(_ window: AuditTimelineWindow, filter: AuditTimelineFilter) -> [AuditTimelineEntry] {
+        window.entries.filter { entry in
+            switch entry.value {
+            case .answer(let exchange): if isWaiting(exchange) { return false }
+            case .review(let approval): if approval.status == "pending" { return false }
+            case .direct, .activity: break
+            }
+            return filter.matches(entry)
+        }
+    }
+
+    /// The pinned items: held answers and watch requests waiting for a decision, newest first.
+    @MainActor
+    static func waiting(_ model: AuditTimelineModel) -> [AuditTimelineEntry] {
+        model.window(for: .all).entries.filter { entry in
+            switch entry.value {
+            case .answer(let exchange): isWaiting(exchange)
+            case .review(let approval): approval.status == "pending"
+            case .direct, .activity: false
+            }
+        }
+    }
+
+    static func status(_ status: AuditTimelineStatus?) -> (DesktopStatusKind, String)? {
+        guard let status else { return nil }
+        let kind: DesktopStatusKind = switch status.tone {
+        case .done: .ready
+        case .kept, .neutral: .off
+        case .failed: .failed
+        case .review: .attention
+        case .waiting: .working
+        }
+        return (kind, status.label)
+    }
+
+    static func time(_ milliseconds: Int64) -> String {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000).formatted(date: .omitted, time: .shortened)
+    }
+}
+
+/// Audit: every question an assistant asked, every document one read directly, and every watch
+/// request and delivery, newest first, by day.
+struct DesktopAuditView: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    /// A timeline handed in already loaded, for previews and tests; otherwise one is made for the
+    /// current library connection.
+    private let fixed: AuditTimelineModel?
+    @State private var made: AuditTimelineModel?
+    @State private var filter = AuditTimelineFilter()
+    @State private var openedExchange: PrivacyExchangePresentation?
+    @State private var openedSession: DirectAuditSessionSummary?
+    @State private var openedReview: PrivacySubscriptionApprovalSummary?
+    @State private var openedHeld: PrivacyApprovalSummary?
+    @State private var showingPolicies = false
+    /// Older pages are kept while they are shown, so the page stops refreshing by itself.
+    @State private var lookingBack = false
+
+    @MainActor init(timeline: AuditTimelineModel? = nil) {
+        fixed = timeline
+    }
+
+    private var timeline: AuditTimelineModel? {
+        fixed ?? made
+    }
+
+    var body: some View {
+        DesktopPage(title: "Audit", subtitle: "What assistants asked, read and watched, and what left your library.") {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                if lookingBack {
+                    Button("Show Newest") { refresh(reset: true) }.buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("audit-show-newest")
+                }
+                Button { showingPolicies = true } label: { Label("Privacy policies", systemImage: "hand.raised") }
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("audit-policies")
+            }
+        } content: {
+            if let timeline {
+                DesktopAuditTimelineContent(timeline: timeline, filter: $filter, open: open, loadOlder: loadOlder)
+            } else {
+                DesktopLoadingRows(count: 5)
+            }
+        }
+        .desktopPage(item: $openedExchange) { exchange in DesktopAuditExchangeView(exchange: exchange).environment(store) }
+        .desktopPage(item: $openedSession, onDismiss: { refresh(reset: false) }) { session in
+            DesktopDirectSessionView(session: session).environment(store)
+        }
+        .desktopPage(item: $openedReview, onDismiss: { refresh(reset: false) }) { review in
+            DesktopWatchRequestView(request: review).environment(store)
+        }
+        .desktopPage(item: $openedHeld, onDismiss: { refresh(reset: false) }) { approval in
+            DesktopHeldAnswerView(approval: approval).environment(store)
+        }
+        .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
+        .task(id: store.apiContextEpoch) {
+            if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
+        }
+        .task(id: store.apiContextEpoch) {
+            guard fixed == nil, let context = store.apiContext else { return }
+            let api = context.api
+            let model = AuditTimelineModel(loaders: .gateway(
+                privacy: DesktopApprovalCenter.privacy(api),
+                watches: DesktopApprovalCenter.watches(api),
+                watchesEnabled: store.approvals.features.watches
+            ))
+            made = model
+            lookingBack = false
+            while !Task.isCancelled, context.isCurrent {
+                if !lookingBack { await model.refresh() }
+                let inFlight = model.exchanges.contains { $0.outcome == .checking || $0.outcome == .needsReview || $0.outcome == .ready }
+                do { try await Task.sleep(for: .seconds(inFlight ? 5 : 30)) } catch { break }
+            }
+        }
+        .onChange(of: scenePhase) { if scenePhase == .active, !lookingBack { refresh(reset: false) } }
+    }
+
+    private func open(_ entry: AuditTimelineEntry) {
+        switch entry.value {
+        case .answer(let exchange):
+            if DesktopAuditFeed.isWaiting(exchange), let id = exchange.approval?.id,
+               let held = store.approvals.answers.first(where: { $0.id == id }) {
+                openedHeld = held
+            } else {
+                openedExchange = exchange
+            }
+        case .direct(let session): openedSession = session
+        case .review(let approval): openedReview = approval
+        case .activity: break
+        }
+    }
+
+    private func loadOlder(_ kind: AuditTimelineKind) {
+        guard let timeline else { return }
+        lookingBack = true
+        Task { await timeline.loadOlder(for: kind) }
+    }
+
+    private func refresh(reset: Bool) {
+        guard let timeline else { return }
+        if reset { lookingBack = false }
+        Task { await timeline.refresh() }
+    }
+}
+
+/// The timeline itself: the kind, agent and outcome controls, the pinned items, the days, and
+/// the way further back.
+struct DesktopAuditTimelineContent: View {
+    let timeline: AuditTimelineModel
+    @Binding var filter: AuditTimelineFilter
+    let open: (AuditTimelineEntry) -> Void
+    let loadOlder: (AuditTimelineKind) -> Void
+    @Environment(DesktopStore.self) private var store
+
+    private var kind: AuditTimelineKind {
+        timeline.kinds.contains(filter.kind) ? filter.kind : .all
+    }
+
+    var body: some View {
+        let window = timeline.window(for: kind)
+        let rows = DesktopAuditFeed.entries(window, filter: narrowing)
+        let waiting = DesktopAuditFeed.waiting(timeline)
+        if !timeline.isLoaded(kind) {
+            DesktopLoadingRows(count: 5)
+        } else {
+            controls
+            failures
+            if !waiting.isEmpty {
+                DesktopSection(title: "Waiting for you") {
+                    DesktopRowList(items: waiting) { entry in DesktopAuditEntryRow(entry: entry, showsKind: true) { open(entry) } }
+                }
+            }
+            if rows.isEmpty {
+                empty(canLookBack: !window.next.isEmpty)
+            } else {
+                ForEach(auditTimelineDays(rows)) { day in
+                    DesktopSection(title: day.heading) {
+                        DesktopRowList(items: day.entries) { entry in
+                            DesktopAuditEntryRow(entry: entry, showsKind: kind == .all) { open(entry) }
+                        }
+                    }
+                }
+            }
+            if !window.next.isEmpty { older(window) }
+            footnotes(window)
+        }
+    }
+
+    private var narrowing: AuditTimelineFilter {
+        var narrowing = filter
+        narrowing.kind = kind
+        return narrowing
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        let agents = timeline.agents
+        HStack(spacing: DesktopDesignTokens.Space.small) {
+            if timeline.kinds.count > 1 {
+                Picker("Show", selection: Binding(get: { kind }, set: { filter.kind = $0 })) {
+                    ForEach(timeline.kinds) { option in Text(option.label).tag(option) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .accessibilityIdentifier("audit-kind")
+            }
+            if agents.count > 1 || filter.agent != nil {
+                Menu {
+                    Button("All assistants") { filter.agent = nil }
+                    Divider()
+                    ForEach(agents, id: \.self) { name in
+                        Button { filter.agent = name } label: { Text(name) }
+                    }
+                } label: {
+                    Label(filter.agent ?? "All assistants", systemImage: "person.crop.circle")
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityIdentifier("audit-agent")
+            }
+            Spacer()
+        }
+        if kind == .answer {
+            HStack(spacing: 6) {
+                ForEach(PrivacyFeedFilter.allCases) { option in
+                    DesktopFilterChip(title: option.label, selected: filter.outcome == option) { filter.outcome = option }
+                }
+            }
+            .accessibilityIdentifier("audit-outcome")
+        }
+    }
+
+    private var failures: some View {
+        ForEach(timeline.activeSources(for: kind).filter { timeline.stream($0).error != nil }, id: \.self) { source in
+            DesktopInlineFailure(message: "Your \(Self.label(source)) could not be read. They will be tried again shortly.")
+        }
+    }
+
+    private func empty(canLookBack: Bool) -> some View {
+        let narrowed = canLookBack || filter.agent != nil || (kind == .answer && filter.outcome != .all)
+        let title = if narrowed {
+            "No matching activity loaded"
+        } else {
+            switch kind {
+            case .direct: "No direct reads recorded"
+            case .answer: "Nothing has left your library"
+            case .all, .watches: "No activity recorded"
+            }
+        }
+        return DesktopEmptyState(
+            symbol: "checkmark.shield",
+            title: title,
+            message: canLookBack ? "Load older activity to look further back."
+                : "Questions, direct reads and watch activity appear here as assistants use Omnesis."
+        ) {
+            if !narrowed, store.state.canOpenLibrary {
+                Button("Connect an Assistant") { store.destination = .assistants }.buttonStyle(DesktopButtonStyle(primary: true))
+            }
+        }
+    }
+
+    private func older(_ window: AuditTimelineWindow) -> some View {
+        let loading = window.next.contains { timeline.stream($0).loadingMore }
+        return Button { loadOlder(kind) } label: {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                if loading { ProgressView().controlSize(.small) }
+                Text(loading ? "Loading older activity…" : "Load Older Activity")
+            }
+        }
+        .buttonStyle(DesktopButtonStyle()).disabled(loading)
+        .accessibilityIdentifier("audit-older")
+    }
+
+    @ViewBuilder
+    private func footnotes(_ window: AuditTimelineWindow) -> some View {
+        ForEach(window.next.filter { timeline.stream($0).loadMoreError != nil }, id: \.self) { source in
+            DesktopInlineFailure(message: "Older \(Self.label(source)) could not be read. Try again.")
+        }
+        if timeline.activeSources(for: kind).contains(.direct), timeline.stream(.direct).capped, window.boundary > Int64.min {
+            Text("Direct history keeps its \(AuditTimelineModel.directLimit) most recent sessions. The timeline shows activity newer than "
+                + "\(Date(timeIntervalSince1970: Double(window.boundary) / 1000).formatted(date: .long, time: .shortened)).")
+                .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    static func label(_ source: AuditTimelineSource) -> String {
+        switch source {
+        case .answer: "answers"
+        case .direct: "direct reads"
+        case .reviews: "watch requests"
+        case .watches: "watch activity"
+        }
+    }
+}
+
+/// One timeline row: what happened, who did it, when, and how it ended.
+struct DesktopAuditEntryRow: View {
+    let entry: AuditTimelineEntry
+    let showsKind: Bool
+    let action: () -> Void
+
+    var body: some View {
+        switch entry.value {
+        case .answer(let exchange):
+            DesktopListRow(
+                title: exchange.question,
+                detail: line([showsKind ? "Answer" : nil, exchange.externalAgent.displayName, privacyFeedFiringDetail(exchange)]),
+                art: DesktopAssistantBrand.art(for: exchange.externalAgent),
+                status: DesktopAuditOutcome.status(exchange.outcome),
+                action: action
+            ).accessibilityIdentifier("audit-exchange-\(exchange.id)")
+        case .direct(let session):
+            DesktopListRow(
+                title: "\(directAuditAgentName(session)) read your library",
+                detail: line([
+                    showsKind ? "Direct" : nil,
+                    directAuditSessionLabel(session),
+                    directAuditCallCountLabel(session.eventCount),
+                ]),
+                art: DesktopAssistantBrand.art(for: session.clientName),
+                action: action
+            ).accessibilityIdentifier("audit-direct-\(session.id)")
+        case .review(let approval):
+            DesktopListRow(
+                title: watchReviewSentence(approval),
+                detail: line([showsKind ? "Watch" : nil, watchReviewSummary(approval)]),
+                art: DesktopIdentityArt(symbol: "eye"),
+                status: DesktopAuditFeed.status(watchReviewStatus(approval)),
+                action: action
+            ).accessibilityIdentifier("audit-review-\(approval.id)")
+        case .activity(let item):
+            let display = watchActivityDisplay(item)
+            DesktopListRow(
+                title: display.sentence,
+                detail: line([showsKind ? "Watch" : nil, display.detail]),
+                art: DesktopIdentityArt(symbol: "bell"),
+                status: DesktopAuditFeed.status(display.status)
+            ).accessibilityIdentifier("audit-activity-\(item.id)")
+        }
+    }
+
+    private func line(_ parts: [String?]) -> String {
+        (parts.compactMap { $0 } + [DesktopAuditFeed.time(entry.at)]).joined(separator: " · ")
+    }
+}

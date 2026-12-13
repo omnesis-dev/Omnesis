@@ -37,7 +37,9 @@ extension HomeView {
                 capturePending: privacyApprovalCapturePending
             ), !store.phoneSetup.isGateActive else { return false }
             privacyApprovalOffers.offered.insert(pendingAutomaticApproval.approvalId)
-            privacyApprovalPresentation = PrivacyApprovalPresentation(id: pendingAutomaticApproval.approvalId)
+            privacyApprovalPresentation = PrivacyApprovalPresentation(
+                offer: pendingAutomaticApproval.offer ?? .answer(id: pendingAutomaticApproval.approvalId)
+            )
             return true
         }
         #if DEBUG
@@ -61,30 +63,59 @@ extension HomeView {
                 if privacyApprovalDiscovery.finish(generation) == true { consumePendingPrivacyApproval() }
             }
             // A read that failed says nothing about the backlog, so the next
-            // foreground tries again.
-            guard let page = try? await client.listApprovals(status: "pending", limit: 50),
-                  let waiting = privacyApprovalOffers.next(in: page.approvals)
-            else { return }
+            // foreground tries again. The watch reads are best-effort: a
+            // gateway without Watches must not keep held answers from opening.
+            guard let page = try? await client.listApprovals(status: "pending", limit: 50) else { return }
+            let watchDecisions = await pendingWatchDecisions(client: client, watches: store.watches)
+            guard let offer = privacyApprovalOffers.next(
+                answers: page.approvals,
+                watchRequests: watchDecisions.requests,
+                instructionChangeWatchIds: watchDecisions.instructionChangeWatchIds
+            ) else { return }
+            let pendingCount = page.totalCount + watchDecisions.requests.count
+                + watchDecisions.instructionChangeWatchIds.count
             guard !Task.isCancelled, scenePhase == .active,
                   privacyApprovalDiscovery.owns(generation), store.privacy === client,
-                  autoOpenPrivacyApprovalAllowed(pendingCount: page.totalCount, since: lookupStartedAt)
+                  autoOpenPrivacyApprovalAllowed(pendingCount: pendingCount, since: lookupStartedAt)
             else { return }
-            let presentation = PrivacyApprovalPresentation(id: waiting.id)
+            let presentation = PrivacyApprovalPresentation(offer: offer)
             if settingsDestination != nil, let pairing = store.pairing {
                 pendingAutomaticApproval = PrivacyApprovalHandoff(
-                    approvalId: waiting.id, pairing: pairing, navigationRevision: router.navigationRevision
+                    approvalId: offer.key,
+                    pairing: pairing,
+                    navigationRevision: router.navigationRevision,
+                    offer: offer
                 )
                 store.phoneSetup.requestDeferredPresentation(.privacyApproval)
                 awaitingApprovalSheetDismissal = true
                 settingsDestination = nil
                 return
             }
-            privacyApprovalOffers.offered.insert(waiting.id)
+            privacyApprovalOffers.offered.insert(offer.key)
             privacyApprovalPresentation = presentation
             store.phoneSetup.markDeferredPresenting(.privacyApproval)
             scheduleStalledPresentationCheck()
         }
         return true
+    }
+
+    /// The watch decisions waiting for the owner: watch requests, and the
+    /// watches whose agent asked to change their instructions. Instruction
+    /// changes are listed only when the gateway counts any, so the common
+    /// foreground reads no watch list.
+    private func pendingWatchDecisions(
+        client: PrivacyClient,
+        watches: WatchesClient?
+    ) async
+        -> (requests: [PrivacySubscriptionApprovalSummary], instructionChangeWatchIds: [String]) {
+        guard let watches else { return ([], []) }
+        let page = try? await client.listSubscriptionApprovals(status: "pending", limit: 50)
+        let requests = page?.approvals ?? []
+        guard let decisions = try? await watches.pendingDecisions(), decisions.instructionChanges > 0,
+              let listed = try? await watches.listWatches()
+        else { return (requests, []) }
+        let changes = listed.filter(watchHasInstructionChange).map(\.id)
+        return (requests, changes)
     }
 
     /// `since` is when the current lookup began: a push target consumed after
@@ -101,6 +132,20 @@ extension HomeView {
                 capturePending: privacyApprovalCapturePending
             )
         )
+    }
+}
+
+@available(iOS 17.0, *)
+extension PrivacyApprovalPresentation {
+    init(offer: PrivacyApprovalOffer) {
+        switch offer {
+        case .answer(let id):
+            self.init(id: id)
+        case .watchRequest(let id):
+            self.init(id: id, approvalKind: .watch)
+        case .instructionChange(let watchId):
+            self.init(id: offer.key, approvalKind: .watch, instructionChangeWatchId: watchId)
+        }
     }
 }
 #endif

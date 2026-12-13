@@ -79,6 +79,15 @@ export const PUSH_PLAN_UNAVAILABLE_REASONS = [
 export type PushPlanUnavailableReason = (typeof PUSH_PLAN_UNAVAILABLE_REASONS)[number];
 export const pushPlanUnavailableReasonSchema = z.enum(PUSH_PLAN_UNAVAILABLE_REASONS);
 
+/**
+ * Who sets this gateway up, so an app can say what would fix an unavailable plan. `operator`:
+ * someone runs the gateway with the `omnesis` CLI and can run `omnesis push setup`. `managed`:
+ * another program (the desktop app) runs it and its user has no CLI to reach for. Gateways that
+ * predate the field omit it; clients read its absence as `operator`.
+ */
+export const PUSH_PLAN_INSTALLATIONS = ["operator", "managed"] as const;
+export type PushPlanInstallation = (typeof PUSH_PLAN_INSTALLATIONS)[number];
+
 export const pushPlanSchema = z.discriminatedUnion("transport", [
   z.object({ transport: z.literal("direct-apns") }).strict(),
   z.object({ transport: z.literal("direct-fcm") }).strict(),
@@ -86,8 +95,13 @@ export const pushPlanSchema = z.discriminatedUnion("transport", [
   z
     .object({
       transport: z.literal("unavailable"),
+      /**
+       * `no-direct-credential` is only given for an app identity the official relay does not
+       * serve: a build other than the published store app.
+       */
       reasonCode: pushPlanUnavailableReasonSchema,
       reason: z.string().min(1).max(512),
+      installation: z.enum(PUSH_PLAN_INSTALLATIONS).optional(),
     })
     .strict(),
 ]);

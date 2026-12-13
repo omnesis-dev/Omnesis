@@ -400,6 +400,19 @@ export interface OverallStatusResult {
   release?: ReleaseCheckSnapshot | null;
   /** The served certificate's lifecycle (`GET /admin/tls`); absent on older gateways. */
   tls?: TlsLifecycleSnapshot | null;
+  /**
+   * Encrypting at rest the prose and history an older build left in plaintext.
+   * Absent on older gateways and where secret files need not be encrypted.
+   */
+  contentProtection?: ContentProtectionSummary | null;
+}
+
+/** `GET /status` `contentProtection` (subset). */
+export interface ContentProtectionSummary {
+  state: "pending" | "running" | "complete" | "blocked";
+  examined: number;
+  total: number;
+  problems: { code: string; path: string; message: string }[];
 }
 
 /** `GET /admin/process-vitals` (subset). */

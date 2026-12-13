@@ -208,7 +208,9 @@ class AppUsageSyncCoordinatorTest {
         server.takeRequest()
         val first = server.takeRequest()
         assertEquals("POST", first.method)
-        val cursor = body(first)["cursor"]!!
+        val firstWrite = body(first)
+        assertEquals("0", firstWrite["writeEpoch"]!!.jsonPrimitive.content)
+        val cursor = firstWrite["cursor"]!!
 
         // Second pass at the same instant: the gateway holds exactly that cursor, nothing moved.
         enqueueOk("""{"cursor":$cursor,"lastSyncedAt":"2026-03-05T00:00:00Z"}""")
@@ -218,7 +220,9 @@ class AppUsageSyncCoordinatorTest {
         val second = server.takeRequest()
         assertEquals("POST", second.method)
         assertEquals("/sync-state/android-app-usage:local", second.path)
-        assertEquals(cursor, body(second)["cursor"])
+        val secondWrite = body(second)
+        assertEquals(cursor, secondWrite["cursor"])
+        assertNull(secondWrite["writeEpoch"])
     }
 
     @Test

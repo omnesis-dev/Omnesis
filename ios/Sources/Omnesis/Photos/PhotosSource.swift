@@ -56,6 +56,8 @@ public struct PhotosSource: OmnesisSource {
     private let pageLimit: Int
     private let recentlyAddedLimit: Int
     private let newPhotosPerPage: Int
+    private let pageTimeLimit: TimeInterval
+    private let now: @Sendable () -> Date
     private let acknowledgments = PhotoPageAcknowledgments()
 
     /// What a pass shows while it goes through each list.
@@ -68,6 +70,11 @@ public struct PhotosSource: OmnesisSource {
     /// take seconds (an iCloud download, Vision, an on-device caption, a
     /// reverse geocode); a page holding them all would deliver nothing until
     /// the last one finished, and an interrupted wake would lose the lot.
+    /// `pageTimeLimit` bounds a page the same way by time: a library walk
+    /// whose photos download from iCloud one by one ends its page once the
+    /// limit has passed, so the first photos reach the gateway within seconds
+    /// and an interrupted pass loses at most that much work. A page always
+    /// analyses at least one photo, so every page moves the walk forward.
     public init(
         library: any PhotoLibraryReading,
         assetIndex: AnalyzedAssetStore,
@@ -75,7 +82,9 @@ public struct PhotosSource: OmnesisSource {
         accessEpoch: Int = 0,
         pageLimit: Int = 50,
         recentlyAddedLimit: Int = 200,
-        newPhotosPerPage: Int = 4
+        newPhotosPerPage: Int = 4,
+        pageTimeLimit: TimeInterval = 10,
+        now: @escaping @Sendable () -> Date = Date.init
     ) {
         id = "photos:\(Self.accountId)"
         providerId = id
@@ -87,6 +96,8 @@ public struct PhotosSource: OmnesisSource {
         self.pageLimit = pageLimit
         self.recentlyAddedLimit = recentlyAddedLimit
         self.newPhotosPerPage = max(1, newPhotosPerPage)
+        self.pageTimeLimit = pageTimeLimit
+        self.now = now
     }
 
     /// Start counting the new photos this pass analyses afresh. A missing
@@ -165,6 +176,7 @@ public struct PhotosSource: OmnesisSource {
             try await assetIndex.resetDeliveryAcknowledgments()
         }
         let acknowledgmentId = await acknowledgments.begin()
+        let pageStarted = now()
         let arrivals = await syncNewArrivals(cursor: photosCursor, acknowledgmentId: acknowledgmentId, progress: progress)
         var documents = arrivals.documents
         photosCursor.passAnalysed += documents.count
@@ -191,6 +203,7 @@ public struct PhotosSource: OmnesisSource {
             cursor: photosCursor,
             richThisPage: Set(documents.map(\.externalId)),
             acknowledgmentId: acknowledgmentId,
+            pageStarted: pageStarted,
             progress: progress
         )
         documents.append(contentsOf: backfill.documents)
@@ -216,6 +229,29 @@ public struct PhotosSource: OmnesisSource {
             index: assetIndex,
             epoch: PhotosCursor.decode(from: result.cursor).accessEpoch
         )
+    }
+
+    /// Until the first walk of the library ends, a completed pass says how
+    /// far it has got: the gateway holds only the photos read so far, and the
+    /// rest arrive on later passes, which iOS runs while Omnesis is open or
+    /// when it grants background time.
+    public func coverage(afterPass cursor: SyncCursor?) async -> CollectorCore.CoverageClaim? {
+        let typed = PhotosCursor.decode(from: cursor)
+        guard typed.phase != .steady, typed.backfillCompletedAt == nil else { return nil }
+        let total = await library.assetCount()
+        return CollectorCore.CoverageClaim(
+            coverage: .partial,
+            detail: Self.readingDetail(walked: min(typed.walked, total), total: total)
+        )
+    }
+
+    /// The sentence a pass part-way through the first walk publishes.
+    static func readingDetail(walked: Int, total: Int) -> String {
+        let count = total.formatted(.number)
+        let read = walked.formatted(.number)
+        let noun = total == 1 ? "photo" : "photos"
+        return "Read \(read) of \(count) \(noun) so far. The rest are read while Omnesis is open "
+            + "on this iPhone, or when iOS gives it time in the background."
     }
 
     /// Whole-library snapshot reconcile — the deletion backstop for
@@ -301,6 +337,7 @@ public struct PhotosSource: OmnesisSource {
         cursor: PhotosCursor,
         richThisPage: Set<String>,
         acknowledgmentId: UUID,
+        pageStarted: Date,
         progress: SourceProgressReporter
     ) async
         -> (documents: [DocumentInput], cursor: PhotosCursor) {
@@ -321,6 +358,12 @@ public struct PhotosSource: OmnesisSource {
         var processed: [PhotoAssetRef] = []
         for asset in page {
             guard !Task.isCancelled else { break }
+            // Out of time once this page has analysed something, new photos
+            // included; what is left resumes on the next page.
+            if !documents.isEmpty || !richThisPage.isEmpty,
+               now().timeIntervalSince(pageStarted) >= pageTimeLimit {
+                break
+            }
             await reportWalked(processed.count)
             if richThisPage.contains(asset.externalId) {
                 processed.append(asset)
@@ -360,7 +403,7 @@ public struct PhotosSource: OmnesisSource {
             processed.append(asset)
         }
         await reportWalked(processed.count)
-        // A page cut short by cancellation resumes after the last asset
+        // A page cut short by cancellation or by its time limit resumes after the last asset
         // actually processed, and is never treated as "phase exhausted"
         // (that would incorrectly advance to the next phase / .steady
         // before the interrupted phase actually finished draining).

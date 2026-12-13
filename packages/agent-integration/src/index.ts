@@ -79,6 +79,7 @@ export {
   requestFiringAnswer,
   requestIntegrationAnswer,
   AnswerPendingError,
+  AnswerTaskPendingError,
   ANSWER_DEADLINE_MS,
   ANSWER_POLL_TIMEOUT_MS,
   ANSWER_SUBMIT_TIMEOUT_MS,

@@ -128,7 +128,7 @@
             <li><a href="search">Search</a></li>
             <li><a href="agent">The agent</a></li>
             <li><a href="connect">Agents &amp; MCP</a></li>
-            <li><a href="apps">Mobile apps</a></li>
+            <li><a href="apps">Apps</a></li>
             <li><a href="notifications">Notifications</a></li>
             <li><a href="operating">Operating</a></li>
             <li><a href="security">Security</a></li>
@@ -166,6 +166,39 @@
 
         <h2 id="backup">Backup</h2>
         <p>
+          In the Mac app, Settings → Backups can create a library backup or a data export and follow
+          the job until it finishes. The completed files remain on the library Mac. Save a copy
+          downloads an archive to a new file you choose on the Mac you are using; cancelling or
+          failing a download removes its incomplete local copy. The app explains whether the archive
+          includes readable contents before saving it. Recovery protection is prepared separately on
+          the library Mac under Settings → General.
+        </p>
+        <p>
+          Automatic recovery copies made for Mac app updates and library restores are separate from
+          personal backups and exports. Omnesis tracks up to sixteen verified automatic copies,
+          including copies retained after recovered update or restore attempts. Pinned copies count
+          toward that limit. The current operation's copy and a pending restore's recovery copy are
+          kept. At the limit, another update waits for reviewed cleanup instead of silently removing
+          a personal backup. Older copies whose ownership cannot be verified remain kept for review.
+          <strong>Settings → Backups → Automatic recovery copies on this Mac</strong> shows recorded
+          copies, when they were retained and their recorded size.
+          <strong>Always keep this copy</strong>
+          saves your keep preference. Clearing that preference does not remove the copy; copies
+          still needed for recovery stay protected. Unfinished and older unlisted copies remain
+          kept. Removing an eligible automatic copy requires a separate review and confirmation; the
+          app keeps copies that are still in use or whose ownership is uncertain. This does not
+          remove personal backups or exports. An interrupted cleanup can finish only against the
+          same original copy.
+        </p>
+        <p>
+          For a data export, <strong>Save readable export</strong> offers a separate choice. After
+          you approve saving private information without encryption, it downloads a TAR archive of
+          JSON Lines or CSV files you can use outside Omnesis. Anyone with that saved archive can
+          read its contents. Your library's stored files stay encrypted, and backups keep their
+          existing protection. If an older encrypted export cannot be downloaded in readable form,
+          create a new export and try again; you can still save its stored encrypted copy.
+        </p>
+        <p>
           <code>omnesis backup</code> takes a snapshot while the gateway keeps running, into
           <code>~/.config/omnesis/backups/&lt;timestamp&gt;/</code> on the gateway machine. It holds
           the databases (documents, index, analytics, document previews), <code>omnesis.json</code>,
@@ -191,12 +224,23 @@
   <span class="t-dim">Saved on the gateway host at</span> ~/.config/omnesis/backups/2026-03-14T09-12-05</pre>
           </div>
         </div>
+        <p>
+          New backups include filesystem-backed chat history. Chat summaries are rebuilt after
+          restoring; queued submissions and provider session state are not restored. Older backups
+          without chat-history metadata preserve the target installation's existing chats. Before
+          copying, the gateway checks that the databases, configuration and chat history fit while
+          preserving its minimum free disk space. Encrypted backups also reserve room for file
+          envelopes, manifests and the temporary copy used while sealing a database. A backup that
+          cannot fit fails without leaving a partial copy.
+        </p>
         <p>A backup leaves out four things:</p>
         <ul>
           <li><strong>Models</strong>, which can be downloaded again.</li>
           <li>
-            <strong>Agent conversations</strong> (<code>conversations/</code>): copy that directory
-            yourself if you want to keep your chat history.
+            <strong>Brain run transcripts</strong>, which are debug artifacts. An encrypted
+            installation encrypts new transcripts when written. Legacy transcripts larger than 8 MiB
+            are left readable and reported by <code>omnesis doctor</code>; the background conversion
+            also skips files that would consume the gateway's minimum free disk space.
           </li>
           <li>
             <strong>OAuth sign-ins</strong> (Google, Microsoft and similar): sources that use them
@@ -219,6 +263,41 @@
         </p>
 
         <h2 id="restore">Restore and export</h2>
+        <h3 id="desktop-restore">In the Mac app</h3>
+        <p>
+          On the Mac that keeps the library, choose a completed backup archive in Backups settings.
+          Omnesis previews its measured contents and asks before replacing the current library. An
+          encrypted backup from another installation needs that backup's recovery code and, when
+          absent from the archive, its sealed recovery file. The app keeps this Mac's existing root
+          key, account, devices, access settings, certificates and model connections.
+        </p>
+        <p>
+          Import staging and restored stores stay encrypted. A protected copy of the current library
+          is retained before replacement. Restored sources, watches and background automation remain
+          paused for review. Model connections are kept, while model assignments and automatic
+          deletion pause until you review Models and retention settings. Review source paths,
+          credentials and device assignments before resuming collection; search indexes and chat
+          summaries are rebuilt. The selected original archive is left untouched, so an original
+          containing readable data remains readable where you selected it.
+        </p>
+        <p>
+          After applying the backup, explicitly start the library to verify its protected startup,
+          retained device identity and restored data. The app reports completion only after those
+          checks pass. An interrupted or unverified restore blocks automatic startup and offers
+          recovery of the previous library. Unsupported database versions and backups with
+          uncheckpointed database sidecars are refused; create a completed online backup instead. A
+          Mac that only collects cannot restore the library.
+        </p>
+        <p>
+          Imported recording history, when present, keeps its saved audio and transcripts unchanged.
+          Its background work stays paused until you review transcription, speaker models and audio
+          retention on the portal's recording review page. This review remains available with
+          Recordings off. A zero-day audio retention choice can delete old or failed audio
+          immediately after resuming. Pending audio needs a transcription model before the guided
+          review can resume it. Recording features remain experimental; see
+          <a href="experimental#recordings">Recording conversations</a>.
+        </p>
+        <h3 id="command-line-restore">From the command line</h3>
         <p>
           <code>omnesis restore &lt;backup-dir&gt;</code> puts a backup back into a configuration
           directory, <code>~/.config/omnesis/</code> or the one <code>--target</code> names. It
@@ -334,6 +413,14 @@
           collectors and phones reconnect once the gateway's address reaches the new machine. The
           backup's certificates come back too: a certificate that names the old machine does not
           cover a new name, and a device that reaches the gateway by a new name pairs again.
+        </p>
+
+        <p>
+          Administrative clients can save completed backups and exports from the gateway as TAR
+          archives. Saving transfers the existing files without decrypting them or changing their
+          keys. Encrypted payloads stay sealed, while archive filenames and public manifests remain
+          readable. An older plaintext backup or a mixed archive still contains readable data;
+          protect its saved location accordingly. Keep the recovery code separately from the backup.
         </p>
 
         <h3 id="export">Export</h3>
@@ -468,31 +555,51 @@
 
         <h3 id="update-failures">If it fails</h3>
         <p>
-          A build that does not compile, or a gateway that does not come back healthy, returns the
-          machine to the release it was running and restarts it there. <kbd>Ctrl</kbd>+<kbd>C</kbd>
-          during the install or the health wait does the same once the running step has stopped.
-          Once the gateway serves the new release nothing is undone; a collector the update did not
-          reach is reported with the command to restart it.
+          A failed install or build restores the previous code before any target daemon is started.
+          Once starting a target daemon has been attempted, it may already have changed durable
+          state. A failed restart, interrupted health wait or unhealthy gateway therefore keeps the
+          target installed for forward repair. Roles the update left stopped remain stopped; the
+          update does not start an older reader against newer data or report the target healthy.
         </p>
         <p>
           The health wait lasts up to ten minutes, so a long migration can finish. A gateway whose
           process has exited does not use that time: when the service manager (systemd or launchd)
           has relaunched it twice during the wait, or has held no gateway process for 15 seconds,
-          the update rolls back at once. A gateway that is still running keeps the whole wait.
+          the update reports failure at once. A gateway that is still running keeps the whole wait.
+          Check <code>omnesis service status</code> and service logs, then repair on the target or
+          update forward.
         </p>
         <p>
-          Rolling back the code does not roll back the data. If the new gateway got far enough to
-          run its migrations, the previous release keeps running on the migrated database. Sources
-          keep their sync positions and continue where they left off, unless the newer version
-          changed how the gateway reads them; only those sources sync again from the start. An
-          existing backup can restore the data state it captured; see
-          <a href="#restore">Restore</a>.
+          Rolling back code does not roll back files, databases or source checkpoints. The recovery
+          boundary is recorded before a target launch; a later service start or source-recovery
+          command keeps that target rather than automatically restoring the previous checkout. To
+          return to an older build, restore a coherent pre-update backup as described under
+          <a href="#restore">Restore</a>. The update takes no backup unless requested.
+        </p>
+        <p>
+          An older updater that cannot hand control to the installed build still follows its own
+          recovery rules. For a controlled first update, stop the services first, install with
+          <code>--no-restart</code>, then start the gateway, verify it is healthy on the target, and
+          start the collectors. <code>--no-restart</code> does not stop a running service for you.
+          Start only the roles that were running before the update.
         </p>
         <p>
           Reading a migrated database does not make a downgrade safe. An older gateway may ignore
           access restrictions introduced by a newer release. Prefer a forward fix; if you must
           revert, restore a coherent pre-update backup rather than relying on the older code to
           understand newer state. Restoring also discards changes made after that backup.
+        </p>
+        <p>
+          Where the keyring requires secret files to be encrypted, the gateway encrypts
+          <code>OMNESIS.md</code>, sweep files, saved chats and Brain transcripts at rest. A release
+          that predates this reads an encrypted <code>OMNESIS.md</code> or sweep file as text,
+          passing the envelope to the agent as instructions, and cannot open encrypted chats. Before
+          moving to such a release, restore a backup taken before the update.
+        </p>
+        <p>
+          On a machine with a root key, <code>omnesis cloud pair</code> stores the CLI's or
+          collector's pairing encrypted. A release that predates this cannot read that pairing;
+          after moving to such a release, run <code>omnesis cloud pair</code> again on that machine.
         </p>
         <p>
           Mobile apps keep pending uploads locally, outside the gateway backup. Their queue formats
@@ -543,14 +650,16 @@
           the failed step.
         </p>
         <p>
-          If the rollback itself fails, or the update is killed part-way, the source install is left
-          unfinished and <code>omnesis update</code> on that machine repairs it. Until then every
-          other command is refused. A gateway or collector that its service manager starts does not
-          wait for that: when no update is running, it restores the last completed release itself
-          (its commit, its dependencies and its build) and then starts on the release it ran before
-          the update. The update is not applied again; run <code>omnesis update</code>, or a fleet
-          update, for that. If the restore fails, the service log says so and the service tries
-          again no sooner than 15 minutes later.
+          Before any target role starts, a failed rollback or an interrupted update can leave a
+          source install unfinished. <code>omnesis update</code> on that machine repairs it. Until
+          then every other command is refused. A gateway or collector that its service manager
+          starts does not wait for that: when no update is running, it restores the last completed
+          release itself (its commit, its dependencies and its build) and then starts on the release
+          it ran before the update. The update is not applied again; run
+          <code>omnesis update</code>, or a fleet update, for that. If the restore fails, the
+          service log says so and the service tries again no sooner than 15 minutes later. This
+          recovery never selects an older build after a target role may have started; that failure
+          retains its target for forward repair.
         </p>
         <p>
           On Intel macOS, dependency installation also verifies the native vector engine and builds
@@ -769,6 +878,30 @@
             <code>NODE_OPTIONS</code>.
           </p>
         </details>
+
+        <h3 id="desktop-update">In the Mac app</h3>
+        <p>
+          The Mac app updates itself. When Settings → Updates shows a new version, one button
+          downloads it, checks its signature and notarization, backs up the library, puts the new
+          app in place of the old one and opens it. The new version finishes the update as soon as
+          its library is open and encrypted. If the app's folder cannot be written, for example
+          because another account installed it, Finder opens the new version instead: drag it to
+          Applications and open it, and Omnesis carries on from there.
+        </p>
+        <p>
+          A newer Omnesis copied into Applications by hand is handled the same way. On its first
+          launch the app says which version it was updated to and offers
+          <strong>Finish Update</strong>, which checks the app, backs up the library and switches to
+          it in one step, showing each step as it runs. Nothing is asked unless a real choice
+          remains: an app older than the version your library uses is never switched to, and an
+          update that lacks the disk space for its backup says so before switching the app or
+          library.
+        </p>
+        <p>
+          Every update keeps the previous version and an automatic recovery copy of the library.
+          <strong>Go back to the previous version…</strong> in Settings → Updates restores that copy
+          and reopens the previous version; changes made since the update are replaced.
+        </p>
 
         <h2 id="fleet-update">Updating every machine</h2>
         <p>

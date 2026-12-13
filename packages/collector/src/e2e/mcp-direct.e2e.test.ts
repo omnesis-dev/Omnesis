@@ -3,7 +3,7 @@
 
 import "./synth-env.js";
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import {
   authorizeMcpClient,
@@ -12,6 +12,12 @@ import {
   type AuthorizedMcpClient,
 } from "./mcp-oauth-helper.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
+import { gatewayBootBudgetMs } from "./gateway-env.js";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 60_000 });
 
 const STABLE_DIRECT_TOOL_NAMES = [
   "search_many",
@@ -471,7 +477,7 @@ describe("Direct MCP OAuth — synthetic-corpus gateway", () => {
         }
       }
     }
-  }, 120_000);
+  });
 
   test("enforces stable source rules and refreshes the same OAuth client onto a live grant edit", async () => {
     const authorized = await oauthClient({

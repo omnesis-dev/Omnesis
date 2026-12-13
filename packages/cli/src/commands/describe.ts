@@ -52,7 +52,10 @@ type Describable = Pick<
   | "credentials"
   | "hasAuthFlow"
   | "hasDiscover"
-> & { provider: { id: string } };
+  | "settings"
+  | "analyticsSchemas"
+  | "documentPreviews"
+> & { provider: { id: string }; pushBased?: boolean };
 
 /** Build the description of one descriptor. Pure: everything comes from the descriptor. */
 export function describeSource(
@@ -80,7 +83,8 @@ export function describeSource(
     devices,
     discoversAccounts: descriptor.hasDiscover === true,
     signsIn: descriptor.hasAuthFlow === true,
-    keys,
+    // The declaration a key was checked against stays behind: it repeats the key.
+    keys: keys.map(({ spec: _spec, ...key }) => key),
     example: `omnesis sources add ${descriptor.id}${deviceFlag}${required}`,
   };
 }
@@ -91,9 +95,16 @@ function quote(word: string): string {
 
 const KIND_HEADINGS: Record<SetupKey["kind"], string> = {
   setting: "Settings",
+  "omnesis-setting": "Omnesis settings (the same for every source)",
   "account-credential": "Account credentials (sent to the sign-in, stored under the account)",
   "provider-credential":
     "Application credentials (asked only while the collector has none; saved for every account)",
+};
+
+const CHANGE_TRAITS: Record<NonNullable<SetupKey["change"]>, string> = {
+  fixed: "cannot change after the add",
+  "next-sync": "changes apply from the next sync",
+  resync: "changes apply to items already here after a resync",
 };
 
 /** The text form of a description. */
@@ -115,6 +126,8 @@ export function renderDescription(d: SourceDescription): string[] {
         k.required ? "required" : "optional",
         ...(k.secret && k.type !== "secret" ? ["secret"] : []),
         ...(k.scope === "member" ? ["this machine's own"] : []),
+        ...(k.advanced ? ["not asked"] : []),
+        ...(k.change ? [CHANGE_TRAITS[k.change]] : []),
       ].join(", ");
       lines.push(`  ${c.cyan}${k.key}${c.reset}  ${k.label} ${c.dim}(${traits})${c.reset}`);
       if (k.help) lines.push(`      ${c.dim}${k.help}${c.reset}`);

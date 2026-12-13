@@ -8,14 +8,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { normalizeFile } from "@omnesis/provider-local-files/src/normalizer.js";
 import { serializeToolResultForModel } from "@omnesis/agent";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
-import { e2eTsxCommand } from "./gateway-env.js";
+import { e2eTsxCommand, gatewayBootBudgetMs } from "./gateway-env.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { DocRef, SearchProvenance, ToolResult } from "@omnesis/core";
+
+// A test here boots a gateway twice in its body, and each
+// boot may take the whole shared boot budget; the fixed part covers the rest of
+// the test's work.
+vi.setConfig({ testTimeout: 2 * gatewayBootBudgetMs() + 60_000 });
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
@@ -867,7 +872,7 @@ describe("Agent search v2 — synthetic file journey", () => {
     expect(
       (await directSearch(unrestricted, QUERY)).some((hit) => hit.provenance?.copies.length === 5),
     ).toBe(true);
-  }, 120_000);
+  });
 });
 
 async function publicSearch(harness: SyntheticE2EHarness): Promise<{ results: PublicHit[] }> {

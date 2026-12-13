@@ -11,8 +11,9 @@
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 type Db = Database.Database;
+import { createIndexDatabase } from "../indexer/db.js";
 import { browseByRecency, shouldBrowse } from "./browse.js";
 import type { SearchFilters } from "./types.js";
 import { join as fixtureJoin } from "node:path";
@@ -22,31 +23,10 @@ let db: Db;
 let dbPath: string;
 let rowid = 0;
 
-// Minimal index DB: just the `chunks` columns browseByRecency reads.
+// The real index schema, so the browse reads through the indexes it names.
 beforeEach(() => {
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-browse-${randomUUID()}.db`);
-  db = new Database(dbPath);
-  db.pragma("journal_mode = WAL");
-  db.exec(`
-    CREATE TABLE chunks (
-      rowid INTEGER PRIMARY KEY,
-      document_id TEXT NOT NULL,
-      chunk_index INTEGER NOT NULL,
-      source_id TEXT NOT NULL,
-      document_type TEXT,
-      title TEXT NOT NULL,
-      source_url TEXT,
-      source_created_at TEXT NOT NULL,
-      author TEXT,
-      tags TEXT,
-      relevance_score REAL
-    );
-    CREATE TABLE pending_document_index_purges (
-      document_id TEXT PRIMARY KEY,
-      source_deleted INTEGER NOT NULL,
-      queued_at INTEGER NOT NULL
-    );
-  `);
+  db = createIndexDatabase(dbPath);
   rowid = 0;
 });
 
@@ -67,10 +47,11 @@ function addChunk(opts: {
   tags?: string;
 }): void {
   db.prepare(
-    `INSERT INTO chunks (rowid, document_id, chunk_index, source_id, document_type, title, source_url, source_created_at, author, tags, relevance_score)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, NULL)`,
+    `INSERT INTO chunks (rowid, id, document_id, chunk_index, content, source_id, document_type, title, source_url, source_created_at, author, tags, relevance_score)
+     VALUES (?, ?, ?, ?, '', ?, ?, ?, NULL, ?, NULL, ?, NULL)`,
   ).run(
     ++rowid,
+    `chunk-${rowid}`,
     opts.documentId,
     opts.chunkIndex ?? 0,
     opts.sourceId ?? "whatsapp-messages:test",

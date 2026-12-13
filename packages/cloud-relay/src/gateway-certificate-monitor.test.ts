@@ -5,7 +5,10 @@ import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
-import { GatewayCertificateMonitor } from "./gateway-certificate-monitor.js";
+import {
+  CAA_PUBLICATION_GRACE_MS,
+  GatewayCertificateMonitor,
+} from "./gateway-certificate-monitor.js";
 import * as credentials from "./google-credentials.js";
 import type { CertificateMonitorOptions, CertificateMonitorStatus } from "./certificate-monitor.js";
 let directory: string;
@@ -490,6 +493,49 @@ test("CAA drift raises the incident hold", async () => {
   await monitor.checkCaa();
   expect(drift).toHaveBeenCalledTimes(2);
   await monitor.close();
+});
+
+test("a missing record is drift as soon as it is checked, unless the gateway set it within the hour", async () => {
+  const OTHER = ["letsencrypt.org; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/666"];
+  let issue: string[] = [];
+  let now = 10 * CAA_PUBLICATION_GRACE_MS;
+  const recordFor = (publishedAt?: number) => ({
+    caa: async () => ({
+      hostname: "gateway.example.test",
+      accountUri: ACCOUNT,
+      ...(publishedAt === undefined ? {} : { publishedAt }),
+    }),
+    now: () => now,
+  });
+  // No publication time (an install whose record predates it being known): drift at once.
+  const unknown = caaMonitor(() => issue, recordFor());
+  await unknown.monitor.checkCaa();
+  expect(unknown.drift).toHaveBeenCalledOnce();
+  await unknown.monitor.close();
+  // Set long ago: drift at once, as for any install.
+  const old = caaMonitor(() => issue, recordFor(now - 2 * CAA_PUBLICATION_GRACE_MS));
+  await old.monitor.checkCaa();
+  expect(old.drift).toHaveBeenCalledOnce();
+  await old.monitor.close();
+  // Just set: a resolver may still serve its cached absence, so not yet drift...
+  const fresh = caaMonitor(() => issue, recordFor(now - 60_000));
+  await fresh.monitor.checkCaa();
+  expect(fresh.drift).not.toHaveBeenCalled();
+  // ...but another account named at the name is drift at once...
+  issue = OTHER;
+  await fresh.monitor.checkCaa();
+  expect(fresh.drift).toHaveBeenCalledOnce();
+  // ...and the absence becomes drift once the grace has passed.
+  issue = [];
+  now += CAA_PUBLICATION_GRACE_MS;
+  await fresh.monitor.checkCaa();
+  expect(fresh.drift).toHaveBeenCalledTimes(2);
+  await fresh.monitor.close();
+  // A publication time ahead of the clock earns no grace.
+  const ahead = caaMonitor(() => issue, recordFor(now + 60_000));
+  await ahead.monitor.checkCaa();
+  expect(ahead.drift).toHaveBeenCalledOnce();
+  await ahead.monitor.close();
 });
 
 test("the CAA check runs at the monitor's interval only while the monitor runs", async () => {

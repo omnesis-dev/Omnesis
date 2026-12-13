@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Database from "better-sqlite3";
-import { sourceParamsFingerprint } from "@omnesis/core";
-import type { MembershipInventoryPage } from "@omnesis/source-sdk";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { sourceParamsFingerprint } from "@omnesis/core";
+import Database from "better-sqlite3";
+import { afterEach, expect, test } from "vitest";
 import { createDatabase } from "../../db.js";
 import { computeSnapshotAbsencePlan, applySnapshotAbsencePlan } from "./AbsenceRepository.js";
-import { afterEach, expect, test } from "vitest";
 import {
   createMembershipInventoryTables,
   membershipInventoryContext,
@@ -18,6 +17,7 @@ import {
   pruneMembershipInventories,
   type InventoryScope,
 } from "./MembershipInventoryRepository.js";
+import type { MembershipInventoryPage } from "@omnesis/source-sdk";
 
 const dbs: Database.Database[] = [];
 afterEach(() => {

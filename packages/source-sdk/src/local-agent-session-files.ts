@@ -18,6 +18,7 @@ import {
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { createGunzip, createZstdDecompress } from "node:zlib";
+import { isReadAccessDenied } from "./read-access.js";
 
 const MAX_FILES = 10_000;
 const MAX_SCAN_ENTRIES = 100_000;
@@ -83,6 +84,7 @@ export interface LocalAgentSessionScan {
   files: ScannedLocalAgentSessionFile[];
   complete: boolean;
   rootFailures: Record<string, string>;
+  permissionDenied?: true;
   truncated?: string;
 }
 
@@ -123,6 +125,20 @@ export interface LocalAgentSessionFileState {
   /** A failed parse retains IDs from an earlier complete parse of this file. */
   lastKnownComplete?: boolean;
   /**
+   * For a file that has never parsed in full but whose parser still named its
+   * session: the ids of the documents its readable part would produce.
+   *
+   * They are held in its root's claim and nowhere else. The file's documents
+   * are never emitted, so these ids must not compete with another file's for
+   * the same id or count toward the whole-source snapshot; their one job is to
+   * keep a document this file could still feed — typically a day of the same
+   * session that another file also wrote — from being swept while the file
+   * remains. Holding them lets the root be claimed instead of withheld, so one
+   * permanently damaged transcript no longer stops deletion detection for
+   * every healthy one beside it.
+   */
+  pinnedExternalIds?: string[];
+  /**
    * The root this file was found under, so the ids it holds can be attributed
    * to a partition when the source vouches for its roots separately.
    *
@@ -133,6 +149,15 @@ export interface LocalAgentSessionFileState {
    * safe direction.
    */
   rootId?: string;
+  /**
+   * The directory the session in this file started in, normalized. It is what
+   * the source's list of project folders is built from, so that listing them
+   * never reads a session file.
+   *
+   * Absent when the file recorded no usable directory, and on a state written
+   * before sessions carried their project folder.
+   */
+  projectFolder?: string;
 }
 
 export interface LocalAgentSessionParseOptions {
@@ -383,6 +408,7 @@ export function scanLocalAgentSessionFiles(
 ): LocalAgentSessionScan {
   const files: ScannedLocalAgentSessionFile[] = [];
   let complete = true;
+  let permissionDenied = false;
   let scannedEntries = 0;
   let limitReached = false;
   // Why each root cannot be vouched for, when it cannot. A root absent from
@@ -414,7 +440,8 @@ export function scanLocalAgentSessionFiles(
         return;
       }
       directory = opendirSync(dir);
-    } catch {
+    } catch (error) {
+      if (isReadAccessDenied(error)) permissionDenied = true;
       failRoot("a directory in it would not open");
       return;
     }
@@ -480,7 +507,8 @@ export function scanLocalAgentSessionFiles(
             dev: stat.dev,
             nlink: stat.nlink,
           });
-        } catch {
+        } catch (error) {
+          if (isReadAccessDenied(error)) permissionDenied = true;
           failRoot("a file in it could not be inspected");
         }
       }
@@ -495,7 +523,8 @@ export function scanLocalAgentSessionFiles(
           files.splice(firstFileIndex);
           failRoot("a directory in it was replaced while it was being read");
         }
-      } catch {
+      } catch (error) {
+        if (isReadAccessDenied(error)) permissionDenied = true;
         files.splice(firstFileIndex);
         failRoot("a directory in it could not be re-checked after reading");
       }
@@ -515,7 +544,8 @@ export function scanLocalAgentSessionFiles(
     let rootPath: string;
     try {
       rootPath = realpathSync(root.path);
-    } catch {
+    } catch (error) {
+      if (isReadAccessDenied(error)) permissionDenied = true;
       failRoot("the root path would not resolve");
       continue;
     }
@@ -547,6 +577,7 @@ export function scanLocalAgentSessionFiles(
   return {
     files,
     complete,
+    ...(permissionDenied ? { permissionDenied: true as const } : {}),
     rootFailures: Object.fromEntries(rootFailures),
     ...(truncated ? { truncated } : {}),
   };

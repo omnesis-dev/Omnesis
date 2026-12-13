@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Omnesis
+@testable import OmnesisDesktop
+import XCTest
+
+final class DesktopModelSelectionTests: XCTestCase {
+    func testOnlyAdvertisedRoleCapableModelsAppearAndUnsupportedSubscriptionsStayHidden() throws {
+        let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(
+            backends: [
+                "saved-api": BackendStatus(
+                    type: "http",
+                    status: "ok",
+                    url: "https://model.example.com",
+                    models: ["chat", "embed"],
+                    modelRoles: ["chat": ["agent"], "embed": ["embedder"]]
+                ),
+                "unprobed": BackendStatus(type: "http", status: "probing", models: ["chat"], modelRoles: ["chat": ["agent"]]),
+                "unsupported-subscription": BackendStatus(
+                    type: "claude-code",
+                    status: "unavailable",
+                    models: ["do-not-offer"],
+                    modelRoles: ["do-not-offer": ["agent"]]
+                ),
+            ],
+            codex: CodexBackendStatus(
+                configured: true,
+                status: "unavailable",
+                loggedIn: true,
+                runtime: CodexRuntimeStatus(supported: false),
+                models: ["do-not-offer"],
+                modelRoles: ["do-not-offer": ["agent"]]
+            ),
+            assignments: [:]
+        ), catalog: [], installed: [])
+        let chat = DesktopModelSelection.choices(for: "agent", overview: overview)
+        XCTAssertEqual(chat.map(\.id), ["saved-api/chat"])
+        XCTAssertFalse(try XCTUnwrap(chat.first).onHost)
+        XCTAssertEqual(DesktopModelSelection.choices(for: "embedder", overview: overview).map(\.id), ["saved-api/embed"])
+    }
+
+    func testSavedSubscriptionCatalogDoesNotOverrideAdvertisedUnavailability() {
+        for status in ["unreachable", "probing", "ok"] {
+            let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(
+                backends: [:],
+                codex: CodexBackendStatus(
+                    configured: true, status: status, loggedIn: true,
+                    runtime: CodexRuntimeStatus(supported: true), models: ["fictional-chat"],
+                    modelRoles: ["fictional-chat": ["agent"]]
+                ), assignments: [:]
+            ), catalog: [], installed: [])
+            XCTAssertEqual(
+                DesktopModelSelection.choices(for: "agent", overview: overview).map(\.id),
+                status == "ok" ? ["codex/fictional-chat"] : []
+            )
+        }
+    }
+
+    func testOnlyActuallyInstalledLocalCatalogModelsCanBeReenabledWithoutDownloadingAnything() throws {
+        let overview = ModelsOverview(
+            assignmentDisplays: [:],
+            capabilities: [],
+            inference: InferenceOverview(backends: [:], assignments: [:]),
+            catalog: [
+                CatalogEntry(kind: "gguf", id: "installed-search", name: "Installed search model", roles: ["embed"]),
+                CatalogEntry(kind: "gguf", id: "not-installed", name: "Not downloaded", roles: ["embed"]),
+            ],
+            installed: [ManifestEntry(id: "installed-search")]
+        )
+        let choices = DesktopModelSelection.choices(for: "embedder", overview: overview)
+        XCTAssertEqual(choices.map(\.id), ["local/installed-search"])
+        let choice = try XCTUnwrap(choices.first)
+        XCTAssertTrue(choice.onHost)
+        XCTAssertEqual(choice.apply, .activate("installed-search", "embed"))
+    }
+
+    // MARK: Services on a capability page
+
+    private static func overview(chatGPTSignedIn: Bool) throws -> ModelsOverview {
+        try JSONDecoder().decode(ModelsOverview.self, from: Data("""
+        {
+          "assignmentDisplays": {}, "capabilities": [], "installed": [],
+          "catalog": [
+            {"kind":"anthropic-api","id":"fictional-claude","name":"Fictional Claude","roles":["agent"],"recommended":true}
+          ],
+          "presets": [
+            {"id":"openai","name":"OpenAI","defaultUrl":"https://api.example.com/v1","capabilities":["agent","embed"]},
+            {"id":"google","name":"Google AI (Gemini)","defaultUrl":"https://ai.example.com/v1","capabilities":["agent"]},
+            {"id":"voice","name":"Example Voice","defaultUrl":"https://voice.example.com/v1","capabilities":["transcribe"]},
+            {"id":"saved","name":"Example Cloud","defaultUrl":"https://cloud.example.com/v1","capabilities":["agent","embed"],
+             "knownModels":["cloud-large","cloud-small"]}
+          ],
+          "inference": {
+            "allowRemoteInference": true, "assignments": {},
+            "backends": {
+              "saved": {"type":"http","status":"ok","url":"https://cloud.example.com/v1","preset":"saved",
+                        "models":["cloud-small","cloud-large","cloud-embed"],
+                        "modelRoles":{"cloud-small":["agent"],"cloud-large":["agent"],"cloud-embed":["embedder"]}}
+            },
+            "codex": {"type":"codex","configured":\(chatGPTSignedIn),"status":"ok","loggedIn":\(chatGPTSignedIn),
+                      "runtime":{"source":"bundled","command":"codex","supported":true},
+                      "models":["chat-5","chat-5-mini"],
+                      "modelDetails":[{"id":"chat-5","name":"Chat 5"},{"id":"chat-5-mini","name":"Chat 5 mini","recommended":true}],
+                      "modelRoles":{"chat-5":["agent"],"chat-5-mini":["agent"]}}
+          }
+        }
+        """.utf8))
+    }
+
+    private static let claudeKey = """
+    [{"fileKey":"anthropic","providerType":"anthropic","providerName":"Anthropic","configured":false,
+      "spec":{"fields":[{"name":"apiKey","label":"API key","secret":true}]}}]
+    """
+
+    func testModelsAreGroupedOnePerServiceWithEachServicesRecommendation() throws {
+        let groups = DesktopModelSelection.groups(DesktopModelSelection.choices(for: "agent", overview: try Self.overview(chatGPTSignedIn: true)))
+        XCTAssertEqual(groups.map(\.provider), ["Example Cloud", "ChatGPT"])
+        XCTAssertEqual(groups.map { $0.choices.map(\.model) }, [["cloud-small", "cloud-large"], ["Chat 5", "Chat 5 mini"]])
+        XCTAssertEqual(groups.map { $0.recommended?.model }, ["cloud-large", "Chat 5 mini"], "The preset's first known model, the plan's pick")
+        XCTAssertEqual(DesktopModelCapabilityPage.detail(try XCTUnwrap(groups[1].recommended)), "Recommended · Sends information to ChatGPT")
+    }
+
+    func testAnotherServiceListsOnlyUnconnectedServicesThatCanDoTheWork() throws {
+        let credentials = try JSONDecoder().decode([ModelCredentialEntry].self, from: Data(Self.claudeKey.utf8))
+        let signedOut = try Self.overview(chatGPTSignedIn: false)
+        func names(_ role: String, _ overview: ModelsOverview) -> [String] {
+            DesktopAIProviderCatalog.connectable(for: role, overview: overview, credentials: credentials, libraryOnThisMac: true).map(\.name)
+        }
+        // Connected services are listed with their models instead; each listed service can do the work.
+        XCTAssertEqual(names("agent", signedOut), ["ChatGPT", "Claude", "OpenAI", "Gemini"])
+        XCTAssertEqual(names("agent", try Self.overview(chatGPTSignedIn: true)), ["Claude", "OpenAI", "Gemini"])
+        XCTAssertEqual(names("embedder", signedOut), ["OpenAI"])
+        XCTAssertEqual(names("transcriber", signedOut), ["Example Voice"])
+        XCTAssertEqual(names("ocr", signedOut), ["ChatGPT"])
+    }
+
+    func testAConnectedServiceIsFoundUnderTheHeadingItsModelsUse() throws {
+        let overview = try Self.overview(chatGPTSignedIn: true)
+        let groups = Set(DesktopModelSelection.groups(DesktopModelSelection.choices(for: "agent", overview: overview)).map(\.provider))
+        let chatGPT = DesktopAIProvider(kind: .chatGPT, name: "ChatGPT", detail: "", brandId: "openai", symbol: "")
+        let saved = DesktopAIProvider(kind: .preset(id: "saved"), name: "Example Cloud", detail: "", brandId: "", symbol: "")
+        XCTAssertTrue(groups.contains(DesktopAIProviderCatalog.groupName(for: chatGPT, overview: overview)))
+        XCTAssertTrue(groups.contains(DesktopAIProviderCatalog.groupName(for: saved, overview: overview)))
+        let gemini = DesktopAIProvider(kind: .preset(id: "google"), name: "Gemini", detail: "", brandId: "", symbol: "")
+        XCTAssertEqual(DesktopAIProviderCatalog.groupName(for: gemini, overview: overview), "Google AI")
+    }
+
+    func testModelsTheServiceDoesNotSuggestAreKeptAsOthersToUseAnyway() throws {
+        let overview = ModelsOverview(assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(
+            backends: [
+                "saved-api": BackendStatus(
+                    type: "http",
+                    status: "ok",
+                    url: "https://model.example.com",
+                    models: ["chat", "embed", "Vision"],
+                    modelRoles: ["chat": ["agent"], "embed": ["embedder"], "Vision": ["ocr"]]
+                ),
+                "offline": BackendStatus(
+                    type: "http", status: "unreachable", url: "https://other.example.com",
+                    models: ["far"], modelRoles: ["far": ["embedder"]]
+                ),
+            ],
+            codex: nil,
+            assignments: [:]
+        ), catalog: [], installed: [])
+        let all = DesktopModelSelection.allChoices(for: "agent", overview: overview)
+        XCTAssertEqual(all.map(\.id), ["saved-api/chat", "saved-api/embed", "saved-api/Vision"])
+        XCTAssertEqual(all.map(\.typical), [true, false, false])
+        let groups = DesktopModelSelection.groups(all)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].choices.map(\.model), ["chat"])
+        XCTAssertEqual(groups[0].others.map(\.model), ["embed", "Vision"])
+        XCTAssertEqual(groups[0].recommended?.model, "chat", "Only a suggested model is recommended")
+        XCTAssertEqual(
+            DesktopModelOtherChoices.detail(groups[0].others[0]),
+            "Not typically used for this · Sends information to saved-api"
+        )
+        XCTAssertEqual(DesktopModelOtherChoices.showTitle(1), "Show 1 other model")
+        XCTAssertEqual(DesktopModelOtherChoices.showTitle(2), "Show 2 other models")
+        XCTAssertEqual(DesktopModelSelection.allChoices(for: "speech-to-speech", overview: overview), [], "No other model can hold a call")
+    }
+}
