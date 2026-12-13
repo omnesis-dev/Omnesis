@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+import Omnesis
+import Observation
+
+/// What the AI tab and the pages it opens share: the library's models, saved keys, and the actions
+/// that change them. Every request goes through one API context, so a replaced connection can never
+/// receive a write meant for the old one.
+@MainActor
+@Observable
+final class DesktopAISettingsModel {
+    let context: DesktopAPIContext?
+    private(set) var overview: ModelsOverview?
+    private(set) var credentials: [ModelCredentialEntry] = []
+    /// Private models the library is setting up on its own, by role.
+    private(set) var localSetup: [String: DesktopLocalModelSetup] = [:]
+    /// One sentence when the library could not be read; the last good overview stays shown.
+    private(set) var loadProblem: String?
+    private var generation = UUID()
+    /// Called with every fresh overview, so the rest of the app learns about the change.
+    var observe: (ModelsOverview) -> Void = { _ in }
+
+    init(
+        context: DesktopAPIContext?,
+        overview: ModelsOverview? = nil,
+        credentials: [ModelCredentialEntry] = [],
+        localSetup: [String: DesktopLocalModelSetup] = [:]
+    ) {
+        self.context = context
+        self.overview = overview
+        self.credentials = credentials
+        self.localSetup = localSetup
+    }
+
+    /// What the library is doing to set up a private model for `role`, while the role is unassigned.
+    func setupLine(for role: String) -> (setup: DesktopLocalModelSetup, line: String)? {
+        guard let setup = localSetup[role], overview?.assignmentDisplays[role]?.configured != true else { return nil }
+        return (setup, setup.line(downloads: overview?.activeDownloads ?? []))
+    }
+
+    var readiness: DesktopAIReadiness? {
+        overview.map(DesktopAIReadiness.resolve)
+    }
+
+    var hasDownloads: Bool {
+        overview?.activeDownloads.isEmpty == false
+    }
+
+    func load() async {
+        let mark = UUID()
+        generation = mark
+        guard let context, context.isCurrent else {
+            overview = nil
+            credentials = []
+            return
+        }
+        do {
+            async let models: DesktopModelsRead = context.request("GET", "admin/models")
+            async let keys = context.perform { try await $0.admin.listModelCredentials() }
+            let result = try await (models, keys)
+            guard generation == mark, context.isCurrent else { return }
+            overview = result.0.overview
+            localSetup = result.0.localSetup
+            credentials = result.1
+            loadProblem = nil
+            observe(result.0.overview)
+        } catch is CancellationError {} catch {
+            guard generation == mark, context.isCurrent else { return }
+            loadProblem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your AI settings. It will try again shortly.")
+        }
+    }
+
+    // MARK: - Choosing models
+
+    /// Uses `choice` for `role`, or nothing when `choice` is nil. Choices that leave the library's
+    /// computer turn on sending to AI services first; the caller asks the person before that.
+    func apply(_ choice: DesktopModelChoice?, for role: String) async throws {
+        guard let context else { throw CancellationError() }
+        if let choice {
+            if !choice.onHost, overview?.inference.allowRemoteInference != true {
+                try await context.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": true]])
+            }
+            switch choice.apply {
+            case .assign(let value):
+                try await context.perform { try await $0.admin.assignCapability(role: role, assignment: value) }
+            case .activate(let id, let catalogRole):
+                try await context.perform { try await $0.admin.activateModel(catalogId: id, role: catalogRole, capability: role) }
+            }
+        } else {
+            try await context.perform { try await $0.admin.assignCapability(role: role, assignment: nil) }
+        }
+        await reloadAfterWrite()
+    }
+
+    /// Reads the overview again after a write; a failed read leaves the write in place.
+    private func reloadAfterWrite() async {
+        guard let context, context.isCurrent else { return }
+        do {
+            let fresh: DesktopModelsRead = try await context.request("GET", "admin/models")
+            guard context.isCurrent else { return }
+            overview = fresh.overview
+            localSetup = fresh.localSetup
+            observe(fresh.overview)
+            if let keys = try? await context.perform({ try await $0.admin.listModelCredentials() }), context.isCurrent {
+                credentials = keys
+            }
+        } catch {
+            DesktopSettingsError.record(error, "Reading AI settings after a change failed")
+        }
+    }
+
+    // MARK: - Services
+
+    enum ConnectFailure: Error, Equatable {
+        /// The service refused the key.
+        case keyRefused
+        /// The key worked but the service offers no model that answers questions.
+        case noModels
+    }
+
+    /// Connects an OpenAI-compatible service with `apiKey`. Returns the models it offers for answers;
+    /// the backend is removed again when the service refuses the key.
+    func connect(preset: ProviderPreset, apiKey: String) async throws -> [String] {
+        guard let context, let url = preset.defaultUrl else { throw CancellationError() }
+        let key = overview.flatMap { DesktopAIProviderCatalog.backendKey(for: preset, in: $0) } ?? preset.id
+        let existed = overview?.inference.backends[key] != nil
+        try await context.perform {
+            try await $0.admin.addHttpBackend(NewHttpBackend(
+                key: key, url: url, apiKey: apiKey, apiPathPrefix: preset.apiPathPrefix, preset: preset.id
+            ))
+        }
+        let probe = try await context.perform { try await $0.admin.probeBackend(key: key) }
+        guard probe.ok else {
+            if !existed { _ = try? await context.perform { try await $0.admin.removeHttpBackend(key: key) } }
+            await reloadAfterWrite()
+            throw ConnectFailure.keyRefused
+        }
+        await reloadAfterWrite()
+        let models = DesktopAIProviderCatalog.answerModels(backend: overview?.inference.backends[key], preset: preset)
+        let offered = models.isEmpty ? probe.models : models
+        guard !offered.isEmpty else { throw ConnectFailure.noModels }
+        return offered
+    }
+
+    /// Uses `model` from the connected `preset` for answers.
+    func useForAnswers(preset: ProviderPreset, model: String) async throws {
+        guard let overview, let key = DesktopAIProviderCatalog.backendKey(for: preset, in: overview) else { return }
+        let choice = DesktopModelChoice(id: key + "/" + model, title: model, onHost: preset.isLocal, apply: .assign(key + "/" + model))
+        try await apply(choice, for: "agent")
+    }
+
+    /// Saves a key Omnesis keeps in its credential store, then confirms it was saved.
+    func saveCredential(_ entry: ModelCredentialEntry, fields: [String: String]) async throws {
+        guard let context else { throw CancellationError() }
+        try await context.perform { try await $0.admin.setModelCredentials(fileKey: entry.fileKey, fields: fields) }
+        let current = try await context.perform { try await $0.admin.listModelCredentials() }
+        guard context.isCurrent else { throw CancellationError() }
+        credentials = current
+        guard current.first(where: { $0.fileKey == entry.fileKey })?.configured == true else {
+            throw DesktopAPIError.message("The key was not saved.")
+        }
+        await reloadAfterWrite()
+    }
+
+    func removeCredential(_ entry: ModelCredentialEntry) async throws {
+        guard let context else { throw CancellationError() }
+        try await context.perform { try await $0.admin.clearModelCredentials(fileKey: entry.fileKey) }
+        await reloadAfterWrite()
+    }
+
+    func removeBackend(key: String) async throws {
+        guard let context else { throw CancellationError() }
+        try await context.perform { try await $0.admin.removeHttpBackend(key: key) }
+        await reloadAfterWrite()
+    }
+
+    func signOutOfChatGPT() async throws {
+        guard let context else { throw CancellationError() }
+        _ = try await context.perform { try await $0.admin.removeCodexBackend() }
+        await reloadAfterWrite()
+    }
+
+    /// Starts a private model's download on the library's computer.
+    func download(_ entry: CatalogEntry) async throws {
+        guard let context else { throw CancellationError() }
+        _ = try await context.perform { try await $0.admin.installModel(id: entry.id) }
+        await reloadAfterWrite()
+    }
+
+    // MARK: - ChatGPT sign-in
+
+    func startChatGPTSignIn() async throws -> CodexLoginFlow {
+        guard let context else { throw CancellationError() }
+        return try await context.perform { try await $0.admin.startCodexLogin() }
+    }
+
+    func chatGPTSignIn() async throws -> CodexLoginFlow? {
+        guard let context else { throw CancellationError() }
+        return try await context.perform { try await $0.admin.getCodexLogin() }
+    }
+
+    func cancelChatGPTSignIn() async {
+        guard let context else { return }
+        _ = try? await context.perform { try await $0.admin.cancelCodexLogin() }
+    }
+
+    /// After signing in: uses ChatGPT's recommended model for answers when nothing else is chosen.
+    func finishChatGPTSignIn() async throws {
+        guard let context else { throw CancellationError() }
+        let status = try await context.perform { try await $0.admin.refreshCodexBackend() }
+        if overview?.assignmentDisplays["agent"]?.configured != true,
+           let model = DesktopModelSelection.recommendedChatGPTModel(status) {
+            try await context.mutate("POST", "admin/inference/codex/agent", body: ["model": model])
+        }
+        await reloadAfterWrite()
+    }
+
+    /// Uses ChatGPT's recommended model for answers.
+    func useChatGPT() async throws {
+        guard let context, let codex = overview?.inference.codex,
+              let model = DesktopModelSelection.recommendedChatGPTModel(codex) else { return }
+        try await context.mutate("POST", "admin/inference/codex/agent", body: ["model": model])
+        await reloadAfterWrite()
+    }
+}

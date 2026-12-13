@@ -2280,6 +2280,7 @@
         "packages/gateway/src/http/client-ip.test.ts",
         "packages/gateway/src/http/services/PairingQrService.test.ts",
         "packages/gateway/src/inference/registry.test.ts",
+        "macos/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
         "packages/cloud-relay/src/direct-path.test.ts",
         "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
@@ -2397,6 +2398,7 @@
       "paths": [
         "packages/gateway/src/access/client-metadata-document.test.ts",
         "ios/Tests/OmnesisTests/GatewayRoutingLifecycleTests.swift",
+        "packages/cli/src/desktop/nearby-hints.test.ts",
         "android/core-pairing/src/test/kotlin/dev/omnesis/android/pairing/PairedGatewayTransportTest.kt",
         "android/core-pairing/src/test/kotlin/dev/omnesis/android/pairing/PairingGenerationTest.kt",
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
@@ -2510,7 +2512,8 @@
       "value": "172.31.255.254",
       "paths": [
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
-        "packages/cloud-relay/src/direct-path.test.ts"
+        "packages/cloud-relay/src/direct-path.test.ts",
+        "macos/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
     },
@@ -2585,6 +2588,7 @@
       "value": "192.168.1.1",
       "paths": [
         "packages/cloud-relay/src/direct-path.test.ts",
+        "packages/cli/src/desktop/nearby-hints.test.ts",
         "packages/cloud-relay/src/nearby-hints.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
@@ -2683,6 +2687,29 @@
       "value": "172.18.0.2",
       "paths": ["packages/gateway/src/http/services/PairingQrService.test.ts"],
       "reason": "invented Docker container address fixture"
+    },
+    {
+      "value": "10.23.4.5",
+      "paths": [
+        "macos/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
+        "macos/Tests/DesktopCoreTests/NearbyGatewayBrowserTests.swift"
+      ],
+      "reason": "Invented RFC1918-only discovery validation fixtures; never network endpoints."
+    },
+    {
+      "value": "172.16.1.2",
+      "paths": ["macos/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"],
+      "reason": "Invented RFC1918-only discovery validation fixtures; never network endpoints."
+    },
+    {
+      "value": "192.168.42.3",
+      "paths": ["macos/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift"],
+      "reason": "Invented RFC1918-only discovery validation fixtures; never network endpoints."
+    },
+    {
+      "value": "10.23.4.6",
+      "paths": ["macos/Tests/DesktopCoreTests/NearbyGatewayBrowserTests.swift"],
+      "reason": "Invented RFC1918-only discovery validation fixture; never a network endpoint."
     },
     {
       "value": "192.168.2.9",

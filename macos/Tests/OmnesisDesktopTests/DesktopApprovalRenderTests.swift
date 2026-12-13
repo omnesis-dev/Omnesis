@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import AppKit
+import Foundation
+import Omnesis
+@testable import OmnesisDesktop
+import SwiftUI
+import XCTest
+
+/// Renders what waits for the owner: the Assistants page with every kind waiting, a watch request,
+/// a watch change, the devices waiting to join, and the strip other pages show. Invented data only.
+@MainActor
+final class DesktopApprovalRenderTests: XCTestCase {
+    private let size = CGSize(width: 1080, height: 740)
+    private typealias Fixture = ApprovalFixtures
+
+    private func render(_ view: some View, _ name: String, store: DesktopStore,
+                        validate: ((NSView) throws -> Void)? = nil) async throws {
+        try await DesktopSnapshotRenderer.render(NavigationStack { view }.environment(store), name: name, size: size, validate: validate)
+    }
+
+    /// A store whose lists hold one item of every kind, read as the first lists so nothing is announced.
+    private func waitingStore() throws -> DesktopStore {
+        let store = DesktopStore.preview()
+        store.approvals.notifier = RecordingApprovalNotifier()
+        let now = Date()
+        let millis = Int64(now.timeIntervalSince1970 * 1000)
+        let device = try JSONDecoder().decode(GatewayPairingApprovalRequest.self, from: Data(
+            #"{"requestId":"6f1c2b8e-1d4a-4c55-9a2e-0b7c1d2e3f40","kind":"ios","name":"Maya's iPhone","status":"pending","verificationCode":"4821-1937","expiresAt":\#(Double(millis) + 540_000)}"#
+                .utf8
+        ))
+        let formatter = ISO8601DateFormatter()
+        store.approvals.apply(
+            answers: [PrivacyApprovalSummary(
+                id: "a1", taskId: "t1", workflowId: "w1", conversationId: "c1", workflowName: "Answer",
+                externalAgent: PrivacyExternalAgent(displayName: "ChatGPT", integrationSlug: "chatgpt", source: .principal),
+                status: .pending, createdAt: millis - 120_000, expiresAt: millis + 3_000_000, resolvedAt: nil
+            )],
+            connections: [AccessPendingRequest(id: "r1", clientName: "Claude", createdAt: millis - 60000, expiresAt: millis + 540_000)],
+            deviceRequests: [device],
+            joinRequests: [DesktopTailscaleJoinRequest(
+                id: "j1", name: "studio-mac", machine: "studio-mac", os: "macOS", login: "maya@example.com",
+                requestedAt: formatter.string(from: now), expiresAt: formatter.string(from: now.addingTimeInterval(500))
+            )],
+            watchRequests: [PrivacySubscriptionApprovalSummary(
+                id: "w1", subscriptionId: "s1", workflowHandle: "invoices",
+                integration: PrivacyExternalAgent(displayName: "Claude", integrationSlug: nil, source: .token),
+                status: "pending", interpretedCondition: PrivacyInterpretedCondition(summary: "A new invoice from Stellar Sound arrives"),
+                revisionId: "r", revision: 1, createdAt: millis - 30000, expiresAt: millis + 3_000_000, resolvedAt: nil
+            )],
+            watchChanges: [Fixture.watchChange("watch-2")],
+            now: now
+        )
+        return store
+    }
+
+    func testAssistantsPageListsEveryAssistantDecisionWaiting() async throws {
+        let store = try waitingStore()
+        let connections = DesktopConnections()
+        connections.overview = try JSONDecoder().decode(AccessOverview.self, from: Data(#"{"principals":[],"sources":[],"policyFamilies":[]}"#.utf8))
+        try await render(DesktopAssistantsView(context: nil, connections: connections), "approvals-assistants-waiting", store: store) {
+            for text in ["Waiting for you", "Claude wants to connect", "ChatGPT wants an answer", "Claude wants a watch",
+                         "Change “Invoices from Stellar Sound”?"] {
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: $0), text)
+            }
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("studio-mac", in: $0), "Devices wait on the Devices page")
+        }
+    }
+
+    func testDevicesWaitingShowAccountSignInsAndTailscaleJoins() async throws {
+        let store = try waitingStore()
+        try await render(DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") { DesktopWaitingDevices() },
+                         "approvals-devices-waiting", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Maya's iPhone wants to use your library", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("studio-mac wants to collect for your library", in: $0))
+        }
+    }
+
+    func testTheStripOnAnotherPageNamesWhatWaits() async throws {
+        let store = try waitingStore()
+        store.destination = .search
+        try await render(VStack(spacing: 0) { DesktopApprovalStrip()
+            Spacer()
+        }, "approvals-strip", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("6 requests are waiting for your approval.", in: $0))
+        }
+        store.destination = .devices
+        try await render(VStack(spacing: 0) { DesktopApprovalStrip()
+            Spacer()
+        }, "approvals-strip-devices-page", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("4 requests are waiting for your approval.", in: $0),
+                          "On the Devices page the strip leaves the devices out")
+        }
+    }
+
+    func testWatchRequestPage() async throws {
+        let store = try waitingStore()
+        let millis = Int64(Date().timeIntervalSince1970 * 1000)
+        let detail = PrivacySubscriptionApprovalDetail(
+            id: "w1", subscriptionId: "s1", workflowHandle: "invoices",
+            integration: PrivacyExternalAgent(displayName: "Claude", integrationSlug: nil, source: .token),
+            status: "pending", interpretedCondition: PrivacyInterpretedCondition(summary: "A new invoice from Stellar Sound arrives"),
+            interpretation: PrivacyInterpretedCondition(summary: "A new invoice from Stellar Sound arrives"),
+            workflowId: "wf1", integrationDeviceId: nil, integrationDevice: nil,
+            connection: PrivacySubscriptionConnection(grantId: "g1", name: "Claude"),
+            workflow: PrivacySubscriptionWorkflow(id: "wf1", name: "Invoices", purpose: "Keep the Q4 budget review current."),
+            revisionId: "r", revision: 1, createdAt: millis - 30000, expiresAt: millis + 3_000_000, resolvedAt: nil,
+            condition: PrivacySubscriptionCondition(description: "An invoice from Stellar Sound"),
+            reaction: PrivacySubscriptionReaction(instruction: "Add the amount to the Q4 budget review."),
+            categories: [], policyRevision: "p1"
+        )
+        try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
+                         "approvals-watch-request", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve this watch?", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Claude wants a watch on your private index.", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Don’t Allow", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Workflow handle", in: $0))
+        }
+    }
+
+    func testADecidedWatchRequestShowsItsOutcomeAndNoButtons() async throws {
+        let store = try waitingStore()
+        let millis = Int64(Date().timeIntervalSince1970 * 1000)
+        let detail = PrivacySubscriptionApprovalDetail(
+            id: "w1", subscriptionId: "s1", workflowHandle: "invoices",
+            integration: PrivacyExternalAgent(displayName: "Claude", integrationSlug: nil, source: .token),
+            status: "approved", interpretedCondition: PrivacyInterpretedCondition(summary: "A new invoice arrives"),
+            interpretation: PrivacyInterpretedCondition(summary: "A new invoice arrives"),
+            workflowId: "wf1", integrationDeviceId: nil, integrationDevice: nil,
+            workflow: PrivacySubscriptionWorkflow(id: "wf1", name: "Invoices", purpose: "Keep the Q4 budget review current."),
+            revisionId: "r", revision: 1, createdAt: millis - 30000, expiresAt: millis + 3_000_000, resolvedAt: millis - 1000,
+            condition: PrivacySubscriptionCondition(description: "An invoice"),
+            reaction: PrivacySubscriptionReaction(instruction: "Add the amount to the Q4 budget review."),
+            categories: ["finance"], policyRevision: "p1", resolvedBy: .owner,
+            deliverTo: PrivacyWatchTaskDestination(
+                watchId: "s1", triggerId: "trig_invented", awaitingOwner: true, askGrantId: "g1", askConnectionName: "Claude"
+            ),
+            firingEstimate: PrivacyWatchFiringEstimate(
+                watchId: "s1", perDay: 1.5, basis: "firings", samples: [.init(seq: 1, title: "Invoice 42")], requiresOwnerApproval: false
+            )
+        )
+        try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
+                         "approvals-watch-request-decided", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("You approved", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains(DesktopWatchRequestCopy.taskStillWaiting, in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("trig_invented", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Invoice 42", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Privacy categories: finance", in: $0))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0), "A decided request offers no decision")
+        }
+    }
+
+    func testWatchChangePage() async throws {
+        let store = try waitingStore()
+        let state = WatchInstructionsState(
+            current: PrivacyWatchInstructions(instructions: "Summarise each invoice in one line.", prefer: .freshRun),
+            change: WatchInstructionsChange(
+                id: "c1",
+                proposed: PrivacyWatchInstructions(instructions: "Summarise each invoice and add it to the Q4 budget review.",
+                                                   prefer: .sameConversation),
+                requestedAt: Date()
+            )
+        )
+        try await render(DesktopWatchChangeView(change: store.approvals.watchChanges[0], model: DesktopWatchChangeModel(state: state)),
+                         "approvals-watch-change", store: store) {
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Use New Instructions", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Summarise each invoice in one line.", in: $0))
+        }
+    }
+}

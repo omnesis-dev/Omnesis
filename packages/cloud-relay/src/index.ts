@@ -143,6 +143,7 @@ export type {
 } from "./google-browser-contract.js";
 
 export { pairAccountDevice } from "./account-device-pairing.js";
+export { GatewayRequestRefused } from "./device-pairing.js";
 export {
   authorizeAccountDesktop,
   listenForCompletion,
