@@ -130,6 +130,7 @@ final class DesktopStatusMenu: NSObject, NSMenuDelegate {
             syncing: Array(Set(health.filter { $0.state == "syncing" }.compactMap { name($0.sourceId) })).sorted(),
             itemCount: itemCount,
             localSources: DesktopCollectionPause.local(store.sources, collector: collector).count,
+            hasEnabledLocalSources: !store.state.usesLibraryOnly && !store.localCollectionSources.isEmpty,
             paused: pause.isPaused(installation: store.state.installationId, sources: store.sources),
             home: store.state.mode != "joined"
         )

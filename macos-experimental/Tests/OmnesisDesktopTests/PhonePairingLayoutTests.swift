@@ -236,6 +236,57 @@ final class PhonePairingLayoutTests: XCTestCase {
         if let failure { throw failure }
     }
 
+    func testComputerSignInNeedsNoPairingCodeUntilThePersonChoosesToConnectWithoutTheApp() async throws {
+        let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
+        defer { fixture.stop() }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let connection = try JSONDecoder().decode(
+            DesktopConnection.self,
+            from: JSONSerialization.data(withJSONObject: ["url": fixture.url.absoluteString, "token": "gui-fixture-token"])
+        )
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let code = "fictional-computer-code"
+        _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": pairingRoutes(code: code)])
+        store.api = try DesktopAPI(connection: connection)
+        let context = try XCTUnwrap(store.apiContext)
+        let hosting = NSHostingView(rootView: NavigationStack { DesktopAddDeviceView() }.environment(store)
+            .frame(width: 900, height: 750).omnesisTheme())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 750), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            window.close()
+            store.api = nil
+        }
+        func pairingRequests() async throws -> [[String: Any]] {
+            let status = try await control(fixture.url, "fixture-context-status", session: session)
+            return try XCTUnwrap(status["requests"] as? [[String: Any]]).filter { $0["path"] as? String == "/admin/devices/pair" }
+        }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { (try? DesktopAccessibilityDriver.element("connect-device-collector", in: hosting)) != nil }
+        try DesktopAccessibilityDriver.press("connect-device-collector", in: hosting)
+        try await wait { (try? DesktopAccessibilityDriver.element("pairing-without-app", in: hosting).isAccessibilityEnabled()) == true }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: hosting))
+        let before = try await pairingRequests()
+        XCTAssertTrue(before.isEmpty, "Reading the instructions must not issue a credential")
+        try DesktopAccessibilityDriver.press("pairing-without-app", in: hosting)
+        try await wait { (try? DesktopAccessibilityDriver.element("pairing-install-command", in: hosting)) != nil }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains(code, in: hosting))
+        let issued = try await pairingRequests()
+        XCTAssertEqual(issued.compactMap { $0["method"] as? String }, ["POST"])
+
+        store.api = try DesktopAPI(connection: connection)
+        try await wait { (try? DesktopAccessibilityDriver.element("pairing-without-app", in: hosting).isAccessibilityEnabled()) == true }
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains(code, in: hosting))
+        await context.drain()
+        let retired = try await pairingRequests()
+        XCTAssertEqual(retired.compactMap { $0["method"] as? String }, ["POST", "DELETE"])
+        XCTAssertEqual((retired.last?["body"] as? [String: Any])?["pairingCode"] as? String, code)
+    }
+
     private func pairingRoutes(code: String) -> [String: Any] {
         [
             "GET /admin/cloud-relay": ["body": [
@@ -364,6 +415,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                 default: return (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil
                 }
             }
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("scan a QR code", in: content))
             let pixel = 1 / window.backingScaleFactor
             let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil)).insetBy(dx: -pixel, dy: -pixel)
             phase = .geometry

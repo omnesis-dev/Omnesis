@@ -21,6 +21,8 @@ struct DesktopStatusMenuModel: Equatable {
         var itemCount: Int?
         /// Sources this Mac collects, enabled or paused.
         var localSources = 0
+        /// Includes shared sources even when this Mac cannot pause them on its own.
+        var hasEnabledLocalSources = false
         /// Whether collecting on this Mac was paused from the menu.
         var paused = false
         /// Whether this Mac keeps the library, rather than joining one kept elsewhere.
@@ -41,7 +43,7 @@ struct DesktopStatusMenuModel: Equatable {
     /// The pause item's title, or nil when this Mac collects nothing.
     let pauseTitle: String?
 
-    /// Said beside Quit: the window and the app close, the work in the background goes on.
+    /// What closing this window and the app means for this Mac.
     let quitNote: String
 
     init(_ facts: Facts) {
@@ -58,7 +60,7 @@ struct DesktopStatusMenuModel: Equatable {
             statusTarget = .sources
             statusKind = .attention
         } else if open, facts.paused {
-            status = "Collecting paused on this Mac"
+            status = facts.hasEnabledLocalSources ? "Some sources paused on this Mac" : "Collecting paused on this Mac"
             statusTarget = nil
             statusKind = .paused
         } else if open, facts.library.kind == .ready, let first = facts.syncing.first {
@@ -76,7 +78,15 @@ struct DesktopStatusMenuModel: Equatable {
         }
         needsYou = statusKind == .attention || statusKind == .failed
         canSync = open && !facts.paused && facts.library.kind == .ready
-        quitNote = facts.home ? "Your library keeps running after you quit." : "Collecting keeps running after you quit."
+        if !open {
+            quitNote = "Quitting closes the app on this Mac."
+        } else if facts.home {
+            quitNote = "Your library keeps running after you quit."
+        } else if facts.hasEnabledLocalSources {
+            quitNote = "Collecting keeps running after you quit."
+        } else {
+            quitNote = "Your library stays on the other computer."
+        }
         pauseTitle = open && facts.localSources > 0
             ? (facts.paused ? "Resume Collecting on This Mac" : "Pause Collecting on This Mac")
             : nil

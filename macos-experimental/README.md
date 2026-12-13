@@ -313,6 +313,12 @@ The account form supports existing/new accounts, invitation codes and the
 configured certificate authority's terms. Download progress uses the runtime's
 measured byte counts; a failed model download offers an explicit retry.
 
+In **Devices → Connect a device → Computer**, follow the instructions to sign in
+on the other Mac. Only choose **Connect without the app** for a command-line
+installation. Viewing the Mac instructions never creates a pairing code.
+Setup counts enabled sources on this Mac, including shared sources. A phone
+needing reconnection stays visible even when another phone is online.
+
 Phone pairing and assistant connections use the ready Omnesis relay address
 advertised and authorized by the gateway. They never fall back to a LAN address.
 Phone QR payloads are built by the gateway, and closing their sheet withdraws the

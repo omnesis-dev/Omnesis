@@ -82,7 +82,24 @@ final class DesktopStatusMenuModelTests: XCTestCase {
 
     func testQuitSaysWhatKeepsRunning() {
         XCTAssertEqual(model().quitNote, "Your library keeps running after you quit.")
-        XCTAssertEqual(model { $0.home = false }.quitNote, "Collecting keeps running after you quit.")
+        let joined = model {
+            $0.home = false
+            $0.hasEnabledLocalSources = true
+        }
+        XCTAssertEqual(joined.quitNote, "Collecting keeps running after you quit.")
+        let paused = model {
+            $0.home = false
+            $0.paused = true
+        }
+        XCTAssertEqual(paused.quitNote, "Your library stays on the other computer.")
+        let partial = model {
+            $0.home = false
+            $0.paused = true
+            $0.hasEnabledLocalSources = true
+        }
+        XCTAssertEqual(partial.status, "Some sources paused on this Mac")
+        XCTAssertEqual(partial.quitNote, joined.quitNote)
+        XCTAssertEqual(model { $0.libraryOpen = false }.quitNote, "Quitting closes the app on this Mac.")
     }
 
     func testOnlySourcesThisMacAloneCollectsArePausable() throws {

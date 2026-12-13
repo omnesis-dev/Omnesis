@@ -249,9 +249,20 @@ final class DesktopLibraryRenderTests: XCTestCase {
             try self.assertNoRawCopy($0)
         }
         try await render(DesktopAddDeviceView(), "library-add-device")
-        try await render(DesktopCodePairingView(kind: .collector, pairing: DesktopCodePairing(code: PendingPairing(
+        try await render(DesktopCodePairingView(kind: .collector), "library-pair-computer") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Get Omnesis", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-without-app", in: view))
+            try self.assertNoRawCopy(view)
+        }
+        let computer = try XCTUnwrap(devices.first { $0.kind == "collector" })
+        try await render(DesktopCodePairingView(kind: .collector, repairing: computer, pairing: DesktopCodePairing(code: PendingPairing(
             pairingCode: "K7Q-42M", expiresAt: now + 540_000
-        ))), "library-pair-computer")
+        ))), "library-reconnect-computer") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In Again", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-code", in: view))
+        }
     }
 
     func testDevicesListThisMacOnceAndNeverTheAppOrFirstStartCredentials() throws {
