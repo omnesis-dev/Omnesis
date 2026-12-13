@@ -46,7 +46,11 @@ import {
   sourceArchivedDevices,
 } from "../data/repositories/DeviceRetirementRepository.js";
 import { desktopRestoreReviewedTables } from "./authority-policy.js";
-import { reconcileRestoredMainDatabase, inspectRestoredMainDatabase } from "./main-database.js";
+import {
+  reconcileRestoredMainDatabase,
+  inspectRestoredMainDatabase,
+  type RestoredMainDatabaseOptions,
+} from "./main-database.js";
 import type { Db } from "../data/types.js";
 import type { ConversationRecord } from "../agent/conversation-store.js";
 
@@ -116,18 +120,62 @@ function create(name: string, key: Buffer | null): EncryptedSqliteDatabase {
   chmodSync(join(dir, name), 0o600);
   return db;
 }
-function reconcile() {
+
+// See #1831. Avoid hundreds of durable commits on an empty test
+// destination. The worker suite exercises the regular on-disk settings.
+function migrateFixtureOutput(db: Db, run: () => void): void {
+  expect(db.name).toBe(join(dir, "destination.db"));
+  const journal = db.pragma("journal_mode", { simple: true });
+  const synchronous = Number(db.pragma("synchronous", { simple: true }));
+  expect(journal).toBe("delete");
+  try {
+    db.pragma("journal_mode = MEMORY");
+    db.pragma("synchronous = OFF");
+    run();
+  } finally {
+    db.pragma(`synchronous = ${synchronous}`);
+    db.pragma("journal_mode = DELETE");
+    expect(db.pragma("synchronous", { simple: true })).toBe(synchronous);
+    expect(db.pragma("journal_mode", { simple: true })).toBe(journal);
+  }
+}
+
+function reconcileFixture(options: RestoredMainDatabaseOptions) {
+  const migrate = migrations.runMigrations;
+  let migrated = false;
+  const spy = vi.spyOn(migrations, "runMigrations").mockImplementationOnce((db, opts) => {
+    migrateFixtureOutput(db, () => migrate(db, opts));
+    migrated = true;
+  });
+  try {
+    return reconcileRestoredMainDatabase(options);
+  } finally {
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    // Reconciliation maps failures to the same public error. A broken
+    // migration must never satisfy an expected rejection later in a restore.
+    expect(calls).toBe(1);
+    expect(migrated).toBe(true);
+  }
+}
+
+function closeFixtureInputs() {
   source.close();
   target.close();
-  return reconcileRestoredMainDatabase({
+  return {
     sourcePath: join(dir, "source.db"),
     targetPath: join(dir, "target.db"),
     destinationPath: join(dir, "destination.db"),
     sourceKey,
     targetKey,
     destinationKey,
-  });
+  };
 }
+
+function reconcile() {
+  return reconcileFixture(closeFixtureInputs());
+}
+
 function result(): EncryptedSqliteDatabase {
   return openEncryptedSqlite(join(dir, "destination.db"), { key: destinationKey });
 }
@@ -316,7 +364,9 @@ test("does not overwrite an existing destination and refuses damaged/wrong-key i
   const existing = create("destination.db", destinationKey);
   existing.close();
   const before = readFileSync(join(dir, "destination.db"));
-  expect(() => reconcile()).toThrow("could not be reconciled");
+  expect(() => reconcileRestoredMainDatabase(closeFixtureInputs())).toThrow(
+    "could not be reconciled",
+  );
   expect(readFileSync(join(dir, "destination.db"))).toEqual(before);
 });
 
@@ -347,7 +397,7 @@ test("legacy SQLite images are read only from bounded memory and produce encrypt
   source.close();
   target.close();
   const before = readFileSync(join(dir, "target.db"));
-  const proof = reconcileRestoredMainDatabase({
+  const proof = reconcileFixture({
     sourceImage: image,
     targetPath: join(dir, "target.db"),
     destinationPath: join(dir, "destination.db"),
@@ -704,26 +754,6 @@ test("completed and unfinished recording blobs and metadata survive reconstructi
   }
 });
 
-// See #1821 — committing every schema step to disk can exhaust the voice test's
-// budget on Windows. Only the new, empty fixture uses an in-memory journal
-// during migration. Restore the original settings before reconstructing data.
-function migrateVoiceFixture(db: Db, run: () => void): void {
-  expect(db.name).toBe(join(dir, "destination.db"));
-  const journal = db.pragma("journal_mode", { simple: true });
-  const synchronous = Number(db.pragma("synchronous", { simple: true }));
-  expect(journal).toBe("delete");
-  try {
-    db.pragma("journal_mode = MEMORY");
-    db.pragma("synchronous = OFF");
-    run();
-  } finally {
-    db.pragma(`synchronous = ${synchronous}`);
-    db.pragma("journal_mode = DELETE");
-    expect(db.pragma("synchronous", { simple: true })).toBe(synchronous);
-    expect(db.pragma("journal_mode", { simple: true })).toBe(journal);
-  }
-}
-
 test.each([false, true])(
   "keeps destination voice enrollment without importing the backup's owner identity (target enrolled: %s)",
   (enrolled) => {
@@ -751,23 +781,14 @@ test.each([false, true])(
     target.close();
     const sourceBefore = readFileSync(join(dir, "source.db"));
     const targetBefore = readFileSync(join(dir, "target.db"));
-    const migrate = migrations.runMigrations;
-    const spy = vi
-      .spyOn(migrations, "runMigrations")
-      .mockImplementationOnce((db, options) => migrateVoiceFixture(db, () => migrate(db, options)));
-    try {
-      reconcileRestoredMainDatabase({
-        sourcePath: join(dir, "source.db"),
-        targetPath: join(dir, "target.db"),
-        destinationPath: join(dir, "destination.db"),
-        sourceKey,
-        targetKey,
-        destinationKey,
-      });
-      expect(spy).toHaveBeenCalledTimes(1);
-    } finally {
-      spy.mockRestore();
-    }
+    reconcileFixture({
+      sourcePath: join(dir, "source.db"),
+      targetPath: join(dir, "target.db"),
+      destinationPath: join(dir, "destination.db"),
+      sourceKey,
+      targetKey,
+      destinationKey,
+    });
     expect(readFileSync(join(dir, "source.db"))).toEqual(sourceBefore);
     expect(readFileSync(join(dir, "target.db"))).toEqual(targetBefore);
     expect(sqliteFileLooksPlaintext(join(dir, "destination.db"))).toBe(false);
@@ -843,7 +864,7 @@ test("restores split-conversation content and packed voices without changing inp
   const sourceBefore = readFileSync(join(dir, "source.db"));
   const targetBefore = readFileSync(join(dir, "target.db"));
   expect(
-    reconcileRestoredMainDatabase({
+    reconcileFixture({
       sourcePath: join(dir, "source.db"),
       targetPath: join(dir, "target.db"),
       destinationPath: join(dir, "destination.db"),
@@ -943,7 +964,7 @@ test("late foreign-key validation discards every staging file and preserves both
   const beforeSource = readFileSync(sourcePath),
     beforeTarget = readFileSync(targetPath);
   expect(() =>
-    reconcileRestoredMainDatabase({
+    reconcileFixture({
       sourcePath,
       targetPath,
       destinationPath,
