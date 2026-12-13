@@ -53,6 +53,7 @@ public struct DesktopAccountProgress: Equatable, Sendable {
 
     public let id: String
     public let intent: Intent
+    public let role: String?
     public let stage: Stage
     /// Whether this connection went through the person check, so it stays listed once passed.
     public let checkedPerson: Bool
@@ -92,6 +93,7 @@ public struct DesktopAccountProgress: Equatable, Sendable {
         }
         id = interaction.id
         self.intent = intent
+        role = interaction.role
         self.stage = stage
         let carried = previous?.id == interaction.id && previous?.checkedPerson == true
         if case .verify = stage { checkedPerson = true } else { checkedPerson = carried }

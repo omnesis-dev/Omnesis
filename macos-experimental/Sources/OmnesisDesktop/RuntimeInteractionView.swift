@@ -15,7 +15,7 @@ struct RuntimeInteractionView: View {
 
     static func title(for interaction: RuntimeInteraction?) -> String {
         switch interaction?.kind {
-        case "chooseGateway": "Choose your library"
+        case "chooseGateway": interaction?.choices?.count == 1 ? "We found your library" : "Choose your library"
         case "compareCode": "Check that the codes match"
         default: "Omnesis needs your answer"
         }
@@ -39,6 +39,11 @@ struct RuntimeInteractionView: View {
                     .accessibilityIdentifier("runtime-prompt-message")
             }
             if let choices = interaction.choices, !choices.isEmpty {
+                if choices.contains(where: { $0.online == false }) {
+                    Text("To use an offline library, wake the computer that keeps it and sign in again.")
+                        .font(DesktopDesignTokens.Typography.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 DesktopRowGroup {
                     ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                         if index > 0 { DesktopRowSeparator() }
@@ -48,17 +53,28 @@ struct RuntimeInteractionView: View {
                                     .frame(width: 24).accessibilityHidden(true)
                                 Text(choice.name).font(DesktopDesignTokens.Typography.body.weight(.medium))
                                 Spacer()
-                                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(DesktopTheme.decorative).accessibilityHidden(true)
+                                if choice.online == false {
+                                    Text("Offline").foregroundStyle(DesktopTheme.secondary)
+                                } else {
+                                    if choices.count == 1 { Text("Connect").foregroundStyle(DesktopTheme.accent) }
+                                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(DesktopTheme.decorative).accessibilityHidden(true)
+                                }
                             }
                             .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 12)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(choice.name)
+                        .disabled(choice.online == false)
+                        .accessibilityLabel(choice.online == false ? "\(choice.name), offline" : choice.name)
                         .accessibilityIdentifier("runtime-prompt-choice-" + choice.id)
                     }
                 }
+            }
+            if interaction.kind == "chooseGateway", interaction.payload["canCreateSeparate"] == .bool(true) {
+                Button("Create a separate library instead…") { store.respond("createSeparate", interactionID: interaction.id) }
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .accessibilityIdentifier("create-separate-library")
             }
             if interaction.kind == "compareCode" { comparison }
             HStack(spacing: DesktopDesignTokens.Space.medium) {

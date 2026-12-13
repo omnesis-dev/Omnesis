@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { join } from "node:path";
 import { ManagedDesktopNearbyCleanupError } from "@omnesis/core";
 import { GatewayRequestRefused } from "@omnesis/cloud-relay";
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
 import { DesktopCoordinator, type DesktopStateCommand } from "./coordinator.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
@@ -655,7 +655,9 @@ test("partial role persistence resumes without reenrolling the already approved 
   const f = fixture("joined");
   f.save("cli");
   f.tokens.clear();
-  expect(await f.run("connect")).toMatchObject({
+  expect(await f.run("status")).toMatchObject({ phase: "waiting", pendingSignIn: "collector" });
+  expect(f.deps.enroll).not.toHaveBeenCalled();
+  expect(await f.run("connect", { intent: "existing" })).toMatchObject({
     phase: "ready",
     mode: "joined",
     installationId: f.profile.instance,
@@ -679,7 +681,7 @@ test("different library choices cannot start collection or mix role credentials"
 
 test("joined status waits on missing/revoked identity and closes only its own proxy", async () => {
   const f = fixture("joined");
-  expect(await f.run("status")).toMatchObject({ phase: "waiting" });
+  expect(await f.run("status")).toMatchObject({ phase: "waiting", pendingSignIn: "interactive" });
   f.save("cli");
   f.save("collector");
   f.deps.verifyTransport.mockRejectedValueOnce(new Error("unauthorized"));
@@ -1627,4 +1629,85 @@ test("a changed grant between the401 probe and approval cannot be reauthorized o
   expect(f.deps.enroll).not.toHaveBeenCalled();
   expect(f.deps.savePair).not.toHaveBeenCalled();
   expect(f.tokens.get(join(f.profile.configDir, "token"))).toBe(newer.token);
+});
+
+describe("choosing a library before preparing this Mac", () => {
+  const choice = {
+    gatewayId: "00000000-0000-4000-8000-000000000003",
+    displayName: "Example home",
+    publicOrigin: origin,
+    online: true,
+  };
+
+  test("even a single library is named and confirmed before writing a joined installation", async () => {
+    const f = fixture();
+    f.deps.discover.mockResolvedValue({ kind: "homes", homes: [choice] });
+    const broker = new DesktopInteractionBroker(async ({ interaction }) => {
+      expect(interaction).toMatchObject({
+        kind: "chooseGateway",
+        choices: [{ id: choice.gatewayId, name: choice.displayName, online: true }],
+        canCreateSeparate: true,
+      });
+      expect(f.deps.prepareInstall).not.toHaveBeenCalled();
+      queueMicrotask(() => broker.respond(interaction.id, choice.gatewayId));
+    });
+    f.context.interactions = broker;
+    expect(await f.run("connect", { intent: "existing" })).toMatchObject({
+      phase: "ready",
+      mode: "joined",
+    });
+    expect(f.deps.enroll.mock.calls[0]![0].selectedHome).toEqual(choice);
+    expect(f.deps.enroll.mock.calls[1]![0].expectedGateway).toMatchObject({ gatewayUrl: origin });
+  });
+
+  test("an offline library never creates an installation or offers a replacement", async () => {
+    const f = fixture();
+    f.deps.discover.mockResolvedValue({ kind: "homes", homes: [{ ...choice, online: false }] });
+    expect(await f.run("connect", { intent: "existing" })).toMatchObject({
+      phase: "error",
+      message: expect.stringContaining("offline"),
+    });
+    expect(f.prompts[0]).toMatchObject({ canCreateSeparate: false, choices: [{ online: false }] });
+    expect(f.deps.prepareInstall).not.toHaveBeenCalled();
+    expect(f.deps.enroll).not.toHaveBeenCalled();
+    expect(await f.run("status")).toEqual({ phase: "welcome" });
+  });
+
+  test("cancelling an ambiguous directory keeps this Mac unprepared", async () => {
+    const f = fixture();
+    f.deps.discover.mockResolvedValue({
+      kind: "homes",
+      homes: [
+        choice,
+        { ...choice, gatewayId: "00000000-0000-4000-8000-000000000004", online: false },
+      ],
+    });
+    f.context.interactions = new DesktopInteractionBroker(async ({ interaction }) => {
+      f.prompts.push(interaction);
+      f.controller.abort();
+    });
+    await expect(f.run("connect", { intent: "existing" })).rejects.toThrow();
+    expect(f.prompts[0]).toMatchObject({
+      canCreateSeparate: false,
+      choices: [{ name: "Example home (1)" }, { name: "Example home (2)" }],
+    });
+    expect(f.deps.prepareInstall).not.toHaveBeenCalled();
+    expect(f.deps.enroll).not.toHaveBeenCalled();
+  });
+
+  test("a separate library is an explicit choice that can still be abandoned without writing", async () => {
+    const f = fixture();
+    f.deps.discover.mockResolvedValue({ kind: "homes", homes: [choice] });
+    const broker = new DesktopInteractionBroker(async ({ interaction }) => {
+      queueMicrotask(() => broker.respond(interaction.id, "createSeparate"));
+    });
+    f.context.interactions = broker;
+    const choiceState = await f.run("connect", { intent: "existing" });
+    expect(choiceState).toMatchObject({ phase: "chooseHome", separateLibrary: true });
+    expect(await f.run("status")).toEqual(choiceState);
+    expect(await f.run("dismissHomeChoice")).toEqual({ phase: "welcome" });
+    expect(await f.run("status")).toEqual({ phase: "welcome" });
+    expect(f.deps.prepareInstall).not.toHaveBeenCalled();
+    expect(f.deps.enroll).not.toHaveBeenCalled();
+  });
 });

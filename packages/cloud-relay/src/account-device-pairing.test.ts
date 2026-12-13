@@ -619,3 +619,11 @@ test.each(["only-other", "changed-key"] as const)(
     expect(f.requests).toEqual([]);
   },
 );
+
+test("a desktop can require a prior choice to be checked even if only one home remains", async () => {
+  const f = setup();
+  f.selectGateway.mockRejectedValue(new Error("The selected home changed"));
+  await expect(f.run({ confirmSingleGateway: true })).rejects.toThrow("The selected home changed");
+  expect(f.selectGateway).toHaveBeenCalledOnce();
+  expect(f.gatewayJson).not.toHaveBeenCalled();
+});

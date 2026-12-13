@@ -44,6 +44,10 @@ struct DesktopSignInStep: View {
                 )
                 .accessibilityIdentifier("account-terms-unavailable-explanation")
             }
+            if closed || intent == .existing {
+                Text("This connects a new library on this Mac. It won’t move or merge any libraries you already use.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if closed {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                     Text(.init("Omnesis accounts are closed for now. Check [omnesis.dev](https://omnesis.dev) for news on when they’ll reopen."))

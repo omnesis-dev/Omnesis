@@ -89,6 +89,8 @@ export interface DesktopState {
   /** Opaque owned-install generation identity; pairing repair does not change it. */
   installationId?: string;
   homeName?: string;
+  separateLibrary?: true;
+  pendingSignIn?: "interactive" | "collector";
   phase: "welcome" | "accountRequired" | "chooseHome" | "preparing" | "ready" | "waiting" | "error";
   mode?: "home" | "joined";
   message?: string;

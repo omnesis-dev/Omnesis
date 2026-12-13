@@ -8,7 +8,6 @@ import SwiftUI
 /// The first screen: what Omnesis does in three lines, one way forward, and a quiet second path for
 /// people who already have a library elsewhere.
 struct DesktopWelcomeStep: View {
-    @Environment(DesktopStore.self) private var store
     @Binding var choosingHome: Bool
     @Binding var joining: Bool
 
@@ -21,13 +20,13 @@ struct DesktopWelcomeStep: View {
             }
             .padding(.vertical, DesktopDesignTokens.Space.small)
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                Button { choosingHome = true } label: { Text("Get Started").frame(minWidth: 160) }
+                Button { choosingHome = true } label: { Text("Create my first library").frame(minWidth: 160) }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("create-library")
-                Button("I already use Omnesis on another computer") { joining = true }
-                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.secondary)
-                .accessibilityIdentifier("find-library")
+                Button("Sign in to Omnesis") { joining = true }
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                    .accessibilityIdentifier("find-library")
                 Text("macOS may ask for Local Network access so this Mac can find your library nearby.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -50,18 +49,23 @@ struct DesktopWelcomeStep: View {
     }
 }
 
-/// Where the library lives: two large choices, This Mac chosen to start with, and one Continue.
+/// The choice is reversible until the person explicitly creates a library on this Mac.
 struct DesktopHomeChoiceStep: View {
     @Environment(DesktopStore.self) private var store
-    var back: (() -> Void)?
-    /// Choosing another computer goes on to how this Mac will use it.
-    var elsewhere: () -> Void
-    private enum Home { case thisMac, elsewhere }
-    @State private var choice = Home.thisMac
+    enum Home { case thisMac, elsewhere }
+    @Binding var choice: Home
+    var back: () -> Void
+    var signIn: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
-            if store.state.phase == .chooseHome, let message = store.state.message {
+            if store.state.separateLibrary == true {
+                DesktopStatusCard(
+                    kind: .attention, title: "Create a separate library?",
+                    message: "Your existing library stays where it is. The two libraries won’t share sources, searches or conversations."
+                )
+                .accessibilityIdentifier("home-separate-warning")
+            } else if store.state.phase == .chooseHome, let message = store.state.message {
                 DesktopStatusCard(kind: .attention, title: "Omnesis didn’t find a library on your account", message: message)
                     .accessibilityIdentifier("home-not-found")
             }
@@ -69,46 +73,54 @@ struct DesktopHomeChoiceStep: View {
                 DesktopChoiceCard(
                     symbol: "desktopcomputer",
                     title: "This Mac",
-                    detail: "Best for a Mac that stays on, like a Mac mini or an iMac.",
+                    detail: "Choose a Mac that stays awake and online. When it sleeps, your other devices can’t reach the library.",
                     footnote: availableStorage.map { "\($0) free" },
                     selected: choice == .thisMac
                 ) { choice = .thisMac }
                     .accessibilityIdentifier("home-this-mac")
                 DesktopChoiceCard(
                     symbol: "network",
-                    title: "Another computer",
-                    detail: "Use a library on a computer that’s always on. This Mac connects to it.",
+                    title: "Another Mac",
+                    detail: "Set up Omnesis there first, then come back and sign in here.",
                     selected: choice == .elsewhere
                 ) { choice = .elsewhere }
                     .accessibilityIdentifier("home-elsewhere")
             }
             .fixedSize(horizontal: false, vertical: true)
+            if choice == .elsewhere {
+                Text("On the Mac you leave on, install Omnesis and create your library. You can close this window until then.")
+                    .font(DesktopDesignTokens.Typography.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("home-elsewhere-guide")
+            } else if store.state.phase == .welcome {
+                Button("Already have a library? Sign in to find it", action: signIn)
+                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    .accessibilityIdentifier("home-find-library")
+            }
             HStack(spacing: DesktopDesignTokens.Space.medium) {
-                if let back {
-                    Button("Back", action: back).buttonStyle(DesktopButtonStyle()).controlSize(.large)
-                        .accessibilityIdentifier("onboarding-back")
-                }
+                Button("Back", action: back).buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("onboarding-back")
                 Spacer()
-                // Progress lives in the button that started it, never on its own below the page.
-                Button { proceed() } label: {
-                    HStack(spacing: DesktopDesignTokens.Space.small) {
-                        if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-                        Text("Continue")
-                    }.frame(minWidth: 120)
-                }
+                if choice == .elsewhere {
+                    Button("I’ve set it up. Sign in", action: signIn)
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("home-elsewhere-sign-in")
+                } else {
+                    Button {
+                        store.command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
+                    } label: {
+                        HStack(spacing: DesktopDesignTokens.Space.small) {
+                            if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+                            Text(store.state.separateLibrary == true ? "Create a separate library on this Mac" : "Create library on this Mac")
+                        }
+                    }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("use-this-mac")
+                }
             }
-        }
-    }
-
-    private func proceed() {
-        switch choice {
-        case .thisMac:
-            store.command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
-        case .elsewhere:
-            elsewhere()
         }
     }
 
@@ -124,8 +136,8 @@ struct DesktopHomeChoiceStep: View {
 /// which finds the library.
 struct DesktopJoinStep: View {
     @Environment(DesktopStore.self) private var store
+    @Binding var collect: Bool
     var back: () -> Void
-    @State private var collect = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
@@ -146,10 +158,13 @@ struct DesktopJoinStep: View {
                     .accessibilityIdentifier("join-use-only")
             }
             .fixedSize(horizontal: false, vertical: true)
-            Text("You can change this later in Settings.")
+            Text(collect
+                ? "You may be asked to approve this Mac twice, once to use your library and once to collect from this Mac."
+                : "You can turn on collection later in Settings.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 Button("Back", action: back).buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("onboarding-back")
                 Spacer()
                 Button { join() } label: {

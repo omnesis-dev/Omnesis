@@ -15,7 +15,7 @@ type DesktopConnectCode = Parameters<NonNullable<PairOptions["onConnectCode"]>>[
 type DesktopCodeComparison = Parameters<PairOptions["confirm"]>[0];
 
 export interface DesktopEnrollmentUI {
-  openBrowser(url: string, signal: AbortSignal): Promise<void>;
+  openBrowser(url: string, signal: AbortSignal, role?: DesktopEnrollmentRole): Promise<void>;
   connectCode(value: DesktopConnectCode): void;
   chooseGateway(choices: readonly DesktopGatewayChoice[], signal: AbortSignal): Promise<string>;
   compareCode(value: DesktopCodeComparison, signal: AbortSignal): Promise<boolean>;
@@ -36,6 +36,7 @@ export async function enrollDesktopRole(
   options: {
     role: DesktopEnrollmentRole;
     expectedGateway?: PairOptions["expectedGateway"];
+    selectedHome?: DesktopGatewayChoice;
     relayUrl: string;
     name: string;
     deviceKeyFile: string;
@@ -60,6 +61,8 @@ export async function enrollDesktopRole(
       {
         kind: options.role === "interactive" ? "cli" : "collector",
         requireEncryptedStorage: true,
+        confirmSingleGateway:
+          options.role === "interactive" && options.expectedGateway === undefined,
         ...(options.expectedGateway === undefined
           ? {}
           : { expectedGateway: options.expectedGateway }),
@@ -74,6 +77,16 @@ export async function enrollDesktopRole(
         },
         selectGateway: async (choices, operationSignal) => {
           operationSignal.throwIfAborted();
+          const previous = options.selectedHome;
+          if (previous) {
+            const current = choices.find((choice) => choice.gatewayId === previous.gatewayId);
+            if (
+              !current ||
+              new URL(current.publicOrigin).origin !== new URL(previous.publicOrigin).origin
+            )
+              throw new Error("The selected library changed. Sign in again to choose a library.");
+            return current.gatewayId;
+          }
           emit("choosing");
           return whileCurrent(operationSignal, () => ui.chooseGateway(choices, operationSignal));
         },
@@ -93,7 +106,7 @@ export async function enrollDesktopRole(
             ...authorizationDependencies,
             openBrowser: async (url) => {
               await whileCurrent(authorization.signal, () =>
-                ui.openBrowser(url, authorization.signal),
+                ui.openBrowser(url, authorization.signal, options.role),
               );
             },
           }),

@@ -36,6 +36,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let message: String?
     public let connection: DesktopConnection?
     public let homeName: String?
+    public let separateLibrary: Bool?
+    public let pendingSignIn: String?
     public let encrypted: Bool?
     public let signup: Signup?
     public let searchModel: SearchModel?
@@ -78,6 +80,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         message: String? = nil,
         connection: DesktopConnection? = nil,
         homeName: String? = nil,
+        separateLibrary: Bool? = nil,
+        pendingSignIn: String? = nil,
         encrypted: Bool? = nil,
         signup: Signup? = nil,
         searchModel: SearchModel? = nil,
@@ -97,6 +101,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.message = message
         self.connection = connection
         self.homeName = homeName
+        self.separateLibrary = separateLibrary
+        self.pendingSignIn = pendingSignIn
         self.encrypted = encrypted
         self.signup = signup
         self.searchModel = searchModel
@@ -169,6 +175,7 @@ public struct RuntimeInteraction: Decodable, Equatable, Sendable, Identifiable {
     public struct Choice: Decodable, Equatable, Sendable, Identifiable {
         public let id: String
         public let name: String
+        public let online: Bool?
     }
 }
 

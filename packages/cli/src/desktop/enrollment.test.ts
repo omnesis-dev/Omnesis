@@ -109,6 +109,7 @@ test("forwards browser launch, connect code, choice and comparison through nativ
   expect(f.ui.openBrowser).toHaveBeenCalledWith(
     "https://relay.example.test/_relay/v3/desktop/begin",
     f.controller.signal,
+    "interactive",
   );
   expect(f.ui.connectCode).toHaveBeenCalledWith(code);
   expect(f.ui.chooseGateway).toHaveBeenCalledWith([choice], f.controller.signal);
@@ -231,4 +232,23 @@ test("collector enrollment forwards only its approved identity constraint while 
   );
   expect(pair.mock.calls[0]![0]).not.toHaveProperty("scopes");
   expect(f.ui.chooseGateway).not.toHaveBeenCalled();
+});
+
+test("the confirmed library must still be in the enrollment directory at the same origin", async () => {
+  for (const candidate of [
+    choice,
+    { ...choice, gatewayId: "00000000-0000-4000-8000-000000000002" },
+    { ...choice, publicOrigin: "https://sibling.example.test" },
+  ]) {
+    const f = fixture();
+    const pair = vi.fn<typeof pairAccountDevice>(async (options) => {
+      expect(options.confirmSingleGateway).toBe(true);
+      expect(await options.selectGateway([candidate], options.signal!)).toBe(choice.gatewayId);
+      return credential;
+    });
+    const result = enrollDesktopRole({ ...f.options, selectedHome: choice }, { pair });
+    if (candidate === choice) await expect(result).resolves.toEqual(credential);
+    else await expect(result).rejects.toThrow("selected library");
+    expect(f.ui.chooseGateway).not.toHaveBeenCalled();
+  }
 });

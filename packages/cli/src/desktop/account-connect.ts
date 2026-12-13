@@ -4,7 +4,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { DesktopGatewayRefusal, requestDesktopGateway } from "./gateway-access.js";
-import type { DesktopEnrollmentUI } from "./enrollment.js";
+import type { DesktopEnrollmentUI, DesktopGatewayChoice } from "./enrollment.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopProtocolContext, DesktopShownInteraction } from "./protocol.js";
 
@@ -220,6 +220,36 @@ export async function connectDesktopAccount(
   }
 }
 
+/** Discovery is a choice, never authority to pair. Creating a separate home is a different action. */
+export function chooseDesktopHome(
+  context: DesktopProtocolContext,
+  choices: readonly DesktopGatewayChoice[],
+  signal: AbortSignal,
+  fresh: boolean,
+): Promise<DesktopGatewayChoice | "createSeparate"> {
+  const canCreateSeparate = fresh && choices.length > 0 && choices.every((choice) => choice.online);
+  const names = choices.map((choice) => choice.displayName?.trim() || "Omnesis library");
+  const unique = new Set(names).size === names.length;
+  return context.interactions.ask<DesktopGatewayChoice | "createSeparate">(
+    "chooseGateway",
+    {
+      canCreateSeparate,
+      choices: choices.map((choice, index) => ({
+        id: choice.gatewayId,
+        name: unique ? names[index] : `${names[index]} (${index + 1})`,
+        online: choice.online,
+      })),
+    },
+    (value) => {
+      if (canCreateSeparate && value === "createSeparate") return value;
+      const selected = choices.find((choice) => choice.gatewayId === value);
+      if (!selected) throw new Error("Invalid library choice");
+      return selected;
+    },
+    signal,
+  );
+}
+
 /**
  * The native side of signing in to find a library. The sign-in page is shown, not asked: the
  * relay sign-in that opened it keeps polling and moves on once the browser finishes, which ends
@@ -242,31 +272,25 @@ export function desktopEnrollmentUI(
         ? { code: display, connectUrl: safeBrowserUrl(value.connectShortUrl ?? value.connectUrl) }
         : undefined;
     },
-    openBrowser: async (url, signal) => {
+    openBrowser: async (url, signal, role) => {
       finish();
       shown = context.interactions.show(
         "accountConnect",
-        { stage: "signIn", intent: "find", url: safeBrowserUrl(url), ...code },
+        {
+          stage: "signIn",
+          intent: "find",
+          url: safeBrowserUrl(url),
+          ...(role ? { role } : {}),
+          ...code,
+        },
         signal,
       );
     },
     chooseGateway: async (choices, signal) => {
       finish();
-      return context.interactions.ask(
-        "chooseGateway",
-        {
-          choices: choices.map((choice) => ({
-            id: choice.gatewayId,
-            name: choice.displayName ?? "Omnesis library",
-          })),
-        },
-        (value) => {
-          if (typeof value !== "string" || !choices.some((choice) => choice.gatewayId === value))
-            throw new Error("Invalid library choice");
-          return value;
-        },
-        signal,
-      );
+      const selected = await chooseDesktopHome(context, choices, signal, false);
+      if (selected === "createSeparate") throw new Error("Invalid library choice");
+      return selected.gatewayId;
     },
     compareCode: async (value, signal) => {
       finish();

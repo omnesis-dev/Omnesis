@@ -90,9 +90,55 @@ final class DesktopOnboardingUXTests: XCTestCase {
         let store = try store(#"{"phase":"welcome"}"#)
         try await render(DesktopOnboardingView().environment(store), "welcome-choices") { view in
             XCTAssertEqual(try DesktopAccessibilityDriver.element("create-library", in: view).accessibilityRole(), .button)
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create my first library", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
             let find = try DesktopAccessibilityDriver.element("find-library", in: view)
             XCTAssertEqual(find.accessibilityRole(), .link, "UI tests query the link-styled secondary action as a link")
             XCTAssertTrue(find.isAccessibilityEnabled())
+        }
+    }
+
+    func testSingleHomeIsNamedBeforeJoiningAndSeparateSetupIsExplicit() async throws {
+        let store = try store(#"{"phase":"welcome"}"#)
+        let prompt = #"{"kind":"chooseGateway","id":"selection","choices":[{"id":"first","name":"Studio Mac","online":true}],"canCreateSeparate":true}"#
+        store.interaction = try JSONDecoder().decode(RuntimeInteraction.self, from: Data(prompt.utf8))
+        try await render(DesktopOnboardingView().environment(store), "join-single-home") { view in
+            XCTAssertEqual(try self.title(in: view), "We found your library")
+            let home = try DesktopAccessibilityDriver.element("runtime-prompt-choice-first", in: view)
+            XCTAssertEqual(home.accessibilityLabel(), "Studio Mac")
+            XCTAssertTrue(home.isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("create-separate-library", in: view).isAccessibilityEnabled())
+        }
+    }
+
+    func testOfflineLibraryExplainsRecoveryAndAllowsCancellation() async throws {
+        let store = try store(#"{"phase":"welcome"}"#)
+        let prompt = #"{"kind":"chooseGateway","id":"selection","choices":[{"id":"first","name":"Studio Mac","online":false}],"canCreateSeparate":false}"#
+        store.interaction = try JSONDecoder().decode(RuntimeInteraction.self, from: Data(prompt.utf8))
+        try await render(DesktopOnboardingView().environment(store), "join-offline-home") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("wake the computer", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.element("runtime-prompt-choice-first", in: view).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("runtime-prompt-cancel", in: view).isAccessibilityEnabled())
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create a separate library", in: view))
+        }
+    }
+
+    func testSeparateLibraryWarnsBeforeCreationAndOffersBack() async throws {
+        let store = try store(#"{"phase":"chooseHome","separateLibrary":true}"#)
+        try await render(DesktopOnboardingView().environment(store), "create-separate-library") { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("home-separate-warning", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create a separate library on this Mac", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("onboarding-back", in: view).isAccessibilityEnabled())
+        }
+    }
+
+    func testInterruptedApprovalCanResumeWithoutWaitingForAnOfflineComputer() async throws {
+        let store = try store(#"{"phase":"waiting","mode":"joined","pendingSignIn":"collector"}"#)
+        try await render(DesktopOnboardingView().environment(store), "join-resume-collection") { view in
+            XCTAssertEqual(try self.title(in: view), "Finish connecting this Mac")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("approved access", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("resume-library-sign-in", in: view).isAccessibilityEnabled())
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Waiting for the computer", in: view))
         }
     }
 

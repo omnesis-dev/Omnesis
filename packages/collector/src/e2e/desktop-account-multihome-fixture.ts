@@ -122,6 +122,19 @@ export async function joinedRoleMetadata(fixture: DesktopRuntimeFixture) {
   };
 }
 
+export async function assertUnprepared(fixture: DesktopRuntimeFixture) {
+  for (const file of [
+    "desktop-install.json",
+    "omnesis.db",
+    "cloud-relay/cli-device.json",
+    "cloud-relay/collector-device.json",
+  ]) {
+    await expect(lstat(join(fixture.profile.configDir, file))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  }
+}
+
 export async function assertJoinedOnly(fixture: DesktopRuntimeFixture) {
   expect(
     JSON.parse(await readFile(join(fixture.profile.configDir, "desktop-install.json"), "utf8")),
@@ -154,6 +167,7 @@ export async function connectExactAccountHome(
     undefined,
     async (interaction) => {
       if (interaction.kind === "chooseGateway") {
+        await assertUnprepared(fixture);
         choices++;
         expect(choices).toBe(1);
         const offered = interaction.choices as { id: string }[];
@@ -161,6 +175,7 @@ export async function connectExactAccountHome(
           homes.map((home) => home.id).sort(),
         );
         expect(new Set(offered.map((choice) => choice.id)).size).toBe(2);
+        expect(offered.find((item) => item.id === selected.id)).toMatchObject({ online: !offline });
         return selected.id;
       }
       if (interaction.kind === "compareCode") {
@@ -199,6 +214,7 @@ export async function connectExactAccountHome(
       connection: true,
     });
     expect(comparisons).toBe(0);
+    await assertUnprepared(fixture);
     expect(await joinedRoleMetadata(fixture)).toEqual({ interactive: null, collector: null });
   } else {
     expect({ phase: state.phase, mode: state.mode, encrypted: state.encrypted }).toEqual({
@@ -231,8 +247,8 @@ export async function connectExactAccountHome(
       30_000,
       "the selected home's authenticated collector",
     );
+    await assertJoinedOnly(fixture);
   }
-  await assertJoinedOnly(fixture);
 }
 
 export async function expectAccountPresence(

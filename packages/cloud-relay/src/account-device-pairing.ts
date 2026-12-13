@@ -22,6 +22,8 @@ export async function pairAccountDevice(
   options: CloudDevicePairingOptions & {
     relayUrl: string;
     expectedGateway?: ExpectedAccountGateway;
+    /** A desktop that already showed the directory must recheck its selection even on a single result. */
+    confirmSingleGateway?: boolean;
     deviceKeyFile: string;
     deviceKeySecretOptions?: SecretFileOptions;
     selectGateway(choices: readonly GatewayChoice[], signal: AbortSignal): Promise<string>;
@@ -66,6 +68,7 @@ export async function pairAccountDevice(
         expiresAt: discovery.expiresAt,
         signal,
         select: options.selectGateway,
+        confirmSingleGateway: options.confirmSingleGateway,
         expectedGateway,
         fetch: dependencies.fetch,
       });
