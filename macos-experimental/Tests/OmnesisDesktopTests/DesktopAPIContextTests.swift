@@ -1009,14 +1009,68 @@ extension DesktopAPIContextTests {
         model.draft = "Fictional entry second"
         try await pair.releaseA()
         await saving.value
-        let previous = try XCTUnwrap(model.previousFailedText)
+        let previous = try XCTUnwrap(model.previousFailure?.text)
         XCTAssertEqual(previous, "Fictional entry first")
         try await pair.configureA(["POST /notes": ["body": note("first")]])
+        await model.save(context: context)
+        let blocked = try await pair.writesA()
+        XCTAssertEqual(blocked.count, 1, "A second save must not replace the previous failed note")
+        XCTAssertEqual(model.previousFailure?.text, previous)
         await model.save(text: previous, context: context)
         XCTAssertEqual(model.draft, "Fictional entry second")
-        XCTAssertNil(model.previousFailedText)
+        XCTAssertNil(model.previousFailure?.text)
         let writes = try await pair.writesA()
         XCTAssertEqual(writes.compactMap { $0.body?["text"] as? String }, [previous, previous])
+        XCTAssertEqual(writes.first?.body?["id"] as? String, writes.last?.body?["id"] as? String)
+    }
+
+    func testDiscardingAFailedNoteKeepsTheNewDraftUntilItIsExplicitlySaved() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = pair.apiA
+        store.destination = .notes
+        let context = try XCTUnwrap(store.apiContext)
+        let model = context.notes
+        try await pair.configureA(["POST /notes": ["status": 503, "body": [:]]])
+        model.draft = "Fictional entry first"
+        await model.save(context: context)
+        XCTAssertNotNil(model.saveFailure)
+        model.draft = "Fictional entry second"
+        try await pair.configureA([
+            "GET /notes/history?limit=25": ["body": notesPage([])],
+            "POST /notes": ["body": note("second")],
+        ])
+        try await DesktopSnapshotRenderer.render(
+            DesktopLibraryStack { DesktopNotesView(context: context) }.environment(store),
+            name: "library-notes-previous-save", size: CGSize(width: 640, height: 500)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Fictional entry first", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.element("notes-save", in: view).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("notes-retry-previous", in: view).isAccessibilityEnabled())
+        }
+        let mounted = mount(.notes, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { (try? DesktopAccessibilityDriver.element("notes-discard-previous", in: mounted.host)) != nil }
+        try DesktopAccessibilityDriver.press("notes-discard-previous", in: mounted.host)
+        try await wait { (try? self.control("notes-confirm-discard", mounted: mounted)) != nil }
+        XCTAssertEqual(model.previousFailure?.text, "Fictional entry first")
+        let discard = try control("notes-confirm-discard", mounted: mounted)
+        XCTAssertTrue(discard.accessibilityPerformPress())
+        try await wait {
+            (try? DesktopAccessibilityDriver.element("notes-save", in: mounted.host).isAccessibilityEnabled()) == true
+        }
+        XCTAssertEqual(model.draft, "Fictional entry second")
+        XCTAssertNil(model.previousFailure)
+        XCTAssertNil(model.saveFailure)
+        let prior = try await pair.writesA()
+        XCTAssertEqual(prior.count, 1)
+        try DesktopAccessibilityDriver.press("notes-save", in: mounted.host)
+        try await wait { model.justSaved && model.draft.isEmpty }
+        let writes = try await pair.writesA()
+        XCTAssertEqual(writes.compactMap { $0.body?["text"] as? String }, ["Fictional entry first", "Fictional entry second"])
+        XCTAssertNotEqual(writes.first?.body?["id"] as? String, writes.last?.body?["id"] as? String)
     }
 
     func testRetiredNotesCannotPublishAHeldWriteOrFollowTheNextAccount() async throws {

@@ -25,26 +25,28 @@ final class DesktopNotesModel {
     var editing: String?
     var editText = ""
     var draft = "" {
-        didSet {
-            if !draft.isEmpty { justSaved = false }
-            if !saving, let pending, oldValue.trimmingCharacters(in: .whitespacesAndNewlines) == pending.text,
-               trimmedDraft != pending.text { saveFailure = nil }
-        }
+        didSet { if !draft.isEmpty { justSaved = false } }
     }
 
     var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Preserve both identity and capture time when the reply to a write was lost.
-    private struct Submission {
+    struct Submission {
         let text: String
         let id = UUID().uuidString
         let capturedAt = Date()
         let zone = TimeZone.current
     }
     private var pending: Submission?
-    var previousFailedText: String? {
-        guard saveFailure != nil, let pending, pending.text != trimmedDraft else { return nil }
-        return pending.text
+    var previousFailure: Submission? {
+        guard !saving, let pending, pending.text != trimmedDraft else { return nil }
+        return pending
+    }
+
+    fileprivate func discardPrevious(id: String) {
+        guard previousFailure?.id == id else { return }
+        pending = nil
+        saveFailure = nil
     }
 
     func retire() {
@@ -155,7 +157,9 @@ final class DesktopNotesModel {
     func save(text submittedText: String? = nil, context: DesktopAPIContext) async {
         let text = submittedText ?? trimmedDraft
         guard context.notes === self, context.isCurrent, !text.isEmpty, !saving else { return }
-        let submitted = pending.flatMap { $0.text == text ? $0 : nil } ?? Submission(text: text)
+        // Typing while a request is in flight must never let the new draft evict a failed write.
+        guard pending == nil || pending?.text == text else { return }
+        let submitted = pending ?? Submission(text: text)
         pending = submitted
         saving = true
         saveFailure = nil
@@ -230,6 +234,7 @@ struct DesktopNotesView: View {
     @Bindable private var model: DesktopNotesModel
     private let context: DesktopAPIContext?
     @State private var deleting: NoteEntry?
+    @State private var discardingID: String?
     @FocusState private var composerFocused: Bool
 
     @MainActor init(context: DesktopAPIContext? = nil, model: DesktopNotesModel? = nil) {
@@ -299,6 +304,9 @@ struct DesktopNotesView: View {
                     .accessibilityLabel("What should Omnesis remember?").accessibilityIdentifier("notes-composer")
             }
             .padding(DesktopDesignTokens.Space.medium)
+            if let previous = model.previousFailure {
+                previousNote(previous)
+            }
             HStack(spacing: DesktopDesignTokens.Space.small) {
                 Button {
                     composerFocused = true
@@ -313,13 +321,7 @@ struct DesktopNotesView: View {
                 if model.justSaved, model.draft.isEmpty {
                     Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(DesktopTheme.success)
                         .font(DesktopDesignTokens.Typography.secondary.weight(.medium)).transition(.opacity)
-                } else if let previous = model.previousFailedText {
-                    Button("Retry previous note") {
-                        context?.run { scope in await model.save(text: previous, context: scope) }
-                    }
-                    .buttonStyle(DesktopButtonStyle())
-                    .accessibilityIdentifier("notes-retry-previous")
-                } else if let failure = model.saveFailure {
+                } else if model.previousFailure == nil, let failure = model.saveFailure {
                     Label(failure, systemImage: DesktopStatusKind.failed.symbol).foregroundStyle(DesktopTheme.danger)
                         .font(DesktopDesignTokens.Typography.secondary).lineLimit(2)
                 }
@@ -334,12 +336,12 @@ struct DesktopNotesView: View {
                             Text("Saving…")
                         }
                     } else {
-                        Text(model.saveFailure == nil || model.previousFailedText != nil ? "Save note" : "Try again")
+                        Text(model.saveFailure == nil || model.previousFailure != nil ? "Save note" : "Try again")
                     }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true))
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(model.trimmedDraft.isEmpty || model.saving || context == nil)
+                .disabled(model.trimmedDraft.isEmpty || model.saving || model.previousFailure != nil || context == nil)
                 .accessibilityIdentifier("notes-save")
             }
             .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
@@ -349,6 +351,42 @@ struct DesktopNotesView: View {
         .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)
             .strokeBorder(composerFocused ? DesktopTheme.accent.opacity(0.6) : DesktopTheme.border))
+    }
+
+    private func previousNote(_ previous: DesktopNotesModel.Submission) -> some View {
+        HStack(spacing: DesktopDesignTokens.Space.small) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("The previous note may not have saved").font(DesktopDesignTokens.Typography.body.weight(.medium))
+                Text(previous.text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .lineLimit(1).privacySensitive()
+            }
+            Spacer()
+            Button("Discard…") { discardingID = previous.id }
+                .buttonStyle(DesktopButtonStyle())
+                .accessibilityIdentifier("notes-discard-previous")
+            Button("Retry previous note") {
+                context?.run { scope in
+                    guard model.previousFailure?.id == previous.id else { return }
+                    await model.save(text: previous.text, context: scope)
+                }
+            }
+            .buttonStyle(DesktopButtonStyle(primary: true))
+            .accessibilityIdentifier("notes-retry-previous")
+        }
+        .padding(DesktopDesignTokens.Space.medium)
+        .background(DesktopTheme.surface)
+        .confirmationDialog(
+            "Discard the previous note from this Mac?",
+            isPresented: Binding(get: { discardingID != nil }, set: { if !$0 { discardingID = nil } }),
+            titleVisibility: .visible,
+            presenting: discardingID
+        ) { id in
+            Button("Discard previous note", role: .destructive) { model.discardPrevious(id: id) }
+                .accessibilityIdentifier("notes-confirm-discard")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You’ll keep your current draft. If the previous note reached your library, it will stay there.")
+        }
     }
 
     @ViewBuilder
