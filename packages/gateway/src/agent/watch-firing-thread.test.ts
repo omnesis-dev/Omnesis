@@ -26,7 +26,7 @@ import {
   watchFiringPushCopy,
   watchFiringThreadTitle,
 } from "./watch-firing-thread.js";
-import type { AgentError } from "./service.js";
+import type { AgentError, AgentServiceDeps } from "./service.js";
 import type { AgentSpendSample } from "./spend-recorder.js";
 import type { AgentEvent } from "@omnesis/core";
 
@@ -38,7 +38,21 @@ const stubSearch: SearchPort = {
 const stubDocument: DocumentPort = { fetch: async () => null };
 
 const tempDirs: string[] = [];
-afterEach(() => {
+const services: AgentService[] = [];
+
+function fixtureService(deps: AgentServiceDeps): AgentService {
+  const service = new AgentService(deps);
+  services.push(service);
+  return service;
+}
+
+async function drainServices(): Promise<void> {
+  await Promise.all(services.splice(0).map((service) => service.dispose()));
+}
+
+afterEach(async () => {
+  // sendMessage returns before transcript and summary index publication finish.
+  await drainServices();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -94,7 +108,7 @@ function makeService(turns: AgentEvent[][], sessionIds: string[] = ["S_watch"]) 
       entries: events.map((event) => ({ afterMs: 0, event })),
     })),
   });
-  const service = new AgentService({
+  const service = fixtureService({
     backendFactory: () => backend,
     ports: { search: stubSearch, document: stubDocument },
     systemPrompt: "test",
@@ -285,7 +299,9 @@ describe("openWatchFiringThread", () => {
     const { service, dir } = makeService([[textDelta(OPENING), messageEnd("end_turn")]]);
     await service.openWatchFiringThread("device:test", FIRING);
 
-    const cold = new AgentService({
+    await drainServices();
+    const store = new FsConversationStore(dir);
+    const cold = fixtureService({
       backendFactory: () =>
         new ReplayBackend({
           fixtures: [
@@ -300,7 +316,7 @@ describe("openWatchFiringThread", () => {
       systemPrompt: "test",
       sessionIdGen: () => "S_cold",
       idleTimeoutMs: 60_000,
-      store: new FsConversationStore(dir),
+      store,
     });
 
     // No anchored-thread profile is installed. A brief thread would refuse
@@ -309,15 +325,28 @@ describe("openWatchFiringThread", () => {
     expect(resumed.sessionId).toBe("S_watch");
     expect(resumed.origin).toMatchObject({ kind: "watch_firing" });
 
-    cold.sendMessage("device:test", "S_watch", "What else did she say?");
-    let record = await cold.loadConversation("S_watch");
-    for (let i = 0; i < 200 && (record?.messages.length ?? 0) < 4; i++) {
-      await new Promise((r) => setTimeout(r, 5));
-      record = await cold.loadConversation("S_watch");
+    // The transcript can be read while save is still publishing the summary
+    // index. Delay completion after the real write to reproduce that ordering.
+    const visible = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const save = store.save.bind(store);
+    vi.spyOn(store, "save").mockImplementationOnce(async (record) => {
+      await save(record);
+      visible.resolve();
+      await release.promise;
+    });
+    try {
+      cold.sendMessage("device:test", "S_watch", "What else did she say?");
+      await visible.promise;
+      const record = await cold.loadConversation("S_watch");
+      expect(JSON.stringify(record!.messages)).toContain("parking");
+      expect(record!.title).toBe("Venue booking confirmations");
+      expect(cold.cleanupFailure()).toMatchObject({ cleanupPending: true });
+    } finally {
+      release.resolve();
     }
-    expect(JSON.stringify(record!.messages)).toContain("parking");
-    // The fixed title survived the operator's reply.
-    expect(record!.title).toBe("Venue booking confirmations");
+    await drainServices();
+    expect(cold.cleanupFailure()).toBeUndefined();
   });
 
   it("withholds write tools from the unattended opening turn", async () => {
@@ -341,7 +370,7 @@ describe("openWatchFiringThread", () => {
       return original(input as never, signal as never);
     }) as typeof backend.runTurn;
 
-    const service = new AgentService({
+    const service = fixtureService({
       backendFactory: () => backend,
       ports: { search: stubSearch, document: stubDocument },
       systemPrompt: "test",
@@ -428,7 +457,7 @@ describe("openWatchFiringThread", () => {
         },
       ],
     });
-    const service = new AgentService({
+    const service = fixtureService({
       backendFactory: () => backend,
       ports: { search: stubSearch, document: stubDocument },
       systemPrompt: "test",
