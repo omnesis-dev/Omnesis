@@ -32,6 +32,11 @@ pre-commit:
       glob: "*.{ts,mts,cts,tsx,js,mjs,cjs}"
       # We deliberately do NOT run eslint on the whole repo on every commit —
       # only on staged files. The required final validation runs the full sweep.
+      # Type-aware rules load the whole program however few files are staged,
+      # and a commit of many files outgrows Node's default heap; the hook gets
+      # the heap the CI lint lane runs with.
+      env:
+        NODE_OPTIONS: --max-old-space-size=8192
       run: npx --no-install eslint --fix --no-warn-ignored {staged_files}
       stage_fixed: true
 
