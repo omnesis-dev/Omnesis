@@ -345,7 +345,8 @@ extension AccessLevelEditorView {
                     name: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
                     rules: draft.serializedRules,
                     expectedRevision: revision,
-                    expectedFilterRevisions: draft.expectedFilterRevisions
+                    expectedFilterRevisions: draft.expectedFilterRevisions,
+                    revokingWatches: original.keepsWatches && !draft.keepsWatches
                 )
             } else { _ = try await client.createLevel(
                 name: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),

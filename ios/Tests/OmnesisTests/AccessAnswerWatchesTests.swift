@@ -173,6 +173,18 @@ final class AccessAnswerWatchesTests: XCTestCase {
         XCTAssertNil(try sentAnswer(level)["watches"])
     }
 
+    func testOffToAskUsesBeforeAndAfterWatchRows() {
+        let saved = AccessConnectionFixtures.level("level-watch", name: "Watch", rules: watchesRules(.off))
+        let overview = fixtures.overview(levels: [saved])
+        let draft = AccessLevelDraft(level: saved, overview: overview, offerWatches: true)
+        var editor = AccessDraftDecisions(draft: draft, overview: overview, original: draft)
+        editor.setWatches(.ask)
+        let review = AccessLevelChangeReview(original: draft, draft: editor.draft, overview: overview)
+        XCTAssertEqual(review.changedTitles, [AccessDecisionTitle.watches])
+        XCTAssertEqual(review.before.decisionLines.last?.value, "No watches")
+        XCTAssertEqual(review.after.decisionLines.last?.value, "Keeps watches you approve.")
+    }
+
     func testBlockedChoicePointsAtTheBoundaryThatNeedsReview() throws {
         var level = decisions(prefill: watchesRules(.off), offerWatches: true)
         let blockFuture = try XCTUnwrap(level.selection(allowingNewSources: false, capability: "answer"))

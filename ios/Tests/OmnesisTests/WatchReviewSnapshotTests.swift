@@ -21,7 +21,10 @@ private actor WatchReviewSession: URLSessionLike {
         paths.append(url.path)
         let body = switch url.path {
         case "/admin/watch/watches":
-            #"{"watches":[{"id":"watch-invoices","name":"Invoices","status":"active","firings":0,"awaitingTaskConfirmation":true}]}"#
+            """
+            {"watches":[{"id":"watch-invoices","name":"Invoices","status":"active","firings":0,
+              "delivery":"agent-wake","request":"A new invoice arrives","awaitingTaskConfirmation":true}]}
+            """
         case "/admin/watch/watches/watch-invoices":
             #"{"watch":{"awaitingTaskConfirmation":true}}"#
         case "/admin/watch/watches/watch-invoices/firings": #"{"firings":[]}"#
@@ -91,6 +94,7 @@ extension PreviewSnapshotTests {
         try await Task.sleep(for: .milliseconds(600))
         for (style, suffix) in [(UIUserInterfaceStyle.dark, ""), (.light, "-light")] {
             window.overrideUserInterfaceStyle = style
+            try await Task.sleep(for: .milliseconds(350))
             window.layoutIfNeeded()
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -119,6 +123,23 @@ extension PreviewSnapshotTests {
             .navigationBarTitleDisplayMode(.inline)
         }
         snapshot(view, name: "watch-task-standalone")
+    }
+
+    func testWatchOffToAskReview() {
+        let rules: [AccessGrantRule] = [.answer(sources: .init(mode: .all, sourceIds: []), release: .unreviewed)]
+        let level = AccessConnectionFixtures.level("level-watch", name: "Studio", rules: rules)
+        let overview = AccessConnectionFixtures().overview(levels: [level])
+        let view = AccessLevelEditorView(
+            level: level,
+            overview: overview,
+            offerWatches: true,
+            previewStep: .review,
+            previewChange: { draft in
+                if let answer = draft.rule("answer") { draft.setRule(answer.replacing(watches: .ask)) }
+            }
+        )
+        .environment(AppStore.preview())
+        snapshot(view, name: "watch-off-to-ask-review")
     }
 
     func testAuditForOneWatch() {

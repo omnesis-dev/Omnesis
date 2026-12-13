@@ -24,6 +24,31 @@ final class AccessClientTests: XCTestCase {
 
     private let baseURL = URL(string: "https://gateway.example")!
 
+    func testOnlyRevocationWritesExplicitOffWithAnotherEdit() async throws {
+        let session = MockSession()
+        session.status = 409
+        let client = AccessClient(baseURL: baseURL, token: "example", session: session)
+        for revoking in [true, false] {
+            do {
+                _ = try await client.updateLevel(
+                    id: "studio",
+                    name: "Studio",
+                    rules: [.answer(sources: .init(mode: .all, sourceIds: []), release: .unreviewed), .notes],
+                    expectedRevision: 1,
+                    expectedFilterRevisions: ["answer": 0],
+                    revokingWatches: revoking
+                )
+                XCTFail("Expected a simulated conflict")
+            } catch GatewayClient.Error.serverError(let status, _) { XCTAssertEqual(status, 409) }
+            let data = try XCTUnwrap(session.requests.last?.httpBody)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let rules = try XCTUnwrap(body["rules"] as? [[String: Any]])
+            XCTAssertEqual(rules.first?["watches"] as? String, revoking ? "off" : nil)
+            XCTAssertNil(rules.last?["watches"])
+            XCTAssertNil(body["expectedFilterRevisions"])
+        }
+    }
+
     func testOnlyLegacyWatchOffersNeedAHealthVersion() async {
         let session = MockSession()
         let client = AccessClient(baseURL: baseURL, token: "example", session: session)

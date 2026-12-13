@@ -99,12 +99,23 @@ public final class AccessClient: Sendable {
         name: String,
         rules: [AccessGrantRule],
         expectedRevision: Int,
-        expectedFilterRevisions: [String: Int]
+        expectedFilterRevisions: [String: Int],
+        revokingWatches: Bool = false
     ) async throws
         -> AccessLevelSummary {
+        // A saved grant proves this gateway understands the explicit Off value.
+        // Never add it to writes from a level that has never granted Watches.
+        struct Rule: Encodable {
+            let rule: AccessGrantRule
+            let revokingWatches: Bool
+
+            func encode(to encoder: Encoder) throws {
+                try rule.encode(to: encoder, revokingWatches: revokingWatches)
+            }
+        }
         struct Body: Encodable {
             let name: String
-            let rules: [AccessGrantRule]
+            let rules: [Rule]
             let expectedRevision: Int
             let expectedFilterRevisions: [String: Int]?
         }
@@ -117,7 +128,7 @@ public final class AccessClient: Sendable {
             path: "/admin/access/levels/\(percentEncode(id))",
             body: encoder.encode(Body(
                 name: name,
-                rules: rules,
+                rules: rules.map { Rule(rule: $0, revokingWatches: revokingWatches) },
                 expectedRevision: expectedRevision,
                 expectedFilterRevisions: checksFilters ? expectedFilterRevisions : nil
             ))

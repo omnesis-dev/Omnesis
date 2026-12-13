@@ -242,18 +242,21 @@ final class GatewayLiveE2ETests: XCTestCase {
             XCTAssertEqual(decisions.watches, expected)
             XCTAssertEqual(decisions.decisionLines.last?.step, .watches)
             decisions.setWatches(permission)
+            if permission == .off { decisions.setHeld("notes", true) }
             _ = try await access.updateLevel(
                 id: level.id,
                 name: level.name,
                 rules: XCTUnwrap(decisions.sendableRules),
                 expectedRevision: level.revision,
-                expectedFilterRevisions: draft.expectedFilterRevisions
+                expectedFilterRevisions: draft.expectedFilterRevisions,
+                revokingWatches: draft.keepsWatches && !decisions.draft.keepsWatches
             )
             expected = permission
         }
         let latest = try await access.overview()
         let saved = try XCTUnwrap(latest.levels.first { $0.id == created.id })
         XCTAssertFalse(AccessLevelDraft(level: saved, overview: latest).keepsWatches)
+        XCTAssertTrue(saved.rules.contains(.notes))
         try await access.deleteLevel(id: created.id)
 
         let watches = WatchesClient(baseURL: baseURL, token: apiKey, session: session)
