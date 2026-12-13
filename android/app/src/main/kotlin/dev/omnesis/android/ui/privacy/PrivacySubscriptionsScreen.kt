@@ -618,6 +618,8 @@ internal fun watchRequestDecidedLine(detail: PrivacySubscriptionApprovalDetail):
         PrivacyWatchDecision.OWNER_DECLINED -> R.string.watch_request_you_denied
         PrivacyWatchDecision.POLICY_ALLOWED -> R.string.watch_request_policy_approved
         PrivacyWatchDecision.POLICY_REFUSED -> R.string.watch_request_policy_denied
+        PrivacyWatchDecision.HOOK_APPROVED -> R.string.watch_request_hook_approved
+        PrivacyWatchDecision.HOOK_DECLINED -> R.string.watch_request_hook_denied
         PrivacyWatchDecision.EXPIRED -> R.string.watch_request_expired
         // A decision with no recorded decider names nobody; the outcome chip above says what it was.
         PrivacyWatchDecision.APPROVED, PrivacyWatchDecision.NOT_ALLOWED,

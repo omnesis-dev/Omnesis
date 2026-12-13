@@ -39,6 +39,8 @@ internal enum class PrivacyWatchDecision {
     POLICY_REFUSED,
     OWNER_APPROVED,
     OWNER_DECLINED,
+    HOOK_APPROVED,
+    HOOK_DECLINED,
 
     /**
      * Approved or denied with no recorded decider: the outcome is known, who made it is not, so
@@ -67,11 +69,13 @@ internal fun privacyWatchDecision(
     "approved" -> when (resolvedBy) {
         PrivacySubscriptionResolver.POLICY -> PrivacyWatchDecision.POLICY_ALLOWED
         PrivacySubscriptionResolver.OWNER, PrivacySubscriptionResolver.OPERATOR -> PrivacyWatchDecision.OWNER_APPROVED
+        PrivacySubscriptionResolver.HOOK -> PrivacyWatchDecision.HOOK_APPROVED
         null -> PrivacyWatchDecision.APPROVED
     }
     "denied" -> when (resolvedBy) {
         PrivacySubscriptionResolver.POLICY -> PrivacyWatchDecision.POLICY_REFUSED
         PrivacySubscriptionResolver.OWNER, PrivacySubscriptionResolver.OPERATOR -> PrivacyWatchDecision.OWNER_DECLINED
+        PrivacySubscriptionResolver.HOOK -> PrivacyWatchDecision.HOOK_DECLINED
         null -> PrivacyWatchDecision.NOT_ALLOWED
     }
     "expired" -> PrivacyWatchDecision.EXPIRED
@@ -95,6 +99,8 @@ internal fun privacyWatchDecisionDisplay(decision: PrivacyWatchDecision): Privac
     PrivacyWatchDecision.POLICY_REFUSED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Refused by your privacy policy")
     PrivacyWatchDecision.OWNER_APPROVED -> PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "You approved")
     PrivacyWatchDecision.OWNER_DECLINED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "You declined")
+    PrivacyWatchDecision.HOOK_APPROVED -> PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Approved by the approval service")
+    PrivacyWatchDecision.HOOK_DECLINED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Denied by the approval service")
     PrivacyWatchDecision.APPROVED -> PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Approved")
     PrivacyWatchDecision.NOT_ALLOWED -> PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Not allowed")
     PrivacyWatchDecision.WAITING -> PrivacyOutcomeDisplay(PrivacyTone.REVIEW, "Waiting for you")

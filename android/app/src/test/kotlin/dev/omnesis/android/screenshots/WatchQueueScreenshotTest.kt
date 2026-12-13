@@ -303,6 +303,27 @@ class WatchQueueScreenshotTest {
         )
     }
 
+    @Test fun watchRequestServiceApprovedLight() = capture("watch-request-service-approved-light", dark = false) {
+        serviceDecision("approved")
+    }
+
+    @Test fun watchRequestServiceDeniedDark() = capture("watch-request-service-denied-dark", dark = true) {
+        serviceDecision("denied")
+    }
+
+    @Composable
+    private fun serviceDecision(status: String) {
+        PrivacySubscriptionApprovalContent(
+            state = PrivacySubscriptionApprovalUiState(
+                loading = false, detail = decided.copy(status = status, resolvedBy = PrivacySubscriptionResolver.HOOK),
+            ),
+            onBack = {},
+            onRetry = {},
+            onApprove = {},
+            onDeny = {},
+        )
+    }
+
     private companion object {
         const val NOW = 1_782_000_200_000L
     }

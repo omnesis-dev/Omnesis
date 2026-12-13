@@ -8,7 +8,6 @@ import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.WatchRecordDto
-import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.WatchActivityWatch
 import dev.omnesis.android.transport.dto.WatchAgentActivity
 import java.time.Instant
@@ -274,32 +273,15 @@ fun watchReviewQuote(approval: PrivacySubscriptionApprovalSummary): String =
  * said to be unknown.
  */
 fun watchReviewStatus(approval: PrivacySubscriptionApprovalSummary): AuditStatus {
-    val by = approval.resolvedBy
-    val owner = by == PrivacySubscriptionResolver.OWNER || by == PrivacySubscriptionResolver.OPERATOR
-    return when (approval.status) {
-        "pending" -> AuditStatus(
-            if (approval.reviewed) "Your privacy policy asks you" else "Waiting for you",
-            AuditTone.KEPT,
-        )
-        "approved" -> AuditStatus(
-            when {
-                by == PrivacySubscriptionResolver.POLICY -> "Allowed by your privacy policy"
-                owner -> "You approved"
-                else -> "Approved"
-            },
-            AuditTone.DONE,
-        )
-        "denied" -> AuditStatus(
-            when {
-                by == PrivacySubscriptionResolver.POLICY -> "Refused by your privacy policy"
-                owner -> "You declined"
-                else -> "Not allowed"
-            },
-            AuditTone.KEPT,
-        )
-        "expired" -> AuditStatus("Expired without a decision", AuditTone.NEUTRAL)
-        else -> AuditStatus("Unknown", AuditTone.NEUTRAL)
+    val decision = privacyWatchDecision(approval)
+    if (decision == PrivacyWatchDecision.UNKNOWN) return AuditStatus("Unknown", AuditTone.NEUTRAL)
+    val display = privacyWatchDecisionDisplay(decision)
+    val tone = when (approval.status) {
+        "approved" -> AuditTone.DONE
+        "expired" -> AuditTone.NEUTRAL
+        else -> AuditTone.KEPT
     }
+    return AuditStatus(display.label, tone)
 }
 
 /* ── Watch activity ──────────────────────────────────────────────────────── */

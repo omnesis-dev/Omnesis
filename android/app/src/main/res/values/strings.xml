@@ -438,6 +438,8 @@
     <string name="watch_review_request">Review request</string>
     <string name="watch_request_you_approved">You approved this watch request.</string>
     <string name="watch_request_you_denied">You denied this watch request.</string>
+    <string name="watch_request_hook_approved">Your approval service approved this watch request.</string>
+    <string name="watch_request_hook_denied">Your approval service denied this watch request.</string>
     <string name="watch_request_policy_approved">Your privacy policy approved this watch request.</string>
     <string name="watch_request_policy_denied">Your privacy policy denied this watch request.</string>
     <string name="watch_request_expired">This watch request expired before you decided.</string>

@@ -199,6 +199,14 @@ class AuditTimelineTest {
             AuditStatus("Refused by your privacy policy", AuditTone.KEPT),
             watchReviewStatus(request.copy(status = "denied", resolvedBy = PrivacySubscriptionResolver.POLICY)),
         )
+        assertEquals(
+            AuditStatus("Approved by the approval service", AuditTone.DONE),
+            watchReviewStatus(request.copy(status = "approved", resolvedBy = PrivacySubscriptionResolver.HOOK)),
+        )
+        assertEquals(
+            AuditStatus("Denied by the approval service", AuditTone.KEPT),
+            watchReviewStatus(request.copy(status = "denied", resolvedBy = PrivacySubscriptionResolver.HOOK)),
+        )
         assertEquals(AuditTone.NEUTRAL, watchReviewStatus(request.copy(status = "expired")).tone)
         assertEquals(AuditStatus("Unknown", AuditTone.NEUTRAL), watchReviewStatus(request.copy(status = "later")))
     }

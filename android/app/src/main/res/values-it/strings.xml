@@ -439,6 +439,8 @@
     <string name="watch_review_request">Esamina la richiesta</string>
     <string name="watch_request_you_approved">Hai approvato questa richiesta di watch.</string>
     <string name="watch_request_you_denied">Hai rifiutato questa richiesta di watch.</string>
+    <string name="watch_request_hook_approved">Il tuo servizio di approvazione ha approvato questa richiesta di watch.</string>
+    <string name="watch_request_hook_denied">Il tuo servizio di approvazione ha rifiutato questa richiesta di watch.</string>
     <string name="watch_request_policy_approved">La tua policy sulla privacy ha approvato questa richiesta di watch.</string>
     <string name="watch_request_policy_denied">La tua policy sulla privacy ha rifiutato questa richiesta di watch.</string>
     <string name="watch_request_expired">Questa richiesta di watch è scaduta prima della tua decisione.</string>

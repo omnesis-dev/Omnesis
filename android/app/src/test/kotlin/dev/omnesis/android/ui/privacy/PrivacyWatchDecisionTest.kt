@@ -68,6 +68,8 @@ class PrivacyWatchDecisionTest {
             PrivacyWatchDecision.POLICY_REFUSED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Refused by your privacy policy"),
             PrivacyWatchDecision.OWNER_APPROVED to PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "You approved"),
             PrivacyWatchDecision.OWNER_DECLINED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "You declined"),
+            PrivacyWatchDecision.HOOK_APPROVED to PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Approved by the approval service"),
+            PrivacyWatchDecision.HOOK_DECLINED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Denied by the approval service"),
             PrivacyWatchDecision.APPROVED to PrivacyOutcomeDisplay(PrivacyTone.RELEASED, "Approved"),
             PrivacyWatchDecision.NOT_ALLOWED to PrivacyOutcomeDisplay(PrivacyTone.KEPT, "Not allowed"),
             PrivacyWatchDecision.WAITING to PrivacyOutcomeDisplay(PrivacyTone.REVIEW, "Waiting for you"),
@@ -112,6 +114,8 @@ class PrivacyWatchDecisionTest {
         assertEquals(R.string.watch_request_you_denied, line("denied", PrivacySubscriptionResolver.OPERATOR))
         assertEquals(R.string.watch_request_policy_approved, line("approved", policy))
         assertEquals(R.string.watch_request_policy_denied, line("denied", policy))
+        assertEquals(R.string.watch_request_hook_approved, line("approved", PrivacySubscriptionResolver.HOOK))
+        assertEquals(R.string.watch_request_hook_denied, line("denied", PrivacySubscriptionResolver.HOOK))
         assertEquals(R.string.watch_request_expired, line("expired", null))
         assertEquals(null, line("pending", null))
         assertEquals(null, line("approved", null))
