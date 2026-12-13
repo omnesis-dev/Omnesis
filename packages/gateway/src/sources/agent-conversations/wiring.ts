@@ -16,7 +16,9 @@ import { createHash } from "node:crypto";
 
 import { createLogger, localDayKey, type ConversationAuthor } from "@omnesis/core";
 
-import { seedHarnessSourceMeta } from "./meta.js";
+import { SourceId } from "@omnesis/types";
+import { getSource, isSourceRemoved } from "../../data/repositories/SourceRepository.js";
+import { seedHarnessSourceMeta, sourceIdFor } from "./meta.js";
 import { AgentConversationsUpserter, type AgentConversationsUpserterDeps } from "./upsert.js";
 import {
   insertAgentMessage,
@@ -36,6 +38,8 @@ export interface AgentConversationsBootDeps {
   readDb: Database.Database;
   ingest: (docs: DocumentInput[]) => Promise<unknown>;
   deleteByIds: (providerId: string, sourceId: string, externalIds: string[]) => Promise<unknown>;
+  /** Boot replay waits for verified capacity without blocking shutdown or live pushes. */
+  whenGrowthAllowed?: Promise<void>;
   debounceMs?: number;
   scheduler?: AgentConversationsUpserterDeps["scheduler"];
 }
@@ -70,7 +74,13 @@ export interface AgentConversationsRuntime {
 export function bootAgentConversations(
   deps: AgentConversationsBootDeps,
 ): AgentConversationsRuntime {
+  // A plugin-only harness has no collector registration, which is valid.
+  const canProject = (harness: string): boolean => {
+    const id = SourceId(sourceIdFor(harness));
+    return !isSourceRemoved(deps.readDb, id) && getSource(deps.readDb, id)?.enabled !== false;
+  };
   const upserter = new AgentConversationsUpserter({
+    canProject,
     listBucket: (b) => listBucketMessages(deps.readDb, b),
     ingest: deps.ingest,
     deleteDayDoc: async (providerId, sourceId, externalId) => {
@@ -90,8 +100,8 @@ export function bootAgentConversations(
     if (seededHarnesses.has(harness)) return;
     seededHarnesses.add(harness);
     seedPromises.push(
-      seedHarnessSourceMeta(deps.writeGate, harness).catch((err) =>
-        log.warn(`source-meta seed for ${harness} threw: ${(err as Error).message ?? err}`),
+      seedHarnessSourceMeta(deps.writeGate, harness).catch(() =>
+        log.warn("Source metadata seed failed"),
       ),
     );
   };
@@ -103,14 +113,20 @@ export function bootAgentConversations(
   //
   // See #83 — this walks the whole ledger, so its cost grows with how long
   // the install has had a harness connected rather than with what changed.
-  const reconciled = Promise.resolve()
+  let disposed = false;
+  void Promise.resolve(deps.whenGrowthAllowed)
     .then(() => {
+      if (disposed) return;
+      // An owner may pause or remove a source while capacity is unavailable.
+      const eligible = new Map<string, boolean>();
       for (const bucket of listAllBuckets(deps.readDb)) {
+        if (!eligible.has(bucket.harness)) eligible.set(bucket.harness, canProject(bucket.harness));
+        if (!eligible.get(bucket.harness)) continue;
         seedHarness(bucket.harness);
         upserter.enqueue(bucket);
       }
     })
-    .catch((err) => log.warn(`boot reconciliation threw: ${(err as Error).message ?? err}`));
+    .catch(() => log.warn("Boot reconciliation failed"));
 
   return {
     ingest: async (messages) => {
@@ -139,11 +155,15 @@ export function bootAgentConversations(
       return { accepted, buckets: touched.size };
     },
     flushAll: async () => {
-      await reconciled;
+      // Drain any already-admitted replay, never wait for disk recovery.
+      await Promise.resolve();
       await Promise.all(seedPromises);
       await upserter.flushAll();
     },
-    dispose: () => upserter.dispose(),
+    dispose: () => {
+      disposed = true;
+      upserter.dispose();
+    },
   };
 }
 
