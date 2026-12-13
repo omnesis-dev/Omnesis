@@ -53,6 +53,7 @@ export default defineConfig({
       "scripts/nx/**/*.test.mjs",
       "scripts/build-projects.test.mjs",
       "scripts/pii-scan.test.mjs",
+      "scripts/test-stability.test.mjs",
       "scripts/text-files.test.mjs",
       "scripts/typecheck-lanes.test.mjs",
       "scripts/dev-scripts-smoke.test.mjs",

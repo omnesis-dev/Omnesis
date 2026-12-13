@@ -65,6 +65,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "privacy:scan": "node scripts/pii-scan.mjs --all",
+    "test-stability:check": "node scripts/test-stability.mjs",
     "audit:prod": "node scripts/audit-prod.mjs",
     "prepare": "lefthook install || true",
     "gateway": "tsx packages/gateway/src/index.ts",
