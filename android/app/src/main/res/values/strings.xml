@@ -470,6 +470,16 @@
         <item quantity="one">%1$s record cannot be checked and stays hidden.</item>
         <item quantity="other">%1$s records cannot be checked and stay hidden.</item>
     </plurals>
+    <plurals name="access_filter_preview_older">
+        <item quantity="one">%1$s record is missing up-to-date details for this filter, so agents can’t see it.</item>
+        <item quantity="other">%1$s records are missing up-to-date details for this filter, so agents can’t see them.</item>
+    </plurals>
+    <plurals name="access_filter_preview_unmatched">
+        <item quantity="one">Omnesis can’t tell whether %1$s record matches this filter, so it stays hidden.</item>
+        <item quantity="other">Omnesis can’t tell whether %1$s records match this filter, so they stay hidden.</item>
+    </plurals>
+    <string name="access_filter_coverage">What does this sync cover?</string>
+    <string name="access_filter_hide_coverage">Hide sync details</string>
     <string name="access_filter_inspect">Inspect hidden records</string>
     <string name="access_filter_unchecked_title">Records kept hidden</string>
     <string name="access_filter_unchecked_older">Not refreshed by the latest read</string>

@@ -157,7 +157,8 @@ class AccessLevelScreenshotTest {
                 val unchecked = hiddenCounts[account.id]
                 if (!connected) return readyPreview(account.id, 0, 0, matched.map { FilterPreviewItem(it, listed.getValue(it).label, 0) }).copy(connected = false)
                 return readyPreview(account.id, total, total - hidden, matched.map { FilterPreviewItem(it, listed.getValue(it).label, listed.getValue(it).count!!) }, unchecked?.tooOldText, unchecked?.unmatchedText)
-                    .copy(tooOld = unchecked?.tooOld ?: 0, unmatched = unchecked?.unmatched ?: 0)
+                    .copy(tooOld = unchecked?.tooOld ?: 0, unmatched = unchecked?.unmatched ?: 0,
+                        rereadLimit = "Only items in the active folder are included.".takeIf { (unchecked?.tooOld ?: 0) > 0 })
             }
             override suspend fun options(sourceId: String, field: String, query: String, parentId: String?, device: String?, cursor: String?): FilterOptions {
                 val options = when (field) {

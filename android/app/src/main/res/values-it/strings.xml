@@ -471,6 +471,16 @@
         <item quantity="one">%1$s record non può essere verificato e resta nascosto.</item>
         <item quantity="other">%1$s record non possono essere verificati e restano nascosti.</item>
     </plurals>
+    <plurals name="access_filter_preview_older">
+        <item quantity="one">Per %1$s elemento mancano dati aggiornati per applicare il filtro, quindi gli agenti non possono vederlo.</item>
+        <item quantity="other">Per %1$s elementi mancano dati aggiornati per applicare il filtro, quindi gli agenti non possono vederli.</item>
+    </plurals>
+    <plurals name="access_filter_preview_unmatched">
+        <item quantity="one">Omnesis non può stabilire se %1$s elemento corrisponde al filtro, quindi lo mantiene nascosto.</item>
+        <item quantity="other">Omnesis non può stabilire se %1$s elementi corrispondono al filtro, quindi li mantiene nascosti.</item>
+    </plurals>
+    <string name="access_filter_coverage">Cosa include questa sincronizzazione?</string>
+    <string name="access_filter_hide_coverage">Nascondi i dettagli della sincronizzazione</string>
     <string name="access_filter_inspect">Esamina i record nascosti</string>
     <string name="access_filter_unchecked_title">Record mantenuti nascosti</string>
     <string name="access_filter_unchecked_older">Non aggiornato dall’ultima lettura</string>
