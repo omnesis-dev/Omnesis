@@ -36,8 +36,25 @@ class AccessAuthorizationReviewTest {
     private val proposal = AccessConnectionProposal(defaultName = "Northstar Assistant", defaultLevelName = "Northstar Assistant")
     private val pills = hasContentDescription("Answer and Direct allowed, Notes not allowed")
 
-    private fun show(form: AccessAuthorizationForm) = compose.setContent {
-        CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme { ReviewStep(request, overview, form) } }
+    private fun show(form: AccessAuthorizationForm, data: AccessOverview = overview) = compose.setContent {
+        CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme { ReviewStep(request, data, form) } }
+    }
+
+    @Test fun anExistingLevelShowsItsSavedFiltersEvenWhenLabIsOff() = showSavedFilter(replacing = false)
+    @Test fun aReplacementShowsItsSavedFiltersEvenWhenLabIsOff() = showSavedFilter(replacing = true)
+
+    private fun showSavedFilter(replacing: Boolean) {
+        val ref = FilterRef.person("Jamie Lopez", listOf(FilterIdentifier("email", "jamie@example.org")))
+        val policy = SourceFilter(source.id, FilterAudience(level.id, "answer"), listOf(FilterRule(listOf(ref), "hide")), "share")
+        val filtered = listOf(rules.first().copy(scopePolicies = listOf(policy), filterRevision = 1))
+        val grant = AccessGrantSummary("grant", "Research", 1, filtered, emptyList(), levelId = level.id)
+        val principal = AccessPrincipalSummary("principal", "Example connection", "interactive", listOf(grant))
+        val data = overview.copy(principals = listOf(principal), levels = listOf(level.copy(rules = filtered)))
+        val initial = AccessAuthorizationForm.initial(request, data, proposal, nowMillis = 0)
+        show(initial.copy(connection = initial.connection!!.copy(levelId = level.id, replacing = replacing, connectionId = principal.id)), data)
+        compose.onNodeWithText("1 account selected · 1 filtered").assertExists()
+        compose.onNodeWithText("Answer · Mail · reader@example.org").assertExists()
+        compose.onNodeWithText("Hide matching content · 1 item").assertExists()
     }
 
     @Test fun aNewLevelShowsItsPillsOnlyOnItsPermissionsRow() {

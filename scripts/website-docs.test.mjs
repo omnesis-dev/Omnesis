@@ -193,6 +193,8 @@ describe("website docs", () => {
     }
     expect(idsOf("experimental.html").has("gateway-dictation")).toBe(false);
     expect(idsOf("apps.html").has("gateway-dictation")).toBe(true);
+    expect(idsOf("experimental.html").has("source-filters")).toBe(false);
+    expect(idsOf("connect.html").has("source-filters")).toBe(true);
     expect(idsOf("experimental.html").has("plaid")).toBe(false);
     expect(idsOf("sources.html").has("plaid")).toBe(true);
     expect(idsOf("sources.html").has("local-files")).toBe(true);
@@ -203,7 +205,6 @@ describe("website docs", () => {
     const subnav = sidebar.match(/<ul class="side-sub">[\s\S]*?<\/ul>/)?.[0] ?? "";
     expect([...subnav.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "#realtime-voice",
-      "#source-filters",
       "#browser-extension",
       "#recordings",
       "#brain",

@@ -91,7 +91,7 @@ class AppUsageSyncCoordinator(
      * the identity of a stuck push, since only a push that gets through moves
      * it — and [to] the cursor that resumes after the window.
      */
-    private data class WindowPush(val from: AppUsageCursor, val to: AppUsageCursor, val rows: Int)
+    private data class WindowPush(val from: AppUsageCursor, val to: AppUsageCursor, val rows: Int, val writeEpoch: Long?)
 
     private val inFlightLock = Any()
     private var inFlight: CompletableDeferred<SyncResult>? = null
@@ -192,7 +192,7 @@ class AppUsageSyncCoordinator(
             val outcome = sourceFactory().sync(loaded, reporter)
             val analyticsRowCount = outcome.sessionRows.size + outcome.dailyRows.size
             if (analyticsRowCount > 0 || outcome.documents.isNotEmpty()) {
-                pushed = WindowPush(from = loaded, to = outcome.cursor, rows = analyticsRowCount)
+                pushed = WindowPush(from = loaded, to = outcome.cursor, writeEpoch = existing?.wipeEpoch, rows = analyticsRowCount)
             }
             if (outcome.rebuiltDates.isNotEmpty()) {
                 reporter.phase("sending", "Sending", analyticsRowCount + outcome.documents.size)
@@ -221,12 +221,12 @@ class AppUsageSyncCoordinator(
             // against, and any run it had accumulated is retired.
             if (pushed != null) settings.pushRefusals.blocked = false
             pushed = null
-            settings.pushRefusals.clearRun(windowKey(loaded))
+            settings.pushRefusals.clearRun(windowKey(loaded), existing?.wipeEpoch)
 
             // The gateway's last-synced time and the source's label/icon come
             // from this row, so a pass that moved nothing still writes it —
             // otherwise a phone with no usage history yet reads as never synced.
-            persistCursor(outcome.cursor)
+            persistCursor(outcome.cursor, existing?.wipeEpoch)
 
             reporter.completed(processed)
             return SyncResult.Success(processed)
@@ -258,8 +258,8 @@ class AppUsageSyncCoordinator(
      */
     private suspend fun giveUp(push: WindowPush) {
         val now = clock()
-        if (!settings.pushRefusals.noteRefusal(windowKey(push.from), now)) return
-        persistCursor(push.to)
+        if (!settings.pushRefusals.noteRefusal(windowKey(push.from), now, push.writeEpoch)) return
+        persistCursor(push.to, push.writeEpoch)
         val marker = settings.pushRefusals.recordSkipped(describe(push), now)
         Log.w(TAG, "Skipped ${marker.unit} after ${marker.refusals} refusals; later usage can sync again")
     }
@@ -335,10 +335,11 @@ class AppUsageSyncCoordinator(
         return SyncResult.SourceRemoved("App Usage was removed in Omnesis")
     }
 
-    private suspend fun persistCursor(cursor: AppUsageCursor) {
+    private suspend fun persistCursor(cursor: AppUsageCursor, writeEpoch: Long?) {
         analytics.setSyncState(
             SOURCE_ID,
             SyncStateBody(
+                writeEpoch = writeEpoch,
                 cursor = cursor.toJsonElement(),
                 label = SOURCE_LABEL,
                 icon = APP_USAGE_ICON_DATA_URI,

@@ -335,6 +335,42 @@ extension AccessSourceFilterClientTests {
         XCTAssertFalse(AccessLevelUsage(agents: audit.levels[1].agents).inUse)
     }
 
+    func testUnfilteredWritesUseLegacyShapeAndFirstFilterStillChecksRevisionZero() async throws {
+        let session = Session()
+        session.status = 409
+        let access = try client(session)
+        let all = AccessSourceBoundary(mode: .all, sourceIds: [])
+        let plain = AccessGrantRule.direct(sources: all, filterRevision: 0)
+        let policy = ScopePolicy.empty(sourceId: "archive:one", levelId: "example", capability: "direct")
+        let filtered = AccessGrantRule.direct(sources: all, scopePolicies: [policy])
+        for rule in [plain, filtered] {
+            do {
+                _ = try await access.updateLevel(
+                    id: "example", name: "Reading", rules: [rule], expectedRevision: 3, expectedFilterRevisions: ["direct": 0]
+                )
+                XCTFail("Expected the simulated revision conflict")
+            } catch GatewayClient.Error.serverError(let status, _) { XCTAssertEqual(status, 409) }
+        }
+        do {
+            _ = try await access.createLevel(name: "Reading", rules: [plain])
+            XCTFail("Expected the simulated revision conflict")
+        } catch GatewayClient.Error.serverError(let status, _) { XCTAssertEqual(status, 409) }
+        let bodies = try session.requests.map { request in
+            try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        }
+        XCTAssertEqual(bodies.count, 3)
+        XCTAssertEqual(Set(bodies[0].keys), ["name", "rules", "expectedRevision"])
+        XCTAssertEqual(Set(bodies[2].keys), ["name", "rules"])
+        for body in [bodies[0], bodies[2]] {
+            let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
+            XCTAssertEqual(Set(rule.keys), ["capability", "sources"])
+        }
+        XCTAssertEqual(bodies[1]["expectedFilterRevisions"] as? [String: Int], ["direct": 0])
+        let firstFilter = try XCTUnwrap((bodies[1]["rules"] as? [[String: Any]])?.first)
+        XCTAssertEqual(firstFilter["filterRevision"] as? Int, 0)
+        XCTAssertNotNil(firstFilter["scopePolicies"])
+    }
+
     func testLevelUpdateCarriesBothPreviousFilterRevisionsIncludingRemovedCapabilities() async throws {
         let session = Session()
         session.status = 409

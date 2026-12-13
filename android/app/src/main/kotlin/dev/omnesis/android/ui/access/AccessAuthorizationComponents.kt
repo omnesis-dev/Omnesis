@@ -57,7 +57,7 @@ internal fun ReviewStep(
                 capabilities = AccessCapabilityHoldings.of(review.rules).takeIf { title == levelTitle && !decides }) { connection?.let(change) }
         }
         // An existing level is listed read-only under its row, decision by decision as the level page states them.
-        if (!decides && review.accessLevel != null && review.replaces == null) {
+        if (!decides && (review.replaces == null || review.rules.any { it.scopePolicies.isNotEmpty() })) {
             val decisions = levelDecisions("", review.rules, overview, directLinkedIn(review.rules)).filter { it.page != AccessLevelPage.NAME && it.page != AccessLevelPage.PERMISSIONS }
             decisions.forEachIndexed { index, decision -> AccessDecisionRow(decision, last = index == decisions.lastIndex) }
         }
@@ -66,6 +66,16 @@ internal fun ReviewStep(
                 else positions.firstOrNull { it.dataPage == page } ?: positions.firstOrNull { it.dataPage != null && it.dataPage.capability() == page.capability() }
             target?.let(change)
         })
+        // The sign-in can inherit restrictions from a level or an existing connection, even with Lab off.
+        review.rules.forEach { rule ->
+            rule.scopePolicies.filter { sourceAllowed(rule.sources, it.sourceId) }.forEach { policy ->
+                val source = overview.sources.firstOrNull { it.id == policy.sourceId } ?: disconnectedAccount(policy.sourceId)
+                AccessGap(OmSpacing.lg)
+                AccessSectionHeading("${rule.capability.title} · ${source.accountName().line}")
+                AccessGap(AccessUi.HeadingGap)
+                AccessPill(scopePolicySummary(policy), scopePolicyTone(policy))
+            }
+        }
         AccessGap(OmSpacing.lg)
         sharedLevelFootnote(review.otherConnections)?.let {
             AccessDetailText(it)

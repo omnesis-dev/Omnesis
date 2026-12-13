@@ -266,8 +266,14 @@ val FilterRef.entryWeight: Int get() = if (isPerson) identifiers?.size ?: 0 else
 @Serializable data class AccessLevelCreateBody(val name: String, val rules: List<AccessGrantRule>)
 @Serializable data class AccessLevelUpdateBody(
     val name: String, val rules: List<AccessGrantRule>, val expectedRevision: Int,
-    val expectedFilterRevisions: Map<String, Int>,
-)
+    val expectedFilterRevisions: Map<String, Int>? = null,
+) {
+    /** Gateways predating filters reject unknown properties, including an all-zero revision map. */
+    fun forGateway(): AccessLevelUpdateBody =
+        if (expectedFilterRevisions.orEmpty().values.any { it != 0 } ||
+            rules.any { it.scopePolicies.isNotEmpty() || (it.filterRevision ?: 0) != 0 }) this
+        else copy(expectedFilterRevisions = null, rules = rules.map { it.copy(filterRevision = null) })
+}
 @Serializable data class AccessLevelReply(val level: AccessLevelSummary)
 
 /** Owner-only, read-only inspection of the records a filter cannot judge. */

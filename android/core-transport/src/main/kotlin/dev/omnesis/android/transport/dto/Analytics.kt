@@ -154,6 +154,8 @@ data class SyncStateBody(
     val label: String? = null,
     val icon: String? = null,
     val family: SourceFamilyBody? = null,
+    /** Echo the generation read before this pass, including zero. */
+    val writeEpoch: Long? = null,
 )
 
 /** See [SyncStateBody.family]. */
@@ -168,6 +170,15 @@ data class SyncStateResponse(
     val cursor: JsonElement? = null,
     val lastSyncedAt: String? = null,
     val hasMore: Boolean? = null,
+    /** Present even on a reset row with a null cursor. Older gateways may omit it. */
+    val wipeEpoch: Long? = null,
+)
+
+/** POST /sync-state/:sourceId in gateway http/routes/documents.ts can decline a write with HTTP 200. */
+@Serializable
+internal data class SyncStateWriteResponse(
+    val ok: Boolean,
+    val rejected: Boolean = false,
 )
 
 /**

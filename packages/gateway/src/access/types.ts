@@ -536,6 +536,8 @@ export type AuthorizationRequestDecisionInput = {
   approvalId: string;
   decision: "approve" | "deny";
   selection?: AuthorizationDecisionSelection;
+  /** Legacy mobile reviews show only whole sources, omitting filtered accounts. */
+  legacySourceReview?: boolean;
   actorTokenId: string;
 };
 

@@ -38,7 +38,6 @@ import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { filterFieldsFor } from "@omnesis/gateway/src/access/filter-fields.js";
 import { directoryFilterId } from "@omnesis/source-sdk";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 
 type Db = Parameters<typeof filterFieldsFor>[0];
@@ -260,7 +259,6 @@ describe("filter details: the folders of local files and coding sessions", () =>
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       universe: "folder-filters",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     harness.onStatusChange((change) => {

@@ -122,6 +122,14 @@ extension AccessGrantRule: Codable {
 
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
+        func encodeFilters(_ revision: Int?, _ policies: [ScopePolicy]) throws {
+            if !policies.isEmpty {
+                try values.encode(revision ?? 0, forKey: .filterRevision)
+                try values.encode(policies, forKey: .scopePolicies)
+            } else if let revision, revision != 0 {
+                try values.encode(revision, forKey: .filterRevision)
+            }
+        }
         switch self {
         case .notes:
             try values.encode(Capability.notes, forKey: .capability)
@@ -129,13 +137,11 @@ extension AccessGrantRule: Codable {
         case .direct(let sources, let revision, let policies):
             try values.encode(Capability.direct, forKey: .capability)
             try values.encode(sources, forKey: .sources)
-            try values.encodeIfPresent(revision ?? (policies.isEmpty ? nil : 0), forKey: .filterRevision)
-            if !policies.isEmpty { try values.encode(policies, forKey: .scopePolicies) }
+            try encodeFilters(revision, policies)
         case .answer(let sources, let release, let watches, let revision, let policies):
             try values.encode(Capability.answer, forKey: .capability)
             try values.encode(sources, forKey: .sources)
-            try values.encodeIfPresent(revision ?? (policies.isEmpty ? nil : 0), forKey: .filterRevision)
-            if !policies.isEmpty { try values.encode(policies, forKey: .scopePolicies) }
+            try encodeFilters(revision, policies)
             try values.encode(release, forKey: .release)
             if watches != .off {
                 try values.encode(watches, forKey: .watches)

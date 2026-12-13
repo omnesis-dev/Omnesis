@@ -13,6 +13,7 @@ import { DEFAULT_PRIVACY_POLICY_FAMILY_ID } from "@omnesis/types/privacy";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ClientAssertionVerifier } from "../../access/client-assertion.js";
+import { PARLEY_PROFILE, publishProfile, publishList } from "../../access/filter-test-utils.js";
 import { AccessService } from "../../access/service.js";
 import { createExecutionBinding } from "../../access/store.js";
 import { authorizeInteractiveAccess } from "../../access/test-utils.js";
@@ -1311,6 +1312,77 @@ describe("MCP OAuth access routes", () => {
     });
     expect(revoked.status).toBe(200);
     expect(lookupAccess()).toBeNull();
+  });
+
+  test("an older phone cannot approve a filtered account missing from its review", async () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    const device = createDevice(db, { name: "Synthetic collector", kind: "collector" }).id;
+    const sourceId = "parley:one";
+    db.prepare(
+      "INSERT INTO sources (id, type, account_id, device_id, created_at, updated_at) VALUES (?, 'parley', ?, ?, 1, 1)",
+    ).run(sourceId, sourceId, device);
+    publishProfile(db, "parley", 1, PARLEY_PROFILE);
+    publishList(db, { sourceId, field: "extra.chatId" }, [{ id: "team", label: "Studio team" }]);
+    const created = await portalJson("/admin/access/levels", {
+      name: "Studio",
+      rules: [
+        {
+          ...DIRECT_RULES[0],
+          scopePolicies: [
+            {
+              sourceId,
+              audience: { accessLevel: "new", capability: "direct" },
+              rules: [
+                {
+                  match: [{ capability: "membership", field: "extra.chatId", id: "team" }],
+                  action: "share",
+                },
+              ],
+              otherwise: "hide",
+            },
+          ],
+        },
+      ],
+    });
+    expect(created.response.status).toBe(201);
+    const { level } = created.body as { level: { id: string; revision: number } };
+    const registration = await registerClient();
+    async function approve(selection: unknown) {
+      const started = await app.request(authorizationUrl(registration.client_id, "state-review"));
+      const consent = await app.request(new URL(started.headers.get("location")!, ORIGIN));
+      const code = (await consent.text()).match(/data-user-code>([A-Z2-9]{4}-[A-Z2-9]{4})</u)?.[1];
+      const headers = { "X-Test-Mobile": "yes" };
+      const lookup = await jsonRequest(
+        app,
+        "/admin/access/authorizations/lookup",
+        { code },
+        headers,
+      );
+      const { approvalId } = (lookup.body as { request: { approvalId: string } }).request;
+      const path = `/admin/access/authorizations/${approvalId}/decision`;
+      const body = { decision: "approve", selection };
+      const legacy = await jsonRequest(app, path, body, headers);
+      expect(legacy.response.status).toBe(409);
+      expect(legacy.body).toMatchObject({ error: "source-filter-review-required" });
+      const reviewed = await jsonRequest(app, path + "?sourceFilterReview=1", body, headers);
+      expect(reviewed.response.status).toBe(200);
+    }
+    await approve({
+      kind: "new-connection",
+      name: "Studio assistant",
+      level: { kind: "existing", levelId: level.id, expectedLevelRevision: level.revision },
+    });
+    const grants = db
+      .prepare<[], { id: string; revision: number }>(
+        "SELECT principal_id AS id,revision FROM access_grants WHERE level_id IS NOT NULL",
+      )
+      .all();
+    expect(grants).toHaveLength(1);
+    await approve({
+      kind: "replace-connection",
+      connectionId: grants[0]!.id,
+      expectedGrantRevision: grants[0]!.revision,
+    });
   });
 
   test("lets a paired phone inspect and atomically decide the same pending request as Portal", async () => {

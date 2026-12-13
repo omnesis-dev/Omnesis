@@ -13,7 +13,7 @@ import {
   loginPortal,
   type AuthorizedMcpClient,
 } from "./mcp-oauth-helper.js";
-import { SOURCE_FILTERS_LAB, filterPolicy } from "./source-filter-corpus.js";
+import { filterPolicy } from "./source-filter-corpus.js";
 import { SOURCE_CONTAINER_CASES, type SourceContainerCase } from "./source-container-cases.js";
 
 interface Declaration {
@@ -216,17 +216,12 @@ function inference(model: OpenAiServerHandle) {
     },
   };
 }
-function expectIndexing(harness: SyntheticE2EHarness, active: boolean) {
+function expectIndexing(harness: SyntheticE2EHarness) {
   const db = new Database(harness.getDbPath(), { readonly: true });
   try {
     const row = db.prepare("SELECT active FROM source_filter_indexing WHERE id = 1").get();
-    if (active) expect(row).toMatchObject({ active: 1 });
-    else {
-      expect(row).not.toMatchObject({ active: 1 });
-      expect(db.prepare("SELECT COUNT(*) AS count FROM document_filter_records").get()).toEqual({
-        count: 0,
-      });
-    }
+    expect(row).toMatchObject({ active: 1 });
+    expect(db.prepare("SELECT 1 FROM document_filter_records LIMIT 1").get()).toBeDefined();
   } finally {
     db.close();
   }
@@ -289,7 +284,7 @@ describe("every source-owned tree on an ordinary stable gateway", () => {
           60_000,
           device,
         );
-    expectIndexing(harness, false);
+    expectIndexing(harness);
     script.deviceId = harness.getDevices().find((device) => device.rosterId === "laptop")!.deviceId;
     token = (
       await harness.gatewayJson<{ token: string }>("/admin/devices", {
@@ -332,7 +327,7 @@ describe("every source-owned tree on an ordinary stable gateway", () => {
     const observed = script.observed.at(-1)!;
     expect(observed.containerPages).toBeGreaterThan(1);
     expect(observed.documentPages).toBeGreaterThan(1);
-    expectIndexing(harness, false);
+    expectIndexing(harness);
     return observed;
   }
 
@@ -406,7 +401,7 @@ describe("every source-owned tree on an ordinary stable gateway", () => {
         status: "released",
         answer: expect.stringContaining(script.current.markers[0]),
       });
-      expectIndexing(harness, false);
+      expectIndexing(harness);
     } finally {
       await client.client.close();
       await client.transport.close();
@@ -455,14 +450,13 @@ describe("source-container names under explicit existing folder access filters",
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       universe: "source-containers",
-      labFeatures: SOURCE_FILTERS_LAB,
       extraInference: inference(model),
       extraGatewayEnv: { OMNESIS_INDEX_INTERVAL: "1s" },
     });
     await harness.start();
     const sourceId = harness.getSourceIds().find((id) => id.startsWith("gmail:"))!;
     await harness.triggerSyncAndWait(sourceId, 60_000);
-    expectIndexing(harness, true);
+    expectIndexing(harness);
     const db = new Database(harness.getDbPath(), { readonly: true });
     try {
       const privateContainer = db

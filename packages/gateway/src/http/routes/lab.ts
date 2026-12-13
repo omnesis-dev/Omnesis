@@ -9,14 +9,7 @@ import { validateJson } from "../validate.js";
 import type { LabService } from "../../lab/service.js";
 import type { RouteApp } from "./types.js";
 
-const featureId = z.enum([
-  "brain",
-  "tasks",
-  "watches",
-  "recordings",
-  "realtimeCalling",
-  "sourceFilters",
-]);
+const featureId = z.enum(["brain", "tasks", "watches", "recordings", "realtimeCalling"]);
 const update = z.object({ enabled: z.boolean() }).strict();
 
 export function mountLabRoutes(app: RouteApp, service: LabService): void {

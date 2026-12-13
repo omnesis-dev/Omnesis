@@ -10,7 +10,6 @@ import {
   closeConnection,
   filterPolicy,
   saveFilters,
-  trySaveFilters,
   levelFor,
   readFilterCorpus,
   expectDirectBoundary,
@@ -19,22 +18,11 @@ import {
 } from "./source-filter-corpus.js";
 import type { AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 
-test("a connected MCP client keeps its Direct and Answer boundaries when filter editing is toggled", async () => {
+test("a connected MCP client keeps its Direct and Answer boundaries on a stable gateway before, during and after filtering", async () => {
   const model = await startScopeScriptedAgent();
-  const harness = startFilterHarness("repository-filters", model, {
-    labFeatures: { sourceFilters: false },
-  });
+  const harness = startFilterHarness("repository-filters", model);
   const source = "github:maya-reeves";
   const field = "extra.repositoryIds";
-  const toggle = async (enabled: boolean) => {
-    await harness.gatewayJson("/admin/lab/sourceFilters", {
-      method: "PUT",
-      body: JSON.stringify({ enabled }),
-    });
-    expect(
-      (await harness.gatewayJson<{ lab: { sourceFilters: boolean } }>("/status")).lab.sourceFilters,
-    ).toBe(enabled);
-  };
   let client: AuthorizedMcpClient | undefined;
   try {
     await harness.start();
@@ -53,11 +41,13 @@ test("a connected MCP client keeps its Direct and Answer boundaries when filter 
     // Keep the same OAuth client and level throughout, so each change must govern its next read.
     const base = await levelFor(harness, agent);
     await boundary(all);
-    await toggle(true);
+    const status = await harness.gatewayJson<{
+      experimental: boolean;
+      lab: Record<string, boolean>;
+    }>("/status");
+    expect(status.experimental).toBe(false);
+    expect(status.lab).not.toHaveProperty("sourceFilters");
     expect((await levelFor(harness, agent)).rules).toEqual(base.rules);
-    await boundary(all);
-    // The next collector sync publishes the repository list after the Lab opt-in.
-    await harness.triggerSyncAndWait(source, 60_000);
     const editor = await filterEditor(harness, agent.portal, source);
     expect(editor.fields.find((f) => f.field === field)?.state.status).toBe("ready");
     const filters = (["answer", "direct"] as const).map((access) => ({
@@ -67,17 +57,8 @@ test("a connected MCP client keeps its Direct and Answer boundaries when filter 
       ],
     }));
     await saveFilters(harness, agent, filters);
-    const beforeOff = await levelFor(harness, agent);
-    await boundary(limited);
-    await toggle(false);
-    expect((await levelFor(harness, agent)).rules).toEqual(beforeOff.rules);
-    await boundary(limited);
-    expect((await trySaveFilters(harness, agent, [])).status).toBe(409);
-    await toggle(true);
-    expect((await levelFor(harness, agent)).rules).toEqual(beforeOff.rules);
     await boundary(limited);
     await saveFilters(harness, agent, []);
-    await toggle(false);
     await boundary(all);
   } finally {
     await closeConnection(client);

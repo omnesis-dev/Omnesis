@@ -41,7 +41,6 @@ import {
   typedIdentifier,
   type RecordSet,
 } from "./filter-e2e-reads.js";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import type { AuthorizedMcpClient, PortalSession } from "./mcp-oauth-helper.js";
 
@@ -104,7 +103,6 @@ describe("person filters on mail naming more people than the source keeps", () =
     harness = new SyntheticE2EHarness({
       gatewayMode: "synthetic-experimental",
       universe: "label-filters",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     await harness.triggerSyncAndWait(GMAIL, 60_000);

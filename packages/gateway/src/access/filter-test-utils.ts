@@ -71,7 +71,7 @@ export function openFilterFixture(
 }
 
 /**
- * Turn filter indexing on as the Lab opt-in does (`filter-indexing.ts`),
+ * Turn filter indexing on as gateway startup does (`filter-indexing.ts`),
  * without depending on the experimental environment.
  */
 export function startFilterIndexing(db: Db): void {
