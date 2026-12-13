@@ -219,6 +219,35 @@ final class DesktopAPIContextTests: XCTestCase {
         XCTAssertTrue(replacementWrites.isEmpty)
     }
 
+    func testCleanupFailureSurvivesTheFollowingStorageMeasurement() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        try await pair.configureA([
+            "GET /admin/storage": ["body": Self.storage],
+            "POST /admin/storage/cleanup/jobs": ["status": 500, "body": [:]],
+        ])
+        let store = DesktopStore(startRuntime: false)
+        store.api = pair.apiA
+        let mounted = mount(.storage, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait {
+            (try? DesktopAccessibilityDriver.element("storage-review-cleanup", in: mounted.host).isAccessibilityEnabled()) == true
+        }
+        try DesktopAccessibilityDriver.press("storage-review-cleanup", in: mounted.host)
+        try await wait { (try? self.control("storage-confirm-cleanup", mounted: mounted)) != nil }
+        var refreshed = Self.storage
+        refreshed["pressure"] = ["state": "warning", "reasons": ["disk-used"]]
+        try await pair.configureA([
+            "GET /admin/storage": ["body": refreshed],
+            "POST /admin/storage/cleanup/jobs": ["status": 500, "body": [:]],
+        ])
+        let confirm = try control("storage-confirm-cleanup", mounted: mounted)
+        XCTAssertTrue(confirm.accessibilityPerformPress())
+        try await wait { try DesktopAccessibilityDriver.contains("Storage is running low", in: mounted.host) }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("The cleanup didn’t start", in: mounted.host))
+    }
+
     func testStorageConfirmationAndPolicyActionsCannotCrossApiReplacement() async throws {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }

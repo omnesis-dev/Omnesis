@@ -37,6 +37,11 @@ struct DesktopModelChoiceGroup: Identifiable, Equatable {
 }
 
 enum DesktopModelSelection {
+    static func isOnHost(_ url: String?) -> Bool {
+        let host = url.flatMap(URL.init(string:))?.host?.lowercased()
+        return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
+    }
+
     /// The catalog role whose models can do `role`'s work, when the catalog has one.
     static func catalogRole(for role: String) -> String? {
         switch role {
@@ -81,14 +86,13 @@ enum DesktopModelSelection {
             where backend.type == "http" && backend.status == "ok" {
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
-            let host = backend.url.flatMap(URL.init(string:))?.host?.lowercased()
             // As on the portal, the candidates are the models the probe classified.
             let models = (backend.modelRoles ?? [:]).filter { !$0.value.contains(role) }.map(\.key)
             for model in models.sorted(by: { $0.lowercased() < $1.lowercased() }) {
                 others.append(.init(
                     id: key + "/" + model,
                     title: "\(name) · \(model)",
-                    onHost: ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? ""),
+                    onHost: isOnHost(backend.url),
                     apply: .assign(key + "/" + model),
                     provider: DesktopAIProviderCatalog.plainProviderName(name),
                     model: model,
@@ -134,8 +138,7 @@ enum DesktopModelSelection {
         }
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
             where backend.type == "http" && backend.status == "ok" {
-            let host = backend.url.flatMap(URL.init(string:))?.host?.lowercased()
-            let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
+            let local = isOnHost(backend.url)
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
             let served = (backend.models ?? []).filter { backend.modelRoles?[$0]?.contains(role) == true }

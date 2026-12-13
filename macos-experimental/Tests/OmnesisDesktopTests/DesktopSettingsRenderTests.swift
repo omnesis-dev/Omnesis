@@ -83,8 +83,8 @@ final class DesktopSettingsRenderTests: XCTestCase {
          "embedder":{"providerId":"local","providerLabel":"On this Mac","modelName":"fictional-embed","available":true,"configured":true}}
         """ : "{}"
         let assignments = answering ? """
-        {"agent":{"kind":"codex","available":true,"model":"fictional-chat-5","onHost":false},
-         "embedder":{"kind":"local","available":true,"model":"fictional-embed","onHost":true}}
+        {"agent":{"kind":"codex","available":true,"model":"fictional-chat-5"},
+         "embedder":{"kind":"local","available":true,"model":"fictional-embed"}}
         """ : "{}"
         let installed = answering ? #"[{"id":"fictional-local-4b"}]"# : "[]"
         return try decode(ModelsOverview.self, """
@@ -157,6 +157,17 @@ final class DesktopSettingsRenderTests: XCTestCase {
         }
     }
 
+    func testAIWithNoProvidersSkipsTheEmptyGrid() async throws {
+        let overview = try Self.decode(ModelsOverview.self, """
+        {"assignmentDisplays":{},"capabilities":\(Self.capabilities),"inference":{"backends":{},"assignments":{}},
+         "catalog":[],"installed":[],"presets":[]}
+        """)
+        try await render(DesktopModelsView(initialOverview: overview, loadModels: false), store: store(), name: "ai-no-services") { view in
+            XCTAssertTrue(try self.text("What AI does in Omnesis", in: view))
+            XCTAssertFalse(try self.text("Connect a service you already use", in: view))
+        }
+    }
+
     func testAIReadyWithChatGPTSaysSoAtTheTop() async throws {
         let store = try store()
         try await render(
@@ -215,7 +226,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
           "inference": {
             "backends": {"openai":{"type":"http","status":"ok","url":"https://api.example.com/v1","models":["fictional-large","fictional-small"],
                                    "hasApiKey":true,"preset":"openai"}},
-            "assignments": {"agent":{"kind":"http","available":true,"model":"fictional-small","onHost":false}},
+            "assignments": {"agent":{"kind":"http","available":true,"model":"fictional-small","backendKey":"openai"}},
             "allowRemoteInference": true
           },
           "catalog": \(catalog),
@@ -384,12 +395,15 @@ final class DesktopSettingsRenderTests: XCTestCase {
     func testStorageTabShowsPressureFirst() async throws {
         let store = try store()
         let snapshot = try Self.decode(DesktopStorageSnapshot.self, """
-        {"pressure":{"state":"warning","usageBytes":42949672960,"measuredAt":1900000000000},"policy":{"maxBytes":53687091200},
+        {"pressure":{"state":"warning","reasons":["disk-reserve"],"usageBytes":42949672960,"measuredAt":1900000000000},"policy":{"maxBytes":53687091200},
          "retention":[],"cleanupJobs":[]}
         """)
         try await render(DesktopStorageView(snapshot: snapshot), store: store, name: "storage") { view in
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("storage-status", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("storage-review-cleanup", in: view))
+            XCTAssertTrue(try self.text("Using 40 GiB of your 50 GiB limit", in: view))
+            XCTAssertTrue(try self.text("Free up space on the disk", in: view))
+            XCTAssertFalse(try self.text("Raise the library limit", in: view))
         }
     }
 
@@ -408,10 +422,28 @@ final class DesktopSettingsRenderTests: XCTestCase {
             DesktopPrivacySettingsView(context: nil, initialOverview: Self.overview(chatGPTSignedIn: true, answering: true)),
             store: store, name: "privacy"
         ) { view in
-            XCTAssertTrue(try self.text("Your library stays on this Mac", in: view))
-            XCTAssertTrue(try self.text("Sends what it needs to ChatGPT", in: view))
+            XCTAssertTrue(try self.text("Your library is stored on this Mac", in: view))
+            XCTAssertTrue(try self.text("May send information to ChatGPT", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("privacy-summary", in: view))
         }
+    }
+
+    func testPrivacyDistinguishesExternalServicesFromLocalAndDisabledWork() throws {
+        // The real model overview omits onHost for both a ChatGPT plan and a local model.
+        let plan = try Self.overview(chatGPTSignedIn: true, answering: true)
+        XCTAssertEqual(DesktopPrivacySettingsView.services(plan).map { $0.detail }, ["May send information to ChatGPT"])
+        let remote = try Self.connectedOpenAI()
+        XCTAssertEqual(DesktopPrivacySettingsView.services(remote).map { $0.detail }, ["May send information to OpenAI"])
+
+        let hidden = try Self.decode(ModelsOverview.self, """
+        {"assignmentDisplays":{
+            "other":{"providerId":"anthropic","providerLabel":"Anthropic","modelName":"Example","available":true,"configured":true},
+            "agent":{"providerId":"example","providerLabel":"Local service","modelName":"Example","available":true,"configured":true}},
+         "capabilities":[], "inference":{"backends":{"example":{"type":"http","status":"ok","url":"http://127.0.0.1:18080"}},
+         "assignments":{"other":{"kind":"anthropic"},"agent":{"kind":"http","backendKey":"example"}},"allowRemoteInference":false},
+         "catalog":[],"installed":[]}
+        """)
+        XCTAssertEqual(DesktopPrivacySettingsView.services(hidden).map { $0.detail }, ["Anthropic · Remote AI is off"])
     }
 
     func testLabTabListsExperimentalFeatures() async throws {

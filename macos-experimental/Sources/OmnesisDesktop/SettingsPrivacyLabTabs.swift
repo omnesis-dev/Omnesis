@@ -19,53 +19,64 @@ struct DesktopPrivacySettingsView: View {
         _overview = State(initialValue: initialOverview)
     }
 
-    /// The kinds of AI work whose model runs outside the library's computer, with the service name.
-    static func offHost(_ overview: ModelsOverview) -> [(title: String, provider: String)] {
-        DesktopAIRolePresentation.visible(overview).compactMap { capability in
-            guard let display = overview.assignmentDisplays[capability.role], display.configured,
-                  overview.inference.assignments[capability.role]?.onHost == false else { return nil }
-            return (
-                DesktopAIRolePresentation.presentation(for: capability).title,
-                DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
-            )
+    /// Only some assignment kinds carry onHost. Include services for roles that the
+    /// Mac cannot edit, too. A configured service may be unavailable or turned off.
+    static func services(_ overview: ModelsOverview) -> [(title: String, detail: String, editable: Bool)] {
+        let assignments = overview.inference.assignments
+        let visible = DesktopAIRolePresentation.visible(overview).map(\.role)
+        let roles = visible + assignments.keys.filter { !visible.contains($0) }.sorted()
+        return roles.compactMap { role in
+            guard let assignment = assignments[role],
+                  let display = overview.assignmentDisplays[role], display.configured,
+                  !["local", "disabled", "unresolved", "replay"].contains(assignment.kind),
+                  assignment.onHost != true else { return nil }
+            if assignment.kind == "http", assignment.onHost == nil,
+               let key = assignment.backendKey,
+               DesktopModelSelection.isOnHost(overview.inference.backends[key]?.url) { return nil }
+            let title = overview.capabilities.first { $0.role == role }.map {
+                DesktopAIRolePresentation.presentation(for: $0).title
+            } ?? "Other AI tasks"
+            let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
+            let editable = visible.contains(role)
+            if overview.inference.allowRemoteInference == false { return (title, "\(provider) · Remote AI is off", editable) }
+            if assignment.available == false { return (title, "\(provider) · Unavailable", editable) }
+            return (title, "May send information to \(provider)", editable)
         }
     }
 
     var body: some View {
         let place = store.state.mode == "home" ? "this Mac" : (store.state.homeName ?? "your library computer")
         DesktopSettingsPane {
-            if let overview {
-                let sent = Self.offHost(overview)
+            if let problem {
+                DesktopStatusCard(kind: .attention, title: "Privacy details aren’t available right now", message: problem)
+            } else if let overview {
+                let services = Self.services(overview)
                 DesktopStatusCard(
                     kind: .ready,
-                    title: "Your library stays on \(place)",
-                    message: sent.isEmpty
-                        ? "No AI service receives your information."
-                        : "AI services you chose receive only what each task needs."
+                    title: "Your library is stored on \(place)",
+                    message: services.isEmpty
+                        ? "No external AI services are listed for your tasks."
+                        : "Check which AI services can receive information from your library."
                 )
                 .accessibilityIdentifier("privacy-summary")
-                DesktopSection(
-                    title: "AI services that receive information",
-                    footnote: "Change these in Settings › AI. Search works without any AI service."
-                ) {
-                    DesktopRowGroup {
-                        if sent.isEmpty {
-                            DesktopSettingsRow(title: "None", detail: "Every model you use runs on your library’s computer.", symbol: "checkmark.shield")
-                        } else {
-                            ForEach(Array(sent.enumerated()), id: \.offset) { index, entry in
+                if !services.isEmpty {
+                    DesktopSection(
+                        title: "AI services",
+                        footnote: "Search works without any AI service."
+                    ) {
+                        DesktopRowGroup {
+                            ForEach(Array(services.enumerated()), id: \.offset) { index, entry in
                                 if index > 0 { DesktopRowSeparator() }
                                 DesktopSettingsRow(
                                     title: entry.title,
-                                    detail: "Sends what it needs to \(entry.provider)",
+                                    detail: entry.detail,
                                     symbol: "arrow.up.forward.app",
-                                    open: { store.settingsTab = DesktopSettingsTab.ai.rawValue }
+                                    open: entry.editable ? { store.settingsTab = DesktopSettingsTab.ai.rawValue } : nil
                                 )
                             }
                         }
                     }
                 }
-            } else if let problem {
-                DesktopStatusCard(kind: .attention, title: "Privacy details aren’t available right now", message: problem)
             } else {
                 DesktopLoadingRows(count: 3)
             }
@@ -108,6 +119,7 @@ struct DesktopPrivacySettingsView: View {
             overview = fresh
             problem = nil
         } catch is CancellationError {} catch {
+            guard context.isCurrent else { return }
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read which services are in use. It will try again shortly.")
         }
     }
