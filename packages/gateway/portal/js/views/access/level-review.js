@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { useLayoutEffect, useId, useState } from "preact/hooks";
+import { formatNumber } from "../../lib/locale-format.js";
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
 import {
@@ -15,7 +17,7 @@ import {
   countedPreview,
   useSourceFilterPreview,
 } from "../../components/source-filter-preview.js";
-import { CountingRecords, SourceFilterTable } from "../../components/source-filter-table.js";
+import { CountingRecords, FilterEntrySummary, SourceFilterTable } from "../../components/source-filter-table.js";
 import { SourceAccountHeader } from "../../components/source-account-header.js";
 import {
   blocksNewSources,
@@ -167,9 +169,78 @@ function PolicyTables({ source, state, comparisonRefs = [] }) {
   </div>`;
 }
 
+function overviewHint(data) {
+  if (!data) return "";
+  const message = (key, count) => count > 0 ? t(key, { count, n: formatNumber(count) }) : "";
+  return [
+    message("filters.overview.older", data.tooOld),
+    message("filters.overview.unmatched", data.unmatched),
+  ].filter(Boolean).join(" ");
+}
+
+function overviewTotal(key, count) {
+  const n = formatNumber(count);
+  return html`<span aria-hidden="true">${n}</span><span class="account-count-label">${t(key, { count, n })}</span>`;
+}
+
+function OverviewAccount({ rule, source, state }) {
+  const [open, setOpen] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  const id = useId();
+  const { policy, preview, editable, refs, items } = state;
+  const data = policy && !preview.pending && !preview.error ? countedPreview(preview.data) : null;
+  const hint = overviewHint(data);
+  // Allow Escape to dismiss a mouse-triggered hint without moving keyboard focus.
+  useLayoutEffect(() => {
+    if (!showHint) return;
+    const dismiss = event => { if (event.key === "Escape") setShowHint(false); };
+    document.addEventListener("keydown", dismiss, true);
+    return () => document.removeEventListener("keydown", dismiss, true);
+  }, [showHint]);
+  const mode = editable
+    ? t(policy.rules[0].action === "hide" ? "filters.overview.hide" : "filters.overview.share")
+    : sourceBoundarySummary(rule, source);
+  const summary = html`
+    <${SourceAccountHeader} source=${source} />
+    <span class="account-rule">
+      ${mode}
+      ${editable ? html`<small>${refs.length === 1
+        ? html`<${FilterEntrySummary} source=${source} entry=${refs[0]} item=${items.find(item => scopeRefKey(item.ref) === scopeRefKey(refs[0]))} />`
+        : t("filters.editor.selectedCount", { count: refs.length, n: formatNumber(refs.length) })}</small>` : null}
+    </span>
+    ${data ? html`<span class="account-total">${overviewTotal("filters.preview.shared", data.visible)}</span>
+      <span class="account-total">${overviewTotal("filters.preview.hidden", data.hidden)}
+        ${hint ? html`<svg class="account-info" onmouseenter=${() => setShowHint(!open)} width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5"/><path stroke-width="1.5" d="M8 7v5M8 4v1.5"/>
+        </svg>` : null}
+      </span>` : preview.pending ? html`<span class="account-counting"><${CountingRecords} /></span>` : null}
+  `;
+  if (!policy) return html`<div class="account-columns">${summary}</div>`;
+  return html`
+    <div class="account-trigger" onMouseLeave=${() => setShowHint(false)}>
+      <button type="button" class="account-columns" aria-expanded=${open} aria-controls=${id}
+        aria-describedby=${hint && !open ? id + "-hint" : undefined}
+        onClick=${() => { setShowHint(false); setOpen(value => !value); }}
+        onFocus=${event => setShowHint(Boolean(hint && !open && event.currentTarget.matches(":focus-visible")))}
+        onBlur=${() => setShowHint(false)}>
+        ${summary}
+        <svg class="account-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
+      ${hint && !open ? html`<span class="account-hint" id=${id + "-hint"} role="tooltip" hidden=${!showHint}>${hint}</span>` : null}
+    </div>
+    ${preview.error ? html`<${CountsUnavailable} onRetry=${preview.retry} />` : null}
+    ${!open && data?.needsRepair ? html`<p role="alert">${t("filters.preview.repairIdentifiers")}</p>` : null}
+    ${!editable ? html`<p>${policy.otherwise === "share" ? t("access.flow.boundary.otherShared") : t("access.flow.boundary.otherHidden")}</p>` : null}
+    <div class="account-details" id=${id} hidden=${!open}>
+      ${open ? html`<${PolicyTables} source=${source} state=${state} />
+        ${data ? html`<${HiddenRecordLines} data=${data} policy=${policy} />` : null}` : null}
+    </div>`;
+}
+
 /** An account's boundary: its status line, then the typed table of any saved filter. */
-function AccountBoundary({ rule, source, header }) {
+function AccountBoundary({ rule, source, header, overview }) {
   const state = useAccountPolicy(rule, source);
+  if (overview) return html`<${OverviewAccount} rule=${rule} source=${source} state=${state} />`;
   return html`<div class="compact-account-boundary">
     <${BoundaryLine} rule=${rule} source=${source} state=${state} header=${header} />
     <${PolicyTables} source=${source} state=${state} />
@@ -322,7 +393,7 @@ export function watchesSummary(answer) {
   return watchesApprovalPhrase(answer) ?? t("access.flow.watches.none");
 }
 
-export function LevelDecisionSummary({ decision, rules, sources, policies }) {
+export function LevelDecisionSummary({ decision, rules, sources, policies, overview = false }) {
   if (decision === "permissions") return html`<${CapabilityPills} rules=${rules} />`;
   if (decision === "future" && !rules.answer && !rules.direct)
     return html`<${NotGranted} />`;
@@ -345,11 +416,16 @@ export function LevelDecisionSummary({ decision, rules, sources, policies }) {
       isSourceAllowed(rule, sourceId(source)) ||
       (source.available === false && rule.sources.sourceIds?.includes(sourceId(source))),
   );
-  return html`<div class="guided-data-summary compact-source-summaries">
+  return html`<div class=${`guided-data-summary compact-source-summaries${overview ? " account-overview" : ""}`}>
+    ${overview && listed.length > 0 ? html`<div class="account-columns account-headings" aria-hidden="true">
+      <span>${t("filters.overview.account")}</span><span>${t("filters.overview.access")}</span>
+      <span>${t("filters.overview.shared")}</span><span>${t("filters.overview.hidden")}</span>
+    </div>` : null}
     ${listed.map(
       (source) =>
         html`<section class="compact-source-summary" key=${sourceId(source)}>
           <${AccountBoundary}
+            overview=${overview}
             rule=${rule}
             source=${source}
             header=${html`<span class="compact-account-identity"

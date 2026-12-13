@@ -36,6 +36,21 @@ function entryDisplay(id, ref, editor) {
   return display;
 }
 
+function entryLabel(ref, item, display) {
+  return exactIdentifier(ref)?.value ||
+    (item?.label && !(item.missing && item.label === ref.id) ? item.label : display.label);
+}
+
+/** Use the same label and fallback as the expanded table, including for disconnected accounts. */
+export function FilterEntrySummary({ source, entry, item }) {
+  useScopeLabelVersion();
+  const id = sourceId(source);
+  const { data: editor } = useSourceFilterEditor(id);
+  const display = entryDisplay(id, entry, editor);
+  const type = refTypeLabel(refField(editor, entry), entry, item?.depth ?? display.depth);
+  return html`${type} · ${entryLabel(entry, item, display)}${item?.missing ? ` · ${missingEntryNote(item)}` : ""}`;
+}
+
 /**
  * Counts and names describe selections; this component never validates a grant.
  * `marks` tags a row, by its reference key, as "added" or "removed".
@@ -88,10 +103,7 @@ export function SourceFilterTable({
         ${refs.map((ref) => {
           const item = byRef.get(scopeRefKey(ref));
           const display = entryDisplay(id, ref, editor);
-          const exact = exactIdentifier(ref);
-          const label =
-            exact?.value ||
-            (item?.label && !(item.missing && item.label === ref.id) ? item.label : display.label);
+          const label = entryLabel(ref, item, display);
           const ambiguous =
             typeof ref.id === "string" &&
             identitiesByName.get(JSON.stringify([ref.field, label]))?.size > 1;

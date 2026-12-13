@@ -569,3 +569,44 @@ describe("a filter's items show under the side that holds them", () => {
     ]);
   });
 });
+
+test("edit overview keeps the rule and totals visible and discloses hidden reasons on demand", async () => {
+  const other = { ...source, id: "invented:jamie@example.org" };
+  const rules = { answer: { ...answer, sources: { mode: "allowlist", sourceIds: [source.id, other.id] } } };
+  api.previewSourceFilter.mockResolvedValue({
+    sourceId: source.id, status: "ready", visible: 7, hidden: 4, tooOld: 2, unmatched: 1,
+    tooOldText: "Older items are outside the current window.", needsRepair: true,
+    items: [{ ref, label: "Design", count: 0, missing: true, reason: "not-in-list" }],
+  });
+  await act(async () => render(h(LevelFlow, {
+    step: "overview", rules, initial: rules, sources: [source, other], policies,
+    onStep: vi.fn(), onRules: vi.fn(),
+  }), host));
+  const overview = host.querySelector(".account-overview")!;
+  await vi.waitFor(() => expect(overview.querySelector(".account-total")).not.toBeNull());
+  expect(overview.textContent).toContain("Design · No longer in this account");
+  const row = overview.querySelector<HTMLButtonElement>("button.account-columns")!;
+  expect(row.textContent).toContain("Share only matches");
+  expect(overview.textContent).toContain("All content");
+  expect(overview.querySelectorAll("button.account-columns")).toHaveLength(1);
+  expect(overview.querySelector(".access-pill, .compact-filter-table")).toBeNull();
+  expect(overview.querySelector('[role="alert"]')).not.toBeNull();
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+  const hint = document.getElementById(row.getAttribute("aria-describedby")!)!;
+  expect(hint.textContent).toContain("2 records weren’t refreshed");
+  expect(hint.textContent).toContain("1 record couldn’t be matched");
+  expect(hint.hidden).toBe(true);
+  act(() => { row.querySelector(".account-info")!.dispatchEvent(new window.Event("mouseenter")); });
+  expect(hint.hidden).toBe(false);
+  act(() => { document.dispatchEvent(Object.assign(new window.Event("keydown"), { key: "Escape" })); });
+  expect(hint.hidden).toBe(true);
+  expect(overview.textContent).not.toContain("outside the current window");
+  await act(async () => row.click());
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(overview.querySelector(".compact-filter-table")).not.toBeNull();
+  expect(overview.textContent).toContain("outside the current window");
+  expect(overview.textContent).toContain("Inspect hidden items");
+  await act(async () => row.click());
+  expect(overview.querySelector(".compact-filter-table")).toBeNull();
+  expect(api.previewSourceFilter).toHaveBeenCalledTimes(1);
+});

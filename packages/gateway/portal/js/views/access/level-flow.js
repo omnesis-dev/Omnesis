@@ -193,6 +193,7 @@ export function LevelFlow({
                       ? null
                       : html`<div class="guided-overview-value">
                           <${LevelDecisionSummary}
+                            overview
                             decision=${key}
                             rules=${rules}
                             sources=${sources}
