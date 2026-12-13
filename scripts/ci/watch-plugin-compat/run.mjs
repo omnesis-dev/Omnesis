@@ -14,7 +14,7 @@ import { createFakeOpenClawHost } from "../../test-fixtures/openclaw-host-fixtur
 import { compareTags } from "../../upgrade-compat/cohort.mjs";
 import { claude } from "./claude.mjs";
 
-const [checkout, tag, sha] = process.argv.slice(2);
+const [checkout, tag, sha, direction] = process.argv.slice(2);
 const baseline = resolve(checkout);
 const candidate = process.cwd();
 assert.equal(
@@ -232,10 +232,22 @@ async function exercise(gateway, plugin, harness) {
     await host.close();
   }
 }
-for (const [gateway, plugin] of [
-  [candidate, baseline],
-  [baseline, candidate],
-]) {
+// Different OpenClaw SDKs use incompatible process-global worker registries.
+// Each direction needs its own host, just as it has in a real installation.
+if (direction === undefined) {
+  for (const target of ["released-plugin", "candidate-plugin"]) {
+    execFileSync(
+      process.execPath,
+      ["--import", "tsx", import.meta.filename, baseline, tag, sha, target],
+      {
+        stdio: "inherit",
+      },
+    );
+  }
+} else {
+  assert.ok(direction === "released-plugin" || direction === "candidate-plugin");
+  const [gateway, plugin] =
+    direction === "released-plugin" ? [candidate, baseline] : [baseline, candidate];
   for (const harness of ["openclaw", "hermes"]) {
     await exercise(gateway, plugin, harness);
     process.stdout.write(
