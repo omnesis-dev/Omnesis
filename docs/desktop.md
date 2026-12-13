@@ -164,6 +164,15 @@ Account discovery, Bonjour and transport selection have different trust roles:
 - The relay hostname is the stable address shown for phone pairing and agent
   connections. Routine setup does not require selecting an IP address.
 
+The managed home keeps its primary HTTPS listener on loopback. After account linking,
+the Mac daemon also accepts private peers on the first physical RFC 1918 IPv4
+address at the same port. The listener hands the original socket to the same TLS
+server, preserving the remote address, SNI, device authorization and upgrade checks.
+Only a successfully bound address is advertised. Unlinking, losing the interface
+or stopping the gateway withdraws the advertisement and closes direct sockets.
+A failed bind leaves the loopback listener and relay available. A relay outage
+does not remove a saved account link. No headless service opts into this listener.
+
 The native background helper owns the desktop Bonjour browser. Its private,
 signed-client-only cache query carries bounded ephemeral numeric addresses and
 ports; it carries no credential or trusted gateway selection. The interactive

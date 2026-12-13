@@ -492,6 +492,10 @@ export class GatewayCloudRelayManagement implements CloudRelayManagement {
     void this.release().catch(() => {});
     this.launch();
   }
+  /** The saved link survives tunnel outages. A reserved name alone never enables a LAN listener. */
+  hasLinkedAccount(): boolean {
+    return this.account?.status().linked === true;
+  }
   isExposing(): boolean {
     return Boolean(this.settings?.enabled || this.tunnel || this.pending);
   }

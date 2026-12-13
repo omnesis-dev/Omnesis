@@ -336,7 +336,16 @@ async function superviseHome(
   restoreActivation?: DesktopRestoreActivation,
 ): Promise<void> {
   emit("gateway", "starting");
-  const gateway = deps.spawn("gateway", env, restoreActivation);
+  const gateway = deps.spawn(
+    "gateway",
+    {
+      ...env,
+      ...(process.platform === "darwin" && process.env.OMNESIS_RUNTIME_MODE !== "test"
+        ? { OMNESIS_DESKTOP_LAN: "1" }
+        : {}),
+    },
+    restoreActivation,
+  );
   const lifetime = new AbortController();
   const epoch = AbortSignal.any([signal, lifetime.signal]);
   void gateway.exited.then(

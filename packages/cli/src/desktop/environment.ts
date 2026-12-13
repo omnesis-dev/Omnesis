@@ -89,9 +89,8 @@ export function desktopEnvironment(
     // The gateway port is selected and persisted by the owned runtime. An extra
     // listener must not accidentally claim the headless installation's port.
     OMNESIS_LOCAL_MCP_PORT: "0",
-    // The library is reached through the account's relay, never on the LAN: the
-    // gateway listens on loopback, so it must not advertise itself there, and the
-    // collector is always given its library's address.
+    // Never advertise the loopback listener. Only the owned home gateway can
+    // announce its separate private listener after the account is linked.
     OMNESIS_MDNS_DISABLE: "1",
   };
 }

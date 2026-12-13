@@ -65,8 +65,12 @@ describe("desktop private logs", () => {
 });
 
 describe("desktop child environment", () => {
-  it("keeps the library off the LAN: loopback only and no mDNS advertising", () => {
-    const env = desktopEnvironment(desktopProfile(home()), { OMNESIS_MDNS_DISABLE: "0" });
+  it("keeps ordinary children on loopback without inheriting LAN authority", () => {
+    const env = desktopEnvironment(desktopProfile(home()), {
+      OMNESIS_MDNS_DISABLE: "0",
+      OMNESIS_DESKTOP_LAN: "1",
+    });
+    expect(env.OMNESIS_DESKTOP_LAN).toBeUndefined();
     expect(env.OMNESIS_BIND).toBe("127.0.0.1");
     expect(env.OMNESIS_MDNS_DISABLE).toBe("1");
   });

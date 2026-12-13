@@ -61,6 +61,8 @@ const SERVICE_TYPE = "_omnesis._tcp.local";
 const DNS_SD = "/usr/bin/dns-sd";
 
 export interface MdnsAdvertiseOptions {
+  /** A listener restricted to one address must announce only that address. */
+  boundAddress?: string;
   /** TCP port the gateway is listening on. */
   port: number;
   /** mDNS hostname to publish (e.g. "omnesis.local"). */
@@ -143,7 +145,7 @@ export class MdnsAdvertiser {
     }
     try {
       // See #104 — planned: re-read the LAN addresses when they change.
-      const lanIps = realLanIpv4s();
+      const lanIps = opts.boundAddress ? [opts.boundAddress] : realLanIpv4s();
       const host = opts.hostname.endsWith(".local") ? opts.hostname : `${opts.hostname}.local`;
       if (this.platform === "darwin" && this.bonjourAvailable()) {
         this.startBonjour(opts, host, lanIps);
