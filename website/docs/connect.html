@@ -1057,6 +1057,12 @@
           starting another answer.
         </p>
         <p>
+          A model-provider outage is reported as an Answer failure, separately from a full Answer
+          queue. No answer content is released on either error. Reading a failed task reports that
+          failure and does not run the model again. If you choose to try again, submit the identical
+          request with its original request ID. Omnesis retries the same task.
+        </p>
+        <p>
           Any client that speaks Streamable HTTP MCP and completes OAuth can connect to
           <code>/mcp</code>; clients that cannot do both are not supported. The client discovers the
           gateway's OAuth metadata, signs in, and stores and refreshes its own tokens. It signs in

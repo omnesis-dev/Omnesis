@@ -4182,6 +4182,32 @@ class StatelessMcpAnswerTests(unittest.TestCase):
         self.assertNotIn("must-not-leave", str(raised.exception))
         self.assertNotIn("task_must_not_be_retained", str(raised.exception))
 
+    def test_settled_answer_failure_metadata_does_not_trigger_implicit_retry(self):
+        for status, code in ((400, "BAD_REQUEST"), (409, "CONFLICT")):
+            with self.subTest(status=status, code=code):
+                def request(_method, _endpoint, _token, body, _timeout, _headers):
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": body["id"],
+                        "result": {
+                            "isError": True,
+                            "_meta": {adapter_module.MCP_ANSWER_ERROR_META_KEY: {
+                                "status": status, "code": code,
+                            }},
+                            "content": [{"type": "text", "text": "Fictional private diagnostic"}],
+                        },
+                    }
+                self.instance._request_json = request
+                with self.assertRaises(adapter_module.GatewayHttpError) as raised:
+                    self.instance._mcp_call_tool(
+                        "omn_agent_example", "ask_omnesis", {"requestId": "req_fictional"}
+                    )
+                self.assertEqual(raised.exception.status, status)
+                self.assertEqual(raised.exception.code, code)
+                self.assertFalse(adapter_module._answer_still_running(raised.exception))
+                self.assertFalse(adapter_module._worth_another_attempt(raised.exception))
+                self.assertNotIn("Fictional private diagnostic", str(raised.exception))
+
     def test_tool_error_without_strict_machine_meta_fails_categorically(self):
         def request(_method, _endpoint, _token, body, _timeout, _headers):
             return {

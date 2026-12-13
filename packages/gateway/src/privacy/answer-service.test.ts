@@ -1310,6 +1310,70 @@ describe("AnswerService", () => {
     expect(failed?.display.text).toBe("Omnesis could not complete this answer.");
   });
 
+  it("retains a failed task for status reads and retries only on explicit submission", async () => {
+    const { service, candidates, reviewer, egressed } = makeService([{ decision: "allow" }]);
+    candidates.mockRejectedValueOnce(
+      new AgentError("http_api_error", "Fictional provider outage", { status: 503 }),
+    );
+    await expect(service.answer(request)).rejects.toMatchObject({ code: "http_api_error" });
+    const task = db
+      .prepare<[], { id: string; status: string }>("SELECT id,status FROM answer_tasks")
+      .get()!;
+    expect(task.status).toBe("failed");
+    expect(reviewer).not.toHaveBeenCalled();
+    expect(egressed).not.toHaveBeenCalled();
+    for (const waitForGeneration of [false, true]) {
+      await expect(
+        service.getResponse(task.id, request.ownerId, { waitForGeneration }),
+      ).rejects.toMatchObject({
+        name: "AnswerTaskFailedError",
+      });
+    }
+    await expect(service.getResponse(task.id, "token:other-fictional")).rejects.toMatchObject({
+      code: "owner_mismatch",
+    });
+    expect(candidates).toHaveBeenCalledTimes(1);
+    expect(db.prepare("SELECT 1 FROM answer_egress_events").get()).toBeUndefined();
+    const retried = await service.answer(request);
+    expect(retried.taskId).toBe(task.id);
+    expect(retried.status).toBe("released");
+    expect(candidates).toHaveBeenCalledTimes(2);
+    expect(
+      db.prepare<[], { count: number }>("SELECT COUNT(*) AS count FROM answer_tasks").get()?.count,
+    ).toBe(1);
+  });
+
+  it("reports failure after a pending receipt without starting another generation", async () => {
+    const { service, candidates, reviewer } = makeService([]);
+    let rejectCandidate!: (error: Error) => void;
+    candidates.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectCandidate = reject;
+        }),
+    );
+    const receipt = await waitForAnswerSubmission(service, request, 0);
+    expect(receipt.response.status).toBe("pending");
+    rejectCandidate(
+      new AgentError("http_api_error", "Fictional private provider outage", { status: 503 }),
+    );
+    await vi.waitFor(() => {
+      expect(
+        db.prepare<[], { status: string }>("SELECT status FROM answer_tasks").get()?.status,
+      ).toBe("failed");
+    });
+    await expect(
+      service.getResponse(receipt.response.taskId, request.ownerId, {
+        waitForGeneration: true,
+        waitSeconds: 30,
+      }),
+    ).rejects.toMatchObject({ name: "AnswerTaskFailedError" });
+    expect(service.getPendingTask(receipt.response.taskId, request.ownerId)).toBeNull();
+    expect(candidates).toHaveBeenCalledTimes(1);
+    expect(reviewer).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT 1 FROM answer_egress_events").get()).toBeUndefined();
+  });
+
   it("surfaces the provider's disposition for a rejected model request", async () => {
     const service = new AnswerService({
       db,
