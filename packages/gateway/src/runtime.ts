@@ -975,6 +975,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   );
   const privacyApprovalNotifier = new PrivacyApprovalNotifier(pushBroadcaster, gatewayLocale);
   const watchApprovalNotifier = new WatchApprovalNotifier({
+    tasks: () => connectionWatches?.ownerTaskConfirmations() ?? new Map(),
     db,
     publisher: pushBroadcaster,
     devices: () => listDevices(db),
@@ -2634,6 +2635,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           storageKey: storageEncryption.watchDbKey,
           signals: gatewaySyncPhaseSignals({ syncStatus, importFlows }),
           tunables: watchTunables,
+          wakeDrain: () => scheduler.kickPeriodic("watchV2.materialize.tick"),
+          wakeEvaluation: () => scheduler.kickPeriodic("watchV2.evaluate.tick"),
         }),
       )
     : null;
@@ -3041,6 +3044,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         portalSignals.publish("watches");
         await connectionWatches?.ownerChanged(id, change);
       },
+      taskConfirmations: () => connectionWatches?.ownerTaskConfirmations() ?? new Map(),
       instructionChanges: () => connectionWatches?.ownerInstructionChanges() ?? new Map(),
       pendingDecisions: () =>
         connectionWatches?.ownerPendingDecisions() ?? {
@@ -3173,6 +3177,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     taskEffects,
     getDiskUsage: () => storageRuntime.physical,
     storagePressure,
+    whenGrowthAllowed: storageRuntime.whenGrowthAllowed,
     storageReads: ioGate,
     assertStorageCanGrow: () => storagePressure.assertCanGrow(),
     getStorageLogical: () => storageRuntime.logical,

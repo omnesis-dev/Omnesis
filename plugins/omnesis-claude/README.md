@@ -32,6 +32,12 @@ claude plugin update omnesis@omnesis
 
 Reload plugins or restart Claude Code after updating. Existing gateway watches remain installed. Sessions that used the separate plugin need a new delivery ticket: retry the original `create_watch` with the same request id through Omnesis; the gateway returns the existing watch without creating or approving another.
 
+## Gateway compatibility
+
+Gateways in the 0.7 and 0.8 series do not offer MCP watches. On 0.9.0, a compiling watch may return only a request ID. Follow the gateway’s instruction to repeat `create_watch` with the same request ID and condition. Once the gateway returns a watch ID, the plugin can receive firings. Use the portal to check approval and compilation on that gateway.
+
+With a gateway that reports lifecycle events, a pending watch links directly to its approval above the prompt. A change to an active watch’s instructions links to the review on that watch. When you change the configured MCP URL, notices from the previous URL stay on hold. Restore that URL to resume delivery.
+
 ## Updates
 
 Claude Code does not update plugins from third-party marketplaces unless you turn on auto-update for the marketplace under `/plugin` → **Marketplaces**. To update by hand:

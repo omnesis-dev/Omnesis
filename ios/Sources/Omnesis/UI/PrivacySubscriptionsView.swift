@@ -60,7 +60,9 @@ struct PrivacySubscriptionApprovalDetailView: View {
     @State private var loadedClient: PrivacyClient?
     /// Approving will ask for the owner's passkey on the gateway's page.
     @State private var stepUpRequired = false
-    /// An answer on the watch's Claude task on its way to the gateway.
+    /// Other connections that may ask about the task’s firings.
+    @State private var askChoices: [WatchAskConnection] = []
+    @State private var askGrantId: String?
     @State private var taskBusy: PrivacyWatchTaskAction?
     /// Why the last answer on the task did not go through.
     @State private var taskMessage: String?
@@ -118,6 +120,9 @@ struct PrivacySubscriptionApprovalDetailView: View {
                                 task: task,
                                 requestPending: detail.status == "pending",
                                 actions: taskActions(detail),
+                                choices: askChoices,
+                                askGrantId: $askGrantId,
+                                locked: busy != nil,
                                 onAction: { action in Task { await answerTask(action, task: task) } }
                             )
                         }
@@ -307,7 +312,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
         do {
             switch action {
             case .confirm:
-                try await client.confirmWatchTask(watchId: task.watchId, stepUp: StepUpSystemBrowser.confirm)
+                try await client.confirmWatchTask(watchId: task.watchId, askGrantId: askGrantId, stepUp: StepUpSystemBrowser.confirm)
             case .remove:
                 try await client.removeWatchTask(watchId: task.watchId, awaitingHookId: task.hookId)
             }
@@ -348,13 +353,25 @@ struct PrivacySubscriptionApprovalDetailView: View {
         do {
             let loaded = try await client.getSubscriptionApproval(id: approvalId)
             guard !Task.isCancelled, gate.owns(request), store.privacy === client else { return }
+            if detail?.deliverTo != loaded.deliverTo || loadedClient !== client {
+                askChoices = []
+                askGrantId = nil
+            }
             detail = loaded
             loadedClient = client
             loadError = nil
-            stepUpRequired = await watchApprovalStepUpRequired(
+            let requiresStepUp = await watchApprovalStepUpRequired(
                 client,
                 supported: store.watchApprovalStepUpEnabled
             )
+            guard gate.owns(request), store.privacy === client else { return }
+            stepUpRequired = requiresStepUp
+            if let task = loaded.deliverTo, task.awaitingOwner, let watches = store.watches,
+               let options = try? await watches.watchTaskOptions(watchId: task.watchId),
+               gate.owns(request), store.watches === watches, busy == nil, taskBusy == nil {
+                askChoices = options.choices(for: task)
+                if !askChoices.contains(where: { $0.grantId == askGrantId }) { askGrantId = nil }
+            }
         } catch {
             if gate.owns(request), store.privacy === client { loadError = error }
         }
@@ -381,6 +398,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         try await client.approveSubscription(
                             id: approvalId,
                             confirmTask: confirmTask,
+                            askGrantId: askGrantId,
                             stepUp: store.watchApprovalStepUpEnabled ? StepUpSystemBrowser.confirm : nil
                         )
                     } else {

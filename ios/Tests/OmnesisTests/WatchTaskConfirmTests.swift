@@ -47,6 +47,44 @@ final class WatchTaskConfirmTests: XCTestCase {
 
     // MARK: Offering the answers
 
+    func testStandaloneTaskConfirmsTheSelectedConnection() async throws {
+        let pending = #"{"watch":{"awaitingTaskConfirmation":true}}"#
+        let options = """
+        {"hook":{"id":"hook-1","watchId":"watch-invoices","format":"claude_task","suppliedBy":"agent",
+          "awaitingOwner":true,"triggerId":"trig_01Example","askGrantId":"grant-example"},
+         "askConnections":[{"grantId":"grant-example","name":"Stellar Assistant"},{"grantId":"grant-2","name":"Studio"}]}
+        """
+        let http = SafariScriptedHTTP([(200, #"{"watch":{}}"#), (200, pending), (200, options), (200, confirmed)])
+        let api = client(http)
+        let id = "watch-invoices"
+        let old = try await api.watchReview(watchId: id)
+        let absent = try await api.waitingTaskOptions(watchId: id, review: old)
+        XCTAssertNil(absent)
+        let review = try await api.watchReview(watchId: id)
+        let loaded = try await api.waitingTaskOptions(watchId: id, review: review)
+        let available = try XCTUnwrap(loaded)
+        XCTAssertNil(available.waitingTask(for: "other"))
+        let task = try XCTUnwrap(available.waitingTask(for: id))
+        XCTAssertEqual(task.hookId, "hook-1")
+        XCTAssertEqual(task.askConnectionName, "Stellar Assistant")
+        let choices = available.choices(for: task)
+        XCTAssertEqual(choices.map(\.grantId), ["grant-2"])
+        try await api.confirmWatchTask(watchId: id, askGrantId: choices.first?.grantId) { page, _ in page }
+        XCTAssertEqual(http.requests.map { $0.url?.path }, [
+            "/admin/watch/watches/watch-invoices", "/admin/watch/watches/watch-invoices", hookPath, confirmPath,
+        ])
+        XCTAssertEqual(try body(XCTUnwrap(http.requests.last)), ["askGrantId": "grant-2"])
+    }
+
+    func testScopedActivityKeepsTheWatchFilterWithItsCursor() async throws {
+        let http = SafariScriptedHTTP([(200, #"{"items":[],"pageInfo":{"hasMore":false}}"#)])
+        _ = try await client(http).listAgentActivity(cursor: "page&2", watchId: "watch/1")
+        let url = try XCTUnwrap(http.requests.first?.url)
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "watchId" }?.value, "watch/1")
+        XCTAssertEqual(query.first { $0.name == "cursor" }?.value, "page&2")
+    }
+
     func testTheGatewayAdvertisesTakingTheAppsAnswer() throws {
         XCTAssertTrue(try capabilities(#"{"watchTaskConfirm":{"min":1,"max":1}}"#).supportsWatchTaskConfirm)
         XCTAssertFalse(try capabilities(#"{"watchTaskConfirm":{"min":2,"max":2}}"#).supportsWatchTaskConfirm)

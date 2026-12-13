@@ -161,7 +161,9 @@
     <string name="access_decision_release_unreviewed">Rilascia senza revisione della privacy</string>
     <string name="access_decision_release_unreviewed_detail">L’agente vede solo i dati dei record consentiti, ma nessun revisore della privacy controlla la risposta.</string>
     <string name="access_decision_watches">Watch</string>
-    <string name="access_decision_watches_toggle">Consenti agli agenti di mantenere Watch</string>
+    <string name="access_flow_question_watches">Gli agenti possono mantenere Watch?</string>
+    <string name="access_flow_watch_approval_off">Nessun Watch</string>
+    <string name="access_flow_watch_approval_off_detail">Gli agenti non possono richiedere avvisi continuativi.</string>
     <string name="access_decision_policy_choose_label">Scegli una policy sulla privacy</string>
     <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
     <string name="access_decision_policy_field">Policy sulla privacy: %1$s</string>
@@ -188,8 +190,8 @@
     <string name="access_flow_direct_same_as_answer">Usa le stesse sorgenti e gli stessi filtri di Answer</string>
     <string name="access_flow_direct_own_list">Scegli sorgenti diverse</string>
     <!-- Access level flow: watches on the release step -->
-    <string name="access_flow_watches_detail">Un agente può chiedere a Omnesis di avvisarlo quando succede qualcosa.</string>
-    <string name="access_flow_watches_blocked_detail">I Watch richiedono Answer su tutte le sorgenti: l’agente scopre cosa ha rilevato un Watch solo chiedendolo ad Answer. Consenti tutte le sorgenti per Answer, senza filtri, e consenti automaticamente le nuove sorgenti.</string>
+    <string name="access_flow_watches_detail">Un Watch avvisa un agente quando succede qualcosa. Scegli chi approva ogni Watch.</string>
+    <string name="access_flow_watches_blocked_detail">Per consentire i Watch, consenti ad Answer di accedere a tutte le sorgenti senza filtri e consenti automaticamente le nuove sorgenti.</string>
     <string name="access_flow_watch_approval_policy">Segui la policy sulla privacy</string>
     <string name="access_flow_watch_approval_policy_detail">Ogni Watch viene esaminato come una risposta: la policy lo consente, lo rifiuta o chiede a te.</string>
     <string name="access_flow_watch_approval_ask">Chiedimi per ogni Watch</string>
@@ -437,6 +439,8 @@
     <string name="watch_review_request">Esamina la richiesta</string>
     <string name="watch_request_you_approved">Hai approvato questa richiesta di watch.</string>
     <string name="watch_request_you_denied">Hai rifiutato questa richiesta di watch.</string>
+    <string name="watch_request_hook_approved">Il tuo servizio di approvazione ha approvato questa richiesta di watch.</string>
+    <string name="watch_request_hook_denied">Il tuo servizio di approvazione ha rifiutato questa richiesta di watch.</string>
     <string name="watch_request_policy_approved">La tua policy sulla privacy ha approvato questa richiesta di watch.</string>
     <string name="watch_request_policy_denied">La tua policy sulla privacy ha rifiutato questa richiesta di watch.</string>
     <string name="watch_request_expired">Questa richiesta di watch è scaduta prima della tua decisione.</string>
@@ -488,4 +492,11 @@
     <string name="access_filter_unchecked_empty">Non restano record da verificare.</string>
     <string name="access_filter_repair_required">Questo filtro salvato contiene identificatori che il gateway non può leggere. I record restano nascosti. Rimuovi o sostituisci le voci interessate prima di salvare.</string>
     <string name="access_filter_pairing_changed">L’abbinamento al gateway è cambiato. Chiudi questa finestra e riapri Accesso.</string>
+    <string name="watch_task_ask">Connessione che Claude può usare per chiedere informazioni sulle attivazioni</string>
+    <string name="watch_task_default">Connessione di questo watch</string>
+    <string name="watch_task_waiting">Verifica attività</string>
+    <string name="watch_task_retry">Impossibile caricare l’attività di Claude. Riprova</string>
+    <string name="watch_task_request">%1$s vuole inviare avvisi a un’attività di Claude</string>
+    <string name="watch_audit">Registro</string>
+    <string name="watch_audit_title">Registro del watch</string>
 </resources>

@@ -102,6 +102,7 @@ export class AnalyticsDb {
   private readonly queries: AnalyticsQueryRunner;
   private readonly watchOutbox: WatchAnalyticsOutboxStore;
   private watchBackfill: ((sourceId: string) => boolean) | null = null;
+  private watchPageCommitted: (() => void) | null = null;
   private watchActive: (() => boolean) | null = null;
   /**
    * Cached `boundDocument` registry, keyed by bare source type. Built
@@ -260,8 +261,9 @@ export class AnalyticsDb {
     const dataResult = hasDataWork
       ? await this.noticingProjectionMoves(this.tables.ingestPage({ ...dataInput, watchCapture }))
       : { ingested: 0, deleted: 0, streamRekeyed: false };
-    const { streamRekeyed, ...result } = dataResult;
+    const { streamRekeyed, watchPageAppended, ...result } = dataResult;
     if (result.rejected) return result;
+    if (watchPageAppended) this.watchPageCommitted?.();
     const absence =
       (presentIds !== undefined || presentKeys !== undefined) && absencePolicy !== undefined
         ? await this.tables.reconcileSnapshot({
@@ -314,14 +316,20 @@ export class AnalyticsDb {
   }
 
   /** Enable durable analytics capture for the experimental Watch runtime. */
-  enableWatchOutbox(backfill: (sourceId: string) => boolean, active?: () => boolean): void {
+  enableWatchOutbox(
+    backfill: (sourceId: string) => boolean,
+    active?: () => boolean,
+    pageCommitted?: () => void,
+  ): void {
     this.watchBackfill = backfill;
     this.watchActive = active ?? null;
+    this.watchPageCommitted = pageCommitted ?? null;
   }
 
   disableWatchOutbox(): void {
     this.watchBackfill = null;
     this.watchActive = null;
+    this.watchPageCommitted = null;
   }
 
   readWatchOutbox(cursor: WatchOutboxCursor, limit: number): Promise<WatchOutboxBatch> {

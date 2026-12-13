@@ -38,6 +38,7 @@ struct AccessLevelEditorView: View {
     init(
         level: AccessLevelSummary?,
         overview: AccessOverview,
+        offerWatches: Bool = false,
         previewConflict: Bool = false,
         previewStep: AccessFlowStep? = nil,
         previewChange: (inout AccessLevelDraft) -> Void = { _ in },
@@ -49,12 +50,12 @@ struct AccessLevelEditorView: View {
         _navigation = State(initialValue: previewStep.map { AccessFlowNavigation(step: $0, started: true) } ?? AccessFlowNavigation())
         _overview = State(initialValue: overview)
         self.saved = saved
-        var changed = AccessLevelDraft(level: level, overview: overview)
+        var changed = AccessLevelDraft(level: level, overview: overview, offerWatches: offerWatches)
         previewChange(&changed)
         _draft = State(initialValue: changed)
         _scopeLabels = State(initialValue: previewLabels)
         _scopeTotals = State(initialValue: previewTotals)
-        _baseline = State(initialValue: AccessLevelDraft(level: level, overview: overview))
+        _baseline = State(initialValue: AccessLevelDraft(level: level, overview: overview, offerWatches: offerWatches))
         _conflict = State(initialValue: previewConflict)
         _error = State(initialValue: previewConflict ? GatewayClient.Error.serverError(status: 409, body: "stale-revision") : nil)
     }
@@ -92,8 +93,7 @@ struct AccessLevelEditorView: View {
                 AccessDraftDecisions(
                     draft: draft,
                     overview: overview,
-                    original: original,
-                    offerWatches: store.watchesEnabled
+                    original: original
                 )
             },
             set: { draft = $0.draft }
@@ -176,6 +176,7 @@ struct AccessLevelEditorView: View {
                 decisions: decisions,
                 step: current,
                 isEditing: isEditing,
+                changeAccess: edit,
                 editFilter: { filter = .init(source: $0, capability: $1) },
                 readPolicy: { policyText = .init(familyId: $0.id, name: $0.name) }
             )
@@ -344,7 +345,8 @@ extension AccessLevelEditorView {
                     name: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
                     rules: draft.serializedRules,
                     expectedRevision: revision,
-                    expectedFilterRevisions: draft.expectedFilterRevisions
+                    expectedFilterRevisions: draft.expectedFilterRevisions,
+                    revokingWatches: original.keepsWatches && !draft.keepsWatches
                 )
             } else { _ = try await client.createLevel(
                 name: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -385,7 +387,7 @@ extension AccessLevelEditorView {
             }
             guard client.isCurrent(store.access) else { return }
             overview = latest
-            draft = AccessLevelDraft(level: level, overview: latest)
+            draft = AccessLevelDraft(level: level, overview: latest, offerWatches: store.watchesEnabled)
             baseline = draft
             recoveryFailure = nil
             missingLevel = false

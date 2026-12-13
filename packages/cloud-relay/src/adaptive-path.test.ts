@@ -238,6 +238,12 @@ test("authorization and unexpected authenticated failures fail closed without fa
     await value.check();
     expect(listener).toHaveBeenCalledExactlyOnceWith("blocked");
     expect(() => value.assertUsable()).toThrow("Repair pairing");
+    try {
+      value.assertUsable();
+    } catch (refusal) {
+      expect(refusal).toBeInstanceOf(Error);
+      expect((refusal as Error).cause).toBe(error);
+    }
     await value.check();
     expect(listener).toHaveBeenCalledOnce();
   }
@@ -346,10 +352,8 @@ test("a refresh completing or failing after shutdown cannot mutate candidates or
 });
 
 test("only opted-in canonical TLS blocks retry strict verification, without unblocking during outages", async () => {
-  const refresh = vi
-    .fn()
-    .mockRejectedValueOnce(new GatewayTlsIdentityRefused("expired"))
-    .mockResolvedValue([hint]);
+  const canonicalRefusal = new GatewayTlsIdentityRefused("expired");
+  const refresh = vi.fn().mockRejectedValueOnce(canonicalRefusal).mockResolvedValue([hint]);
   const reverify = vi
     .fn()
     .mockRejectedValueOnce(network())
@@ -359,6 +363,7 @@ test("only opted-in canonical TLS blocks retry strict verification, without unbl
   const { value, listener } = watched(probe, refresh, reverify);
   await value.check();
   expect(() => value.assertUsable()).toThrow("Strict verification");
+  expect(() => value.assertUsable()).toThrow(expect.objectContaining({ cause: canonicalRefusal }));
   await value.check();
   expect(() => value.assertUsable()).toThrow("Strict verification");
   await value.check();

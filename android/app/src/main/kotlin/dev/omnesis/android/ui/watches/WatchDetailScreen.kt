@@ -60,6 +60,8 @@ import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.TimeFormat
+import dev.omnesis.android.ui.privacy.PrivacyWatchTaskCard
+import dev.omnesis.android.ui.privacy.WatchTaskAnswer
 import dev.omnesis.android.ui.privacy.canRevokePrivacySubscription
 
 /** One watch: what it is, whether it is running, who hears about it, and what it has said. */
@@ -69,6 +71,7 @@ fun WatchDetailScreen(
     onBack: () -> Unit,
     onOpenApproval: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onAudit: (String, String?) -> Unit = { _, _ -> },
     vm: WatchDetailViewModel = hiltViewModel(),
     instructionsVm: WatchInstructionChangeViewModel = hiltViewModel(),
 ) {
@@ -86,6 +89,13 @@ fun WatchDetailScreen(
                     )
                 },
                 navigationIcon = { BackButton(onBack) },
+                actions = {
+                    state.watch?.takeIf { state.disclosure != null }?.let { watch ->
+                        TextButton(onClick = { onAudit(watch.id, state.disclosure?.subscriptionId) }) {
+                            Text(stringResource(R.string.watch_audit))
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -97,6 +107,8 @@ fun WatchDetailScreen(
             },
             onShowDefinition = vm::loadDefinition,
             onRevoke = vm::revoke,
+            onAnswerTask = vm::answerTask,
+            onChoose = vm::chooseConnection,
             onOpenApproval = onOpenApproval,
             onOpenSettings = onOpenSettings,
             instructionChange = instructionChange?.takeIf { it.visible },
@@ -119,6 +131,8 @@ fun WatchDetailContent(
     onRetry: () -> Unit,
     onShowDefinition: () -> Unit,
     onRevoke: () -> Unit = {},
+    onAnswerTask: (WatchTaskAnswer) -> Unit = {},
+    onChoose: (String?) -> Unit = {},
     onOpenApproval: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     /** A change to the watch's instructions its agent asked for, or the decision just taken. */
@@ -153,7 +167,9 @@ fun WatchDetailContent(
     // The request waiting for the owner, the instruction change (when one waits), the summary
     // (when the watch is known), the disclosure section (when it discloses anything), the
     // definition, and the section heading all precede the firing rows.
+    val showTask = state.watch?.awaitingTaskConfirmation == true && !awaitsApproval
     val leadingItems = listOf(
+        showTask,
         awaitsApproval,
         instructionChange != null,
         state.watch != null,
@@ -177,6 +193,15 @@ fun WatchDetailContent(
                     approvalId = state.pendingApprovalId,
                     onOpenApproval = onOpenApproval,
                 )
+            }
+        }
+        if (showTask) {
+            item("waiting-task") {
+                if (state.task != null) {
+                    PrivacyWatchTaskCard(state.task, state.taskActions, onAnswerTask, state.taskChoice, onChoose)
+                } else {
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.watch_task_retry)) }
+                }
             }
         }
         // Next: it waits on the owner, and it is what a notification about the change opens

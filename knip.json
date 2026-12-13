@@ -5,7 +5,19 @@
       "entry": [
         "scripts/*.{ts,mts,mjs}",
         "scripts/release/*.mjs",
+        "scripts/desktop/prepare-runtime.mjs",
+        "scripts/desktop/assemble-app.mjs",
+        "scripts/desktop/distribute.mjs",
+        "scripts/desktop/native-check.mjs",
+        "scripts/desktop/native-package.mjs",
+        "scripts/desktop/release-build.mjs",
+        "scripts/desktop/package-fixture-extract.mjs",
+        "scripts/desktop/codex-backend-test-fixture.mjs",
+        "scripts/desktop/prepare-node-test-fixture.mjs",
+        "scripts/desktop/smoke-runtime.mjs",
         "scripts/upgrade-compat/*.mjs",
+        "scripts/ci/watch-plugin-compat/access.mjs",
+        "scripts/ci/watch-plugin-compat/run.mjs",
         "scripts/site/*.mjs",
         "scripts/install-e2e/cli-trace.cjs",
         "scripts/tailnet-helper/*.mjs",
@@ -15,6 +27,11 @@
         "bench/*.ts",
         "evals/universes/*/_build/*.mjs",
         "evals/universes/*/agent-demos/_build/*.mjs",
+        "macos-experimental/Tests/Support/scripted-agent.mjs",
+        "macos-experimental/Tests/Support/api-context-fixture.mjs",
+        "scripts/desktop/codex-backend-test-program.mjs",
+        "scripts/desktop/private-key-test-program.mjs",
+        "scripts/desktop/test-account-container.mjs",
         "plugins/omnesis-claude/hooks/register.ts",
         "scripts/release/omnesis-watches/*.engine-test.ts"
       ]
@@ -164,7 +181,11 @@
       ]
     },
     "packages/cli": {
-      "entry": ["src/**/*.test.ts"]
+      "entry": [
+        "src/**/*.test.ts",
+        "src/desktop/data-operation.ts",
+        "src/desktop/snapshot-retention-host.ts"
+      ]
     },
     "packages/cli-shared": {
       "entry": ["src/**/*.test.ts"]

@@ -80,6 +80,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha }}
+          # The test-stability lane compares a pull request's merge commit
+          # with its first parent, the base branch.
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Verify fixed source revision
@@ -95,6 +98,13 @@ jobs:
 
       - name: lane [privacy]
         run: node scripts/pii-scan.mjs --all
+
+      # Pull requests only: a push to `main` was checked as a pull request, and
+      # checking it again would redden `main` for a change merged before this
+      # lane existed.
+      - name: lane [test stability]
+        if: ${{ inputs.scope == 'affected' }}
+        run: node scripts/test-stability.mjs --base HEAD^1
 
   # ------------------------------------------------------------------
   # node — the static lanes: audit, typecheck, lint, format, and the cheap

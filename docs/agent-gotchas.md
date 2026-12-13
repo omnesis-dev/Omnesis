@@ -52,6 +52,31 @@ reads as a spurious failure unrelated to what you changed.
 or `rm -f out.log` before the redirect. Appends (`>>`) are unaffected. Prefer
 `>!`/`rm -f` over assuming a clean working dir.
 
+## zsh does not split unquoted variables
+
+**Trap.** `FILES="a.ts b.ts"; npx vitest run $FILES` passes one argument,
+`a.ts b.ts`, in zsh; a loop over `$LIST` runs once. The command usually still
+exits 0 having matched nothing.
+
+**Fix.** Use an array (`files=(a.ts b.ts); npx vitest run "${files[@]}"`), or
+`${=FILES}` to split on purpose. Check the count a filter matched before
+believing a green result.
+
+## Interactive `cp`, `mv` and `rm` aliases
+
+**Trap.** A shell profile that aliases `cp`, `mv` or `rm` to their `-i` forms
+makes them wait for an answer no agent shell can give. The command hangs, or
+returns having skipped the file.
+
+**Fix.** `command cp -f src dst </dev/null` (likewise `command mv -f`, `rm -f`),
+and check the result with `ls`.
+
+## A commit touching many files and the ESLint hook
+
+The pre-commit hook lints the staged files in one type-aware ESLint process
+with an 8 GiB heap. If a very large commit still runs out of memory, commit it
+in parts; do not pass `--no-verify`.
+
 ## Playwright `networkidle` never fires on SSE pages
 
 **Trap.** `waitForLoadState("networkidle")` (and `waitUntil: "networkidle"`)
@@ -79,13 +104,27 @@ pass green against stale source.
 
 **Fix.** Run `scripts/setup-worktree.sh` from inside the worktree. It builds a
 symlink **farm**, not a single symlink: every third-party top-level entry is
-shared from the primary (so nothing re-downloads), while `@omnesis`, the
-unscoped `omnesis` entry package, and its `.bin/omnesis` executable resolve into
-**this** worktree's `packages/*`. The `@omnesis` links are read from this
-worktree's own workspace manifests, so a workspace package the primary has not
-installed yet still resolves. A new third-party dependency does not: it exists
-only once the primary runs `npm install`. Re-run the script after the primary
-installs (the shared third-party links can shift underneath you).
+shared, while `@omnesis`, the unscoped `omnesis` entry package, and its
+`.bin/omnesis` executable resolve into **this** worktree's `packages/*`. The
+`@omnesis` links are read from this worktree's own workspace manifests, so a
+workspace package the primary has not installed yet still resolves.
+
+**Trap.** The primary checkout's install can be weeks behind the lockfile a
+branch carries. Tests then run against other versions of third-party packages
+than CI installs, and fail (or pass) for reasons that have nothing to do with
+the change.
+
+**Fix.** The script compares the primary's install with this worktree's
+`package-lock.json`. When they match it shares the primary's. When they do not,
+it shares a store built once with `npm ci` for that exact lockfile and platform,
+under `~/.cache/omnesis/worktree-deps/` (`OMNESIS_WORKTREE_DEPS_DIR` moves it);
+every worktree on the same lockfile reuses it, and a store nobody used for two
+weeks is removed. It prints which one it used. Run the script again after a
+merge or rebase that changes the lockfile. `node scripts/check-worktree-deps.mjs`
+lists the packages whose installed version differs from the lockfile: run it
+before investigating a local failure that looks unrelated to your change. Never
+run `npm install` inside a farmed worktree: it writes through the links into
+the shared install.
 
 ## `actions/setup-node`'s `cache: npm` and the persistent-runner trap
 

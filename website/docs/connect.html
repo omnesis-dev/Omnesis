@@ -140,7 +140,7 @@
                 <li><a href="#custom-agents">Custom agents</a></li>
               </ul>
             </li>
-            <li><a href="apps">Mobile apps</a></li>
+            <li><a href="apps">Apps</a></li>
             <li><a href="notifications">Notifications</a></li>
             <li><a href="operating">Operating</a></li>
             <li><a href="security">Security</a></li>
@@ -1059,6 +1059,12 @@
           starting another answer.
         </p>
         <p>
+          A model-provider outage is reported as an Answer failure, separately from a full Answer
+          queue. No answer content is released on either error. Reading a failed task reports that
+          failure and does not run the model again. If you choose to try again, submit the identical
+          request with its original request ID. Omnesis retries the same task.
+        </p>
+        <p>
           Any client that speaks Streamable HTTP MCP and completes OAuth can connect to
           <code>/mcp</code>; clients that cannot do both are not supported. The client discovers the
           gateway's OAuth metadata, signs in, and stores and refreshes its own tokens. It signs in
@@ -1695,6 +1701,7 @@
         <h3 id="chatgpt">ChatGPT</h3>
         <p>
           ChatGPT connects to Omnesis through a custom MCP plugin. Use the secure address shown in
+          <strong>Assistants</strong> in the Mac app or
           <strong>Settings → Access → Connect an agent</strong> in the portal. It must be a public
           HTTPS address ending in <code>/mcp</code>, on port 443. An Omnesis account supplies this
           address; a gateway using another public address can use
@@ -2160,7 +2167,7 @@
             ><span class="pager-label">Previous</span><span class="pager-title">The agent</span></a
           >
           <a class="pager-next" href="apps"
-            ><span class="pager-label">Next</span><span class="pager-title">Mobile apps</span></a
+            ><span class="pager-label">Next</span><span class="pager-title">Apps</span></a
           >
         </nav>
       </main>

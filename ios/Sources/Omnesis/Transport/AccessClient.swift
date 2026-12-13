@@ -59,18 +59,19 @@ public final class AccessClient: Sendable {
     }
 
     /// Watches predates its Answer grant option. Older gateways with Watches enabled
-    /// reject that option. Newer gateways with native level editing already support it.
+    /// reject that option. Only offer new grants with positive support evidence.
+    /// A saved rule remains visible independently of this probe.
     func offerWatchGrants(enabled: Bool, nativeEditing: Bool) async -> Bool {
         guard enabled, !nativeEditing else { return enabled }
         struct Health: Decodable { let version: String }
-        guard let url = URL(string: "/health", relativeTo: baseURL)?.absoluteURL else { return true }
+        guard let url = URL(string: "/health", relativeTo: baseURL)?.absoluteURL else { return false }
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 3)
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
-              let health = try? decoder.decode(Health.self, from: data) else { return true }
+              let health = try? decoder.decode(Health.self, from: data) else { return false }
         let parts = health.version.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0] == "0", let minor = UInt(parts[1]), UInt(parts[2]) != nil else { return true }
-        return minor >= 9
+        guard parts.count == 3, let major = UInt(parts[0]), let minor = UInt(parts[1]), UInt(parts[2]) != nil else { return false }
+        return major > 0 || minor >= 9
     }
 
     public func decide(
@@ -98,12 +99,23 @@ public final class AccessClient: Sendable {
         name: String,
         rules: [AccessGrantRule],
         expectedRevision: Int,
-        expectedFilterRevisions: [String: Int]
+        expectedFilterRevisions: [String: Int],
+        revokingWatches: Bool = false
     ) async throws
         -> AccessLevelSummary {
+        // A saved grant proves this gateway understands the explicit Off value.
+        // Never add it to writes from a level that has never granted Watches.
+        struct Rule: Encodable {
+            let rule: AccessGrantRule
+            let revokingWatches: Bool
+
+            func encode(to encoder: Encoder) throws {
+                try rule.encode(to: encoder, revokingWatches: revokingWatches)
+            }
+        }
         struct Body: Encodable {
             let name: String
-            let rules: [AccessGrantRule]
+            let rules: [Rule]
             let expectedRevision: Int
             let expectedFilterRevisions: [String: Int]?
         }
@@ -116,7 +128,7 @@ public final class AccessClient: Sendable {
             path: "/admin/access/levels/\(percentEncode(id))",
             body: encoder.encode(Body(
                 name: name,
-                rules: rules,
+                rules: rules.map { Rule(rule: $0, revokingWatches: revokingWatches) },
                 expectedRevision: expectedRevision,
                 expectedFilterRevisions: checksFilters ? expectedFilterRevisions : nil
             ))

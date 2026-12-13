@@ -196,6 +196,13 @@ export class AnswerTaskInProgressError extends Error {
   }
 }
 
+export class AnswerTaskFailedError extends Error {
+  constructor() {
+    super("The Answer task failed without releasing an answer.");
+    this.name = "AnswerTaskFailedError";
+  }
+}
+
 export class AnswerCapacityError extends Error {
   constructor() {
     super("Too many answer requests are already running. Try again after one finishes.");
@@ -626,12 +633,21 @@ export class AnswerService {
       waitForGeneration?: boolean;
     } = {},
   ): Promise<AnswerResponse | null> {
+    const readResponse = () => {
+      // Ownership is checked before observing the stored terminal state.
+      const response = getAnswerTaskResponse(this.deps.db, taskId, ownerId);
+      const task = response ? null : getTask(this.deps.db, taskId);
+      if (task?.owner_id === ownerId && task.status === "failed") {
+        throw new AnswerTaskFailedError();
+      }
+      return response;
+    };
     const deadline = performance.now() + (options.waitSeconds ?? 0) * 1_000;
     // Pending observations are local reads, not extra caller invocations or egresses.
     // The caller's authority is revalidated by the single final recordEgress commit.
     for (;;) {
       options.signal?.throwIfAborted();
-      const response = getAnswerTaskResponse(this.deps.db, taskId, ownerId);
+      const response = readResponse();
       const remaining = deadline - performance.now();
       const running =
         options.waitForGeneration === true &&
@@ -645,7 +661,7 @@ export class AnswerService {
     options.signal?.throwIfAborted();
     await this.deps.writeGate.expirePrivacyApprovals(this.now());
     options.signal?.throwIfAborted();
-    return getAnswerTaskResponse(this.deps.db, taskId, ownerId);
+    return readResponse();
   }
 
   async recordEgress(

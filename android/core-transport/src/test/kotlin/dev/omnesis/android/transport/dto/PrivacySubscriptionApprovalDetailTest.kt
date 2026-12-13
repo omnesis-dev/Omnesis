@@ -84,6 +84,7 @@ class PrivacySubscriptionApprovalDetailTest {
         val reviewed = row(""","reviewed":true,"resolvedBy":"policy"""")
         assertEquals(true, reviewed.reviewed)
         assertEquals(PrivacySubscriptionResolver.POLICY, reviewed.resolvedBy)
+        assertEquals(PrivacySubscriptionResolver.HOOK, row(""","resolvedBy":"hook"""").resolvedBy)
         assertNull(row(""","resolvedBy":"a-future-decider"""").resolvedBy)
     }
 

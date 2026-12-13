@@ -263,6 +263,7 @@ struct AccessAuthorizationSheet: View {
             decisions: decisions,
             step: step,
             isEditing: false,
+            changeAccess: { self.step = $0 },
             editFilter: { filter = .init(source: $0, capability: $1) },
             readPolicy: { policyText = .init(familyId: $0.id, name: $0.name) }
         )

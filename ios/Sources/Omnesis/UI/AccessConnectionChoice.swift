@@ -455,14 +455,13 @@ struct AccessAuthorizationOpening {
             AccessConnectionChoice.opening(request: request, overview: overview, proposal: $0, nowMillis: nowMillis)
         }
         let prefill = connection == nil ? reconnect?.grant.rules : opened?.prefillRules
-        let draft = AccessLevelDraft.approving(request: request, overview: overview, prefill: prefill)
+        let draft = AccessLevelDraft.approving(request: request, overview: overview, prefill: prefill, offerWatches: offerWatches)
         choice = opened
         level = AccessDraftDecisions(
             draft: draft,
             overview: overview,
             original: draft,
-            answerRequired: request.requiresAnswer,
-            offerWatches: offerWatches
+            answerRequired: request.requiresAnswer
         )
         step = opened == nil ? .permissions : .name
     }

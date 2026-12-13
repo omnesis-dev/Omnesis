@@ -641,16 +641,6 @@
         }
       }
     },
-    "Allow every source for Answer, without filters, and allow new sources automatically.": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Consenti ogni sorgente per Answer, senza filtri, e consenti automaticamente le nuove sorgenti."
-          }
-        }
-      }
-    },
     "Allow new sources automatically": {
       "localizations": {
         "it": {
@@ -791,6 +781,16 @@
         }
       }
     },
+    "Approved by your approval service": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approvata dal servizio di approvazione"
+          }
+        }
+      }
+    },
     "Approved. Firings now follow the new instructions.": {
       "localizations": {
         "it": {
@@ -827,6 +827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chiedi a Omnesis"
+          }
+        }
+      }
+    },
+    "Ask connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione per le domande"
           }
         }
       }
@@ -961,6 +971,16 @@
         }
       }
     },
+    "Can agents keep watches?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli agenti possono mantenere watch?"
+          }
+        }
+      }
+    },
     "Can read": {
       "localizations": {
         "it": {
@@ -1027,6 +1047,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modifica il filtro %@ per %@"
+          }
+        }
+      }
+    },
+    "Change Answer’s sources": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica le sorgenti di Answer"
           }
         }
       }
@@ -1251,6 +1281,16 @@
         }
       }
     },
+    "Confirm delivery to a Claude task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma l’invio a un’attività di Claude"
+          }
+        }
+      }
+    },
     "Confirm task": {
       "localizations": {
         "it": {
@@ -1447,6 +1487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invio"
+          }
+        }
+      }
+    },
+    "Denied by your approval service": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rifiutata dal servizio di approvazione"
           }
         }
       }
@@ -1911,16 +1961,6 @@
         }
       }
     },
-    "Let agents keep watches": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Consenti agli agenti di mantenere Watch"
-          }
-        }
-      }
-    },
     "Light": {
       "localizations": {
         "it": {
@@ -2237,6 +2277,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna sorgente corrisponde a questa ricerca."
+          }
+        }
+      }
+    },
+    "No watches": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun watch"
           }
         }
       }
@@ -2797,6 +2847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rivedi filtro"
+          }
+        }
+      }
+    },
+    "Review new sources": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rivedi le nuove sorgenti"
           }
         }
       }
@@ -3641,6 +3701,16 @@
         }
       }
     },
+    "View watch audit": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vedi attività del watch"
+          }
+        }
+      }
+    },
     "Voice": {
       "localizations": {
         "it": {
@@ -3721,6 +3791,26 @@
         }
       }
     },
+    "Watch audit": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attività del watch"
+          }
+        }
+      }
+    },
+    "Watch connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione del watch"
+          }
+        }
+      }
+    },
     "Watches": {
       "localizations": {
         "it": {
@@ -3731,12 +3821,12 @@
         }
       }
     },
-    "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.": {
+    "Watches require Answer to use all current and future sources without filters.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Watch richiede Answer su ogni sorgente: l'agente scopre cosa ha rilevato un Watch solo chiedendolo ad Answer."
+            "value": "Per i watch, Answer deve poter usare tutte le sorgenti attuali e future senza filtri."
           }
         }
       }
@@ -3807,6 +3897,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cosa vuoi modificare?"
+          }
+        }
+      }
+    },
+    "When the watch matches, Claude receives only the watch and firing IDs. The task can ask Omnesis what matched.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando il watch si attiva, Claude riceve solo gli ID del watch e dell’evento. L’attività può chiedere a Omnesis cosa è successo."
           }
         }
       }
@@ -3887,6 +3987,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hai rifiutato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "Your approval service approved this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di approvazione ha approvato questa richiesta di watch."
+          }
+        }
+      }
+    },
+    "Your approval service denied this watch request.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo servizio di approvazione ha rifiutato questa richiesta di watch."
           }
         }
       }

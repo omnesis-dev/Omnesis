@@ -136,9 +136,7 @@ export function updateAccessLevel(
     if (renamed && levelNameTaken(db, name, level.id)) {
       return { ok: false, error: "level-name-taken" };
     }
-    const rulesChanged = rules
-      ? applyLevelRules(db, level, rules, input.actorTokenId, now, input.expectedFilterRevisions)
-      : false;
+    const rulesChanged = rules ? applyLevelRules(db, level, rules, input, now) : false;
     if (renamed || rulesChanged) {
       advanceLevel(db, level, name, input.actorTokenId, now, rulesChanged ? rules : undefined);
     }
@@ -368,7 +366,7 @@ export function updateAccessGrant(
     if (!level || members.length !== 1 || members[0] !== grant.id) {
       return { ok: false, error: "level-managed" };
     }
-    if (applyLevelRules(db, level, rules, input.actorTokenId, now, input.expectedFilterRevisions)) {
+    if (applyLevelRules(db, level, rules, input, now)) {
       advanceLevel(db, level, level.name, input.actorTokenId, now, rules);
     }
     return {
@@ -391,10 +389,12 @@ function applyLevelRules(
   db: Db,
   level: AccessLevelRow,
   rules: StoredGrantRules,
-  actorTokenId: string,
+  input: AccessGrantUpdateInput | AccessLevelUpdateInput,
   now: number,
-  expectedFilterRevisions?: Partial<Record<"direct" | "answer", number>>,
 ): boolean {
+  const { actorTokenId, expectedFilterRevisions } = input;
+  const explicitWatchMode =
+    input.rules?.find((rule) => rule.capability === "answer")?.watches !== undefined;
   const previous = getLevelCapabilities(db, level.id);
   try {
     assertScopeEditRevisions(previous, rules, expectedFilterRevisions);
@@ -421,7 +421,26 @@ function applyLevelRules(
   if (addsWatchesWhileLabOff(db, rules, previous)) {
     throw new LevelChangeRefusedError("invalid-selection");
   }
-  if (JSON.stringify(storedRuleShape(previous)) === JSON.stringify(rules)) return false;
+  const before = storedRuleShape(previous);
+  if (JSON.stringify(before) === JSON.stringify(rules)) return false;
+  // Editors predating Watches drop the field while changing other permissions.
+  // The first Watches editor also omitted it for a deliberate switch to Off.
+  // Keep that single change working. A combined edit must either name the
+  // mode or carry the Answer revision sent by editors that know both fields.
+  const held = before.find((rule) => rule.capability === "answer");
+  if (
+    held &&
+    held.watches !== "off" &&
+    !explicitWatchMode &&
+    expectedFilterRevisions?.answer === undefined &&
+    rules.some((rule) => rule.capability === "answer") &&
+    JSON.stringify(before.map((rule) => ({ ...rule, watches: "off" }))) !== JSON.stringify(rules)
+  ) {
+    throw new LevelChangeRefusedError(
+      "invalid-selection",
+      "This change would also turn off Watches. Refresh the portal or update the app and review the watch permission.",
+    );
+  }
   // A device asks the level for answers and nothing else: rules without Answer
   // would leave it with no way to ask, so they wait until it is moved off.
   if (

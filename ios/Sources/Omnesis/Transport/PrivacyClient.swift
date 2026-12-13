@@ -164,9 +164,16 @@ public final class PrivacyClient: Sendable {
     public func approveSubscription(
         id: String,
         confirmTask: Bool = false,
+        askGrantId: String? = nil,
         stepUp: GatewayStepUp.Confirm? = nil
     ) async throws {
-        try await resolveSubscriptionApproval(id: id, decision: "approve", confirmTask: confirmTask, stepUp: stepUp)
+        try await resolveSubscriptionApproval(
+            id: id,
+            decision: "approve",
+            confirmTask: confirmTask,
+            askGrantId: askGrantId,
+            stepUp: stepUp
+        )
     }
 
     public func denySubscription(id: String) async throws {
@@ -309,16 +316,17 @@ public final class PrivacyClient: Sendable {
         id: String,
         decision: String,
         confirmTask: Bool = false,
+        askGrantId: String? = nil,
         stepUp: GatewayStepUp.Confirm? = nil
     ) async throws {
-        struct TaskConfirmation: Encodable {}
+        struct TaskConfirmation: Encodable { let askGrantId: String? }
         struct Body: Encodable {
             let decision: String
             let confirmTask: TaskConfirmation?
         }
         let path = "/admin/privacy/subscription-approvals/\(percentEncode(id))/resolve"
         let body = try encoder.encode(
-            Body(decision: decision, confirmTask: confirmTask ? TaskConfirmation() : nil)
+            Body(decision: decision, confirmTask: confirmTask ? TaskConfirmation(askGrantId: askGrantId) : nil)
         )
         _ = try await dispatch(
             method: "POST",

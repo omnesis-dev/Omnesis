@@ -519,3 +519,22 @@ test("startup waits for a first measurement that lands within the bound", async 
   await expect(opened).resolves.toBe(true);
   expect(() => f.runtime.pressure.assertCanGrow()).not.toThrow();
 });
+
+test("boot work starts once, only after an initially unknown and then blocked disk permits growth", async () => {
+  const f = await fixture();
+  await f.configStore.patch({ gateway: { storage: { maxBytes: 1 } } });
+  const admitted = vi.fn();
+  void f.runtime.whenGrowthAllowed.then(admitted);
+  footprint.next.push(() => Promise.reject(new Error("measurement unavailable")));
+  await f.runtime.start();
+  expect(f.runtime.pressure.snapshot().state).toBe("unknown");
+  expect(admitted).not.toHaveBeenCalled();
+  const capacity = f.tasks.get("storage.capacity.tick")!;
+  await tick(capacity);
+  expect(f.runtime.pressure.snapshot().state).toBe("blocked");
+  expect(admitted).not.toHaveBeenCalled();
+  await f.configStore.patch({ gateway: { storage: { maxBytes: null } } });
+  await tick(capacity);
+  await tick(capacity);
+  expect(admitted).toHaveBeenCalledTimes(1);
+});

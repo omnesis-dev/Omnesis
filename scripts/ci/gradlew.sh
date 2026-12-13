@@ -33,7 +33,9 @@
 # (android/build.gradle.kts), so a passing lane stays quiet for no longer than
 # its slowest test class or task, a few minutes at most on a slow runner, and
 # one repository request that exhausts the retries in gradle.properties is
-# silent for at most about 875 s before Gradle fails it with an error.
+# silent for at most about 130 s before Gradle fails it with an error naming
+# the repository (gradle-repository-fixture.mjs keeps that budget well inside
+# the stall limit).
 set -uo pipefail
 
 quiet_limit="${OMNESIS_GRADLE_QUIET_SECONDS:-180}"

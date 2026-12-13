@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { SUBSCRIPTION_APPROVAL } from "./watches/approval-fixture.js";
 import { describe, expect, test, vi } from "vitest";
 
 vi.mock("../api.js", () => ({
@@ -130,49 +131,6 @@ function collectText(children: any): string {
   }
   return "";
 }
-
-const SUBSCRIPTION_APPROVAL = {
-  id: "subscription-approval-example",
-  subscriptionId: "subscription-example",
-  workflowHandle: "workflow-example",
-  integration: { displayName: "OpenClaw", source: "token" },
-  status: "pending",
-  interpretedCondition: {
-    summary: "A new project update requests a decision",
-    pushDetail: "existence",
-  },
-  interpretation: {
-    summary: "A new project update requests a decision",
-    pushDetail: "existence",
-  },
-  workflowId: "workflow-example",
-  integrationDeviceId: "integration-device-example",
-  integrationDevice: {
-    id: "integration-device-example",
-    name: "Fictional OpenClaw integration",
-    kind: "agent",
-  },
-  workflow: {
-    id: "workflow-example",
-    name: "Fictional workflow",
-    purpose: "Review fictional project updates",
-  },
-  revisionId: "subscription-revision-example",
-  revision: 1,
-  createdAt: 1_700_000_000_000,
-  expiresAt: 1_700_086_400_000,
-  resolvedAt: null,
-  condition: {
-    kind: "natural-language",
-    description: "a fictional launch update that requests a decision",
-  },
-  reaction: {
-    kind: "agent-workflow",
-    instruction: "Review the update, decide whether follow-up is required, and draft a response if useful.",
-  },
-  categories: ["private communication"],
-  policyRevision: "policy-revision-example",
-};
 
 const SUBSCRIPTION = {
   ...SUBSCRIPTION_APPROVAL,
@@ -537,7 +495,8 @@ describe("subscription privacy surfaces", () => {
         onDeny: vi.fn(),
       }));
     const nodes = render({ instructions: "File the fictional invoice under Bills.", prefer: "fresh_run" });
-    const quote = nodes.find((node) => node.tag === "blockquote");
+    expect(nodes.find((node) => node.class === "watch-review-condition")?.text).toBe(SUBSCRIPTION_APPROVAL.condition.description);
+    const quote = nodes.find((node) => node.class === "watch-instructions-text");
     expect(quote?.text).toBe("File the fictional invoice under Bills.");
     const text = nodes.map((node) => node.text).join(" ").replace(/\s+/g, " ");
     expect(text).toContain("What the agent will do when it fires");
@@ -913,28 +872,6 @@ describe("one watch, one page", () => {
     expect(ownPause.map((node) => node.text).join(" ")).toContain("Paused by you");
     // A finished watch cannot be paused.
     expect(button(detail({ onTogglePause, watch: { ...INSTALLED_WATCH, status: "retired", pausedBy: null } }))).toBeUndefined();
-  });
-
-  test("a watch waiting for approval asks for the decision at the top of its page", () => {
-    const onDecideWatch = vi.fn();
-    const nodes = detail({
-      onDecideWatch,
-      watch: {
-        ...INSTALLED_WATCH,
-        disclosure: { ...WAKE_DISCLOSURE, status: "pending_approval", approval: { id: "approval-example", status: "pending" } },
-      },
-    });
-    const text = nodes.map((node) => node.text).join(" ");
-    expect(text).toContain("wants this watch");
-    const approve = nodes.find((node) => node.tag === "button" && node.text.trim() === "Approve watch");
-    approve.props.onClick();
-    expect(onDecideWatch).toHaveBeenCalledWith("approval-example", "approve");
-    nodes.find((node) => node.tag === "button" && node.text.trim() === "Don’t allow").props.onClick();
-    expect(onDecideWatch).toHaveBeenCalledWith("approval-example", "deny");
-    expect(nodes.find((node) => node.tag === "a" && node.text.trim() === "See the full request")?.props.href)
-      .toBe("/portal/watches/approvals/approval-example");
-    // Undecided, it does not run, so there is nothing to pause yet.
-    expect(nodes.some((node) => String(node.class).includes("watch-pause-button"))).toBe(false);
   });
 
   test("an instruction change waits at the top of the page with both versions, on any tab", () => {

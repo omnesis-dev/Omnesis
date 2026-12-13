@@ -123,17 +123,19 @@ public struct WatchPendingDecisions: Decodable, Equatable, Sendable {
     public let total: Int
     public let newWatches: Int
     public let instructionChanges: Int
+    public let taskConfirmations: Int
     public let watchIds: [String]
 
-    public init(total: Int, newWatches: Int, instructionChanges: Int, watchIds: [String]) {
+    public init(total: Int, newWatches: Int, instructionChanges: Int, watchIds: [String], taskConfirmations: Int = 0) {
         self.total = total
         self.newWatches = newWatches
         self.instructionChanges = instructionChanges
+        self.taskConfirmations = taskConfirmations
         self.watchIds = watchIds
     }
 
     private enum CodingKeys: String, CodingKey {
-        case total, newWatches, instructionChanges, watchIds
+        case total, newWatches, instructionChanges, watchIds, taskConfirmations
     }
 
     /// A count a gateway does not send reads as zero.
@@ -142,6 +144,7 @@ public struct WatchPendingDecisions: Decodable, Equatable, Sendable {
         total = (try? container.decodeIfPresent(Int.self, forKey: .total)) ?? 0
         newWatches = (try? container.decodeIfPresent(Int.self, forKey: .newWatches)) ?? 0
         instructionChanges = (try? container.decodeIfPresent(Int.self, forKey: .instructionChanges)) ?? 0
+        taskConfirmations = (try? container.decodeIfPresent(Int.self, forKey: .taskConfirmations)) ?? 0
         watchIds = (try? container.decodeIfPresent([String].self, forKey: .watchIds)) ?? []
     }
 }

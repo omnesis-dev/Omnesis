@@ -315,6 +315,41 @@ describe("names", () => {
       expect.objectContaining({ kind: "name", match: "Maya Redwood" }),
     );
   });
+  it("does not read interface text and product names as a person's name", () => {
+    for (const phrase of [
+      "The Watches",
+      "Invalid Value",
+      "Manage Tailscale",
+      "Until Tailscale",
+      "Switching Protocols",
+      "Google Calendar",
+      "Choose Google Play",
+      "Omnesis Lab",
+      "Reading Ledger",
+    ]) {
+      expect(scanText(`expected ${phrase} here`, { denylist: [], scanNames: true })).toEqual([]);
+    }
+  });
+  it("still flags a name beside interface text", () => {
+    for (const text of ["Remove Maya Redwood", "Dear Maya Redwood", "Maya Redwood Settings"]) {
+      expect(scanText(text, { denylist: [], scanNames: true })).toEqual([
+        expect.objectContaining({ kind: "name", match: "Maya Redwood" }),
+      ]);
+    }
+  });
+  it("keeps a reviewed run that holds interface text", () => {
+    const allowlist = {
+      names: [{ value: "Dear Maya Redwood", paths: ["fixtures/demo.test.ts"], reason: "invented" }],
+    };
+    expect(
+      scanText("Dear Maya Redwood", {
+        path: "fixtures/demo.test.ts",
+        denylist: [],
+        scanNames: true,
+        allowlist,
+      }),
+    ).toEqual([]);
+  });
   it("allows reviewed fixture names", () => {
     expect(
       scanText("Maya Redwood reviewed it", {

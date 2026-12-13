@@ -8,8 +8,8 @@
     "@omnesis/core": "*",
     "@omnesis/source-sdk": "*",
     "@omnesis/types": "*",
-    "googleapis": "^182.0.0",
-    "libphonenumber-js": "^1.13.17"
+    "googleapis": "^191.0.0",
+    "libphonenumber-js": "^1.13.18"
   },
   "type": "module",
   "files": [

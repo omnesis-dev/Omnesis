@@ -274,6 +274,16 @@ class NotificationDispatchTest {
         }
     }
 
+    @Test
+    fun unsupported_watch_pushes_cannot_turn_into_an_answer_approval() {
+        assertNull(notificationAction(notification("watch-task", "id", """{"kind":"watch-task","watchId":"example"}""")))
+        assertNull(notificationAction(notification("privacy-approval", "id", """{"kind":"privacy-approval","approvalKind":"task"}""")))
+        assertEquals(
+            ClaimedPushAction("watch", NotificationTarget.App),
+            notificationAction(notification("watch", "legacy")),
+        )
+    }
+
     private fun notification(kind: String, targetId: String, route: String? = null) =
         ClaimedNotificationDelivery(
             id = "00000000-0000-4000-8000-000000000001",

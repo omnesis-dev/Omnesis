@@ -52,7 +52,7 @@ import {
   lstatSync,
   statSync,
 } from "node:fs";
-import { join, dirname, basename } from "node:path";
+import { join, dirname, basename, delimiter } from "node:path";
 import { runInNewContext } from "node:vm";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -254,12 +254,16 @@ const leanGatewayEnv = {
 };
 
 describe("developer hooks", () => {
-  it("limits pre-push to the two bounded checks", () => {
+  it("limits pre-push to the bounded checks", () => {
     const config = readFileSync(join(repoRoot, "lefthook.yml"), "utf8");
     const prePush = config.split(/^pre-push:\s*$/m)[1];
     expect(prePush).toBeTruthy();
     const commands = [...prePush.matchAll(/^\s{6}run:\s+(.+)$/gm)].map((match) => match[1]);
-    expect(commands).toEqual(["npm run format:check", "npm run privacy:scan"]);
+    expect(commands).toEqual([
+      "npm run format:check",
+      "npm run privacy:scan",
+      "npm run test-stability:check",
+    ]);
   });
 });
 
@@ -2354,12 +2358,17 @@ describe("release.yml verification permissions", () => {
     expect(dryRun.if).toBe("needs.verify.outputs.armed != 'true'");
   });
 
-  it("creates the GitHub Release on every tag and lists tarball sums only when they were published", async () => {
+  it("selects the required release publisher and lists tarball sums only when they were published", async () => {
     const { parse } = await import("yaml");
     const workflow = parse(readFileSync(join(repoRoot, ".github/workflows/release.yml"), "utf8"));
     const steps = workflow.jobs["github-release"].steps;
     const create = steps.find((step) => step.name === "Create the GitHub Release");
-    expect(create.if).toBeUndefined();
+    expect(create.if).toBe("needs.verify.outputs.desktop_armed != 'true'");
+    const desktop = steps.find(
+      (step) => step.name === "Publish complete verified desktop release from a draft",
+    );
+    expect(desktop.if).toBe("needs.verify.outputs.desktop_armed == 'true'");
+    expect(desktop.run).toBe("node scripts/release/github-release.mjs release --publish-desktop");
     const notes = steps.find((step) => step.name === "Compose the release notes");
     expect(notes.env.PACKAGES_PUBLISHED).toBe("${{ needs.verify.outputs.armed }}");
     // github-release.test.mjs covers what the shared module attaches.
@@ -2554,6 +2563,7 @@ describe("full-validation workflow topology", () => {
       knip: "knip",
       swift: "swift_lint",
       ios: "apple",
+      desktop: "desktop",
       android: "android",
       "docker-smoke": "docker_smoke",
       "install-smoke": "install_smoke",
@@ -3803,6 +3813,133 @@ describe("scripts/setup-worktree.sh workspace links", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("scripts/setup-worktree.sh dependency store", () => {
+  // A primary whose install predates the worktree's lockfile must not be
+  // farmed: the script installs the lockfile once into a store keyed by it and
+  // links the worktree there, and a second worktree on the same lockfile
+  // reuses that install. The stand-in npm is a shebang script, which Windows
+  // does not run; the worktree farm is a POSIX developer tool.
+  it.skipIf(process.platform === "win32")(
+    "installs a drifted lockfile once and shares it between worktrees",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "omnesis-setup-worktree-store-"));
+      try {
+        const primary = join(root, "primary");
+        const store = join(root, "store");
+        const bin = join(root, "bin");
+        const installs = join(root, "installs.log");
+        const env = {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Fixture",
+          GIT_AUTHOR_EMAIL: "fixture@example.com",
+          GIT_COMMITTER_NAME: "Fixture",
+          GIT_COMMITTER_EMAIL: "fixture@example.com",
+          OMNESIS_WORKTREE_DEPS_DIR: store,
+          INSTALLS_LOG: installs,
+          PATH: `${bin}${delimiter}${process.env.PATH}`,
+        };
+        const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "pipe", env });
+        // A stand-in for npm: `npm ci` installs what the lockfile pins.
+        mkdirSync(bin);
+        writeFileSync(
+          join(bin, "npm"),
+          `#!/usr/bin/env node
+const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+for (const [location, entry] of Object.entries(lock.packages)) {
+  if (!location) continue;
+  mkdirSync(location, { recursive: true });
+  writeFileSync(location + "/package.json", JSON.stringify({ version: entry.version }));
+}
+appendFileSync(process.env.INSTALLS_LOG, process.cwd() + "\\n");
+`,
+          { mode: 0o755 },
+        );
+        mkdirSync(join(primary, "scripts", "lib"), { recursive: true });
+        for (const script of [
+          "setup-worktree.sh",
+          "check-worktree-deps.mjs",
+          "lib/is-entry-script.mjs",
+        ]) {
+          writeFileSync(
+            join(primary, "scripts", script),
+            readFileSync(join(repoRoot, "scripts", script)),
+            { mode: 0o755 },
+          );
+        }
+        mkdirSync(join(primary, "packages", "core"), { recursive: true });
+        writeFileSync(
+          join(primary, "packages", "core", "package.json"),
+          JSON.stringify({ name: "@omnesis/core" }),
+        );
+        writeFileSync(
+          join(primary, "package.json"),
+          JSON.stringify({ private: true, workspaces: ["packages/core"] }),
+        );
+        const lockfile = (version) =>
+          JSON.stringify({
+            packages: {
+              "": {},
+              "node_modules/left-pad": { version },
+              "packages/core/node_modules/right-pad": { version: "1.0.0" },
+            },
+          });
+        writeFileSync(join(primary, "package-lock.json"), lockfile("2.0.0"));
+        writeFileSync(join(primary, ".gitignore"), "node_modules\n");
+        git(primary, "init", "-q", "-b", "main");
+        git(primary, "add", ".");
+        git(primary, "commit", "-q", "-m", "fixture");
+        // The primary still holds the install of an older lockfile.
+        mkdirSync(join(primary, "node_modules", "left-pad"), { recursive: true });
+        writeFileSync(
+          join(primary, "node_modules", "left-pad", "package.json"),
+          JSON.stringify({ version: "1.0.0" }),
+        );
+
+        const setUp = (name, ...args) => {
+          const worktree = join(root, name);
+          git(primary, "worktree", "add", "-q", worktree);
+          const result = spawnSync(
+            bashExecutable(),
+            [join(worktree, "scripts", "setup-worktree.sh"), ...args],
+            { cwd: worktree, encoding: "utf8", env },
+          );
+          return { worktree, result };
+        };
+        const installedVersion = (worktree, location) =>
+          JSON.parse(readFileSync(join(worktree, location, "package.json"), "utf8")).version;
+
+        const first = setUp("first");
+        expect(first.result.status, first.result.stderr).toBe(0);
+        expect(installedVersion(first.worktree, "node_modules/left-pad")).toBe("2.0.0");
+        expect(installedVersion(first.worktree, "packages/core/node_modules/right-pad")).toBe(
+          "1.0.0",
+        );
+        expect(realpathSync.native(join(first.worktree, "node_modules", "left-pad"))).toContain(
+          realpathSync.native(store),
+        );
+        expect(realpathSync.native(join(first.worktree, "node_modules", "@omnesis", "core"))).toBe(
+          join(realpathSync.native(first.worktree), "packages", "core"),
+        );
+
+        const second = setUp("second");
+        expect(second.result.status, second.result.stderr).toBe(0);
+        expect(installedVersion(second.worktree, "node_modules/left-pad")).toBe("2.0.0");
+        expect(readFileSync(installs, "utf8").trim().split("\n")).toHaveLength(1);
+
+        // Asked not to install, the script keeps the primary's install and says
+        // it differs.
+        const shared = setUp("shared", "--shared-only");
+        expect(shared.result.status).toBe(3);
+        expect(shared.result.stderr).toContain("node_modules/left-pad: lockfile 2.0.0");
+        expect(readFileSync(installs, "utf8").trim().split("\n")).toHaveLength(1);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("scripts/shot-portal.sh on-demand portal screenshot loop (C9)", () => {

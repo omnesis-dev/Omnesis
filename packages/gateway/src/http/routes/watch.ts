@@ -284,6 +284,7 @@ async function buildWatchDetail(deps: WatchV2RoutesDeps, watch: StoredWatch) {
     ...wireWatch,
     stoppedCause: cause,
     pausedBy: pausedBy(watch),
+    awaitingTaskConfirmation: deps.taskConfirmations?.().has(watch.id) ?? false,
     instructionsChange: deps.instructionChanges?.().get(watch.id) ?? null,
     disclosure: deps.disclosure(watch.id),
     delivery: deps.delivery?.(watch.id) ?? null,
@@ -673,6 +674,7 @@ export interface WatchV2RoutesDeps {
    */
   readonly ownerChanged?: (watchId: string, change: OwnerWatchChange) => Promise<void>;
   /** The instruction changes agents asked for that wait for the owner, by watch. */
+  readonly taskConfirmations?: () => ReadonlyMap<string, string>;
   readonly instructionChanges?: () => ReadonlyMap<string, WatchInstructionsChangeRef>;
   /** What waits for the owner's decision across Watches. */
   readonly pendingDecisions?: () => OwnerPendingDecisions;
@@ -921,6 +923,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     const stored = deps.definitions.list();
     const firings = await deps.firingSummary();
     const verdicts = verdictsFor(deps, stored, live.held, firings);
+    const tasks = deps.taskConfirmations?.();
     const changes = deps.instructionChanges?.() ?? new Map<string, WatchInstructionsChangeRef>();
     const watches = stored.map((watch) => ({
       id: watch.id,
@@ -931,6 +934,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       // when it runs, or when Omnesis stopped it for a fault.
       pausedBy: pausedBy(watch),
       // An instruction change its agent asked for, waiting for the owner.
+      awaitingTaskConfirmation: tasks?.has(watch.id) ?? false,
       instructionsChange: changes.get(watch.id) ?? null,
       addedAt: watch.addedAt,
       fromSeq: watch.fromSeq,

@@ -58,6 +58,35 @@ class AccessLevelFlowInteractionTest {
         compose.onNodeWithText("All content").assertExists()
         assertEquals(0, saved)
     }
+    @Test fun editingWatchesShowsTheNewDecisionBeforeSavingIt() {
+        val answer = AccessGrantRule.answer(
+            AccessSourceBoundary(AccessSourceMode.ALL, emptyList()), AccessAnswerRelease.unreviewed(),
+        )
+        val level = AccessLevelSummary("saved-level", "Project helper", 7, listOf(answer), 2)
+        val catalogue = overview.copy(levels = listOf(level))
+        var draft by mutableStateOf(AccessLevelDraft.opening(level, catalogue).copy(watchesOffered = true))
+        var submitted: AccessLevelDraft? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                OmnesisTheme {
+                    AccessHomeContent(
+                        AccessManagementState(catalogue, draft), gateway,
+                        onClose = {}, onUpdate = { draft = it }, onSave = { submitted = draft },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Change watches").performScrollTo().performClick()
+        compose.onNodeWithText("Ask me for every watch").performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Review changes").performClick()
+        compose.onNodeWithText("No watches").assertExists()
+        compose.onNodeWithText("Keeps watches you approve.").assertExists()
+        assertNull(submitted)
+        compose.onNodeWithText("Save changes").performClick()
+        compose.runOnIdle { assertEquals(answer.copy(watches = AccessWatchApproval.ASK), submitted?.rules?.single()) }
+    }
+
     @Test fun targetedEditReviewsOnlyItsChangedReleaseAndSavesOnlyAtTheEnd() {
         val answer = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf(source.id)), AccessAnswerRelease.reviewed("policy-example"))
         val level = AccessLevelSummary("saved-level", "Project helper", 7, listOf(answer), 2)

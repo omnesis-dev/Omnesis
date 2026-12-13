@@ -13,9 +13,12 @@ const log = createLogger("gateway:subscriptions:push");
 /** Pending watch decisions use the same durable content-free wake and claim path as Answers. */
 export class WatchApprovalNotifier {
   private draining: Promise<void> | null = null;
+  private requested = false;
+
   constructor(
     private readonly deps: {
       db: Db;
+      tasks?: () => ReadonlyMap<string, string>;
       publisher: NotificationPublisher;
       devices(): DeviceRecord[];
       administrators(): readonly DeviceId[];
@@ -24,12 +27,22 @@ export class WatchApprovalNotifier {
   ) {}
 
   drain(): Promise<void> {
-    if (this.draining) return this.draining;
-    const run = this.run();
-    this.draining = run.finally(() => {
-      this.draining = null;
-    });
+    // A second approval can settle while the first publication awaits the
+    // writer. Re-read after that batch so it need not wait for a sweep.
+    this.requested = true;
+    this.draining ??= this.drainRequested();
     return this.draining;
+  }
+
+  private async drainRequested(): Promise<void> {
+    try {
+      while (this.requested) {
+        this.requested = false;
+        await this.run();
+      }
+    } finally {
+      this.draining = null;
+    }
   }
 
   private async run(): Promise<void> {
@@ -47,6 +60,30 @@ export class WatchApprovalNotifier {
       )
       .map((device) => device.id);
     if (targets.length === 0) return;
+    // A service can approve a subscription without confirming its task.
+    // The task has its own identity and opens the watch, never a decided request.
+    for (const [watchId, hookId] of this.deps.tasks?.() ?? []) {
+      const key = `watch-task:${hookId}`;
+      if (
+        this.deps.db.prepare("SELECT 1 FROM notifications WHERE collapse_id = ? LIMIT 1").get(key)
+      )
+        continue;
+      try {
+        await this.deps.publisher.publish(
+          {
+            kind: "watch",
+            title: "Watch delivery needs your approval",
+            body: "Open Omnesis to confirm or remove a Claude task.",
+            data: { watchId },
+            collapseId: key,
+          },
+          targets,
+          { idempotencyKey: key },
+        );
+      } catch {
+        log.warn("Could not queue a watch delivery decision");
+      }
+    }
     // A retained publication outlives its approval (both have a seven-day maximum),
     // so this skips confirmed and unconfirmed deliveries alike, including after restart.
     const pending = this.deps.db

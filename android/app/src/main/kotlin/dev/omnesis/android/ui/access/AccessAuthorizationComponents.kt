@@ -18,6 +18,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessOverview
+import dev.omnesis.android.transport.dto.AccessWatchApproval
 
 /**
  * The last look before access is granted: which connection gets it and which access level it uses.
@@ -57,11 +58,11 @@ internal fun ReviewStep(
                 capabilities = AccessCapabilityHoldings.of(review.rules).takeIf { title == levelTitle && !decides }) { connection?.let(change) }
         }
         // An existing level is listed read-only under its row, decision by decision as the level page states them.
-        if (!decides && (review.replaces == null || review.rules.any { it.scopePolicies.isNotEmpty() })) {
+        if (!decides && (review.replaces == null || review.rules.any { it.scopePolicies.isNotEmpty() || it.watches != AccessWatchApproval.OFF })) {
             val decisions = levelDecisions("", review.rules, overview, directLinkedIn(review.rules)).filter { it.page != AccessLevelPage.NAME && it.page != AccessLevelPage.PERMISSIONS }
             decisions.forEachIndexed { index, decision -> AccessDecisionRow(decision, last = index == decisions.lastIndex) }
         }
-        if (decides) AccessDecisionSummary(review.rules, overview, linked = review.linked, change = if (permissions == null) null else { page ->
+        if (decides) AccessDecisionSummary(review.rules, overview, linked = review.linked, showWatches = form.level.showsWatches, change = if (permissions == null) null else { page ->
             val target = if (page == AccessLevelPage.PERMISSIONS) permissions
                 else positions.firstOrNull { it.dataPage == page } ?: positions.firstOrNull { it.dataPage != null && it.dataPage.capability() == page.capability() }
             target?.let(change)

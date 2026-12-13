@@ -78,6 +78,10 @@ export class SseReader {
 
   /** The messages the text completes; a partial frame waits for the rest. */
   push(text) {
+    // The network may split a CRLF boundary between two chunks.
+    if (this.#buffer.endsWith("\r") && text.startsWith("\n")) {
+      this.#buffer = this.#buffer.slice(0, -1);
+    }
     this.#buffer += text.replace(/\r\n/g, "\n");
     const messages = [];
     let boundary = this.#buffer.indexOf("\n\n");

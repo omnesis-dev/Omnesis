@@ -237,7 +237,7 @@ export function watchPendingInstructionChange(watch) {
 
 /** Whether something on this watch waits for the owner's decision: the watch itself, or a change to it. */
 export function watchNeedsDecision(watch) {
-  return watch?.disclosure?.status === "pending_approval" || watchPendingInstructionChange(watch) !== null;
+  return watch?.awaitingTaskConfirmation === true || watch?.disclosure?.status === "pending_approval" || watchPendingInstructionChange(watch) !== null;
 }
 
 /**

@@ -62,6 +62,27 @@ function upserted(overrides: Partial<DocumentUpsertedEvent> = {}): DocumentUpser
   };
 }
 
+function insertDocument(): void {
+  const doc = projection();
+  db.prepare(
+    `INSERT INTO documents (id, provider_id, source_id, external_id, title, content, content_hash,
+          metadata, source_created_at, source_updated_at, ingested_at, updated_at, people_resolved_at)
+         VALUES (?, ?, ?, ?, ?, '', ?, '{}', ?, ?, ?, ?, ?)`,
+  ).run(
+    doc.id,
+    doc.providerId,
+    doc.sourceId,
+    doc.externalId,
+    doc.title,
+    doc.contentHash,
+    doc.sourceCreatedAt,
+    doc.sourceCreatedAt,
+    doc.sourceCreatedAt,
+    doc.sourceCreatedAt,
+    doc.sourceCreatedAt,
+  );
+}
+
 function options(overrides: Partial<WatchV2HostOptions> = {}): WatchV2HostOptions {
   return {
     journalPath: join(dir, "watch.db"),
@@ -129,6 +150,39 @@ describe("with the gate on", () => {
 
     bus.emit("document.upserted", upserted());
     expect(host.queue.depth, "a stopped host was still queueing events").toBe(0);
+  });
+
+  it("wakes once per burst and only wakes evaluation after journal commit", async () => {
+    const wakeDrain = vi.fn();
+    const wakeEvaluation = vi.fn((): number => host.store.count());
+    let active = false;
+    const host = startWatchV2(options({ active: () => active, wakeDrain, wakeEvaluation }))!;
+    const drain = () => host.task.run({} as never, undefined);
+    const send = () => bus.emit("document.upserted", upserted());
+    try {
+      send();
+      expect(wakeDrain).not.toHaveBeenCalled();
+      active = true;
+      await drain();
+      insertDocument();
+      send();
+      send();
+      expect(wakeDrain).toHaveBeenCalledTimes(1);
+      expect(wakeEvaluation).not.toHaveBeenCalled();
+      await drain();
+      expect(wakeEvaluation).toHaveReturnedWith(1);
+      send();
+      expect(await drain()).toMatchObject({ value: { idle: false, droppedRedeliveries: 1 } });
+      send();
+      expect(wakeDrain).toHaveBeenCalledTimes(1);
+      await drain();
+      await drain();
+      expect(wakeEvaluation).toHaveBeenCalledTimes(1);
+      send();
+      expect(wakeDrain).toHaveBeenCalledTimes(2);
+    } finally {
+      host.stop();
+    }
   });
 
   it("takes its cost controls from configuration", () => {
@@ -263,23 +317,7 @@ describe("live Lab admission", () => {
       expect(await tick()).toMatchObject({ kind: "done", value: { idle: true, documents: 0 } });
       expect(host.store.count()).toBe(0);
       active = true;
-      const doc = projection();
-      db.prepare(
-        `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at,people_resolved_at)
-        VALUES (?,?,?,?,?,'',?,'{}',?,?,?,?,?)`,
-      ).run(
-        doc.id,
-        doc.providerId,
-        doc.sourceId,
-        doc.externalId,
-        doc.title,
-        doc.contentHash,
-        doc.sourceCreatedAt,
-        doc.sourceCreatedAt,
-        doc.sourceCreatedAt,
-        doc.sourceCreatedAt,
-        doc.sourceCreatedAt,
-      );
+      insertDocument();
       bus.emit("document.upserted", upserted());
       expect(host.queue.depth).toBe(1);
       expect(await tick()).toMatchObject({ kind: "done", value: { documents: 1 } });

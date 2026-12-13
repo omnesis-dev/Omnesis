@@ -37,7 +37,13 @@ import {
   recordStreamDeliveries,
   revokeEventTickets,
 } from "../../mcp/events/stream-store.js";
-import { AnswerTaskInProgressError, type AnswerService } from "../../privacy/answer-service.js";
+import { AgentError } from "../../agent/service.js";
+import {
+  AnswerCapacityError,
+  AnswerTaskFailedError,
+  AnswerTaskInProgressError,
+  type AnswerService,
+} from "../../privacy/answer-service.js";
 import { mountMcpStreamableRoutes, type McpStreamableRoutesDeps } from "./mcp-streamable.js";
 import type { Db } from "../../data/types.js";
 import type { AppEnv, PrincipalOAuthAuthContext } from "./types.js";
@@ -707,6 +713,86 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     expect(recordMcpToolInvocation).toHaveBeenCalledWith(
       expect.objectContaining({ requireActiveAuthority: false }),
     );
+  });
+
+  it.each(
+    [false, true].flatMap((pendingDeclared) => [
+      { pendingDeclared, code: "http_api_error", status: 503 },
+      { pendingDeclared, code: "anthropic_api_error", status: 500 },
+    ]),
+  )(
+    "describes a provider outage without changing settled error metadata ($code / pending: $pendingDeclared)",
+    async ({ pendingDeclared, code, status }) => {
+      const fixture = appFixture();
+      closeables.push(fixture.runtime);
+      const { client, transport } = await connect(fixture.app, answerToken);
+      closeables.push(client, transport);
+      fixture.answerWithProfile.mockRejectedValueOnce(
+        new AgentError(code, "Fictional private provider diagnostic", {
+          status,
+          code: "service_overloaded",
+        }),
+      );
+      const result = await client.callTool({
+        name: "ask_omnesis",
+        arguments: { question: "What is the fictional answer?", requestId: "overload-example" },
+        ...(pendingDeclared ? { _meta: { [ANSWER_PENDING_META_KEY]: true } } : {}),
+      });
+      expect(result.isError).toBe(true);
+      expect(result._meta?.[ANSWER_ERROR_META_KEY]).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+      expect(JSON.stringify(result)).not.toContain("Fictional private provider diagnostic");
+      expect(JSON.stringify(result)).not.toContain("service_overloaded");
+      expect(JSON.stringify(result)).not.toContain("Answer capacity");
+      expect(result.content).toEqual([
+        {
+          type: "text",
+          text: "Omnesis could not complete this answer because its model provider is unavailable. No answer was released.",
+        },
+      ]);
+      expect(fixture.recordEgress).not.toHaveBeenCalled();
+      expect(fixture.answerWithProfile).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([false, true])(
+    "reports a failed task without changing the status wire shape (%s)",
+    async (pendingDeclared) => {
+      const fixture = appFixture();
+      closeables.push(fixture.runtime);
+      const { client, transport } = await connect(fixture.app, answerToken);
+      closeables.push(client, transport);
+      fixture.getResponse.mockRejectedValueOnce(new AnswerTaskFailedError());
+      const result = await client.callTool({
+        name: "get_answer_status",
+        arguments: { taskId: "task-test" },
+        ...(pendingDeclared ? { _meta: { [ANSWER_PENDING_META_KEY]: true } } : {}),
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+      expect(result._meta?.[ANSWER_ERROR_META_KEY]).toEqual({ status: 409, code: "CONFLICT" });
+      expect(JSON.stringify(result)).toContain("failed without releasing an answer");
+      expect(fixture.getPendingTask).not.toHaveBeenCalled();
+      expect(fixture.recordEgress).not.toHaveBeenCalled();
+      expect(fixture.answerWithProfile).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps actual Answer capacity distinct from a provider outage", async () => {
+    const fixture = appFixture();
+    closeables.push(fixture.runtime);
+    const { client, transport } = await connect(fixture.app, answerToken);
+    closeables.push(client, transport);
+    fixture.answerWithProfile.mockRejectedValueOnce(new AnswerCapacityError());
+    const result = await client.callTool({
+      name: "ask_omnesis",
+      arguments: { question: "What is fictional?", requestId: "capacity-example" },
+    });
+    expect(result._meta?.[ANSWER_ERROR_META_KEY]).toEqual({ status: 503, code: "ANSWER_CAPACITY" });
+    expect(JSON.stringify(result)).toContain("Answer capacity");
+    expect(fixture.recordEgress).not.toHaveBeenCalled();
   });
 
   it("returns pending while generation is running, with a current-authority audit", async () => {
