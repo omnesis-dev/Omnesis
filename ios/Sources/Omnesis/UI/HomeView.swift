@@ -31,6 +31,7 @@ struct PrivacyApprovalPresentation: Identifiable {
     /// Set for a change an agent asked for to a watch's instructions: the
     /// watch whose page opens on it.
     var instructionChangeWatchId: String?
+    var taskWatchId: String?
 }
 
 // MARK: - Deferred presentations
@@ -498,7 +499,14 @@ struct HomeView: View {
         )
         .sheet(item: $privacyApprovalPresentation, onDismiss: sheetDidDismiss) { presentation in
             Group {
-                if let watchId = presentation.instructionChangeWatchId {
+                if let watchId = presentation.taskWatchId {
+                    NavigationStack {
+                        WatchDetailView(watchId: watchId, name: String(localized: "Watch"), watch: nil, firingSeq: nil)
+                            .toolbar {
+                                Button("Done") { privacyApprovalPresentation = nil }
+                            }
+                    }
+                } else if let watchId = presentation.instructionChangeWatchId {
                     WatchInstructionChangeSheet(watchId: watchId)
                 } else {
                     PrivacyApprovalSheet(approvalId: presentation.id, approvalKind: presentation.approvalKind) {

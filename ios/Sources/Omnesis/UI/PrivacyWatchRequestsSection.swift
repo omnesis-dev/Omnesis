@@ -180,7 +180,7 @@ struct PrivacyWatchRequestsSection: View {
         do {
             let watches = try await client.listWatches()
             guard generation == loadGeneration else { return }
-            instructionChanges = watches.filter(watchHasInstructionChange)
+            instructionChanges = watches.filter { watchHasInstructionChange($0) || watchHasWaitingTask($0) }
         } catch GatewayClient.Error.notFound {
             if generation == loadGeneration { instructionChanges = [] }
         } catch {
@@ -235,10 +235,14 @@ struct PrivacyInstructionChangeRow: View {
                 .background(Theme.warning.opacity(0.13))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "\(agentName) wants to change what a watch does when it fires"))
-                    .scaledFont(size: 14, weight: .semibold)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    watchHasWaitingTask(watch)
+                        ? String(localized: "Confirm delivery to a Claude task")
+                        : String(localized: "\(agentName) wants to change what a watch does when it fires")
+                )
+                .scaledFont(size: 14, weight: .semibold)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
                 Text(watch.request ?? watch.name)
                     .scaledFont(size: 11)
                     .foregroundStyle(Theme.textSecondary)

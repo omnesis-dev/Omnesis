@@ -145,6 +145,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import dev.omnesis.android.transport.dto.AccessCapability
+import dev.omnesis.android.transport.dto.AccessLevelSummary
+import dev.omnesis.android.transport.dto.AccessLevelUpdateBody
+import dev.omnesis.android.transport.dto.AccessLevelReply
+import dev.omnesis.android.transport.dto.AccessWatchApproval
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -242,8 +250,26 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     suspend fun createAccessLevel(body: dev.omnesis.android.transport.dto.AccessLevelCreateBody) =
         http.postJson<dev.omnesis.android.transport.dto.AccessLevelCreateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels", body).level
 
-    suspend fun updateAccessLevel(id: String, body: dev.omnesis.android.transport.dto.AccessLevelUpdateBody) =
-        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body.forGateway()).level
+    suspend fun updateAccessLevel(
+        id: String,
+        body: AccessLevelUpdateBody,
+        previouslyWatching: Boolean = false,
+    ): AccessLevelSummary {
+        val update = body.forGateway()
+        val wire = OmnesisJson.encodeToJsonElement(AccessLevelUpdateBody.serializer(), update).jsonObject
+        // Omit the default on older gateways. A deliberate revocation alongside another edit
+        // must be distinguishable from an older editor accidentally dropping the permission.
+        val payload = if (previouslyWatching) {
+            val rules = wire.getValue("rules").jsonArray.mapIndexed { index, row ->
+                val rule = update.rules[index]
+                if (rule.capability == AccessCapability.ANSWER && rule.watches == AccessWatchApproval.OFF) {
+                    JsonObject(row.jsonObject + ("watches" to JsonPrimitive(AccessWatchApproval.OFF.wire)))
+                } else row
+            }
+            JsonObject(wire + ("rules" to JsonArray(rules)))
+        } else wire
+        return http.patchJson<JsonObject, AccessLevelReply>("admin/access/levels/${pathEncode(id)}", payload).level
+    }
 
     /** `DELETE /admin/access/levels/{id}`. The gateway refuses a level that connections or integrations use with `level-in-use`. */
     suspend fun deleteAccessLevel(id: String) = http.deleteSegments(listOf("admin", "access", "levels", id))
@@ -675,13 +701,14 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     suspend fun approvePrivacySubscription(
         id: String,
         confirmTask: Boolean = false,
+        askGrantId: String? = null,
         confirm: StepUpConfirm? = null,
     ) {
         val body = OmnesisJson.encodeToString(
             SubscriptionApprovalDecisionBody.serializer(),
             SubscriptionApprovalDecisionBody(
                 "approve",
-                confirmTask = if (confirmTask) SubscriptionTaskConfirmation() else null,
+                confirmTask = if (confirmTask) SubscriptionTaskConfirmation(askGrantId) else null,
             ),
         )
         val request = http.newRequest(

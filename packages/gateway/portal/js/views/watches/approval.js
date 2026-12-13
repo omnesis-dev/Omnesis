@@ -18,6 +18,8 @@ import {
 } from "../../api.js";
 import { t } from "../../lib/i18n.js";
 import { Loading } from "../../components/loading.js";
+import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
+import { watchPageHref } from "../../lib/watch-paths.js";
 import { navigate } from "../../lib/router.js";
 import {
   PrivacyStatus,
@@ -97,7 +99,7 @@ export function useWatchApprovalStepUp(active) {
 export function watchApproveLabel({ busy = false, stepUp = false, task = false } = {}) {
   if (busy) return t("watches.decision.approving");
   if (stepUp) return task ? t("watches.decision.approveTaskWithPasskey") : t("watches.decision.approveWithPasskey");
-  return task ? "Approve watch and task" : t("watches.decision.approve");
+  return task ? t("watches.decision.approveTask") : t("watches.decision.approve");
 }
 
 /** The Claude task an agent supplied with the watch, or null. */
@@ -111,8 +113,19 @@ export function approvalClaudeTask(approval) {
  * trigger id (never its token) and, while the owner still has to confirm it,
  * the connection allowed to ask Omnesis about each firing.
  */
-export function ApprovalDestination({ task, askConnections = [], askGrantId = "", onAskGrantId = null, busy = false }) {
+export function ApprovalDestination({ task, status, askConnections = [], askGrantId = "", onAskGrantId = null, busy = false }) {
   if (!task) return null;
+  // Use a document navigation. Switching tabs in place would reuse the
+  // pending disclosure that opened this review, hiding the delivery controls.
+  const deliveryHref = status === "approved" && task.awaitingOwner && task.watchId
+    ? watchPageHref(task.watchId, "delivery")
+    : null;
+  if (status === "denied" || status === "expired") {
+    return html`<section class="watch-approval-destination">
+      <h2>${t("content.watches.approval.inactiveTask")}</h2>
+      <code>${task.triggerId}</code>
+    </section>`;
+  }
   return html`<section class="watch-approval-destination" aria-label=${t("content.watches.approval.deliversToAria")}>
     <h2>${t("content.watches.approval.deliversToClaude")}</h2>
     <p>
@@ -131,6 +144,9 @@ export function ApprovalDestination({ task, askConnections = [], askGrantId = ""
       : html`<p class="watch-hook-facts">
           ${task.awaitingOwner ? t("content.watches.approval.notConfirmedYet") : t("content.watches.approval.confirmed")}
         </p>`}
+    ${deliveryHref
+      ? html`<a class="watch-link" href=${deliveryHref}>${t("content.watches.approval.reviewDelivery")}</a>`
+      : null}
   </section>`;
 }
 
@@ -198,8 +214,10 @@ export function SubscriptionApprovalDetail({
         <p>${pending ? t("content.watches.approval.agentWantsSubtitle", { agent: watchReviewAgentName(approval) }) : t("content.watches.approval.agentAskedSubtitle", { agent: watchReviewAgentName(approval) })}</p>
       </div>
     </header>
+    ${pending ? html`<blockquote class="watch-review-condition">${approval.condition.description}</blockquote>` : null}
     <${WatchFiringEstimate} estimate=${approval.firingEstimate} watchId=${approval.firingEstimate?.watchId} pending=${pending} />
     <${ApprovalDestination}
+      status=${approval.status}
       task=${task}
       askConnections=${askConnections}
       askGrantId=${askGrantId}
@@ -254,6 +272,31 @@ export function SubscriptionApprovalRoute({
   const [askGrantId, setAskGrantId] = useState("");
   const generation = useRef(0);
   const stepUp = useWatchApprovalStepUp(approval?.status === "pending");
+  const refreshVersion = useRef(0);
+
+  // Another phone, tab or the owner's hook can settle the request while it
+  // is open. Keep the current choice until the reviewed destination changes.
+  const refresh = async () => {
+    const version = ++refreshVersion.current;
+    const current = generation.current;
+    try {
+      const detail = subscriptionApprovalDocument(await getSubscriptionApproval(approvalId));
+      if (version !== refreshVersion.current || current !== generation.current || !detail) return;
+      if (approvalClaudeTask(detail)?.askGrantId !== approvalClaudeTask(approval)?.askGrantId ||
+          approvalClaudeTask(detail)?.triggerId !== approvalClaudeTask(approval)?.triggerId) {
+        setAskGrantId("");
+      }
+      setApproval(detail);
+      if (detail.status !== "pending") setError(null);
+    } catch {
+      // Keep the last review. The writer still checks that it is pending.
+    }
+  };
+  // The approval service may confirm delivery separately from the watch.
+  const waitingForTask = approval?.status === "approved" && approvalClaudeTask(approval)?.awaitingOwner === true;
+  const watching = !busy && (approval?.status === "pending" || waitingForTask);
+  usePortalSignal("watches", refresh, { enabled: watching });
+  useSignalFallback(refresh, { enabled: watching });
 
   useEffect(() => {
     const current = ++generation.current;
@@ -289,6 +332,7 @@ export function SubscriptionApprovalRoute({
   async function resolve(action) {
     if (busy) return;
     const current = generation.current;
+    refreshVersion.current += 1;
     setBusy(action);
     setError(null);
     try {

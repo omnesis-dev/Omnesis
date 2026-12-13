@@ -42,6 +42,11 @@ struct WatchDetailView: View {
     @State private var egress: [PrivacySubscriptionFiring] = []
     @State private var egressLoading = false
     @State private var egressError: Error?
+    @State private var taskOptions: WatchTaskOptions?
+    @State private var taskActions = PrivacyWatchTaskActionsState()
+    @State private var askGrantId: String?
+    @State private var loadGeneration = 0
+    @State private var showingAudit = false
     @State private var confirmRevoke = false
     @State private var revoking = false
     @State private var actionError: Error?
@@ -78,13 +83,43 @@ struct WatchDetailView: View {
             onDecideInstructions: { decision in
                 Task { await instructionChange.decide(decision, watchId: watchId, store: store) }
             },
-            onReviewRequest: onReviewRequest
+            onReviewRequest: onReviewRequest,
+            onAudit: { showingAudit = true },
+            waitingTask: taskOptions?.waitingTask(for: watchId),
+            taskOptions: taskOptions,
+            taskActions: store.statusSnapshot?.capabilities.supportsWatchTaskConfirm == true ? taskActions : nil,
+            askGrantId: $askGrantId,
+            onTaskAction: { action in Task { await answerTask(action) } }
         )
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
         .background(Theme.bgPrimary.ignoresSafeArea())
         .refreshable { await load() }
+        .sheet(isPresented: $showingAudit) {
+            NavigationStack {
+                PrivacyActivityPane(
+                    refreshToken: store.notificationRouter.approvalRevision,
+                    scope: WatchAuditScope(
+                        watchId: watchId,
+                        subscriptionId: (disclosure ?? watch?.disclosure)?.subscriptionId,
+                        title: name
+                    )
+                )
+                .navigationTitle("Watch audit")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingAudit = false }
+                    }
+                }
+                .navigationDestination(for: PrivacyRoute.self) { route in
+                    PrivacyRouteDestination(route: route) { store.notificationRouter.approvalAvailable() }
+                }
+                .background(Theme.bgPrimary.ignoresSafeArea())
+            }
+            .omnesisColorScheme()
+        }
         .confirmationDialog(
             "Revoke this watch's access?",
             isPresented: $confirmRevoke,
@@ -99,7 +134,15 @@ struct WatchDetailView: View {
                     + "disclosures nothing accounts for."
             )
         }
-        .task { await load() }
+        .task(id: store.watches.map(ObjectIdentifier.init)) {
+            taskOptions = nil
+            askGrantId = nil
+            await load()
+        }
+        .onChange(of: store.notificationRouter.approvalRevision) { _, _ in
+            guard taskActions.busy == nil else { return }
+            Task { await load() }
+        }
     }
 
     /// Read the definition once, the first time it is opened.
@@ -131,20 +174,53 @@ struct WatchDetailView: View {
             loadError = URLError(.cannotConnectToHost)
             return
         }
-        loading = true
-        defer { loading = false }
+        loadGeneration += 1
+        let generation = loadGeneration
+        defer { if generation == loadGeneration { loading = false } }
         do {
             async let history = client.listFirings(watchId: watchId)
-            async let record = client.fetchDisclosure(watchId: watchId)
-            let loaded = try await (history, record)
-            firings = loaded.0
-            disclosure = loaded.1
+            let review = try await client.watchReview(watchId: watchId)
+            let options = try await client.waitingTaskOptions(watchId: watchId, review: review)
+            guard generation == loadGeneration, store.watches === client else { return }
+            if options?.hook?.id != taskOptions?.hook?.id || options?.hook?.askGrantId != taskOptions?.hook?.askGrantId ||
+                options?.askConnections.contains(where: { $0.grantId == askGrantId }) != true {
+                askGrantId = nil
+            }
+            taskOptions = options
+            disclosure = review.disclosure
+            let rows = try await history
+            guard generation == loadGeneration, store.watches === client else { return }
+            firings = rows
             loadError = nil
         } catch {
+            guard generation == loadGeneration, store.watches === client else { return }
             loadError = error
         }
+        loading = false
         await loadEgress()
         await instructionChange.load(watchId: watchId, store: store)
+    }
+
+    private func answerTask(_ action: PrivacyWatchTaskAction) async {
+        guard let client = store.watches, let task = taskOptions?.waitingTask(for: watchId),
+              let hookId = task.hookId, taskActions.busy == nil else { return }
+        taskActions = PrivacyWatchTaskActionsState(busy: action)
+        defer { taskActions.busy = nil }
+        do {
+            switch action {
+            case .confirm:
+                try await client.confirmWatchTask(watchId: watchId, askGrantId: askGrantId, stepUp: StepUpSystemBrowser.confirm)
+            case .remove:
+                try await client.removeWatchTask(watchId: watchId, awaitingHookId: hookId)
+            }
+            guard store.watches === client else { return }
+            taskOptions = nil
+            await store.refreshPrivacyPendingCount()
+            store.notificationRouter.approvalAvailable()
+        } catch {
+            taskActions.message = watchTaskActionFailure(error)
+        }
+        await load()
     }
 
     /// Everything this watch has actually sent, when it wakes an agent.
@@ -240,10 +316,16 @@ struct WatchDetailContent: View {
     var onDecideInstructions: (WatchInstructionsDecision) -> Void = { _ in }
     /// Opens the approval this watch's request waits on, when one does.
     var onReviewRequest: (() -> Void)?
+    var onAudit: (() -> Void)?
+    var waitingTask: PrivacyWatchTaskDestination?
+    var taskOptions: WatchTaskOptions?
+    var taskActions: PrivacyWatchTaskActionsState?
+    var askGrantId: Binding<String?> = .constant(nil)
+    var onTaskAction: (PrivacyWatchTaskAction) -> Void = { _ in }
 
     var body: some View {
         Group {
-            if let loadError, firings.isEmpty {
+            if let loadError, firings.isEmpty, waitingTask == nil {
                 GatewayErrorView(context: "load firings", error: loadError, onRetry: onRetry)
             } else if loading, firings.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -255,6 +337,19 @@ struct WatchDetailContent: View {
                         if let onReviewRequest {
                             Section { WatchPendingApprovalCard(onReview: onReviewRequest) }
                                 .listRowBackground(Theme.bgPrimary)
+                        }
+                        if let waitingTask {
+                            Section {
+                                PrivacyWatchTaskSection(
+                                    task: waitingTask,
+                                    requestPending: false,
+                                    actions: taskActions,
+                                    choices: taskOptions?.choices(for: waitingTask) ?? [],
+                                    askGrantId: askGrantId,
+                                    onAction: onTaskAction
+                                )
+                            }
+                            .listRowBackground(Theme.bgPrimary)
                         }
                         // First: it waits on the owner, and it is what a
                         // notification about the change opens this page for.
@@ -275,6 +370,16 @@ struct WatchDetailContent: View {
                         // can land before the listing does, and what a watch is
                         // allowed to say is the last thing that should wait on a
                         // row this screen does not need.
+                        if let onAudit {
+                            Section {
+                                Button(action: onAudit) {
+                                    Label("View watch audit", systemImage: "clock.arrow.circlepath")
+                                        .frame(minHeight: 44)
+                                }
+                                .accessibilityIdentifier("watch-open-audit")
+                            }
+                            .listRowBackground(Theme.bgSecondary)
+                        }
                         if let disclosure {
                             WatchDisclosureSections(
                                 disclosure: disclosure,
@@ -432,73 +537,6 @@ private struct WatchDefinitionDisclosure: View {
             if isOpen { onOpen() }
         }
         .onAppear { if initiallyExpanded { expanded = true } }
-    }
-}
-
-/// What the watch is for, and whether it is running.
-///
-/// The reason this screen exists. The banner that led here carries the
-/// operator's own words and nothing about what was found — an APNs body renders
-/// on a locked screen and reaches Apple in plaintext — so a person arriving
-/// needs the claim restated before a list of instants means anything.
-@available(iOS 17.0, *)
-private struct WatchSummary: View {
-    let watch: WatchRecord
-    /// Whether this watch has a disclosure. When it does, where its firings go
-    /// is said once, in the section that also says what it was approved to send
-    /// — stating it here as well would print one fact twice, under two different
-    /// names for the same integration.
-    let disclosed: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let request = watch.request {
-                Text(request)
-                    .font(.body)
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            if !disclosed {
-                Text(watchDeliverySentence(watch))
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            Text(watch.name)
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-            HStack(spacing: 8) {
-                if watchAwaitsApproval(watch) {
-                    WatchStateChip.needsApproval
-                } else {
-                    WatchStateChip(status: watch.status)
-                }
-                if let note = watch.note, !note.isEmpty {
-                    Text(note)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-/// Says a watch waits for the owner's approval, and opens the request.
-@available(iOS 17.0, *)
-struct WatchPendingApprovalCard: View {
-    let onReview: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Label(String(localized: "This watch is waiting for your approval."), systemImage: "hand.raised")
-                .font(.subheadline)
-                .foregroundStyle(Theme.warning)
-            Button(action: onReview) {
-                Text(String(localized: "Review request")).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("watch-review-request")
-        }
-        .padding(.vertical, 6)
     }
 }
 

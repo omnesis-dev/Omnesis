@@ -24,6 +24,31 @@ final class AccessClientTests: XCTestCase {
 
     private let baseURL = URL(string: "https://gateway.example")!
 
+    func testOnlyRevocationWritesExplicitOffWithAnotherEdit() async throws {
+        let session = MockSession()
+        session.status = 409
+        let client = AccessClient(baseURL: baseURL, token: "example", session: session)
+        for revoking in [true, false] {
+            do {
+                _ = try await client.updateLevel(
+                    id: "studio",
+                    name: "Studio",
+                    rules: [.answer(sources: .init(mode: .all, sourceIds: []), release: .unreviewed), .notes],
+                    expectedRevision: 1,
+                    expectedFilterRevisions: ["answer": 0],
+                    revokingWatches: revoking
+                )
+                XCTFail("Expected a simulated conflict")
+            } catch GatewayClient.Error.serverError(let status, _) { XCTAssertEqual(status, 409) }
+            let data = try XCTUnwrap(session.requests.last?.httpBody)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let rules = try XCTUnwrap(body["rules"] as? [[String: Any]])
+            XCTAssertEqual(rules.first?["watches"] as? String, revoking ? "off" : nil)
+            XCTAssertNil(rules.last?["watches"])
+            XCTAssertNil(body["expectedFilterRevisions"])
+        }
+    }
+
     func testOnlyLegacyWatchOffersNeedAHealthVersion() async {
         let session = MockSession()
         let client = AccessClient(baseURL: baseURL, token: "example", session: session)
@@ -35,14 +60,33 @@ final class AccessClientTests: XCTestCase {
         for version in ["0.7.0", "0.8.1", "0.9.0", "0.10.0", "1.0.0", "unknown"] {
             session.responseBody = #"{"version":"\#(version)"}"#
             let offered = await client.offerWatchGrants(enabled: true, nativeEditing: false)
-            XCTAssertEqual(offered, !["0.7.0", "0.8.1"].contains(version))
+            XCTAssertEqual(offered, ["0.9.0", "0.10.0", "1.0.0"].contains(version))
         }
         XCTAssertEqual(session.requests.count, 6)
         XCTAssertTrue(session.requests.allSatisfy { $0.url?.path == "/health" && $0.value(forHTTPHeaderField: "Authorization") == nil })
         session.status = 503
         session.responseBody = #"{"version":"0.8.1"}"#
         let unavailable = await client.offerWatchGrants(enabled: true, nativeEditing: false)
-        XCTAssertTrue(unavailable)
+        XCTAssertFalse(unavailable)
+    }
+
+    func testLabWatchesAloneDoNotOfferUnsupportedGrants() async throws {
+        let session = MockSession()
+        let client = AccessClient(baseURL: baseURL, token: "example", session: session)
+        let status = try JSONDecoder().decode(StatusSnapshot.self, from: Data("""
+        {"documents":{"total":0,"bySource":{}},"experimental":true,"labAvailable":true,
+         "lab":{"brain":false,"tasks":false,"watches":true}}
+        """.utf8))
+        XCTAssertTrue(status.watchesEnabled)
+        XCTAssertFalse(status.capabilities.supportsAccessLevelEditing)
+        for version in ["0.8.0", "0.8.1", "0.9.0"] {
+            session.responseBody = #"{"version":"\#(version)","capabilities":{"subscriptions":true}}"#
+            let offered = await client.offerWatchGrants(
+                enabled: status.watchesEnabled,
+                nativeEditing: status.capabilities.supportsAccessLevelEditing
+            )
+            XCTAssertEqual(offered, version == "0.9.0")
+        }
     }
 
     func testLookupUsesPairedBearerAndCodeOnly() async throws {

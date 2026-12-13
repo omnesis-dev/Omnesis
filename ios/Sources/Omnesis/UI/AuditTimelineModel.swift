@@ -75,15 +75,18 @@ public final class AuditTimelineModel {
     public static let pageSize = 50
 
     private let loaders: Loaders
+    let scope: WatchAuditScope?
     private(set) var streams: [AuditTimelineSource: Stream] = [:]
 
-    public init(loaders: Loaders) {
+    public init(loaders: Loaders, scope: WatchAuditScope? = nil) {
+        self.scope = scope
         self.loaders = loaders
     }
 
     #if DEBUG
     /// A model already holding what each ledger returned, for previews.
-    init(preview streams: [AuditTimelineSource: Stream], loaders: Loaders = .unavailable) {
+    init(preview streams: [AuditTimelineSource: Stream], loaders: Loaders = .unavailable, scope: WatchAuditScope? = nil) {
+        self.scope = scope
         self.loaders = loaders
         self.streams = streams
     }
@@ -91,7 +94,7 @@ public final class AuditTimelineModel {
 
     /// The ledgers this gateway is asked for.
     public var sources: [AuditTimelineSource] {
-        var sources: [AuditTimelineSource] = [.answer, .direct]
+        var sources: [AuditTimelineSource] = scope == nil ? [.answer, .direct] : [.answer]
         if loaders.reviews != nil { sources.append(.reviews) }
         if loaders.activity != nil { sources.append(.watches) }
         return sources
@@ -135,7 +138,7 @@ public final class AuditTimelineModel {
 
     /// Every agent named anywhere in what is loaded.
     public var agents: [String] {
-        auditTimelineAgents(sources.flatMap { stream($0).entries })
+        auditTimelineAgents(sources.flatMap { stream($0).entries }.filter { scope?.matches($0) ?? true })
     }
 
     public func isLoaded(_ kind: AuditTimelineKind) -> Bool {
@@ -280,7 +283,13 @@ extension AuditTimelineModel.Loaders {
 
     /// The paired gateway's ledgers. Reviews and activity are read only
     /// where the gateway offers Watches.
-    public static func gateway(privacy: PrivacyClient, watches: WatchesClient?, watchesEnabled: Bool) -> Self {
+    public static func gateway(
+        privacy: PrivacyClient,
+        watches: WatchesClient?,
+        watchesEnabled: Bool,
+        watchId: String? = nil
+    )
+        -> Self {
         let pageSize = AuditTimelineModel.pageSize
         var loaders = Self(
             answers: { cursor in
@@ -298,7 +307,7 @@ extension AuditTimelineModel.Loaders {
         }
         if let watches {
             loaders.activity = { cursor in
-                let page = try await watches.listAgentActivity(limit: pageSize, cursor: cursor)
+                let page = try await watches.listAgentActivity(limit: pageSize, cursor: cursor, watchId: watchId)
                 return AuditTimelineModel.Page(items: page.items, nextCursor: page.nextCursor)
             }
         }

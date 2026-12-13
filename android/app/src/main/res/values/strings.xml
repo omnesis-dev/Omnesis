@@ -161,7 +161,9 @@
     <string name="access_decision_release_unreviewed">Release without privacy review</string>
     <string name="access_decision_release_unreviewed_detail">The agent can only see data from allowed records, but no privacy reviewer checks the answer.</string>
     <string name="access_decision_watches">Watches</string>
-    <string name="access_decision_watches_toggle">Let agents keep watches</string>
+    <string name="access_flow_question_watches">Can agents keep watches?</string>
+    <string name="access_flow_watch_approval_off">No watches</string>
+    <string name="access_flow_watch_approval_off_detail">Agents cannot ask for ongoing alerts.</string>
     <string name="access_decision_policy_choose_label">Choose a privacy policy</string>
     <!-- What a screen reader says for the policy field; %1$s is the policy's name, or access_decision_policy_none. -->
     <string name="access_decision_policy_field">Privacy policy: %1$s</string>
@@ -188,8 +190,8 @@
     <string name="access_flow_direct_same_as_answer">Use same sources and filters as Answer</string>
     <string name="access_flow_direct_own_list">Choose different sources</string>
     <!-- Access level flow: watches on the release step -->
-    <string name="access_flow_watches_detail">An agent can ask Omnesis to tell it when something happens.</string>
-    <string name="access_flow_watches_blocked_detail">Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer. Allow every source for Answer, without filters, and allow new sources automatically.</string>
+    <string name="access_flow_watches_detail">A watch tells an agent when something happens. Choose who approves each watch.</string>
+    <string name="access_flow_watches_blocked_detail">To allow watches, give Answer access to every source without filters and allow new sources automatically.</string>
     <string name="access_flow_watch_approval_policy">Follow the privacy policy</string>
     <string name="access_flow_watch_approval_policy_detail">Each watch is reviewed like an answer: the policy allows it, refuses it, or asks you.</string>
     <string name="access_flow_watch_approval_ask">Ask me for every watch</string>
@@ -436,6 +438,8 @@
     <string name="watch_review_request">Review request</string>
     <string name="watch_request_you_approved">You approved this watch request.</string>
     <string name="watch_request_you_denied">You denied this watch request.</string>
+    <string name="watch_request_hook_approved">Your approval service approved this watch request.</string>
+    <string name="watch_request_hook_denied">Your approval service denied this watch request.</string>
     <string name="watch_request_policy_approved">Your privacy policy approved this watch request.</string>
     <string name="watch_request_policy_denied">Your privacy policy denied this watch request.</string>
     <string name="watch_request_expired">This watch request expired before you decided.</string>
@@ -477,4 +481,11 @@
     <string name="access_filter_unchecked_empty">No unchecked records remain.</string>
     <string name="access_filter_repair_required">This saved filter contains identifiers this gateway cannot read. Its records stay hidden. Remove or replace the affected entries before saving.</string>
     <string name="access_filter_pairing_changed">Gateway pairing changed. Close this inspector and reopen Access.</string>
+    <string name="watch_task_ask">Connection Claude can use to ask about firings</string>
+    <string name="watch_task_default">This watch’s connection</string>
+    <string name="watch_task_waiting">Review task</string>
+    <string name="watch_task_retry">Couldn’t load the Claude task. Try again</string>
+    <string name="watch_task_request">%1$s wants to send alerts to a Claude task</string>
+    <string name="watch_audit">Audit</string>
+    <string name="watch_audit_title">Watch audit</string>
 </resources>

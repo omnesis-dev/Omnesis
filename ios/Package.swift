@@ -59,6 +59,7 @@ let package = Package(
                 // Renders SwiftUI views to PNGs — needs UIKit (iOS only).
                 "PreviewSnapshotTests.swift",
                 "AccessSnapshotTests.swift",
+                "WatchReviewSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
                 "TaskWidgetSnapshotTests.swift",
                 "TaskFanControllerTests.swift",

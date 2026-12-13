@@ -128,12 +128,16 @@ class AccessAuthorizationScreenshotTest {
             )
         }
 
-    /**
-     * Answer's watches box on a gateway with Omnesis Lab's Watches on, on the release step: checked with Answer over
-     * every source, and disabled with the reason while Answer reads a narrower list.
-     */
+    @Test fun answer_watches_off_dark() = capture("access_authorization_watches_off_dark", true) {
+        content(readyState(), AccessAuthorizationStep.DATA, watchesForm().editing { it.withWatches(AccessWatchApproval.OFF) }, AccessLevelPage.WATCHES)
+    }
+
+    @Test fun answer_watches_review_dark() = capture("access_authorization_watches_review_dark", true) {
+        content(readyState(), AccessAuthorizationStep.REVIEW, watchesForm())
+    }
+
     @Test fun answer_watches_on_light() = capture("access_authorization_watches_light", false) {
-        content(readyState(), AccessAuthorizationStep.DATA, watchesForm(), AccessLevelPage.RELEASE)
+        content(readyState(), AccessAuthorizationStep.DATA, watchesForm(), AccessLevelPage.WATCHES)
     }
 
     @Test fun answer_watches_blocked_dark() = capture("access_authorization_watches_blocked_dark", true) {
@@ -141,7 +145,7 @@ class AccessAuthorizationScreenshotTest {
             readyState(),
             AccessAuthorizationStep.DATA,
             watchesForm().editing { it.withWatches(AccessWatchApproval.OFF).reading(AccessCapability.ANSWER, "notes:fictional") },
-            AccessLevelPage.RELEASE,
+            AccessLevelPage.WATCHES,
         )
     }
 
@@ -149,9 +153,8 @@ class AccessAuthorizationScreenshotTest {
         content(readyState(), AccessAuthorizationStep.REVIEW, watchesForm())
     }
 
-    /** The watches box checked with "Ask me for every watch" chosen beneath it. */
     @Test fun answer_watches_ask_light() = capture("access_authorization_watches_ask_light", false) {
-        content(readyState(), AccessAuthorizationStep.DATA, watchesForm().editing { it.withWatches(AccessWatchApproval.ASK) }, AccessLevelPage.RELEASE)
+        content(readyState(), AccessAuthorizationStep.DATA, watchesForm().editing { it.withWatches(AccessWatchApproval.ASK) }, AccessLevelPage.WATCHES)
     }
 
     /* ── The policy sheet's body: the chosen policy read without leaving the wizard ── */
@@ -509,7 +512,7 @@ class AccessAuthorizationScreenshotTest {
         it.enabled(AccessCapability.ANSWER, false, overview).enabled(AccessCapability.DIRECT, false, overview).enabled(AccessCapability.NOTES, true, overview)
     }
 
-    /** Answer alone over every source, with the watches box offered and checked: the policy decides. */
+    /** Answer alone over every source, with watches approved by policy. */
     private fun watchesForm(): AccessAuthorizationForm =
         AccessAuthorizationForm.initial(request, overview, newLevelProposal, nowMillis = REFERENCE_NOW, offerWatches = true).editing {
             it.setBoundary(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()), AccessCapability.ANSWER, authoringEnabled = true)

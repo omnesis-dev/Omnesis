@@ -110,8 +110,10 @@ class SessionAccessAuthorizationGateway @Inject constructor(
         sourceCatalog.ensureLoaded(currentAdmin(expectedPairing))
 
     override suspend fun offersWatches(expectedPairing: AccessAuthorizationPairingIdentity?): Boolean {
-        if (!session.lab.value.watches) return false
+        // A sign-in notification can arrive before the first status response.
+        if (!session.lab.value.watches) kotlinx.coroutines.withTimeoutOrNull(3_000L) { session.awaitStatusProbe() }
         val current = currentSession(expectedPairing)
+        if (!session.lab.value.watches) return false
         if (session.accessLevelEditingAvailable.value) return true
         val supported = kotlinx.coroutines.withTimeoutOrNull(3_000L) { current.gateway.supportsWatchGrants() } ?: true
         if (session.requireSession() !== current) throw AccessAuthorizationPairingChanged()

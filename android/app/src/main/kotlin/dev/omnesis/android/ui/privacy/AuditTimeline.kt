@@ -8,7 +8,6 @@ import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.transport.dto.PrivacyExternalAgentIdentity
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.WatchRecordDto
-import dev.omnesis.android.transport.dto.PrivacySubscriptionResolver
 import dev.omnesis.android.transport.dto.WatchActivityWatch
 import dev.omnesis.android.transport.dto.WatchAgentActivity
 import java.time.Instant
@@ -164,6 +163,20 @@ fun auditWatchActivityVisible(item: WatchAgentActivity): Boolean = when {
 }
 
 /** What the reader narrowed the timeline to, and what is pinned above it. */
+data class AuditWatch(val id: String, val subscriptionId: String?, val name: String? = null) {
+    fun matches(watch: String?, subscription: String?): Boolean =
+        if (!watch.isNullOrBlank()) watch == id else !subscriptionId.isNullOrBlank() && subscription == subscriptionId
+
+    fun includes(entry: AuditTimelineEntry): Boolean = when (entry) {
+        is AuditTimelineEntry.Answer -> matches(entry.exchange.watchFiring?.watchId, entry.exchange.watchFiring?.subscriptionId)
+        is AuditTimelineEntry.Direct -> false
+        is AuditTimelineEntry.Review -> matches(entry.approval.watchId, entry.approval.subscriptionId)
+        is AuditTimelineEntry.Activity -> with(entry.item) {
+            matches(watch?.watchId?.takeIf { it.isNotBlank() } ?: watchId ?: subject?.watchId, subscriptionId)
+        }
+    }
+}
+
 data class AuditTimelineFilter(
     val kind: AuditKind = AuditKind.ALL,
     /** An agent's narrative name, or null for every agent. */
@@ -274,32 +287,15 @@ fun watchReviewQuote(approval: PrivacySubscriptionApprovalSummary): String =
  * said to be unknown.
  */
 fun watchReviewStatus(approval: PrivacySubscriptionApprovalSummary): AuditStatus {
-    val by = approval.resolvedBy
-    val owner = by == PrivacySubscriptionResolver.OWNER || by == PrivacySubscriptionResolver.OPERATOR
-    return when (approval.status) {
-        "pending" -> AuditStatus(
-            if (approval.reviewed) "Your privacy policy asks you" else "Waiting for you",
-            AuditTone.KEPT,
-        )
-        "approved" -> AuditStatus(
-            when {
-                by == PrivacySubscriptionResolver.POLICY -> "Allowed by your privacy policy"
-                owner -> "You approved"
-                else -> "Approved"
-            },
-            AuditTone.DONE,
-        )
-        "denied" -> AuditStatus(
-            when {
-                by == PrivacySubscriptionResolver.POLICY -> "Refused by your privacy policy"
-                owner -> "You declined"
-                else -> "Not allowed"
-            },
-            AuditTone.KEPT,
-        )
-        "expired" -> AuditStatus("Expired without a decision", AuditTone.NEUTRAL)
-        else -> AuditStatus("Unknown", AuditTone.NEUTRAL)
+    val decision = privacyWatchDecision(approval)
+    if (decision == PrivacyWatchDecision.UNKNOWN) return AuditStatus("Unknown", AuditTone.NEUTRAL)
+    val display = privacyWatchDecisionDisplay(decision)
+    val tone = when (approval.status) {
+        "approved" -> AuditTone.DONE
+        "expired" -> AuditTone.NEUTRAL
+        else -> AuditTone.KEPT
     }
+    return AuditStatus(display.label, tone)
 }
 
 /* ── Watch activity ──────────────────────────────────────────────────────── */
@@ -597,7 +593,11 @@ fun auditTimelineView(
 ): AuditTimelineView {
     val reviewsOn = state.watchesEnabled && !state.subscriptionApprovalsUnavailable
     val activityOn = state.watchesEnabled && !state.watchActivityUnavailable
-    val options = auditKindOptions(directAvailable = !direct.unavailable, watchesAvailable = reviewsOn || activityOn)
+    val scope = state.auditWatch
+    val options = auditKindOptions(
+        directAvailable = scope == null && !direct.unavailable,
+        watchesAvailable = reviewsOn || activityOn,
+    )
     val effective = auditEffectiveKind(kind, options)
     val wanted = auditKindSources(effective)
     val capped = direct.sessions.size >= DIRECT_AUDIT_SESSION_LIMIT
@@ -618,7 +618,7 @@ fun auditTimelineView(
                 stalled = state.exchangesPaging.stoppedBeforeEnd,
             ),
         )
-        if (!direct.unavailable) {
+        if (scope == null && !direct.unavailable) {
             add(
                 AuditLedger(
                     source = AuditSource.DIRECT,
@@ -673,21 +673,30 @@ fun auditTimelineView(
     }
     val ledgers = all.filter { it.source in wanted }
     val window = auditTimelineWindow(ledgers.map { it.stream })
-    val pinnedAnswers = state.pendingReviews
+    // Apply the scope after merging the paging boundaries. Older gateways ignore watchId and
+    // reviews and answers still page across all watches. Never show an unrelated row.
+    val entries = if (scope == null) window.entries else window.entries.filter(scope::includes)
+    val pinnedAnswers = state.pendingReviews.filter {
+        scope == null || scope.matches(it.watchFiring?.watchId, it.watchFiring?.subscriptionId)
+    }
     val pinned = pinnedAnswers.mapTo(hashSetOf()) { it.taskId }
     val filter = AuditTimelineFilter(kind = effective, agent = agent, outcome = outcome, pinnedTaskIds = pinned)
-    val feed = auditTimelineFeed(window.entries, filter)
-    val unfiltered = auditTimelineFeed(window.entries, filter.copy(outcome = PrivacyFeedFilter.ALL))
+    val feed = auditTimelineFeed(entries, filter)
+    val unfiltered = auditTimelineFeed(entries, filter.copy(outcome = PrivacyFeedFilter.ALL))
     return AuditTimelineView(
         options = options,
         kind = effective,
         ledgers = ledgers,
         window = window,
         feed = feed,
-        agents = auditTimelineAgents(all.flatMap { it.stream.entries }),
+        agents = auditTimelineAgents(all.flatMap { it.stream.entries }.filter { scope == null || scope.includes(it) }),
         pinnedAnswers = pinnedAnswers,
-        pinnedWatches = if (reviewsOn) state.pendingWatchRequests else emptyList(),
-        pinnedInstructionChanges = if (state.watchesEnabled) state.instructionChanges else emptyList(),
+        pinnedWatches = if (reviewsOn) state.pendingWatchRequests.filter {
+            scope == null || scope.matches(it.watchId, it.subscriptionId)
+        } else emptyList(),
+        pinnedInstructionChanges = if (state.watchesEnabled) state.instructionChanges.filter {
+            scope == null || scope.id == it.id
+        } else emptyList(),
         outcomeCounts = privacyFeedFilterCounts(
             unfiltered.mapNotNull { (it as? AuditTimelineEntry.Answer)?.exchange },
         ),

@@ -306,6 +306,47 @@ describe("watches on the Answer rule", () => {
     ).toMatchObject({ watches: "off" });
   });
 
+  test("an older edit cannot silently drop Watches from the level or its grant", () => {
+    const watching = level("Watched", watchingRules());
+    const connection = connectOnLevel("Fictional desk", watching.id);
+    const grantId = grantOf(connection.principalId)!.id;
+    const oldEdit = { expectedRevision: 1, actorTokenId: ACTOR, rules: BOTH_RULES };
+    for (const result of [
+      updateAccessLevel(db, { ...oldEdit, levelId: watching.id }, NOW + 20),
+      updateAccessGrant(db, { ...oldEdit, grantId }, NOW + 20),
+    ])
+      expect(result).toMatchObject({
+        ok: false,
+        error: "invalid-selection",
+        message: expect.stringContaining("Watches"),
+      });
+    expect(currentLevel(watching.id)).toMatchObject({ revision: 1, rules: watchingRules() });
+    expect(grantOf(connection.principalId)).toMatchObject({ revision: 1, rules: watchingRules() });
+    // The 0.9 editor omitted the field when switching only Watches off.
+    expect(
+      updateAccessLevel(db, { ...oldEdit, levelId: watching.id, rules: ANSWER_RULES }, NOW + 30),
+    ).toMatchObject({ ok: true });
+    expect(grantOf(connection.principalId)?.rules).toEqual(ANSWER_RULES);
+  });
+
+  test("a current editor may explicitly revoke Watches while adding another rule", () => {
+    const watching = level("Watched", watchingRules());
+    expect(
+      updateAccessLevel(
+        db,
+        {
+          levelId: watching.id,
+          expectedRevision: 1,
+          actorTokenId: ACTOR,
+          rules: BOTH_RULES,
+          expectedFilterRevisions: { answer: 0 },
+        },
+        NOW + 20,
+      ),
+    ).toMatchObject({ ok: true });
+    expect(currentLevel(watching.id).rules).toEqual(BOTH_RULES);
+  });
+
   test("an empty denylist for Answer counts as every source", () => {
     const rules: AccessGrantRuleInput[] = [
       { ...watchingRules()[0]!, sources: { mode: "denylist", sourceIds: [] } },
@@ -503,7 +544,12 @@ describe("watches on the Answer rule while Lab Watches is off", () => {
     expect(
       updateAccessLevel(
         db,
-        { levelId: watching.id, expectedRevision: 2, rules: ANSWER_RULES, actorTokenId: ACTOR },
+        {
+          levelId: watching.id,
+          expectedRevision: 2,
+          rules: [{ ...watchingRules()[0]!, watches: "off" } as AccessGrantRuleInput],
+          actorTokenId: ACTOR,
+        },
         NOW + 2,
       ),
     ).toMatchObject({ ok: true, value: { revision: 3, rules: ANSWER_RULES } });

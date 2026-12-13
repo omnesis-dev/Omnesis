@@ -27,6 +27,33 @@ let published: ReturnType<typeof vi.fn<NotificationPublisher["publish"]>>;
 let notifier: WatchApprovalNotifier;
 let subscriptions: SubscriptionService;
 
+async function requestWatch(key: string) {
+  const watch = await subscriptions.create(
+    { kind: "connection", grantId: "grant-fictional" },
+    {
+      condition: { kind: "natural-language", description: "A planning memo arrives." },
+      reaction: { kind: "agent-workflow", instruction: "Review the memo." },
+      idempotencyKey: key,
+    },
+    {
+      plan: {
+        version: 5,
+        predicate: {
+          kind: "watch-v2",
+          watchId: key,
+          watchName: "planning",
+          evidence: "documents",
+          authoredBy: "integration",
+        },
+      },
+      interpretation: { summary: "A memo arrived", pushDetail: "existence" },
+      compilerVersion: "test",
+      privacyCategories: ["documents"],
+    },
+  );
+  return watch.approval!.id;
+}
+
 beforeEach(async () => {
   vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
@@ -62,30 +89,7 @@ beforeEach(async () => {
       }),
     },
   });
-  const watch = await subscriptions.create(
-    { kind: "connection", grantId: "grant-fictional" },
-    {
-      condition: { kind: "natural-language", description: "A planning memo arrives." },
-      reaction: { kind: "agent-workflow", instruction: "Review the memo." },
-      idempotencyKey: "watch-fictional-request",
-    },
-    {
-      plan: {
-        version: 5,
-        predicate: {
-          kind: "watch-v2",
-          watchId: "watch-fictional",
-          watchName: "planning",
-          evidence: "documents",
-          authoredBy: "integration",
-        },
-      },
-      interpretation: { summary: "A memo arrived", pushDetail: "existence" },
-      compilerVersion: "test",
-      privacyCategories: ["documents"],
-    },
-  );
-  approvalId = watch.approval!.id;
+  approvalId = await requestWatch("watch-fictional");
   published = vi.fn<NotificationPublisher["publish"]>(async (message, targets, options) => {
     enqueueNotification(db, {
       message,
@@ -119,6 +123,24 @@ function claim(support = true) {
 }
 
 describe("owner watch approval notifications", () => {
+  it("queues a second request that settles during publication without waiting for a sweep", async () => {
+    const publish = published.getMockImplementation()!;
+    const gate = Promise.withResolvers<void>();
+    published.mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      return publish(...args);
+    });
+    const first = notifier.drain();
+    const nextId = await requestWatch("another-watch");
+    const second = notifier.drain();
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(published.mock.calls.map(([message]) => message.collapseId)).toEqual([
+      `watch-approval:${approvalId}`,
+      `watch-approval:${nextId}`,
+    ]);
+  });
+
   it("uses one durable publication across repeated drains and restart, routed only to current capable administrators", async () => {
     createDevice(db, { name: "Fictional older phone", kind: "ios" });
     await notifier.drain();

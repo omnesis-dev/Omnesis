@@ -330,7 +330,7 @@ struct WatchesListContent: View {
         switch item {
         case .request(let approval, let watch):
             WatchApprovalRequestRow(approval: approval, watch: watch, now: now)
-        case .pendingWatch(let watch):
+        case .pendingWatch(let watch), .taskConfirmation(let watch):
             WatchRow(watch: watch, chip: .needsApproval)
         case .instructionChange(let watch):
             WatchRow(watch: watch, chip: .changeNeedsApproval)

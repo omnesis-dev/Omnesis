@@ -51,6 +51,7 @@ data class WatchRecordDto(
      */
     @Serializable(with = WatchInstructionsChangeRefSerializer::class)
     val instructionsChange: WatchInstructionsChangeRef? = null,
+    val awaitingTaskConfirmation: Boolean = false,
     /** A short human name for the watch. Absent on a gateway that predates it. */
     val label: String? = null,
 )

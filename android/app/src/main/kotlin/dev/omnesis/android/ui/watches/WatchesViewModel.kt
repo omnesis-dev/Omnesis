@@ -8,6 +8,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.StepUpBrowser
+import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
+import dev.omnesis.android.ui.privacy.WatchTaskActionsUi
+import dev.omnesis.android.ui.privacy.WatchTaskAnswer
+import dev.omnesis.android.ui.privacy.WatchTaskChoice
+import dev.omnesis.android.ui.privacy.choiceFor
+import dev.omnesis.android.ui.privacy.watchTaskFailure
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalSummary
 import dev.omnesis.android.transport.dto.PrivacySubscriptionFiring
 import dev.omnesis.android.transport.dto.WatchAgentRequestDto
@@ -133,6 +140,9 @@ data class WatchDetailUiState(
     val actionError: Throwable? = null,
     /** The watch request that waits for the owner before this watch runs, when one does. */
     val pendingApprovalId: String? = null,
+    val task: PrivacyWatchTaskDestination? = null,
+    val taskChoice: WatchTaskChoice = WatchTaskChoice(),
+    val taskActions: WatchTaskActionsUi = WatchTaskActionsUi(),
 )
 
 /**
@@ -170,8 +180,10 @@ class WatchDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val session: SessionManager,
     watchSignals: WatchSignalBus,
-    subscriptionResolutions: PrivacySubscriptionResolutionBus,
+    private val subscriptionResolutions: PrivacySubscriptionResolutionBus,
+    private val stepUpBrowser: StepUpBrowser,
 ) : ViewModel() {
+    private var loadedSession: SessionManager.GatewaySession? = null
     private val watchId: String = checkNotNull(savedStateHandle["watchId"])
     private val targetFiringSeq = watchFiringSequence(
         watchId = watchId,
@@ -186,6 +198,48 @@ class WatchDetailViewModel @Inject constructor(
         // The request being decided, or the watch changing, re-reads behind what is on screen.
         viewModelScope.launch { watchSignals.changed.collect { refresh() } }
         viewModelScope.launch { subscriptionResolutions.changed.collect { refresh() } }
+        viewModelScope.launch {
+            session.watchTaskConfirm.collect { available ->
+                if (available && _state.value.watch?.awaitingTaskConfirmation == true && _state.value.task == null) refresh()
+            }
+        }
+    }
+
+    fun chooseConnection(id: String?) {
+        val ui = _state.value
+        if (ui.taskActions.answering == null) _state.value = ui.copy(taskChoice = ui.taskChoice.select(id))
+    }
+
+    fun answerTask(answer: WatchTaskAnswer) {
+        val ui = _state.value
+        val task = ui.task ?: return
+        if (ui.revoking || ui.loading || ui.taskActions.answering != null) return
+        val gateway = session.session ?: return
+        if (gateway !== loadedSession || !session.watchTaskConfirm.value) return reload()
+        gate.invalidate()
+        _state.value = ui.copy(taskActions = ui.taskActions.copy(answering = answer, failure = null))
+        viewModelScope.launch {
+            try {
+                when (answer) {
+                    WatchTaskAnswer.CONFIRM -> gateway.watches.confirmTask(watchId, stepUpBrowser::confirm, ui.taskChoice.selectedId)
+                    WatchTaskAnswer.REMOVE -> gateway.watches.removeTask(watchId, task.hookId)
+                }
+                if (session.session !== gateway) return@launch
+                _state.value = _state.value.copy(
+                    task = null,
+                    watch = ui.watch?.copy(awaitingTaskConfirmation = false),
+                    taskActions = WatchTaskActionsUi(),
+                )
+                subscriptionResolutions.notifyChanged()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                if (session.session !== gateway) return@launch
+                _state.value = _state.value.copy(taskActions = ui.taskActions.copy(failure = watchTaskFailure(error)))
+                // A lost response may have followed a committed decision.
+                refresh()
+            }
+        }
     }
 
     fun reload() = read(showSpinner = true)
@@ -196,6 +250,7 @@ class WatchDetailViewModel @Inject constructor(
     }
 
     private fun read(showSpinner: Boolean) {
+        if (_state.value.taskActions.answering != null) return
         val generation = gate.beginLoad()
         viewModelScope.launch {
             if (showSpinner) _state.value = _state.value.copy(loading = true, error = null)
@@ -232,11 +287,23 @@ class WatchDetailViewModel @Inject constructor(
                 } else {
                     null
                 }
-                if (!gate.ownsLoad(generation)) return@launch
+                val hook = if (watch?.awaitingTaskConfirmation == true && !watchAwaitsApproval(watch) &&
+                    disclosure?.status != WATCH_PENDING_APPROVAL && session.watchTaskConfirm.value
+                ) optional { client.hook(watchId) } else null
+                val task = hook?.pendingTask(watchId)
+                if (!gate.ownsLoad(generation) || gateway !== session.session) return@launch
                 val previous = _state.value
+                val sameTask = task != null && previous.task == task && gateway === loadedSession
+                loadedSession = gateway
                 _state.value = WatchDetailUiState(
                     loading = false,
                     pendingApprovalId = pendingApprovalId,
+                    task = task,
+                    taskChoice = task?.let { hook.choiceFor(it).select(previous.taskChoice.selectedId.takeIf { sameTask }) }
+                        ?: WatchTaskChoice(),
+                    taskActions = if (sameTask) previous.taskActions else WatchTaskActionsUi(
+                        portalUrl = watchPortalUrl(gateway.pairing.url, watchId),
+                    ),
                     definition = previous.definition,
                     watch = watch,
                     firings = firings,
@@ -271,7 +338,7 @@ class WatchDetailViewModel @Inject constructor(
      */
     fun revoke() {
         val subscriptionId = _state.value.disclosure?.subscriptionId?.takeIf { it.isNotBlank() } ?: return
-        if (_state.value.revoking) return
+        if (_state.value.revoking || _state.value.taskActions.answering != null) return
         val generation = gate.invalidate()
         viewModelScope.launch {
             _state.value = _state.value.copy(revoking = true, actionError = null)

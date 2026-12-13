@@ -27,8 +27,7 @@ import { canonicalResource } from "../helper/resource-url.mjs";
  */
 
 /**
- * The plugin that declares the Omnesis MCP server. This plugin declares no
- * server of its own: it calls that one, which carries the session's sign-in.
+ * The plugin that declares the Omnesis MCP server carrying the session's sign-in.
  */
 export const PLUGIN_NAME = "omnesis";
 
@@ -295,10 +294,8 @@ function texts(result: unknown): string[] {
 }
 
 /**
- * The id of the watch a `create_watch` result made, or null for a refusal or
- * a watch still compiling. The result is its content blocks, as the
- * `tool.call` hook sees an MCP tool's, or an MCP result with its structured
- * content.
+ * Read an issued watch id, including one still compiling. Older gateways
+ * can return a request id alone until compilation finishes.
  */
 export function watchIdFromCreateResult(result: unknown): string | null {
   return findWatchId(result, 0);
@@ -379,6 +376,17 @@ export function withTicket(
   const known = state.streams[ticket.watchId];
   if (known && known.ticket === ticket.ticket && known.resource === ticket.resource) {
     return { state, changed: false };
+  }
+  // A different gateway can use the same watch id. A replacement stream
+  // must not inherit the previous gateway's labels, decisions or firing ids.
+  if (known?.resource && known.resource !== ticket.resource) {
+    const statuses = { ...state.statuses };
+    delete statuses[ticket.watchId];
+    state = {
+      ...state,
+      statuses,
+      pending: state.pending.filter((entry) => entry.watchId !== ticket.watchId),
+    };
   }
   const stream: WatchStream = {
     watchId: ticket.watchId,
@@ -749,10 +757,13 @@ export function statusLine(
     status.firings && status.lastFiredAt
       ? ` · fired ${status.firings === 1 ? "once" : `${status.firings} times`}, last at ${timeOf(status.lastFiredAt)}`
       : "";
-  const link =
-    status.state === "awaiting_approval" && portalOrigin
-      ? ` — Open ${portalOrigin}/portal/watches${status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : ""}`
-      : "";
+  let link = "";
+  if (portalOrigin && status.state === "awaiting_approval") {
+    const approval = status.approvalId ? `/approvals/${encodeURIComponent(status.approvalId)}` : "";
+    link = ` — Open ${portalOrigin}/portal/watches${approval}`;
+  } else if (portalOrigin && status.instructions === "pending") {
+    link = ` — Review ${portalOrigin}/portal/watches/${encodeURIComponent(watchId)}/instructions`;
+  }
   const [state, reason] = splitSummary(statusSummary(status));
   return `Omnesis: ${label} · ${state}${firings}${reason}${link}`;
 }
@@ -777,14 +788,28 @@ export function collectedAnswerTask(
   if (tool !== ANSWER_STATUS_TOOL || isError) return null;
   const taskId = input["taskId"];
   if (!nonEmptyString(taskId)) return null;
-  const structured = isRecord(result) ? result["structuredContent"] : undefined;
-  if (isRecord(structured) && typeof structured["status"] === "string") {
-    return ["released", "released_with_reductions", "denied"].includes(structured["status"])
+  if (isRecord(result) && result["isError"] === true) return null;
+  // Claude Code may expose the structured reply as a JSON string in
+  // tool.call. A pending check must leave the eventual decision wake intact.
+  const blocks = typeof result === "string" ? [result] : texts(result);
+  let reply: unknown = isRecord(result) ? (result["structuredContent"] ?? result) : undefined;
+  if ((!isRecord(reply) || !("status" in reply)) && blocks.length === 1) {
+    try {
+      reply = JSON.parse(blocks[0]!);
+    } catch {
+      // Older hosts expose only the gateway's human-readable answer.
+    }
+  }
+  if (isRecord(reply) && reply["isError"] === true) return null;
+  if (isRecord(reply) && "status" in reply) {
+    if (reply["taskId"] !== undefined && reply["taskId"] !== taskId) return null;
+    const status = reply["status"];
+    return status === "released" || status === "released_with_reductions" || status === "denied"
       ? taskId
       : null;
   }
-  if (isRecord(result) && result["isError"] === true) return null;
-  const waiting = texts(result).some(
+  if (!blocks.some(nonEmptyString)) return null;
+  const waiting = blocks.some(
     (text) =>
       text.startsWith("Omnesis requires user approval") ||
       text.startsWith("Omnesis is still preparing this answer"),

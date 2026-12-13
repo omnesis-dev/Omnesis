@@ -1,0 +1,109 @@
+name: Watch plugin compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &inputs
+      - ".github/workflows/watch-plugin-compat.yml"
+      - "scripts/ci/watch-plugin-compat/**"
+      - "scripts/upgrade-compat/cohort.mjs"
+      - "scripts/test-fixtures/openclaw-host-fixture.mjs"
+      - "packages/agent-integration/**"
+      - "packages/core/src/ws-messages.ts"
+      - "packages/gateway/src/access/**"
+      - "packages/gateway/portal/js/components/grant-builder-state.js"
+      - "packages/gateway/src/subscriptions/**"
+      - "packages/gateway/src/mcp/**"
+      - "plugins/omnesis-claude/**"
+  pull_request:
+    paths: *inputs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-plugin-compat-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  OMNESIS_RUNTIME_MODE: test
+  OMNESIS_SYNTHETIC: "0"
+  OMNESIS_EXPERIMENTAL: "0"
+  OMNESIS_TELEMETRY: "0"
+
+jobs:
+  cohort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.cohort.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep this job off production Omnesis services
+        id: production-network
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Pin the historical release cohort
+        id: cohort
+        run: |
+          node scripts/upgrade-compat/cohort.mjs --output "$RUNNER_TEMP/cohort.json" > "$RUNNER_TEMP/matrix.json"
+          echo "matrix=$(cat "$RUNNER_TEMP/matrix.json")" >> "$GITHUB_OUTPUT"
+      - name: Check nothing tried to reach production Omnesis services
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
+  delivery:
+    name: Watch delivery with ${{ matrix.tag }}
+    needs: cohort
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.cohort.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          path: baseline
+          persist-credentials: false
+      - name: Keep this job off production Omnesis services
+        id: production-network
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            baseline/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install each lockfile outside the other checkout
+        run: |
+          mv baseline "$RUNNER_TEMP/baseline"
+          (cd "$RUNNER_TEMP/baseline" && node "$GITHUB_WORKSPACE/scripts/ci/npm-ci.mjs")
+          node scripts/ci/npm-ci.mjs
+      - name: Deliver both ways through the released and candidate adapters
+        env:
+          BASELINE_TAG: ${{ matrix.tag }}
+          BASELINE_SHA: ${{ matrix.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --import tsx scripts/ci/watch-plugin-compat/run.mjs "$RUNNER_TEMP/baseline" "$BASELINE_TAG" "$BASELINE_SHA"
+      - name: Save an unrelated permission with the released Access editor
+        run: node --import tsx scripts/ci/watch-plugin-compat/access.mjs "$RUNNER_TEMP/baseline"
+      - name: Check nothing tried to reach production Omnesis services
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify

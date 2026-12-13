@@ -5,6 +5,7 @@ package dev.omnesis.android.ui.privacy
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,9 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,6 +46,8 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacySubscriptionApprovalDetail
+import dev.omnesis.android.transport.dto.WatchAskConnection
+import dev.omnesis.android.transport.dto.WatchHookResponse
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskCopy
 import dev.omnesis.android.transport.dto.PrivacyWatchTaskDestination
 import dev.omnesis.android.transport.http.GatewayStepUpException
@@ -157,6 +163,54 @@ data class WatchTaskActionsUi(
     val portalUrl: String? = null,
 )
 
+/** Null keeps the gateway's default and the original confirmation body. */
+data class WatchTaskChoice(
+    val connections: List<WatchAskConnection> = emptyList(),
+    val selectedId: String? = null,
+) {
+    fun select(id: String?) = copy(selectedId = id?.takeIf { key -> connections.any { it.grantId == key } })
+}
+
+internal fun WatchHookResponse.choiceFor(task: PrivacyWatchTaskDestination): WatchTaskChoice {
+    val waiting = pendingTask(task.watchId)
+    if (waiting == null || task.hookId != waiting.hookId || task.triggerId != waiting.triggerId) return WatchTaskChoice()
+    return WatchTaskChoice(askConnections.filter {
+        it.grantId.isNotBlank() && it.name.isNotBlank() && it.grantId != task.askGrantId
+    }.distinctBy { it.grantId })
+}
+
+@Composable
+private fun AskConnectionMenu(
+    task: PrivacyWatchTaskDestination,
+    choice: WatchTaskChoice,
+    enabled: Boolean,
+    onChoose: (String?) -> Unit,
+) {
+    var expanded by rememberSaveable(task.hookId) { mutableStateOf(false) }
+    val defaultName = task.askConnectionName ?: stringResource(R.string.watch_task_default)
+    val selected = choice.connections.firstOrNull { it.grantId == choice.selectedId }
+    Text(stringResource(R.string.watch_task_ask), style = MaterialTheme.typography.labelMedium, color = OmTheme.colors.textSecondary)
+    Box {
+        OutlinedButton(
+            onClick = { expanded = true },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("watch-task-connection"),
+        ) {
+            Text(selected?.name ?: defaultName, modifier = Modifier.weight(1f))
+            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text(defaultName) }, onClick = { expanded = false; onChoose(null) })
+            choice.connections.forEach { connection ->
+                DropdownMenuItem(
+                    text = { Text(connection.name) },
+                    onClick = { expanded = false; onChoose(connection.grantId) },
+                )
+            }
+        }
+    }
+}
+
 /**
  * The Claude scheduled task an agent supplied as its watch's destination, on the watch request:
  * its trigger id and the connection allowed to ask about each firing. The task's token never
@@ -168,6 +222,9 @@ internal fun PrivacyWatchTaskCard(
     task: PrivacyWatchTaskDestination,
     actions: WatchTaskActionsUi? = null,
     onAnswer: (WatchTaskAnswer) -> Unit = {},
+    choice: WatchTaskChoice = WatchTaskChoice(),
+    onChoose: (String?) -> Unit = {},
+    enabled: Boolean = true,
 ) {
     val c = OmTheme.colors
     val copy = PrivacyWatchTaskCopy.of(task)
@@ -192,7 +249,11 @@ internal fun PrivacyWatchTaskCard(
                 modifier = Modifier.testTag("privacy-watch-task-trigger"),
             )
             Text(copy.explanation, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-            Text(copy.asker, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            if (task.awaitingOwner && choice.connections.isNotEmpty()) {
+                AskConnectionMenu(task, choice, enabled && actions?.answering == null, onChoose)
+            } else {
+                Text(copy.asker, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            }
             Text(
                 if (actions != null) stringResource(R.string.privacy_watch_task_waiting) else copy.state,
                 style = MaterialTheme.typography.bodySmall,

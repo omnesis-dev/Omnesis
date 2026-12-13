@@ -212,6 +212,29 @@ public func auditTimelineAgents(_ entries: [AuditTimelineEntry]) -> [String] {
     Array(Set(entries.map(\.agent))).sorted()
 }
 
+/// The runtime watch and its disclosure ledger can be named separately on older gateways.
+public struct WatchAuditScope: Equatable, Sendable {
+    let watchId: String
+    let subscriptionId: String?
+    let title: String
+
+    func matches(_ entry: AuditTimelineEntry) -> Bool {
+        func same(_ id: String?, _ record: String?) -> Bool {
+            id == watchId || (record != nil && record == subscriptionId)
+        }
+        switch entry.value {
+        case .answer(let exchange):
+            return same(exchange.watchFiring?.watchId, exchange.watchFiring?.subscriptionId)
+        case .review(let approval):
+            return same(approval.watchId, approval.subscriptionId)
+        case .activity(let activity):
+            return same(activity.watchId, activity.firing?.subscriptionId)
+        case .direct:
+            return false
+        }
+    }
+}
+
 /// The narrowing the controls ask for, in the order the portal applies it.
 public struct AuditTimelineFilter: Equatable, Sendable {
     public var kind: AuditTimelineKind
@@ -275,24 +298,15 @@ func auditTimelineTone(_ tone: PrivacyTone) -> AuditTimelineTone {
 
 /// How a watch request ended and who ended it, as the review's row says it.
 public func watchReviewStatus(_ approval: PrivacySubscriptionApprovalSummary) -> AuditTimelineStatus {
-    let byOwner = approval.resolvedBy == .owner || approval.resolvedBy == .operator
-    let byPolicy = approval.resolvedBy == .policy
-    switch approval.status {
-    case "pending":
-        return AuditTimelineStatus(
-            label: approval.reviewed ? "Your privacy policy asks you" : "Waiting for you",
-            tone: .review
-        )
-    case "approved":
-        if byPolicy { return AuditTimelineStatus(label: "Allowed by your privacy policy", tone: .done) }
-        return AuditTimelineStatus(label: byOwner ? "You approved" : "Approved", tone: .done)
-    case "denied":
-        if byPolicy { return AuditTimelineStatus(label: "Refused by your privacy policy", tone: .kept) }
-        return AuditTimelineStatus(label: byOwner ? "You declined" : "Not allowed", tone: .kept)
-    case "expired":
+    let decision = privacyWatchDecision(approval)
+    switch decision {
+    case .expired:
         return AuditTimelineStatus(label: "Expired without a decision", tone: .neutral)
-    default:
+    case .unknown:
         return AuditTimelineStatus(label: "Unknown", tone: .neutral)
+    default:
+        let display = privacyWatchDecisionDisplay(decision)
+        return AuditTimelineStatus(label: display.label, tone: auditTimelineTone(display.tone))
     }
 }
 

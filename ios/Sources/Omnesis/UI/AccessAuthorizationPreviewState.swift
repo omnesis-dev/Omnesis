@@ -149,17 +149,17 @@ struct AccessAuthorizationPreviewState {
             step = .review
         case .watches, .watchesAsk, .watchesReview:
             // A gateway with Omnesis Lab's Watches on, Answer over every
-            // source, and the box checked: the privacy policy decides each
+            // source. The privacy policy decides each
             // watch, or the owner does.
-            level.offerWatches = true
+            level.draft.offerWatches = true
             level.draft.setBoundary(.init(mode: .all, sourceIds: []), capability: "answer", authoringEnabled: true)
             level.setWatches(mode == .watchesAsk ? .ask : .policy)
-            step = mode == .watchesReview ? .review : .release
+            step = mode == .watchesReview ? .review : .watches
         case .watchesBlocked:
-            // Answer allows today's sources but not new ones, so the box waits.
-            level.offerWatches = true
+            // Answer allows today's sources but not new ones, so watches are unavailable.
+            level.draft.offerWatches = true
             allowEverySource()
-            step = .release
+            step = .watches
         case .conflict:
             actionError = GatewayClient.Error.serverError(status: 409, body: #"{"error":"invalid-selection"}"#)
             actionChoiceRefresh = .refreshed

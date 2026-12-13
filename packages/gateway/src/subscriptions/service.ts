@@ -1336,7 +1336,7 @@ export class SubscriptionService {
     snapshot: SubscriptionApprovalHookSnapshot,
   ): Promise<SubscriptionApprovalDetail> {
     this.getDecidableApproval(approvalId);
-    return this.resolve({ kind: "hook" }, approvalId, decision, undefined, undefined, snapshot);
+    return this.resolve({ kind: "hook" }, approvalId, decision, { hookSnapshot: snapshot });
   }
 
   async resolveApproval(
@@ -1353,12 +1353,19 @@ export class SubscriptionService {
       { kind: "device", deviceId: resolver.deviceId, tokenId: resolver.tokenId },
       approvalId,
       decision,
+      { deferAnnouncement: Boolean(confirm) },
     );
     if (!confirm) return resolved;
     // The approval is committed first, so a task that can no longer be
     // confirmed leaves an approved watch whose task waits on its page.
-    await this.deps.confirmWatchDestination!({ ...confirm, actorTokenId: resolver.tokenId });
-    return this.getApproval(approvalId);
+    try {
+      await this.deps.confirmWatchDestination!({ ...confirm, actorTokenId: resolver.tokenId });
+      return this.getApproval(approvalId);
+    } finally {
+      // Announce once both writes finish. If confirmation failed the
+      // approved watch now needs a separate delivery decision.
+      this.deps.onApprovalsChanged?.();
+    }
   }
 
   /**
@@ -1393,9 +1400,17 @@ export class SubscriptionService {
     resolvedBy: SubscriptionApprovalResolvedBy,
     approvalId: string,
     decision: "approve" | "deny",
-    reviewedPolicy?: PrivacyPolicyDocument,
-    reviewedDisclosure?: PrivacyCumulativeDisclosure,
-    hookSnapshot?: SubscriptionApprovalHookSnapshot,
+    {
+      reviewedPolicy,
+      reviewedDisclosure,
+      hookSnapshot,
+      deferAnnouncement,
+    }: {
+      reviewedPolicy?: PrivacyPolicyDocument;
+      reviewedDisclosure?: PrivacyCumulativeDisclosure;
+      hookSnapshot?: SubscriptionApprovalHookSnapshot;
+      deferAnnouncement?: boolean;
+    } = {},
   ): Promise<SubscriptionApprovalDetail> {
     const approval = this.getApproval(approvalId);
     const now = this.now();
@@ -1452,7 +1467,7 @@ export class SubscriptionService {
         : await runIfRevision(policyRevision, write);
     if (result === null) return mapWriteOutcome("policy_changed");
     if (result.outcome === "resolved") {
-      this.deps.onApprovalsChanged?.();
+      if (!deferAnnouncement) this.deps.onApprovalsChanged?.();
       return result.approval;
     }
     void approval;

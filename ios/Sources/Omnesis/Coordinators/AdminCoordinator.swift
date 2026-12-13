@@ -151,6 +151,8 @@ final class AdminCoordinator {
     /// still in flight cannot land over a newer one.
     @ObservationIgnored
     private var pendingAccessRequestsGeneration = 0
+    @ObservationIgnored
+    private var privacyCountGeneration = 0
 
     @ObservationIgnored
     private var onError: @MainActor (String?) -> Void = { _ in }
@@ -288,24 +290,22 @@ final class AdminCoordinator {
         }
     }
 
-    /// Refresh `privacyPendingCount` from the gateway's ledgers, on the same
-    /// refresh-on-open cadence as the Tasks badge. `privacyPendingDecisionTotal`
-    /// carries how the number is composed and why. Requests for a standing
-    /// watch only exist where the experimental surface that raises them does.
-    /// Any failure zeroes the badge rather than surfacing.
+    /// The drawer, an incoming approval and a closing sheet can ask at
+    /// once. Only the newest read on the current pairing may update the
+    /// badge. An unpaired app or a failed read shows no count.
+    /// Watch decisions count only where the gateway offers Watches.
+    /// The badge stays in the app and never changes the Home Screen icon.
     func refreshPrivacyPendingCount() async {
+        privacyCountGeneration += 1
+        let generation = privacyCountGeneration
         guard let client = privacyClient else {
             privacyPendingCount = 0
             return
         }
-        do {
-            privacyPendingCount = try await privacyPendingDecisionTotal(
-                client: client,
-                watches: statusSnapshot?.watchesEnabled == true ? watchesClient : nil
-            )
-        } catch {
-            privacyPendingCount = 0
-        }
+        let watches = statusSnapshot?.watchesEnabled == true ? watchesClient : nil
+        let count = try? await privacyPendingDecisionTotal(client: client, watches: watches)
+        guard generation == privacyCountGeneration, client === privacyClient else { return }
+        privacyPendingCount = count ?? 0
     }
 
     /// Refresh `pendingAccessRequests` from the access overview. Any failure
@@ -1241,9 +1241,9 @@ extension AdminCoordinator {
         self.sourceAccentColorByType = sourceAccentColorByType
     }
 
-    @MainActor
-    func installPrivacyPreviewClient(_ client: PrivacyClient) {
+    func installPrivacyPreviewClient(_ client: PrivacyClient, watches: WatchesClient? = nil) {
         privacyClient = client
+        if let watches { watchesClient = watches }
     }
 
     /// Stamp in a sources-fetch error for previews + snapshot tests

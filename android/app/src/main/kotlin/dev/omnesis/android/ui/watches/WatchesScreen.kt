@@ -343,6 +343,7 @@ private fun WatchRow(watch: WatchRecordDto, waiting: WatchWaiting? = null, onCli
         WatchRowTitle(title) {
             when (waiting) {
                 WatchWaiting.REQUEST -> WatchChip(stringResource(R.string.watch_status_needs_approval), c.warning)
+                WatchWaiting.TASK_CONFIRMATION -> WatchChip(stringResource(R.string.watch_task_waiting), c.warning)
                 WatchWaiting.INSTRUCTIONS_CHANGE ->
                     WatchChip(stringResource(R.string.watch_status_change_needs_approval), c.warning)
                 null -> WatchStatusChip(watch.status)

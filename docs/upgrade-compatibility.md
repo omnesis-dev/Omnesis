@@ -42,6 +42,14 @@ failure result; one failure does not cancel the other baselines.
 | Existing MCP connections | Historical OAuth registration and authorization, actual client SDK reads, restricted-source denial, Notes denial and refresh credentials continue across gateway replacement.                                                                                           |
 | Browser capture          | Each release's actual extension push modules retain credentials and queue state, send documents and visit rows, update existing content and preserve the web-only grant boundary.                                                                                       |
 
+The wire journey registers iOS and Android credentials with and without the watch
+approval capability on each historical gateway. Both claim and confirm a diagnostic,
+leave another queued, claim that same backlog after gateway replacement, and receive
+a fresh diagnostic. The test also reads status, Access and Answer approvals with the
+same credentials. The watch compatibility workflow runs the released portal editor
+against a synthetic candidate gateway. Renaming a level preserves the grant. Adding
+Notes either keeps Watches or returns a conflict without changing the saved level.
+
 The state probe's stored cursor sentinel proves persistence and generic
 continuation; it does not prove every provider understands every historical
 provider-specific cursor. Provider bootstrap/incremental/snapshot tests and
@@ -93,6 +101,30 @@ have a unique successful job, alongside successful cohort and verdict jobs.
 New baseline tags or moved tags invalidate stale cohort evidence. Missing,
 failed, cancelled, partial and unreadable evidence is a refusal; the installer
 and schema override flags cannot skip this gate.
+
+## Watch delivery across plugin versions
+
+`.github/workflows/watch-plugin-compat.yml` runs on changes to watch delivery
+and the adapters, and on manual dispatch. It uses the same historical cohort
+and separate lockfiles. Each released gateway sends commands to the candidate
+plugins and each candidate gateway sends them to the released plugins.
+
+OpenClaw and Hermes run their actual adapters against inert host fixtures.
+The checks cover preparation, commit, duplicate delivery, protocol 3 and 4,
+workflow bindings and completion reports when authority is available or
+missing. Starting with v0.9.0, the Claude Code watch plugin also parses the
+MCP tool response, takes a ticket and reads a firing twice over the gateway's
+event stream. Only one prompt should be queued. The stream uses an in-memory
+database and an in-process request transport. No model or external agent
+account is used.
+
+To repeat a pairing, install each checkout's dependencies separately and run
+this from the candidate checkout.
+
+```sh
+node --import tsx scripts/ci/watch-plugin-compat/run.mjs \
+  /tmp/upgrade-baseline v0.8.1 "$(git rev-parse 'v0.8.1^{commit}')"
+```
 
 ## Downgrades
 

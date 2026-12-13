@@ -71,6 +71,9 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
     val scopeGateway: FilterEditorGateway = PairedFilterEditorGateway(session).editorSession()
     fun sourceIcon(sourceId: String) = sourceCatalog.iconModel(sourceId)
     fun sourceName(sourceId: String) = sourceCatalog.familyLabel(sourceId)
+    private fun openDraft(level: AccessLevelSummary?, overview: AccessOverview) =
+        AccessLevelDraft.forSettings(level, overview, session.lab.value, session.accessLevelEditingAvailable.value)
+
     fun refresh(reloadDraft: Boolean = false) {
         viewModelScope.launch {
             mutable.update { it.copy(refreshing = true) }
@@ -82,7 +85,7 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
                 sourceCatalog.ensureLoaded(owner.admin)
                 check(session.requireSession().pairing.accessAuthorizationIdentity() == identity) { "Gateway pairing changed" }
                 mutable.update { old -> old.copy(overview = overview, refreshing = false, error = null, errorCode = if (reloadDraft) null else old.errorCode,
-                    draft = if (reloadDraft) overview.levels.firstOrNull { it.id == old.draft?.id }?.let { AccessLevelDraft.opening(it, overview) } else old.draft,
+                    draft = if (reloadDraft) overview.levels.firstOrNull { it.id == old.draft?.id }?.let { openDraft(it, overview) } else old.draft,
                     conflict = if (reloadDraft) false else old.conflict || (old.draft?.expectedRevision != null && overview.levels.firstOrNull { it.id == old.draft.id }?.revision != old.draft.expectedRevision)) }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { mutable.update { it.copy(refreshing = false, error = accessManagementError(error, reading = true)) } }
@@ -90,7 +93,7 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
     }
     fun edit(level: AccessLevelSummary?) {
         val overview = state.value.overview ?: return
-        mutable.update { it.copy(draft = AccessLevelDraft.opening(level, overview), error = null, conflict = false, errorCode = null, deleteError = null) }
+        mutable.update { it.copy(draft = openDraft(level, overview), error = null, conflict = false, errorCode = null, deleteError = null) }
     }
     fun update(draft: AccessLevelDraft) = mutable.update { if (it.loading) it else {
         val keepDependency = it.errorCode == "level-in-use" && draft.rule(AccessCapability.ANSWER) == null
@@ -143,7 +146,11 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
                 val owner = activeOwner()
                 val identity = owner.pairing.accessAuthorizationIdentity()
                 if (draft.expectedRevision == null) owner.admin.createAccessLevel(AccessLevelCreateBody(draft.name.trim(), draft.serializedRules))
-                else owner.admin.updateAccessLevel(draft.id, AccessLevelUpdateBody(draft.name.trim(), draft.serializedRules, draft.expectedRevision, draft.expectedFilterRevisions))
+                else owner.admin.updateAccessLevel(
+                    draft.id,
+                    AccessLevelUpdateBody(draft.name.trim(), draft.serializedRules, draft.expectedRevision, draft.expectedFilterRevisions),
+                    previouslyWatching = draft.savedLevel(overview)?.rules?.any { it.watches != AccessWatchApproval.OFF } == true,
+                )
                 check(session.requireSession().pairing.accessAuthorizationIdentity() == identity) { "Gateway pairing changed" }
                 mutable.update { it.copy(draft = null, loading = false) }
                 refresh()

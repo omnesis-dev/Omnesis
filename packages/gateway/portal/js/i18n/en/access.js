@@ -8,6 +8,14 @@ export const access = {
   "access.pill.reconnecting": "Reconnecting",
   "access.pill.title": "Recent device-reported connection path; access permissions and TLS verification are unchanged.",
 
+  "access.attention.devices": { one: "A device is waiting for your approval to pair to this gateway.", other: "{number} devices are waiting for your approval to pair to this gateway." },
+  "access.attention.access": { one: "An agent is waiting for your approval to connect.", other: "{number} agents are waiting for your approval to connect." },
+  "access.attention.review.access": "Review access",
+  "access.attention.answers": { one: "An answer is waiting for your review.", other: "{number} answers are waiting for your review." },
+  "access.attention.review.answers": "Review answers",
+  "access.attention.watches": { one: "A watch is waiting for your approval.", other: "{number} watch decisions are waiting for your approval." },
+  "access.attention.review.watches": "Review watches",
+
   // components/waiting-devices-banner.js
   "access.waitingBanner.label": "Devices waiting for approval",
   "access.waitingBanner.review": "Review",
@@ -1606,6 +1614,10 @@ export const access = {
   "access.audit.watchReview.pendingPolicySentence": "Your privacy policy asks you to decide. The watch does not run until you approve it.",
   "access.audit.watchReview.pendingDirectLabel": "Waiting for you",
   "access.audit.watchReview.pendingDirectSentence": "Waiting for you to decide. The watch does not run until you approve it.",
+  "access.audit.watchReview.approvedHookLabel": "Approved by your approval service",
+  "access.audit.watchReview.approvedHookSentence": "Your approval service approved this watch.",
+  "access.audit.watchReview.deniedHookLabel": "Declined by your approval service",
+  "access.audit.watchReview.deniedHookSentence": "Your approval service declined this watch. It will not run.",
   "access.audit.watchReview.approvedPolicyLabel": "Allowed by your privacy policy",
   "access.audit.watchReview.approvedPolicySentence": "Your privacy policy allowed this watch without asking you.",
   "access.audit.watchReview.approvedOwnerLabel": "You approved",
@@ -1701,7 +1713,7 @@ export const access = {
   "access.grant.readsNoSource": "{capability} would not be able to read any source.",
   "access.grant.keepsWatchesPolicy": "Keeps watches your privacy policy allows",
   "access.grant.keepsWatchesApproved": "Keeps watches you approve",
-  "access.grant.watchesNeedAnswer": "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
+  "access.grant.watchesNeedAnswer": "Watches require Answer for all sources. The agent uses Answer to ask what matched.",
   "access.grant.choosePolicyOrUnreviewed": "Choose a privacy policy for Answer, or explicitly choose unreviewed release.",
   "access.grant.chooseOnePermission": "Choose at least one permission.",
 

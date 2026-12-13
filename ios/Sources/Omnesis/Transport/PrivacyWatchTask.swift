@@ -97,8 +97,9 @@ struct PrivacyWatchTaskCopy: Equatable {
     /// owner's answers on a task still waiting; a gateway that takes them only
     /// in its portal sends the owner there.
     init(_ task: PrivacyWatchTaskDestination, requestPending: Bool = true, answerable: Bool = false) {
-        explanation = "Each firing fires the Claude task \(task.triggerId). The task is told the watch "
-            + "and firing ids only, and asks Omnesis about the firing through one connection."
+        explanation = String(
+            localized: "When the watch matches, Claude receives only the watch and firing IDs. The task can ask Omnesis what matched."
+        )
         asker = "Asks Omnesis through \(task.askConnectionName ?? "this watch's connection")."
         state = if !task.awaitingOwner {
             "Confirmed."
@@ -151,7 +152,59 @@ func watchTaskActionFailure(_ error: Error?) -> String? {
     return String(localized: "Your decision could not be saved. Refresh and try again.")
 }
 
+struct WatchAskConnection: Decodable, Equatable, Sendable {
+    let grantId: String
+    let name: String
+}
+
+/// Read only the fields needed to identify an agent's Claude task. Other destinations
+/// (including signed webhooks) have no action on this screen.
+struct WatchTaskOptions: Decodable, Sendable {
+    struct Hook: Decodable, Sendable {
+        let id: String
+        let watchId: String
+        let format: String
+        let triggerId: String?
+        let suppliedBy: String
+        let awaitingOwner: Bool
+        let askGrantId: String?
+    }
+
+    let hook: Hook?
+    let askConnections: [WatchAskConnection]
+
+    func waitingTask(for watchId: String) -> PrivacyWatchTaskDestination? {
+        guard let hook, hook.watchId == watchId, hook.suppliedBy == "agent", hook.awaitingOwner,
+              hook.format == "claude_task", let trigger = hook.triggerId, !trigger.isEmpty, !hook.id.isEmpty else { return nil }
+        return PrivacyWatchTaskDestination(
+            watchId: watchId,
+            triggerId: trigger,
+            hookId: hook.id,
+            awaitingOwner: true,
+            askGrantId: hook.askGrantId,
+            askConnectionName: askConnections.first { $0.grantId == hook.askGrantId }?.name
+        )
+    }
+
+    func choices(for task: PrivacyWatchTaskDestination) -> [WatchAskConnection] {
+        guard let current = waitingTask(for: task.watchId), current.triggerId == task.triggerId,
+              current.askGrantId == task.askGrantId, task.hookId == nil || task.hookId == current.hookId else { return [] }
+        return askConnections.filter { !$0.grantId.isEmpty && $0.grantId != task.askGrantId }
+    }
+}
+
 extension WatchesClient {
+    func waitingTaskOptions(watchId: String, review: WatchReview) async throws -> WatchTaskOptions? {
+        guard review.awaitingTaskConfirmation == true, review.disclosure?.status != "pending_approval" else { return nil }
+        return try await watchTaskOptions(watchId: watchId)
+    }
+
+    func watchTaskOptions(watchId: String) async throws -> WatchTaskOptions {
+        let path = "/admin/watch/watches/\(percentEncode(watchId))/hook"
+        let (data, _) = try await dispatch(method: "GET", path: path)
+        return try decodeOrThrow(WatchTaskOptions.self, from: data)
+    }
+
     /// `POST /admin/watch/watches/:id/hook/confirm` — confirm the Claude task
     /// an agent supplied as the watch's destination. A nil `askGrantId` keeps
     /// the connection the agent named as the one allowed to ask about firings.

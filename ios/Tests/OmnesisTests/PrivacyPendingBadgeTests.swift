@@ -27,6 +27,60 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         "{\"approvals\":[],\"nextCursor\":null,\"totalCount\":\(totalCount)}"
     }
 
+    func testStandaloneTaskIsCountedAndOfferedOnce() async throws {
+        let session = MockSession()
+        session.responder = { [weak self] request in
+            let body = switch request.url?.path {
+            case "/admin/watch/pending-decisions": #"{"total":1,"taskConfirmations":1,"watchIds":["w1"]}"#
+            case "/admin/watch/watches":
+                #"{"watches":[{"id":"w1","name":"Budget","status":"active","firings":0,"awaitingTaskConfirmation":true}]}"#
+            default: #"{"approvals":[],"totalCount":0}"#
+            }
+            return self!.response(request, body: body)
+        }
+        let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
+        let watches = WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
+        let count = try await privacyPendingDecisionTotal(client: client, watches: watches)
+        XCTAssertEqual(count, 1)
+        var offers = PrivacyApprovalOffers()
+        let offer = await offers.next(client: client, watches: watches)
+        XCTAssertEqual(offer, .watchTask(watchId: "w1"))
+        try offers.offered.insert(XCTUnwrap(offer).key)
+        let again = await offers.next(client: client, watches: watches)
+        XCTAssertNil(again)
+        let listed = try await watches.listWatches()
+        let sections = watchesListSections(watches: listed, pendingApprovals: [], requests: [])
+        XCTAssertEqual(sections.needsApproval.first?.watch?.id, "w1")
+        XCTAssertTrue(sections.watches.isEmpty)
+    }
+
+    func testAnOfferDoesNotWaitForLowerPriorityReads() async {
+        let session = MockSession()
+        session.responder = { [weak self] request in
+            if request.url?.path == "/admin/privacy/approvals" {
+                return self!.response(request, body: self!.page(1))
+            }
+            return self!.response(request, body: """
+            {"approvals":[{"id":"request","subscriptionId":"subscription","workflowHandle":"workflow",
+             "integration":{"displayName":"Studio agent","source":"token"},"status":"pending",
+             "interpretedCondition":{"summary":"A document arrived","pushDetail":"existence"},
+             "revisionId":"revision","revision":1,"createdAt":100,"expiresAt":200}],"nextCursor":null,"totalCount":1}
+            """)
+        }
+        let privacy = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
+        let watches = WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
+        var offers = PrivacyApprovalOffers()
+        let answer = await offers.next(client: privacy, watches: watches)
+        XCTAssertEqual(answer, .answer(id: "approval-0"))
+        XCTAssertEqual(session.requests.count, 1)
+
+        offers.offered.insert("approval-0")
+        let watch = await offers.next(client: privacy, watches: watches)
+        XCTAssertEqual(watch, .watchRequest(id: "request"))
+        XCTAssertEqual(session.requests.count, 3)
+        XCTAssertEqual(session.requests.last?.url?.path, "/admin/privacy/subscription-approvals")
+    }
+
     /// The ledger reports 7 open decisions while the requested page holds one
     /// row. The badge must read 7.
     func testCountsTheLedgerTotalNotThePageLength() async throws {

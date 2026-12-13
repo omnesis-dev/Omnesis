@@ -49,7 +49,7 @@ internal sealed interface WatchListEntry {
 }
 
 /** What a listed watch waits on the owner for. */
-internal enum class WatchWaiting { REQUEST, INSTRUCTIONS_CHANGE }
+internal enum class WatchWaiting { REQUEST, INSTRUCTIONS_CHANGE, TASK_CONFIRMATION }
 
 /** A watch's disclosure status while its request waits for the owner. */
 internal const val WATCH_PENDING_APPROVAL = "pending_approval"
@@ -58,6 +58,9 @@ internal const val WATCH_PENDING_APPROVAL = "pending_approval"
  * Whether the owner has a change to this watch's instructions to decide. A retired watch's waiting
  * change decides nothing, so it is not offered.
  */
+internal fun watchNeedsDecision(watch: WatchRecordDto): Boolean =
+    watch.awaitingTaskConfirmation || watchHasInstructionChange(watch)
+
 internal fun watchHasInstructionChange(watch: WatchRecordDto): Boolean =
     watch.instructionsChange != null && watch.status != "retired"
 
@@ -83,6 +86,7 @@ internal fun watchListSections(
     val waiting = listed.mapNotNull { watch ->
         when {
             watchAwaitsApproval(watch) -> WatchListEntry.Watch(watch, WatchWaiting.REQUEST)
+            watch.awaitingTaskConfirmation -> WatchListEntry.Watch(watch, WatchWaiting.TASK_CONFIRMATION)
             watchHasInstructionChange(watch) -> WatchListEntry.Watch(watch, WatchWaiting.INSTRUCTIONS_CHANGE)
             else -> null
         }

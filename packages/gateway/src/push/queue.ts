@@ -12,6 +12,7 @@ import {
   type NotificationRoute,
 } from "@omnesis/core/push";
 import { DeviceId } from "@omnesis/types";
+import { connectionWatchAuthoritySql } from "../subscriptions/connection-owner.js";
 import { labFeatureEnabled } from "../lab/store.js";
 import {
   pendingWatchApprovalSql,
@@ -226,9 +227,17 @@ function notificationIsActionable(
 
 const WATCH_APPROVAL_ROUTE_SQL =
   "CASE WHEN json_valid(n.route_data) THEN json_extract(n.route_data, '$.approvalKind') ELSE NULL END";
-const ACTIONABLE_NOTIFICATION_SQL = `((n.kind <> 'privacy-approval' OR EXISTS (
+// A task prompt goes stale as soon as the owner confirms, replaces or
+// removes that exact hook. A watch firing uses a different collapse key.
+const TASK_PROMPT_SQL = "(n.kind = 'watch' AND COALESCE(n.collapse_id GLOB 'watch-task:*', 0))";
+const ACTIONABLE_NOTIFICATION_SQL = `(((n.kind <> 'privacy-approval' AND NOT ${TASK_PROMPT_SQL}) OR EXISTS (
   SELECT 1 FROM (SELECT ? AS now, ? AS watches) clock WHERE (
-    (COALESCE(${WATCH_APPROVAL_ROUTE_SQL}, 'answer') <> 'watch' AND EXISTS (
+    (${TASK_PROMPT_SQL} AND clock.watches = 1 AND ${watchApprovalRecipientSql("d.device_id", "clock.now")} AND EXISTS (
+      SELECT 1 FROM mcp_event_subscriptions e
+       WHERE e.id = substr(n.collapse_id, length('watch-task:') + 1)
+         AND e.watch_id = n.target_id AND e.awaiting_owner = 1 AND e.terminated_at IS NULL
+         AND ${connectionWatchAuthoritySql("e.access_grant_id").replace("?", "clock.now")}
+    )) OR (n.kind = 'privacy-approval' AND COALESCE(${WATCH_APPROVAL_ROUTE_SQL}, 'answer') <> 'watch' AND EXISTS (
       SELECT 1 FROM answer_approvals a WHERE a.id = n.target_id AND a.status = 'pending' AND a.expires_at > clock.now
     )) OR (${WATCH_APPROVAL_ROUTE_SQL} = 'watch' AND clock.watches = 1 AND ${watchApprovalRecipientSql("d.device_id", "clock.now")} AND EXISTS (
       SELECT 1 FROM subscription_approvals a JOIN subscriptions s ON s.id = a.subscription_id

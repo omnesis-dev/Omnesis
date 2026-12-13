@@ -58,7 +58,8 @@ let mcpUrl: string | null = null;
 let sessionId: string | null = null;
 /** Bumped to retire the running helper and its loop. */
 let generation = 0;
-let flushScheduled = false;
+/** A new session must not wait for the previous session's prompt to settle. */
+let flushing: { generation: number; again: boolean } | null = null;
 /** Every change to the session's record runs in turn. */
 let updates: Promise<unknown> = Promise.resolve();
 /** Asks the running loop to restart its helper with the record as it stands. */
@@ -70,6 +71,18 @@ function debug($: EngineInterface, text: string): void {
 
 async function read($: EngineInterface, id: string): Promise<SessionDelivery> {
   return parseSessionDelivery(await $.store.get(sessionKey(id)), await $.clock.now());
+}
+
+/** Notices, like tickets, belong to the complete configured MCP resource. */
+function noticesFor(state: SessionDelivery, resource: string): SessionDelivery {
+  const belongs = (watchId: string) => state.streams[watchId]?.resource === resource;
+  return {
+    ...state,
+    pending: state.pending.filter(({ watchId }) => belongs(watchId)),
+    statuses: Object.fromEntries(
+      Object.entries(state.statuses ?? {}).filter(([watchId]) => belongs(watchId)),
+    ),
+  };
 }
 
 function update(
@@ -118,11 +131,11 @@ async function fetchTicket($: EngineInterface, result: unknown): Promise<void> {
   const connected = await $.mcp.connect(MCP_SERVER_LISTED_NAME);
   if (!current()) return;
   if (!connected.isConnected) {
-    debug($, `could not reach the Omnesis server for a ticket: ${connected.message}`);
-    return;
+    throw new Error("Omnesis is disconnected");
   }
   const answer = await $.mcp.call(connected.server, GET_TICKET_TOOL, { watchId });
   if (!current()) return;
+  if (answer.isError) throw new Error("Omnesis refused the delivery ticket");
   const ticket = ticketFromResult(answer, watchId);
   if (!ticket || ticket.resource !== resource) {
     debug(
@@ -146,8 +159,9 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
   }
   if (line.type === "stopped") debug($, `stream for watch ${line.watchId} stopped: ${line.reason}`);
   const state = await update($, (current, now) => applyHelperLine(current, line, now));
+  if (!state) return;
   if (line.type === "lifecycle") {
-    const status = state?.statuses?.[line.watchId];
+    const status = state.statuses?.[line.watchId];
     $.ui.log(
       `Omnesis watch ${status?.label || line.label || line.watchId}: ${status ? statusSummary(status) : `${line.state.replaceAll("_", " ")}${line.reason ? ` — ${line.reason}` : ""}`}`,
     );
@@ -155,7 +169,7 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
   }
   // A firing changes the status line's count too.
   if (line.type === "event") $.ui.invalidate("ui.render");
-  if (state && state.pending.length > 0) scheduleFlush($);
+  if (state.pending.length > 0) scheduleFlush($);
 }
 
 /**
@@ -165,21 +179,34 @@ async function onHelperLine($: EngineInterface, text: string): Promise<void> {
  * its resume.
  */
 function scheduleFlush($: EngineInterface): void {
-  if (flushScheduled) return;
-  flushScheduled = true;
   const id = sessionId;
+  const resource = mcpUrl;
+  if (!id || !resource) return;
+  if (flushing?.generation === generation) {
+    flushing.again = true;
+    return;
+  }
+  const batch = { generation, again: false };
+  flushing = batch;
+  const current = () => generation === batch.generation && sessionId === id && mcpUrl === resource;
   void (async () => {
     try {
-      if (!id) return;
-      await $.clock.sleep(GATHER_MS);
-      if (sessionId !== id) return;
-      const { pending } = await read($, id);
-      if (pending.length === 0) return;
-      await $.prompt.submit({ text: promptFor(pending) });
-      const firingIds = pending.map((firing) => firing.firingId);
-      await update($, (state, now) => markAnnounced(state, firingIds, now));
+      do {
+        await $.clock.sleep(GATHER_MS);
+        if (!current()) return;
+        // Another event can arrive while the store is read, the prompt is
+        // submitted or the acknowledgement is written. Gather it separately.
+        batch.again = false;
+        const { pending } = noticesFor(await read($, id), resource);
+        if (!current()) return;
+        if (pending.length === 0) continue;
+        await $.prompt.submit({ text: promptFor(pending) });
+        if (!current()) return;
+        const firingIds = pending.map((firing) => firing.firingId);
+        await update($, (state, now) => markAnnounced(state, firingIds, now));
+      } while (batch.again && current());
     } finally {
-      flushScheduled = false;
+      if (flushing === batch) flushing = null;
     }
   })().catch((error: unknown) => debug($, `could not prompt about a firing: ${String(error)}`));
 }
@@ -229,7 +256,10 @@ async function runHelper(
       }
       const split = splitLines(rest, text);
       rest = split.rest;
-      for (const line of split.lines) await onHelperLine($, line);
+      for (const line of split.lines) {
+        if (mine !== generation) return "retired";
+        await onHelperLine($, line);
+      }
     }
   } finally {
     // Ending the iteration ends the child.
@@ -267,10 +297,13 @@ async function follow($: EngineInterface): Promise<void> {
     keys.map(async (key) => ({ key, value: await $.store.get(key) })),
   );
   for (const key of staleSessionKeys(records, now)) {
-    if (key !== sessionKey(sessionId)) await $.store.delete(key);
+    if (mine !== generation) return;
+    if (key !== sessionKey(id)) await $.store.delete(key);
   }
+  if (mine !== generation) return;
   const state = await update($, (current) => current);
-  if (state && state.pending.length > 0) scheduleFlush($);
+  if (!state || mine !== generation) return;
+  if (state.pending.length > 0) scheduleFlush($);
   void supervise($, mine).catch((error: unknown) =>
     debug($, `stopped following: ${String(error)}`),
   );
@@ -282,17 +315,26 @@ function timeOfDay(at: number): string {
 }
 
 export const register: Register = (on, options) => {
-  mcpUrl = mcpUrlFrom(options);
+  const configured = mcpUrlFrom(options);
+  if (configured !== mcpUrl) {
+    generation += 1;
+    wake?.();
+    sessionId = null;
+    mcpUrl = configured;
+  }
 
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (mcpUrl && (await $.session.id()) !== sessionId) await follow($);
-    if (!sessionId || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
-    const state = await read($, sessionId);
+    const resource = mcpUrl;
+    const mine = generation;
+    if (!sessionId || !resource || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
+    const state = noticesFor(await read($, sessionId), resource);
     const latest = visibleStatuses(state, await $.clock.now());
     if (latest.length === 0) return next(e);
-    const origin = mcpUrl ? new URL(mcpUrl).origin : null;
+    const origin = new URL(resource).origin;
     const more = moreStatusesLine(state, await $.clock.now(), origin);
     const existing = await next(e);
+    if (mine !== generation || mcpUrl !== resource) return existing;
     return {
       type: "Box",
       props: { flexDirection: "column" },
@@ -320,6 +362,7 @@ export const register: Register = (on, options) => {
   on("session.end", async ($, e, next) => {
     generation += 1;
     wake?.();
+    sessionId = null;
     return next(e);
   });
 
@@ -344,9 +387,12 @@ export const register: Register = (on, options) => {
       return ran;
     }
     if (!isTicketTool(e.tool)) return ran;
-    void fetchTicket($, ran.result).catch((error: unknown) =>
-      debug($, `could not get a ticket: ${String(error)}`),
-    );
+    void fetchTicket($, ran.result).catch(() => {
+      if (mine !== generation || id !== sessionId || resource !== mcpUrl) return;
+      $.ui.toast(
+        "Omnesis couldn’t connect this watch to Claude. Check /mcp, then retry create_watch with the same request ID.",
+      );
+    });
     return ran;
   }).catch(($, e, next) => next(e));
 

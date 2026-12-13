@@ -69,7 +69,7 @@ describe("Grant Builder state", () => {
       { mode: "denylist", sourceIds: ["github:work"] },
     ]) {
       expect(validateGrantRules({ answer: { ...watching, sources } }, [])).toBe(
-        "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
+        "Watches require Answer for all sources. The agent uses Answer to ask what matched.",
       );
       // The same narrowed Answer is fine with watches off.
       expect(validateGrantRules({ answer: { ...everySource, sources } }, [])).toBeNull();

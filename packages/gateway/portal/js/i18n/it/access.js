@@ -8,6 +8,14 @@ export const access = {
   "access.pill.reconnecting": "Riconnessione",
   "access.pill.title": "Percorso di connessione recente segnalato dal dispositivo; permessi di accesso e verifica TLS sono invariati.",
 
+  "access.attention.devices": { one: "Un dispositivo attende la tua approvazione per abbinarsi a questo gateway.", other: "{number} dispositivi attendono la tua approvazione per abbinarsi a questo gateway." },
+  "access.attention.access": { one: "Un agente attende la tua approvazione per connettersi.", other: "{number} agenti attendono la tua approvazione per connettersi." },
+  "access.attention.review.access": "Esamina la connessione",
+  "access.attention.answers": { one: "Una risposta attende la tua revisione.", other: "{number} risposte attendono la tua revisione." },
+  "access.attention.review.answers": "Esamina le risposte",
+  "access.attention.watches": { one: "Un watch attende la tua approvazione.", other: "{number} decisioni sui watch attendono la tua approvazione." },
+  "access.attention.review.watches": "Esamina i watch",
+
   // components/waiting-devices-banner.js
   "access.waitingBanner.label": "Dispositivi in attesa di approvazione",
   "access.waitingBanner.review": "Verifica",
@@ -1606,6 +1614,10 @@ export const access = {
   "access.audit.watchReview.pendingPolicySentence": "La tua policy sulla privacy chiede a te di decidere. Il Watch non viene eseguito finché non lo approvi.",
   "access.audit.watchReview.pendingDirectLabel": "In attesa di te",
   "access.audit.watchReview.pendingDirectSentence": "In attesa della tua decisione. Il Watch non viene eseguito finché non lo approvi.",
+  "access.audit.watchReview.approvedHookLabel": "Approvato dal servizio di approvazione",
+  "access.audit.watchReview.approvedHookSentence": "Il servizio di approvazione ha approvato questo watch.",
+  "access.audit.watchReview.deniedHookLabel": "Rifiutato dal servizio di approvazione",
+  "access.audit.watchReview.deniedHookSentence": "Il servizio di approvazione ha rifiutato questo watch. Non verrà eseguito.",
   "access.audit.watchReview.approvedPolicyLabel": "Consentito dalla tua policy sulla privacy",
   "access.audit.watchReview.approvedPolicySentence": "La tua policy sulla privacy ha consentito questo Watch senza chiedertelo.",
   "access.audit.watchReview.approvedOwnerLabel": "Hai approvato",

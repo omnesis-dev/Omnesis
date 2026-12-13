@@ -66,6 +66,7 @@ import { TestInstanceCard } from "./components/test-instance-card.js";
 import { countLabel, localDay, supportsTaskConversations } from "./lib/tasks-model.js";
 import { onTaskCounts } from "./lib/task-counts.js";
 import { CloudPairingLogin } from "./components/cloud-pairing-login.js";
+import { WaitingApprovals } from "./components/waiting-approvals.js";
 import { WaitingDevicesBanner } from "./components/waiting-devices-banner.js";
 import { TelemetryNotice } from "./components/telemetry.js";
 import { AttentionIcon } from "./components/attention-icon.js";
@@ -876,6 +877,7 @@ function App() {
           devices=${attention.devices}
           paused=${route.view === "settings" && route.tab === "devices"}
         />
+        <${WaitingApprovals} attention=${attention} route=${route} />
         ${route.view === "document"
           ? html`<${DocumentView} id=${route.id} />`
           : route.view === "document-access"

@@ -23,6 +23,9 @@ struct PrivacyWatchTaskSection: View {
     /// The watch request still waits; approving it confirms the task.
     var requestPending = true
     var actions: PrivacyWatchTaskActionsState?
+    var choices: [WatchAskConnection] = []
+    var askGrantId: Binding<String?> = .constant(nil)
+    var locked = false
     var onAction: (PrivacyWatchTaskAction) -> Void = { _ in }
     @State private var confirmingRemoval = false
 
@@ -39,10 +42,23 @@ struct PrivacyWatchTaskSection: View {
                     .scaledFont(size: 13)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(copy.asker)
-                    .scaledFont(size: 13)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !choices.isEmpty, task.awaitingOwner, requestPending || actions != nil {
+                    Picker("Ask connection", selection: askGrantId) {
+                        Text(task.askConnectionName ?? String(localized: "Watch connection")).tag(String?.none)
+                        ForEach(choices, id: \.grantId) { choice in
+                            Text(choice.name).tag(String?.some(choice.grantId))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(minHeight: 44)
+                    .disabled(locked || actions?.busy != nil)
+                    .accessibilityIdentifier("watch-task-ask-connection")
+                } else {
+                    Text(copy.asker)
+                        .scaledFont(size: 13)
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(copy.state)
                     .scaledFont(size: 12)
                     .foregroundStyle(task.awaitingOwner ? Theme.warning : Theme.textSecondary)
