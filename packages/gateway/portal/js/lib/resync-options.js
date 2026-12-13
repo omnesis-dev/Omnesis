@@ -10,6 +10,8 @@
 // whole source, the source's multi-device mode for one of its devices — so a
 // choice that would do nothing is never drawn.
 
+import { t } from "./i18n.js";
+
 export const RESYNC_IN_PLACE = "in-place";
 export const RESYNC_FROM_SCRATCH = "from-scratch";
 
@@ -34,12 +36,11 @@ export function resyncChoices(source) {
 }
 
 /** The modes a resync offers: the whole source's, or one device's when `device` is given. */
-function offeredModes(source, device) {
-  if (!device) {
-    return Array.isArray(source?.resyncModes)
-      ? source.resyncModes
-      : [RESYNC_IN_PLACE, RESYNC_FROM_SCRATCH];
-  }
+export function offeredModes(source, device) {
+  // A legacy gateway ignores the mode and can wipe the source or device stream.
+  if (!Array.isArray(source?.resyncModes)) return [];
+  if (!device) return source.resyncModes;
+  if (!["partitioned", "replicated"].includes(source.multiDeviceMode)) return [];
   // A replicated device shares its records with the other devices, so there
   // is nothing of its own to delete.
   return source?.multiDeviceMode === "partitioned"
@@ -82,7 +83,7 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
   const modes = [RESYNC_IN_PLACE, RESYNC_FROM_SCRATCH]
     .filter((id) => offered.includes(id))
     .map((id) => ({ id, ...copy[id] }));
-  let footnote = null;
+  let footnote = Array.isArray(source?.resyncModes) ? null : t("sources.resync.unavailable");
   if (modes.length === 2) {
     footnote =
       "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.";

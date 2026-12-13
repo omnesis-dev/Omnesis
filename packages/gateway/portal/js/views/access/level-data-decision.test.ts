@@ -115,3 +115,15 @@ test.each([false, null, undefined])(
     ).toBe(false);
   },
 );
+
+test("a selected account keeps Change without loading readiness in the list", async () => {
+  const account = { ...sources[0]!, filterable: true };
+  const rule = { capability: "direct", sources: { mode: "all", sourceIds: [] } };
+  await act(async () => render(h(LevelDataDecision, {
+    capability: "direct", rule, sources: [account], enabled: true, onChange: vi.fn(),
+  }), host));
+  const row = host.querySelector(".guided-source-row")!;
+  expect(row.querySelector("button")?.textContent).toBe("Change");
+  expect(row.textContent).toContain("All content");
+  expect(row.querySelector(".source-filter-readiness")).toBeNull();
+});

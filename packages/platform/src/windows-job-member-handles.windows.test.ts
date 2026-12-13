@@ -28,29 +28,49 @@ setInterval(() => {}, 60_000);
 `;
 
 describe.runIf(process.platform === "win32")("the members of a cancelled job", () => {
-  it("have closed their files once the Job is joined", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "omnesis-job-members-"));
-    try {
-      for (let round = 0; round < 20; round += 1) {
-        const database = join(directory, `held-${round}.sqlite`);
-        const job = spawnWindowsJob(process.execPath, ["-e", ROOT, MEMBER, database], {
-          startupTimeoutMs: 30_000,
-        });
-        job.stderr.resume();
-        await new Promise<void>((resolve, reject) => {
-          let output = "";
-          job.stdout.on("data", (chunk: Buffer) => {
-            output += chunk.toString("utf8");
-            if (output.includes("held\n")) resolve();
+  it.each([false, true])(
+    "have closed their files once the Job is joined (blocked owner: %s)",
+    async (blockedOwner) => {
+      const directory = mkdtempSync(join(tmpdir(), "omnesis-job-members-"));
+      try {
+        for (let round = 0; round < 20; round += 1) {
+          const database = join(directory, `held-${round}.sqlite`);
+          const job = spawnWindowsJob(process.execPath, ["-e", ROOT, MEMBER, database], {
+            startupTimeoutMs: 30_000,
           });
-          job.once("close", () => reject(new Error(`The member never held its file: ${output}`)));
-        });
-        job.kill("SIGKILL");
-        await job.jobClosed.catch(() => {});
-        expect(() => unlinkSync(database)).not.toThrow();
+          let diagnostic = "";
+          job.stderr.on("data", (chunk: Buffer) => {
+            diagnostic = (diagnostic + chunk.toString("utf8")).slice(-4_000);
+          });
+          await new Promise<void>((resolve, reject) => {
+            let output = "";
+            job.stdout.on("data", (chunk: Buffer) => {
+              output += chunk.toString("utf8");
+              if (output.includes("held\n")) resolve();
+            });
+            job.once("close", () => reject(new Error(`The member never held its file: ${output}`)));
+          });
+          const cancelled = performance.now();
+          await new Promise<void>((resolve) =>
+            setImmediate(() => {
+              job.kill("SIGKILL");
+              if (blockedOwner) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
+              resolve();
+            }),
+          );
+          // See #1744 — file closure alone does not certify native JOINED.
+          await job.jobClosed.catch((cause: unknown) => {
+            throw new Error(
+              `Native member cancellation round ${round} failed after ${Math.round(performance.now() - cancelled)}ms (exit=${job.exitCode}, signal=${job.signalCode}): ${diagnostic}`,
+              { cause },
+            );
+          });
+          expect(() => unlinkSync(database)).not.toThrow();
+        }
+      } finally {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
-    } finally {
-      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    }
-  }, 180_000);
+    },
+    180_000,
+  );
 });

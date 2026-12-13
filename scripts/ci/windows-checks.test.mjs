@@ -527,12 +527,16 @@ test("portal gateway settings are environment values, including paths containing
     );
     expect(result.status, result.stderr).toBe(0);
     const server = JSON.parse(result.stdout);
-    expect(server.command).toBe("node --import tsx packages/gateway/src/index.ts");
+    expect(server.command).toBe(
+      "node --import tsx --import ./scripts/lib/portal-startup-observer.mjs packages/gateway/src/index.ts",
+    );
+    expect(server.stdout).toBe("pipe");
     expect(server.timeout).toBe(gatewayBootBudgetMs());
     expect(server.command).not.toContain(configDirectory);
     expect(server.env).toMatchObject({
       OMNESIS_CONFIG_DIR: configDirectory,
       OMNESIS_GATEWAY_PORT: "17899",
+      OMNESIS_PORTAL_TEST_STARTUP_CERT: join(configDirectory, "tls", "cert.pem"),
       OMNESIS_DB_PATH: join(configDirectory, "omnesis.db"),
       OMNESIS_ANALYTICS_DB_PATH: join(configDirectory, "analytics.db"),
     });

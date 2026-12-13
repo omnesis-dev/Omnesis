@@ -149,15 +149,17 @@ describe("source-owned folders on a fresh stable gateway", () => {
     });
   }
 
-  test("ordinary sync publishes folder names independently of filter indexing, and Answer can browse them", async () => {
+  test("ordinary sync publishes folder names with filter indexing enabled, and Answer can browse them", async () => {
     const db = new Database(harness.getDbPath(), { readonly: true });
     try {
       expect(
         db.prepare("SELECT active FROM source_filter_indexing WHERE id = 1").get(),
-      ).not.toMatchObject({ active: 1 });
-      expect(db.prepare("SELECT COUNT(*) AS count FROM document_filter_records").get()).toEqual({
-        count: 0,
-      });
+      ).toMatchObject({ active: 1 });
+      expect(
+        db
+          .prepare("SELECT 1 FROM document_filter_records WHERE source_id = ? LIMIT 1")
+          .get(sourceId),
+      ).toBeDefined();
       expect(
         db
           .prepare(

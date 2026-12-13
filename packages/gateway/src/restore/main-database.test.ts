@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, chmodSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DeviceId, SourceId, SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import {
   openEncryptedSqlite,
@@ -13,7 +13,7 @@ import {
   type EncryptedSqliteDatabase,
 } from "../sqlite-encryption.js";
 import { runSchemaSetup } from "../data/schema.js";
-import { runMigrations } from "../data/migrations.js";
+import * as migrations from "../data/migrations.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { createDatabase } from "../db.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
@@ -46,7 +46,11 @@ import {
   sourceArchivedDevices,
 } from "../data/repositories/DeviceRetirementRepository.js";
 import { desktopRestoreReviewedTables } from "./authority-policy.js";
-import { reconcileRestoredMainDatabase, inspectRestoredMainDatabase } from "./main-database.js";
+import {
+  reconcileRestoredMainDatabase,
+  inspectRestoredMainDatabase,
+  type RestoredMainDatabaseOptions,
+} from "./main-database.js";
 import type { Db } from "../data/types.js";
 import type { ConversationRecord } from "../agent/conversation-store.js";
 
@@ -111,23 +115,67 @@ function create(name: string, key: Buffer | null): EncryptedSqliteDatabase {
   db.pragma("journal_mode = MEMORY");
   db.pragma("synchronous = OFF");
   runSchemaSetup(db as unknown as Db);
-  runMigrations(db as unknown as Db);
+  migrations.runMigrations(db as unknown as Db);
   runPostMigrationSchemaSetup(db as unknown as Db);
   chmodSync(join(dir, name), 0o600);
   return db;
 }
-function reconcile() {
+
+// See #1831. Avoid hundreds of durable commits on an empty test
+// destination. The worker suite exercises the regular on-disk settings.
+function migrateFixtureOutput(db: Db, run: () => void): void {
+  expect(db.name).toBe(join(dir, "destination.db"));
+  const journal = db.pragma("journal_mode", { simple: true });
+  const synchronous = Number(db.pragma("synchronous", { simple: true }));
+  expect(journal).toBe("delete");
+  try {
+    db.pragma("journal_mode = MEMORY");
+    db.pragma("synchronous = OFF");
+    run();
+  } finally {
+    db.pragma(`synchronous = ${synchronous}`);
+    db.pragma("journal_mode = DELETE");
+    expect(db.pragma("synchronous", { simple: true })).toBe(synchronous);
+    expect(db.pragma("journal_mode", { simple: true })).toBe(journal);
+  }
+}
+
+function reconcileFixture(options: RestoredMainDatabaseOptions) {
+  const migrate = migrations.runMigrations;
+  let migrated = false;
+  const spy = vi.spyOn(migrations, "runMigrations").mockImplementationOnce((db, opts) => {
+    migrateFixtureOutput(db, () => migrate(db, opts));
+    migrated = true;
+  });
+  try {
+    return reconcileRestoredMainDatabase(options);
+  } finally {
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    // Reconciliation maps failures to the same public error. A broken
+    // migration must never satisfy an expected rejection later in a restore.
+    expect(calls).toBe(1);
+    expect(migrated).toBe(true);
+  }
+}
+
+function closeFixtureInputs() {
   source.close();
   target.close();
-  return reconcileRestoredMainDatabase({
+  return {
     sourcePath: join(dir, "source.db"),
     targetPath: join(dir, "target.db"),
     destinationPath: join(dir, "destination.db"),
     sourceKey,
     targetKey,
     destinationKey,
-  });
+  };
 }
+
+function reconcile() {
+  return reconcileFixture(closeFixtureInputs());
+}
+
 function result(): EncryptedSqliteDatabase {
   return openEncryptedSqlite(join(dir, "destination.db"), { key: destinationKey });
 }
@@ -316,7 +364,9 @@ test("does not overwrite an existing destination and refuses damaged/wrong-key i
   const existing = create("destination.db", destinationKey);
   existing.close();
   const before = readFileSync(join(dir, "destination.db"));
-  expect(() => reconcile()).toThrow("could not be reconciled");
+  expect(() => reconcileRestoredMainDatabase(closeFixtureInputs())).toThrow(
+    "could not be reconciled",
+  );
   expect(readFileSync(join(dir, "destination.db"))).toEqual(before);
 });
 
@@ -347,7 +397,7 @@ test("legacy SQLite images are read only from bounded memory and produce encrypt
   source.close();
   target.close();
   const before = readFileSync(join(dir, "target.db"));
-  const proof = reconcileRestoredMainDatabase({
+  const proof = reconcileFixture({
     sourceImage: image,
     targetPath: join(dir, "target.db"),
     destinationPath: join(dir, "destination.db"),
@@ -731,7 +781,7 @@ test.each([false, true])(
     target.close();
     const sourceBefore = readFileSync(join(dir, "source.db"));
     const targetBefore = readFileSync(join(dir, "target.db"));
-    reconcileRestoredMainDatabase({
+    reconcileFixture({
       sourcePath: join(dir, "source.db"),
       targetPath: join(dir, "target.db"),
       destinationPath: join(dir, "destination.db"),
@@ -814,7 +864,7 @@ test("restores split-conversation content and packed voices without changing inp
   const sourceBefore = readFileSync(join(dir, "source.db"));
   const targetBefore = readFileSync(join(dir, "target.db"));
   expect(
-    reconcileRestoredMainDatabase({
+    reconcileFixture({
       sourcePath: join(dir, "source.db"),
       targetPath: join(dir, "target.db"),
       destinationPath: join(dir, "destination.db"),
@@ -914,7 +964,7 @@ test("late foreign-key validation discards every staging file and preserves both
   const beforeSource = readFileSync(sourcePath),
     beforeTarget = readFileSync(targetPath);
   expect(() =>
-    reconcileRestoredMainDatabase({
+    reconcileFixture({
       sourcePath,
       targetPath,
       destinationPath,

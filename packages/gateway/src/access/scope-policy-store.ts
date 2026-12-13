@@ -172,18 +172,11 @@ export function assertScopeEditRevisions(
 
 /**
  * Called only for owner edits. Internal level copies preserve already-authorized policies.
- *
- * Without experimental mode no filter can be added or altered, and none can be
- * dropped while its source stays readable, which would widen the level. An
- * edit that only narrows is accepted: a filter leaves together with its source,
- * or its source no longer exists.
  */
 export function nextScopeState(
   current: ScopeRuleState | undefined,
   next: ScopeRuleState,
   levelId: string,
-  sourceExists: (sourceId: string) => boolean,
-  authoringEnabled: boolean,
 ): StoredScopeState | null {
   const scopePolicies = next.scopePolicies ?? [];
   if (next.capability === "notes" && scopePolicies.length)
@@ -197,19 +190,6 @@ export function nextScopeState(
   }
   const saved = current?.scopePolicies ?? [];
   const changed = JSON.stringify(saved) !== JSON.stringify(scopePolicies);
-  if (changed && !authoringEnabled) {
-    const savedPolicies = new Set(saved.map((policy) => JSON.stringify(policy)));
-    const kept = new Set(scopePolicies.map((policy) => JSON.stringify(policy)));
-    const narrows =
-      [...kept].every((policy) => savedPolicies.has(policy)) &&
-      saved.every(
-        (policy) =>
-          kept.has(JSON.stringify(policy)) ||
-          !boundaryAllowsSource(next, policy.sourceId) ||
-          !sourceExists(policy.sourceId),
-      );
-    if (!narrows) throw new Error("Source filter editing is turned off in Omnesis Lab.");
-  }
   const revision = (current?.filterRevision ?? 0) + Number(changed);
   if (!revision) return null;
   return {

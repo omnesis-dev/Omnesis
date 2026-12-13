@@ -152,3 +152,52 @@ test("a source that offers no mode cannot be confirmed", async () => {
   await click(confirmButton());
   expect(onConfirm).not.toHaveBeenCalled();
 });
+
+test("losing gateway mode support while open disables confirmation without selecting a wipe", async () => {
+  await show(exclusive);
+  expect(confirmButton().disabled).toBe(false);
+  await show({ multiDeviceMode: "exclusive" });
+  expect(host.textContent).toContain("Update the gateway");
+  expect(confirmButton().disabled).toBe(true);
+  await click(confirmButton());
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
+test("a departing device cannot turn a stream wipe into a whole-source wipe", async () => {
+  const source = { ...exclusive, multiDeviceMode: "partitioned" };
+  await show(source, [whole, laptop, mini]);
+  await click(host.querySelectorAll(".member-picker-item")[1]!);
+  await click(modeButton("from-scratch"));
+  await show(source, [whole, mini]);
+  await click(confirmButton());
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledOnce();
+});
+
+test("losing the in-place option cannot automatically select a wipe", async () => {
+  await show(exclusive);
+  await show({ ...exclusive, resyncModes: ["from-scratch"] });
+  await click(confirmButton());
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledOnce();
+});
+
+test("switching from a device to the whole source requires a fresh wipe choice", async () => {
+  const source = { ...exclusive, multiDeviceMode: "partitioned" };
+  await show(source, [whole, laptop]);
+  await click(host.querySelectorAll(".member-picker-item")[1]!);
+  await click(modeButton("from-scratch"));
+  await click(host.querySelectorAll(".member-picker-item")[0]!);
+  await click(confirmButton());
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ scopeId: RESYNC_WHOLE_SOURCE, mode: "in-place" });
+});
+
+test("a wipe choice does not return after support disappears and comes back", async () => {
+  await show(exclusive);
+  await click(modeButton("from-scratch"));
+  await show({ multiDeviceMode: "exclusive" });
+  expect(confirmButton().disabled).toBe(true);
+  await show(exclusive);
+  await click(confirmButton());
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith({ scopeId: RESYNC_WHOLE_SOURCE, mode: "in-place" });
+});

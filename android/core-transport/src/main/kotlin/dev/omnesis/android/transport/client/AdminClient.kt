@@ -24,6 +24,7 @@ import dev.omnesis.android.transport.dto.TailscaleJoinDecisionResult
 import dev.omnesis.android.transport.dto.TailscaleJoinRequest
 import dev.omnesis.android.transport.dto.TailscaleJoinRequests
 import dev.omnesis.android.transport.PermissionHealthSnapshot
+import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.ResyncStep
 import dev.omnesis.android.transport.SourceMultiDeviceMode
 import dev.omnesis.android.transport.SourceModeTransitionNotConfirmed
@@ -132,7 +133,6 @@ import dev.omnesis.android.transport.http.post
 import dev.omnesis.android.transport.http.postEmpty
 import dev.omnesis.android.transport.http.postEmptySegments
 import dev.omnesis.android.transport.http.postJson
-import dev.omnesis.android.transport.http.postJsonDiscarding
 import dev.omnesis.android.transport.http.postJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.http.putJson
@@ -243,7 +243,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.postJson<dev.omnesis.android.transport.dto.AccessLevelCreateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels", body).level
 
     suspend fun updateAccessLevel(id: String, body: dev.omnesis.android.transport.dto.AccessLevelUpdateBody) =
-        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body).level
+        http.patchJson<dev.omnesis.android.transport.dto.AccessLevelUpdateBody, dev.omnesis.android.transport.dto.AccessLevelReply>("admin/access/levels/${pathEncode(id)}", body.forGateway()).level
 
     /** `DELETE /admin/access/levels/{id}`. The gateway refuses a level that connections or integrations use with `level-in-use`. */
     suspend fun deleteAccessLevel(id: String) = http.deleteSegments(listOf("admin", "access", "levels", id))
@@ -296,6 +296,7 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
         http.postJsonSegmentsDiscarding(
             listOf("admin", "access", "authorizations", id, "decision"),
             decision.toWireJson(),
+            query = mapOf("sourceFilterReview" to "1"),
         )
     }
 
@@ -1107,8 +1108,16 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
      * deletes nothing, from scratch deletes what the source indexed first. Only a gateway whose
      * source listing carries `resyncModes` reads the mode; an older one ignores it and deletes.
      */
-    suspend fun resyncSource(sourceId: String, mode: ResyncMode) =
-        http.postJsonDiscarding("admin/sources/$sourceId/resync", SourceResyncBody(mode.wire))
+    suspend fun resyncSource(sourceId: String, mode: ResyncMode) {
+        // The gateway can change while a filter editor or confirmation sheet is open.
+        val inventory = http.getPrivateJson<Page<SourceRecord>>(
+            listOf("admin", "sources"),
+            headers = mapOf("Cache-Control" to "no-cache, no-store"),
+        )
+        val source = inventory.items.singleOrNull { it.id == sourceId }
+        if (mode.wire !in source?.resyncModes.orEmpty()) throw ResyncNotOffered()
+        http.postJsonSegmentsDiscarding(listOf("admin", "sources", sourceId, "resync"), SourceResyncBody(mode.wire))
+    }
 
     /** Send the requests of one resync, in order, stopping at the first that fails. */
     suspend fun runResync(sourceId: String, steps: List<ResyncStep>) {

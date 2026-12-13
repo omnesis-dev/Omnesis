@@ -395,7 +395,10 @@ public actor CollectorCore {
                 try await prepareSource?(source.id, source.multiDeviceMode)
                 preparedSourceIds.insert(source.id)
             }
-            var cursor = try await source.beginPass(cursor: cursorStore.load(for: source.id, refresh: true))
+            // Quote the epoch observed with this cursor on every page, even
+            // when a concurrent reset has already advanced the gateway.
+            let position = try await cursorStore.loadPosition(for: source.id, refresh: true)
+            var cursor = try await source.beginPass(cursor: position.cursor)
             passCursor = cursor
             var pages = 0
             // Cap to avoid runaway loops while a malformed source keeps
@@ -439,7 +442,8 @@ public actor CollectorCore {
                 try await cursorStore.save(
                     sourceId: source.id,
                     cursor: result.cursor,
-                    label: source.displayName
+                    label: source.displayName,
+                    writeEpoch: position.epoch
                 )
 
                 await emitProgress(Progress(
@@ -473,13 +477,11 @@ public actor CollectorCore {
             let nsError = error as NSError
             let isCancelled = nsError.domain == NSURLErrorDomain
                 && nsError.code == NSURLErrorCancelled
-            if isCancelled || error is CancellationError {
+            // A gateway reset also interrupts the pass. The next wake
+            // refreshes its position without reporting this pass as complete.
+            if isCancelled || error is CancellationError || error is GatewayClient.CursorRejected {
                 wasCancelled = true
-                log
-                    .notice(
-                        // swiftlint:disable:next line_length
-                        "Sync for \(source.id, privacy: .private) cancelled mid-request (likely background suspension); leaving state unchanged for retry"
-                    )
+                log.notice("Sync for \(source.id, privacy: .private) interrupted; retrying on the next wake")
             } else {
                 errorMessage = String(describing: error)
                 log.error("Sync failed for \(source.id, privacy: .private): \(String(describing: error), privacy: .private)")

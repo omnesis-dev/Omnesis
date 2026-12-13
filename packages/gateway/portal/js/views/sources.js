@@ -722,7 +722,7 @@ export function SourcesView({ demo = false } = {}) {
           joinCandidates: Array.isArray(r.joinCandidates) ? r.joinCandidates : undefined,
           enabled: r.enabled,
           pushBased: !!r.pushBased,
-          // The modes a resync of the whole source offers; absent, both.
+          // An absent list means the gateway has not advertised resync mode support.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
           // Whether the source has a setting to show; a gateway that does
           // not say leaves it absent, which reads as yes.
@@ -843,7 +843,6 @@ export function SourcesView({ demo = false } = {}) {
         // Whether the gateway runs the Brain: experimental mode with its Lab
         // opt-in. Only then does a from-scratch resync mention it.
         brain: status.experimental === true && status.lab?.brain === true,
-        sourceFilters: status.experimental === true && status.lab?.sourceFilters === true,
       });
       setIndexStats(indexRes ?? null);
       dispatchError({ type: "refresh-succeeded" });
@@ -1017,7 +1016,6 @@ export function SourcesView({ demo = false } = {}) {
       <${SourceRow}
         key=${s.id}
         source=${s}
-        sourceFilters=${overall?.sourceFilters === true}
         label=${label}
         grouped=${grouped}
         busy=${busy[s.id]}
@@ -1322,7 +1320,6 @@ function SourceRow({
   source: s,
   label = sourceLabel(s.id),
   grouped = false,
-  sourceFilters = false,
   busy,
   importSpec,
   deviceById,
@@ -1373,7 +1370,7 @@ function SourceRow({
           </div>
         `}
         ${progress && html`<${SyncProgress} model=${progress} />`}
-        ${sourceFilters && !s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
+        ${!s.internal && !s.removing && !s.archived ? html`<${SourceFilterReadinessSummary} sourceId=${s.id} refreshKey=${`${state}:${busy ?? ""}`} />` : null}
       </td>
       <td class="source-num">
         ${fmtNumber(s.displayCount ?? s.documentCount)}

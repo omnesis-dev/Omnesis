@@ -11,6 +11,7 @@ export const sources = {
   "sources.resync.what": "Cosa risincronizzare",
   "sources.resync.how": "Come",
   "sources.resync.howLabel": "Come risincronizzare",
+  "sources.resync.unavailable": "Il gateway non ha confermato le opzioni di risincronizzazione per questa fonte. Aggiorna il gateway e ricarica il portale.",
   "sources.resync.cancel": "Annulla",
   "sources.resync.confirmDelete": "Elimina e risincronizza",
   "sources.resync.confirm": "Risincronizza",

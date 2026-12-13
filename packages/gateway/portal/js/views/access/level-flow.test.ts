@@ -548,6 +548,7 @@ test("linked Direct correction opens its reuse choice and saves independent refs
   await click("Continue");
   expect(host.textContent).toContain("Which sources can Direct read?");
   await click("Change");
+  await vi.waitFor(() => expect(host.querySelectorAll(".source-filter-mode label")).toHaveLength(3));
   const only = [...host.querySelectorAll<HTMLElement>(".source-filter-mode label")].find((row) =>
     row.textContent?.includes("Only matching content"),
   )!;

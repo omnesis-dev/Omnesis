@@ -444,6 +444,7 @@ class HealthSyncCoordinatorTest {
         assertEquals(2, server.requestCount)
         server.takeRequest()
         val state = body(server.takeRequest())
+        assertEquals("0", state["writeEpoch"]!!.jsonPrimitive.content)
         assertEquals("Health Connect", state["label"]!!.jsonPrimitive.content)
     }
 
@@ -472,7 +473,7 @@ class HealthSyncCoordinatorTest {
         val fake = grantAllFake()
         fake.insertRecords(listOf(weight(70.0)))
         fake.insertRecords(listOf(steps(8200)))
-        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+        enqueueOk("""{"cursor":null,"wipeEpoch":8}""")
         enqueueOk("""{"ingested":1,"deleted":0}""") // hc_body page lands
         server.enqueue(MockResponse().setResponseCode(500).setBody("boom")) // hc_activity page dies
         enqueueOk() // the partial-cursor persist
@@ -487,7 +488,9 @@ class HealthSyncCoordinatorTest {
         val persist = server.takeRequest()
         assertEquals("POST", persist.method)
         assertEquals("/sync-state/health-connect:local", persist.path)
-        val tokens = body(persist)["cursor"]!!.jsonObject["tokens"]!!.jsonObject
+        val saved = body(persist)
+        assertEquals("8", saved["writeEpoch"]!!.jsonPrimitive.content)
+        val tokens = saved["cursor"]!!.jsonObject["tokens"]!!.jsonObject
         // Weight finished before the failure — its token is on the persisted
         // cursor. Steps was mid-flight — no token, the next pass re-reads it.
         assertNotNull(tokens["Weight"])
@@ -547,6 +550,22 @@ class HealthSyncCoordinatorTest {
             }
         }
         return cursors
+    }
+
+    @Test
+    fun a_declined_cursor_does_not_confirm_a_skipped_health_type() = runTest {
+        val fake = grantAllFake()
+        fake.insertRecords(listOf(weight(70.0)))
+        val settings = enabledSettings()
+        repeat(RefusalPolicy.MAX_REFUSALS) { refusedPass(fake, settings, fixedNow) }
+
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"refused"}"""))
+        enqueueOk("""{"ok":false,"rejected":true}""")
+        val result = coordinator(fake, settings, now = fixedNow.plus(RefusalPolicy.GRACE)).syncNow()
+        assertTrue(result is HealthSyncCoordinator.SyncResult.Failed && result.retryable)
+        assertTrue(settings.pushRefusals.skipped.isEmpty())
+        assertEquals(RefusalPolicy.MAX_REFUSALS + 1, settings.pushRefusals.openRun?.count)
     }
 
     @Test
@@ -773,6 +792,27 @@ class HealthSyncCoordinatorTest {
         assertNull(livePass.progress.value)
         // A pause is resumable — the source stays enabled.
         assertEquals(true, settings.healthConnectEnabled)
+    }
+
+    @Test
+    fun cancellation_during_partial_save_ends_idle_without_reporting_the_page_failure() = runTest {
+        val fake = grantAllFake()
+        fake.insertRecords(listOf(weight(70.0)))
+        enqueueOk("""{"cursor":null,"wipeEpoch":7}""")
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"unavailable"}"""))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val coordinator = coordinator(fake)
+        val pass = launch(Dispatchers.IO) { coordinator.syncNow() }
+        try {
+            repeat(2) { assertNotNull(server.takeRequest(10, TimeUnit.SECONDS)) }
+            val save = checkNotNull(server.takeRequest(10, TimeUnit.SECONDS))
+            assertEquals("/sync-state/health-connect:local", save.path)
+            assertEquals("7", body(save)["writeEpoch"]!!.jsonPrimitive.content)
+        } finally {
+            pass.cancelAndJoin()
+        }
+        assertEquals(listOf("syncing", "idle"), eventStates())
+        assertNull(livePass.progress.value)
     }
 
     @Test

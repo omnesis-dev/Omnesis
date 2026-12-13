@@ -7,6 +7,7 @@ export type AccessMutationError =
   | "already-decided"
   | "authorization-pending"
   | "invalid-selection"
+  | "source-filter-review-required"
   | "inactive-grant"
   | "stale-revision"
   | "level-name-taken"

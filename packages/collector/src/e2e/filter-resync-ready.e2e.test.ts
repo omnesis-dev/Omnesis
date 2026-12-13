@@ -35,7 +35,6 @@ import {
   versionsOf,
   type RecordSet,
 } from "./filter-e2e-reads.js";
-import { SOURCE_FILTERS_LAB } from "./source-filter-corpus.js";
 import { SyntheticE2EHarness, type HarnessDevice } from "./synth-harness.js";
 
 const CODEX = "codex:codex-maya";
@@ -61,7 +60,6 @@ describe("a filter field becomes ready through a resync in place", () => {
     harness = new SyntheticE2EHarness({
       gatewayMode: "synthetic-experimental",
       universe: "folder-filters",
-      labFeatures: SOURCE_FILTERS_LAB,
     });
     await harness.start();
     [laptop, desktop] = harness.devicesForSource(FILES) as [HarnessDevice, HarnessDevice];

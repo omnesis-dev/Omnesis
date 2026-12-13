@@ -16,8 +16,14 @@ import Foundation
 /// sync page, not once per sample.
 public actor CursorStore {
     private let gateway: GatewayClient
-    private var cache: [String: SyncCursor] = [:]
-    private var loaded: Set<String> = []
+    /// A successful reset can supply a new epoch and a nil cursor together.
+    /// Keep them together even if the next refresh happens offline.
+    struct Position: Sendable {
+        let cursor: SyncCursor?
+        let epoch: Int?
+    }
+
+    private var cache: [String: Position] = [:]
     private let log = AppLog.make(category: "collector.cursor")
 
     public init(gateway: GatewayClient) {
@@ -29,19 +35,21 @@ public actor CursorStore {
     /// Only offline transport failures may reuse a previously loaded cursor.
     /// Without refresh, calls use cache until `save` or `invalidate`.
     public func load(for sourceId: String, refresh: Bool = false) async throws -> SyncCursor? {
-        if !refresh, loaded.contains(sourceId) {
-            return cache[sourceId]
-        }
+        try await loadPosition(for: sourceId, refresh: refresh).cursor
+    }
+
+    func loadPosition(for sourceId: String, refresh: Bool) async throws -> Position {
+        if !refresh, let cached = cache[sourceId] { return cached }
         do {
             let response = try await gateway.getSyncState(sourceId: sourceId)
-            loaded.insert(sourceId)
-            cache[sourceId] = response?.cursor
-            return response?.cursor
+            let position = Position(cursor: response?.cursor, epoch: response?.wipeEpoch)
+            cache[sourceId] = position
+            return position
         } catch {
             // A known cursor permits durable offline capture. Authentication,
             // server contract errors and malformed responses never fall back;
             // a successful nil response is an authoritative stream reset.
-            if loaded.contains(sourceId), let transport = error as? URLError,
+            if let cached = cache[sourceId], let transport = error as? URLError,
                [
                    .notConnectedToInternet,
                    .networkConnectionLost,
@@ -50,30 +58,37 @@ public actor CursorStore {
                    .dnsLookupFailed,
                    .timedOut,
                ].contains(transport.code) {
-                return cache[sourceId]
+                return cached
             }
             log.warning("Cursor load failed for \(sourceId, privacy: .private): \(String(describing: error), privacy: .private)")
             throw error
         }
     }
 
-    /// Save a cursor both on the gateway and in the local cache. If the
-    /// gateway call fails, the cache is NOT updated — next `load` will
-    /// re-fetch and may return the previous cursor.
+    /// Advance the cache only after the gateway accepts this page.
+    /// A rejected epoch also invalidates the previous offline position.
     public func save(
         sourceId: String,
         cursor: SyncCursor,
         label: String? = nil,
-        icon: String? = nil
+        icon: String? = nil,
+        writeEpoch: Int? = nil
     ) async throws {
-        try await gateway.setSyncState(sourceId: sourceId, cursor: cursor, label: label, icon: icon)
-        cache[sourceId] = cursor
-        loaded.insert(sourceId)
+        let body = SyncStateRequest(
+            writeEpoch: writeEpoch, cursor: cursor, label: label, icon: icon, urlPatterns: nil, family: nil
+        )
+        do {
+            try await gateway.saveSyncState(sourceId: sourceId, body: body)
+        } catch is GatewayClient.CursorRejected {
+            // Do not resume a superseded pass from the offline cache.
+            if cache[sourceId]?.epoch == writeEpoch { invalidate(sourceId: sourceId) }
+            throw GatewayClient.CursorRejected()
+        }
+        cache[sourceId] = Position(cursor: cursor, epoch: writeEpoch)
     }
 
     /// Drop the cached cursor — next `load` refetches from the gateway.
     public func invalidate(sourceId: String) {
         cache.removeValue(forKey: sourceId)
-        loaded.remove(sourceId)
     }
 }

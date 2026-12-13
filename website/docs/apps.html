@@ -660,6 +660,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           it lives, or its document in the app.
         </p>
         <p>
+          On Android, simple tables in extracted document text display in columns; swipe a wide
+          table horizontally to read the remaining columns. Unsupported HTML table layouts stay
+          visible as text.
+        </p>
+        <p>
           Both apps open on <a href="agent">the agent</a> chat. The menu reaches Search, Tasks,
           Sources, People, Tell Omnesis and Audit, lists recent conversations, and carries Settings
           and a new conversation at its foot. Swipe right (on the iPhone Tasks screen, from the left
@@ -794,6 +799,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           The iPhone and iPad app also contains a Safari extension that saves the pages you read in
           Safari to the Web Pages source. It is off until you allow it in Safari's settings; see
           <a href="setup#safari-iphone">Safari on iPhone and iPad</a>.
+        </p>
+        <p>
+          Opening the iPhone or iPad app refreshes source names and icons. This leaves each source's
+          sync position and last successful update unchanged, including when a resync is waiting for
+          the phone to reconnect.
         </p>
         <p>
           On iOS, Limited Photos access indexes only the items selected in the system picker. A
@@ -1463,6 +1473,12 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           because iOS suspended the app is sent again, never set aside.
         </p>
         <p>
+          If a resync starts while Android is uploading, the gateway can decline the older sync's
+          progress. Records may already have arrived. The phone reads the gateway's latest position
+          on the next sync and may send the same records again. This protection requires both the
+          app and gateway to support it.
+        </p>
+        <p>
           Activity still in progress is not an upload backlog. Android Activity Segments counts
           completed intervals ready for its next sync, not the raw transitions it keeps while
           waiting for an activity to end. An interval becomes ready when it ends or reaches the
@@ -1479,6 +1495,13 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           phone's contribution, or turning Photos off and on again, re-reads the photos it can still
           access. Deleted or no-longer-accessible originals cannot be recovered that way. Treat a
           set-aside batch as data that did not make it.
+        </p>
+
+        <p>
+          If you request a resync during an iPhone or iPad sync, the gateway can reject progress
+          from the earlier pass. The app then stops reading and checks the gateway again on the next
+          sync. Uploads already queued on the phone can still arrive. With an older gateway that
+          accepts late progress, wait for the phone to finish syncing before requesting a resync.
         </p>
 
         <h2 id="support">Mobile app support</h2>

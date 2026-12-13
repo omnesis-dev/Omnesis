@@ -8,7 +8,7 @@
  * invented.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FILTER_OPTIONS_PAGE,
   countFilterEntries,
@@ -452,6 +452,108 @@ describe("people", () => {
     );
     expect(options({ field: "$people", q: MAYA }).items[0]?.label).toBe("Maya Reeves");
     expect(options({ field: "$people", q: "Maya Reeves" }).items[0]?.label).toBe("Maya Reeves");
+  });
+
+  it("seeks a person's source memberships before reading display-name metadata", () => {
+    db.prepare("UPDATE people SET canonical_name = ? WHERE id = 'person-maya'").run(MAYA);
+    const prepare = vi.spyOn(db, "prepare");
+    let sql: string | undefined;
+    try {
+      expect(options({ field: "$people", q: MAYA }).items[0]?.personId).toBe("person-maya");
+      sql = prepare.mock.calls.find(
+        ([query]) =>
+          query.includes("WITH RECURSIVE identities(id)") && query.includes("SELECT d.metadata"),
+      )?.[0];
+    } finally {
+      prepare.mockRestore();
+    }
+    expect(sql).toBeDefined();
+    const plan = db
+      .prepare<[string, string], { detail: string }>(`EXPLAIN QUERY PLAN ${sql!}`)
+      .all("person-maya", LEDGER)
+      .map((row) => row.detail);
+    expect(plan.some((detail) => detail.startsWith("SCAN dp"))).toBe(false);
+    expect(plan).toContain(
+      "SEARCH dp USING INDEX idx_document_people_person_source (person_id=? AND source_id=?)",
+    );
+  });
+
+  it("keeps the first eight source mentions ordered across merged identities and aliases", () => {
+    const phone = "+15550100987";
+    const second = "+15550100986";
+    const merged = "+15550100985";
+    knownPerson("sample-parent", phone, [
+      ["phone", phone],
+      ["phone", second],
+    ]);
+    knownPerson("sample-child", merged, [["phone", merged]], "sample-parent");
+    for (let index = 0; index < 10; index++) {
+      const child = index % 2 === 0;
+      const id = `sample-${9 - index}`;
+      entry(
+        id,
+        {},
+        {
+          people: [
+            {
+              role: "sender",
+              name: index === 0 ? "First source label" : "Later source label",
+              phones: [child ? merged : second],
+            },
+          ],
+        },
+      );
+      db.prepare(
+        "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES (?, ?, 'sender', ?)",
+      ).run(id, child ? "sample-child" : "sample-parent", LEDGER);
+    }
+    const first = options({ field: "$people", q: phone }).items;
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({
+      label: "First source label",
+      ref: {
+        identifiers: [
+          { type: "phone", value: merged },
+          { type: "phone", value: second },
+          { type: "phone", value: phone },
+        ],
+      },
+    });
+    // A name outside the sampled eight must not displace the retained fallback.
+    for (let index = 0; index < 8; index++) {
+      db.prepare("UPDATE documents SET metadata = ? WHERE id = ?").run(
+        JSON.stringify({ people: [{ role: "sender", name: phone, phones: [phone] }], extra: {} }),
+        `sample-${9 - index}`,
+      );
+    }
+    expect(options({ field: "$people", q: phone }).items[0]?.label).toBe(phone);
+    expect(options({ field: "$people", q: "Later source label" }).items).toEqual([]);
+  });
+
+  it("does not let orphaned memberships consume the eight stored mention samples", () => {
+    const phone = "+15550100879";
+    knownPerson("orphan-sample", phone, [["phone", phone]]);
+    db.pragma("foreign_keys = OFF");
+    try {
+      for (let index = 0; index < 8; index++) {
+        db.prepare(
+          "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES (?, 'orphan-sample', 'sender', ?)",
+        ).run(`missing-sample-${index}`, LEDGER);
+      }
+    } finally {
+      db.pragma("foreign_keys = ON");
+    }
+    entry(
+      "present-sample",
+      {},
+      {
+        people: [{ role: "sender", name: "Present source label", phones: [phone] }],
+      },
+    );
+    db.prepare(
+      "INSERT INTO document_people (document_id, person_id, role, source_id) VALUES ('present-sample', 'orphan-sample', 'sender', ?)",
+    ).run(LEDGER);
+    expect(options({ field: "$people", q: phone }).items[0]?.label).toBe("Present source label");
   });
 
   it("finds a source participant through a merged identity", () => {

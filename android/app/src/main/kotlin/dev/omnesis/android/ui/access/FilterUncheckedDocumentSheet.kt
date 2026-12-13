@@ -10,8 +10,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.DocumentDetail
 import dev.omnesis.android.ui.common.Loadable
@@ -37,7 +35,7 @@ internal fun FilterUncheckedDocumentSheet(session: FilterEditorSession, sourceId
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { coroutineContext.ensureActive(); Loadable.Error(error) }
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    AccessFullscreenDialog(onDismissRequest = onClose) {
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = AccessUi.colors.background) {
             if (current) DocumentDetailContent(state, onBack = onClose, onRetry = { retry++ }, readOnly = true)
             else AccessTaskScaffold(

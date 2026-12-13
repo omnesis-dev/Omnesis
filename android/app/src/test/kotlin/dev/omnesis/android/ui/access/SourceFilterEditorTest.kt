@@ -20,6 +20,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.*
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.ui.semantics.SemanticsActions
+import org.junit.Assert.assertTrue
+import org.robolectric.shadows.ShadowDialog
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
@@ -102,6 +107,35 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Apply filter").performClick()
         assertEquals(policy.rules, saved!!.rules)
     }
+    @Test fun anIncompleteAccountKeepsItsSavedRestrictionUntilAllContentIsExplicitlyChosen() {
+        val needs = FilterFieldState(FilterFieldState.NEEDS_RESYNC, text = "Resync needed for chats.")
+        val gateway = gatewayOf(editor = editorWith(people, chats.copy(state = needs)))
+        var changes = 0
+        show(true, gateway) { changes++ }
+        compose.onNodeWithText("Only matching content").assertDoesNotExist()
+        compose.onNodeWithText("Everything except matching content").assertDoesNotExist()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
+        compose.onNodeWithText("Resync needed for chats.").assertExists()
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(0, changes)
+        compose.onNodeWithText("All content").performClick()
+        compose.onNodeWithText("Choosing all content removes your saved filter.").assertExists()
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(1, changes)
+    }
+    @Test fun aRunningResyncReopensAtModeAndUnlocksBothChoicesWhenEveryFieldIsReady() {
+        var current = FilterFieldState(FilterFieldState.RESYNCING, processed = 5, total = 20, text = "Reading 5 of 20.")
+        val gateway = FakeFilterGateway(editorFor = { editorWith(people, chats.copy(state = current)) }, previewFor = { preview })
+        show(true, gateway, frozen = false)
+        compose.onNodeWithText("Only matching content").assertDoesNotExist()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(.25f, 0f..1f))).assertExists()
+        current = FilterFieldState(FilterFieldState.READY)
+        compose.mainClock.advanceTimeBy(ACCESS_REFRESH_INTERVAL_MILLIS + 500)
+        compose.waitForIdle()
+        compose.onNodeWithText("Only matching content").assertExists()
+        compose.onNodeWithText("Everything except matching content").assertExists()
+        compose.onNodeWithText("Continue").assertIsEnabled()
+    }
     @Test fun aFieldThatNeedsAResyncShowsTheGatewaysSentenceAndItsResyncStartsTheResync() {
         val needs = FilterFieldState(FilterFieldState.NEEDS_RESYNC, cost = "This reads about 75,000 messages a day.",
             text = "Chat filters need Cedar to be resynced. Your chats stay searchable meanwhile. This reads about 75,000 messages a day.")
@@ -116,14 +150,16 @@ class SourceFilterEditorTest {
         compose.onNodeWithContentDescription("Search chats").assertDoesNotExist()
         current = resyncing
         compose.onNodeWithText("Resync Cedar").performClick()
+        assertTrue(gateway.resynced.isEmpty())
+        compose.onNodeWithText("This rereads the whole account", substring = true).assertExists()
+        compose.onNodeWithText("Start resync").performClick()
         compose.waitForIdle()
         assertEquals(listOf(source.id), gateway.resynced)
         compose.onNodeWithText("Resyncing Cedar: 212 of about 900.").assertExists()
         compose.onNodeWithText("Resync Cedar").assertDoesNotExist()
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(212f / 900f, 0f..1f))).assertExists()
-        // The other field of the account stays usable meanwhile.
-        compose.onNodeWithText("People").performClick()
-        compose.onNodeWithContentDescription("Search people").assertExists()
+        compose.onNodeWithText("People").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search people").assertDoesNotExist()
     }
     @Test fun aFieldOnAnAccountsFirstReadShowsTheGatewaysCountWithoutABarOrAResync() {
         val first = FilterFieldState(FilterFieldState.RESYNCING, processed = 602, text = "Reading Cedar for the first time: 602 chats so far.")
@@ -153,6 +189,9 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Chats").assertDoesNotExist()
         compose.onNodeWithContentDescription("Search people").assertDoesNotExist()
         compose.onNodeWithText("Resync Cedar").performClick()
+        assertTrue(gateway.resynced.isEmpty())
+        compose.onNodeWithText("This rereads the whole account", substring = true).assertExists()
+        compose.onNodeWithText("Start resync").performClick()
         compose.waitForIdle()
         assertEquals(listOf(source.id), gateway.resynced)
         compose.onNodeWithText("Resyncing Cedar…").assertExists()
@@ -360,9 +399,52 @@ class SourceFilterEditorTest {
     }
     @Test fun filterFooterActionsRemainInsideTheVisibleViewport() {
         show(true)
+        fun assertPlatformWindow() {
+            val window = requireNotNull(ShadowDialog.getLatestDialog().window)
+            assertEquals(WindowManager.LayoutParams.MATCH_PARENT, window.attributes.width)
+            assertEquals(WindowManager.LayoutParams.MATCH_PARENT, window.attributes.height)
+        }
+        assertPlatformWindow()
         compose.onNodeWithText("Continue").assertIsDisplayed()
-        reviewFilter()
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        assertPlatformWindow()
+        compose.onNodeWithText("Review filter").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertPlatformWindow()
         compose.onNodeWithText("Apply filter").assertIsDisplayed()
+    }
+    @Test fun filterFooterRespectsClampedPlatformWindow() {
+        show(true)
+        fun assertFooter(label: String) {
+            val window = requireNotNull(ShadowDialog.getLatestDialog().window)
+            val decor = window.decorView
+            val width = decor.resources.displayMetrics.widthPixels
+            // The platform can fit a floating window between bars while configuration still
+            // describes the whole display. Its incoming measure constraint is authoritative.
+            val height = decor.resources.displayMetrics.heightPixels * 3 / 4
+            compose.runOnIdle {
+                decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                decor.layout(0, 0, width, height)
+            }
+            compose.waitForIdle()
+            val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
+            var target = text
+            while (!target.config.contains(SemanticsActions.OnClick)) target = requireNotNull(target.parent)
+            for ((part, bounds) in listOf("text" to text.boundsInWindow, "hit target" to target.boundsInWindow)) {
+                assertTrue("$label $part has visible area: $bounds", bounds.width > 0 && bounds.height > 0)
+                assertTrue("$label $part stays inside the $width x $height window: $bounds",
+                    bounds.left >= 0 && bounds.top >= 0 && bounds.right <= width && bounds.bottom <= height)
+            }
+        }
+        assertFooter("Continue")
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        assertFooter("Review filter")
+        compose.onNodeWithText("Review filter").performClick()
+        compose.waitForIdle()
+        assertFooter("Apply filter")
     }
     @Test fun treeSearchResultsShowDistinctParentPaths() {
         val field = readyField("extra.folderIds", FilterRef.TREE, "folder", "folders", picker = "tree")

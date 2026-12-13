@@ -12,8 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.*
 import kotlinx.coroutines.CancellationException
@@ -44,7 +42,7 @@ internal fun FilterUncheckedSheet(session: FilterEditorSession, policy: SourceFi
         catch (error: Exception) { coroutineContext.ensureActive(); failure = accessManagementError(error, reading = true) }
         finally { loading = false }
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    AccessFullscreenDialog(onDismissRequest = onClose) {
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = AccessUi.colors.background) {
             AccessTaskScaffold(
                 title = stringResource(R.string.access_filter_inspect), question = stringResource(R.string.access_filter_unchecked_title),

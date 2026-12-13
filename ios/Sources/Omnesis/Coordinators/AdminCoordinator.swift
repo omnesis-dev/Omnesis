@@ -735,8 +735,8 @@ final class AdminCoordinator {
     /// package holding a name for them — so a client grouping the corpus by
     /// type has nothing but this to show.
     ///
-    /// Treated as best-effort — the cursor-wipe race motivates the
-    /// early-return on getSyncState failure.
+    /// Best effort. A reset or a sync page can land during registration,
+    /// so this must never read and write back the cursor.
     func pushSourceIdentity(
         pairing: Pairing,
         sourceId: String,
@@ -744,34 +744,8 @@ final class AdminCoordinator {
     ) async {
         let log = AppLog.make(category: "app")
         let gateway = GatewayClient(baseURL: pairing.url, token: pairing.token)
-        let existing: SyncStateResponse?
         do {
-            existing = try await gateway.getSyncState(sourceId: sourceId)
-        } catch {
-            log.warning(
-                "pushSourceIdentity: skipped — getSyncState failed for \(sourceId, privacy: .private) (cursor preserved): \(String(describing: error), privacy: .private)"
-            )
-            return
-        }
-        guard let existing else {
-            log.debug(
-                "pushSourceIdentity: no existing sync_state row for \(sourceId, privacy: .private); deferring icon push until first sync"
-            )
-            return
-        }
-        let cursor = existing.cursor ?? [:]
-        do {
-            try await gateway.setSyncState(
-                sourceId: sourceId,
-                cursor: cursor,
-                label: identity.label,
-                icon: identity.icon,
-                // Identity is chosen by source TYPE, and a phone-hosted source
-                // has one account per type — so this account's name and glyph
-                // are also its family's. Declaring it says so, instead of
-                // leaving a reader to guess a family from one account's row.
-                family: SourceFamilyDescriptor(icon: identity.icon, label: identity.label)
-            )
+            try await gateway.setSourceIdentity(sourceId: sourceId, label: identity.label, icon: identity.icon)
         } catch {
             log.warning(
                 "Could not push identity for \(sourceId, privacy: .private): \(String(describing: error), privacy: .private)"

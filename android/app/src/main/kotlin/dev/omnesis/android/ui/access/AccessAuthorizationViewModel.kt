@@ -71,7 +71,7 @@ interface AccessAuthorizationGateway {
      * Whether the paired gateway has Omnesis Lab's Watches on, so Answer offers to let its
      * connections keep watches.
      */
-    fun offersWatches(): Boolean = false
+    suspend fun offersWatches(expectedPairing: AccessAuthorizationPairingIdentity?): Boolean = false
 }
 
 class SessionAccessAuthorizationGateway @Inject constructor(
@@ -109,14 +109,22 @@ class SessionAccessAuthorizationGateway @Inject constructor(
     override suspend fun ensureSourceCatalog(expectedPairing: AccessAuthorizationPairingIdentity?) =
         sourceCatalog.ensureLoaded(currentAdmin(expectedPairing))
 
-    override fun offersWatches(): Boolean = session.lab.value.watches
+    override suspend fun offersWatches(expectedPairing: AccessAuthorizationPairingIdentity?): Boolean {
+        if (!session.lab.value.watches) return false
+        val current = currentSession(expectedPairing)
+        if (session.accessLevelEditingAvailable.value) return true
+        val supported = kotlinx.coroutines.withTimeoutOrNull(3_000L) { current.gateway.supportsWatchGrants() } ?: true
+        if (session.requireSession() !== current) throw AccessAuthorizationPairingChanged()
+        return supported
+    }
 
-    private fun currentAdmin(expectedPairing: AccessAuthorizationPairingIdentity?) =
-        session.requireSession().let { current ->
+    private fun currentAdmin(expectedPairing: AccessAuthorizationPairingIdentity?) = currentSession(expectedPairing).admin
+
+    private fun currentSession(expectedPairing: AccessAuthorizationPairingIdentity?) =
+        session.requireSession().also { current ->
             if (expectedPairing != null && current.pairing.accessAuthorizationIdentity() != expectedPairing) {
                 throw AccessAuthorizationPairingChanged()
             }
-            current.admin
         }
 }
 
@@ -335,7 +343,7 @@ class AccessAuthorizationViewModel @Inject constructor(
                     envelope.connection,
                     envelope.reconnect,
                     System.currentTimeMillis(),
-                    offerWatches = gateway.offersWatches(),
+                    offerWatches = gateway.offersWatches(pairingForLookup),
                 )
                 _state.update {
                     it.copy(
@@ -496,6 +504,12 @@ class AccessAuthorizationViewModel @Inject constructor(
             refreshStaleChoices(current)
             return
         }
+        if (code == "source-filter-review-required") {
+            _state.update {
+                it.copy(deciding = false, actionError = "Review this connection’s source filters in the Omnesis portal before approving access.")
+            }
+            return
+        }
         if (code == "level-name-taken") {
             // The name is asked on the Connection step, so that is where it is corrected.
             _state.update {
@@ -537,16 +551,16 @@ class AccessAuthorizationViewModel @Inject constructor(
      * from the rebuilt form.
      */
     private suspend fun refreshStaleChoices(envelope: AccessAuthorizationLookupEnvelope?) {
-        val overview = envelope?.let {
+        val choices = envelope?.let {
             try {
-                gateway.overview(authorizationPairing)
+                gateway.overview(authorizationPairing) to gateway.offersWatches(authorizationPairing)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
                 null
             }
         }
-        if (envelope == null || overview == null) {
+        if (envelope == null || choices == null) {
             _state.update {
                 AccessAuthorizationUiState(
                     lookupError = "Access choices changed, but Omnesis could not reload them. Enter the code again.",
@@ -555,13 +569,14 @@ class AccessAuthorizationViewModel @Inject constructor(
             }
             return
         }
+        val (overview, offerWatches) = choices
         val refreshed = AccessAuthorizationForm.initial(
             envelope.request,
             overview,
             envelope.connection,
             envelope.reconnect,
             System.currentTimeMillis(),
-            offerWatches = gateway.offersWatches(),
+            offerWatches = offerWatches,
         )
         val typed = state.value.form?.connection
         val choice = refreshed.connection
