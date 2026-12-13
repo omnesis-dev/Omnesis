@@ -6,6 +6,8 @@
         "scripts/*.{ts,mts,mjs}",
         "scripts/release/*.mjs",
         "scripts/upgrade-compat/*.mjs",
+        "scripts/ci/watch-plugin-compat/access.mjs",
+        "scripts/ci/watch-plugin-compat/run.mjs",
         "scripts/site/*.mjs",
         "scripts/install-e2e/cli-trace.cjs",
         "scripts/tailnet-helper/*.mjs",
