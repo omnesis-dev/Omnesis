@@ -14,27 +14,23 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const { WIRE_FIXTURES, renderWireFixture } = await import(
+const { SYNC_STATUS_PAGE, WIRE_FIXTURES, renderWireFixture } = await import(
   join(root, "packages/core/src/wire-fixtures.ts")
 );
 
-// Every place the corpus has to exist. The native hosts receive one module
-// directory each — the dispatcher rsyncs `android/` and `ios/`, not the
-// repository — so a corpus that lived only at the root would never reach the
-// tests that exist to read it. One definition, three generated copies, and a
-// drift test over all of them.
+// Native runners can receive just one module. Only copy the pages used by macOS.
 const DESTINATIONS = [
-  join(root, "wire-fixtures"),
-  join(root, "android/core-transport/src/test/resources/wire-fixtures"),
-  join(root, "ios/Tests/OmnesisTests/wire-fixtures"),
+  ["wire-fixtures", WIRE_FIXTURES],
+  ["android/core-transport/src/test/resources/wire-fixtures", WIRE_FIXTURES],
+  ["ios/Tests/OmnesisTests/wire-fixtures", WIRE_FIXTURES],
+  ["macos/Tests/OmnesisDesktopTests/wire-fixtures", [SYNC_STATUS_PAGE]],
 ];
 
-for (const dir of DESTINATIONS) {
+for (const [path, fixtures] of DESTINATIONS) {
+  const dir = join(root, path);
   mkdirSync(dir, { recursive: true });
-  for (const fixture of WIRE_FIXTURES) {
+  for (const fixture of fixtures) {
     writeFileSync(join(dir, `${fixture.name}.json`), renderWireFixture(fixture));
   }
+  process.stdout.write(`wrote ${fixtures.length} wire fixtures to ${path}\n`);
 }
-process.stdout.write(
-  `wrote ${WIRE_FIXTURES.length} wire fixtures to ${DESTINATIONS.length} destinations\n`,
-);

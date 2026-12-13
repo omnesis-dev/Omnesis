@@ -34,6 +34,7 @@ macos-experimental/.package-build-fixture/
 # Its generator and parity tests own the JSON serialization.
 wire-fixtures/*.json
 ios/Tests/OmnesisTests/wire-fixtures/*.json
+macos/Tests/OmnesisDesktopTests/wire-fixtures/*.json
 
 # The Safari extension's resources are built by `npm run build:safari -w
 # extension`; `extension/src/safari/bundle.test.ts` compares them byte for byte.

@@ -23,17 +23,13 @@ import {
   AUTH_CHALLENGE_FIXTURES,
   CONTRACT_MESSAGE_FIXTURES,
   renderWireFixture,
+  SYNC_STATUS_PAGE,
   WIRE_FIXTURES,
 } from "./wire-fixtures.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
-/**
- * Every copy of the corpus. The native hosts receive one module directory
- * each — the dispatcher rsyncs `android/` and `ios/`, not the repository — so
- * the fixtures have to live inside the trees that travel. Checking all three
- * is what keeps three copies from becoming three vocabularies.
- */
+// Native runners can receive just one module. Check every client-local copy.
 const DIRS = [
   join(ROOT, "wire-fixtures"),
   join(ROOT, "android/core-transport/src/test/resources/wire-fixtures"),
@@ -99,7 +95,11 @@ describe("wire fixtures on disk", () => {
   });
 
   test.each(WIRE_FIXTURES.map((f) => [f.name, f] as const))("%s", (name, fixture) => {
-    for (const dir of DIRS) {
+    const dirs =
+      fixture === SYNC_STATUS_PAGE
+        ? [...DIRS, join(ROOT, "macos/Tests/OmnesisDesktopTests/wire-fixtures")]
+        : DIRS;
+    for (const dir of dirs) {
       const path = join(dir, `${name}.json`);
       expect(existsSync(path), `${path} is missing — run \`npm run wire-fixtures\``).toBe(true);
       expect(
