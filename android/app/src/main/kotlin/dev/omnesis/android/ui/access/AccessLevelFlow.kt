@@ -309,7 +309,9 @@ internal fun AccessLevelDraft.changes(overview: AccessOverview): List<AccessLeve
     val previous = savedLevel(overview) ?: return emptyList()
     val before = levelDecisions(previous.name, previous.rules, overview)
     val after = levelDecisions(name.trim(), serializedRules, overview)
-    val stated = levelDecisions(previous.name, previous.rules, overview, directLinkedIn(previous.rules)) to levelDecisions(name.trim(), serializedRules, overview, directLinked)
+    // A deliberate switch to or from Off should read "No watches" on the appropriate side.
+    val stated = levelDecisions(previous.name, previous.rules, overview, directLinkedIn(previous.rules), showWatches = true) to
+        levelDecisions(name.trim(), serializedRules, overview, directLinked, showWatches = true)
     return (before + after).map { it.page }.distinct().sortedBy { it.ordinal }.mapNotNull { page ->
         // Two policies can share a name, so the release is compared as saved and not as stated.
         val changed = page.capability()?.let { changedAccounts(it, overview).isNotEmpty() }

@@ -146,7 +146,11 @@ class AccessManagementViewModel @Inject constructor(private val session: Session
                 val owner = activeOwner()
                 val identity = owner.pairing.accessAuthorizationIdentity()
                 if (draft.expectedRevision == null) owner.admin.createAccessLevel(AccessLevelCreateBody(draft.name.trim(), draft.serializedRules))
-                else owner.admin.updateAccessLevel(draft.id, AccessLevelUpdateBody(draft.name.trim(), draft.serializedRules, draft.expectedRevision, draft.expectedFilterRevisions))
+                else owner.admin.updateAccessLevel(
+                    draft.id,
+                    AccessLevelUpdateBody(draft.name.trim(), draft.serializedRules, draft.expectedRevision, draft.expectedFilterRevisions),
+                    previouslyWatching = draft.savedLevel(overview)?.rules?.any { it.watches != AccessWatchApproval.OFF } == true,
+                )
                 check(session.requireSession().pairing.accessAuthorizationIdentity() == identity) { "Gateway pairing changed" }
                 mutable.update { it.copy(draft = null, loading = false) }
                 refresh()

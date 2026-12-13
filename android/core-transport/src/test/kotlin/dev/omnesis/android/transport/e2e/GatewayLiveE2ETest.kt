@@ -539,13 +539,19 @@ class GatewayLiveE2ETest {
                     admin.updateAccessLevel(
                         level.id,
                         AccessLevelUpdateBody(
-                            current.name, listOf(saved.copy(watches = mode)), current.revision,
+                            current.name, buildList {
+                                add(saved.copy(watches = mode))
+                                if (mode == AccessWatchApproval.OFF) add(AccessGrantRule.notes())
+                            }, current.revision,
                             mapOf("answer" to (saved.filterRevision ?: 0)),
                         ),
+                        previouslyWatching = true,
                     )
                     current = reopen()
-                    assertEquals(mode, current.rules.single().watches)
-                    assertEquals(rule.release, current.rules.single().release)
+                    val answer = current.rules.single { it.release != null }
+                    assertEquals(mode, answer.watches)
+                    assertEquals(rule.release, answer.release)
+                    if (mode == AccessWatchApproval.OFF) assertEquals(2, current.rules.size)
                 }
             } finally {
                 admin.deleteAccessLevel(level.id)
