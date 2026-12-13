@@ -435,6 +435,29 @@ final class DesktopAPIContextTests: XCTestCase {
         XCTAssertEqual(status.sends, 0)
     }
 
+    func testMemoryReadingDisappearsWhenRefreshFailsAndReturnsOnRecovery() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let healthy: [String: Any] = [
+            "GET /admin/config": ["body": ["config": ["gateway": [:]]]],
+            "GET /admin/process-vitals": ["body": ["memory": ["current": ["rssBytes": 2048]]]],
+        ]
+        try await pair.configureA(healthy)
+        let store = DesktopStore(startRuntime: false)
+        store.api = pair.apiA
+        let mounted = mount(.memory, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host) }
+        try await pair.configureA(["GET /admin/process-vitals": ["status": 503, "body": [:]]])
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait { try DesktopAccessibilityDriver.contains("Memory use is unavailable", in: mounted.host) }
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host))
+        try await pair.configureA(healthy)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait { try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host) }
+    }
+
     func testMemoryAndBackupButtonsCannotReuseReviewedOldContext() async throws {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }

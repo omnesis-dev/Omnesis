@@ -86,7 +86,7 @@ struct DesktopRemovalView: View {
                 option(erase: false, title: "Keep my library", detail: "Set Omnesis up again later and pick up where you left off.")
                 DesktopRowSeparator()
                 option(erase: true, title: "Erase my library on this Mac",
-                       detail: "Deletes everything Omnesis stored here. Your original files and accounts aren’t touched.")
+                       detail: "Deletes this Mac’s library and saved connections. Original files, app caches and logs stay on this Mac.")
                     .accessibilityIdentifier("remove-erase-data")
             }
             if let failure = localFailure ?? store.failure {
@@ -130,6 +130,7 @@ struct DesktopRemovalView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
+        .accessibilityHint(Text(detail))
         .accessibilityAddTraits(eraseData == erase ? [.isButton, .isSelected] : .isButton)
     }
 
