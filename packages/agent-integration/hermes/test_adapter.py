@@ -371,12 +371,13 @@ class DeliveryContractTests(unittest.TestCase):
             adapter_module._delivery_bindings(v4),
             {"conversation": "channel-fictional-42"},
         )
-        # Each version admits exactly its own field set: the older one has
-        # never heard of the newer fields, and the newer one requires them.
+        # Version 4 permits an omitted outcome, never a malformed one.
         for invalid in (
             {**v3, "outcome": v4["outcome"]},
             {**v3, "reaction": {"instruction": "Do the thing.", "bindings": {}}},
-            {key: value for key, value in v4.items() if key != "outcome"},
+            {**v4, "outcome": None},
+            {**v4, "extra": "must-not-leave"},
+            {key: value for key, value in v4.items() if key != "answer"},
             {**v4, "protocolVersion": 2},
             {**v4, "protocolVersion": 5},
             {**v4, "protocolVersion": True},
@@ -1202,6 +1203,22 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.source.chat_id, "omnesis-wf_fictional_1")
         self.assertTrue(event.internal)
         self.assertNotIn("omn_firing_example", event.text)
+        await self.instance._prepare_delivery(wake)
+        replay = await self.instance._commit_delivery(wake["deliveryId"])
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(len(self.instance.events), 1)
+
+    async def test_v4_wake_runs_once_without_an_outcome_authority(self):
+        wake = delivery_v4(bindings={"conversation": "channel-fictional-42"})
+        del wake["outcome"]
+        await self.instance._prepare_delivery(wake)
+        accepted = await self.instance._commit_delivery(wake["deliveryId"])
+        self.assertEqual(accepted["status"], "accepted")
+        self.assertIn("channel-fictional-42", self.instance.events[0].text)
+        self.assertNotIn(wake["answer"]["token"], self.instance.events[0].text)
+        self.assertIsNone(
+            self.instance._state.outcome_authority_for_delivery(wake["deliveryId"])
+        )
         await self.instance._prepare_delivery(wake)
         replay = await self.instance._commit_delivery(wake["deliveryId"])
         self.assertTrue(replay["duplicate"])

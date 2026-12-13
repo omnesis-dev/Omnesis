@@ -2345,7 +2345,10 @@ def _validate_delivery(value: Any) -> Dict[str, Any]:
     if not _supported_delivery_protocol(version):
         raise ValueError("unsupported delivery protocol")
     versioned = version >= _OUTCOME_AND_BINDINGS_VERSION
-    if set(value) != (_DELIVERY_KEYS_V4 if versioned else _DELIVERY_KEYS):
+    # A gateway unable to mint the optional receipt still sends the wake
+    # and its bindings. Validate every field of a receipt when present.
+    has_outcome = versioned and "outcome" in value
+    if set(value) != (_DELIVERY_KEYS_V4 if has_outcome else _DELIVERY_KEYS):
         raise ValueError("delivery has unexpected fields")
     for field in ("deliveryId", "firingId", "subscriptionId", "workflowHandle"):
         _validate_handle(value.get(field), field)
@@ -2365,7 +2368,7 @@ def _validate_delivery(value: Any) -> Dict[str, Any]:
         f"/subscriptions/firings/{value['firingId']}/answer",
         "answer",
     )
-    if versioned:
+    if has_outcome:
         _validate_authority(
             value.get("outcome"),
             f"/subscriptions/firings/{value['firingId']}/outcome",
