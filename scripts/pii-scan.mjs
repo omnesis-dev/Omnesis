@@ -80,6 +80,60 @@ const PRIVATE_IP_RE =
   /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/g;
 const NAME_RE =
   /\b[A-Z][a-z]+(?:[-'][A-Z][a-z]+)?(?:[ \t]+[A-Z][a-z]+(?:[-'][A-Z][a-z]+)?){1,2}\b/g;
+// A run of capitalised words is not a person's name when one of them is a
+// word no one is called: an article or pronoun, an interface verb, a technical
+// noun, or a product. Sentence-case interface text and test titles ("The
+// Watches", "Invalid Value", "Manage Sources", "Google Calendar") otherwise
+// read as names and need an allowlist entry each. Only the listed word is set
+// aside: a name standing beside it is still examined. The list leaves out every
+// word that is also a given name or a common surname (Page, Bond, Grant, Park,
+// May, Rose, Mark, Will).
+const NON_NAME_WORDS = new Set(
+  `A An The This That These Those My Your Our Their Its No Not None Any All Each Every Some
+  If When While Until Unless After Before Since Because Although Then Than And Or But Nor
+  On In At By To From Of For With Without About Into Onto Over Under Between Through During
+  Is Are Was Were Be Been Has Have Had Does Did Can Could Should Would Must Cannot
+  Hi Hello Dear Thanks Please Yes Okay Sorry Welcome
+  Add Adding Added Remove Removing Removed Create Creating Created Delete Deleting Deleted
+  Update Updating Updated Open Opening Opened Choose Choosing Select Selecting Selected
+  Manage Managing Connect Connecting Connected Disconnect Disconnected Reading Writing
+  Loading Saving Saved Syncing Synced Resyncing Retrying Waiting Checking Showing Hiding
+  Switching Sending Receiving Exclude Excluded Include Included Enable Enabled Disable
+  Disabled Annotate Configure Configured Install Installed Uninstall Upgrade Upgrading
+  Invalid Unknown Missing Unsupported Unavailable Unexpected Required Optional Pending
+  Failed Successful Error Errors Warning Warnings
+  Source Sources Provider Providers Settings Calendar Calendars Contacts Analytics Sandbox
+  Portal Browser Extension Extensions Workspace Pipeline Document Documents Message Messages
+  Email Emails Notification Notifications Index Label Labels Title Titles Default Defaults
+  System Software Service Services Data Docs App Apps Demo Test Tests Sample Example
+  Examples Synthetic Fictional Invented Placeholder Gateway Collector Device Devices Token
+  Tokens Password Passkey Account Accounts Protocol Protocols Request Requests Response
+  Responses Status Version Versions Timeout Database Query Queries Schema Migration
+  Migrations Backup Backups Restore Upload Download Attachment Attachments
+  Omnesis Google Apple Microsoft Android Windows Linux Gmail Chrome Safari Firefox Tailscale
+  Cloudflare Strava Notion Telegram Outlook Obsidian Anthropic Codex`.split(/\s+/u),
+);
+
+/**
+ * The parts of a capitalised run that could still be a name: what is left, two
+ * words or more together, once the words no one is called are taken out. "The
+ * Watches" leaves nothing; "Dear Maya Redwood" leaves "Maya Redwood".
+ */
+function nameCandidates(run) {
+  const candidates = [];
+  let current = [];
+  const flush = () => {
+    if (current.length >= 2) candidates.push(current.join(" "));
+    current = [];
+  };
+  for (const word of run.split(/[ \t]+/u)) {
+    if (NON_NAME_WORDS.has(word)) flush();
+    else current.push(word);
+  }
+  flush();
+  return candidates;
+}
+
 const COPYRIGHT_LINE_RE =
   /^\s*(?:(?:\/\/|#|--|\/\*+|\*)\s*)?Copyright \(c\) \d{4}(?:-\d{4})?\s+.+?(?:\s*\*\/)?\s*$/i;
 const SPDX_LINE_RE = /SPDX-License-Identifier:/i;
@@ -328,10 +382,15 @@ export function scanText(text, opts = {}) {
   if (scanNames) {
     for (const m of text.matchAll(NAME_RE)) {
       if (
-        !isCopyrightHeaderLineAtOffset(numberedLines, m.index ?? 0) &&
-        !pathScopedValueAllowed(allow.names, m[0], path)
+        isCopyrightHeaderLineAtOffset(numberedLines, m.index ?? 0) ||
+        pathScopedValueAllowed(allow.names, m[0], path)
       ) {
-        push("name", m[0], m.index);
+        continue;
+      }
+      for (const candidate of nameCandidates(m[0])) {
+        if (!pathScopedValueAllowed(allow.names, candidate, path)) {
+          push("name", candidate, (m.index ?? 0) + m[0].indexOf(candidate));
+        }
       }
     }
   }
