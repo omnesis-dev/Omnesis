@@ -1874,8 +1874,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   reconciled with full history access and permission for every record type in the
                   affected table. Fresh inventories run on three daily passes, then weekly.
                   Incomplete or partially authorized inventories are withheld, as are inventories
-                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table; ordinary changes
-                  and explicit deletions continue syncing.
+                  exceeding 100,000 record IDs or 8 MiB of encoded keys per table. A size warning
+                  applies only to this check for missed deletions. Ordinary changes and explicit
+                  deletions continue syncing.
                 </td>
               </tr>
               <tr>
