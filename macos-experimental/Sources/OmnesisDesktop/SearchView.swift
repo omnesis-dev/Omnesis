@@ -140,10 +140,10 @@ struct DesktopSearchView: View {
             } else if store.sourcesLoaded, store.sources.isEmpty {
                 DesktopEmptyState(
                     symbol: "magnifyingglass",
-                    title: "Bring more into search",
+                    title: "Search your mail, notes and files",
                     message: store.state.usesLibraryOnly
                         ? DesktopSourceSetupAction.useOnlyMessage
-                        : "Connect your mail, notes or files to find them here. Your originals stay where they are."
+                        : "Choose a source to make it searchable. Your originals stay where they are."
                 ) {
                     DesktopSourceSetupAction()
                 }

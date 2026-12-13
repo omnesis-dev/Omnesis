@@ -132,7 +132,7 @@ final class DesktopSetupBannerTests: XCTestCase {
         XCTAssertTrue(store.state.canOpenLibrary)
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .connection)
         XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking this Mac…")
-        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "This Mac is almost out of space")
+        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "Review setup on this Mac")
     }
 
     func testCheckingAndJoinedPrerequisitesDoNotBorrowHomeStorageOrPowerFailures() async throws {

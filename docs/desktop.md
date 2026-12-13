@@ -127,8 +127,11 @@ boundary without claiming that cloud inference keeps prompts on the computer.
 `discovery.ts` reuses the relay's existing desktop authorization and account
 gateway list. Discovery credentials only list candidate homes; they cannot
 become collection or interactive credentials. An unavailable or malformed
-account directory is an error. Only a validated empty list permits first-home
-setup, preventing an outage from offering to create an unintended second home.
+account directory is an error. Existing users confirm the named library even
+when the directory lists only one. Its id and origin are checked again on enrollment.
+An offline selection cannot create a local installation. A verified empty directory
+offers first-home setup. Creating a separate library is an explicit choice,
+and the first-time creation path explains the distinction before preparing storage.
 
 `enrollment.ts` uses the existing `pairAccountDevice` flow and keeps interactive
 and collector grants separate. The person chooses a home once; collector enrollment

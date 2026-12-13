@@ -32,6 +32,7 @@ enum DesktopSetupRepair: Equatable {
     static func attentionTitle(in store: DesktopStore) -> String {
         let title = bannerTitle(in: store)
         guard store.requiredSetupNeedsAction, title.hasSuffix("…") else { return title }
+        guard store.installationIdentityReady, store.nativeOwnerReady else { return "Review setup on this Mac" }
         // A pending check should not hide a confirmed problem further down the list.
         if store.state.mode == "home" {
             if store.homeServices.storage == .blocked { return "This Mac is almost out of space" }

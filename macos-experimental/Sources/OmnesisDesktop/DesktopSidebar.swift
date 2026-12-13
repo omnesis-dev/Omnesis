@@ -162,7 +162,8 @@ struct DesktopSidebar: View {
                     .accessibilityIdentifier("sidebar-conversations-failure")
             }
             if engine.conversations.isEmpty {
-                Text(emptyText).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.tertiary)
+                Text(emptyText).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .selectionDisabled().listRowSeparator(.hidden)
                     .accessibilityIdentifier("sidebar-conversations-empty")
             }
@@ -177,8 +178,8 @@ struct DesktopSidebar: View {
 
     private var emptyText: String {
         if engine.conversationsLoading { return engine.conversationQuery == nil ? "Loading…" : "Searching…" }
-        if engine.conversationsError != nil { return "Conversations can’t be read right now." }
-        return engine.conversationQuery == nil ? "Your conversations appear here." : "No conversations match."
+        if engine.conversationsError != nil { return "History unavailable" }
+        return engine.conversationQuery == nil ? "No conversations yet" : "No matches"
     }
 
     @ViewBuilder private var pager: some View {
