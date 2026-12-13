@@ -14,8 +14,8 @@ struct DesktopWelcomeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-                feature("bubble.left.and.text.bubble.right", "Ask in your own words", "Get answers from your mail, messages and notes.")
-                feature("magnifyingglass", "Find anything", "Search everything you’ve collected in one place.")
+                feature("bubble.left.and.text.bubble.right", "Ask in your own words", "Choose an AI service to answer questions about your library.")
+                feature("magnifyingglass", "Find anything", "Search your mail, messages and notes without setting up AI.")
                 feature("lock.shield", "Private by design", "Your library stays on a computer you own.")
             }
             .padding(.vertical, DesktopDesignTokens.Space.small)
@@ -24,9 +24,13 @@ struct DesktopWelcomeStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("create-library")
-                Button("Sign in to Omnesis") { joining = true }
-                    .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.body.weight(.medium))
-                    .accessibilityIdentifier("find-library")
+                HStack(spacing: DesktopDesignTokens.Space.small) {
+                    Text("Already have a library?")
+                    Button("Sign in to Omnesis") { joining = true }
+                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).fontWeight(.medium)
+                        .accessibilityIdentifier("find-library")
+                }
+                .font(DesktopDesignTokens.Typography.body)
                 Text("macOS may ask for Local Network access so this Mac can find your library nearby.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -117,7 +121,6 @@ struct DesktopHomeChoiceStep: View {
                         }
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("use-this-mac")
                 }
             }

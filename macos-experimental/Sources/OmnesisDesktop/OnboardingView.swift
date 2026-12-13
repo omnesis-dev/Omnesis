@@ -135,7 +135,7 @@ struct DesktopOnboardingView: View {
 
     private var subtitle: String? {
         switch current {
-        case .welcome: "Ask questions about your mail, messages and notes. Privately, on your own Mac."
+        case .welcome: "Keep your information on one computer and use it across your devices."
         case .home: "Your library stays on the Mac you choose. Your other devices connect to it."
         case .join: "Your library stays on the computer that keeps it. This Mac connects to it through your Omnesis account."
         case .signIn: store.state.signup?.policy == "closed" ? nil

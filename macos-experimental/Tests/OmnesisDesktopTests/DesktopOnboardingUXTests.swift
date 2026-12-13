@@ -92,6 +92,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertEqual(try DesktopAccessibilityDriver.element("create-library", in: view).accessibilityRole(), .button)
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create my first library", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already have a library?", in: view))
             let find = try DesktopAccessibilityDriver.element("find-library", in: view)
             XCTAssertEqual(find.accessibilityRole(), .link, "UI tests query the link-styled secondary action as a link")
             XCTAssertTrue(find.isAccessibilityEnabled())
