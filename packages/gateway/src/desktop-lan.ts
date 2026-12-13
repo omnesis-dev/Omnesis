@@ -41,13 +41,39 @@ export class DesktopLan {
     this.refresh();
   }
 
+  private nextAnnouncement = 0;
+
+  boundAddress(): string | undefined {
+    return this.active?.listener.listening && this.options.linked()
+      ? this.active.address
+      : undefined;
+  }
+
+  private announce(): void {
+    const active = this.active;
+    if (!active || active.advertiser.advertisedHost()) return;
+    const bound = active.listener.address();
+    if (!bound || typeof bound === "string") return;
+    this.nextAnnouncement = Date.now() + 60_000;
+    active.advertiser.start({
+      port: bound.port,
+      hostname: `omnesis-${bound.port}.local`,
+      serviceName: "Omnesis",
+      fingerprintSha256: this.options.fingerprint(),
+      boundAddress: active.address,
+    });
+  }
+
   refresh(): void {
     if (!this.timer) return;
     const allowed = this.options.privateAddress ?? privateDirectAddress;
     const address = this.options.linked()
       ? (this.options.addresses ?? realLanIpv4s)().find(allowed)
       : undefined;
-    if (this.active?.address === address) return;
+    if (this.active?.address === address) {
+      if (address && Date.now() >= this.nextAnnouncement) this.announce();
+      return;
+    }
     this.withdraw();
     if (!address) return;
     const peers = new Set<Socket>();
@@ -76,15 +102,7 @@ export class DesktopLan {
         else if (listener.listening) listener.close();
         return;
       }
-      const bound = listener.address();
-      if (!bound || typeof bound === "string") return;
-      advertiser.start({
-        port: bound.port,
-        hostname: `omnesis-${this.options.port}.local`,
-        serviceName: "Omnesis",
-        fingerprintSha256: this.options.fingerprint(),
-        boundAddress: address,
-      });
+      this.announce();
     });
   }
 

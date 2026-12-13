@@ -56,6 +56,7 @@ it("keeps the primary HTTPS endpoint through link, direct access, network loss a
     await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
     const port = announce.mock.calls[0]![0].port;
     expect(port).not.toBe(local.port);
+    expect(lan.boundAddress()).toBe("127.0.0.1");
     expect(await read(port)).toBe(401);
     allowPeer = false;
     await expect(read(port)).rejects.toThrow();
@@ -69,6 +70,7 @@ it("keeps the primary HTTPS endpoint through link, direct access, network loss a
     lan.refresh();
     await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
     linked = false;
+    expect(lan.boundAddress()).toBeUndefined();
     await expect(read(announce.mock.calls[1]![0].port)).rejects.toThrow();
     lan.refresh();
     expect(withdraw).toHaveBeenCalledTimes(2);

@@ -7,7 +7,7 @@ import type { RouteApp } from "./types.js";
 
 export function mountDirectCandidateRoutes(
   app: RouteApp,
-  options: { configDir?: string; port?: number },
+  options: { configDir?: string; port?: number; boundDirectAddress?: () => string | undefined },
 ): void {
   app.get("/devices/direct-candidates", scope.deviceSelf(), (c) => {
     c.header("Cache-Control", "no-store");

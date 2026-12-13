@@ -797,6 +797,7 @@ export function createServer(
     publiclyTrustedPairingHosts?: () => readonly string[];
     /** The `.local` name the gateway advertises with only real LAN addresses, or null. */
     advertisedPairingHost?: () => string | null;
+    boundDirectAddress?: () => string | undefined;
     /** When the served certificate will next be replaced by the gateway, or null. */
     certificateRenewsAt?: () => Date | null;
     /**
@@ -2159,7 +2160,11 @@ export function createServer(
     hostFleetUpdateService: opts?.hostFleetUpdateService,
     watermarkService,
   });
-  mountDirectCandidateRoutes(app, { configDir: opts?.configDir, port: opts?.port });
+  mountDirectCandidateRoutes(app, {
+    configDir: opts?.configDir,
+    port: opts?.port,
+    boundDirectAddress: opts?.boundDirectAddress,
+  });
   mountTailscaleRoutes(app, opts?.tailscaleEmbed);
   if (remoteAccessSettings && mcpAddresses) {
     mountRemoteAccessRoutes(app, {

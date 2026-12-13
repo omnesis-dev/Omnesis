@@ -3528,6 +3528,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // allowlist entry: phones verify them through platform trust at any port.
     publiclyTrustedPairingHosts: () => tlsLifecycle.publiclyTrustedNames(),
     advertisedPairingHost: () => advertiser?.advertisedHost() ?? null,
+    ...(runsInManagedRuntime() ? { boundDirectAddress: () => desktopLan?.boundAddress() } : {}),
     certificateRenewsAt: () => tlsLifecycle.nextRenewalAt(),
     // Offered to phones only while the served certificate still covers them: a
     // certificate kept from before a name was added does not.
