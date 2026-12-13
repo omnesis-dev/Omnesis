@@ -35,14 +35,33 @@ final class AccessClientTests: XCTestCase {
         for version in ["0.7.0", "0.8.1", "0.9.0", "0.10.0", "1.0.0", "unknown"] {
             session.responseBody = #"{"version":"\#(version)"}"#
             let offered = await client.offerWatchGrants(enabled: true, nativeEditing: false)
-            XCTAssertEqual(offered, !["0.7.0", "0.8.1"].contains(version))
+            XCTAssertEqual(offered, ["0.9.0", "0.10.0", "1.0.0"].contains(version))
         }
         XCTAssertEqual(session.requests.count, 6)
         XCTAssertTrue(session.requests.allSatisfy { $0.url?.path == "/health" && $0.value(forHTTPHeaderField: "Authorization") == nil })
         session.status = 503
         session.responseBody = #"{"version":"0.8.1"}"#
         let unavailable = await client.offerWatchGrants(enabled: true, nativeEditing: false)
-        XCTAssertTrue(unavailable)
+        XCTAssertFalse(unavailable)
+    }
+
+    func testLabWatchesAloneDoNotOfferUnsupportedGrants() async throws {
+        let session = MockSession()
+        let client = AccessClient(baseURL: baseURL, token: "example", session: session)
+        let status = try JSONDecoder().decode(StatusSnapshot.self, from: Data("""
+        {"documents":{"total":0,"bySource":{}},"experimental":true,"labAvailable":true,
+         "lab":{"brain":false,"tasks":false,"watches":true}}
+        """.utf8))
+        XCTAssertTrue(status.watchesEnabled)
+        XCTAssertFalse(status.capabilities.supportsAccessLevelEditing)
+        for version in ["0.8.0", "0.8.1", "0.9.0"] {
+            session.responseBody = #"{"version":"\#(version)","capabilities":{"subscriptions":true}}"#
+            let offered = await client.offerWatchGrants(
+                enabled: status.watchesEnabled,
+                nativeEditing: status.capabilities.supportsAccessLevelEditing
+            )
+            XCTAssertEqual(offered, version == "0.9.0")
+        }
     }
 
     func testLookupUsesPairedBearerAndCodeOnly() async throws {

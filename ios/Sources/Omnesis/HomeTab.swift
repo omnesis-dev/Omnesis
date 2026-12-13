@@ -261,6 +261,21 @@ struct PrivacyApprovalOffers {
         approvals.first { $0.status == .pending && !offered.contains($0.id) }
     }
 
+    /// Stop as soon as a decision can be presented. A pending answer needs no
+    /// watch calls and a watch request never waits on the watch list.
+    func next(client: PrivacyClient, watches: WatchesClient?) async -> PrivacyApprovalOffer? {
+        let answers = try? await client.listApprovals(status: "pending", limit: 50)
+        if let answer = next(in: answers?.approvals ?? []) { return .answer(id: answer.id) }
+        guard let watches, !Task.isCancelled else { return nil }
+        let requests = try? await client.listSubscriptionApprovals(status: "pending", limit: 50)
+        if let request = next(answers: [], watchRequests: requests?.approvals ?? [], instructionChangeWatchIds: []) {
+            return request
+        }
+        guard !Task.isCancelled, let decisions = try? await watches.pendingDecisions(), decisions.instructionChanges > 0,
+              let listed = try? await watches.listWatches() else { return nil }
+        return next(answers: [], watchRequests: [], instructionChangeWatchIds: listed.filter(watchHasInstructionChange).map(\.id))
+    }
+
     /// The next decision to offer, one at a time. Held answers go first: an
     /// agent is waiting on each. Watch requests follow in the order they
     /// arrived, then changes to watches' instructions.

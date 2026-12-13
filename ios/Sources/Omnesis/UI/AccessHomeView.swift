@@ -72,12 +72,24 @@ struct AccessHomeView: View {
         .task { if overview == nil { await load() } }
         .navigationDestination(item: $editingLevelId) { id in
             if let overview, let level = overview.levels.first(where: { $0.id == id }) {
-                AccessLevelEditorView(level: level, overview: overview, saved: { Task { await load() } })
+                AccessLevelEditorView(
+                    level: level,
+                    overview: overview,
+                    offerWatches: store.watchesEnabled,
+                    saved: { Task { await load() } }
+                )
             }
         }
         .sheet(isPresented: $creating) {
             if let overview {
-                NavigationStack { AccessLevelEditorView(level: nil, overview: overview, saved: { Task { await load() } }) }
+                NavigationStack {
+                    AccessLevelEditorView(
+                        level: nil,
+                        overview: overview,
+                        offerWatches: store.watchesEnabled,
+                        saved: { Task { await load() } }
+                    )
+                }
             }
         }
         .sheet(isPresented: $connecting) { AccessAuthorizationSheet() }

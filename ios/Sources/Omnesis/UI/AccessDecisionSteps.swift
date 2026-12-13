@@ -15,12 +15,14 @@ enum AccessStepCopy {
         case .directData, .directChoice: String(localized: "Which sources can Direct read?")
         case .future: String(localized: "What about new sources?")
         case .release: String(localized: "How should answers be released?")
+        case .watches: String(localized: "Can agents keep watches?")
         case .review: String(localized: "Review your changes")
         }
     }
 
     static func subtitle(_ step: AccessFlowStep) -> String? {
         switch step {
+        case .watches: accessWatchesDetail
         case .directData, .directChoice:
             String(localized: "Direct allows the agent to read allowed original records directly without Answer’s privacy review.")
         default: nil
@@ -194,6 +196,7 @@ struct AccessDecisionControls: View {
     /// Whether the level is saved: its Direct data then asks whether Direct follows Answer, which a new level asks on
     /// its own step.
     let isEditing: Bool
+    var changeAccess: (AccessFlowStep) -> Void = { _ in }
     /// Opens one account's filter for a capability ("answer" or "direct").
     let editFilter: (AccessSourceInstance, String) -> Void
     let readPolicy: (AccessPolicyFamilySummary) -> Void
@@ -206,6 +209,7 @@ struct AccessDecisionControls: View {
         case .directChoice: AccessDirectChoiceStep(decisions: $decisions)
         case .future: AccessNewSourcesStep(decisions: $decisions)
         case .release: AccessReleaseStep(decisions: $decisions, readPolicy: readPolicy)
+        case .watches: AccessWatchesChoice(decisions: $decisions, changeAccess: changeAccess)
         case .overview, .name, .review: EmptyView()
         }
     }
@@ -334,43 +338,37 @@ struct AccessReleaseStep: View {
                 )
             }.buttonStyle(.plain)
         }
-        if decisions.showsWatches { AccessWatchesChoice(decisions: $decisions) }
         AccessProblemText(text: decisions.problem(.release))
     }
 }
 
-/// Whether Answer's connections may keep watches: ask Omnesis to tell them when something happens. Checking it lets
-/// the privacy policy decide each watch, and the choice beneath it can instead bring every watch to the owner. Watches
-/// need Answer over every source without filters, so the box is disabled, with the reason, while Answer is narrower
-/// and watches are off; with watches on, a narrower Answer shows the step's problem.
+/// Choosing a watch permission never broadens Answer's data access.
 struct AccessWatchesChoice: View {
     @Binding var decisions: AccessDraftDecisions
+    let changeAccess: (AccessFlowStep) -> Void
 
     var body: some View {
-        let keeps = decisions.watches != .off
-        let blocked = !keeps && !decisions.answerReadsEverySource
-        AccessSectionHeading(String(localized: "Watches"))
         VStack(alignment: .leading, spacing: AccessUI.cardGap) {
-            Button { decisions.setWatches(keeps ? .off : .policy) } label: {
-                AccessOptionCard(
-                    title: String(localized: "Let agents keep watches"),
-                    detail: blocked ? accessWatchesBlockedDetail : accessWatchesDetail,
-                    selected: keeps,
-                    control: .checkbox
-                )
-                .opacity(blocked ? 0.6 : 1)
-            }
-            .buttonStyle(.plain)
-            .disabled(blocked)
-            .accessibilityIdentifier("access-answer-watches")
-            if keeps {
-                ForEach(accessWatchApprovalOptions, id: \.value) { option in
-                    Button { decisions.setWatches(option.value) } label: {
-                        AccessOptionCard(title: option.title, detail: option.detail, selected: decisions.watches == option.value)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("access-answer-watches-\(option.value.rawValue)")
+            ForEach(accessWatchApprovalOptions, id: \.value) { option in
+                let blocked = option.value != .off && !decisions.answerReadsEverySource
+                Button { decisions.setWatches(option.value) } label: {
+                    AccessOptionCard(title: option.title, detail: option.detail, selected: decisions.watches == option.value)
                 }
+                .buttonStyle(.plain)
+                .disabled(blocked)
+                .accessibilityIdentifier("access-answer-watches-\(option.value.rawValue)")
+            }
+            if !decisions.answerReadsEverySource {
+                Text(accessWatchesNeedAnswerMessage)
+                    .accessText(.rowSecondary, color: decisions.watches == .off ? AccessUI.secondary : Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                let step = decisions.watchSourceStep
+                Button { changeAccess(step) } label: {
+                    Text(step == .future ? String(localized: "Review new sources") : String(localized: "Change Answer’s sources"))
+                        .accessText(.button, color: Theme.accent)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
             }
         }
     }

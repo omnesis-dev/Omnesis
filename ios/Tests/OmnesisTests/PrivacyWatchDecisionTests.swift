@@ -158,12 +158,31 @@ final class PrivacyWatchDecisionTests: XCTestCase {
         )
     }
 
-    private func summary(_ extra: String) throws -> PrivacySubscriptionApprovalSummary {
+    func testApprovalServiceNamedInDetailAndAudit() throws {
+        let cases: [(String, PrivacyWatchDecision, AuditTimelineTone)] = [
+            ("approved", .hookApproved, .done),
+            ("denied", .hookDenied, .kept),
+        ]
+        for (status, decision, tone) in cases {
+            let extra = #","resolvedBy":"hook""#
+            let detail = try decode(status: status, extra: extra)
+            let row = try summary(extra, status: status)
+            XCTAssertEqual(detail.resolvedBy, .hook)
+            XCTAssertEqual(row.resolvedBy, .hook)
+            XCTAssertEqual(privacyWatchDecision(detail), decision)
+            XCTAssertEqual(privacyWatchDecision(row), decision)
+            XCTAssertEqual(watchApprovalDecidedSentence(detail), "Your approval service \(status) this watch request.")
+            XCTAssertEqual(watchReviewStatus(row).label, "\(status.capitalized) by your approval service")
+            XCTAssertEqual(watchReviewStatus(row).tone, tone)
+        }
+    }
+
+    private func summary(_ extra: String, status: String = "pending") throws -> PrivacySubscriptionApprovalSummary {
         let json = """
         {"approvals":[{"id":"watch-approval","subscriptionId":"subscription-example",
         "workflowHandle":"workflow-example",
         "integration":{"displayName":"Fictional integration","source":"token"},
-        "status":"pending","interpretedCondition":{"summary":"A fictional update",
+        "status":"\(status)","interpretedCondition":{"summary":"A fictional update",
         "pushDetail":"existence"},"revisionId":"revision-example","revision":1,
         "createdAt":100,"expiresAt":200,"resolvedAt":null\(extra)}]}
         """

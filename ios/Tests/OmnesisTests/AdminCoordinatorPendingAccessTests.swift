@@ -83,6 +83,33 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
         return read
     }
 
+    func testPrivacyBadgeIgnoresStaleReadsAndAnUnpairedGateway() async {
+        let session = HeldSession()
+        let coord = AdminCoordinator()
+        coord.installPrivacyPreviewClient(PrivacyClient(baseURL: URL(string: "https://gateway.example")!, token: "test", session: session))
+        let before = Task { await coord.refreshPrivacyPendingCount() }
+        let first = await waitFor { session.arrived == 1 }
+        XCTAssertTrue(first)
+        let after = Task { await coord.refreshPrivacyPendingCount() }
+        let second = await waitFor { session.arrived == 2 }
+        XCTAssertTrue(second)
+
+        let pending = #"{"approvals":[],"nextCursor":null,"totalCount":2}"#
+        session.answer(1, with: pending)
+        await after.value
+        session.answer(0, with: #"{"approvals":[],"nextCursor":null,"totalCount":0}"#)
+        await before.value
+        XCTAssertEqual(coord.privacyPendingCount, 2)
+
+        let last = Task { await coord.refreshPrivacyPendingCount() }
+        let third = await waitFor { session.arrived == 3 }
+        XCTAssertTrue(third)
+        coord.stopAdmin()
+        session.answer(2, with: pending)
+        await last.value
+        XCTAssertEqual(coord.privacyPendingCount, 0)
+    }
+
     /// Reads that do not overlap each land in turn, and a read that fails
     /// empties the list rather than keeping what an earlier one saw.
     func testReadsInTurnEachLandAndAFailureEmptiesTheList() async {

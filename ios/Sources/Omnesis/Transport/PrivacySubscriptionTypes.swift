@@ -357,9 +357,11 @@ public struct PrivacySubscriptionApprovalDetail: Decodable, Equatable, Identifia
 }
 
 /// Who decided a watch request: the privacy `policy`, the `owner` from a
-/// paired device or the portal, or the `operator` for a watch the owner wrote.
+/// paired device or the portal, the configured approval service (`hook`),
+/// or the `operator` for a watch the owner wrote.
 public enum PrivacySubscriptionResolver: String, Decodable, Equatable, Sendable {
     case policy
+    case hook
     case owner
     case `operator`
 }
@@ -573,6 +575,8 @@ enum PrivacyWatchDecision: Equatable, Sendable {
     case policyAllowed
     case policyAsked
     case policyRefused
+    case hookApproved
+    case hookDenied
     case ownerApproved
     case ownerDeclined
     /// Approved or denied with no recorded decider: the outcome is known, who
@@ -601,12 +605,14 @@ func privacyWatchDecision(
     case "approved":
         switch resolvedBy {
         case .policy: .policyAllowed
+        case .hook: .hookApproved
         case .owner, .operator: .ownerApproved
         case nil: .approved
         }
     case "denied":
         switch resolvedBy {
         case .policy: .policyRefused
+        case .hook: .hookDenied
         case .owner, .operator: .ownerDeclined
         case nil: .notAllowed
         }
@@ -639,6 +645,10 @@ func privacyWatchDecisionDisplay(_ decision: PrivacyWatchDecision) -> PrivacyOut
     case .policyAllowed: PrivacyOutcomeDisplay(tone: .released, label: "Allowed by your privacy policy")
     case .policyAsked: PrivacyOutcomeDisplay(tone: .review, label: "Your privacy policy asks you")
     case .policyRefused: PrivacyOutcomeDisplay(tone: .kept, label: "Refused by your privacy policy")
+    case .hookApproved:
+        PrivacyOutcomeDisplay(tone: .released, label: String(localized: "Approved by your approval service"))
+    case .hookDenied:
+        PrivacyOutcomeDisplay(tone: .kept, label: String(localized: "Denied by your approval service"))
     case .ownerApproved: PrivacyOutcomeDisplay(tone: .released, label: "You approved")
     case .ownerDeclined: PrivacyOutcomeDisplay(tone: .kept, label: "You declined")
     case .approved: PrivacyOutcomeDisplay(tone: .released, label: "Approved")
@@ -662,6 +672,10 @@ func watchApprovalDecidedSentence(_ detail: PrivacySubscriptionApprovalDetail) -
         String(localized: "You approved this watch request.")
     case ("denied", .owner?), ("denied", .operator?):
         String(localized: "You denied this watch request.")
+    case ("approved", .hook?):
+        String(localized: "Your approval service approved this watch request.")
+    case ("denied", .hook?):
+        String(localized: "Your approval service denied this watch request.")
     case ("approved", .policy?):
         String(localized: "Your privacy policy approved this watch request.")
     case ("denied", .policy?):

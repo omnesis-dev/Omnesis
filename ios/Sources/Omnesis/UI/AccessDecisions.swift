@@ -26,6 +26,7 @@ enum AccessDecisionTitle {
     static let directData = String(localized: "Direct data")
     static let newSources = String(localized: "New sources")
     static let release = String(localized: "Answer release")
+    static let watches = String(localized: "Watches")
 }
 
 /// What a decision reads as when the level does not hold the capability it belongs to.
@@ -91,8 +92,6 @@ struct AccessDraftDecisions {
     let original: AccessLevelDraft
     /// Whether Answer cannot be switched off, because the agent asking needs it.
     var answerRequired = false
-    /// Whether the gateway has Omnesis Lab's Watches on, so Answer offers to keep watches.
-    var offerWatches = false
 
     /// The level a new filter names as its audience.
     var levelId: String {
@@ -168,7 +167,8 @@ struct AccessDraftDecisions {
         case .permissions: draft.rules.isEmpty ? accessNoCapabilityMessage : nil
         case .answerData: draft.sourceProblem("answer", overview: overview, original: original)
         case .directData: draft.sourceProblem("direct", overview: overview, original: original)
-        case .release: (draft.releaseIsValid(overview: overview) ? nil : accessReleaseProblem) ?? watchesProblem
+        case .release: draft.releaseIsValid(overview: overview) ? nil : accessReleaseProblem
+        case .watches: watchesProblem
         case .overview, .name, .directChoice, .future, .review: nil
         }
     }
@@ -180,7 +180,7 @@ struct AccessDraftDecisions {
 
     /// What stops the level's rules from being sent as they stand, or nil.
     var blockingProblem: String? {
-        problem(.permissions) ?? sourcesProblem ?? problem(.release)
+        problem(.permissions) ?? sourcesProblem ?? problem(.release) ?? problem(.watches)
     }
 
     /// Whether the level carries source filters on a gateway that does not offer writing them.
@@ -206,12 +206,6 @@ extension AccessDraftDecisions {
         if let rule = draft.rule("answer") { draft.setRule(rule.replacing(watches: watches)) }
     }
 
-    /// Whether the release step shows the watches option: beside Answer, when the gateway offers watches or the
-    /// level already keeps them, so they can be seen and turned off.
-    var showsWatches: Bool {
-        holds("answer") && (offerWatches || watches != .off || original.keepsWatches)
-    }
-
     /// Whether Answer reads every source without a filter, which keeping watches needs: a watch's agent learns what
     /// it saw only by asking Answer, so Answer must reach everything the watch reads.
     var answerReadsEverySource: Bool {
@@ -219,6 +213,13 @@ extension AccessDraftDecisions {
         let boundary = answer.boundary
         let everySource = boundary.mode == .all || (boundary.mode == .denylist && boundary.sourceIds.isEmpty)
         return everySource && answer.scopePolicies.isEmpty
+    }
+
+    /// Point to the decision that prevents watches, without ever changing source access for the owner.
+    var watchSourceStep: AccessFlowStep {
+        guard let selection = sourceSelection("answer"), !selection.allowsFutureSources,
+              overview.availableSourceIds.isSubset(of: selection.allowedSourceIds), policies("answer").isEmpty else { return .answerData }
+        return .future
     }
 
     /// Why the level cannot keep the watches it holds, or nil.
@@ -343,15 +344,13 @@ extension AccessDraftDecisions {
     }
 
     var releaseSummary: String {
-        let summary = switch release {
+        switch release {
         case .reviewed(let family):
             String(localized: "Privacy review") + " · "
                 + (overview.policyFamilies.first { $0.id == family }?.name ?? String(localized: "Saved policy unavailable"))
         case .unreviewed: String(localized: "No privacy review")
         case nil: accessNotGrantedText
         }
-        guard release != nil, let watches = accessWatchesReviewSummary(watches) else { return summary }
-        return summary + "\n" + watches
     }
 
     /// Every decision the level holds after its name, in the order the flow asks them.
@@ -366,6 +365,7 @@ extension AccessDraftDecisions {
             case directStep: AccessDecisionLine(title: AccessDecisionTitle.directData, value: dataSummary("direct"), step: step)
             case .future: AccessDecisionLine(title: AccessDecisionTitle.newSources, value: newSourcesSummary, step: step)
             case .release: AccessDecisionLine(title: AccessDecisionTitle.release, value: releaseSummary, step: step)
+            case .watches: AccessDecisionLine(title: AccessDecisionTitle.watches, value: accessWatchesReviewSummary(watches), step: step)
             default: nil
             }
         }

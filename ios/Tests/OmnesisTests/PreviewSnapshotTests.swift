@@ -11294,7 +11294,7 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
-    /// Answer's watches box where Omnesis Lab's Watches is on, checked with
+    /// The Watches step where Omnesis Lab's Watches is on, with
     /// Answer over every source: the privacy policy decides each watch.
     func testAccessAuthorizationWatches() {
         snapshot(
@@ -11305,11 +11305,11 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             .environment(AppStore.preview()),
             name: "193i-access-authorization-watches",
-            size: CGSize(width: 393, height: 1500)
+            size: CGSize(width: 393, height: 852)
         )
     }
 
-    /// The watches box disabled, with the reason, while Answer is narrower
+    /// The choices to grant watches disabled, with the reason, while Answer is narrower
     /// than every source.
     func testAccessAuthorizationWatchesBlocked() {
         snapshot(
@@ -11320,11 +11320,11 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             .environment(AppStore.preview()),
             name: "193j-access-authorization-watches-blocked",
-            size: CGSize(width: 393, height: 1500)
+            size: CGSize(width: 393, height: 1030)
         )
     }
 
-    /// The review's line under Answer for a grant that keeps watches.
+    /// The review's separate Watches row for a grant that keeps watches.
     func testAccessAuthorizationWatchesReview() {
         snapshot(
             AccessAuthorizationSheet(
@@ -11334,11 +11334,11 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             .environment(AppStore.preview()),
             name: "193k-access-authorization-watches-review",
-            size: CGSize(width: 393, height: 800)
+            size: CGSize(width: 393, height: 1100)
         )
     }
 
-    /// The watches box checked with "Ask me for every watch" chosen beneath it.
+    /// The Watches step with "Ask me for every watch" chosen.
     func testAccessAuthorizationWatchesAsk() {
         snapshot(
             AccessAuthorizationSheet(
@@ -11348,7 +11348,7 @@ final class PreviewSnapshotTests: XCTestCase {
             )
             .environment(AppStore.preview()),
             name: "193l-access-authorization-watches-ask",
-            size: CGSize(width: 393, height: 1500)
+            size: CGSize(width: 393, height: 852)
         )
     }
 

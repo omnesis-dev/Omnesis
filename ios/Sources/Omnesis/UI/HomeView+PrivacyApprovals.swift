@@ -49,10 +49,8 @@ extension HomeView {
             return false
         }
         #endif
-        // How many are waiting is not known until the ledger is read, so the
-        // pre-check asks the rest of the question — is this app in a state
-        // where a waiting decision could be offered at all — and stands in a
-        // count of one until the real number arrives.
+        // Check occupancy before looking up a decision and again before
+        // presenting it. One confirmed offer is enough at that point.
         let lookupStartedAt = Date()
         guard scenePhase == .active, !privacyApprovalDiscovery.inFlight,
               autoOpenPrivacyApprovalAllowed(pendingCount: 1, since: lookupStartedAt),
@@ -62,21 +60,10 @@ extension HomeView {
             defer {
                 if privacyApprovalDiscovery.finish(generation) == true { consumePendingPrivacyApproval() }
             }
-            // A read that failed says nothing about the backlog, so the next
-            // foreground tries again. The watch reads are best-effort: a
-            // gateway without Watches must not keep held answers from opening.
-            guard let page = try? await client.listApprovals(status: "pending", limit: 50) else { return }
-            let watchDecisions = await pendingWatchDecisions(client: client, watches: store.watches)
-            guard let offer = privacyApprovalOffers.next(
-                answers: page.approvals,
-                watchRequests: watchDecisions.requests,
-                instructionChangeWatchIds: watchDecisions.instructionChangeWatchIds
-            ) else { return }
-            let pendingCount = page.totalCount + watchDecisions.requests.count
-                + watchDecisions.instructionChangeWatchIds.count
-            guard !Task.isCancelled, scenePhase == .active,
+            guard let offer = await privacyApprovalOffers.next(client: client, watches: store.watches),
+                  !Task.isCancelled, scenePhase == .active,
                   privacyApprovalDiscovery.owns(generation), store.privacy === client,
-                  autoOpenPrivacyApprovalAllowed(pendingCount: pendingCount, since: lookupStartedAt)
+                  autoOpenPrivacyApprovalAllowed(pendingCount: 1, since: lookupStartedAt)
             else { return }
             let presentation = PrivacyApprovalPresentation(offer: offer)
             if settingsDestination != nil, let pairing = store.pairing {
@@ -97,25 +84,6 @@ extension HomeView {
             scheduleStalledPresentationCheck()
         }
         return true
-    }
-
-    /// The watch decisions waiting for the owner: watch requests, and the
-    /// watches whose agent asked to change their instructions. Instruction
-    /// changes are listed only when the gateway counts any, so the common
-    /// foreground reads no watch list.
-    private func pendingWatchDecisions(
-        client: PrivacyClient,
-        watches: WatchesClient?
-    ) async
-        -> (requests: [PrivacySubscriptionApprovalSummary], instructionChangeWatchIds: [String]) {
-        guard let watches else { return ([], []) }
-        let page = try? await client.listSubscriptionApprovals(status: "pending", limit: 50)
-        let requests = page?.approvals ?? []
-        guard let decisions = try? await watches.pendingDecisions(), decisions.instructionChanges > 0,
-              let listed = try? await watches.listWatches()
-        else { return (requests, []) }
-        let changes = listed.filter(watchHasInstructionChange).map(\.id)
-        return (requests, changes)
     }
 
     /// `since` is when the current lookup began: a push target consumed after
