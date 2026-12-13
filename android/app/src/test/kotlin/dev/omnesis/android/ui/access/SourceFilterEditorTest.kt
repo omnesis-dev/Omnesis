@@ -369,11 +369,11 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Inspect hidden records").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Archive one").assertExists()
-        compose.onNodeWithText("Not refreshed by the latest read").assertExists()
+        compose.onNodeWithText("Outdated filter details").assertExists()
         compose.onNodeWithText("Load more").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Archive two").assertExists()
-        compose.onNodeWithText("Filter details cannot be matched").assertExists()
+        compose.onNodeWithText("Missing filter details").assertExists()
         assertEquals(listOf(null, "page-two"), asked)
     }
     @Test fun pickingAnEquivalentRowCompletesTheGroupOnlyAfterExplicitToggle() {

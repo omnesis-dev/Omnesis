@@ -1214,7 +1214,7 @@ test("the owner can inspect unchecked items with their reasons and load the next
   await act(async () => button("Inspect hidden items").click());
   await flushUI();
   expect(host.textContent).toContain("Quarterly notes");
-  expect(host.textContent).toContain("Older metadata");
+  expect(host.textContent).toContain("Outdated filter details");
   expect(host.querySelector('a[href="/portal/doc/old-note"]')).not.toBeNull();
   await act(async () => button("Show more items").click());
   await flushUI();

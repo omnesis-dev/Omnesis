@@ -115,7 +115,7 @@ export const filters = {
   "filters.unchecked.close": "Close hidden items",
   "filters.unchecked.loadError": "Hidden items could not be loaded. Try again.",
   "filters.unchecked.untitled": "Untitled document",
-  "filters.unchecked.older": "Older metadata",
+  "filters.unchecked.older": "Outdated filter details",
   "filters.unchecked.unknown": "Missing filter details",
   "filters.unchecked.loading": "Loading hidden items…",
   "filters.unchecked.empty": "No unchecked items remain for this filter.",

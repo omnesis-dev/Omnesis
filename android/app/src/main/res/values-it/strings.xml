@@ -483,8 +483,8 @@
     <string name="access_filter_hide_coverage">Nascondi i dettagli della sincronizzazione</string>
     <string name="access_filter_inspect">Esamina i record nascosti</string>
     <string name="access_filter_unchecked_title">Record mantenuti nascosti</string>
-    <string name="access_filter_unchecked_older">Non aggiornato dall’ultima lettura</string>
-    <string name="access_filter_unchecked_unknown">I dettagli del filtro non possono essere abbinati</string>
+    <string name="access_filter_unchecked_older">Dati del filtro non aggiornati</string>
+    <string name="access_filter_unchecked_unknown">Dati del filtro mancanti</string>
     <string name="access_filter_unchecked_empty">Non restano record da verificare.</string>
     <string name="access_filter_repair_required">Questo filtro salvato contiene identificatori che il gateway non può leggere. I record restano nascosti. Rimuovi o sostituisci le voci interessate prima di salvare.</string>
     <string name="access_filter_pairing_changed">L’abbinamento al gateway è cambiato. Chiudi questa finestra e riapri Accesso.</string>
