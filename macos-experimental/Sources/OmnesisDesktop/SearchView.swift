@@ -137,19 +137,23 @@ struct DesktopSearchView: View {
                         }.buttonStyle(DesktopButtonStyle())
                     }
                 }
-            } else if store.sources.isEmpty {
+            } else if store.sourcesLoaded, store.sources.isEmpty {
                 DesktopEmptyState(
                     symbol: "magnifyingglass",
-                    title: "Nothing to search yet",
-                    message: "Add a source, like your mail or notes, and everything in it becomes searchable here."
+                    title: "Bring more into search",
+                    message: store.state.usesLibraryOnly
+                        ? DesktopSourceSetupAction.useOnlyMessage
+                        : "Connect your mail, notes or files to find them here. Your originals stay where they are."
                 ) {
-                    Button("Add a source") { store.destination = .sources }.buttonStyle(DesktopButtonStyle(primary: true))
+                    DesktopSourceSetupAction()
                 }
             } else {
                 DesktopEmptyState(
                     symbol: "magnifyingglass",
                     title: "Find anything in your library",
-                    message: "Type a few words, a name or a date, then press Return. Choose a source above to search only there."
+                    message: sourceTypes.isEmpty
+                        ? "Type a few words, a name or a date, then press Return."
+                        : "Type a few words, a name or a date, then press Return. Choose a source above to search only there."
                 )
             }
         } else {

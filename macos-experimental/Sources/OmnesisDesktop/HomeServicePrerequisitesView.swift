@@ -41,13 +41,13 @@ struct DesktopHomeServicePrerequisites: View {
 
     @ViewBuilder private var route: some View {
         switch store.homeServices.route {
-        case .ready: DesktopChecklistRow(kind: .ready, title: "Reachable from your other devices")
-        case .checking: DesktopChecklistRow(kind: .working, title: "Checking the connection to your devices…")
+        case .ready: DesktopChecklistRow(kind: .ready, title: "Access away from home")
+        case .checking: DesktopChecklistRow(kind: .working, title: "Checking remote access…")
         case .blocked, .unavailable:
             DesktopChecklistRow(
                 kind: .attention,
-                title: "Your other devices can’t reach this Mac",
-                detail: "Keep this Mac online. You can still use your library here."
+                title: "Check remote access",
+                detail: "Keep this Mac online for access away from home. You can still use your library here."
             ) {
                 Button("Review") { showConnection = true }
                     .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .route))

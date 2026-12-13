@@ -61,7 +61,7 @@ struct DesktopGeneralSettingsView: View {
                         .accessibilityIdentifier("settings-storage")
                         DesktopRowSeparator()
                         DesktopSettingsRow(
-                            title: "Reachable from your other devices",
+                            title: "Access away from home",
                             detail: routeDetail,
                             symbol: "antenna.radiowaves.left.and.right",
                             status: badge(store.homeServices.route, ready: "Online", blocked: "Offline"),

@@ -31,13 +31,23 @@ enum DesktopSetupRepair: Equatable {
     /// checked, in which case a later row is what needs them.
     static func attentionTitle(in store: DesktopStore) -> String {
         let title = bannerTitle(in: store)
-        return store.requiredSetupNeedsAction && title.hasSuffix("…") ? "Something on this Mac needs you" : title
+        guard store.requiredSetupNeedsAction, title.hasSuffix("…") else { return title }
+        // A pending check should not hide a confirmed problem further down the list.
+        if store.state.mode == "home" {
+            if store.homeServices.storage == .blocked { return "This Mac is almost out of space" }
+            if store.homeServices.storage == .unavailable { return "Free space couldn’t be checked" }
+            if store.homeServices.route == .unavailable { return "Check remote access" }
+        }
+        if store.sourceMetadataFailure != nil || store.collectionHealth.failure != nil {
+            return "Check your source connections"
+        }
+        return "Review setup on this Mac"
     }
 
     /// The first repair in plain words, including while it is still being checked.
     static func bannerTitle(in store: DesktopStore) -> String {
         guard let repair = first(in: store) else {
-            return store.requiredSetupNeedsAction ? "Something on this Mac needs you" : "Checking this Mac…"
+            return store.requiredSetupNeedsAction ? "Review setup on this Mac" : "Checking this Mac…"
         }
         switch repair {
         case .installation: return "Finish installing Omnesis"
@@ -61,7 +71,7 @@ enum DesktopSetupRepair: Equatable {
             }
         case .storage:
             return store.homeServices.storage == .blocked ? "This Mac is almost out of space" : "Free space couldn’t be checked"
-        case .route: return "Your other devices can’t reach this Mac"
+        case .route: return "Check remote access"
         case .access:
             if store.sourceMetadataFailure != nil { return "Permissions couldn’t be checked" }
             guard store.collectionAccess.context == store.permissionContext else { return "Checking permissions…" }

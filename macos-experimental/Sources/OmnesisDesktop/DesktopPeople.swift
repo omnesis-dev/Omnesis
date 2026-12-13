@@ -139,7 +139,7 @@ struct DesktopPeopleView: View {
                         title: "No people yet",
                         message: "People appear here as your sources are read: whoever writes to you, meets you or is mentioned."
                     ) {
-                        Button("Add a source") { store.destination = .sources }.buttonStyle(DesktopButtonStyle(primary: true))
+                        DesktopSourceSetupAction()
                     }
                 } else {
                     DesktopEmptyState(symbol: "person.crop.circle.badge.questionmark", title: "No one matches “\(query)”",

@@ -243,7 +243,7 @@ private struct DesktopAskContent: View {
                     .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
                 if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, centered: true) }
                 if store.sourcesLoaded, store.sources.isEmpty {
-                    Button("Add a source") { store.destination = .sources }.buttonStyle(DesktopButtonStyle(primary: true))
+                    DesktopSourceSetupAction()
                 }
             }
             .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
@@ -257,6 +257,7 @@ private struct DesktopAskContent: View {
             return "Ask about anything in your library. Omnesis answers from your own information and shows where each fact came from."
         }
         if store.sources.isEmpty {
+            if store.state.usesLibraryOnly { return DesktopSourceSetupAction.useOnlyMessage }
             return "Add your first source to give Omnesis information to search. Your originals stay where they are."
         }
         return "Ask about anything in your library. Omnesis answers from your own information and shows where each fact came from."

@@ -127,11 +127,12 @@ final class DesktopSetupBannerTests: XCTestCase {
         XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Free space couldn’t be checked")
         store.state = try state(storage: "ready", route: "unavailable")
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .route)
-        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Your other devices can’t reach this Mac")
+        XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Check remote access")
         store.state = try state(storage: "blocked", identity: nil)
         XCTAssertTrue(store.state.canOpenLibrary)
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .connection)
         XCTAssertEqual(DesktopSetupRepair.bannerTitle(in: store), "Checking this Mac…")
+        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "This Mac is almost out of space")
     }
 
     func testCheckingAndJoinedPrerequisitesDoNotBorrowHomeStorageOrPowerFailures() async throws {
