@@ -6,12 +6,24 @@ import XCTest
 
 final class ConnectionPresentationTests: XCTestCase {
     func testNewAccountIncludesInvitationAndExplicitConsent() {
-        XCTAssertEqual(DesktopAccountIntent.create.parameters(invite: "  invented-invite  ", termsAccepted: true), [
+        XCTAssertEqual(DesktopAccountIntent.create.parameters(invite: "  invented-invite  ", termsAccepted: true, policy: "invite"), [
             "intent": .string("create"), "invite": .string("invented-invite"), "termsAccepted": .bool(true),
         ])
         XCTAssertEqual(DesktopAccountIntent.existing.parameters(invite: "unused", termsAccepted: false), [
             "intent": .string("existing"), "termsAccepted": .bool(false),
         ])
+    }
+
+    func testChangingSignupPolicyCannotSendAHiddenInvitationOrCreateWhileClosed() {
+        let intent = DesktopAccountIntent.create
+        XCTAssertEqual(intent.parameters(invite: "old-invitation", termsAccepted: true, policy: "open"), [
+            "intent": .string("create"), "termsAccepted": .bool(true),
+        ])
+        XCTAssertEqual(intent.parameters(invite: "old-invitation", termsAccepted: true, policy: "closed"), [
+            "intent": .string("existing"), "termsAccepted": .bool(true),
+        ])
+        XCTAssertFalse(DesktopAccountIntent.existing.needsInvitation(policy: "invite"))
+        XCTAssertFalse(intent.needsInvitation(policy: nil))
     }
 
     func testRelayMustBeReadyAndAuthorizedBeforeShowingItsAddress() throws {

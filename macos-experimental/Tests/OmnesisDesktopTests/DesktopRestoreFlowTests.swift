@@ -44,6 +44,26 @@ final class DesktopRestoreFlowTests: XCTestCase {
         )
     }
 
+    func testRestoreOffersOnlySignInWhenSignupIsClosed() async throws {
+        let fixture = Fixture()
+        let flow = DesktopRestoreBackupFlow(request: fixture.request)
+        let store = DesktopStore(startRuntime: false)
+        let json = #"{"phase":"accountRequired","mode":"home","signup":{"policy":"closed","acmeTermsUrl":"https://ca.example.com/terms"}}"#
+        store.state = try JSONDecoder().decode(DesktopState.self, from: Data(json.utf8))
+        flow.observeAccountContext(store.state)
+        try await DesktopSnapshotRenderer.render(
+            DesktopRestoreBackupView(flow: flow).environment(store),
+            name: "restore-account-signup-closed",
+            size: CGSize(width: 720, height: 700)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in with your existing Omnesis account.", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect account for restoration", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create an account", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invitation code or link", in: view))
+        }
+        XCTAssertFalse(fixture.calls.contains("connect"))
+    }
+
     func testCommittedBackupRenderDoesNotClaimStartupVerification() async throws {
         let fixture = Fixture()
         let flow = DesktopRestoreBackupFlow(request: fixture.request)

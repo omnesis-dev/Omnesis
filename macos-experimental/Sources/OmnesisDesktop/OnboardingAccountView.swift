@@ -25,11 +25,6 @@ struct DesktopSignInStep: View {
         store.state.signup?.policy == "closed"
     }
 
-    /// Closed sign-up only connects an existing account, whatever was chosen before.
-    private var effectiveIntent: DesktopAccountIntent {
-        closed ? .existing : intent
-    }
-
     private var terms: URL? {
         store.state.signup?.readableTermsURL
     }
@@ -59,7 +54,7 @@ struct DesktopSignInStep: View {
                         .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            } else if intent == .create, store.state.signup?.policy == "invite" {
+            } else if intent.needsInvitation(policy: store.state.signup?.policy) {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Invitation").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                         .accessibilityIdentifier("invitation-code-label")
@@ -88,8 +83,9 @@ struct DesktopSignInStep: View {
             }
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
                 Button {
-                    let invite = effectiveIntent == .create && store.state.signup?.policy == "invite" ? invitation : ""
-                    store.command("connect", params: effectiveIntent.parameters(invite: invite, termsAccepted: termsAccepted))
+                    store.command("connect", params: intent.parameters(
+                        invite: invitation, termsAccepted: termsAccepted, policy: store.state.signup?.policy
+                    ))
                 } label: {
                     // Progress lives in the button that started it.
                     HStack(spacing: DesktopDesignTokens.Space.small) {
