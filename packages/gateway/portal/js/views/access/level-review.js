@@ -210,23 +210,25 @@ function OverviewAccount({ rule, source, state }) {
     </span>
     ${data ? html`<span class="account-total">${overviewTotal("filters.preview.shared", data.visible)}</span>
       <span class="account-total">${overviewTotal("filters.preview.hidden", data.hidden)}
-        ${hint ? html`<svg class="account-info" onmouseenter=${() => setShowHint(!open)} width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-          <circle cx="8" cy="8" r="6.5"/><path stroke-width="1.5" d="M8 7v5M8 4v1.5"/>
-        </svg>` : null}
+        ${hint ? html`<span class="account-info" onMouseEnter=${() => setShowHint(true)} aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+            <circle cx="8" cy="8" r="6.5"/><path stroke-width="1.5" d="M8 7v5M8 4v1.5"/>
+          </svg>
+        </span>` : null}
       </span>` : preview.pending ? html`<span class="account-counting"><${CountingRecords} /></span>` : null}
   `;
   if (!policy) return html`<div class="account-columns">${summary}</div>`;
   return html`
     <div class="account-trigger" onMouseLeave=${() => setShowHint(false)}>
       <button type="button" class="account-columns" aria-expanded=${open} aria-controls=${id}
-        aria-describedby=${hint && !open ? id + "-hint" : undefined}
+        aria-describedby=${hint ? id + "-hint" : undefined}
         onClick=${() => { setShowHint(false); setOpen(value => !value); }}
-        onFocus=${event => setShowHint(Boolean(hint && !open && event.currentTarget.matches(":focus-visible")))}
+        onFocus=${event => setShowHint(Boolean(hint && event.currentTarget.matches(":focus-visible")))}
         onBlur=${() => setShowHint(false)}>
         ${summary}
         <svg class="account-chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
       </button>
-      ${hint && !open ? html`<span class="account-hint" id=${id + "-hint"} role="tooltip" hidden=${!showHint}>${hint}</span>` : null}
+      ${hint ? html`<span class="account-hint" id=${id + "-hint"} role="tooltip" hidden=${!showHint}>${hint}</span>` : null}
     </div>
     ${preview.error ? html`<${CountsUnavailable} onRetry=${preview.retry} />` : null}
     ${!open && data?.needsRepair ? html`<p role="alert">${t("filters.preview.repairIdentifiers")}</p>` : null}

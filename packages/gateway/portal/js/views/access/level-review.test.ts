@@ -606,6 +606,12 @@ test("edit overview keeps the rule and totals visible and discloses hidden reaso
   expect(overview.querySelector(".compact-filter-table")).not.toBeNull();
   expect(overview.textContent).toContain("outside the current window");
   expect(overview.textContent).toContain("Inspect hidden items");
+  expect(row.getAttribute("aria-describedby")).toBe(hint.id);
+  act(() => { row.querySelector(".account-info")!.dispatchEvent(new window.Event("mouseenter")); });
+  expect(hint.hidden).toBe(false);
+  act(() => { document.dispatchEvent(Object.assign(new window.Event("keydown"), { key: "Escape" })); });
+  expect(hint.hidden).toBe(true);
+  expect(row.getAttribute("aria-expanded")).toBe("true");
   await act(async () => row.click());
   expect(overview.querySelector(".compact-filter-table")).toBeNull();
   expect(api.previewSourceFilter).toHaveBeenCalledTimes(1);
