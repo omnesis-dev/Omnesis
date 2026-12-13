@@ -145,8 +145,12 @@ test("each architecture retains distinct unsigned app and complete native eviden
   const assembly = job.steps.find(
     (step) => step.name === "Assemble complete unsigned app and exercise bundled runtime",
   );
-  expect(assembly.run).toContain('cp macos/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"');
-  expect(assembly.run).toContain("--shell-app macos/build/Build/Products/Debug/Omnesis.app");
+  expect(assembly.run).toContain(
+    'cp macos-experimental/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"',
+  );
+  expect(assembly.run).toContain(
+    "--shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app",
+  );
   expect(assembly.run).toContain('--out "$RUNNER_TEMP/desktop-development/Omnesis.app"');
   expect(assembly.run).toContain('"$RUNNER_TEMP/Omnesis-development-unsigned.zip"');
   const renderedEvidence = uploads.find(
@@ -155,8 +159,8 @@ test("each architecture retains distinct unsigned app and complete native eviden
   expect(renderedEvidence.if).toBe("always()");
   expect(renderedEvidence.with.path.trim().split("\n")).toEqual([
     "/tmp/omnesis-macos-snapshots/",
-    "macos/build/DesktopTests.xcresult",
-    "macos/build/test-runner-signature-after.json",
+    "macos-experimental/build/DesktopTests.xcresult",
+    "macos-experimental/build/test-runner-signature-after.json",
     "evidence/readiness-diagnostics/",
   ]);
   expect(job.steps.find((step) => step.name === "Verify production network isolation").if).toBe(
@@ -213,7 +217,7 @@ test("desktop UI evidence can follow a completed Core failure but packaging requ
   expect(core).toMatchObject({
     name: "Test portable native models",
     "continue-on-error": true,
-    "working-directory": "macos",
+    "working-directory": "macos-experimental",
     run: "swift test --disable-automatic-resolution",
   });
   expect(core).not.toHaveProperty("if");
@@ -387,7 +391,9 @@ node() { printf '{}\\n'; }
 );
 
 test("external AX control app is reachable only from the testing scheme action", async () => {
-  const spec = parse(await readFile(new URL("../../macos/project.yml", import.meta.url), "utf8"));
+  const spec = parse(
+    await readFile(new URL("../../macos-experimental/project.yml", import.meta.url), "utf8"),
+  );
   const fixture = "OmnesisAXControlFixture";
   const source = "Tests/Fixtures/ExternalAXControlApp.swift";
   const target = spec.targets[fixture];
@@ -554,7 +560,7 @@ test.skipIf(process.platform === "win32").each([0, 23])(
     const root = await mkdtemp(join(tmpdir(), "omnesis-ax-status-"));
     try {
       await mkdir(join(root, "evidence/external-ax-control"), { recursive: true });
-      await mkdir(join(root, "macos"));
+      await mkdir(join(root, "macos-experimental"));
       const script = workflow.jobs["external-ax-control"].steps.find(
         (step) => step.id === "control-test",
       ).run;
@@ -573,7 +579,7 @@ node() { printf '{}\n'; }
 ` + script,
         ],
         {
-          cwd: join(root, "macos"),
+          cwd: join(root, "macos-experimental"),
           env: { PATH: "/usr/bin:/bin", CONTROL_XCODE_STATUS: String(status) },
           encoding: "utf8",
           timeout: 3000,
@@ -601,7 +607,7 @@ test("external AX result observation is always nonfatal and uses the retained re
     steps.findIndex((step) => step.name === "Upload diagnostic receipts and XCTest result"),
   );
   expect(steps.find((step) => step.id === "control-test")).not.toHaveProperty("continue-on-error");
-  expect(observation.run).toContain("macos/build/ExternalAXControl.xcresult");
+  expect(observation.run).toContain("macos-experimental/build/ExternalAXControl.xcresult");
 });
 
 test
@@ -621,7 +627,9 @@ test
     await mkdir(bin);
     await mkdir(directory, { recursive: true });
     if (mode !== "missing-result")
-      await mkdir(join(root, "macos/build/ExternalAXControl.xcresult"), { recursive: true });
+      await mkdir(join(root, "macos-experimental/build/ExternalAXControl.xcresult"), {
+        recursive: true,
+      });
     const qualification = '{"qualified":false,"reason":"original-test-failed"}\n';
     await writeFile(join(directory, "qualification.json"), qualification);
     const tool = join(root, "fake-tool.mjs");
@@ -695,7 +703,7 @@ if (args[1] === "help") {
       for (const args of queries)
         expect(args.slice(args.indexOf("--path"), args.indexOf("--path") + 2)).toEqual([
           "--path",
-          "macos/build/ExternalAXControl.xcresult",
+          "macos-experimental/build/ExternalAXControl.xcresult",
         ]);
       for (const args of queries.filter((args) => args.includes("--test-id"))) {
         expect(args.slice(args.indexOf("--test-id"), args.indexOf("--test-id") + 2)).toEqual([
@@ -751,7 +759,7 @@ test("native chrome audit is separately selected after the unprimed comparison a
   expect(upload.if).toBe("always()");
   expect(upload.with.path.trim().split(/\r?\n/u)).toEqual([
     "evidence/native-chrome-audit-control/",
-    "macos/build/NativeChromeAuditControl.xcresult/",
+    "macos-experimental/build/NativeChromeAuditControl.xcresult/",
   ]);
   expect(upload.with.name).toBe("macos-desktop-native-chrome-audit-control-${{ matrix.artifact }}");
 });
@@ -812,7 +820,7 @@ test.skipIf(process.platform === "win32").each([
         "test-results",
         "summary",
         "--path",
-        "macos/build/NativeChromeAuditControl.xcresult",
+        "macos-experimental/build/NativeChromeAuditControl.xcresult",
       ]);
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -826,7 +834,7 @@ test.skipIf(process.platform === "win32").each([0, 23])(
     const root = await mkdtemp(join(tmpdir(), "omnesis-native-chrome-status-"));
     try {
       const bin = join(root, "bin");
-      const macos = join(root, "macos");
+      const macos = join(root, "macos-experimental");
       await mkdir(bin);
       await mkdir(join(macos, "Tests/Support"), { recursive: true });
       await writeFile(join(bin, "node"), '#!/bin/sh\nexec "$CHROME_NODE" "$@"\n', { mode: 0o700 });

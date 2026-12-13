@@ -14,8 +14,8 @@ Native dependency lifecycle scripts run on that Mac. No compiler, Git checkout,
 host Node installation or host npm is required on the recipient's computer.
 
 ```sh
-xcodegen generate --spec macos/project.yml
-xcodebuild -project macos/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
+xcodegen generate --spec macos-experimental/project.yml
+xcodebuild -project macos-experimental/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
   -configuration Release -derivedDataPath /tmp/omnesis-desktop-build \
   CODE_SIGNING_ALLOWED=NO build
 node scripts/desktop/prepare-runtime.mjs \

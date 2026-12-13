@@ -27,8 +27,8 @@ export const PACKAGE_INPUTS = [
   "LICENSE",
   "THIRD_PARTY_NOTICES.md",
   "TRADEMARKS.md",
-  "macos/Tests/Composition/desktop-native-entry.mjs",
-  "macos/Tests/Composition/desktop-service-entry.mjs",
+  "macos-experimental/Tests/Composition/desktop-native-entry.mjs",
+  "macos-experimental/Tests/Composition/desktop-service-entry.mjs",
 ];
 
 // Qualification subprocess policy only; never written into the shipped runtime.
@@ -493,7 +493,7 @@ export async function buildNativePackage(
     "--analytics-cache",
     analyticsCache,
     "--runtime-exec",
-    join(scratch, "macos/build/Build/Products/Release/OmnesisRuntimeExec"),
+    join(scratch, "macos-experimental/build/Build/Products/Release/OmnesisRuntimeExec"),
     // An unsigned package build: a missing Tailscale helper is reported, not fatal.
     "--tailscale-helper-best-effort",
   ]);
@@ -511,7 +511,7 @@ export async function buildNativePackage(
     "--runtime",
     runtime,
     "--shell-app",
-    join(scratch, "macos/build/Build/Products/Release/Omnesis.app"),
+    join(scratch, "macos-experimental/build/Build/Products/Release/Omnesis.app"),
     "--out",
     app,
     "--arch",

@@ -4,7 +4,7 @@
 import AppKit
 import SwiftUI
 
-// The shared building blocks every page uses. `macos/DESIGN.md` describes when to use each.
+// The shared building blocks every page uses. `macos-experimental/DESIGN.md` describes when to use each.
 
 // MARK: - Page
 

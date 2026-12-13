@@ -15,7 +15,7 @@ building blocks from integration and qualification requirements.
 ## Boundaries
 
 The desktop runtime lives in `packages/cli/src/desktop/`. The native macOS shell
-lives in `macos/`. Local lifecycle operations use the bundled runtime; normal
+lives in `macos-experimental/`. Local lifecycle operations use the bundled runtime; normal
 source, search, device and conversation operations use gateway HTTPS APIs.
 Source-specific setup remains described by the provider registry. Native code
 must render the generic source protocol rather than branch on provider names.

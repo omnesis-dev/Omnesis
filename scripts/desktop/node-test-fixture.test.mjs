@@ -91,7 +91,10 @@ test("admitted native preflight selects the target architecture before staging s
   expect(run.mock.calls[0][0]).toBe("ssh");
   expect(run.mock.calls[0][1]).toEqual(["fixture-native-host", "uname -sm"]);
   expect(prepare).toHaveBeenCalledWith(
-    expect.objectContaining({ architecture: "arm64", output: join(f.root, "macos/.node-fixture") }),
+    expect.objectContaining({
+      architecture: "arm64",
+      output: join(f.root, "macos-experimental/.node-fixture"),
+    }),
   );
   run.mockReturnValueOnce({ status: 0, stdout: "Linux x86_64\n" });
   await expect(

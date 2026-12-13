@@ -182,7 +182,7 @@ try {
   imageId = images[0].Id;
   const entry = `set -euo pipefail
 mkdir -p "$OMNESIS_ACCOUNT_SOURCE_ROOT"
-tar -C /input --exclude=.git --exclude=.nx --exclude=node_modules --exclude=macos/build --exclude=macos/.node-fixture --exclude=macos/.codex-keychain-fixture --exclude=macos/.codex-backend-fixture --exclude=macos/.analytics-build-fixture -cf - . | tar -C "$OMNESIS_ACCOUNT_SOURCE_ROOT" -xf -
+tar -C /input --exclude=.git --exclude=.nx --exclude=node_modules --exclude=macos-experimental/build --exclude=macos-experimental/.node-fixture --exclude=macos-experimental/.codex-keychain-fixture --exclude=macos-experimental/.codex-backend-fixture --exclude=macos-experimental/.analytics-build-fixture -cf - . | tar -C "$OMNESIS_ACCOUNT_SOURCE_ROOT" -xf -
 cd "$OMNESIS_ACCOUNT_SOURCE_ROOT"
 node scripts/desktop/container-workspace.mjs
 exec timeout --foreground 900 npm run test:e2e -- packages/collector/src/e2e/desktop-account.e2e.test.ts`;

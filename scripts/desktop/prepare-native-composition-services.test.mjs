@@ -36,7 +36,7 @@ import {
 import {
   QA_SERVICE_MANIFEST_MAX_BYTES,
   readServiceMetadata,
-} from "../../macos/Tests/Composition/desktop-service-entry.mjs";
+} from "../../macos-experimental/Tests/Composition/desktop-service-entry.mjs";
 
 const posix = test.skipIf(process.platform === "win32");
 const roots = [],
@@ -416,7 +416,7 @@ test.skipIf(process.platform === "darwin" || process.platform === "win32")(
     await prepareNativeCompositionServices(input);
     const before = await inventoryBundle(input.output, "arm64");
     const result = await node([
-      join(input.output, "service/macos/Tests/Composition/desktop-service-entry.mjs"),
+      join(input.output, "service/macos-experimental/Tests/Composition/desktop-service-entry.mjs"),
       "start",
     ]);
     expect(result.code).toBe(1);

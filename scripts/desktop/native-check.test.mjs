@@ -196,9 +196,12 @@ python3() { if [ "\${1-}" = Tests/Support/capture-generated-test-schema.py ]; th
     }
     const result = mock(command, args, config);
     if (command === "ssh" && config.input?.includes("marker =")) {
-      mkdirSync(join(options.worktree, "macos/.node-fixture"), { recursive: true, mode: 0o700 });
+      mkdirSync(join(options.worktree, "macos-experimental/.node-fixture"), {
+        recursive: true,
+        mode: 0o700,
+      });
       writeFileSync(
-        join(options.worktree, "macos/.node-fixture/node"),
+        join(options.worktree, "macos-experimental/.node-fixture/node"),
         `#!/bin/sh
 printf '%s\\n' "$1" >> "$FIXTURE_CAPTURE.node"
 if [ "$1" = --input-type=module ]; then
@@ -232,7 +235,11 @@ fi
         "summary",
         "--path",
       ]);
-      const directory = join(options.worktree, "macos", args.at(-1) + ".filtered-hosted");
+      const directory = join(
+        options.worktree,
+        "macos-experimental",
+        args.at(-1) + ".filtered-hosted",
+      );
       expect(statSync(directory).mode & 0o777).toBe(0o700);
       for (const file of ["summary.json", "receipt.json"])
         expect(statSync(join(directory, file)).mode & 0o777).toBe(0o600);
@@ -367,7 +374,7 @@ posixTest(
     expect(readFileSync(capture, "utf8").split("\0")).toEqual([
       "test",
       "--package-path",
-      "macos",
+      "macos-experimental",
       "--filter",
       filter,
       "",
@@ -376,7 +383,7 @@ posixTest(
     expect(readFileSync(capture, "utf8").split("\0")).toEqual([
       "test",
       "--package-path",
-      "macos",
+      "macos-experimental",
       "",
     ]);
   },
@@ -400,10 +407,10 @@ posixTest("claims a private scratch directory before syncing the native sources"
   const syncs = calls.filter((call) => call.command === "rsync");
   // The desktop package links the shared Swift client, so the logic lane carries it too.
   expect(syncs.map((call) => call.args.at(-2))).toEqual([
-    expect.stringMatching(/\/macos\/$/),
+    expect.stringMatching(/\/macos-experimental\/$/),
     expect.stringMatching(/\/ios\/$/),
   ]);
-  expect(calls.at(-1).options.input).toContain("swift test --package-path macos");
+  expect(calls.at(-1).options.input).toContain("swift test --package-path macos-experimental");
 });
 
 posixTest("an occupied unclaimed directory is refused before any rsync", () => {
@@ -423,7 +430,7 @@ posixTest("a claimed scratch cannot redirect source sync through a symbolic link
   const unrelated = join(root, "unrelated");
   mkdirSync(unrelated);
   writeFileSync(join(unrelated, "keep.txt"), "unrelated data");
-  symlinkSync(unrelated, join(options.worktree, "macos"));
+  symlinkSync(unrelated, join(options.worktree, "macos-experimental"));
   const calls = [];
   expect(() => runNativeCheck(options, runner(calls))).toThrow(/ssh failed/);
   expect(calls).toHaveLength(1);
@@ -481,8 +488,8 @@ posixTest("UI tests use ad-hoc Debug signing without a paid team identity", () =
 posixTest("real rsync preserves a remote filespec with spaces and quotes", () => {
   const { options, root } = fixture();
   const source = join(root, "source");
-  mkdirSync(join(source, "macos"), { recursive: true });
-  writeFileSync(join(source, "macos", "Package.swift"), "// fixture package\n");
+  mkdirSync(join(source, "macos-experimental"), { recursive: true });
+  writeFileSync(join(source, "macos-experimental", "Package.swift"), "// fixture package\n");
   mkdirSync(join(source, "ios"), { recursive: true });
   const ssh = join(root, "fixture-ssh");
   writeFileSync(ssh, '#!/bin/sh\nshift\nexec /bin/sh -c "$*"\n', { mode: 0o700 });
@@ -498,7 +505,7 @@ posixTest("real rsync preserves a remote filespec with spaces and quotes", () =>
       : mock(command, args, config);
   const worktree = join(root, "scratch with 'quote'");
   runNativeCheck({ ...options, worktree }, run, source);
-  expect(readFileSync(join(worktree, "macos", "Package.swift"), "utf8")).toBe(
+  expect(readFileSync(join(worktree, "macos-experimental", "Package.swift"), "utf8")).toBe(
     "// fixture package\n",
   );
 });
@@ -613,8 +620,11 @@ python3() { return 0; }
 `,
       { mode: 0o600 },
     );
-    const node = join(options.worktree, "macos/.node-fixture/node");
-    mkdirSync(join(options.worktree, "macos/.node-fixture"), { recursive: true, mode: 0o700 });
+    const node = join(options.worktree, "macos-experimental/.node-fixture/node");
+    mkdirSync(join(options.worktree, "macos-experimental/.node-fixture"), {
+      recursive: true,
+      mode: 0o700,
+    });
     writeFileSync(
       node,
       `#!/bin/sh
@@ -643,7 +653,7 @@ esac
       (call) =>
         call.command === "ssh" &&
         call.options.input?.includes(
-          "exec macos/.node-fixture/node package-source/source/scripts/desktop/native-package.mjs",
+          "exec macos-experimental/.node-fixture/node package-source/source/scripts/desktop/native-package.mjs",
         ),
     );
     if (packageMode) {
@@ -745,7 +755,7 @@ posixTest.each([0, 19])(
     );
     expect(remote.args[1]).toContain("'compile-tests'");
     const result = args[args.indexOf("-resultBundlePath") + 1];
-    const receipt = join(fixture.worktree, "macos", result + ".compilation.txt");
+    const receipt = join(fixture.worktree, "macos-experimental", result + ".compilation.txt");
     expect(existsSync(receipt)).toBe(buildStatus === 0);
     if (buildStatus === 0) {
       expect(readFileSync(receipt, "utf8")).toContain("scope=debug-test-compilation\n");

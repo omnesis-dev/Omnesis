@@ -31,7 +31,7 @@ import {
   parseCompositionResource,
   preflightCompositionProfile,
   reserveCompositionIntent,
-} from "../../macos/Tests/Composition/desktop-native-entry.mjs";
+} from "../../macos-experimental/Tests/Composition/desktop-native-entry.mjs";
 import { prepareNativeCompositionFixture } from "./prepare-native-composition-fixture.mjs";
 import { inventoryBundle } from "./native-inventory.mjs";
 import { NODE_RUNTIME } from "./node-runtime.mjs";

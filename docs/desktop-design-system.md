@@ -8,7 +8,7 @@ remain explicit even when the presentation is compact.
 
 ## Implementation
 
-The presentation foundation is in `macos/Sources/OmnesisDesktop/`:
+The presentation foundation is in `macos-experimental/Sources/OmnesisDesktop/`:
 
 - `DesktopTheme.swift`: paired semantic colors, owning-window appearance,
   native sheet backgrounds, group sections and occasional cards.

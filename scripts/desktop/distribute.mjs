@@ -106,7 +106,7 @@ export async function distribute({
       entitlements.set(
         bundle,
         await expandEntitlements(
-          fileURLToPath(new URL(`../../macos/${file}`, import.meta.url)),
+          fileURLToPath(new URL(`../../macos-experimental/${file}`, import.meta.url)),
           team,
           join(temporary, file),
         ),
@@ -134,7 +134,10 @@ export async function distribute({
     await mkdir(join(app, dirname(CAPTURE_AGENT_PLIST)), { recursive: true });
     await expandEntitlements(
       fileURLToPath(
-        new URL(`../../macos/LaunchAgents/${basename(CAPTURE_AGENT_PLIST)}`, import.meta.url),
+        new URL(
+          `../../macos-experimental/LaunchAgents/${basename(CAPTURE_AGENT_PLIST)}`,
+          import.meta.url,
+        ),
       ),
       team,
       join(app, CAPTURE_AGENT_PLIST),
