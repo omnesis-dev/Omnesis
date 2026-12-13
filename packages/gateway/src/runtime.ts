@@ -2635,6 +2635,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           storageKey: storageEncryption.watchDbKey,
           signals: gatewaySyncPhaseSignals({ syncStatus, importFlows }),
           tunables: watchTunables,
+          wakeDrain: () => scheduler.kickPeriodic("watchV2.materialize.tick"),
+          wakeEvaluation: () => scheduler.kickPeriodic("watchV2.evaluate.tick"),
         }),
       )
     : null;

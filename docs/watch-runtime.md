@@ -31,6 +31,11 @@ Two scheduler tasks, both on the main runner, both writing `watch.db`:
 - **`watchV2.evaluate.tick`** runs each active watch over its own cursor into
   that journal.
 
+The first document or newly committed analytics page wakes an idle drain.
+Further arrivals share its active cadence. A drain that commits new journal
+events wakes evaluation immediately. The periodic timers still handle recovery,
+deferred enrichment and time-based rules without incoming traffic.
+
 They hold separate connections, and they take turns through a shared lease
 rather than meeting in SQLite's busy handler: `better-sqlite3` is synchronous,
 so the loser of a write race would block the event loop rather than yield.
