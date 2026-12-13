@@ -13,6 +13,8 @@ const log = createLogger("gateway:subscriptions:push");
 /** Pending watch decisions use the same durable content-free wake and claim path as Answers. */
 export class WatchApprovalNotifier {
   private draining: Promise<void> | null = null;
+  private requested = false;
+
   constructor(
     private readonly deps: {
       db: Db;
@@ -24,12 +26,22 @@ export class WatchApprovalNotifier {
   ) {}
 
   drain(): Promise<void> {
-    if (this.draining) return this.draining;
-    const run = this.run();
-    this.draining = run.finally(() => {
-      this.draining = null;
-    });
+    // A second approval can settle while the first publication awaits the
+    // writer. Re-read after that batch so it need not wait for a sweep.
+    this.requested = true;
+    this.draining ??= this.drainRequested();
     return this.draining;
+  }
+
+  private async drainRequested(): Promise<void> {
+    try {
+      while (this.requested) {
+        this.requested = false;
+        await this.run();
+      }
+    } finally {
+      this.draining = null;
+    }
   }
 
   private async run(): Promise<void> {

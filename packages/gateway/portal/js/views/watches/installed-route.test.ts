@@ -12,7 +12,12 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
+import { SUBSCRIPTION_APPROVAL } from "./approval-fixture.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+const signals = vi.hoisted(() => ({ emit: (_topic: string | null) => {} }));
+vi.mock("../../lib/portal-signals.js", async (importOriginal) =>
+  (await import("../../lib/portal-signals-fake.js")).mockPortalSignals(await importOriginal(), signals));
 
 vi.mock("../../api.js", () => ({
   deleteWatchV2Watch: vi.fn(),
@@ -539,7 +544,7 @@ describe("one watch's screen, mounted", () => {
     vi.mocked(listSubscriptionApprovals).mockResolvedValueOnce({ approvals: [], nextCursor: null, stepUpRequired: true });
     const approved = { id: "approval-1", subscriptionId: DISCLOSURE.subscriptionId, status: "approved", revision: 1 };
     vi.mocked(approveSubscriptionApproval).mockResolvedValueOnce({ approval: approved });
-    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: approved });
+    vi.mocked(getSubscriptionApproval).mockResolvedValueOnce({ approval: { ...SUBSCRIPTION_APPROVAL, id: "approval-1" } }).mockResolvedValue({ approval: approved });
     vi.mocked(getWatchV2Watch).mockResolvedValue({ watch: WATCH });
     await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval: { id: "approval-1", status: "pending" } } });
     const approve = [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Approve with passkey");
@@ -552,10 +557,56 @@ describe("one watch's screen, mounted", () => {
   test("an older gateway that does not say approving needs a passkey keeps the plain button", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    vi.mocked(getSubscriptionApproval).mockResolvedValueOnce({ approval: { ...SUBSCRIPTION_APPROVAL, id: "approval-1" } });
     await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval: { id: "approval-1", status: "pending" } } });
     const labels = [...host.querySelectorAll("button")].map((node) => node.textContent?.trim());
     expect(labels).toContain("Approve watch");
     expect(labels).not.toContain("Approve with passkey");
+  });
+
+  test("a watch deep link shows the Claude destination and confirms it with the watch", async () => {
+    const deliverTo = { kind: "claude_task", watchId: WATCH.id, triggerId: "trig_example01", awaitingOwner: true };
+    const approval = { ...SUBSCRIPTION_APPROVAL, deliverTo };
+    vi.mocked(getSubscriptionApproval).mockResolvedValueOnce({ approval });
+    vi.mocked(approveSubscriptionApproval).mockResolvedValueOnce({ approval: { ...approval, status: "approved", deliverTo: { ...deliverTo, awaitingOwner: false } } });
+    await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval } });
+    expect(text()).toContain(deliverTo.triggerId);
+    expect(host.querySelector(".watch-pause-button")).toBeNull();
+    const approve = [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Approve watch and task");
+    expect(approve).toBeTruthy();
+    await act(async () => approve!.click());
+    await settle();
+    expect(approveSubscriptionApproval).toHaveBeenCalledWith(approval.id, {}, { stepUpAnnounced: false });
+  });
+
+  test("a decision made on another surface removes both buttons without a reload", async () => {
+    const approval = { ...SUBSCRIPTION_APPROVAL, deliverTo: { kind: "claude_task", watchId: WATCH.id, triggerId: "trig_example02", awaitingOwner: true } };
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval });
+    await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval } });
+    expect(host.querySelector(".privacy-approval-actions")).not.toBeNull();
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: { ...approval, status: "denied", resolvedBy: "hook" } });
+    signals.emit("watches");
+    await settle();
+    expect(host.querySelector(".privacy-approval-actions")).toBeNull();
+    expect(text()).toContain("Declined by your approval service");
+    expect(host.querySelector(".watch-approval-destination")?.textContent).toContain("task (inactive)");
+    expect(text()).not.toContain("Not confirmed yet");
+  });
+
+  test("a newly requested instruction change appears while the watch is open", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    vi.mocked(getWatchInstructions).mockResolvedValue({ instructions: "Summarize.", change: null });
+    await mount();
+    const change = { id: "new", requestedAt: 1_777_000_000_000, instructions: "Draft the update." };
+    vi.mocked(getWatchInstructions).mockResolvedValue({ instructions: "Summarize.", change });
+    signals.emit("watches");
+    await settle();
+    expect(text()).toContain(change.instructions);
+    vi.mocked(getWatchInstructions).mockResolvedValue({ instructions: "Summarize.", change: null });
+    signals.emit(null);
+    await settle();
+    expect(text()).not.toContain(change.instructions);
   });
 
   test("an instruction change is decided from the top of the page and the watch is read again", async () => {

@@ -6,33 +6,15 @@
 // marked nav item leads. Pure, so every mark's label and link can be checked
 // without rendering the portal. The answer itself comes from `useAttention`.
 
+import { t } from "./i18n.js";
+import { formatNumber } from "./locale-format.js";
+
 export const WAITING_DEVICES_PATH = "/portal/settings/devices";
 export const WAITING_ACCESS_PATH = "/portal/settings/access";
 
-const SENTENCES = {
-  devices: [
-    "A device is waiting for your approval to pair to this gateway.",
-    (n) => `${n} devices are waiting for your approval to pair to this gateway.`,
-  ],
-  access: [
-    "An agent is waiting for your approval to connect.",
-    (n) => `${n} agents are waiting for your approval to connect.`,
-  ],
-  answers: [
-    "An answer is waiting for your review.",
-    (n) => `${n} answers are waiting for your review.`,
-  ],
-  watches: [
-    "A watch is waiting for your approval.",
-    (n) => `${n} watch decisions are waiting for your approval.`,
-  ],
-};
-
-/** The sentence for `count` waiting items of `topic`; empty when none wait. */
+/** The sentence for a waiting topic, shared by visible notices and sidebar marks. */
 export function attentionText(topic, count) {
-  if (!(count > 0)) return "";
-  const [one, several] = SENTENCES[topic];
-  return count === 1 ? one : several(count);
+  return count > 0 ? t(`access.attention.${topic}`, { count, number: formatNumber(count) }) : "";
 }
 
 /** The sentences for every topic of `topics` with something waiting, as one label. */

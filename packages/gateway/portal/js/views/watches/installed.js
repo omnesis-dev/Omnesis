@@ -28,12 +28,7 @@ import { CallerMark, externalAgentConnectionName, externalAgentNarrativeName } f
 import { RowActionMenu } from "../../components/row-action-menu.js";
 import { WatchSettingsView } from "./settings.js";
 import { WatchInstructionChangeCard, useWatchInstructions } from "./watch-instructions.js";
-import {
-  approvalClaudeTask,
-  resolveSubscriptionApprovalRequest,
-  useWatchApprovalStepUp,
-  watchApproveLabel,
-} from "./approval.js";
+import { SubscriptionApprovalRoute } from "./approval.js";
 import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { DocChip } from "../../components/doc-chip.js";
@@ -422,32 +417,6 @@ export function watchAppName(disclosure) {
     ?? watchAgentName(disclosure);
 }
 
-/**
- * A new watch an agent asked for, at the top of its page while the owner has
- * not decided: the same two answers the request's own page offers, and a link
- * to that page for the whole request.
- */
-function WatchApprovalDecisionCard({ agentName, approvalId, busy, error, onApprove, onDeny, stepUp = false }) {
-  const href = `/portal/watches/approvals/${encodeURIComponent(approvalId)}`;
-  return html`<section class="watch-decision" aria-labelledby="watch-decision-new-title">
-    <header class="watch-decision-head">
-      <${WatchNeedsApprovalMark} />
-      <h2 id="watch-decision-new-title">${t("watches.decision.newTitle", { agent: agentName ?? t("watches.settings.theAgent") })}</h2>
-      <p class="watch-decision-lede">${t("watches.decision.newLede")}</p>
-    </header>
-    <div class="watch-decision-actions">
-      <button type="button" class="btn-primary" disabled=${Boolean(busy)} onClick=${onApprove}>
-        ${watchApproveLabel({ busy: busy === "approve", stepUp })}
-      </button>
-      <button type="button" class="btn-secondary" disabled=${Boolean(busy)} onClick=${onDeny}>
-        ${busy === "deny" ? t("watches.decision.declining") : t("watches.decision.deny")}
-      </button>
-      <a class="watch-link" href=${href} onClick=${plainNavigation(href)}>${t("watches.decision.fullRequest")}</a>
-    </div>
-    ${error ? html`<p class="access-error" role="alert">${error}</p>` : null}
-  </section>`;
-}
-
 /** The watch's management actions that are not its pause: revoke, delete the record, remove. */
 function watchManageItems({ disclosure, onRevoke, onPurge, onRemove }) {
   const items = [];
@@ -489,12 +458,6 @@ export function InstalledWatchDetail({
   // The page's one read of the watch's instructions (useWatchInstructions),
   // shared by the decision at the top and the row in Delivery settings.
   instructions = null,
-  // A new watch's decision, taken from its own page.
-  onDecideWatch = null,
-  decidingWatch = null,
-  // Approving the watch asks for the passkey here, so the button says so.
-  approvalStepUp = false,
-  decideWatchError = null,
   tab = "activity",
   // The journal event the Technical tab has selected, from the address.
   seq = null,
@@ -530,7 +493,6 @@ export function InstalledWatchDetail({
   const status = displayedWatchStatus(watch);
   const canPause = Boolean(onTogglePause) && watchPausable(watch) && disclosure?.status !== "pending_approval";
   const manageItems = watchManageItems({ disclosure, onRevoke, onPurge, onRemove });
-  const approvalId = disclosure?.status === "pending_approval" ? disclosure.approval?.id ?? null : null;
   const auditHref = disclosure ? watchAuditHref(watch.id) : null;
   return html`<div class="privacy-conversation-detail privacy-subscription-detail">
     <header class="privacy-detail-header watch-detail-header">
@@ -564,12 +526,6 @@ export function InstalledWatchDetail({
           : null}
       </div>
     </header>
-    ${approvalId && onDecideWatch
-      ? html`<${WatchApprovalDecisionCard} agentName=${agentName} approvalId=${approvalId}
-          busy=${decidingWatch} error=${decideWatchError}
-          stepUp=${approvalStepUp}
-          onApprove=${() => onDecideWatch(approvalId, "approve")} onDeny=${() => onDecideWatch(approvalId, "deny")} />`
-      : null}
     <${WatchInstructionChangeCard} agentName=${agentName ?? t("watches.settings.theAgent")} instructions=${instructions} />
     ${watch.note || drifted
       ? html`<div class=${`privacy-banner warning${drifted ? " watch-drift-banner" : ""}`}>
@@ -658,6 +614,16 @@ export function InstalledWatchDetail({
  * screen's own read — the listing counts them and carries none.
  */
 export function InstalledWatchRoute({ watch, tab = "activity", seq = null }) {
+  // Every entry point must review the same evidence and any Claude task
+  // before approval. The short disclosure alone cannot confirm its destination.
+  const disclosure = watchDisclosure(watch);
+  if (disclosure?.status === "pending_approval" && disclosure.approval?.id) {
+    return html`<${SubscriptionApprovalRoute} key=${disclosure.approval.id} approvalId=${disclosure.approval.id} />`;
+  }
+  return html`<${WatchActivityRoute} watch=${watch} tab=${tab} seq=${seq} />`;
+}
+
+function WatchActivityRoute({ watch, tab, seq }) {
   const [currentWatch, setCurrentWatch] = useState(watch);
   const [firings, setFirings] = useState([]);
   const [firingsLoading, setFiringsLoading] = useState(true);
@@ -696,16 +662,12 @@ export function InstalledWatchRoute({ watch, tab = "activity", seq = null }) {
   // Pause and Resume show once `/status` says the gateway serves them, and go
   // again if the route answers 404 anyway.
   const [ownerPause, setOwnerPause] = useState(false);
-  const [decidingWatch, setDecidingWatch] = useState(null);
-  const [decideWatchError, setDecideWatchError] = useState(null);
   const watchId = currentWatch.id;
   const disclosure = watchDisclosure(currentWatch);
   const subscriptionId = disclosure?.subscriptionId ?? null;
   // A decided change alters what the list and the sidebar count, so the watch
   // is read again for its announced pending change.
   const instructions = useWatchInstructions(watchId, { onDecided: () => rereadWatch() });
-  const approvalStepUp = useWatchApprovalStepUp(disclosure?.status === "pending_approval");
-
   useEffect(() => {
     let live = true;
     getStatus()
@@ -824,30 +786,6 @@ export function InstalledWatchRoute({ watch, tab = "activity", seq = null }) {
     }
   }
 
-  async function decideWatch(approvalId, action) {
-    if (decidingWatch) return;
-    setDecidingWatch(action);
-    setDecideWatchError(null);
-    try {
-      const resolved = await resolveSubscriptionApprovalRequest(approvalId, action, undefined, {
-        stepUpAnnounced: action === "approve" && approvalStepUp,
-      });
-      if (!mounted.current) return;
-      if (resolved.status === "denied") {
-        navigate("/portal/watches");
-        return;
-      }
-      if (resolved.status === "approved" && approvalClaudeTask(resolved)?.awaitingOwner) {
-        setDecideWatchError(t("watches.decision.taskUnconfirmed"));
-      }
-      await rereadWatch();
-    } catch (err) {
-      if (mounted.current) setDecideWatchError(errorMessage(err));
-    } finally {
-      if (mounted.current) setDecidingWatch(null);
-    }
-  }
-
   async function revoke() {
     if (!subscriptionId) return;
     setConfirmRevoke(false);
@@ -953,10 +891,6 @@ export function InstalledWatchRoute({ watch, tab = "activity", seq = null }) {
       onTogglePause=${ownerPause ? togglePause : null}
       pausing=${pausing}
       instructions=${instructions}
-      onDecideWatch=${decideWatch}
-      decidingWatch=${decidingWatch}
-      decideWatchError=${decideWatchError}
-      approvalStepUp=${approvalStepUp}
     />
     <${ConfirmModal}
       open=${confirmRevoke}

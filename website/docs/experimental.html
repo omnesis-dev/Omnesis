@@ -3352,17 +3352,18 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           support it. An agent that cannot be pushed to is not offered watches at all.
         </p>
         <p>
-          Watches need the Watches Lab feature on and
-          <strong>Let agents keep watches</strong> turned on in the Answer section of the agent's
-          access level; it is off by default. It requires Answer over every source, because the
-          agent learns what a watch saw only by asking Answer about the firing. An agent that
-          declares Events support in its requests, or that Omnesis recognises as delivering Events
-          without declaring them (ChatGPT does this), then gets six tools:
-          <code>create_watch</code> (one sentence describing what to watch for, and optionally the
-          purpose it is for and what to do when it fires), <code>list_watches</code>,
-          <code>get_watch</code>, <code>update_watch</code> (pause or resume, or change what to do
-          when it fires), <code>delete_watch</code> and <code>test_watch_route</code>. It sees and
-          changes only the watches its own connection created.
+          Turn on Watches in Omnesis Lab. In <strong>Settings → Access</strong>, create or edit the
+          agent’s access level and choose how to approve watches in the
+          <strong>Watches</strong> step. The default is <strong>No watches</strong>. Watches require
+          Answer over every source without filters, including new sources, because the agent learns
+          what a watch saw only by asking Answer about the firing. An agent that declares Events
+          support in its requests, or that Omnesis recognises as delivering Events without declaring
+          them (ChatGPT does this), then gets six tools: <code>create_watch</code> (one sentence
+          describing what to watch for, and optionally the purpose it is for and what to do when it
+          fires), <code>list_watches</code>, <code>get_watch</code>,
+          <code>update_watch</code> (pause or resume, or change what to do when it fires),
+          <code>delete_watch</code> and <code>test_watch_route</code>. It sees and changes only the
+          watches its own connection created.
         </p>
         <p>
           Turning a sentence into a watch uses the <strong>Watch compiler</strong> model, or the
@@ -3411,9 +3412,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         </p>
         <p>
           Anything waiting for your decision, a new watch or a change to one, is listed first on the
-          Watches page and marked <strong>Needs approval</strong>, and the Watches entry in the
-          portal's sidebar shows that a decision is waiting. Opening the watch puts the decision at
-          the top of its page, above its activity.
+          Watches page and marked <strong>Needs approval</strong>. From another portal page, choose
+          <strong>Review watches</strong> to open the waiting watch or, when several need a
+          decision, the list. Review the expected activity and any Claude task before approving. A
+          proposed instruction change appears above the watch’s activity.
         </p>
         <p>
           On a gateway that asks for your passkey before administrative changes (see

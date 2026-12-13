@@ -151,6 +151,16 @@ describe("what is read, by feature", () => {
     expect(api.listSubscriptionApprovals).not.toHaveBeenCalled();
   });
 
+  test("a single watch decision links to its watch until a second watch needs review", async () => {
+    api.getWatchPendingDecisions.mockResolvedValue({ total: 1, watchIds: ["one"] });
+    await show({ watches: true });
+    expect(seen.watches.watchId).toBe("one");
+    api.getWatchPendingDecisions.mockResolvedValue({ total: 2, watchIds: ["one", "two"] });
+    signals.emit("watches");
+    await settle();
+    expect(seen.watches.watchId).toBeNull();
+  });
+
   test("a gateway that counts watch decisions is read once for new watches and instruction changes", async () => {
     api.getWatchPendingDecisions.mockResolvedValue({ newWatches: 1, instructionChanges: 2, total: 3 });
     await show({ watches: true });

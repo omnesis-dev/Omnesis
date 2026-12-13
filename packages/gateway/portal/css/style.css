@@ -21487,3 +21487,25 @@ div.privacy-watch-audit-row:hover {
   justify-content: start;
 }
 .add-source-settings-rows { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-1) 0 var(--space-2); }
+
+.waiting-approvals:empty { display: none; }
+.waiting-approvals { display: grid; gap: 6px; flex: none; margin-bottom: 16px; }
+.waiting-approvals .access-pending {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.waiting-approvals .access-pending-review { min-height: 36px; }
+@media (max-width: 600px) {
+  .waiting-approvals .access-pending { padding: 8px 10px; }
+  .waiting-approvals .access-pending-review { min-height: 44px; max-width: 140px; white-space: normal; }
+}
+.watch-review-condition {
+  margin: 0 0 16px;
+  border-left: 3px solid var(--border);
+  padding: 4px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}

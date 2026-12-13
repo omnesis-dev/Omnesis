@@ -572,6 +572,7 @@ export const content = {
   "content.watches.instructions.approvalHeading": "Cosa farà l'agente quando scatta",
   "content.watches.instructions.approvalNote": "Sono le parole dell'agente stesso. Le legge solo chiedendo a Omnesis di un'attivazione, e modificarle richiede di nuovo la tua approvazione.",
   "content.watches.approval.incomplete": "La risposta dell'approvazione era incompleta.",
+  "content.watches.approval.inactiveTask": "Attività Claude richiesta (non attiva)",
   "content.watches.approval.deliversToAria": "Consegna a",
   "content.watches.approval.deliversToClaude": "Consegna a un'attività pianificata Claude",
   "content.watches.approval.deliversToClaudeDescPrefix": "L'agente chiede che ogni attivazione avvii l'attività Claude ",
