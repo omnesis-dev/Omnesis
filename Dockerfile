@@ -102,9 +102,9 @@ RUN if [ "$TARGETPLATFORM" != "$BUILDPLATFORM" ]; then export NPM_CI_ATTEMPT_TIM
        --include-workspace-root=false \
     && rm -rf /app/node_modules/typescript \
     && rm -f /app/node_modules/.bin/tsc /app/node_modules/.bin/tsserver
-# The patches in patches/ change runtime behavior (among them, libsignal's
-# console dumps of whole session records, ratchet private keys included), so
-# the shipped tree carries every one. patch-package comes from the workspace
+# The patches in patches/ change runtime behavior (among them, the platform
+# Baileys advertises when pairing WhatsApp with full history), so the shipped
+# tree carries every one. patch-package comes from the workspace
 # install, mounted for this step only; a patch that no longer applies fails the
 # build.
 RUN --mount=type=bind,from=workspace-install,source=/app/node_modules,target=/opt/patch-tooling/node_modules \

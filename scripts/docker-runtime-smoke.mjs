@@ -168,8 +168,8 @@ function assertOmnesisBinary(target) {
 
 /**
  * Every file `patches/` rewrites ships byte-identical to the patched workspace
- * copy. An unpatched libsignal, for one, prints whole session records (ratchet
- * private keys included) to the daemon's log.
+ * copy. An unpatched Baileys, for one, advertises a platform WhatsApp refuses
+ * for full-history pairing.
  */
 function assertPatchedDependencies(target) {
   const expected = patchedFiles(fileURLToPath(new URL("..", import.meta.url)));

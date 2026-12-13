@@ -355,8 +355,8 @@ function hasRehydratableKeyData(value: Record<string, unknown>): boolean {
  * Deliberately not a per-type shape check. Exactly two fragments have a shape
  * Omnesis itself depends on: credentials, checked separately above, and an
  * app-state sync key, which this module rehydrates through protobuf before
- * returning it. Everything else is libsignal's own state — written by its
- * `serialize()`, read by its `deserialize()`, never inspected in between.
+ * returning it. Everything else is libsignal's own state — written and read
+ * by libsignal, never inspected in between.
  *
  * A table describing those shapes is a second copy of a third-party format that
  * moves between releases, and it was wrong in both directions at once: it
@@ -368,8 +368,8 @@ function hasRehydratableKeyData(value: Record<string, unknown>): boolean {
  * to understand it.
  *
  * Note that Baileys' own `SignalDataTypeMap` types a session as `Uint8Array`,
- * which is where the mistaken table came from. The runtime stores what
- * `SessionRecord.serialize()` returns, so the declaration cannot be trusted as
+ * which is where the mistaken table came from. The runtime stores libsignal's
+ * `{_sessions, version}` JSON record, so the declaration cannot be trusted as
  * a description of what reaches disk.
  */
 function isValidSignalFragment(filename: string, value: unknown): boolean {

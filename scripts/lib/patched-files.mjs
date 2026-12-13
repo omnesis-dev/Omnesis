@@ -8,8 +8,7 @@
  * patch-package applies these patches to the workspace install, and the
  * runtime images apply them again to the production tree they ship. A shipped
  * file whose digest differs from the patched workspace copy carries upstream
- * behavior the patch exists to remove. One of those patches removes libsignal's
- * console dumps of whole session records, ratchet private keys included.
+ * behavior the patch exists to remove.
  */
 
 import { createHash } from "node:crypto";
