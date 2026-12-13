@@ -56,7 +56,7 @@
     "ical.js": "^2.2.1",
     "jszip": "^3.10.2",
     "linkedom": "^0.18.15",
-    "mammoth": "^1.13.0",
+    "mammoth": "^1.13.1",
     "postal-mime": "^2.7.4",
     "turndown": "^7.2.5",
     "unpdf": "^2.2.3",
