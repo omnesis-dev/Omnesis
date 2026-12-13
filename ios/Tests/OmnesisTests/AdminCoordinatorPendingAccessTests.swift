@@ -83,10 +83,11 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
         return read
     }
 
-    func testPrivacyBadgeIgnoresStaleReadsAndAnUnpairedGateway() async {
+    func testPrivacyBadgeIgnoresStaleReadsAndAnUnpairedGateway() async throws {
         let session = HeldSession()
         let coord = AdminCoordinator()
-        coord.installPrivacyPreviewClient(PrivacyClient(baseURL: URL(string: "https://gateway.example")!, token: "test", session: session))
+        let url = try XCTUnwrap(URL(string: "https://gateway.example"))
+        coord.installPrivacyPreviewClient(PrivacyClient(baseURL: url, token: "test", session: session))
         let before = Task { await coord.refreshPrivacyPendingCount() }
         let first = await waitFor { session.arrived == 1 }
         XCTAssertTrue(first)

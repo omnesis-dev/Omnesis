@@ -159,11 +159,9 @@ final class PrivacyWatchDecisionTests: XCTestCase {
     }
 
     func testApprovalServiceNamedInDetailAndAudit() throws {
-        let cases: [(String, PrivacyWatchDecision, AuditTimelineTone)] = [
-            ("approved", .hookApproved, .done),
-            ("denied", .hookDenied, .kept),
-        ]
-        for (status, decision, tone) in cases {
+        for status in ["approved", "denied"] {
+            let decision: PrivacyWatchDecision = status == "approved" ? .hookApproved : .hookDenied
+            let tone: AuditTimelineTone = status == "approved" ? .done : .kept
             let extra = #","resolvedBy":"hook""#
             let detail = try decode(status: status, extra: extra)
             let row = try summary(extra, status: status)
