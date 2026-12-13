@@ -137,6 +137,8 @@ export interface AnalyticsReplicaHooks {
 }
 
 export interface AnalyticsIngestPageResult {
+  /** Only a new commit appends a page. A receipt replay returns the old counts. */
+  watchPageAppended?: boolean;
   rejected?: true;
   reason?: "parameters";
   ingested: number;
@@ -1042,7 +1044,12 @@ export class AnalyticsTableManager {
             };
           }
           await p.conn.run("COMMIT");
-          return { ingested, deleted, streamRekeyed };
+          return {
+            ingested,
+            deleted,
+            streamRekeyed,
+            watchPageAppended: !!page.watchCapture && records.length > 0,
+          };
         } catch (error) {
           try {
             await p.conn.run("ROLLBACK");

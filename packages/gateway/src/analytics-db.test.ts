@@ -126,9 +126,13 @@ afterEach(async () => {
 describe("the Watch analytics outbox", () => {
   test("live admission captures only pages ingested while Watches is on", async () => {
     let active = false;
+    let wakes = 0;
     db.enableWatchOutbox(
       () => false,
       () => active,
+      () => {
+        wakes += 1;
+      },
     );
     const ingest = (id: string) =>
       db.ingestPage({
@@ -136,14 +140,17 @@ describe("the Watch analytics outbox", () => {
         schema: testSchema,
         sourceId: "synthetic:account",
         streamId: "device-a",
+        receipt: { pageId: id, ordinal: 0, cursorRow: "member-a", digest: id },
         records: [{ id, date: "2026-03-01", metric_type: "invented", value: 1, unit: null }],
       });
     await ingest("off-before");
     expect((await db.readWatchOutbox({ pageSeq: 0, rowOffset: 0 }, 10)).rows).toEqual([]);
     active = true;
     await ingest("on");
+    await ingest("on"); // Returning the stored receipt adds no page.
     active = false;
     await ingest("off-after");
+    expect(wakes).toBe(1);
     active = true;
     const batch = await db.readWatchOutbox({ pageSeq: 0, rowOffset: 0 }, 10);
     expect(batch.rows.map((entry) => entry.row.id)).toEqual(["on"]);
