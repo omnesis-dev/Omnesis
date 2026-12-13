@@ -179,6 +179,18 @@ describe("keeping tickets", () => {
     expect(state.streams["watch-1"]).toMatchObject({ ticket: OTHER_TICKET, cursor: "c1_5_0" });
   });
 
+  it("does not bind queued notices to a different gateway reusing the watch id", () => {
+    const read = applyHelperLine(streaming(), firing("firing-1", "c1_5_0"), NOW);
+    const rebound = withTicket(
+      read,
+      { ...issued, ticket: OTHER_TICKET, resource: issued.resource + "?team=other" },
+      NOW,
+    );
+    expect(rebound.state.pending).toEqual([]);
+    expect(rebound.state.statuses["watch-1"]).toBeUndefined();
+    expect(rebound.state.streams["watch-1"].cursor).toBe(issued.cursor);
+  });
+
   it("keeps a stopped stream stopped when the same ticket is seen again", () => {
     const stopped = applyHelperLine(
       streaming(),
@@ -503,6 +515,13 @@ describe("watch status line", () => {
     expect(statusLine("c", approved.statuses.c, null, at)).toBe("Omnesis: Watch c · active");
   });
 
+  it("links a pending change to the watch's instruction review", () => {
+    const status = { label: "Bulletin", state: "approved", instructions: "pending" };
+    expect(statusLine("watch 1", status, "https://gateway.example.com", at)).toContain(
+      "Review https://gateway.example.com/portal/watches/watch%201/instructions",
+    );
+  });
+
   it("links an approval waiting for the owner to its page", () => {
     const state = applyHelperLine(
       emptyDelivery(NOW),
@@ -551,6 +570,24 @@ describe("decisions on held answers", () => {
     );
     state = markAnnounced(state, ["evt_decided"], NOW);
     expect(applyHelperLine(state, decided, NOW).pending).toEqual([]);
+  });
+
+  it("keeps the decision wake through pending checks returned as Claude Code JSON", () => {
+    const input = { taskId: "task-1" };
+    for (const status of ["pending", "approval_required", "unknown"]) {
+      const result = JSON.stringify({ ...input, status });
+      for (const value of [result, { ...input, status }, [{ type: "text", text: result }]]) {
+        expect(collectedAnswerTask(ANSWER_STATUS_TOOL, input, value, false)).toBeNull();
+      }
+    }
+    for (const status of ["released", "released_with_reductions", "denied"]) {
+      const result = JSON.stringify({ ...input, status });
+      expect(collectedAnswerTask(ANSWER_STATUS_TOOL, input, result, false)).toBe("task-1");
+      expect(
+        collectedAnswerTask(ANSWER_STATUS_TOOL, { taskId: "other" }, result, false),
+      ).toBeNull();
+    }
+    expect(collectedAnswerTask(ANSWER_STATUS_TOOL, input, [], false)).toBeNull();
   });
 
   it("drops the decision once the session collected the answer itself, before or after it arrives", () => {
