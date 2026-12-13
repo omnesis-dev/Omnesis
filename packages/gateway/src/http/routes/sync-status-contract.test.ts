@@ -44,6 +44,9 @@ function memberReports(): SyncStatusRegistry {
   }
 }
 
+// v0.7.0 through v0.9.0 already used this exact GET and Page<SourceSyncStatus>
+// (ios/Sources/Omnesis/Transport/AdminClient.swift, listSyncStatuses).
+// The fixture also covers current clients' member notices.
 test("GET /admin/sync/status serves the native clients' member notices and page envelope", async () => {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-sync-status-"));
   const db = createFreshTestDatabase(join(dir, "gateway.db"));
