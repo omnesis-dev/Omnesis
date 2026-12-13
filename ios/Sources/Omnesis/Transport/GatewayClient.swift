@@ -23,6 +23,7 @@ extension RouteHealingSession: URLSessionLike {}
 ///   - POST `/documents/reconcile`                whole-library snapshot deletion
 ///   - GET  `/sync-state/<sourceId>`             fetch a source's cursor
 ///   - POST `/sync-state/<sourceId>`             save a source's cursor
+///   - POST `/sync-state/<sourceId>/meta`        publish identity without advancing sync
 ///   - POST `/sync-state/<sourceId>/lease`       claim replica deletion authority
 public final class GatewayClient: Sendable {
     public let baseURL: URL
@@ -242,6 +243,20 @@ public final class GatewayClient: Sendable {
         _ = try await perform(
             method: "POST", path: "/sync-state/\(encoded)", authRequired: true, body: body
         )
+    }
+
+    /// Phone sources have a single account, so the family shares its identity.
+    func setSourceIdentity(sourceId: String, label: String, icon: String) async throws {
+        struct Identity: Encodable {
+            let label: String
+            let icon: String
+            let family: SourceFamilyDescriptor
+        }
+        let body = Identity(label: label, icon: icon, family: SourceFamilyDescriptor(icon: icon, label: label))
+        let (_, response) = try await perform(
+            method: "POST", path: "/sync-state/\(percentEncodePath(sourceId))/meta", authRequired: true, body: body
+        )
+        if (response as? HTTPURLResponse)?.statusCode == 404 { throw Error.notFound }
     }
 
     /// Claim or renew this device's lease for a replicated source. A device
