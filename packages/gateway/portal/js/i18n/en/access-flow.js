@@ -53,8 +53,8 @@ export const accessFlow = {
   "access.flow.release.unreviewedInfo":
     "The agent can only see data from allowed records, but no privacy reviewer checks the answer.",
   "access.flow.watches.off": "No watches",
-  "access.flow.watches.policy": "Yes, the privacy policy decides each watch",
-  "access.flow.watches.ask": "Yes, and I approve every watch",
+  "access.flow.watches.policy": "Follow the privacy policy",
+  "access.flow.watches.ask": "Ask me for every watch",
   "access.flow.watches.needsEverySource":
     "Agents learn what a watch saw only by asking Answer, so watches need Answer to use every source, including new ones.",
   "access.flow.watches.needsUnfiltered":

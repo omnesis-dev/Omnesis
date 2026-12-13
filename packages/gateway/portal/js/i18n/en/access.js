@@ -1713,7 +1713,7 @@ export const access = {
   "access.grant.readsNoSource": "{capability} would not be able to read any source.",
   "access.grant.keepsWatchesPolicy": "Keeps watches your privacy policy allows",
   "access.grant.keepsWatchesApproved": "Keeps watches you approve",
-  "access.grant.watchesNeedAnswer": "Watches needs Answer over every source: the agent learns what a watch saw only by asking Answer.",
+  "access.grant.watchesNeedAnswer": "Watches require Answer for all sources. The agent uses Answer to ask what matched.",
   "access.grant.choosePolicyOrUnreviewed": "Choose a privacy policy for Answer, or explicitly choose unreviewed release.",
   "access.grant.chooseOnePermission": "Choose at least one permission.",
 
