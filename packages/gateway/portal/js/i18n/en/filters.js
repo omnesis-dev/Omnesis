@@ -104,8 +104,9 @@ export const filters = {
   "filters.overview.hidden": "Hidden",
   "filters.overview.hide": "Hide matches",
   "filters.overview.share": "Share only matches",
-  "filters.overview.older": { one: "{n} record wasn’t refreshed and stays hidden.", other: "{n} records weren’t refreshed and stay hidden." },
-  "filters.overview.unmatched": { one: "{n} record couldn’t be matched and stays hidden.", other: "{n} records couldn’t be matched and stay hidden." },
+  "filters.preview.older": { one: "{n} record is missing up-to-date details for this filter, so agents can’t see it.", other: "{n} records are missing up-to-date details for this filter, so agents can’t see them." },
+  "filters.preview.coverage": "What does this sync cover?",
+  "filters.preview.unmatched": { one: "Omnesis can’t tell whether {n} record matches this filter, so it stays hidden.", other: "Omnesis can’t tell whether {n} records match this filter, so they stay hidden." },
   "filters.preview.shared": { one: "{n} shared", other: "{n} shared" },
   "filters.preview.hidden": { one: "{n} hidden", other: "{n} hidden" },
 

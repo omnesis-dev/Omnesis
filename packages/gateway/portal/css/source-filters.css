@@ -46,6 +46,16 @@ p > .source-filter-spinner,
   color: var(--text-primary);
   font-size: 13px;
 }
+.filter-sync-coverage summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding-block: 4px;
+  width: fit-content;
+}
+.filter-sync-coverage p {
+  max-width: 68ch;
+  color: var(--text-secondary);
+}
 .source-filter-unchecked p {
   margin: 0;
 }

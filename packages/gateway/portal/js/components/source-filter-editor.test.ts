@@ -240,7 +240,7 @@ const searchOf = (many: string) =>
     `.source-filter-picker[aria-label="Choose ${many}"] input[type=search]`,
   )!;
 
-test("the selected table, counts and the gateway's hidden-record sentence, with no separate review page", async () => {
+test("the selected table, counts and one explanation for hidden records, with no separate review page", async () => {
   const saved = { ...policy, rules: [{ action: "share", match: [room("missing-room")] }] };
   await mount({ savedPolicy: saved });
   expect(host.textContent).toContain("Retired room");
@@ -248,7 +248,7 @@ test("the selected table, counts and the gateway's hidden-record sentence, with 
   expect(host.querySelector(".source-filter-counts")?.textContent).toContain("12 shared8 hidden");
   expect(
     [...host.querySelectorAll(".source-filter-unchecked p")].map((line) => line.textContent),
-  ).toEqual(["3 items cannot be checked and will be hidden.", "3 records can’t be matched to a room and stay hidden."]);
+  ).toEqual(["Omnesis can’t tell whether 3 records match this filter, so they stay hidden."]);
   expect(host.textContent).not.toContain("Review this filter");
   expect(host.textContent).not.toMatch(/finish syncing|couldn.t be checked|Preparing/u);
   expect(host.querySelectorAll("details")).toHaveLength(0);
@@ -266,8 +266,8 @@ test("both hidden-record sentences show when both counts are not zero, and neith
     [...host.querySelectorAll(".source-filter-unchecked p")].map((line) => line.textContent),
   ).toEqual([
     "315 items cannot be checked and will be hidden.",
-    "312 older items could not be resynced and stay hidden from agents using this filter.",
-    "3 records can’t be matched to a room and stay hidden.",
+    "312 records are missing up-to-date details for this filter, so agents can’t see them.",
+    "Omnesis can’t tell whether 3 records match this filter, so they stay hidden.",
   ]);
   act(() => render(null, host));
   api.previewSourceFilter.mockImplementation(async (id: string, p: typeof policy) =>

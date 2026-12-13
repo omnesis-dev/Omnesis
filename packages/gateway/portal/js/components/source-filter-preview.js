@@ -127,22 +127,25 @@ function UncheckedRecords({ sourceId, policy }) {
   </div>`;
 }
 
-/**
- * The gateway's sentences about records a filter keeps hidden whatever it
- * says: those too old to carry what the filter needs, and those whose detail
- * is unknown. Each appears only when its count is not zero.
- */
+/** Explain each reason once. Show a combined count only when both reasons apply. */
 export function HiddenRecordLines({ data, policy }) {
   const [open, setOpen] = useState(false);
-  const lines = [data?.tooOldText, data?.unmatchedText].filter(
-    (line) => typeof line === "string" && line.trim(),
-  );
-  const unchecked = (data?.tooOld ?? 0) + (data?.unmatched ?? 0);
+  const older = data?.tooOld ?? 0;
+  const unmatched = data?.unmatched ?? 0;
+  const unchecked = older + unmatched;
+  const lines = [
+    older > 0 ? t("filters.preview.older", { count: older, n: formatNumber(older) }) : data?.tooOldText,
+    unmatched > 0 ? t("filters.preview.unmatched", { count: unmatched, n: formatNumber(unmatched) }) : data?.unmatchedText,
+  ].filter((line) => typeof line === "string" && line.trim());
   if (!unchecked && !lines.length && !data?.needsRepair) return null;
   return html`<div class="source-filter-unchecked">
     ${data?.needsRepair ? html`<p role="alert">${t("filters.preview.repairIdentifiers")}</p>` : null}
-    ${unchecked > 0 ? html`<p><strong>${t("filters.unchecked.hidden", { count: unchecked, n: formatNumber(unchecked) })}</strong></p>` : null}
+    ${older > 0 && unmatched > 0 ? html`<p><strong>${t("filters.unchecked.hidden", { count: unchecked, n: formatNumber(unchecked) })}</strong></p>` : null}
     ${lines.map((line) => html`<p key=${line}>${line}</p>`)}
+    ${older > 0 && data.rereadLimit ? html`<details class="filter-sync-coverage">
+      <summary>${t("filters.preview.coverage")}</summary>
+      <p>${data.rereadLimit}</p>
+    </details>` : null}
     ${policy && unchecked > 0 ? html`<button type="button" class="btn-secondary" aria-expanded=${open} onClick=${() => setOpen((value) => !value)}>${t(open ? "filters.unchecked.close" : "filters.unchecked.inspect")}</button>` : null}
     ${open && policy ? html`<${UncheckedRecords} key=${JSON.stringify(policy)} sourceId=${data.sourceId} policy=${policy} />` : null}
   </div>`;

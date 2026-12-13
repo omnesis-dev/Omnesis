@@ -104,8 +104,9 @@ export const filters = {
   "filters.overview.hidden": "Nascosti",
   "filters.overview.hide": "Nascondi le corrispondenze",
   "filters.overview.share": "Condividi solo le corrispondenze",
-  "filters.overview.older": { one: "{n} elemento non è stato aggiornato e resta nascosto.", other: "{n} elementi non sono stati aggiornati e restano nascosti." },
-  "filters.overview.unmatched": { one: "Non è stato possibile associare {n} elemento, che resta nascosto.", other: "Non è stato possibile associare {n} elementi, che restano nascosti." },
+  "filters.preview.older": { one: "Per {n} elemento mancano dati aggiornati per applicare il filtro, quindi gli agenti non possono vederlo.", other: "Per {n} elementi mancano dati aggiornati per applicare il filtro, quindi gli agenti non possono vederli." },
+  "filters.preview.coverage": "Cosa include questa sincronizzazione?",
+  "filters.preview.unmatched": { one: "Omnesis non può stabilire se {n} elemento corrisponde al filtro, quindi lo mantiene nascosto.", other: "Omnesis non può stabilire se {n} elementi corrispondono al filtro, quindi li mantiene nascosti." },
   "filters.preview.shared": { one: "{n} condiviso", other: "{n} condivisi" },
   "filters.preview.hidden": { one: "{n} nascosto", other: "{n} nascosti" },
 
