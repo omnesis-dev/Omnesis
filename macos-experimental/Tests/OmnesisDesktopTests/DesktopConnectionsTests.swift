@@ -603,7 +603,105 @@ final class DesktopConnectionsTests: XCTestCase {
     }
 }
 
+// MARK: ChatGPT account and answer-model selection over the shared Apple transport
+
+extension DesktopConnectionsTests {
+    private nonisolated static let chatGPTStatus = """
+    {"type":"codex","status":"ok","loggedIn":true,"configured":true,
+     "runtime":{"source":"bundled","command":"codex","supported":true},
+     "models":["fictional-reader","fictional-chat"],"modelRoles":{"fictional-reader":["ocr"],"fictional-chat":["agent"]},
+     "modelDetails":[{"id":"retired","recommended":true},{"id":"fictional-chat","name":"Fictional Chat"}]}
+    """
+
+    private nonisolated static func answerOverview(_ kind: String) -> String {
+        let provider = kind == "codex" ? "Codex" : "Local"
+        let model = kind == "codex" ? "fictional-chat" : "fictional-local"
+        return """
+        {"capabilities":[],"installed":[],"catalog":[],
+         "assignmentDisplays":{"agent":{"providerId":"\(kind)","providerLabel":"\(provider)","modelName":"\(model)","available":true,"configured":true}},
+         "inference":{"backends":{},"codex":\(chatGPTStatus),"allowRemoteInference":\(kind == "codex"),
+                      "assignments":{"agent":{"kind":"\(kind)","model":"\(model)","available":true}}}}
+        """
+    }
+
+    func testChatGPTSignInLeavesAnotherAnswerModelAloneUntilAnExplicitSwitch() async throws {
+        let reads = AuthorizationLookupCount()
+        let script = ScriptedDesktopHTTP { request in
+            switch (request.httpMethod, request.url?.path) {
+            case ("POST", "/admin/inference/codex/refresh"): return Self.chatGPTStatus
+            case ("GET", "/admin/models"): return Self.answerOverview(reads.next() == 1 ? "local" : "codex")
+            case ("GET", "/admin/model-credentials"): return #"{"items":[]}"#
+            case ("PATCH", "/admin/config"):
+                let inference = try XCTUnwrap(Self.body(request)["inference"] as? [String: Any])
+                XCTAssertEqual(inference["allowRemoteInference"] as? Bool, true)
+                XCTAssertEqual(inference["assignments"] as? [String: String], ["agent": "codex/fictional-chat"])
+                return #"{"ok":true}"#
+            default: throw URLError(.unsupportedURL)
+            }
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let current = try JSONDecoder().decode(ModelsOverview.self, from: Data(Self.answerOverview("local").utf8))
+        let model = DesktopAISettingsModel(context: DesktopAPIContext(api: fixture.api, id: 1), overview: current)
+        try await model.finishChatGPTSignIn()
+        XCTAssertNil(model.chatGPTAnswerModel)
+        XCTAssertEqual(model.overview?.inference.assignments["agent"]?.model, "fictional-local")
+        XCTAssertEqual(model.chatGPTRecommendation, "fictional-chat")
+        do {
+            try await model.useChatGPT(confirmedReplacement: "retired")
+            XCTFail("A recommendation that changed while confirmation was open must be reviewed again")
+        } catch DesktopAISettingsModel.ConnectFailure.noModels {}
+        XCTAssertFalse(script.requests.contains { $0.httpMethod == "PATCH" })
+        try await model.useChatGPT(confirmedReplacement: "fictional-chat")
+        XCTAssertEqual(model.chatGPTAnswerModel, "fictional-chat")
+        XCTAssertEqual(script.requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+        XCTAssertFalse(script.requests.contains { $0.url?.path == "/admin/inference/codex/agent" })
+    }
+
+    func testRetiredLibraryRejectsALateChatGPTConfirmationWithoutSendingIt() async throws {
+        let script = ScriptedDesktopHTTP { _ in throw URLError(.unsupportedURL) }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        let current = try JSONDecoder().decode(ModelsOverview.self, from: Data(Self.answerOverview("local").utf8))
+        let model = DesktopAISettingsModel(context: context, overview: current)
+        let target = try XCTUnwrap(model.chatGPTRecommendation)
+        context.invalidate()
+        do {
+            try await model.useChatGPT(confirmedReplacement: target)
+            XCTFail("A dismissed library cannot change an answer model")
+        } catch is CancellationError {}
+        XCTAssertTrue(script.requests.isEmpty)
+    }
+
+    func testFirstChatGPTSignInUsesConditionalAssignmentAndNeverReplacesAConcurrentChoice() async throws {
+        for winner in ["codex", "local"] {
+            let script = ScriptedDesktopHTTP { request in
+                switch (request.httpMethod, request.url?.path) {
+                case ("POST", "/admin/inference/codex/refresh"): return Self.chatGPTStatus
+                case ("POST", "/admin/inference/codex/agent"):
+                    XCTAssertEqual(try Self.body(request)["model"] as? String, "fictional-chat")
+                    if winner == "local" { throw ScriptedDesktopHTTP.Conflict() }
+                    return #"{"ok":true}"#
+                case ("GET", "/admin/models"): return Self.answerOverview(winner)
+                case ("GET", "/admin/model-credentials"): return #"{"items":[]}"#
+                default: throw URLError(.unsupportedURL)
+                }
+            }
+            let fixture = try makeAPI(script: script)
+            defer { fixture.cleanup() }
+            let model = DesktopAISettingsModel(context: DesktopAPIContext(api: fixture.api, id: 1))
+            try await model.finishChatGPTSignIn()
+            XCTAssertEqual(model.overview?.inference.assignments["agent"]?.kind, winner)
+            XCTAssertEqual(model.chatGPTAnswerModel, winner == "codex" ? "fictional-chat" : nil)
+            XCTAssertEqual(script.requests.filter { $0.url?.path == "/admin/inference/codex/agent" }.count, 1)
+            XCTAssertFalse(script.requests.contains { $0.httpMethod == "PATCH" })
+        }
+    }
+}
+
 private final class ScriptedDesktopHTTP: @unchecked Sendable {
+    struct Conflict: Error {}
     private let lock = NSLock()
     private var seen: [URLRequest] = []
     let reply: (URLRequest) throws -> String
@@ -662,10 +760,18 @@ private final class DesktopFixtureURLProtocol: URLProtocol {
             let host = try XCTUnwrap(request.url?.host)
             let script = try XCTUnwrap(Self.registry.script(host: host))
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer invented-token")
-            let body = try script.respond(request)
+            let body: String
+            let status: Int
+            do {
+                body = try script.respond(request)
+                status = 200
+            } catch is ScriptedDesktopHTTP.Conflict {
+                body = #"{"error":"Already assigned"}"#
+                status = 409
+            }
             let response = try XCTUnwrap(HTTPURLResponse(
                 url: request.url!,
-                statusCode: 200,
+                statusCode: status,
                 httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/json"]
             ))

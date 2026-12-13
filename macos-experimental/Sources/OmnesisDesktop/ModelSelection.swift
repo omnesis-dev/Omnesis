@@ -173,9 +173,13 @@ enum DesktopModelSelection {
         return choices.filter { seen.insert($0.id).inserted }
     }
 
-    /// The model ChatGPT recommends for answers, else its first one.
+    /// A recommendation can only select a model the signed-in runtime offers for answers.
     static func recommendedChatGPTModel(_ codex: CodexBackendStatus) -> String? {
-        codex.modelDetails?.first(where: { $0.recommended == true })?.id ?? codex.models.first
+        guard codex.configured, codex.loggedIn, codex.status == "ok", codex.runtime?.supported == true else { return nil }
+        let candidates = codex.models.filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && codex.modelRoles?[$0]?.contains("agent") == true
+        }
+        return codex.modelDetails?.first(where: { $0.recommended == true && candidates.contains($0.id) })?.id ?? candidates.first
     }
 }
 
@@ -206,7 +210,7 @@ struct DesktopAIReadiness: Equatable {
                 brandId: display.providerId
             )
         }
-        if let codex = overview.inference.codex, codex.loggedIn, codex.status == "ok", codex.runtime?.supported == true,
+        if let codex = overview.inference.codex,
            DesktopModelSelection.recommendedChatGPTModel(codex) != nil {
             return .init(state: .chooseChatGPTModel, provider: "ChatGPT", brandId: "openai")
         }

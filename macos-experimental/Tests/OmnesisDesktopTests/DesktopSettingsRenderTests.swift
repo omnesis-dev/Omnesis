@@ -79,7 +79,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
 
     private static func overview(chatGPTSignedIn: Bool, answering: Bool) throws -> ModelsOverview {
         let displays = answering ? """
-        {"agent":{"providerId":"openai","providerLabel":"ChatGPT","modelName":"fictional-chat-5","available":true,"configured":true},
+        {"agent":{"providerId":"codex","providerLabel":"Codex","modelName":"fictional-chat-5","available":true,"configured":true},
          "embedder":{"providerId":"local","providerLabel":"On this Mac","modelName":"fictional-embed","available":true,"configured":true}}
         """ : "{}"
         let assignments = answering ? """
@@ -278,6 +278,34 @@ final class DesktopSettingsRenderTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-use-for-answers", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("chatgpt-actions", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("chatgpt-signing-out", in: view))
+        }
+    }
+
+    func testActiveChatGPTPlanReportsTheActualModelWithoutOfferingToSetItAgain() async throws {
+        let store = try store()
+        let model = try DesktopAISettingsModel(context: nil, overview: Self.overview(chatGPTSignedIn: true, answering: true))
+        try await render(DesktopChatGPTSignInPage(model: model), store: store, name: "ai-chatgpt-active") { view in
+            XCTAssertTrue(try self.text("Answering with fictional-chat-5.", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chatgpt-use-for-answers", in: view))
+        }
+    }
+
+    func testSignedInPlanWithoutAnAnswerModelDoesNotOfferAnEmptySwitch() async throws {
+        let store = try store()
+        let status = CodexBackendStatus(
+            configured: true, status: "ok", loggedIn: true, runtime: CodexRuntimeStatus(supported: true),
+            models: ["fictional-reader"], modelRoles: ["fictional-reader": ["ocr"]]
+        )
+        let overview = ModelsOverview(
+            assignmentDisplays: [:], capabilities: [], inference: InferenceOverview(backends: [:], codex: status, assignments: [:]),
+            catalog: [], installed: []
+        )
+        let model = DesktopAISettingsModel(context: nil, overview: overview)
+        XCTAssertNil(model.chatGPTRecommendation)
+        XCTAssertEqual(model.readiness?.state, .notSet)
+        try await render(DesktopChatGPTSignInPage(model: model), store: store, name: "ai-chatgpt-no-model") { view in
+            XCTAssertTrue(try self.text("No ChatGPT model is available for answers right now.", in: view))
+            XCTAssertNil(try? DesktopAccessibilityDriver.element("chatgpt-use-for-answers", in: view))
         }
     }
 

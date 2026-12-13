@@ -253,6 +253,11 @@ staging and assembling that app. The distribution script rejects Debug or
 unstamped app/helper builds before signing or making a DMG; the Debug example
 above is for isolated development QA.
 
+In Settings → AI, signing in to ChatGPT chooses an available answer model only
+when no other model is assigned. To replace your current model, choose **Use for
+answers** and confirm the switch. The ChatGPT page shows which model answers
+and tells you when your plan has no available answer model.
+
 Managed ChatGPT sign-in uses a dedicated canonical Codex home and strict macOS
 Keychain credential storage. Concurrent workers share that credential namespace
 while keeping separate workspaces and state directories. A legacy plaintext
