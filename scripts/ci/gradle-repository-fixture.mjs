@@ -22,6 +22,12 @@ import { ownedProcessCleanupReceipt } from "../../packages/platform/src/owned-pr
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const GROUP_PATH = "dev/omnesis/fixture/runtime-probe";
+// The plugin marker Gradle looks up for `id("dev.omnesis.fixture.runtime-probe")`.
+const PLUGIN_ID = "dev.omnesis.fixture.runtime-probe";
+const MARKER = `${PLUGIN_ID}.gradle.plugin`;
+// A repository request that never succeeds must fail well before the CI
+// wrapper's silence limit stops the build with nothing but thread dumps.
+const STALL_SHARE = 4;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 export function pinnedDistribution(properties) {
@@ -64,6 +70,59 @@ const REPOSITORIES = [
   ["https://maven-central.storage-download.googleapis.com/maven2", "mirror"],
   ["https://plugins.gradle.org/m2", "plugins"],
 ];
+
+const RETRY_PROPERTIES = {
+  tentatives: "org.gradle.internal.repository.max.tentatives",
+  backoffMs: "org.gradle.internal.repository.initial.backoff",
+  connectMs: "org.gradle.internal.http.connectionTimeout",
+  readMs: "org.gradle.internal.http.socketTimeout",
+};
+
+/**
+ * The longest one repository request can keep Gradle silent under the committed
+ * retry settings. Gradle makes `tentatives` tries, sleeping `backoff` before the
+ * second and twice as long before each later one; each try may spend the
+ * connect limit and then the read limit. `unansweredSeconds` is the case of a
+ * server that accepts the connection and never answers.
+ */
+export function repositoryRequestBudget(properties) {
+  const values = {};
+  const lines = [];
+  for (const [key, name] of Object.entries(RETRY_PROPERTIES)) {
+    const line = properties.match(
+      new RegExp(`^systemProp\\.${name.replaceAll(".", "\\.")}=(\\d+)[ \\t]*$`, "m"),
+    );
+    if (!line || Number(line[1]) < 1)
+      throw new Error(`gradle.properties must set systemProp.${name}`);
+    values[key] = Number(line[1]);
+    lines.push(line[0].trim());
+  }
+  const { tentatives, backoffMs, connectMs, readMs } = values;
+  const backoffSeconds = (backoffMs * (2 ** (tentatives - 1) - 1)) / 1000;
+  return {
+    tentatives,
+    backoffSeconds,
+    unansweredSeconds: (tentatives * readMs) / 1000 + backoffSeconds,
+    worstSeconds: (tentatives * (connectMs + readMs)) / 1000 + backoffSeconds,
+    lines,
+  };
+}
+
+/** The silence limit scripts/ci/gradlew.sh applies by default. */
+export function stallLimitSeconds(wrapper) {
+  const limit = wrapper.match(/^stall_limit="\$\{OMNESIS_GRADLE_STALL_SECONDS:-(\d+)\}"$/m)?.[1];
+  if (!limit) throw new Error("The CI Gradle wrapper must declare its default stall limit");
+  return Number(limit);
+}
+
+/** Refuse retry settings that let one failing request approach the stall limit. */
+export function assertRequestBudget(budget, stallSeconds) {
+  assert.ok(
+    budget.worstSeconds * STALL_SHARE <= stallSeconds,
+    `One failing repository request may keep Gradle silent for ${budget.worstSeconds} s, ` +
+      `more than 1/${STALL_SHARE} of the ${stallSeconds} s stall limit`,
+  );
+}
 
 /** Gradle defaults and documentation differ only in the final slash. */
 export function repositoryRole(address) {
@@ -118,11 +177,35 @@ export async function repositoryServer() {
     }
     const [, role, relative] = match;
     const base = `${GROUP_PATH}/${scenario.version}/runtime-probe-${scenario.version}`;
-    const suffix = relative.startsWith(base) ? relative.slice(base.length) : "unknown";
-    const kind = suffix.startsWith(".pom") ? "pom" : suffix.startsWith(".jar") ? "jar" : "other";
+    const marker = `${GROUP_PATH}/${MARKER}/${scenario.version}/${MARKER}-${scenario.version}`;
+    const markerRequest = relative.startsWith(marker);
+    const suffix = markerRequest
+      ? relative.slice(marker.length)
+      : relative.startsWith(base)
+        ? relative.slice(base.length)
+        : "unknown";
+    const kind = markerRequest
+      ? suffix.startsWith(".pom")
+        ? "marker"
+        : "other"
+      : suffix.startsWith(".pom")
+        ? "pom"
+        : suffix.startsWith(".jar")
+          ? "jar"
+          : "other";
     let status = scenario[role]?.[kind] ?? 404;
+    if (status === "hang") {
+      // Accept the request and never answer, like a repository stuck behind a
+      // load balancer: only Gradle's read limit ends each try.
+      requests.push({ role, kind, method: request.method, status });
+      return;
+    }
     let body = Buffer.alloc(0);
-    if (status === 200 && kind === "pom") {
+    if (status === 200 && kind === "marker") {
+      body = Buffer.from(
+        `<project><modelVersion>4.0.0</modelVersion><groupId>${PLUGIN_ID}</groupId><artifactId>${MARKER}</artifactId><version>${scenario.version}</version><packaging>pom</packaging><dependencies><dependency><groupId>dev.omnesis.fixture</groupId><artifactId>runtime-probe</artifactId><version>${scenario.version}</version></dependency></dependencies></project>`,
+      );
+    } else if (status === 200 && kind === "pom") {
       body = Buffer.from(
         `<project><modelVersion>4.0.0</modelVersion><groupId>dev.omnesis.fixture</groupId><artifactId>runtime-probe</artifactId><version>${scenario.version}</version></project>`,
       );
@@ -213,7 +296,10 @@ async function boundedGradle(project, gradleUserHome, args) {
     signals.emit("SIGTERM");
   };
   for (const name of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(name, stop);
-  const deadline = setTimeout(stop, 120_000);
+  // Above the slowest case, a request that is never answered under the committed
+  // retry settings, and far below what it would take if they let it approach
+  // the CI wrapper's silence limit.
+  const deadline = setTimeout(stop, 180_000);
   try {
     const code = await runCheckCommand("bash", [join(ROOT, "scripts/ci/gradlew.sh"), ...args], {
       cwd: project,
@@ -240,6 +326,13 @@ export async function verifyRepositories() {
     "utf8",
   );
   const pin = pinnedDistribution(properties);
+  const buildPropertiesPath = join(ROOT, "android/gradle.properties");
+  const buildProperties = readFileSync(buildPropertiesPath, "utf8");
+  const budget = repositoryRequestBudget(buildProperties);
+  assertRequestBudget(
+    budget,
+    stallLimitSeconds(readFileSync(join(ROOT, "scripts/ci/gradlew.sh"), "utf8")),
+  );
   const prepared = preparedDistribution(
     process.env.GRADLE_USER_HOME || join(homedir(), ".gradle"),
     pin,
@@ -260,6 +353,12 @@ export async function verifyRepositories() {
     `Repository fixture provenance: ${JSON.stringify({
       stage: "before",
       settingsSha256: hash(settings),
+      buildPropertiesSha256: hash(buildProperties),
+      requestBudget: {
+        tentatives: budget.tentatives,
+        unansweredSeconds: budget.unansweredSeconds,
+        worstSeconds: budget.worstSeconds,
+      },
       fixtureScriptSha256: scriptHash,
       ciWrapperSha256: ciWrapperHash,
       wrapperHashes,
@@ -286,21 +385,21 @@ export async function verifyRepositories() {
     writeFileSync(join(project, "settings.gradle.kts"), settings);
     for (const name of includedModules(settings))
       mkdirSync(join(project, name), { recursive: true });
-    writeFileSync(
-      join(project, "build.gradle"),
-      `configurations { probe }
+    const buildScript = (plugin) =>
+      `${plugin ? `plugins { id '${PLUGIN_ID}' version '${plugin}' apply false }\n` : ""}configurations { probe }
 def probeVersion = providers.gradleProperty('probeVersion').get()
 dependencies { add('probe', 'dev.omnesis.fixture:runtime-probe:' + probeVersion) }
 tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.buildDirectory.dir('resolved') }
-`,
-    );
+`;
+    // The committed retry settings apply to every case; the fast cases override
+    // them on the command line, which takes precedence over gradle.properties.
     writeFileSync(
       join(project, "gradle.properties"),
-      `org.gradle.jvmargs=-Xmx384m -Duser.home=${gradleUserHome}\norg.gradle.daemon=false\n`,
+      `org.gradle.jvmargs=-Xmx384m -Duser.home=${gradleUserHome}\norg.gradle.daemon=false\n${budget.lines.join("\n")}\n`,
     );
     const init = join(work, "transport.init.gradle");
     writeFileSync(init, transportInit(server.port));
-    const args = [
+    const committedRetries = [
       "resolveProbe",
       "--no-daemon",
       "--console=plain",
@@ -308,6 +407,9 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
       "--init-script",
       init,
       `-Duser.home=${gradleUserHome}`,
+    ];
+    const args = [
+      ...committedRetries,
       "-Dorg.gradle.internal.repository.max.tentatives=1",
       "-Dorg.gradle.internal.repository.initial.backoff=1",
     ];
@@ -322,6 +424,16 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
         requiredResponses: [{ role: "mirror", kind: "jar", status: 200 }],
       },
       { name: "warm cache works offline", version: "1.0.0", role: "mirror", offline: true },
+      {
+        name: "plugins resolve from the mirror while origin is rate limited",
+        version: "1.0.6",
+        plugin: true,
+        mirror: { marker: 200, pom: 200, jar: 200 },
+        origin: { marker: 429, pom: 429, jar: 429 },
+        role: "mirror",
+        noOrigin: true,
+        requiredResponses: [{ role: "mirror", kind: "marker", status: 200 }],
+      },
       {
         name: "missing mirror metadata falls back to origin",
         version: "1.0.1",
@@ -340,6 +452,16 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
         role: null,
         noOrigin: true,
         requiredResponses: [{ role: "mirror", kind: "pom", status: 503 }],
+      },
+      {
+        name: "an unanswered mirror fails within the committed retry budget",
+        version: "1.0.7",
+        committedRetries: true,
+        mirror: { pom: "hang" },
+        origin: { pom: 200, jar: 200 },
+        role: null,
+        noOrigin: true,
+        mirrorTries: budget.tentatives,
       },
       {
         name: "metadata origin remains sticky when artifact is missing",
@@ -366,8 +488,13 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
     for (const scenario of cases) {
       server.select(scenario);
       rmSync(join(project, "build/resolved"), { recursive: true, force: true });
+      writeFileSync(
+        join(project, "build.gradle"),
+        buildScript(scenario.plugin ? scenario.version : undefined),
+      );
+      const started = Date.now();
       const code = await boundedGradle(project, gradleUserHome, [
-        ...args,
+        ...(scenario.committedRetries ? committedRetries : args),
         `-PprobeVersion=${scenario.version}`,
         ...(scenario.offline ? ["--offline"] : []),
       ]);
@@ -378,6 +505,7 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
         `Repository fixture result: ${JSON.stringify({
           name: scenario.name,
           exitCode: code,
+          seconds: Math.round((Date.now() - started) / 1000),
           stagedSha256: bytes ? hash(bytes) : null,
           requests: server.requests,
         })}\n`,
@@ -392,10 +520,17 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
       });
       if (scenario.noOrigin)
         assert.equal(server.requests.filter((r) => r.role === "origin").length, 0);
+      if (scenario.mirrorTries !== undefined)
+        assert.equal(
+          server.requests.filter((r) => r.role === "mirror" && r.status === "hang").length,
+          scenario.mirrorTries,
+          "Gradle must try an unanswered repository exactly as often as gradle.properties says",
+        );
       process.stdout.write(`Repository fixture passed: ${scenario.name}\n`);
     }
     server.select({ version: "1.0.5" });
     rmSync(join(project, "build/resolved"), { recursive: true, force: true });
+    writeFileSync(join(project, "build.gradle"), buildScript());
     writeFileSync(
       join(project, "settings.gradle.kts"),
       `${settings}\ndependencyResolutionManagement { repositories { maven("https://must-not-contact.invalid/maven2/") } }\n`,
@@ -417,6 +552,7 @@ tasks.register('resolveProbe', Sync) { from configurations.probe; into layout.bu
     try {
       // Failure evidence must pin unchanged inputs too, including the controlled red.
       assert.equal(readFileSync(settingsPath, "utf8"), settings);
+      assert.equal(readFileSync(buildPropertiesPath, "utf8"), buildProperties);
       for (const name of wrapperInputs)
         assert.equal(hash(readFileSync(join(ROOT, "android", name))), wrapperHashes[name]);
       assert.equal(hash(readFileSync(launcher)), launcherHash);
