@@ -593,6 +593,25 @@ describe("one watch's screen, mounted", () => {
     expect(text()).not.toContain("Not confirmed yet");
   });
 
+  test("delivery can be confirmed separately after the watch is approved", async () => {
+    const deliverTo = { kind: "claude_task", watchId: WATCH.id, triggerId: "trig_example02", awaitingOwner: true };
+    const approval = { ...SUBSCRIPTION_APPROVAL, deliverTo };
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval });
+    await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval } });
+    const approved = { ...approval, status: "approved", resolvedBy: "hook" };
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: approved });
+    signals.emit("watches");
+    await settle();
+    const link = ".watch-approval-destination a";
+    expect(host.querySelector(link)?.getAttribute("href")).toBe(`/portal/watches/${WATCH.id}/delivery`);
+    expect(text()).toContain("Not confirmed yet");
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: { ...approved, deliverTo: { ...deliverTo, awaitingOwner: false } } });
+    signals.emit("watches");
+    await settle();
+    expect(host.querySelector(link)).toBeNull();
+    expect(host.querySelector(".watch-approval-destination")?.textContent).toContain("Confirmed.");
+  });
+
   test("a newly requested instruction change appears while the watch is open", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });

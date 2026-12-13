@@ -579,6 +579,7 @@ export const content = {
   "content.watches.approval.deliversToClaudeDescSuffix": ". It receives only the watch and firing IDs. It can ask Omnesis about the match through the selected connection.",
   "content.watches.approval.askConnectionLabel": "Connection that may ask Omnesis about each firing",
   "content.watches.approval.thisWatchConnection": "This watch's connection",
+  "content.watches.approval.reviewDelivery": "Review delivery",
   "content.watches.approval.notConfirmedYet": "Not confirmed yet: it receives nothing until you confirm it on the watch.",
   "content.watches.approval.confirmed": "Confirmed.",
   "content.watches.approval.actionsAria": "Approval actions",

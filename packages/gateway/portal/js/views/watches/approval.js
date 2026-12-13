@@ -19,6 +19,8 @@ import {
 import { t } from "../../lib/i18n.js";
 import { Loading } from "../../components/loading.js";
 import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
+import { plainNavigation } from "../../lib/navigation.js";
+import { watchPageHref } from "../../lib/watch-paths.js";
 import { navigate } from "../../lib/router.js";
 import {
   PrivacyStatus,
@@ -114,6 +116,9 @@ export function approvalClaudeTask(approval) {
  */
 export function ApprovalDestination({ task, status, askConnections = [], askGrantId = "", onAskGrantId = null, busy = false }) {
   if (!task) return null;
+  const deliveryHref = status === "approved" && task.awaitingOwner && task.watchId
+    ? watchPageHref(task.watchId, "delivery")
+    : null;
   if (status === "denied" || status === "expired") {
     return html`<section class="watch-approval-destination">
       <h2>${t("content.watches.approval.inactiveTask")}</h2>
@@ -138,6 +143,9 @@ export function ApprovalDestination({ task, status, askConnections = [], askGran
       : html`<p class="watch-hook-facts">
           ${task.awaitingOwner ? t("content.watches.approval.notConfirmedYet") : t("content.watches.approval.confirmed")}
         </p>`}
+    ${deliveryHref
+      ? html`<a class="watch-link" href=${deliveryHref} onClick=${plainNavigation(deliveryHref)}>${t("content.watches.approval.reviewDelivery")}</a>`
+      : null}
   </section>`;
 }
 
@@ -283,7 +291,9 @@ export function SubscriptionApprovalRoute({
       // Keep the last review. The writer still checks that it is pending.
     }
   };
-  const watching = approval?.status === "pending" && !busy;
+  // The approval service may confirm delivery separately from the watch.
+  const waitingForTask = approval?.status === "approved" && approvalClaudeTask(approval)?.awaitingOwner === true;
+  const watching = !busy && (approval?.status === "pending" || waitingForTask);
   usePortalSignal("watches", refresh, { enabled: watching });
   useSignalFallback(refresh, { enabled: watching });
 
