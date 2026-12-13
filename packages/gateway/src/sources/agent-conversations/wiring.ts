@@ -74,7 +74,13 @@ export interface AgentConversationsRuntime {
 export function bootAgentConversations(
   deps: AgentConversationsBootDeps,
 ): AgentConversationsRuntime {
+  // A plugin-only harness has no collector registration, which is valid.
+  const canProject = (harness: string): boolean => {
+    const id = SourceId(sourceIdFor(harness));
+    return !isSourceRemoved(deps.readDb, id) && getSource(deps.readDb, id)?.enabled !== false;
+  };
   const upserter = new AgentConversationsUpserter({
+    canProject,
     listBucket: (b) => listBucketMessages(deps.readDb, b),
     ingest: deps.ingest,
     deleteDayDoc: async (providerId, sourceId, externalId) => {
@@ -112,16 +118,9 @@ export function bootAgentConversations(
     .then(() => {
       if (disposed) return;
       // An owner may pause or remove a source while capacity is unavailable.
-      // A plugin-only harness has no collector registration, which is valid.
       const eligible = new Map<string, boolean>();
       for (const bucket of listAllBuckets(deps.readDb)) {
-        if (!eligible.has(bucket.harness)) {
-          const id = SourceId(sourceIdFor(bucket.harness));
-          eligible.set(
-            bucket.harness,
-            !isSourceRemoved(deps.readDb, id) && getSource(deps.readDb, id)?.enabled !== false,
-          );
-        }
+        if (!eligible.has(bucket.harness)) eligible.set(bucket.harness, canProject(bucket.harness));
         if (!eligible.get(bucket.harness)) continue;
         seedHarness(bucket.harness);
         upserter.enqueue(bucket);

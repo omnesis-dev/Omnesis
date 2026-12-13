@@ -12,7 +12,11 @@ import { AccountId, ProviderId, SourceId, SourceType, type DocumentInput } from 
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createDatabase, upsertDocuments, deleteDocumentForUser } from "../../db.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
-import { createSource, markSourceRemoved } from "../../data/repositories/SourceRepository.js";
+import {
+  createSource,
+  markSourceRemoved,
+  updateSource,
+} from "../../data/repositories/SourceRepository.js";
 import { bootAgentConversations, type PushMessageInput } from "./wiring.js";
 import {
   createAgentMessagesTables,
@@ -350,12 +354,16 @@ describe("agent ledger recovery", () => {
     db = createDatabase(path);
   }
 
-  function recover(whenGrowthAllowed: Promise<void>, writeGate = fakeWriteGate(db)) {
+  function recover(
+    whenGrowthAllowed: Promise<void>,
+    writeGate = fakeWriteGate(db),
+    ingest = async (documents: DocumentInput[]) => upsertDocuments(db, documents),
+  ) {
     return bootAgentConversations({
       whenGrowthAllowed,
       readDb: db,
       writeGate,
-      ingest: async (docs) => upsertDocuments(db, docs),
+      ingest,
       deleteByIds: async () => {
         throw new Error("unexpected deletion");
       },
@@ -412,6 +420,30 @@ describe("agent ledger recovery", () => {
       await runtime.flushAll();
       runtime.dispose();
       expect(seeded).not.toHaveBeenCalled();
+      expect(docs()).toEqual([]);
+    },
+  );
+
+  it.each(["pause", "remove"] as const)(
+    "rechecks a source %s between enqueue and the debounce flush",
+    async (action) => {
+      const source = createSource(db, {
+        type: SourceType("openclaw"),
+        accountId: AccountId("local"),
+        deviceId: createDevice(db, { name: "example", kind: "collector" }).id,
+      });
+      const gate = fakeWriteGate(db);
+      const seeded = vi.spyOn(gate, "setSourceMeta");
+      const ingest = vi.fn(async (documents: DocumentInput[]) => upsertDocuments(db, documents));
+      const runtime = recover(Promise.resolve(), gate, ingest);
+      // Let the already-admitted boot pass enqueue, without advancing the debounce clock.
+      await Promise.resolve();
+      expect(seeded).toHaveBeenCalledOnce();
+      if (action === "pause") updateSource(db, source.id, { enabled: false });
+      else markSourceRemoved(db, source.id);
+      await runtime.flushAll();
+      runtime.dispose();
+      expect(ingest).not.toHaveBeenCalled();
       expect(docs()).toEqual([]);
     },
   );

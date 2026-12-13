@@ -48,6 +48,7 @@ export function parseBucketKey(key: string): Bucket {
 }
 
 export interface AgentConversationsUpserterDeps {
+  canProject: (harness: string) => boolean;
   /** Reads a bucket's turns at flush time (freshest ledger state). */
   listBucket: (b: Bucket) => AgentMessageRow[] | Promise<AgentMessageRow[]>;
   /** Document write path — DocumentService.ingest in production. */
@@ -96,6 +97,8 @@ export class AgentConversationsUpserter {
 
   private async runUpsert(key: string): Promise<void> {
     const bucket = parseBucketKey(key);
+    // A source can be paused or removed during the debounce window.
+    if (!this.deps.canProject(bucket.harness)) return;
     const rows = await this.deps.listBucket(bucket);
     const providerId = providerIdFor(bucket.harness);
     const sourceId = sourceIdFor(bucket.harness);
