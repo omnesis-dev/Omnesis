@@ -47,7 +47,8 @@ async function affectedProjects(graph, files) {
     { printWarnings: false },
     nxJson,
   );
-  const touchedFiles = calculateFileChanges(parseFiles(nxArgs).files, nxArgs);
+  // As in Nx's own `show projects`, `parseFiles` resolves asynchronously.
+  const touchedFiles = calculateFileChanges((await parseFiles(nxArgs)).files, nxArgs);
   return Object.keys((await filterAffected(graph, touchedFiles, nxJson)).nodes);
 }
 
