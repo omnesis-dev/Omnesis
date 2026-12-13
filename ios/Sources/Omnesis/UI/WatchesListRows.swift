@@ -248,4 +248,71 @@ struct WatchesGroupHeader: View {
         .foregroundStyle(Theme.textSecondary)
     }
 }
+
+/// What the watch is for, and whether it is running.
+///
+/// The reason this screen exists. The banner that led here carries the
+/// operator's own words and nothing about what was found — an APNs body renders
+/// on a locked screen and reaches Apple in plaintext — so a person arriving
+/// needs the claim restated before a list of instants means anything.
+@available(iOS 17.0, *)
+struct WatchSummary: View {
+    let watch: WatchRecord
+    /// Whether this watch has a disclosure. When it does, where its firings go
+    /// is said once, in the section that also says what it was approved to send
+    /// — stating it here as well would print one fact twice, under two different
+    /// names for the same integration.
+    let disclosed: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let request = watch.request {
+                Text(request)
+                    .font(.body)
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            if !disclosed {
+                Text(watchDeliverySentence(watch))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Text(watch.name)
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+            HStack(spacing: 8) {
+                if watchAwaitsApproval(watch) {
+                    WatchStateChip.needsApproval
+                } else {
+                    WatchStateChip(status: watch.status)
+                }
+                if let note = watch.note, !note.isEmpty {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// Says a watch waits for the owner's approval, and opens the request.
+@available(iOS 17.0, *)
+struct WatchPendingApprovalCard: View {
+    let onReview: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Label(String(localized: "This watch is waiting for your approval."), systemImage: "hand.raised")
+                .font(.subheadline)
+                .foregroundStyle(Theme.warning)
+            Button(action: onReview) {
+                Text(String(localized: "Review request")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("watch-review-request")
+        }
+        .padding(.vertical, 6)
+    }
+}
 #endif

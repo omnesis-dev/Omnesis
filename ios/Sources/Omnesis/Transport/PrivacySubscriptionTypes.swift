@@ -133,6 +133,7 @@ public struct PrivacyInterpretedCondition: Decodable, Equatable, Sendable {
 public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let subscriptionId: String
+    public let watchId: String?
     public let workflowHandle: String
     public let integration: PrivacyExternalAgent
     public let status: String
@@ -162,7 +163,8 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
         expiresAt: Int64,
         resolvedAt: Int64?,
         resolvedBy: PrivacySubscriptionResolver? = nil,
-        reviewed: Bool = false
+        reviewed: Bool = false,
+        watchId: String? = nil
     ) {
         self.id = id
         self.subscriptionId = subscriptionId
@@ -177,10 +179,11 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
         self.resolvedAt = resolvedAt
         self.resolvedBy = resolvedBy
         self.reviewed = reviewed
+        self.watchId = watchId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, subscriptionId, workflowHandle, integration, status, interpretedCondition
+        case id, subscriptionId, workflowHandle, integration, status, interpretedCondition, watchId
         case revisionId, revision, createdAt, expiresAt, resolvedAt, resolvedBy, reviewed
     }
 
@@ -198,6 +201,7 @@ public struct PrivacySubscriptionApprovalSummary: Decodable, Equatable, Identifi
         expiresAt = try values.decode(Int64.self, forKey: .expiresAt)
         resolvedAt = try values.decodeIfPresent(Int64.self, forKey: .resolvedAt)
         resolvedBy = try values.decodeIfPresent(PrivacySubscriptionResolver.self, forKey: .resolvedBy)
+        watchId = try? values.decodeIfPresent(String.self, forKey: .watchId)
         reviewed = try (values.decodeIfPresent(Bool.self, forKey: .reviewed)) ?? false
     }
 }

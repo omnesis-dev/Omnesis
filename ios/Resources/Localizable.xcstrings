@@ -811,6 +811,16 @@
         }
       }
     },
+    "Ask connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione per le domande"
+          }
+        }
+      }
+    },
     "Ask me for every watch": {
       "localizations": {
         "it": {
@@ -1247,6 +1257,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Configura modelli"
+          }
+        }
+      }
+    },
+    "Confirm delivery to a Claude task": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma l’invio a un’attività di Claude"
           }
         }
       }
@@ -3641,6 +3661,16 @@
         }
       }
     },
+    "View watch audit": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vedi attività del watch"
+          }
+        }
+      }
+    },
     "Voice": {
       "localizations": {
         "it": {
@@ -3721,6 +3751,26 @@
         }
       }
     },
+    "Watch audit": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attività del watch"
+          }
+        }
+      }
+    },
+    "Watch connection": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione del watch"
+          }
+        }
+      }
+    },
     "Watches": {
       "localizations": {
         "it": {
@@ -3797,6 +3847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cosa vuoi modificare?"
+          }
+        }
+      }
+    },
+    "When the watch matches, Claude receives only the watch and firing IDs. The task can ask Omnesis what matched.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando il watch si attiva, Claude riceve solo gli ID del watch e dell’evento. L’attività può chiedere a Omnesis cosa è successo."
           }
         }
       }
@@ -3886,7 +3946,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il servizio di approvazione ha approvato questa richiesta di monitoraggio."
+            "value": "Il tuo servizio di approvazione ha approvato questa richiesta di watch."
           }
         }
       }
@@ -3896,7 +3956,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il servizio di approvazione ha rifiutato questa richiesta di monitoraggio."
+            "value": "Il tuo servizio di approvazione ha rifiutato questa richiesta di watch."
           }
         }
       }

@@ -111,6 +111,8 @@ extension PrivacyApprovalPresentation {
             self.init(id: id)
         case .watchRequest(let id):
             self.init(id: id, approvalKind: .watch)
+        case .watchTask(let watchId):
+            self.init(id: offer.key, approvalKind: .watch, taskWatchId: watchId)
         case .instructionChange(let watchId):
             self.init(id: offer.key, approvalKind: .watch, instructionChangeWatchId: watchId)
         }

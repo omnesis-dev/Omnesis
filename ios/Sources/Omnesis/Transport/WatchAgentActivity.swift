@@ -140,19 +140,23 @@ public struct WatchAgentActivity: Equatable, Identifiable, Sendable {
     public let connection: WatchActivityConnection
     public let watch: WatchActivityWatch?
     public let detail: WatchAgentActivityDetail
+    /// A retained activity row may outlive the watch and its display name.
+    private let recordedWatchId: String?
 
     public init(
         id: String,
         at: Int64,
         connection: WatchActivityConnection,
         watch: WatchActivityWatch? = nil,
-        detail: WatchAgentActivityDetail
+        detail: WatchAgentActivityDetail,
+        recordedWatchId: String? = nil
     ) {
         self.id = id
         self.at = at
         self.connection = connection
         self.watch = watch
         self.detail = detail
+        self.recordedWatchId = recordedWatchId
     }
 
     /// The kind as the wire names it, which with `id` keeps rows of different
@@ -170,6 +174,7 @@ public struct WatchAgentActivity: Equatable, Identifiable, Sendable {
     /// The watch this row is about: the described one, else the id it named.
     public var watchId: String? {
         if let watch { return watch.watchId }
+        if let recordedWatchId, !recordedWatchId.isEmpty { return recordedWatchId }
         switch detail {
         case .call(_, _, let subject, _): return subject?.watchId
         case .delivery(_, _, _, _, _, _, let firing): return firing?.watchId
@@ -244,7 +249,8 @@ private struct WatchAgentActivityWire: Decodable {
             at: at,
             connection: connection ?? WatchActivityConnection(externalAgent: nil),
             watch: watch,
-            detail: detail
+            detail: detail,
+            recordedWatchId: watch == nil && firing == nil ? watchId : nil
         )
     }
 

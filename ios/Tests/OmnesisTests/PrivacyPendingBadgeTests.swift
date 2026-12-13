@@ -27,6 +27,33 @@ final class PrivacyPendingBadgeTests: PrivacyClientTestCase {
         "{\"approvals\":[],\"nextCursor\":null,\"totalCount\":\(totalCount)}"
     }
 
+    func testStandaloneTaskIsCountedAndOfferedOnce() async throws {
+        let session = MockSession()
+        session.responder = { [weak self] request in
+            let body = switch request.url?.path {
+            case "/admin/watch/pending-decisions": #"{"total":1,"taskConfirmations":1,"watchIds":["w1"]}"#
+            case "/admin/watch/watches":
+                #"{"watches":[{"id":"w1","name":"Budget","status":"active","firings":0,"awaitingTaskConfirmation":true}]}"#
+            default: #"{"approvals":[],"totalCount":0}"#
+            }
+            return self!.response(request, body: body)
+        }
+        let client = PrivacyClient(baseURL: baseURL, token: "omn_test", session: session)
+        let watches = WatchesClient(baseURL: baseURL, token: "omn_test", session: session)
+        let count = try await privacyPendingDecisionTotal(client: client, watches: watches)
+        XCTAssertEqual(count, 1)
+        var offers = PrivacyApprovalOffers()
+        let offer = await offers.next(client: client, watches: watches)
+        XCTAssertEqual(offer, .watchTask(watchId: "w1"))
+        try offers.offered.insert(XCTUnwrap(offer).key)
+        let again = await offers.next(client: client, watches: watches)
+        XCTAssertNil(again)
+        let listed = try await watches.listWatches()
+        let sections = watchesListSections(watches: listed, pendingApprovals: [], requests: [])
+        XCTAssertEqual(sections.needsApproval.first?.watch?.id, "w1")
+        XCTAssertTrue(sections.watches.isEmpty)
+    }
+
     func testAnOfferDoesNotWaitForLowerPriorityReads() async {
         let session = MockSession()
         session.responder = { [weak self] request in

@@ -258,8 +258,10 @@ final class GatewayLiveE2ETests: XCTestCase {
 
         let watches = WatchesClient(baseURL: baseURL, token: apiKey, session: session)
         let pending = try await watches.pendingDecisions()
-        XCTAssertEqual(pending.total, pending.newWatches + pending.instructionChanges)
+        XCTAssertEqual(pending.total, pending.newWatches + pending.instructionChanges + pending.taskConfirmations)
         _ = try await watches.listAgentActivity()
+        let scoped = try await watches.listAgentActivity(watchId: UUID().uuidString)
+        XCTAssertTrue(scoped.items.isEmpty)
     }
 
     func testPairedOwnerCanCreateReopenAndEditASourceFilteredLevel() async throws {

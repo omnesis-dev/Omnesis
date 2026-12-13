@@ -26,11 +26,13 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     /// A running watch whose agent asked to change what it does when it
     /// fires. Its page opens on the change.
     case instructionChange(WatchRecord)
+    case taskConfirmation(WatchRecord)
 
     var id: String {
         switch self {
         case .request(let approval, _): "approval:\(approval.id)"
         case .pendingWatch(let watch): "pending:\(watch.id)"
+        case .taskConfirmation(let watch): "task:\(watch.id)"
         case .instructionChange(let watch): "change:\(watch.id)"
         }
     }
@@ -39,7 +41,7 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     var approvalId: String? {
         switch self {
         case .request(let approval, _): approval.id
-        case .pendingWatch, .instructionChange: nil
+        case .pendingWatch, .instructionChange, .taskConfirmation: nil
         }
     }
 
@@ -47,7 +49,7 @@ enum WatchesNeedsApprovalItem: Equatable, Identifiable {
     var watch: WatchRecord? {
         switch self {
         case .request(_, let watch): watch
-        case .pendingWatch(let watch), .instructionChange(let watch): watch
+        case .pendingWatch(let watch), .instructionChange(let watch), .taskConfirmation(let watch): watch
         }
     }
 }
@@ -69,6 +71,10 @@ struct WatchesListSections: Equatable {
 /// retired watch's waiting change decides nothing, so it is not offered.
 func watchHasInstructionChange(_ watch: WatchRecord) -> Bool {
     watch.instructionsChange != nil && watch.status != "retired"
+}
+
+func watchHasWaitingTask(_ watch: WatchRecord) -> Bool {
+    watch.awaitingTaskConfirmation == true && watch.status != "retired" && !watchAwaitsApproval(watch)
 }
 
 /// Whether the runtime's watch is one whose request still waits for approval.
@@ -101,6 +107,10 @@ func watchesListSections(
     for watch in watches where !placed.contains(watch.id) && watchAwaitsApproval(watch) {
         placed.insert(watch.id)
         sections.needsApproval.append(.pendingWatch(watch))
+    }
+    for watch in watches where !placed.contains(watch.id) && watchHasWaitingTask(watch) {
+        placed.insert(watch.id)
+        sections.needsApproval.append(.taskConfirmation(watch))
     }
     for watch in watches where !placed.contains(watch.id) && watchHasInstructionChange(watch) {
         placed.insert(watch.id)

@@ -67,6 +67,18 @@ final class AccessAnswerWatchesTests: XCTestCase {
         return (proposal, overview)
     }
 
+    func testEditorPreservesSavedGrantsWithoutAnOfferSignal() throws {
+        for approval in [AccessWatchApproval.ask, .policy, .off] {
+            let saved = AccessConnectionFixtures.level("level-watch", name: "Watch", rules: watchesRules(approval))
+            let overview = fixtures.overview(levels: [saved])
+            let draft = AccessLevelDraft(level: saved, overview: overview, offerWatches: false)
+            var editor = AccessDraftDecisions(draft: draft, overview: overview, original: draft)
+            editor.setRelease(.unreviewed)
+            XCTAssertEqual(editor.decisionLines.contains { $0.step == .watches }, approval != .off)
+            XCTAssertEqual(try sentAnswer(editor)["watches"] as? String, approval == .off ? nil : approval.rawValue)
+        }
+    }
+
     func testAPolicyValueSurvivesAnEditThatDoesNotTouchWatches() throws {
         var level = decisions(prefill: watchesRules(.policy))
         XCTAssertEqual(level.watches, .policy)

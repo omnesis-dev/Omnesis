@@ -1241,9 +1241,9 @@ extension AdminCoordinator {
         self.sourceAccentColorByType = sourceAccentColorByType
     }
 
-    @MainActor
-    func installPrivacyPreviewClient(_ client: PrivacyClient) {
+    func installPrivacyPreviewClient(_ client: PrivacyClient, watches: WatchesClient? = nil) {
         privacyClient = client
+        if let watches { watchesClient = watches }
     }
 
     /// Stamp in a sources-fetch error for previews + snapshot tests

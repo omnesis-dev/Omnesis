@@ -1713,7 +1713,7 @@ final class PreviewSnapshotTests: XCTestCase {
         )
     }
 
-    private static let outputDir = URL(fileURLWithPath: "/tmp/omnesis-snapshots", isDirectory: true)
+    static let outputDir = URL(fileURLWithPath: "/tmp/omnesis-snapshots", isDirectory: true)
     private static let canvasSize = CGSize(width: 393, height: 852)
 
     /// PNGs successfully written this run / by the current test. A snapshot suite
@@ -1772,7 +1772,7 @@ final class PreviewSnapshotTests: XCTestCase {
         try data.write(to: url)
     }
 
-    private func writeSnapshotPNG(_ image: UIImage, to url: URL) throws {
+    func writeSnapshotPNG(_ image: UIImage, to url: URL) throws {
         try Self.writeSnapshotPNG(image, to: url)
         Self.pngsWrittenThisRun += 1
         pngsWrittenThisTest += 1

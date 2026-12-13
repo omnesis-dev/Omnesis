@@ -72,11 +72,19 @@ public final class WatchesClient: Sendable {
     /// it. Nil for a watch that wakes nobody, which is most of them and a
     /// complete answer rather than a missing one.
     public func fetchDisclosure(watchId: String) async throws -> WatchDisclosure? {
+        try await watchReview(watchId: watchId).disclosure
+    }
+
+    struct WatchReview: Decodable, Sendable {
+        let disclosure: WatchDisclosure?
+        let awaitingTaskConfirmation: Bool?
+    }
+
+    func watchReview(watchId: String) async throws -> WatchReview {
         let path = "/admin/watch/watches/\(percentEncode(watchId))"
         let (data, _) = try await dispatch(method: "GET", path: path)
-        struct Disclosed: Decodable { let disclosure: WatchDisclosure? }
-        struct Wrap: Decodable { let watch: Disclosed }
-        return try decodeOrThrow(Wrap.self, from: data).watch.disclosure
+        struct Wrap: Decodable { let watch: WatchReview }
+        return try decodeOrThrow(Wrap.self, from: data).watch
     }
 
     /// `GET /admin/watch/watches/:id/firings` — what one watch has said.
@@ -91,8 +99,11 @@ public final class WatchesClient: Sendable {
 
     /// `GET /admin/watch/agents/activity` — what connected agents did with
     /// watches, newest first. A gateway without it answers 404 (`notFound`).
-    public func listAgentActivity(limit: Int = 50, cursor: String? = nil) async throws -> WatchAgentActivityPage {
+    public func listAgentActivity(limit: Int = 50, cursor: String? = nil, watchId: String? = nil) async throws -> WatchAgentActivityPage {
         var path = "/admin/watch/agents/activity?limit=\(limit)"
+        if let watchId, let encoded = watchId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            path += "&watchId=\(encoded)"
+        }
         if let cursor, let encoded = cursor.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
             path += "&cursor=\(encoded)"
         }
@@ -194,6 +205,7 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
     /// A change to the watch's instructions its agent asked for, waiting for
     /// the owner. Nil when none waits, and on a gateway that predates it.
     public let instructionsChange: WatchInstructionsChangeRef?
+    public let awaitingTaskConfirmation: Bool?
     /// The watch's short name, as its definition gives it. Nil when it has
     /// none, and on a gateway that predates the field.
     public let label: String?
@@ -209,7 +221,8 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         disclosure: WatchDisclosure? = nil,
         verdict: WatchVerdict? = nil,
         instructionsChange: WatchInstructionsChangeRef? = nil,
-        label: String? = nil
+        label: String? = nil,
+        awaitingTaskConfirmation: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -221,6 +234,7 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         self.disclosure = disclosure
         self.verdict = verdict
         self.instructionsChange = instructionsChange
+        self.awaitingTaskConfirmation = awaitingTaskConfirmation
         self.label = label
     }
 }

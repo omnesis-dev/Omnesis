@@ -25,7 +25,7 @@ final class PrivacyWatchTaskTests: PrivacyClientTestCase {
             )
         )
         let copy = try PrivacyWatchTaskCopy(XCTUnwrap(detail.deliverTo))
-        XCTAssertTrue(copy.explanation.contains("trig_01Example"))
+        XCTAssertTrue(copy.explanation.contains("only the watch and firing IDs"))
         XCTAssertEqual(copy.asker, "Asks Omnesis through Stellar Assistant.")
         XCTAssertNil(detail.deliverTo?.hookId)
     }
@@ -94,12 +94,16 @@ final class PrivacyWatchTaskTests: PrivacyClientTestCase {
 
         try await client.approveSubscription(id: "approval-example", confirmTask: true)
         try await client.approveSubscription(id: "approval-example")
+        try await client.approveSubscription(id: "approval-example", confirmTask: true, askGrantId: "grant-selected")
+        try await client.approveSubscription(id: "approval-example", askGrantId: "grant-selected")
 
         let bodies = try session.requests.map {
             try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? NSDictionary)
         }
         XCTAssertEqual(bodies, [
             ["decision": "approve", "confirmTask": NSDictionary()],
+            ["decision": "approve"],
+            ["decision": "approve", "confirmTask": ["askGrantId": "grant-selected"]],
             ["decision": "approve"],
         ])
     }
