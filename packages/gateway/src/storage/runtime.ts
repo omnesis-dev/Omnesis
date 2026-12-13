@@ -59,6 +59,9 @@ export class StorageRuntime {
   private accountingAttemptAt = 0;
   private accountingError: string | null = null;
   private disposed = false;
+  private readonly firstAdmission = Promise.withResolvers<void>();
+  /** A one-time start signal for boot jobs, never a substitute for per-write admission. */
+  readonly whenGrowthAllowed = this.firstAdmission.promise;
   private firstMeasurement: Promise<void> = Promise.resolve();
   private closing: Promise<void> | null = null;
   private allocationInFlight: Promise<void> | null = null;
@@ -410,9 +413,8 @@ export class StorageRuntime {
   private publishPressure(): void {
     if (this.disposed) return;
     const pressure = this.pressure.snapshot();
-    this.deps.setStoragePressure(
-      pressure.state === "blocked" || pressure.state === "unknown",
-      pressure.validUntil,
-    );
+    const blocked = pressure.state === "blocked" || pressure.state === "unknown";
+    this.deps.setStoragePressure(blocked, pressure.validUntil);
+    if (!blocked) this.firstAdmission.resolve();
   }
 }

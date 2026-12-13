@@ -21,6 +21,7 @@
 
 import { conversationExternalId, renderConversationDay, createLogger } from "@omnesis/core";
 import { ProviderId, SourceId } from "@omnesis/types";
+import { InsufficientStorageError } from "../../http/errors.js";
 import { KeyedDebouncedRunner } from "../../keyed-debounced-runner.js";
 import { harnessDisplayName, providerIdFor, sourceIdFor } from "./meta.js";
 import type { ConversationChat, ConversationMessage } from "@omnesis/core";
@@ -47,6 +48,7 @@ export function parseBucketKey(key: string): Bucket {
 }
 
 export interface AgentConversationsUpserterDeps {
+  canProject: (harness: string) => boolean;
   /** Reads a bucket's turns at flush time (freshest ledger state). */
   listBucket: (b: Bucket) => AgentMessageRow[] | Promise<AgentMessageRow[]>;
   /** Document write path — DocumentService.ingest in production. */
@@ -71,9 +73,13 @@ export class AgentConversationsUpserter {
       debounceMs: deps.debounceMs ?? DEFAULT_DEBOUNCE_MS,
       scheduler: deps.scheduler,
       run: (key) => this.runUpsert(key),
-      onError: (key, err) => {
-        log.warn(`upsert failed for ${key}: ${(err as Error).message ?? err}`);
-      },
+      // The debounce key contains a chat identifier. Errors can echo it too.
+      onError: (_key, error) =>
+        log.warn(
+          error instanceof InsufficientStorageError
+            ? "Conversation day upsert refused by storage protection"
+            : "Conversation day upsert failed",
+        ),
     });
   }
 
@@ -91,6 +97,8 @@ export class AgentConversationsUpserter {
 
   private async runUpsert(key: string): Promise<void> {
     const bucket = parseBucketKey(key);
+    // A source can be paused or removed during the debounce window.
+    if (!this.deps.canProject(bucket.harness)) return;
     const rows = await this.deps.listBucket(bucket);
     const providerId = providerIdFor(bucket.harness);
     const sourceId = sourceIdFor(bucket.harness);
