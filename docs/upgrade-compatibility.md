@@ -107,3 +107,62 @@ a coherent pre-upgrade backup using the documented recovery procedure. Backup
 is opt-in (`omnesis update --backup`), not an implicit safety net. Mobile pending
 upload formats and local schemas also evolve; a gateway backup does not restore
 an app's pending uploads. Record those risks in the candidate audit separately.
+
+## HTTP compatibility on a pull request
+
+Run `node scripts/release/released-http.mjs guard` from the repository root.
+The Linux Node job runs this check even on an affected-only PR. On the PR merge
+checkout it also compares the records with the first parent, so updating an
+old fixture alongside a breaking change cannot silently redefine history.
+
+The release ledger in `scripts/release/released-http.json` starts with v0.7.0.
+It includes every stable patch recorded since the floor. Each entry names its
+parent and records only the declarations that changed. The initial entries
+were extracted from the source of the actual tags. The separate historical
+workflow re-extracts the cohort's declarations directly from the checked-out
+tags. To verify one locally, run
+`node scripts/release/released-http.mjs verify-tag v0.9.0 /path/to/clean-tag-checkout`.
+This reads source as data and runs no code from the tag.
+
+The declaration check compares each candidate against releases through its
+own version. It rejects a missing declared method and path, a changed direct
+scope guard, loss or narrowing of recognized top-level JSON body and query
+fields, new required inputs, and missing response keys common to explicit
+success objects. For example, making an optional request field required breaks
+an old caller, while adding an optional field preserves its request. Keep the
+old spelling, translate at the boundary or retain the old route alongside a
+new version. The failure identifies the releases and the affected declaration.
+The narrowly enumerated historical differences in `http-history.mjs` include
+the former experimental SDP calling protocol and several refactors that moved
+fields into service code. Each is bounded by release and exact difference.
+
+The extractor follows direct `app.get/post/put/patch/delete` registrations,
+literal loop aliases and simple named Zod object validators. It cannot prove
+that a router was mounted at runtime, trace arbitrary spreads, computed
+responses, nested fields, refinements, values or message ordering. A change
+to the code behind an unchanged declaration can still break a client. The
+v0.7 dynamic OAuth metadata aliases are outside the extracted set. Keep
+behavioral tests for computed responses, status codes, authorization and
+feature-dependent behavior. A refactor that hides an existing declaration
+may need a more capable extractor and a regression test.
+
+### Adding a shared API or a new client
+
+1. Preserve requests from shipped clients. In the gateway's HTTP tests, send
+   the actual old request to a mounted handler. Assert status, required fields
+   and their types, including denied access when relevant. The released-client
+   tests cover health, identity, document ingestion and existence, and search.
+2. Use one fixture produced by the gateway contract for all consumers. The
+   sync-status page is the reference. The gateway test uses the live registry,
+   and the portal, iOS, Android and Mac tests consume the same page through
+   their production code. Run `npm run wire-fixtures` when its definition
+   changes. Never use a regenerated fixture to drop an old behavior.
+3. Add the consumer test and fixture destination for a new platform, extend
+   the drift checks and cache inputs, and add a failing planner test that
+   requires its CI job for shared HTTP changes. The current planner selects
+   portal, iOS, Android and Mac checks for shared gateway HTTP files. A new
+   feature need not have a UI on every platform. Clients that use it must
+   tolerate older gateways and absent capabilities.
+4. Check both mixed-version directions for a change in negotiation or
+   behavior. Keep the historical runtime suite as the evidence for real
+   binaries and stored-state upgrades. Static extraction cannot replace it.

@@ -94,6 +94,7 @@ jobs:
           BASELINE_SHA: ${{ matrix.sha }}
           CANDIDATE_SHA: ${{ github.sha }}
         run: |
+          node scripts/release/released-http.mjs verify-tag "$BASELINE_TAG" "$GITHUB_WORKSPACE/baseline"
           node scripts/upgrade-compat/run.mjs \
             --baseline-checkout "$GITHUB_WORKSPACE/baseline" \
             --candidate-checkout "$GITHUB_WORKSPACE/candidate" \

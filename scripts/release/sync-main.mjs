@@ -37,6 +37,15 @@ import {
   withRelease,
 } from "./released-migrations.mjs";
 
+import {
+  HTTP_HISTORY,
+  HTTP_FLOOR,
+  recordSurface,
+  snapshot,
+  formatHttpHistory,
+} from "./http-history.mjs";
+import { extractSurface } from "./http-surface.mjs";
+
 export const RELEASED_SURFACE_FILE = "scripts/release/released-cli-surface.json";
 const SCHEMA_VERSION_PATH = "packages/gateway/src/data/schema-version.ts";
 const PRODUCT_MANIFEST = "packages/cli/package.json";
@@ -119,6 +128,7 @@ export function planSyncMain({
   changelogs,
   retainedChangesets = [],
   migrations = { entry: null, mainText: null },
+  http = null,
 }) {
   const order = compareStableVersions(version, mainVersion);
   const adoptsVersion = order >= 0;
@@ -146,6 +156,15 @@ export function planSyncMain({
   }
   // main's convergence test replays the order a database this release
   // migrated took, whichever version main is at.
+  let httpEdit = null;
+  if (http?.mainText && compareStableVersions(version, HTTP_FLOOR) >= 0) {
+    const current = JSON.parse(http.mainText);
+    const routes =
+      http.routes ?? (http.tagText && snapshot(JSON.parse(http.tagText), "v" + version));
+    if (!routes) throw new Error("Missing tagged HTTP declarations for v" + version);
+    const updated = recordSurface(current, "v" + version, routes, { imported: true });
+    if (updated !== current) httpEdit = { path: HTTP_HISTORY, text: formatHttpHistory(updated) };
+  }
   let migrationsEdit = null;
   if (migrations.entry === null) {
     notes.push(`v${version} records no migrations; ${RELEASED_MIGRATIONS_PATH} is left as it is.`);
@@ -169,12 +188,14 @@ export function planSyncMain({
     changelogEdits,
     deleteChangesets,
     migrationsEdit,
+    httpEdit,
     notes,
     empty:
       order <= 0 &&
       changelogEdits.length === 0 &&
       deleteChangesets.length === 0 &&
-      migrationsEdit === null,
+      migrationsEdit === null &&
+      httpEdit === null,
   };
 }
 
@@ -194,6 +215,7 @@ export function formatSyncMainPlan(plan, branch) {
     lines.push(`  ${edit.path}: add ${edit.added.map((v) => `## ${v}`).join(", ")}`);
   }
   for (const path of plan.deleteChangesets) lines.push(`  delete ${path}`);
+  if (plan.httpEdit) lines.push(`  ${plan.httpEdit.path}: record v${plan.version} HTTP contracts`);
   if (plan.migrationsEdit) {
     lines.push(`  ${plan.migrationsEdit.path}: record v${plan.version}'s migrations, in its order`);
   }
@@ -233,6 +255,31 @@ function prepHistory(root, git, tag, prepRef) {
     throw new Error(`--prep-ref must have exactly the same Git tree as ${tag}.`);
   }
   return commit;
+}
+
+// Old maintenance branches may not write a snapshot. Inspect the tagged
+// sources without importing a package or depending on the working tree.
+export function readTaggedHttp(root, git, tag) {
+  const prefix = "packages/gateway/src/";
+  const paths = lines(
+    mustGit(
+      root,
+      git,
+      ["grep", "-l", "-E", "app[[:space:]]*\\.|export const", tag, "--", prefix + "*.ts"],
+      "Could not enumerate HTTP declarations for " + tag,
+    ),
+  );
+  const files = paths
+    .filter((path) => !path.endsWith(".test.ts"))
+    .map((spec) => {
+      if (!spec.startsWith(tag + ":" + prefix))
+        throw new Error("Unexpected gateway path at " + tag);
+      return [
+        spec.slice(tag.length + 1 + prefix.length),
+        mustGit(root, git, ["show", spec], "Could not read " + spec),
+      ];
+    });
+  return extractSurface(files, { legacyMetadata: tag.startsWith("v0.7.") });
 }
 
 /** The facts `planSyncMain` reasons over, read with git from `tag` and `main`. */
@@ -318,6 +365,12 @@ export function readSyncMainFacts(root, git, { version, tag, main, prepRef }) {
   });
   const mainManifest = show(root, git, main, PRODUCT_MANIFEST);
   if (mainManifest === null) throw new Error(`Could not read ${PRODUCT_MANIFEST} on main`);
+  const mainText = show(root, git, main, HTTP_HISTORY);
+  const tagText = show(root, git, tag, HTTP_HISTORY);
+  const needsBackfill =
+    mainText &&
+    compareStableVersions(tag, HTTP_FLOOR) >= 0 &&
+    !JSON.parse(tagText ?? "{}").releases?.[tag];
   const surface = show(root, git, tag, RELEASED_SURFACE_FILE);
   if (surface === null) throw new Error(`Could not read ${RELEASED_SURFACE_FILE} at ${tag}`);
   return {
@@ -330,6 +383,11 @@ export function readSyncMainFacts(root, git, { version, tag, main, prepRef }) {
       retainedChangesets,
       mainChangesets,
       changelogs,
+      http: {
+        tagText,
+        mainText,
+        routes: needsBackfill ? readTaggedHttp(root, git, tag) : null,
+      },
       migrations: {
         entry: releaseEntryFromRevision(version, {
           releasedMigrationsText: show(root, git, tag, RELEASED_MIGRATIONS_PATH),
@@ -355,6 +413,7 @@ export function applySyncMainPlan(root, plan, { surface, applyVersion }) {
   if (plan.migrationsEdit) {
     writeFileSync(join(root, plan.migrationsEdit.path), plan.migrationsEdit.text);
   }
+  if (plan.httpEdit) writeFileSync(join(root, plan.httpEdit.path), plan.httpEdit.text);
   if (plan.bumpVersion) applyVersion(root, plan.mainVersion, plan.version, surface);
   for (const edit of plan.changelogEdits) writeFileSync(join(root, edit.path), edit.text);
   for (const path of plan.deleteChangesets) rmSync(join(root, path), { force: true });

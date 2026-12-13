@@ -121,6 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.target_sha }}
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Verify fixed source revision
@@ -140,6 +141,9 @@ jobs:
 
       - name: Install dependencies
         run: scripts/ci/npm-ci.sh
+
+      - name: Check HTTP contracts against stable releases
+        run: node scripts/release/released-http.mjs guard ${{ github.event_name == 'pull_request' && '--base' || '' }}
 
       - name: lane [production-audit]
         if: ${{ inputs.scope == 'full' }}

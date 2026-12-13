@@ -341,7 +341,7 @@ const failedSync = {
   erroredAt: "2023-11-14T22:13:20.000Z",
 };
 
-export const SYNC_STATUS_PAGE: WireFixture = {
+const SYNC_STATUS_PAGE: WireFixture = {
   name: "sync-status-page",
   note: "GET /admin/sync/status reports the latest member's failure and keeps each notice with its own device.",
   value: {

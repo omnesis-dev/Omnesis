@@ -38,6 +38,10 @@ test.each([
 });
 
 test.each([
+  "packages/core/src/wire-fixtures.ts",
+  "wire-fixtures/sync-status-page.json",
+  "ios/Tests/OmnesisTests/wire-fixtures/sync-status-page.json",
+  "android/core-transport/src/test/resources/wire-fixtures/sync-status-page.json",
   "packages/gateway/src/http/routes/search.ts",
   "packages/gateway/src/http/schemas/admin.ts",
   "packages/gateway/src/http/services/StatusCache.ts",

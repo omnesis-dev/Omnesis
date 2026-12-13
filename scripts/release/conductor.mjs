@@ -287,6 +287,11 @@ function writeVersionFields(version, { settled = false, surface = null } = {}) {
       "record",
       version,
     ]);
+    run(process.execPath, [
+      join(repoRoot, "scripts", "release", "released-http.mjs"),
+      "record",
+      version,
+    ]);
   }
   checkProductVersion(repoRoot, `v${version}`);
   console.log(`Product version ${version} is consistent across the repository.`);

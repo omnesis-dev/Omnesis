@@ -4,6 +4,15 @@
 /** Shared HTTP handlers, schemas, response builders and route registration.
  * Several features register their routes outside the main HTTP directory. */
 export function isGatewayHttpContract(path) {
+  // Both Swift apps consume the iOS copy. Every generated copy has a
+  // byte-for-byte parity check against the same producer.
+  if (
+    path === "packages/core/src/wire-fixtures.ts" ||
+    /^(?:ios\/Tests\/OmnesisTests\/|android\/core-transport\/src\/test\/resources\/)?wire-fixtures\/sync-status-page\.json$/.test(
+      path,
+    )
+  )
+    return true;
   if (
     !path.startsWith("packages/gateway/src/") ||
     !path.endsWith(".ts") ||

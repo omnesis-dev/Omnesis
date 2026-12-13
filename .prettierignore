@@ -83,3 +83,5 @@ packages/gateway/models-dev/decision.json
 # Written by `npm run release -- version` and `release -- sync-main`;
 # scripts/release/released-migrations.mjs owns its serialization.
 scripts/release/released-migrations.json
+# http-history.mjs writes one declaration per line.
+scripts/release/released-http.json

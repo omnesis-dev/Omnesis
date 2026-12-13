@@ -277,11 +277,11 @@ const nativeWireFiles =
  * native client, and a test-only change cannot break a client's decoding.
  */
 function isNativeWire(path) {
+  if (isGatewayHttpContract(path)) return true;
   if (!/^packages\/(?:core|types|gateway-client|gateway)\//.test(path)) return false;
   if (path.startsWith("packages/gateway/portal/") || /\.test\.[cm]?[jt]sx?$/.test(path))
     return false;
   return (
-    isGatewayHttpContract(path) ||
     nativeWireFiles.test(path) ||
     path
       .split("/")
