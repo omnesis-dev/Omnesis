@@ -53,6 +53,7 @@ export class WindowsJobControl {
   private failure: Error | undefined;
   private setupTimer: NodeJS.Timeout | undefined;
   private forceTimer: NodeJS.Timeout | undefined;
+  private forceImmediate: NodeJS.Immediate | undefined;
   private releaseInput: () => Promise<void> = () => Promise.resolve();
 
   constructor(parentBirth: string, deadlineUnixMs = Date.now() + 30_000) {
@@ -169,8 +170,14 @@ export class WindowsJobControl {
       if (error) this.fail(controlError("cancel-write-failed"));
     });
     this.forceTimer = setTimeout(() => {
-      this.failure ??= controlError("unjoined-fallback");
-      this.rawKill?.("SIGKILL");
+      // A blocked check phase can leave JOINED queued in the pipe when this
+      // timer runs. A referenced immediate lets the next poll dispatch it
+      // without waiting for more I/O before declaring cancellation unconfirmed.
+      this.forceImmediate = setImmediate(() => {
+        if (this.joined) return;
+        this.failure ??= controlError("unjoined-fallback");
+        this.rawKill?.("SIGKILL");
+      });
     }, CLEANUP_TIMEOUT_MS);
     this.forceTimer.unref();
     return true;
@@ -224,6 +231,7 @@ export class WindowsJobControl {
         }
         this.joined = true;
         clearTimeout(this.forceTimer);
+        clearImmediate(this.forceImmediate);
         return;
       }
       bytes = Buffer.concat([bytes, chunk]);
@@ -285,6 +293,7 @@ export class WindowsJobControl {
     this.finalizing = true;
     clearTimeout(this.setupTimer);
     clearTimeout(this.forceTimer);
+    clearImmediate(this.forceImmediate);
     const deadline = Date.now() + CLEANUP_TIMEOUT_MS;
     const bounded = async (operation: Promise<void>): Promise<void> => {
       let timer: NodeJS.Timeout | undefined;
