@@ -76,7 +76,7 @@ struct SourceFilterUncheckedView: View {
 
     var body: some View {
         AccessFrame {
-            AccessTopBar(title: String(localized: "Items that cannot be checked")) {
+            AccessTopBar(title: String(localized: "Hidden items")) {
                 AccessBarButton(String(localized: "Close")) { dismiss() }
             }
         } content: {

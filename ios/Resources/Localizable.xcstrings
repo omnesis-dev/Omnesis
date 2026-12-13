@@ -1711,6 +1711,16 @@
         }
       }
     },
+    "Hidden items": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elementi nascosti"
+          }
+        }
+      }
+    },
     "Hide matching content": {
       "localizations": {
         "it": {
@@ -1797,16 +1807,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Numero di telefono internazionale"
-          }
-        }
-      }
-    },
-    "Items that cannot be checked": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elementi non verificabili"
           }
         }
       }
