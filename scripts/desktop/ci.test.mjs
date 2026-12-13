@@ -21,7 +21,7 @@ const matrix = [
 test("desktop CI runs the full native job independently on ARM and Intel", () => {
   expect(job.strategy).toEqual({ "fail-fast": false, matrix: { include: matrix } });
   expect(job["runs-on"]).toBe("${{ matrix.os }}");
-  expect(job["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 210 || 90 }}");
+  expect(job["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 270 || 90 }}");
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(job.steps[0].with).toEqual({
     "persist-credentials": false,

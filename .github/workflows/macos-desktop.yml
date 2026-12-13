@@ -36,8 +36,8 @@ jobs:
             system_icons: false
     runs-on: ${{ matrix.os }}
     # A cold Intel build includes analytics, both Swift configurations, Go and runtime qualification.
-    # Leave packaging its own budget after the native build and tests; command timeouts still apply.
-    timeout-minutes: ${{ matrix.arch == 'x64' && 210 || 90 }}
+    # Both app inventories and archives still run after runtime qualification; command timeouts apply.
+    timeout-minutes: ${{ matrix.arch == 'x64' && 270 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
