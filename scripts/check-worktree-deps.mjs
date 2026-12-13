@@ -29,7 +29,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { arch, platform } from "node:process";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isEntryScript } from "./lib/is-entry-script.mjs";
 
 /** A lockfile entry is installable here unless it names another OS or CPU. */
 function targetsThisHost(entry) {
@@ -151,4 +151,4 @@ function main() {
   process.exit(1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (isEntryScript(import.meta.url)) main();
