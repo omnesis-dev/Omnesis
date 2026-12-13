@@ -20,7 +20,7 @@ struct DesktopRemovalView: View {
 
     var body: some View {
         DesktopPage(
-            title: store.removalOutcome.map { $0.finished ? "Omnesis is removed" : "Almost done" } ?? "Remove Omnesis",
+            title: store.removalOutcome.map { $0.finished ? "Omnesis has stopped on this Mac" : "Almost done" } ?? "Remove Omnesis",
             subtitle: store.removalOutcome == nil ? "Omnesis stops on this Mac and no longer opens when you sign in." : nil,
             width: DesktopDesignTokens.Layout.formWidth
         ) {
@@ -90,7 +90,11 @@ struct DesktopRemovalView: View {
                     .accessibilityIdentifier("remove-erase-data")
             }
             if let failure = localFailure ?? store.failure {
-                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: true))
+                DesktopStatusCard(
+                    kind: .failed,
+                    title: DesktopFailureNotice.isPlain(failure) ? failure :
+                        "Omnesis couldn’t confirm removal. Keep the app and review your choice again."
+                )
                     .accessibilityIdentifier("removal-error")
             }
             HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -140,9 +144,8 @@ struct DesktopRemovalView: View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             DesktopStatusCard(
                 kind: outcome.finished ? .ready : .attention,
-                title: outcome.finished ? outcome.title : "Omnesis couldn’t remove its saved key",
-                message: outcome.finished ? "You can keep the app for later, or move it to the Trash." :
-                    "Your library is erased. Try again to finish."
+                title: outcome.title,
+                message: outcome.message
             ).accessibilityIdentifier("removal-outcome-message")
             if let localFailure {
                 DesktopStatusCard(kind: .failed, title: localFailure).accessibilityIdentifier("removal-error")

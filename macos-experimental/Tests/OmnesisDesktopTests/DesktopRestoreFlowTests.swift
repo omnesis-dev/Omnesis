@@ -81,14 +81,42 @@ final class DesktopRestoreFlowTests: XCTestCase {
             DesktopRestoreBackupView(flow: flow).environment(store),
             name: "restore-committed-awaiting-startup",
             size: CGSize(width: 720, height: 700)
-        )
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Backup applied", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis still needs to check", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your backup is restored", in: view))
+        }
         XCTAssertFalse(flow.startupVerified)
+    }
+
+    func testPreviousLibraryRecoveryDoesNotClaimTheBackupWasApplied() async throws {
+        let fixture = Fixture()
+        fixture.applied = true
+        let flow = DesktopRestoreBackupFlow(request: fixture.request)
+        flow.begin()
+        await idle(flow)
+        flow.recoverPreviousLibrary()
+        await idle(flow)
+        XCTAssertEqual(flow.outcome?.status, .rolledBack)
+        let store = DesktopStore.preview(phase: .waiting)
+        store.state = DesktopState(phase: .waiting, mode: "home", encrypted: true)
+        try await DesktopSnapshotRenderer.render(
+            DesktopRestoreBackupView(flow: flow).environment(store),
+            name: "restore-previous-awaiting-startup",
+            size: CGSize(width: 720, height: 700)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Previous library recovered", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis still needs to check", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Backup applied", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your backup has been applied", in: view))
+        }
     }
 
     @MainActor private final class Fixture {
         let id = "11b83913-f756-49de-b582-b53d7b76ff58"
         var calls: [String] = []
         var applied = false
+        var rolledBack = false
         var healthy = false
         var completed = false
         var cancelReplyAfterCommit = false
@@ -98,9 +126,17 @@ final class DesktopRestoreFlowTests: XCTestCase {
         func request(_ command: String, params: [String: BridgeValue]) async throws -> BridgeValue {
             calls.append(command)
             switch command {
-            case "restoreStatus":
+            case "restoreRecover":
+                rolledBack = true
                 return try value(
-                    #"{"kind":"desktopRestoreStatus","status":"\#(completed ? "complete" : applied ? "pending" : "idle")","canRecover":\#(applied),"recoveryCopyRetained":\#(applied)}"#
+                    #"{"kind":"desktopRestoreResult","status":"rolled-back","runtimeStopped":true,"recoveryCopyRetained":true}"#
+                )
+            case "restoreStatus":
+                if rolledBack {
+                    return try value(#"{"kind":"desktopRestoreStatus","status":"rolled-back","canRecover":false,"recoveryCopyRetained":true}"#)
+                }
+                return try value(
+                    #"{"kind":"desktopRestoreStatus","operationId":"\#(id)","status":"\#(completed ? "complete" : applied ? "pending" : "idle")","canRecover":\#(applied),"recoveryCopyRetained":\#(applied)}"#
                 )
             case "restorePrepareImport": return try value(#"{"kind":"desktopRestoreImport","importId":"\#(id)","maxBytes":1048576}"#)
             case "restoreImport": return try value(

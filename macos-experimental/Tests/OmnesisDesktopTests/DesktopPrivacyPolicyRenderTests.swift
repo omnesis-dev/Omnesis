@@ -75,7 +75,13 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Default policy", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("New policy", in: hosting))
         }
-        try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel(loaded: true)), "policies-library-empty")
+        try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel(loaded: true)), "policies-library-empty") { hosting in
+            let actions = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                $0.accessibilityRole() == .button && $0.accessibilityLabel() == "New policy"
+            }
+            XCTAssertEqual(actions.count, 1)
+            XCTAssertEqual(actions.first?.accessibilityIdentifier(), "policies-new")
+        }
         try await render(DesktopPrivacyPoliciesView(model: DesktopPrivacyPoliciesModel()), "policies-library-loading") { hosting in
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("New policy", in: hosting), "nothing to create from before the library answers")
         }
@@ -99,6 +105,7 @@ final class DesktopPrivacyPolicyRenderTests: XCTestCase {
         let edited = try policyModel(draft: text.replacingOccurrences(of: "Shopping lists and recipes.", with: "Shopping lists only.")
             + "\n- Never share a home address.")
         try await render(DesktopPolicyReviewView(model: edited), "policy-review") { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Check what assistants may share", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("2 lines added, 1 removed.", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Removed, old line 5", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Added, new line 5", in: hosting))

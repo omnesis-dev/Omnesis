@@ -73,12 +73,13 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
         let created = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600))
         let artifacts = try Self.decode([DesktopArtifact].self, """
         [{"id":"\(String(repeating: "c", count: 64))","kind":"backup","createdAt":"\(created)","bytes":1024,"encrypted":true,"protection":"encrypted-payloads"},
-         {"id":"unreadable","kind":"backup","createdAt":"\(created)","bytes":2048,"encrypted":true,"protection":"encrypted-payloads"}]
+         {"id":"unreadable","kind":"backup","createdAt":"\(ISO8601DateFormatter().string(from: Date()))","bytes":2048,"encrypted":true,"protection":"encrypted-payloads"}]
         """)
         try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store, name: "backups-unreadable") { view in
             let shown = try self.identifiers(in: view)
             XCTAssertTrue(shown.contains("backup-actions-" + String(repeating: "c", count: 64)))
             XCTAssertFalse(shown.contains("backup-actions-unreadable"))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis couldn’t check the latest backup", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("so it can’t save a copy", in: view))
         }
     }

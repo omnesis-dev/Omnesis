@@ -35,15 +35,11 @@ struct DesktopRestoreBackupView: View {
                         }
                     } else if let outcome = flow.outcome {
                         Label(
-                            outcome
-                                .status == .committed ? "Backup applied; check it by starting Omnesis" :
-                                "Previous library recovered; check it by starting Omnesis",
+                            outcome.status == .committed ? "Backup applied" : "Previous library recovered",
                             systemImage: "pause.circle"
                         )
                         .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(
-                            "Your backup has been applied, but Omnesis has not checked it while running yet. Start Omnesis below to finish restoring."
-                        )
+                        Text("Omnesis still needs to check that the library opens and its data is encrypted.")
                         if outcome.modelRolesPaused == true {
                             Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
                         }

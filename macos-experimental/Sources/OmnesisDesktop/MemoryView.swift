@@ -38,7 +38,9 @@ struct DesktopMemoryView: View {
             usageCard
             DesktopSection(
                 title: "Memory limits",
-                footnote: "Lower limits make search and charts slower. Apps you collect from and private AI models use memory of their own."
+                footnote: "Choose Automatic to let Omnesis set each limit. Lower limits can slow searches and charts. " +
+                    "These limits apply when Omnesis restarts on \(home ? "this Mac" : store.state.homeName ?? "your library computer"). " +
+                    "Local AI models and other apps use memory separately."
             ) {
                 DesktopRowGroup {
                     limitRow(

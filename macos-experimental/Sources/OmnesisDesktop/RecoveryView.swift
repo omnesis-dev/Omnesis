@@ -31,10 +31,22 @@ struct DesktopRecoveryView: View {
                 "Lets you unlock a backup if this Mac’s key is ever lost.",
             width: DesktopDesignTokens.Layout.formWidth
         ) {
-            content
-            if let message = error ?? store.failure {
-                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: message, libraryOpen: true))
-                    .accessibilityIdentifier("recovery-protection-error")
+            if pending == nil, !importing, error == nil, let failure = store.failure {
+                DesktopStatusCard(
+                    kind: .failed,
+                    title: DesktopFailureNotice.isPlain(failure) ? failure : "Omnesis couldn’t check your recovery key."
+                ) {
+                    Button("Check again") { store.command("recoveryStatus") }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
+                        .accessibilityIdentifier("recovery-check-again")
+                }
+                .accessibilityIdentifier("recovery-protection-error")
+            } else {
+                content
+                if let message = error ?? store.failure {
+                    DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.isPlain(message) ? message : retryMessage)
+                        .accessibilityIdentifier("recovery-protection-error")
+                }
             }
         }
         .accessibilityIdentifier("recovery-protection-content")
@@ -65,6 +77,14 @@ struct DesktopRecoveryView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("New backups use the new key. Keep your old file and code for older backups.")
+        }
+    }
+
+    private var retryMessage: String {
+        switch pending {
+        case "commit": "Omnesis couldn’t confirm that the key was saved. Keep your file and code and try again."
+        case "import": "Omnesis couldn’t restore access. Check the recovery file and code and try again."
+        default: "Omnesis couldn’t prepare a recovery key. Try again."
         }
     }
 
@@ -186,7 +206,13 @@ struct DesktopRecoveryView: View {
             }
             HStack {
                 // Cancel, not Back: the window's own Back button leaves the whole page.
-                Button("Cancel") { importCode = ""
+                Button("Cancel") {
+                    importCode = ""
+                    importFile = nil
+                    importFileName = nil
+                    error = nil
+                    if pending == "import" { store.failure = nil }
+                    pending = nil
                     importing = false
                 }.buttonStyle(DesktopButtonStyle()).disabled(store.busy)
                     .accessibilityIdentifier("recovery-import-cancel")

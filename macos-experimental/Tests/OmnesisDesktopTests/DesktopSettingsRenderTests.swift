@@ -386,10 +386,25 @@ final class DesktopSettingsRenderTests: XCTestCase {
         """)
         try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store, name: "backups") { view in
             XCTAssertTrue(try self.text("Backed up", in: view))
+            XCTAssertTrue(try self.text("Save copy of Backup", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("backup-create", in: view))
             XCTAssertTrue(try self.text("Recovery copies", in: view))
             XCTAssertTrue(try self.text("Restore from a backup", in: view))
         }
+    }
+
+    func testFutureBackupUsesItsRecordedDateAndFlagsUnverifiedProtection() async throws {
+        let future = Date().addingTimeInterval(30 * 86_400)
+        let stamp = ISO8601DateFormatter().string(from: future)
+        let artifacts = try Self.decode([DesktopArtifact].self, """
+        [{"id":"\(String(repeating: "a", count: 64))","kind":"backup","createdAt":"\(stamp)","bytes":1024,"encrypted":true}]
+        """)
+        try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store(), name: "backups-future") { view in
+            XCTAssertTrue(try self.text("Backup dated", in: view))
+            XCTAssertTrue(try self.text("Encryption unverified", in: view))
+            XCTAssertFalse(try self.text("Backed up in", in: view))
+        }
+        XCTAssertEqual(DesktopBackupsView.backupTitle(nil), "Backup date unavailable")
     }
 
     func testStorageTabShowsPressureFirst() async throws {
@@ -411,6 +426,8 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let store = try store()
         try await render(DesktopMemoryView(initialUsage: 734_003_200), store: store, name: "performance") { view in
             XCTAssertTrue(try self.text("Your library is using", in: view))
+            XCTAssertTrue(try self.text("Choose Automatic", in: view))
+            XCTAssertTrue(try self.text("when Omnesis restarts on this Mac", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("memory-save", in: view))
             XCTAssertFalse(try self.text("Refresh", in: view))
         }
