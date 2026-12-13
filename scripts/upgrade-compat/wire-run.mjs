@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import assert from "node:assert/strict";
+import { preparePhoneProbes, verifyPhoneProbes } from "./phone-probes.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -344,6 +345,8 @@ export async function runWireCompatibility(options) {
       phase: "before-gateway-upgrade",
     });
     check("historical-gateway-browser-client-probes");
+    const phones = await preparePhoneProbes(gateway);
+    check("historical-gateway-phone-claims");
     await gateway.stop();
     gateway = null;
     await persistent.gatewayStopped();
@@ -413,6 +416,8 @@ export async function runWireCompatibility(options) {
       phase: "after-gateway-upgrade",
     });
     check("upgraded-gateway-browser-client-probes");
+    await verifyPhoneProbes(gateway, phones);
+    check("upgraded-gateway-phone-claims");
     await persistent.finish();
     report.status = "passed";
     return report;

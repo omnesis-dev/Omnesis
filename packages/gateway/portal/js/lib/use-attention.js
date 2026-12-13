@@ -117,6 +117,7 @@ async function readWatchDecisions(api, route) {
       return {
         count: Number.isFinite(total) && total > 0 ? total : 0,
         nextExpiry: null,
+        ...(total === 1 && decisions?.taskConfirmations === 1 ? { taskOnly: true } : {}),
         watchId: Array.isArray(ids) && ids.length === 1 && typeof ids[0] === "string" ? ids[0] : null,
       };
     } catch (error) {

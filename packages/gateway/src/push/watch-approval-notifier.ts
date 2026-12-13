@@ -18,6 +18,7 @@ export class WatchApprovalNotifier {
   constructor(
     private readonly deps: {
       db: Db;
+      tasks?: () => ReadonlyMap<string, string>;
       publisher: NotificationPublisher;
       devices(): DeviceRecord[];
       administrators(): readonly DeviceId[];
@@ -59,6 +60,30 @@ export class WatchApprovalNotifier {
       )
       .map((device) => device.id);
     if (targets.length === 0) return;
+    // A service can approve a subscription without confirming its task.
+    // The task has its own identity and opens the watch, never a decided request.
+    for (const [watchId, hookId] of this.deps.tasks?.() ?? []) {
+      const key = `watch-task:${hookId}`;
+      if (
+        this.deps.db.prepare("SELECT 1 FROM notifications WHERE collapse_id = ? LIMIT 1").get(key)
+      )
+        continue;
+      try {
+        await this.deps.publisher.publish(
+          {
+            kind: "watch",
+            title: "Watch delivery needs your approval",
+            body: "Open Omnesis to confirm or remove a Claude task.",
+            data: { watchId },
+            collapseId: key,
+          },
+          targets,
+          { idempotencyKey: key },
+        );
+      } catch {
+        log.warn("Could not queue a watch delivery decision");
+      }
+    }
     // A retained publication outlives its approval (both have a seven-day maximum),
     // so this skips confirmed and unconfirmed deliveries alike, including after restart.
     const pending = this.deps.db

@@ -618,6 +618,19 @@ describe("one watch's screen, mounted", () => {
     expect(host.querySelector(".watch-approval-destination")?.textContent).toContain("Confirmed.");
   });
 
+  test("a standalone task opens Delivery and clears when another surface decides", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(getWatchV2Watch).mockResolvedValue({ watch: WATCH });
+    await mount({ ...WATCH, awaitingTaskConfirmation: true });
+    const review = host.querySelector<HTMLButtonElement>(".access-pending button")!;
+    expect(review.textContent?.trim()).toBe("Review delivery");
+    await act(async () => review.click());
+    expect(navigate).toHaveBeenCalledWith(`/portal/watches/${WATCH.id}/delivery`);
+    signals.emit("watches");
+    await settle();
+    expect(text()).not.toContain("Review delivery");
+  });
+
   test("a newly requested instruction change appears while the watch is open", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });

@@ -155,6 +155,10 @@ describe("what is read, by feature", () => {
     api.getWatchPendingDecisions.mockResolvedValue({ total: 1, watchIds: ["one"] });
     await show({ watches: true });
     expect(seen.watches.watchId).toBe("one");
+    api.getWatchPendingDecisions.mockResolvedValue({ total: 1, taskConfirmations: 1, watchIds: ["one"] });
+    signals.emit("watches");
+    await settle();
+    expect(seen.watches.taskOnly).toBe(true);
     api.getWatchPendingDecisions.mockResolvedValue({ total: 2, watchIds: ["one", "two"] });
     signals.emit("watches");
     await settle();

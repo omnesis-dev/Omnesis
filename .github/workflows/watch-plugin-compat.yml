@@ -11,6 +11,8 @@ on:
       - "scripts/test-fixtures/openclaw-host-fixture.mjs"
       - "packages/agent-integration/**"
       - "packages/core/src/ws-messages.ts"
+      - "packages/gateway/src/access/**"
+      - "packages/gateway/portal/js/components/grant-builder-state.js"
       - "packages/gateway/src/subscriptions/**"
       - "packages/gateway/src/mcp/**"
       - "plugins/omnesis-claude/**"
@@ -100,6 +102,8 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --import tsx scripts/ci/watch-plugin-compat/run.mjs "$RUNNER_TEMP/baseline" "$BASELINE_TAG" "$BASELINE_SHA"
+      - name: Save an unrelated permission with the released Access editor
+        run: node --import tsx scripts/ci/watch-plugin-compat/access.mjs "$RUNNER_TEMP/baseline"
       - name: Check nothing tried to reach production Omnesis services
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify

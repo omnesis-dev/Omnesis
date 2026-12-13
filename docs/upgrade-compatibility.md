@@ -42,6 +42,14 @@ failure result; one failure does not cancel the other baselines.
 | Existing MCP connections | Historical OAuth registration and authorization, actual client SDK reads, restricted-source denial, Notes denial and refresh credentials continue across gateway replacement.                                                                                           |
 | Browser capture          | Each release's actual extension push modules retain credentials and queue state, send documents and visit rows, update existing content and preserve the web-only grant boundary.                                                                                       |
 
+The wire journey registers iOS and Android credentials with and without the watch
+approval capability on each historical gateway. Both claim and confirm a diagnostic,
+leave another queued, claim that same backlog after gateway replacement, and receive
+a fresh diagnostic. The test also reads status, Access and Answer approvals with the
+same credentials. The watch compatibility workflow runs the released portal editor
+against a synthetic candidate gateway. Renaming a level preserves the grant. Adding
+Notes either keeps Watches or returns a conflict without changing the saved level.
+
 The state probe's stored cursor sentinel proves persistence and generic
 continuation; it does not prove every provider understands every historical
 provider-specific cursor. Provider bootstrap/incremental/snapshot tests and

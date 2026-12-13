@@ -3432,7 +3432,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           estimated activity and any incomplete replay coverage. Returning to the app refreshes the
           decision; a decision made elsewhere or a changed gateway session cannot be overwritten by
           a stale review. Updated apps show Audit as the same single timeline as the portal, with
-          watch requests and watch activity beside Answer requests and Direct sessions.
+          watch requests and watch activity beside Answer requests and Direct sessions. Open a watch
+          and choose <strong>See in Audit</strong> to review that watch’s history. If an older
+          editor asks you to review a watch permission when saving other changes, refresh the portal
+          or update the app before editing again. The saved level stays unchanged.
         </p>
         <p>
           Turning off a connection's Watches access, or holding its agent's access, holds queued
@@ -3703,11 +3706,12 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code>create_watch</code>. Such a watch always waits for your approval, whatever the
           access level's watch setting: the approval names the task by its trigger id, never its
           token, and <strong>Approve watch and task</strong> confirms the task with the connection
-          that may ask about its firings: the one you choose in the portal, or on a phone the
-          watch's own connection. An app that does not show the task approves the watch alone and
-          leaves the task waiting until you confirm it on the watch's page in the portal or the iOS
-          or Android app, or through the external privacy approval service, which receives it as its
-          own approval; until then the task receives nothing. Removing a waiting task declines it.
+          you choose in the portal or a current iOS or Android app. This connection can ask about
+          each firing. If the approval service or an older app approves only the watch, the task
+          stays in <strong>Watches</strong> as a separate decision. The portal offers
+          <strong>Review delivery</strong> and current phones can receive a second notification.
+          Confirm the task or remove it on the watch's page. The external privacy approval service
+          can also decide it separately. The task receives nothing until confirmed.
         </p>
         <p>
           <strong>Send test</strong> under the hook sends one test at once and says whether it was

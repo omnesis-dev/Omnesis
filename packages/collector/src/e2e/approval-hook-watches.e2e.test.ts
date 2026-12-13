@@ -240,13 +240,13 @@ describe("a watch request that needs the owner, through the approval hook", () =
       }),
     });
     const legacy = await harness.registerFakeIosDevice("Fictional legacy phone");
-    const claim = (token: string) =>
+    const claim = (token: string, supported = true) =>
       fetch(harness.gatewayUrl + "/notifications/claim", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
-          "X-Omnesis-Watch-Approval-Notifications": "1",
+          ...(supported ? { "X-Omnesis-Watch-Approval-Notifications": "1" } : {}),
         },
         body: "{}",
         signal: AbortSignal.timeout(10_000),
@@ -320,6 +320,7 @@ describe("a watch request that needs the owner, through the approval hook", () =
     expect(task.review.text).toContain(TRIGGER_ID);
     expect(JSON.stringify(task)).not.toContain(TOKEN);
 
+    const delayed = await harness.registerFakeIosDevice("Fictional late phone", capabilities);
     expect(await decide(request, "approve")).toEqual({
       status: 200,
       body: { status: "resolved", approvalId: approval.id },
@@ -328,6 +329,22 @@ describe("a watch request that needs the owner, through the approval hook", () =
       approval: { status: string; resolvedBy: string };
     }>(`/admin/privacy/subscription-approvals/${encodeURIComponent(approval.id)}`);
     expect(decided.approval).toMatchObject({ status: "approved", resolvedBy: "hook" });
+
+    expect(await harness.gatewayJson("/admin/watch/pending-decisions")).toMatchObject({
+      total: 1,
+      newWatches: 0,
+      taskConfirmations: 1,
+      watchIds: [watchId],
+    });
+    await waitFor("a separate task wake", () =>
+      harness.getApnsPushes().find((push) => push.deviceToken === delayed.token),
+    );
+    for (const token of [ios.authToken, android.token]) {
+      const next = await claim(token);
+      expect(next.status).toBe(200);
+      expect(await next.json()).toMatchObject({ kind: "watch", route: { kind: "watch", watchId } });
+    }
+    expect((await claim(legacy.authToken, false)).status).toBe(204);
 
     expect(await decide(task, "approve")).toEqual({
       status: 200,
@@ -341,6 +358,16 @@ describe("a watch request that needs the owner, through the approval hook", () =
       awaitingOwner: false,
       triggerId: TRIGGER_ID,
     });
+    expect(await harness.gatewayJson("/admin/watch/pending-decisions")).toMatchObject({
+      total: 0,
+      watchIds: [],
+    });
+    expect((await claim(delayed.authToken)).status).toBe(204);
+    // A client that never learned about watch approvals still receives its usual messages.
+    await harness.gatewayJson(`/admin/push/test?deviceId=${legacy.deviceId}`, { method: "POST" });
+    const diagnostic = await claim(legacy.authToken, false);
+    expect(diagnostic.status).toBe(200);
+    expect(await diagnostic.json()).toMatchObject({ kind: "diagnostic" });
     // A retried confirmation changes nothing: the task no longer waits.
     expect((await decide(task, "approve")).status).toBe(410);
 

@@ -579,6 +579,7 @@ export const content = {
   "content.watches.approval.deliversToClaudeDescSuffix": ". L'attività riceve solo gli ID di Watch e attivazione e chiede a Omnesis informazioni sull'attivazione tramite una connessione.",
   "content.watches.approval.askConnectionLabel": "Connessione autorizzata a chiedere a Omnesis di ogni attivazione",
   "content.watches.approval.thisWatchConnection": "La connessione di questo Watch",
+  "content.watches.approval.pendingTask": "Un’attività di Claude attende la tua approvazione. Non riceverà nulla finché non la confermi.",
   "content.watches.approval.reviewDelivery": "Verifica la consegna",
   "content.watches.approval.notConfirmedYet": "Non ancora confermata: non riceve nulla finché non la confermi sul Watch.",
   "content.watches.approval.confirmed": "Confermata.",

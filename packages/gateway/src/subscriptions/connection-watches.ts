@@ -33,7 +33,12 @@ import { lastAnchorsOwnedBy, wakeDelivery, type AnchorRow } from "../watch/ancho
 import { isSpentAnchorStatus, isStandingAnchorStatus } from "../watch/anchor-order.js";
 import { ANCHOR_CONNECTION_GONE_NOTE, isUnarmedNote, stoppedCause } from "../watch/health.js";
 import { pausedBy, type WatchPauses } from "../watch/pause.js";
-import { claudeTaskAllowsAsk, getWatchHook, type WatchHook } from "../mcp/events/watch-hook.js";
+import {
+  claudeTaskAllowsAsk,
+  getWatchHook,
+  watchesWithTaskAwaitingOwner,
+  type WatchHook,
+} from "../mcp/events/watch-hook.js";
 import { encodeCursor } from "../mcp/events/protocol.js";
 import { liveTicketHolders, type TicketRevokedReason } from "../mcp/events/stream-store.js";
 import {
@@ -300,6 +305,8 @@ export interface OwnerPendingDecisions {
   newWatches: number;
   /** Changes of a watch's instructions an agent asked for. */
   instructionChanges: number;
+  /** Approved watches whose delivery still needs a decision. */
+  taskConfirmations?: number;
   /** The watches those decisions are about. */
   watchIds: string[];
 }
@@ -1593,7 +1600,7 @@ export class ConnectionWatchService {
           WHERE change_id IS NOT NULL`,
       )
       .all()
-      .filter((row) => this.instructionChangeDecidable(row.watch_id, now));
+      .filter((row) => this.ownerChangeDecidable(row.watch_id, now));
     return new Map(
       rows.map((row) => [
         row.watch_id,
@@ -1603,11 +1610,11 @@ export class ConnectionWatchService {
   }
 
   /**
-   * Whether the owner can still decide a change waiting on `watchId`. A change
+   * Whether the owner can still decide a change or task waiting on `watchId`. A change
    * on a watch that is gone or retired, or whose connection or keeper is gone,
    * cannot be; the sweep forgets it.
    */
-  private instructionChangeDecidable(watchId: string, now: number): boolean {
+  private ownerChangeDecidable(watchId: string, now: number): boolean {
     const watch = this.deps.definitions.get(watchId);
     if (!watch || watch.status === "retired") return false;
     const keeper = this.keeperOf(watchId);
@@ -1725,6 +1732,27 @@ export class ConnectionWatchService {
     );
   }
 
+  /** A pending subscription already asks for the task in the same review.
+   * Only surface a separate decision once the subscription was approved. */
+  ownerTaskConfirmations(): Map<string, string> {
+    const tasks = new Map<string, string>();
+    const now = this.now();
+    const byKeeper = new Map<string, Map<string, AnchorRow>>();
+    for (const watchId of watchesWithTaskAwaitingOwner(this.deps.db)) {
+      if (!this.ownerChangeDecidable(watchId, now)) continue;
+      const keeper = this.keeperOf(watchId);
+      if (!keeper) continue;
+      const key = keeperKey(keeper);
+      const records = byKeeper.get(key) ?? this.records(keeper);
+      byKeeper.set(key, records);
+      const status = records.get(watchId)?.status;
+      if (status !== "active" && status !== "paused") continue;
+      const hook = getWatchHook(this.deps.db, watchId, now);
+      if (hook?.awaitingOwner) tasks.set(watchId, hook.id);
+    }
+    return tasks;
+  }
+
   /**
    * What waits for the owner's decision across Watches: new watches waiting
    * for approval and instruction changes agents asked for, with the watches
@@ -1760,10 +1788,13 @@ export class ConnectionWatchService {
       )
       .all(limit)
       .map((row) => row.watch_id)
-      .filter((watchId) => this.instructionChangeDecidable(watchId, now));
+      .filter((watchId) => this.ownerChangeDecidable(watchId, now));
     for (const watchId of changes) watchIds.add(watchId);
+    const tasks = [...this.ownerTaskConfirmations().keys()].slice(0, limit);
+    for (const watchId of tasks) watchIds.add(watchId);
     return {
-      total: newWatches + changes.length,
+      total: newWatches + changes.length + tasks.length,
+      ...(tasks.length ? { taskConfirmations: tasks.length } : {}),
       newWatches,
       instructionChanges: changes.length,
       watchIds: [...watchIds],

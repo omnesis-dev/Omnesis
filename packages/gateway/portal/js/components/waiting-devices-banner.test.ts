@@ -113,4 +113,9 @@ test("agent decisions stay visible outside their inbox and lead to the right rev
   expect(router.navigate.mock.calls).toEqual([["/portal/settings/access"], ["/portal/audit"], ["/portal/watches/a%2Fb"]]);
   expect(await showApprovals({ view: "watches", watchId: "a/b" })).toHaveLength(2);
   expect(await showApprovals({ view: "watches", watchId: "other" })).toHaveLength(3);
+  Object.assign(attention.watches, { taskOnly: true });
+  const task = (await showApprovals({ view: "search" }))[2]!;
+  expect(task.textContent?.trim()).toBe("Review delivery");
+  task.click();
+  expect(router.navigate).toHaveBeenLastCalledWith("/portal/watches/a%2Fb/delivery");
 });

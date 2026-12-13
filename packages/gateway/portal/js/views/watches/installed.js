@@ -9,6 +9,7 @@
 
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
+import { usePortalSignal } from "../../lib/portal-signals.js";
 import { TabBar } from "../../components/tab-bar.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -108,7 +109,7 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
   }
   return html`<ul class="privacy-conversation-list privacy-subscription-list">
     ${orderedInstalledWatches(watches).map((watch) => {
-      const href = watchPageHref(watch.id);
+      const href = watchPageHref(watch.id, watch.awaitingTaskConfirmation ? "delivery" : "activity");
       const firings = Number.isFinite(watch.firings) ? watch.firings : 0;
       const verdictMark = watchVerdictMark(watch);
       const needsDecision = watchNeedsDecision(watch);
@@ -526,6 +527,14 @@ export function InstalledWatchDetail({
           : null}
       </div>
     </header>
+    ${watch.awaitingTaskConfirmation && tab !== "delivery"
+      ? html`<div class="waiting-approvals"><div class="access-pending">
+          <span>${t("content.watches.approval.pendingTask")}</span>
+          <button type="button" class="btn-primary access-pending-review" onClick=${() => onSelectTab("delivery")}>
+            ${t("content.watches.approval.reviewDelivery")}
+          </button>
+        </div></div>`
+      : null}
     <${WatchInstructionChangeCard} agentName=${agentName ?? t("watches.settings.theAgent")} instructions=${instructions} />
     ${watch.note || drifted
       ? html`<div class=${`privacy-banner warning${drifted ? " watch-drift-banner" : ""}`}>
@@ -599,7 +608,7 @@ export function InstalledWatchDetail({
     ` : tab === "instructions" ? html`<${WatchInstructionsTab} watch=${watch} disclosure=${disclosure}
         instructions=${instructions} agentName=${app ?? agentName} />`
       : tab === "technical" ? html`<${WatchTechnicalView} watchId=${watch.id} seq=${seq} compileRunId=${watch.compileRunId ?? null} />`
-      : html`<${WatchSettingsView} watch=${watch} pushDelivery=${pushDelivery} disclosure=${disclosure}
+      : html`<${WatchSettingsView} key=${watch.awaitingTaskConfirmation ? "pending" : "settings"} watch=${watch} pushDelivery=${pushDelivery} disclosure=${disclosure}
         agentName=${agentName} onHookChanged=${onHookChanged} app=${app}
         onTestRoute=${onTestRoute} routeTesting=${routeTesting} routeTest=${routeTest} routeTestError=${routeTestError} />`}
   </div>`;
@@ -667,6 +676,8 @@ function WatchActivityRoute({ watch, tab, seq }) {
   const subscriptionId = disclosure?.subscriptionId ?? null;
   // A decided change alters what the list and the sidebar count, so the watch
   // is read again for its announced pending change.
+  const readVersion = useRef(0);
+  usePortalSignal("watches", rereadWatch, { enabled: currentWatch.awaitingTaskConfirmation === true });
   const instructions = useWatchInstructions(watchId, { onDecided: () => rereadWatch() });
   useEffect(() => {
     let live = true;
@@ -757,9 +768,10 @@ function WatchActivityRoute({ watch, tab, seq }) {
   // Re-reads the watch so its route line is current. A failed re-read leaves
   // the page as it was.
   async function rereadWatch() {
+    const version = ++readVersion.current;
     try {
       const refreshed = await getWatchV2Watch(watchId);
-      if (mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
+      if (version === readVersion.current && mounted.current && refreshed?.watch) setCurrentWatch(refreshed.watch);
     } catch {
       // The next load shows the current route.
     }
