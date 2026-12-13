@@ -604,6 +604,12 @@ describe("one watch's screen, mounted", () => {
     await settle();
     const link = ".watch-approval-destination a";
     expect(host.querySelector(link)?.getAttribute("href")).toBe(`/portal/watches/${WATCH.id}/delivery`);
+    // A client-side tab switch retains the pending disclosure. Let the
+    // browser open the link so the watch is read again.
+    const click = doc.createEvent("Event");
+    click.initEvent("click", true, true);
+    host.querySelector(link)!.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
     expect(text()).toContain("Not confirmed yet");
     vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: { ...approved, deliverTo: { ...deliverTo, awaitingOwner: false } } });
     signals.emit("watches");

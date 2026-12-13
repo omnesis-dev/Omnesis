@@ -19,7 +19,6 @@ import {
 import { t } from "../../lib/i18n.js";
 import { Loading } from "../../components/loading.js";
 import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
-import { plainNavigation } from "../../lib/navigation.js";
 import { watchPageHref } from "../../lib/watch-paths.js";
 import { navigate } from "../../lib/router.js";
 import {
@@ -116,6 +115,8 @@ export function approvalClaudeTask(approval) {
  */
 export function ApprovalDestination({ task, status, askConnections = [], askGrantId = "", onAskGrantId = null, busy = false }) {
   if (!task) return null;
+  // Use a document navigation. Switching tabs in place would reuse the
+  // pending disclosure that opened this review, hiding the delivery controls.
   const deliveryHref = status === "approved" && task.awaitingOwner && task.watchId
     ? watchPageHref(task.watchId, "delivery")
     : null;
@@ -144,7 +145,7 @@ export function ApprovalDestination({ task, status, askConnections = [], askGran
           ${task.awaitingOwner ? t("content.watches.approval.notConfirmedYet") : t("content.watches.approval.confirmed")}
         </p>`}
     ${deliveryHref
-      ? html`<a class="watch-link" href=${deliveryHref} onClick=${plainNavigation(deliveryHref)}>${t("content.watches.approval.reviewDelivery")}</a>`
+      ? html`<a class="watch-link" href=${deliveryHref}>${t("content.watches.approval.reviewDelivery")}</a>`
       : null}
   </section>`;
 }
