@@ -61,7 +61,9 @@ internal fun SourceFilterEditor(
     val hints by session.hints.collectAsState()
     var policy by rememberSaveable(source.id, levelId, capability, stateSaver = SourceFilterSaver) { mutableStateOf((initialPolicy ?: SourceFilter.empty(source.id, levelId, capability)).copy(audience = FilterAudience(levelId, capability))) }
     // Read for a disconnected account too: the gateway still names and captions its saved entries, and says it is gone.
-    val editor = rememberFilterEditor(session, source.id).editor
+    val loaded = rememberFilterEditor(session, source.id, requireFresh = true)
+    val editor = loaded.editor
+    val ready = editor?.matchesReady == true
     val connected = source.available && source.filterable && editor?.connected != false
     val savedRefs = remember(initialPolicy) { initialPolicy?.rules?.firstOrNull()?.match.orEmpty() }
     // The owner can always keep or trim a filter this editor can express. Items can be added only while the account
@@ -77,12 +79,17 @@ internal fun SourceFilterEditor(
     }
     var boundary by rememberSaveable(source.id, levelId, capability) { mutableStateOf(savedBoundary) }
     var chosenStage by rememberSaveable(source.id, levelId, capability) { mutableStateOf(if (pickable) SourceFilterStage.MODE else SourceFilterStage.REVIEW) }
-    val stage = if (pickable) chosenStage else SourceFilterStage.REVIEW
+    val stage = when {
+        !pickable -> SourceFilterStage.REVIEW
+        !ready -> SourceFilterStage.MODE
+        else -> chosenStage
+    }
+    LaunchedEffect(ready) { if (!ready && editor != null) chosenStage = SourceFilterStage.MODE }
     val picker = remember(session, source.id, capability) { navigation ?: SourceFilterPickerState() }
     val refs = policy.rules.firstOrNull()?.match.orEmpty()
     fun setRefs(value: List<FilterRef>) { if (writable) policy = policy.copy(rules = listOf(policy.rules.single().copy(match = value))) }
     fun choose(value: SourceFilterBoundary) {
-        if (!pickable) return
+        if (!pickable || (!ready && value != SourceFilterBoundary.ALL)) return
         boundary = value
         if (value != SourceFilterBoundary.ALL) policy = policy.copy(rules = listOf(FilterRule(refs, if (value == SourceFilterBoundary.ONLY) "share" else "hide")), otherwise = if (value == SourceFilterBoundary.ONLY) "hide" else "share")
     }
@@ -119,7 +126,7 @@ internal fun SourceFilterEditor(
                 title = stringResource(R.string.access_filter_title, title),
                 question = stringResource(if (stage == SourceFilterStage.MODE) R.string.access_filter_question_mode else R.string.access_filter_question_review),
                 primary = stringResource(when {
-                    !writable || allContent -> R.string.access_action_done
+                    !writable || allContent || (stage == SourceFilterStage.MODE && !ready) -> R.string.access_action_done
                     stage == SourceFilterStage.MODE -> R.string.access_action_continue
                     else -> R.string.access_filter_apply
                 }),
@@ -132,6 +139,7 @@ internal fun SourceFilterEditor(
                     when {
                         !writable -> onClose()
                         allContent -> changed(null)
+                        stage == SourceFilterStage.MODE && !ready -> onClose()
                         stage == SourceFilterStage.MODE -> chosenStage = SourceFilterStage.MATCHES
                         removeOnly -> changed(policy.takeIf { refs.isNotEmpty() })
                         policy.withinLimits && refs.isNotEmpty() -> changed(policy)
@@ -145,8 +153,16 @@ internal fun SourceFilterEditor(
                 if (stage == SourceFilterStage.MODE) {
                     AccessOptions {
                         AccessChoice(ALL_CONTENT, stringResource(R.string.access_filter_mode_all_detail), boundary == SourceFilterBoundary.ALL) { choose(SourceFilterBoundary.ALL) }
-                        AccessChoice(stringResource(R.string.access_filter_mode_only), stringResource(R.string.access_filter_mode_only_detail), boundary == SourceFilterBoundary.ONLY) { choose(SourceFilterBoundary.ONLY) }
-                        AccessChoice(stringResource(R.string.access_filter_mode_except), stringResource(R.string.access_filter_mode_except_detail), boundary == SourceFilterBoundary.EXCEPT) { choose(SourceFilterBoundary.EXCEPT) }
+                        if (ready) AccessChoice(stringResource(R.string.access_filter_mode_only), stringResource(R.string.access_filter_mode_only_detail), boundary == SourceFilterBoundary.ONLY) { choose(SourceFilterBoundary.ONLY) }
+                        if (ready) AccessChoice(stringResource(R.string.access_filter_mode_except), stringResource(R.string.access_filter_mode_except_detail), boundary == SourceFilterBoundary.EXCEPT) { choose(SourceFilterBoundary.EXCEPT) }
+                    }
+                    if (initialPolicy != null && (allContent || !ready)) {
+                        AccessGap(12.dp)
+                        AccessNotice(stringResource(if (allContent) R.string.access_filter_remove_warning else R.string.access_filter_saved_kept))
+                    }
+                    if (!ready) {
+                        AccessGap(AccessUi.SectionGap)
+                        FilterPreparation(loaded, session, source.id, source.accountName(nameFor).source)
                     }
                 } else {
                     val notice = when {

@@ -158,7 +158,7 @@ internal fun accessManagementError(error: Exception, reading: Boolean = false): 
     val generic = if (reading) "The gateway could not load this. Try again." else "The gateway could not save these changes. Try again."
     return when (error) {
         is GatewayException.Unauthorized -> "Authentication failed. Re-pair with this gateway."
-        is GatewayException.Forbidden -> "This device cannot manage access levels."
+        is GatewayException.Forbidden -> "This device cannot manage access levels. Open Settings → Access in the gateway portal."
         is GatewayException.NotFound -> if (reading) "This is no longer available on the gateway. Close and reopen Access." else generic
         is GatewayException.ServerError -> when (accessManagementErrorCode(error)) {
             "level-name-taken" -> LEVEL_NAME_TAKEN_MESSAGE

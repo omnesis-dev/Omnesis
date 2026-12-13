@@ -48,6 +48,7 @@ struct SourceFilterEditorView: View {
         authoringEnabled: Bool,
         editor: SourceFilterEditor? = nil,
         preview: ScopePreview? = nil,
+        previewEditorError: Error? = nil,
         previewStep: ScopeFilterStep = .mode,
         previewSession: ScopePickerSession = .init(),
         client: AccessClient? = nil,
@@ -58,7 +59,8 @@ struct SourceFilterEditorView: View {
         _openedClient = State(initialValue: client)
         _step = State(initialValue: previewStep)
         _pickerSession = State(initialValue: previewSession)
-        _editor = State(initialValue: editor)
+        _editor = State(initialValue: previewEditorError == nil ? editor : nil)
+        _editorError = State(initialValue: previewEditorError)
         self.parentClient = client
         self.displayHints = displayHints
         self.hintsChanged = hintsChanged
@@ -114,9 +116,13 @@ struct SourceFilterEditorView: View {
         mode != .all && (step == .review || !writable) && !disconnected
     }
 
+    private var matchesReady: Bool {
+        editor?.canChooseMatches == true && !resyncStarting
+    }
+
     /// The list of items to choose from, which stands in for the page while matches are being chosen.
     private var showsPicker: Bool {
-        step == .matches && writable && !disconnected && !managing
+        step == .matches && writable && matchesReady && !disconnected && !managing
     }
 
     /// The selected items listed for removal, when asked for from the list of items to choose from.
@@ -162,12 +168,7 @@ struct SourceFilterEditorView: View {
                 if writable, step != .mode, !disconnected { AccessBarButton(String(localized: "Cancel")) { leave() } }
             }
         } content: {
-            if showsPicker, editor == nil, let editorError {
-                AccessScroll {
-                    AccessHeader(title: String(localized: "Choose matching content")) { AccessAccountLine(source: source) }
-                    GatewayErrorView(context: "load this account's filters", error: editorError, onRetry: { editorGeneration += 1 })
-                }
-            } else if showsPicker {
+            if showsPicker {
                 SourceFilterPickerView(
                     source: source,
                     editor: editor,
@@ -193,7 +194,7 @@ struct SourceFilterEditorView: View {
                         reviewContent
                     } else if disconnected {
                         disconnectedContent
-                    } else if step == .mode {
+                    } else if step == .mode || !matchesReady {
                         modeOptions
                     } else if step == .matches {
                         selectionContent
@@ -218,6 +219,12 @@ struct SourceFilterEditorView: View {
         }
         .task(id: editorGeneration) { if authoringEnabled { await keepEditorCurrent() } }
         .task(id: step == .review ? nil : policy) { if step != .review { await resolveDisplayHints() } }
+        .onChange(of: matchesReady) { _, ready in
+            if !ready, writable, !disconnected {
+                managing = false
+                step = .mode
+            }
+        }
         .onChange(of: policy) { _, _ in previewedPolicy = nil }
         .id(step)
         .task(id: previewing ? ScopeCountsRequest(policy: policy, generation: countsGeneration) : nil) {
@@ -286,7 +293,7 @@ struct SourceFilterEditorView: View {
         if disconnected {
             Button(action: finish) { Text(Self.applyTitle) }.buttonStyle(AccessPrimaryButtonStyle()).disabled(!canApply)
         } else {
-            stepFooter
+            if matchesReady || (step == .mode && mode == .all) { stepFooter }
         }
     }
 
@@ -307,6 +314,7 @@ struct SourceFilterEditorView: View {
     }
 
     private func advance() {
+        guard matchesReady || (step == .mode && mode == .all) else { return }
         if managing {
             managing = false
         } else if step == .review {
@@ -327,16 +335,25 @@ struct SourceFilterEditorView: View {
     @ViewBuilder private var modeOptions: some View {
         VStack(spacing: AccessUI.cardGap) {
             modeOption(.all, title: String(localized: "All content"), detail: String(localized: "Allow all content from this account."))
-            modeOption(
-                .only,
-                title: String(localized: "Only matching content"),
-                detail: String(localized: "Continue to select filters that define which content gets shared.")
-            )
-            modeOption(
-                .except,
-                title: String(localized: "Everything except matching content"),
-                detail: String(localized: "Continue to select filters that define which content never gets shared.")
-            )
+            if matchesReady {
+                modeOption(
+                    .only,
+                    title: String(localized: "Only matching content"),
+                    detail: String(localized: "Share only content that matches your selection.")
+                )
+                modeOption(
+                    .except,
+                    title: String(localized: "Everything except matching content"),
+                    detail: String(localized: "Hide content that matches your selection.")
+                )
+            } else {
+                if initialPolicy != nil, mode != .all {
+                    Text(String(localized: "Your saved filter stays in effect unless you choose All content."))
+                        .accessText(.rowSecondary, color: AccessUI.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                preparation
+            }
         }
         if initialPolicy != nil, mode == .all {
             Text(String(localized: "This removes the saved filter for this account."))
@@ -434,6 +451,32 @@ struct SourceFilterEditorView: View {
 
 @available(iOS 17.0, *)
 extension SourceFilterEditorView {
+    @ViewBuilder private var preparation: some View {
+        if let editor {
+            if let state = editor.preparationState {
+                SourceFilterFieldStateView(
+                    state: state,
+                    sourceName: accessSourceNameParts(source).source,
+                    starting: resyncStarting,
+                    problem: resyncProblem,
+                    resync: { Task { await resyncAccount() } }
+                )
+            } else if let text = editor.profileText {
+                Text(text).accessText(.rowSecondary, color: AccessUI.secondary)
+            }
+        } else if let editorError {
+            let message = editorError as? SourceResyncError == .notOffered
+                ? String(localized: "This gateway can’t resync this account in place. No resync started.")
+                : GatewayErrorView.classify(editorError).title
+            SourceFilterRetryLine(message: message) {
+                self.editorError = nil
+                editorGeneration += 1
+            }
+        } else {
+            SourceFilterLoadingLine()
+        }
+    }
+
     /// What the filter leaves shared: the count in progress, why it failed, or the two figures with the gateway's
     /// sentences for records it cannot decide.
     @ViewBuilder private var result: some View {
@@ -458,7 +501,7 @@ extension SourceFilterEditorView {
     /// Resyncs the account in place, the remedy for a field its records predate, then asks the editor again at once
     /// so the field shows its progress.
     func resyncAccount() async {
-        guard !resyncStarting else { return }
+        guard !resyncStarting, case .needsResync? = editor?.preparationState, openedClient?.isCurrent(store.access) == true else { return }
         guard let admin = store.admin else {
             resyncProblem = GatewayErrorView.classify(GatewayClient.Error.unauthorized).title
             return
@@ -468,6 +511,10 @@ extension SourceFilterEditorView {
         do {
             try await admin.resyncSource(sourceId: source.id, mode: .inPlace)
             editorGeneration += 1
+        } catch SourceResyncError.notOffered {
+            resyncStarting = false
+            editor = nil
+            editorError = SourceResyncError.notOffered
         } catch {
             resyncStarting = false
             resyncProblem = GatewayErrorView.classify(error).title
@@ -496,8 +543,11 @@ extension SourceFilterEditorView {
                 attempt += 1
                 try await Task.sleep(for: scopeRetryDelay(retryAfterMs: value.retryAfterMs, attempt: attempt))
             } catch is CancellationError { return } catch {
+                guard !Task.isCancelled, client.isCurrent(store.access) else { return }
                 if editor == nil { editorError = error }
-                return
+                guard resyncStarting || editor?.settling == true else { return }
+                attempt += 1
+                try? await Task.sleep(for: scopeRetryDelay(retryAfterMs: nil, attempt: attempt))
             }
         }
     }
@@ -513,6 +563,7 @@ extension PreviewMocks {
         policy: ScopePolicy?,
         editor: SourceFilterEditor? = nil,
         preview: ScopePreview? = nil,
+        editorError: Error? = nil,
         step: ScopeFilterStep = .mode,
         session: ScopePickerSession = .init(),
         authoringEnabled: Bool = true
@@ -526,6 +577,7 @@ extension PreviewMocks {
             authoringEnabled: authoringEnabled,
             editor: editor ?? accessEditors[source.id],
             preview: preview,
+            previewEditorError: editorError,
             previewStep: step,
             previewSession: session,
             displayHints: accessCanonicalLabels["answer:" + source.id] ?? []
@@ -549,13 +601,27 @@ extension PreviewMocks {
     }.environment(AppStore.preview())
 }
 
+#Preview("In-place resync unavailable") {
+    NavigationStack {
+        PreviewMocks.accessFilterEditor(PreviewMocks.accessGmail, policy: nil, editorError: SourceResyncError.notOffered)
+    }.environment(AppStore.preview())
+}
+
 #Preview("Labels need a resync") {
     NavigationStack {
         PreviewMocks.accessFilterEditor(
             PreviewMocks.accessGmail,
-            policy: nil,
-            step: .matches,
-            session: PreviewMocks.accessLabelSession
+            policy: nil
+        )
+    }.environment(AppStore.preview())
+}
+
+#Preview("Resync progress with a saved filter") {
+    NavigationStack {
+        PreviewMocks.accessFilterEditor(
+            PreviewMocks.accessDrive,
+            policy: PreviewMocks.accessDrivePolicy,
+            editor: PreviewMocks.accessDriveResyncingEditor
         )
     }.environment(AppStore.preview())
 }
