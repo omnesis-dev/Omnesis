@@ -565,7 +565,7 @@ describe("a watch still compiling", () => {
     const answer = await handlers.get("create_watch")!(base);
     const next =
       "The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.";
-    expect(textOf(answer)).toBe(`Watch watch-slow is compiling. ${next}`);
+    expect(textOf(answer)).toBe(`Watch watch-slow (plugin) is compiling. ${next}`);
     expect(answer["structuredContent"]).toMatchObject({ next });
   });
 

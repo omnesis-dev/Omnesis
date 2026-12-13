@@ -447,7 +447,7 @@ describe("a watch that compiles for minutes, from a client without the plugin", 
     const compiling = answer.structuredContent as WatchView;
     expect(compiling.status).toBe("compiling");
     expect(textOf(answer)).toBe(
-      `Watch ${compiling.watchId} is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.`,
+      `Watch ${compiling.watchId} (plugin) is compiling. The plugin follows compilation and approval automatically; do not poll or ask the user to report approval. You may create other watches meanwhile.`,
     );
     gates.get(PLUGIN_SLOW)!.release();
     await untilCompiled(answer, (id) => callTool("get_watch", { watchId: id }));

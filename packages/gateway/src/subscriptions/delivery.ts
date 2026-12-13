@@ -628,6 +628,17 @@ export class SubscriptionDeliveryService {
       };
     }
     const bindings = delivery.reaction.bindings;
+    // Older Hermes v4 adapters require the outcome object. Its endpoint
+    // also participates in their deduplication hash, so dropping to v3
+    // loses bindings and breaks a retry after an earlier preparation.
+    // An expired marker carries no authority. Every Hermes adapter ignores
+    // expiry at or before now when looking up a destination for a report.
+    const report =
+      outcome ??
+      (this.deps.getDevice(DeviceId(delivery.integrationDeviceId))?.capabilities.agentIntegration
+        ?.harness === "hermes"
+        ? { token: "unavailable", expiresAt: 1 }
+        : null);
     return {
       protocolVersion: AGENT_INTEGRATION_DELIVERY_PROTOCOL_VERSION,
       ...identifiers,
@@ -639,11 +650,11 @@ export class SubscriptionDeliveryService {
         ...(bindings && Object.keys(bindings).length > 0 ? { bindings } : {}),
       },
       answer: answerAuthority,
-      ...(outcome
+      ...(report
         ? {
             outcome: {
-              token: outcome.token,
-              expiresAt: outcome.expiresAt,
+              token: report.token,
+              expiresAt: report.expiresAt,
               endpoint: `/subscriptions/firings/${delivery.firingId}/outcome`,
             },
           }

@@ -1210,7 +1210,7 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_v4_wake_runs_once_without_an_outcome_authority(self):
         wake = delivery_v4(bindings={"conversation": "channel-fictional-42"})
-        del wake["outcome"]
+        authority = wake.pop("outcome")
         await self.instance._prepare_delivery(wake)
         accepted = await self.instance._commit_delivery(wake["deliveryId"])
         self.assertEqual(accepted["status"], "accepted")
@@ -1219,6 +1219,8 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             self.instance._state.outcome_authority_for_delivery(wake["deliveryId"])
         )
+        # A retry can come from an upgraded gateway with reporting restored.
+        wake["outcome"] = authority
         await self.instance._prepare_delivery(wake)
         replay = await self.instance._commit_delivery(wake["deliveryId"])
         self.assertTrue(replay["duplicate"])

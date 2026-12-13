@@ -2449,8 +2449,12 @@ def _payload_hash(delivery: Dict[str, Any]) -> str:
         **delivery,
         "answer": {"endpoint": delivery["answer"]["endpoint"]},
     }
-    if "outcome" in identity:
-        identity["outcome"] = {"endpoint": delivery["outcome"]["endpoint"]}
+    # v4 validates the exact per-firing endpoint. Preserve the original
+    # digest even when an older gateway omits that authority on a retry.
+    if delivery["protocolVersion"] == 4:
+        identity["outcome"] = {
+            "endpoint": f"/subscriptions/firings/{delivery['firingId']}/outcome"
+        }
     canonical = json.dumps(
         identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")

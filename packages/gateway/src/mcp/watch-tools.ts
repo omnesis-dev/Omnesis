@@ -475,10 +475,8 @@ function failure(tool: string, error: unknown) {
 }
 
 /**
- * What create_watch says about a watch still compiling: the head sentence,
- * and the next step. Text starting `Watch <id> is compiling` is what the
- * Omnesis plugin reads the id from. The next step is also the structured
- * answer's `next`, for clients that show only structured content.
+ * The next step also appears in the structured answer for clients that
+ * show only structured content.
  */
 function compilingNext(
   started: Extract<ConnectionWatchStart, { status: "compiling" }>,
@@ -501,7 +499,10 @@ function describeCompiling(
   started: Extract<ConnectionWatchStart, { status: "compiling" }>,
   plugin: boolean,
 ): string {
-  return `Watch ${started.watchId} is compiling. ${compilingNext(started, plugin)}`;
+  // The separate Claude watch plugin reads a watch id only before " (".
+  // Keep that signal even when the watch has yet to finish compiling.
+  const host = plugin ? " (plugin)" : "";
+  return `Watch ${started.watchId}${host} is compiling. ${compilingNext(started, plugin)}`;
 }
 
 const deliveryTicketSchema = z.object({

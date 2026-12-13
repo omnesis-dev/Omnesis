@@ -94,6 +94,30 @@ New baseline tags or moved tags invalidate stale cohort evidence. Missing,
 failed, cancelled, partial and unreadable evidence is a refusal; the installer
 and schema override flags cannot skip this gate.
 
+## Watch delivery across plugin versions
+
+`.github/workflows/watch-plugin-compat.yml` runs on changes to watch delivery
+and the adapters, and on manual dispatch. It uses the same historical cohort
+and separate lockfiles. Each released gateway sends commands to the candidate
+plugins and each candidate gateway sends them to the released plugins.
+
+OpenClaw and Hermes run their actual adapters against inert host fixtures.
+The checks cover preparation, commit, duplicate delivery, protocol 3 and 4,
+workflow bindings and completion reports when authority is available or
+missing. Starting with v0.9.0, the Claude Code watch plugin also parses the
+MCP tool response, takes a ticket and reads a firing twice over the gateway's
+event stream. Only one prompt should be queued. The stream uses an in-memory
+database and an in-process request transport. No model or external agent
+account is used.
+
+To repeat a pairing, install each checkout's dependencies separately and run
+this from the candidate checkout.
+
+```sh
+node --import tsx scripts/ci/watch-plugin-compat/run.mjs \
+  /tmp/upgrade-baseline v0.8.1 "$(git rev-parse 'v0.8.1^{commit}')"
+```
+
 ## Downgrades
 
 These are forward-upgrade tests. A structurally readable SQLite file does not
