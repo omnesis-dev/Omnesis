@@ -236,13 +236,26 @@ public final class GatewayClient: Sendable {
         icon: String? = nil,
         family: SourceFamilyDescriptor? = nil
     ) async throws {
-        let encoded = percentEncodePath(sourceId)
         let body = SyncStateRequest(
             cursor: cursor, label: label, icon: icon, urlPatterns: nil, family: family
         )
-        _ = try await perform(
+        try await saveSyncState(sourceId: sourceId, body: body)
+    }
+
+    struct CursorRejected: Swift.Error {}
+
+    func saveSyncState(sourceId: String, body: SyncStateRequest) async throws {
+        struct Receipt: Decodable {
+            let ok: Bool?
+        }
+        let encoded = percentEncodePath(sourceId)
+        let (data, response) = try await perform(
             method: "POST", path: "/sync-state/\(encoded)", authRequired: true, body: body
         )
+        if (response as? HTTPURLResponse)?.statusCode == 404 { throw Error.notFound }
+        let receipt = try decoder.decode(Receipt.self, from: data)
+        if receipt.ok == false { throw CursorRejected() }
+        if body.writeEpoch != nil, receipt.ok == nil { throw Error.invalidResponse }
     }
 
     /// Phone sources have a single account, so the family shares its identity.
@@ -525,12 +538,14 @@ public struct ReconcileDocumentsResponse: Decodable, Equatable, Sendable {
 }
 
 public struct SyncStateResponse: Decodable, Equatable, Sendable {
+    public let wipeEpoch: Int?
     public let cursor: [String: JSONValue]?
     public let lastSyncedAt: String?
     public let hasMeta: Bool?
 }
 
 public struct SyncStateRequest: Encodable, Sendable {
+    public var writeEpoch: Int?
     public let cursor: [String: JSONValue]
     public let label: String?
     public let icon: String?
