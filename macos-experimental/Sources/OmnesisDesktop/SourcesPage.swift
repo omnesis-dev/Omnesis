@@ -236,19 +236,15 @@ struct DesktopSourcesView: View {
 
     private var summary: some View {
         let all = rows
-        let needing = all.filter { $0.status?.needsPerson == true }.count
-        let collecting = all.contains { $0.status?.kind == .working }
-        let total = all.reduce(0) { $0 + (live.counts.items[$1.source.id] ?? 0) }
-        let kind: DesktopStatusKind = needing > 0 ? .attention : collecting ? .working : .ready
-        let label = needing > 0
-            ? (needing == 1 ? "1 source needs you" : "\(needing) sources need you")
-            : collecting ? "Collecting" : "All up to date"
+        let status = DesktopSourceStatus.summary(all.map(\.status), reachable: health.failure == nil)
+        let counts = all.compactMap { live.counts.items[$0.source.id] }
+        let total = counts.count == all.count ? counts.reduce(0, +) : 0
         let facts = [all.count == 1 ? "1 source" : "\(all.count) sources"] + (total > 0 ? [DesktopSourceText.count(
             total,
             unitName: "items"
         )] : [])
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
-            DesktopStatusBadge(kind: kind, label: label)
+            DesktopStatusBadge(kind: status.kind, label: status.label)
             Text(facts.joined(separator: " · ")).font(DesktopDesignTokens.Typography.secondary)
                 .foregroundStyle(DesktopTheme.secondary)
         }
@@ -410,7 +406,7 @@ struct DesktopSourcesView: View {
     }
 
     private var suggestions: some View {
-        DesktopSection(title: "More ways to collect") {
+        DesktopSection(title: "More connections") {
             DesktopTileGrid(minimum: 220) {
                 DesktopIconTile(
                     title: "Connect your phone",

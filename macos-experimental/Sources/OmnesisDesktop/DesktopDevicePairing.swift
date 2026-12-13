@@ -7,7 +7,7 @@ import SwiftUI
 
 // MARK: - Choose a device
 
-/// Connect a device: one tile per kind of device, each opening its own short steps.
+/// Connect a device: everyday devices first, then other ways to connect.
 struct DesktopAddDeviceView: View {
     @Environment(DesktopStore.self) private var store
     @State private var chosen: DesktopDeviceKind?
@@ -32,19 +32,28 @@ struct DesktopAddDeviceView: View {
     var body: some View {
         DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
             DesktopTileGrid(minimum: 200) {
-                ForEach(Self.offered) { kind in
+                ForEach(Self.offered.filter { $0 != .cli }) { kind in
                     DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopDeviceIcon.art(kind: kind.rawValue)) {
                         chosen = kind
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
                 }
             }
-            DesktopSection(title: "Assistants like ChatGPT or Claude") {
-                DesktopListRow(
-                    title: "Connect an assistant",
-                    detail: "Let an AI assistant ask your library questions",
-                    art: DesktopIdentityArt(symbol: "sparkles"),
-                    action: { store.destination = .assistants }
-                )
+            DesktopSection(title: "Other connections") {
+                DesktopRowGroup {
+                    DesktopConnectionChoice(
+                        title: "Connect an assistant",
+                        detail: "Let ChatGPT, Claude or another assistant ask your library questions",
+                        art: DesktopIdentityArt(symbol: "sparkles"),
+                        action: { store.destination = .assistants }
+                    )
+                    DesktopRowSeparator()
+                    DesktopConnectionChoice(
+                        title: DesktopDeviceKind.cli.title,
+                        detail: Self.detail(.cli),
+                        art: DesktopDeviceIcon.art(kind: DesktopDeviceKind.cli.rawValue),
+                        action: { chosen = .cli }
+                    ).accessibilityIdentifier("connect-device-cli")
+                }
             }
         }
         .task(id: store.apiContextEpoch) {

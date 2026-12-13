@@ -351,7 +351,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
         XCTAssertNil(DesktopIconTrim.trimmed(png: try XCTUnwrap(empty.representation(using: .png, properties: [:]))))
     }
 
-    /// Every tile in More ways to collect draws its icon as a badge of one size, Safari's included.
+    /// Every tile in More connections draws its icon as a badge of one size, Safari's included.
     func testMoreWaysToCollectTilesShareOneBadgeSize() async throws {
         let size: CGFloat = 32
         let badges = [

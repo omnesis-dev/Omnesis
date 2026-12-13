@@ -34,7 +34,7 @@ struct DesktopSetupChecklist: View {
             DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { _, _ in
                 store.destination = .people
             }
-            DesktopSection(title: "Next") {
+            DesktopSection(title: "Optional steps") {
                 DesktopTileGrid(minimum: 150) {
                     // A Mac that only uses its library has nothing of its own to add.
                     if !store.state.usesLibraryOnly {
@@ -66,7 +66,7 @@ struct DesktopSetupChecklist: View {
                         .accessibilityValue(phone.detail)
                         .accessibilityIdentifier("setup-iphone")
                     DesktopIconTile(
-                        title: "Use in an assistant",
+                        title: "Connect an assistant",
                         detail: assistantDetail,
                         art: DesktopIdentityArt(symbol: "link"),
                         selected: { if case .reached = assistantStatus.progress { return true }
@@ -131,10 +131,10 @@ struct DesktopSetupChecklist: View {
     }
 
     private var modelDetail: String {
-        guard let model else { return "Choose an AI model" }
+        guard let model else { return "Choose a model for Ask" }
         if model.configured, model.available { return "\(model.providerLabel) · \(model.modelName)" }
         if model.configured { return "Your model needs you" }
-        return "Choose an AI model"
+        return "Choose a model for Ask"
     }
 
     private var phoneStatus: (detail: String, connected: Bool) {

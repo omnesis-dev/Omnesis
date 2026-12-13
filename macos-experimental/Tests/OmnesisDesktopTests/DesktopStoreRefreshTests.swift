@@ -363,7 +363,9 @@ final class DesktopStoreRefreshTests: XCTestCase {
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("You’re all set", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Omnesis is collecting on this Mac.", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Optional steps", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Add your sources", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect an assistant", in: view))
         }
         store.settingsTab = "general"
         try await DesktopSnapshotRenderer.render(

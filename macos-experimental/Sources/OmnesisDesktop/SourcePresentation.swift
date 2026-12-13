@@ -91,6 +91,22 @@ struct DesktopSourceStatus: Equatable {
         problem != nil
     }
 
+    /// A missing report or a stale snapshot cannot promise the whole library is current.
+    static func summary(_ rows: [Self?], reachable: Bool) -> Self {
+        guard reachable else { return Self(kind: .off, label: "Last known status") }
+        guard !rows.isEmpty else { return Self(kind: .working, label: "Removing sources") }
+        let reported = rows.compactMap { $0 }
+        let needing = reported.filter { $0.needsPerson || $0.kind == .attention }.count
+        if needing > 0 {
+            return Self(kind: .attention, label: needing == 1 ? "1 source needs you" : "\(needing) sources need you")
+        }
+        if let working = reported.first(where: { $0.kind == .working }) { return working }
+        guard reported.count == rows.count else { return Self(kind: .off, label: "Waiting for updates") }
+        if reported.allSatisfy({ $0.kind == .ready }) { return Self(kind: .ready, label: "All up to date") }
+        if let first = reported.first, reported.allSatisfy({ $0 == first }) { return first }
+        return Self(kind: .off, label: "Some sources aren’t collecting")
+    }
+
     /// `health` is nil until the first collection report arrives; the row then shows no badge yet.
     static func make(source: DesktopSource, health: DesktopSourceHealth?, devices: [DesktopDevice]) -> Self? {
         let policy = DesktopSourceActionPolicy(source: source, devices: devices)

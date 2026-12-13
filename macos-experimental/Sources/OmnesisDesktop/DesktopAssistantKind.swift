@@ -11,6 +11,14 @@ import os
 enum DesktopAssistantKind: String, CaseIterable, Identifiable {
     case claudeCode, codex, chatgpt, claude, grok, muse, antigravity, openclaw, hermes, other
 
+    /// Lead with chat apps on the Mac. Terminal and plugin instructions live together below.
+    var isChatApp: Bool {
+        switch self {
+        case .chatgpt, .claude, .grok, .muse: true
+        case .claudeCode, .codex, .antigravity, .openclaw, .hermes, .other: false
+        }
+    }
+
     var id: String {
         rawValue
     }

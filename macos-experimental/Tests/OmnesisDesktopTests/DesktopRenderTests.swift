@@ -55,6 +55,8 @@ final class DesktopRenderTests: XCTestCase {
             name: "minimum-library", size: CGSize(width: 860, height: 600)
         ) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Example notebook", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("All up to date", in: hosting),
+                           "The library has not returned a current source report")
             try writeMinimumToolbarFacts(hosting)
             // Toolbar text can be combined into its button leaf; retain the actual window capture for visible-text review.
             let add = try DesktopAccessibilityDriver.element("add-source", in: hosting)
@@ -520,7 +522,17 @@ final class DesktopRenderTests: XCTestCase {
     }
 
     func testDevicesEmpty() async throws {
-        try await render(NavigationStack { DesktopDevicesView(model: DesktopDevicesModel(loaded: true)) }.environment(DesktopStore.preview()), name: "devices-empty")
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopDevicesView(model: DesktopDevicesModel(loaded: true)) }.environment(DesktopStore.preview()),
+            name: "devices-empty",
+            size: CGSize(width: 1080, height: 740)
+        ) { hosting in
+            let actions = try DesktopAccessibilityDriver.elements(in: hosting).filter {
+                $0.accessibilityRole() == .button && $0.hasAccessibleName("Connect a device")
+            }
+            XCTAssertEqual(actions.count, 1)
+            XCTAssertEqual(actions.first?.accessibilityIdentifier(), "devices-connect")
+        }
     }
 
     func testRemovalPreservesDataByDefault() async throws {

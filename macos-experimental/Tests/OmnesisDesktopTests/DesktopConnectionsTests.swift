@@ -28,6 +28,29 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertNil(model.failure)
     }
 
+    func testAssistantWaitsForAddressThenContinuesWithoutReopeningOrIssuingACode() async throws {
+        let lock = NSLock()
+        var reads = 0
+        let script = ScriptedDesktopHTTP { request in
+            if request.url?.path == "/admin/access" { return Self.overviewJSON }
+            guard request.url?.path == "/admin/cloud-relay" else { throw URLError(.unsupportedURL) }
+            return lock.withLock {
+                reads += 1
+                return reads == 1 ? #"{"enabled":true,"publicMcp":{"ready":false}}"#
+                    : #"{"enabled":true,"publicMcp":{"ready":true,"url":"https://library.example.com/mcp"}}"#
+            }
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        let model = DesktopConnections()
+        await model.loadAssistantAddress(context: DesktopAPIContext(api: fixture.api, id: 1), interval: .milliseconds(1))
+        XCTAssertEqual(model.mcpURL?.absoluteString, "https://library.example.com/mcp")
+        XCTAssertFalse(model.waitingForAddress)
+        XCTAssertNil(model.failure)
+        XCTAssertEqual(script.requests.count, 4)
+        XCTAssertTrue(script.requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
     func testRelayAddressOutsideAuthorizedResourcesIsNotOffered() async throws {
         let script = ScriptedDesktopHTTP { request in
             request.url?.path == "/admin/cloud-relay"
@@ -37,7 +60,8 @@ final class DesktopConnectionsTests: XCTestCase {
         let fixture = try makeAPI(script: script)
         defer { fixture.cleanup() }
         let model = DesktopConnections()
-        await model.load(context: DesktopAPIContext(api: fixture.api, id: 1))
+        await model.loadAssistantAddress(context: DesktopAPIContext(api: fixture.api, id: 1))
+        XCTAssertEqual(script.requests.count, 2, "An unauthorized address must not trigger automatic retries")
         XCTAssertNil(model.mcpURL)
         XCTAssertNil(model.gatewayOrigin)
         XCTAssertNotNil(model.failure)

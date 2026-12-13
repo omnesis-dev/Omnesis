@@ -85,11 +85,24 @@ final class DesktopConnections {
             mcpURL = url
             gatewayOrigin = try DesktopRelayAddress.gatewayOrigin(mcp: url)
         } catch {
-            guard context.isCurrent else { return }
+            guard scope === context, context.isCurrent, !Task.isCancelled else { return }
             mcpURL = nil
             gatewayOrigin = nil
             if error is DesktopRelayAddress.Failure, let readiness, readiness != .ready { failure = readiness.message }
-            else { failure = connectionFailureMessage(error, fallback: "Your library connection could not be checked. Try again.") }
+            else {
+                readiness = nil
+                failure = connectionFailureMessage(error, fallback: "Your library connection could not be checked. Try again.")
+            }
+        }
+    }
+
+    /// Only repeat the read-only address lookup. A permission request or pairing code must
+    /// never be reissued by the timer. Stop when the person leaves or the library changes.
+    func loadAssistantAddress(context: DesktopAPIContext, interval: Duration = .seconds(5)) async {
+        while context.isCurrent, !Task.isCancelled {
+            await load(context: context)
+            guard context.isCurrent, !Task.isCancelled, waitingForAddress else { return }
+            do { try await Task.sleep(for: interval) } catch { return }
         }
     }
 
