@@ -16,6 +16,7 @@ import {
   bundleTestArgs,
   uncoveredE2ETests,
 } from "./bundles.mjs";
+import { isGatewayHttpContract } from "./desktop-native-inputs.mjs";
 import { reachedFiles } from "./test-reach.mjs";
 import { assertTreeFingerprint, treeFingerprint } from "./tree-state.mjs";
 
@@ -516,6 +517,9 @@ export async function buildPlan({
   ) {
     validationProjects.push("omnesis-workspace");
   }
+  // Gateway units exercise route contracts and the portal. Core compares the
+  // wire fixtures with the exact copies decoded on iOS and Android.
+  if (!broad && selectedFiles.some(isGatewayHttpContract)) validationProjects.push("@omnesis/core");
   validationProjects.push(...Object.keys(reaching));
   validationProjects = [...new Set(validationProjects)].sort();
   const releaseMetadata =

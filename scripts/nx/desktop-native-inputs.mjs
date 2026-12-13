@@ -1,7 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/** Exact wire/authority producers exercised by the desktop's Darwin fixtures. */
+/** Shared HTTP handlers, schemas, response builders and route registration.
+ * Several features register their routes outside the main HTTP directory. */
+export function isGatewayHttpContract(path) {
+  if (
+    !path.startsWith("packages/gateway/src/") ||
+    !path.endsWith(".ts") ||
+    path.endsWith(".test.ts")
+  )
+    return false;
+  return (
+    path.startsWith("packages/gateway/src/http/") ||
+    path === "packages/gateway/src/server.ts" ||
+    /(?:^|[-/])(?:http|routes?)\.ts$/.test(path)
+  );
+}
+
+/** Gateway API and authority producers exercised by the desktop's Darwin fixtures. */
 export function isDesktopNativeContract(path) {
   if (/\.test\.[cm]?[jt]sx?$/.test(path)) return false;
   return (
@@ -10,7 +26,6 @@ export function isDesktopNativeContract(path) {
     ) ||
     /^packages\/agent\/src\/codex-[^/]+\.ts$/.test(path) ||
     /^packages\/cli\/src\/desktop\/(?:protocol|desktop-state|codex-keyring)\.ts$/.test(path) ||
-    path === "packages/gateway/src/http/services/SourcePermissionsService.ts" ||
-    path === "packages/gateway/src/http/routes/admin/sources.ts"
+    isGatewayHttpContract(path)
   );
 }

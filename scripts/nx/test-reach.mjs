@@ -12,7 +12,7 @@
  * graph points the other way, so on its own Nx would neither mark the project
  * affected by a change to one of them nor rehash its unit target.
  *
- * The config is the single source of truth. The workspace plugin turns each
+ * Static fixture reads supplement the Vitest config. The workspace plugin turns each
  * project's reach into its `unitReach` named input, which the `nx-unit` target
  * hashes, and the affected planner selects the project when a change touches
  * a reached file. Run directly, this module prints every reaching project's
@@ -82,15 +82,30 @@ async function loadConfig(path) {
   return config;
 }
 
+// These suites read JSON with fs, outside their Vitest include patterns.
+// A changed copy must both select its consumer and invalidate the cached result.
+const fixtureReads = {
+  "packages/core/package.json": [
+    "wire-fixtures/*.json",
+    "ios/Tests/OmnesisTests/wire-fixtures/*.json",
+    "android/core-transport/src/test/resources/wire-fixtures/*.json",
+  ],
+  "packages/gateway/package.json": ["wire-fixtures/*.json"],
+};
+
 /** The reach of the project whose manifest is at `manifestPath`, or [] when it reaches nothing. */
 export async function manifestReach(manifestPath, workspaceRoot = process.cwd()) {
   const manifest = JSON.parse(readFileSync(join(workspaceRoot, manifestPath), "utf8"));
   const configPath = unitConfigPath(manifest);
-  if (!configPath) return [];
+  const fixtures = fixtureReads[manifestPath] ?? [];
+  if (!configPath) return fixtures;
   const absolute = resolve(workspaceRoot, configPath);
   if (!existsSync(absolute))
     throw new Error(`${manifestPath} runs nx-unit with a missing config: ${configPath}`);
-  return reachOf(await loadConfig(absolute), dirname(manifestPath), workspaceRoot);
+  return [
+    ...fixtures,
+    ...reachOf(await loadConfig(absolute), dirname(manifestPath), workspaceRoot),
+  ];
 }
 
 /** Every workspace project that reaches outside its root, by Nx project name. */

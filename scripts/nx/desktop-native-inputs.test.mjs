@@ -26,11 +26,35 @@ test.each([
 test.each([
   "knip.json",
   "packages/core/src/index.ts",
-  "packages/gateway/src/http/routes/search.ts",
+  "packages/gateway/src/search/hybrid.ts",
+  "packages/gateway/src/http/routes/agent.test.ts",
+  "packages/gateway/src/http/services/StatusCache.test.ts",
   "packages/agent/src/codex-managed-process.test.ts",
   "packages/core/src/source-permissions.test.ts",
   "packages/core/src/managed-background-nearby.test.ts",
 ])("unrelated shared inputs and unit-only edits do not claim Darwin coverage: %s", (path) => {
   expect(pathLanes([path]).desktop).toBe(false);
   expect(behavioralBundles([path])).not.toEqual(expect.arrayContaining(["macos-logic"]));
+});
+
+test.each([
+  "packages/gateway/src/http/routes/search.ts",
+  "packages/gateway/src/http/schemas/admin.ts",
+  "packages/gateway/src/http/services/StatusCache.ts",
+  "packages/gateway/src/server.ts",
+  "packages/gateway/src/brain/tasks/http.ts",
+  "packages/gateway/src/models/decision-routes.ts",
+])("shared HTTP changes run the desktop workflow and all client bundles: %s", (path) => {
+  expect(pathLanes([path]).desktop).toBe(true);
+  expect(behavioralBundles([path])).toEqual(
+    expect.arrayContaining([
+      "macos-logic",
+      "macos-test",
+      "android-logic",
+      "android-e2e",
+      "ios-logic",
+      "ios-e2e",
+      "portal",
+    ]),
+  );
 });
