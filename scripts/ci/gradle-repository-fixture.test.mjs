@@ -6,12 +6,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import {
+  assertRequestBudget,
   assertResolution,
   gradleFixtureEnvironment,
   includedModules,
   pinnedDistribution,
+  repositoryRequestBudget,
   repositoryServer,
   repositoryRole,
+  stallLimitSeconds,
   transportInit,
 } from "./gradle-repository-fixture.mjs";
 
@@ -28,6 +31,14 @@ async function serve(scenario) {
   return server;
 }
 const artifactPath = "dev/omnesis/fixture/runtime-probe/1.0.0/runtime-probe-1.0.0.jar";
+const committed = (path) => readFileSync(resolve(import.meta.dirname, "../..", path), "utf8");
+const retrySettings = (tentatives, backoff, connect, read) =>
+  [
+    `systemProp.org.gradle.internal.repository.max.tentatives=${tentatives}`,
+    `systemProp.org.gradle.internal.repository.initial.backoff=${backoff}`,
+    `systemProp.org.gradle.internal.http.connectionTimeout=${connect}`,
+    `systemProp.org.gradle.internal.http.socketTimeout=${read}`,
+  ].join("\n");
 
 describe("controlled Gradle repository fixture", () => {
   test("preserves inherited HOME and USERPROFILE while isolating Gradle state", () => {
@@ -237,5 +248,75 @@ describe("controlled Gradle repository fixture", () => {
       assertResolution({ ...result, requests: [{ role: "origin", kind: "pom", status: 503 }] }),
     ).toThrow();
     assertResolution({ ...result, requests: [{ role: "mirror", kind: "pom", status: 503 }] });
+  });
+
+  test("computes the longest silence one failing repository request can cause", () => {
+    const budget = repositoryRequestBudget(
+      `org.gradle.parallel=true\n${retrySettings(5, 2000, 10000, 10000)}\n`,
+    );
+    expect(budget).toMatchObject({
+      tentatives: 5,
+      backoffSeconds: 30,
+      unansweredSeconds: 80,
+      worstSeconds: 130,
+    });
+    expect(budget.lines).toHaveLength(4);
+    // The settings that let one request rate-limited by Central stay silent past
+    // the CI wrapper's 900 s stall limit.
+    expect(repositoryRequestBudget(retrySettings(8, 5000, 10000, 20000)).worstSeconds).toBe(875);
+    for (const incomplete of [
+      retrySettings(5, 2000, 10000, 10000).split("\n").slice(1).join("\n"),
+      retrySettings(0, 2000, 10000, 10000),
+      retrySettings("5s", 2000, 10000, 10000),
+      `# ${retrySettings(5, 2000, 10000, 10000)}`,
+    ])
+      expect(() => repositoryRequestBudget(incomplete)).toThrow("gradle.properties must set");
+  });
+
+  test("keeps the committed retry budget well inside the CI wrapper's stall limit", () => {
+    const stall = stallLimitSeconds(committed("scripts/ci/gradlew.sh"));
+    expect(stall).toBe(900);
+    assertRequestBudget(repositoryRequestBudget(committed("android/gradle.properties")), stall);
+    expect(() =>
+      assertRequestBudget(repositoryRequestBudget(retrySettings(8, 5000, 10000, 20000)), stall),
+    ).toThrow("more than 1/4 of the 900 s stall limit");
+    expect(() => stallLimitSeconds('stall_limit="${OMNESIS_GRADLE_STALL_SECONDS}"')).toThrow();
+  });
+
+  test("both repository lists try the hosted Central mirror before Central", () => {
+    const settings = committed("android/settings.gradle.kts");
+    const mirror = 'maven("https://maven-central.storage-download.googleapis.com/maven2/")';
+    for (const block of ["pluginManagement", "dependencyResolutionManagement"]) {
+      const start = settings.indexOf(`${block} {`);
+      const end = settings.indexOf("\n}\n", start);
+      const body = settings.slice(start, end);
+      expect(start, block).toBeGreaterThanOrEqual(0);
+      expect(body.indexOf(mirror), block).toBeGreaterThan(0);
+      expect(body.indexOf(mirror), block).toBeLessThan(body.indexOf("mavenCentral()"));
+    }
+  });
+
+  test("serves the plugin marker and can accept a request without ever answering", async () => {
+    const server = await serve({
+      version: "1.0.6",
+      mirror: { marker: 200, pom: "hang" },
+    });
+    const marker =
+      "dev/omnesis/fixture/runtime-probe/dev.omnesis.fixture.runtime-probe.gradle.plugin/1.0.6/dev.omnesis.fixture.runtime-probe.gradle.plugin-1.0.6.pom";
+    const response = await fetch(`http://127.0.0.1:${server.port}/mirror/${marker}`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("<artifactId>runtime-probe</artifactId>");
+    const unanswered = await fetch(
+      `http://127.0.0.1:${server.port}/mirror/${artifactPath.replaceAll("1.0.0", "1.0.6").replace(".jar", ".pom")}`,
+      { signal: AbortSignal.timeout(300) },
+    ).then(
+      () => "answered",
+      (error) => error.name,
+    );
+    expect(unanswered).toBe("TimeoutError");
+    expect(server.requests).toEqual([
+      { role: "mirror", kind: "marker", method: "GET", status: 200 },
+      { role: "mirror", kind: "pom", method: "GET", status: "hang" },
+    ]);
   });
 });

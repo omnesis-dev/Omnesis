@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+// Both repository lists try Google's hosted mirror of Maven Central before
+// Central itself, which rate-limits busy shared addresses such as a CI
+// provider's. A module the mirror does not have yet falls through to Central;
+// a mirror server error fails the request instead of switching to Central.
 pluginManagement {
     repositories {
         google {
@@ -10,6 +14,7 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
     }
