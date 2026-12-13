@@ -46,7 +46,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   requests.push({ method: request.method, path, body });
-  const route = routes[`${request.method} ${path}`];
+  const route = routes[`${request.method} ${request.url}`] ?? routes[`${request.method} ${path}`];
   if (!route) {
     reply(response, 404, { error: "No scripted route" });
     return;

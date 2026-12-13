@@ -8,6 +8,8 @@ import Foundation
 final class DesktopAPIContext: Identifiable {
     let id: UInt64
     let api: DesktopAPI
+    // A sidebar page is transient. Its in-memory notes belong to this exact connection.
+    let notes = DesktopNotesModel()
     private(set) var isCurrent = true
     private var operations: [UUID: Task<Void, Never>] = [:]
     private var cleanup: [UUID: @MainActor () async -> Void] = [:]
@@ -118,6 +120,7 @@ final class DesktopAPIContext: Identifiable {
     func invalidate() {
         guard isCurrent else { return }
         isCurrent = false
+        notes.retire()
         operations.values.forEach { $0.cancel() }
         requests.values.forEach { $0.cancel() }
         let retiring = cleanup

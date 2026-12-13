@@ -168,7 +168,7 @@ struct DesktopRootView: View {
         case .devices: DesktopDevicesView()
         case .assistants: DesktopAssistantsView(context: store.apiContext).id(store.apiContextEpoch)
         case .people: DesktopPeopleView()
-        case .notes: DesktopNotesView()
+        case .notes: DesktopNotesView(context: store.apiContext)
         case .audit: DesktopAuditView()
         case .setup: DesktopSetupChecklist()
         case .settings: DesktopSettingsView()

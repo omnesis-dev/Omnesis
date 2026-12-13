@@ -233,6 +233,14 @@ final class DesktopLibraryRenderTests: XCTestCase {
         ]
         try await render(DesktopNotesView(model: DesktopNotesModel(notes: notes, loaded: true)), "library-notes")
         try await render(DesktopNotesView(model: DesktopNotesModel(loaded: true)), "library-notes-empty")
+        let history = DesktopNotesModel(notes: notes, loaded: true, nextCursor: "earlier")
+        history.draft = "Check the garden gate tomorrow."
+        history.saveFailure = "Your library can’t be reached right now."
+        try await render(DesktopNotesView(model: history), "library-notes-history-retry") { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("notes-load-more", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try again", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show older notes", in: view))
+        }
     }
 
     // MARK: Devices
