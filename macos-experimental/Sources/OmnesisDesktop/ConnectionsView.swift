@@ -345,7 +345,7 @@ struct DesktopConnectAssistantView: View {
         .task(id: AddressRequest(contextID: context?.id, retry: retry)) {
             await pairing.follow(context)
             guard let context else { return }
-            await connections.loadAssistantAddress(context: context)
+            await connections.loadReadyAddress(context: context)
             guard context.isCurrent, !Task.isCancelled, let mcp = connections.mcpURL else { return }
             if let waiting, let overview = connections.overview {
                 authorization.requestLookup(id: waiting.id, context: context, overview: overview, expectedResource: mcp)

@@ -98,7 +98,7 @@ final class DesktopConnections {
 
     /// Only repeat the read-only address lookup. A permission request or pairing code must
     /// never be reissued by the timer. Stop when the person leaves or the library changes.
-    func loadAssistantAddress(context: DesktopAPIContext, interval: Duration = .seconds(5)) async {
+    func loadReadyAddress(context: DesktopAPIContext, interval: Duration = .seconds(5)) async {
         while context.isCurrent, !Task.isCancelled {
             await load(context: context)
             guard context.isCurrent, !Task.isCancelled, waitingForAddress else { return }

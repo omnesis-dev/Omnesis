@@ -181,6 +181,27 @@ struct DesktopCodePairingView: View {
     /// installation without the app, and that choice belongs to this library connection only.
     @State private var loadedEpoch: UInt64?
     @State private var computerCodeEpoch: UInt64?
+    @State private var addressRetry = 0
+
+    private struct Request: Equatable {
+        let epoch: UInt64
+        let advanced: Bool
+        let retry: Int
+    }
+
+    private var advanced: Bool {
+        kind == .collector && repairing == nil && computerCodeEpoch == store.apiContextEpoch
+    }
+
+    private var installAddressReady: Bool {
+        connections.gatewayOrigin != nil && connections.readiness == .ready
+    }
+
+    private var installAddressFailure: String? {
+        if connections.waitingForAddress { return nil }
+        if connections.readiness == .notConnected { return connections.readiness?.message }
+        return connections.failure
+    }
 
     private var offersMacSignIn: Bool {
         kind == .collector && repairing == nil && computerCodeEpoch != store.apiContextEpoch
@@ -234,6 +255,7 @@ struct DesktopCodePairingView: View {
             if repairing != nil {
                 return ["Open Omnesis on the other computer and choose Sign In Again if asked.", "If you use Omnesis without the app, enter the code below when prompted."]
             }
+            if pairing.code == nil { return ["Prepare a one-time code for a Mac or Linux computer without the Omnesis app."] }
             return ["Use the command below on a Mac or Linux computer without the Omnesis app.", enter]
         case .browser: return ["Install the Omnesis extension in your browser.", "Open its settings and enter your library’s address.", enter]
         case .portal: return ["On the other computer, open your library’s address in a browser.", enter]
@@ -270,11 +292,22 @@ struct DesktopCodePairingView: View {
                     Button("Connect without the app…") {
                         guard loadedEpoch == store.apiContextEpoch else { return }
                         computerCodeEpoch = store.apiContextEpoch
-                        create()
                     }
                     .buttonStyle(DesktopButtonStyle())
                     .disabled(loadedEpoch != store.apiContextEpoch)
                     .accessibilityIdentifier("pairing-without-app")
+                }
+            } else if advanced, !installAddressReady {
+                if let failure = installAddressFailure {
+                    DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { addressRetry += 1 })
+                        .accessibilityIdentifier("computer-address-failure")
+                } else {
+                    DesktopStatusCard(
+                        kind: .working,
+                        title: "Getting your library’s secure address…",
+                        message: "The command and code will appear here when the address is ready."
+                    )
+                    .accessibilityIdentifier("computer-address-waiting")
                 }
             } else if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
@@ -287,12 +320,19 @@ struct DesktopCodePairingView: View {
                 DesktopLoadingRows(count: 1)
             }
         }
-        .task(id: store.apiContextEpoch) {
+        .task(id: Request(epoch: store.apiContextEpoch, advanced: advanced, retry: addressRetry)) {
             await pairing.follow(store.apiContext)
             guard let context = store.apiContext else { return }
-            await connections.load(context: context)
+            if advanced {
+                // An address-less code cannot form an install command. Wait before issuing
+                // the credential so its lifetime starts when the person can actually use it.
+                await connections.loadReadyAddress(context: context)
+                guard installAddressReady else { return }
+            } else {
+                await connections.load(context: context)
+            }
             guard !Task.isCancelled, context.isCurrent else { return }
-            if kind == .collector, repairing == nil {
+            if offersMacSignIn {
                 loadedEpoch = context.id
                 return
             }

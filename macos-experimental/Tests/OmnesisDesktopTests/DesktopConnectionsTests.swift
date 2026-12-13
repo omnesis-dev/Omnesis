@@ -43,7 +43,7 @@ final class DesktopConnectionsTests: XCTestCase {
         let fixture = try makeAPI(script: script)
         defer { fixture.cleanup() }
         let model = DesktopConnections()
-        await model.loadAssistantAddress(context: DesktopAPIContext(api: fixture.api, id: 1), interval: .milliseconds(1))
+        await model.loadReadyAddress(context: DesktopAPIContext(api: fixture.api, id: 1), interval: .milliseconds(1))
         XCTAssertEqual(model.mcpURL?.absoluteString, "https://library.example.com/mcp")
         XCTAssertFalse(model.waitingForAddress)
         XCTAssertNil(model.failure)
@@ -60,7 +60,7 @@ final class DesktopConnectionsTests: XCTestCase {
         let fixture = try makeAPI(script: script)
         defer { fixture.cleanup() }
         let model = DesktopConnections()
-        await model.loadAssistantAddress(context: DesktopAPIContext(api: fixture.api, id: 1))
+        await model.loadReadyAddress(context: DesktopAPIContext(api: fixture.api, id: 1))
         XCTAssertEqual(script.requests.count, 2, "An unauthorized address must not trigger automatic retries")
         XCTAssertNil(model.mcpURL)
         XCTAssertNil(model.gatewayOrigin)
