@@ -26,6 +26,7 @@
   animation: source-filter-spin 0.8s linear infinite;
 }
 p > .source-filter-spinner,
+.account-counting > .source-filter-spinner,
 .compact-policy-impact > .source-filter-spinner {
   margin-right: 8px;
 }
