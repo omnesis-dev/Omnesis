@@ -3853,8 +3853,12 @@ appendFileSync(process.env.INSTALLS_LOG, process.cwd() + "\\n");
 `,
           { mode: 0o755 },
         );
-        mkdirSync(join(primary, "scripts"), { recursive: true });
-        for (const script of ["setup-worktree.sh", "check-worktree-deps.mjs"]) {
+        mkdirSync(join(primary, "scripts", "lib"), { recursive: true });
+        for (const script of [
+          "setup-worktree.sh",
+          "check-worktree-deps.mjs",
+          "lib/is-entry-script.mjs",
+        ]) {
           writeFileSync(
             join(primary, "scripts", script),
             readFileSync(join(repoRoot, "scripts", script)),
