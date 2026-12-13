@@ -7,11 +7,12 @@
  * The worker is a scripted stand-in that speaks the pool's protocol: a call's
  * `bm25Text` names how long it blocks its thread (`slow:400` holds it for
  * 400 ms, as a real candidate generation holds it inside one SQLite
- * statement), and it logs through the pool when it takes a call and when it
- * finishes one, with whether the call's cancel flag was raised by then. The
- * pool under test is the real one; its observables are each call's
- * settlement, `inflightCount` and those log lines, captured through the
- * structured logger's file sink.
+ * statement; `held` holds it until the call's cancel flag is raised, so the
+ * call is certain to be running when its caller gives up), and it logs
+ * through the pool when it takes a call and when it finishes one, with
+ * whether the call's cancel flag was raised by then. The pool under test is
+ * the real one; its observables are each call's settlement, `inflightCount`
+ * and those log lines, captured through the structured logger's file sink.
  */
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -47,6 +48,12 @@ const WORKER = new URL(
     const post = (msg) => parentPort.postMessage(msg);
     const say = (message) => post({ type: "log", level: "info", component: "scripted", message });
     const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    // Polls the flag: the pool raises it without a notify. The cap only keeps
+    // a broken pool from holding the worker past the test's own timeout.
+    const holdUntilCancelled = (flag) => {
+      const capMs = Date.now() + 10_000;
+      while (Atomics.load(flag, 0) === 0 && Date.now() < capMs) Atomics.wait(flag, 0, 0, 5);
+    };
     parentPort.on("message", (msg) => {
       switch (msg.type) {
         case "init": if (msg.configDir.endsWith("slow-init")) block(100); post({ type: "ready" }); break;
@@ -54,8 +61,10 @@ const WORKER = new URL(
           const text = msg.request.bm25Text;
           say("took " + text);
           if (text.startsWith("crash")) process.exit(1);
-          const ms = Number(text.split(":")[1] ?? 0);
-          if (ms > 0) block(ms);
+          const length = text.split(":")[1] ?? "0";
+          const ms = length === "held" ? 0 : Number(length);
+          if (length === "held") holdUntilCancelled(new Int32Array(msg.cancelled));
+          else if (ms > 0) block(ms);
           const cancelled = Atomics.load(new Int32Array(msg.cancelled), 0) === 1;
           say("finished " + text + " cancelled=" + cancelled);
           post({ type: "result", id: msg.id, ok: true, value: { text }, queueMs: 0, execMs: ms,
@@ -70,6 +79,11 @@ const WORKER = new URL(
 /** A call the scripted worker runs for `ms` milliseconds; `name` tells calls apart in the log. */
 function call(name: string, ms = 0): CandidateGenRequest {
   return { bm25Text: `${name}:${ms}` } as CandidateGenRequest;
+}
+
+/** A call the scripted worker runs until its caller gives up on it. */
+function heldCall(name: string): CandidateGenRequest {
+  return { bm25Text: `${name}:held` } as CandidateGenRequest;
 }
 
 function textOf(result: CandidateGenResult): string {
@@ -286,20 +300,25 @@ describe("SearchWorkerPool — callers that give up", () => {
         (p as unknown as { slots: Array<{ worker: Worker | null }> }).slots.map((s) => s.worker);
       const before = workers();
 
+      // Every other call is one its caller will give up on. Those run until
+      // they are cancelled, so whichever of them a worker has taken is still
+      // running when the abort lands, however late the test thread gets there;
+      // the rest run briefly and must all be answered.
       const outcomes: Array<Promise<string>> = [];
       const controllers: AbortController[] = [];
       for (let i = 0; i < 12; i++) {
         const controller = new AbortController();
         controllers.push(controller);
+        const request = i % 2 === 1 ? heldCall(`burst${i}`) : call(`burst${i}`, 40);
         outcomes.push(
-          p.candidateGen(call(`burst${i}`, 40), controller.signal).then(
+          p.candidateGen(request, controller.signal).then(
             (r) => textOf(r),
             (err: Error) => `aborted ${err.message}`,
           ),
         );
       }
       // Give up on every other call: some are running, the rest still queued.
-      await waitFor("the first calls to start", logged("took burst1:40"));
+      await waitFor("a call to be running", logged("took burst1:held"));
       controllers.forEach((c, i) => {
         if (i % 2 === 1) c.abort(new Error(`gone ${i}`));
       });
@@ -309,6 +328,8 @@ describe("SearchWorkerPool — callers that give up", () => {
         expect(result).toBe(i % 2 === 1 ? `aborted gone ${i}` : `burst${i}:40`);
       });
       await waitFor("every worker to be free", () => p.inflightCount === 0);
+      // The running one was told, returned, and gave its worker back.
+      expect(poolLog()).toContain("finished burst1:held cancelled=true");
       expect(textOf(await p.candidateGen(call("after")))).toBe("after:0");
       expect(textOf(await p.candidateGen(call("again")))).toBe("again:0");
       expect(workers()).toEqual(before);
