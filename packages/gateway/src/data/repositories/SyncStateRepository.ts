@@ -68,6 +68,9 @@ export function getWipeEpoch(db: Db, sourceId: string, deviceId = ""): number {
   return row?.epoch ?? 0;
 }
 
+const cursorMembersSql = `SELECT device_id FROM sources WHERE id = ?
+                          UNION SELECT device_id FROM source_devices WHERE source_id = ?`;
+
 /**
  * Wipe a source or one of its cursor rows. Without `deviceId` every row's
  * epoch advances, so a sync that began before the wipe is rejected when it
@@ -81,6 +84,14 @@ export function bumpWipeEpoch(db: Db, sourceId: string, deviceId?: string): void
   clearPendingSourcePages(db, sourceId, deviceId);
   invalidateMembershipInventory(db, sourceId, deviceId === "" ? undefined : deviceId);
   if (deviceId === undefined) {
+    // A phone can read epoch zero without claiming an attempt. Materialize
+    // member rows before both kinds of reset, even after sync_state was deleted.
+    db.prepare(
+      `INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch)
+       SELECT ?, device_id, 0 FROM (${cursorMembersSql})
+       WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?
+                     AND multi_device_mode IN ('replicated', 'partitioned'))`,
+    ).run(sourceId, sourceId, sourceId, sourceId);
     db.prepare(
       "INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch) VALUES (?, '', 0)",
     ).run(sourceId);
@@ -210,15 +221,9 @@ export function resetAllMemberCursors(db: Db, sourceId: string): void {
  */
 export function resetSourceCursors(db: Db, sourceId: string, memberRows: boolean): void {
   if (memberRows) {
-    const members = `SELECT device_id FROM sources WHERE id = ?
-                     UNION SELECT device_id FROM source_devices WHERE source_id = ?`;
     db.prepare(
       `INSERT OR IGNORE INTO sync_state (source_id, device_id, cursor, last_synced_at)
-       SELECT ?, device_id, '{}', NULL FROM (${members})`,
-    ).run(sourceId, sourceId, sourceId);
-    db.prepare(
-      `INSERT OR IGNORE INTO source_wipe_epoch (source_id, device_id, epoch)
-       SELECT ?, device_id, 0 FROM (${members})`,
+       SELECT ?, device_id, '{}', NULL FROM (${cursorMembersSql})`,
     ).run(sourceId, sourceId, sourceId);
     clearRestoredClaims(db, sourceId, "all");
   }

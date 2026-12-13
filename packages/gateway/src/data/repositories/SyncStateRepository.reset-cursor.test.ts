@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import {
+  bumpWipeEpoch,
   getRetainedSyncCursor,
   getSyncState,
   getWipeEpoch,
@@ -161,11 +162,37 @@ test("a stale attempt cannot clear a retained seed before its replacement commit
   expect(getRetainedSyncCursor(db, sourceId)).toEqual(legacy);
 });
 
-test("automatic sibling and all-member resets retain only the corresponding cursor rows", () => {
+function registerMembers() {
   db.exec(`INSERT INTO devices(id,name,kind,paired_at) VALUES('device-a','Fictional north','collector',1),('device-b','Fictional south','collector',1);
     INSERT INTO sources(id,type,account_id,device_id,multi_device_mode,created_at,updated_at)
       VALUES('fixture-files:archive','fixture-files','archive','device-a','replicated',1,1);
     INSERT INTO source_devices(source_id,device_id,added_at) VALUES('fixture-files:archive','device-a',1),('fixture-files:archive','device-b',1)`);
+}
+
+test("a shared cursor wipe creates only the shared epoch", () => {
+  registerMembers();
+  db.prepare("UPDATE sources SET multi_device_mode = 'handoff' WHERE id = ?").run(sourceId);
+  bumpWipeEpoch(db, sourceId);
+  expect(getWipeEpoch(db, sourceId)).toBe(1);
+  expect(getWipeEpoch(db, sourceId, "device-a")).toBe(0);
+  expect(getWipeEpoch(db, sourceId, "device-b")).toBe(0);
+});
+
+test("a whole-source wipe fences even members that have never claimed an epoch", () => {
+  registerMembers();
+  for (const device of ["device-a", "device-b"]) {
+    expect(getWipeEpoch(db, sourceId, device)).toBe(0);
+  }
+  bumpWipeEpoch(db, sourceId);
+  for (const device of ["device-a", "device-b"]) {
+    expect(setSyncState(db, sourceId, legacy, undefined, undefined, false, 0, device)).toBe(false);
+    expect(getSyncState(db, sourceId, device)).toBeFalsy();
+    save({ fresh: true }, device);
+  }
+});
+
+test("automatic sibling and all-member resets retain only the corresponding cursor rows", () => {
+  registerMembers();
   save(legacy, "device-a");
   save({ sibling: true }, "device-b");
   resetSiblingMemberCursors(db, sourceId, "device-a");
