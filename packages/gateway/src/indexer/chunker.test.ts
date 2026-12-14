@@ -440,7 +440,7 @@ describe("item-aligned chunks", () => {
       makeDoc({
         content,
         itemStarts,
-        metadata: { documentType: "conversation" },
+        metadata: { documentType: "conversation", sourceCreatedAt: "2026-03-10T00:00:00Z" },
       }),
     );
     expect(chunks.length).toBeGreaterThan(5);
@@ -500,7 +500,11 @@ describe("item-aligned chunks", () => {
       makeDoc({
         content,
         itemStarts: [0, second],
-        metadata: { extra: { chunkBoundaries: [0, second] } },
+        metadata: {
+          documentType: "note",
+          sourceCreatedAt: "2026-03-10T00:00:00Z",
+          extra: { chunkBoundaries: [0, second] },
+        },
       }),
     );
     expect(chunks.map((chunk) => chunk.text)).toEqual([
