@@ -134,7 +134,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Install XcodeGen
-        run: brew install xcodegen
+        timeout-minutes: 5
+        run: bash scripts/desktop/install-xcodegen.sh
       - name: Generate native project
         working-directory: macos-experimental
         run: xcodegen generate
@@ -288,7 +289,8 @@ jobs:
       - name: Install build dependencies
         run: scripts/ci/npm-ci.sh
       - name: Install XcodeGen
-        run: brew install xcodegen
+        timeout-minutes: 5
+        run: bash scripts/desktop/install-xcodegen.sh
       - name: Generate native project
         working-directory: macos-experimental
         run: xcodegen generate
