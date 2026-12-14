@@ -115,7 +115,8 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     /// Older gateways have structured remedies but no composed notices yet.
     var displayNotices: [Notice] {
-        if let notices, !notices.isEmpty {
+        // An empty list clears old errors. Only older gateways omit the list.
+        if let notices {
             let retrying = waitingForConnection
             return notices.map { notice in
                 if retrying, notice.kind == "error", notice.detail == errorMessage {
