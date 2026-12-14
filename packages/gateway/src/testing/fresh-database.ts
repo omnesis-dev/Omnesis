@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { writeFileSync } from "node:fs";
-import { createDatabase } from "../db.js";
+import { createDatabase, type GatewayDatabaseOptions } from "../db.js";
 
 type GatewayDb = ReturnType<typeof createDatabase>;
 
@@ -39,7 +39,10 @@ function migratedSchemaImage(): Buffer {
  * Use `createDatabase` itself for tests about migrations, encryption or
  * reopening an existing file. The path must not exist yet.
  */
-export function createFreshTestDatabase(path: string): GatewayDb {
+export function createFreshTestDatabase(
+  path: string,
+  options: Pick<GatewayDatabaseOptions, "encryptionKey"> = {},
+): GatewayDb {
   writeFileSync(path, migratedSchemaImage(), { flag: "wx" });
-  return createDatabase(path);
+  return createDatabase(path, options);
 }

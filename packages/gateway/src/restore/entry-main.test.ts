@@ -20,6 +20,10 @@ import {
 import type { Db } from "../data/types.js";
 
 test("owned worker verifies nested artifact and every ciphertext page before preserving current authority", async () => {
+  const t0 = performance.now();
+  process.env.OMNESIS_TMP_RESTORE_TIMING = join(tmpdir(), `omnesis-tmp-timing-${process.pid}.log`);
+  const lap = (label: string) =>
+    process.stderr.write(`[timing] entry-main ${label} ${Math.round(performance.now() - t0)}ms\n`);
   const dir = await realpath(await mkdtemp(join(tmpdir(), "omnesis-restored-entry-")));
   const sourceKey = randomBytes(32),
     targetKey = randomBytes(32),
@@ -45,8 +49,10 @@ test("owned worker verifies nested artifact and every ciphertext page before pre
       db.pragma("synchronous=OFF");
       return db;
     };
+    lap("root-keys");
     const source = create(sourcePath, sourceKey),
       target = create(targetPath, targetKey);
+    lap("fixtures-created");
     const foreign = createDevice(source as unknown as Db, {
         name: "Invented archive device",
         kind: "collector",
@@ -92,13 +98,16 @@ test("owned worker verifies nested artifact and every ciphertext page before pre
         bytes: nested.length,
       };
     };
+    lap("fixture-rows");
     const entry = await wrap(await readFile(sourcePath), "valid");
+    lap("wrapped");
     const inspected = await inspectDesktopMainEntry(
       { entry, sourceKey, sourceCipherPath },
       new AbortController().signal,
     );
     expect(inspected).toMatchObject({ sources: 1, devices: 1, legacy: false });
     await expect(stat(sourceCipherPath)).rejects.toMatchObject({ code: "ENOENT" });
+    lap("inspect");
     const input: RestoredMainEntryOptions = {
       entry,
       sourceKey,
@@ -109,6 +118,7 @@ test("owned worker verifies nested artifact and every ciphertext page before pre
       destinationKey,
     };
     const result = await reconcileDesktopMainEntry(input, new AbortController().signal);
+    lap("reconcile");
     expect(result.sourcesPaused).toBe(1);
     expect(sqliteFileLooksPlaintext(destinationPath)).toBe(false);
     const restored = openEncryptedSqlite(destinationPath, { key: destinationKey });
@@ -119,6 +129,7 @@ test("owned worker verifies nested artifact and every ciphertext page before pre
       restored.close();
     }
     await expect(stat(sourceCipherPath)).rejects.toMatchObject({ code: "ENOENT" });
+    lap("verify-restored");
     const legacy = await wrap(legacyImage, "legacy");
     legacyImage.fill(0);
     expect(
@@ -128,6 +139,7 @@ test("owned worker verifies nested artifact and every ciphertext page before pre
       ),
     ).toMatchObject({ sources: 1, legacy: true });
     await expect(stat(sourceCipherPath)).rejects.toMatchObject({ code: "ENOENT" });
+    lap("legacy-inspect");
     const corrupt = await readFile(sourcePath);
     corrupt[0] ^= 1;
     const damaged = await wrap(corrupt, "bad-page");
@@ -138,11 +150,16 @@ test("owned worker verifies nested artifact and every ciphertext page before pre
     ).rejects.toThrow("could not be prepared safely");
     await expect(stat(sourceCipherPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(destinationPath)).rejects.toMatchObject({ code: "ENOENT" });
+    lap("damaged-refusal");
     expect(await readFile(targetPath)).toEqual(before);
   } finally {
     sourceKey.fill(0);
     targetKey.fill(0);
     destinationKey.fill(0);
     await rm(dir, { recursive: true, force: true });
+    try {
+      process.stderr.write(await readFile(process.env.OMNESIS_TMP_RESTORE_TIMING!, "utf8"));
+      await rm(process.env.OMNESIS_TMP_RESTORE_TIMING!, { force: true });
+    } catch {}
   }
 }, 60_000);

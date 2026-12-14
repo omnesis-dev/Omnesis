@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { constants, closeSync, lstatSync, openSync, realpathSync, rmSync } from "node:fs";
+import { constants, closeSync, lstatSync, openSync, realpathSync, rmSync, appendFileSync } from "node:fs";
 import { resolve } from "node:path";
+const TMP_T0 = performance.now();
+function tmpLap(label: string): void {
+  const file = process.env.OMNESIS_TMP_RESTORE_TIMING;
+  if (file)
+    appendFileSync(file, `[timing] worker ${label} ${Math.round(performance.now() - TMP_T0)}ms\n`);
+}
 import CipherDatabase from "better-sqlite3-multiple-ciphers";
 import { isDeviceKind } from "@omnesis/types";
 import { windowsPrivateInputIdentitySync, fsyncFileSync, assertNever } from "@omnesis/core";
@@ -98,6 +104,7 @@ export function reconcileRestoredMainDatabase(
   let output: EncryptedSqliteDatabase | undefined;
   let created = false;
   let completed = false;
+  tmpLap("reconcile-start");
   try {
     source = openSource(options);
     target = openEncryptedSqlite(options.targetPath, {
@@ -128,9 +135,11 @@ export function reconcileRestoredMainDatabase(
       migratePlaintext: false,
     });
     const db = output as unknown as Db;
+    tmpLap("inputs-open");
     runSchemaSetup(db);
     runMigrations(db);
     runPostMigrationSchemaSetup(db);
+    tmpLap("destination-migrated");
     output.pragma("foreign_keys = OFF");
     output.pragma("journal_mode = DELETE");
     // Reconstruct only this unpublished destination in one durable transaction.
@@ -236,12 +245,14 @@ export function reconcileRestoredMainDatabase(
         },
       )
       .immediate(source, target, output);
+    tmpLap("reconstructed");
     output.close();
     output = undefined;
     fsyncFileSync(options.destinationPath);
     if (sqliteFileLooksPlaintext(options.destinationPath))
       throw new Error("The restored database was not protected");
     completed = true;
+    tmpLap("closed-synced");
     return restored;
   } catch {
     throw new Error(
