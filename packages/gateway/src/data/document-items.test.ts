@@ -14,13 +14,16 @@ import {
   type DocumentItemFacts,
 } from "@omnesis/types";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
+import { directWriteGate } from "../write-gate.js";
 import {
   decodeItemFlags,
+  deleteSourceItemsStep,
   encodeItemFlags,
   prepareDocumentItems,
   readDocumentItems,
   readDocumentParts,
   sourceHasContinuations,
+  SOURCE_ITEMS_STEP_SQL,
   writeDocumentItems,
 } from "./document-items.js";
 import {
@@ -493,8 +496,9 @@ describe("storing a document's items", () => {
     expect(storedItems()).toBeNull();
     expect(count("document_items")).toBe(0);
     const logged = warn.mock.calls.map((call) => call.join(" ")).join("\n");
-    expect(logged).toContain(`Stored ${SOURCE} team/2026-03-02 without what it declared`);
-    expect(logged).toContain("item 1 has a range outside the body");
+    expect(logged).toContain(`Stored 1 document of ${SOURCE} without what it declared`);
+    expect(logged).toContain("an item has a range outside the body");
+    expect(logged, "a log line named a document").not.toContain("team/2026-03-02");
   });
 
   it("keeps earlier items when an unsound declaration arrives with an unchanged body, and clears them with a changed one", () => {
@@ -951,14 +955,16 @@ describe("the parts of a split document", () => {
       expect(continuationRows().map((row) => row.parts)).toEqual([4, 4, 4, 4]);
     });
 
-    it("reads an unsound continuation on the first part as none, so the whole is one document", () => {
+    it("does not read an unsound continuation on the first part as none: the later parts stay", () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
       upsertDocuments(db, split("day", 3));
       upsertDocuments(db, [
         plain("day", "the day, declared badly", {
           continuation: { of: "elsewhere", part: 1, parts: 9 },
         }),
       ]);
-      expect(storedExternalIds()).toEqual(["day"]);
+      expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3"]);
+      expect(continuationRows().map((row) => row.parts)).toEqual([3, 3, 3]);
     });
 
     it("is scoped to the stream that stored the smaller whole", () => {
@@ -1184,5 +1190,122 @@ describe("deleting a document", () => {
     expect(result.suppressedDocuments).toHaveLength(1);
     expect(documentRow()).toBeUndefined();
     expectEmpty();
+  });
+});
+
+describe("a source's items ahead of its wipe", () => {
+  const DAYS = 12;
+  const PER_DAY = 40;
+
+  /** A source with many messages, an email beside each day, and a second source. */
+  function fill(): void {
+    const days = Array.from({ length: DAYS }, (_, n) =>
+      day(
+        Array.from({ length: PER_DAY }, (_unused, index) =>
+          message(`d${n}-m${index}`, `08:${String(index).padStart(2, "0")}`, MAYA, `Line ${index}`),
+        ),
+        { externalId: `team/day-${n}` },
+      ),
+    );
+    const notes = days.map((_, n) => plain(`note-${n}`, `A note with no items, number ${n}`));
+    upsertDocuments(db, [
+      ...days.filter((_, n) => n % 2 === 0),
+      ...notes,
+      day(THREE, { sourceId: "synth-chat:other" as DocumentInput["sourceId"] }),
+    ]);
+    upsertDocuments(
+      db,
+      days.filter((_, n) => n % 2 === 1),
+      { streams: { [SOURCE]: "phone-b" } },
+    );
+    db.exec("DELETE FROM item_writes");
+  }
+
+  const itemsOf = (sourceId: string, streamId?: string) =>
+    db
+      .prepare<[string], { n: number }>(
+        `SELECT COUNT(*) AS n FROM document_items i JOIN documents d ON d.id = i.document_id
+          WHERE d.source_id = ?${streamId === undefined ? "" : ` AND d.stream_id = '${streamId}'`}`,
+      )
+      .get(sourceId)!.n;
+
+  /** Run the steps to the end; how many item rows each one deleted. */
+  function steps(
+    scope: { sourceId: string; streamId?: string },
+    limits: { documents?: number; items?: number },
+  ): number[] {
+    const deleted: number[] = [];
+    for (let after: number | null = 0; after !== null;) {
+      const before = count("document_items");
+      after = deleteSourceItemsStep(db, scope, after, limits);
+      deleted.push(before - count("document_items"));
+      expect(deleted.length, "the steps never ended").toBeLessThan(1_000);
+    }
+    return deleted;
+  }
+
+  it("deletes them in steps no larger than the bound, and every one of them", () => {
+    fill();
+    expect(itemsOf(SOURCE)).toBe(DAYS * PER_DAY);
+
+    const deleted = steps({ sourceId: SOURCE }, { items: 100 });
+
+    // A step stops at the document that takes it to the bound.
+    expect(Math.max(...deleted)).toBe(Math.ceil(100 / PER_DAY) * PER_DAY);
+    expect(deleted.filter((n) => n > 0).length).toBe(DAYS / Math.ceil(100 / PER_DAY));
+    expect(itemsOf(SOURCE)).toBe(0);
+    expect(itemsOf("synth-chat:other"), "another source lost items").toBe(THREE.length);
+    // The documents stay, each one now a document with no items.
+    expect(count("documents")).toBe(DAYS * 2 + 1);
+    expect(count("document_item_layouts")).toBe(1);
+    expect(storedItems("team/day-0")).toBeNull();
+  });
+
+  it("ends on a source that declares no items, a bounded number of documents at a time", () => {
+    upsertDocuments(
+      db,
+      Array.from({ length: 25 }, (_, n) => plain(`note-${n}`, `A note, number ${n}`)),
+    );
+    expect(steps({ sourceId: SOURCE }, { documents: 10 })).toEqual([0, 0, 0]);
+  });
+
+  it("stays inside the stream it is asked about", () => {
+    fill();
+    steps({ sourceId: SOURCE, streamId: "phone-b" }, { items: 100 });
+    expect(itemsOf(SOURCE, "phone-b")).toBe(0);
+    expect(itemsOf(SOURCE, "")).toBe((DAYS / 2) * PER_DAY);
+  });
+
+  it("leaves the wipe that follows no item row to cascade", async () => {
+    fill();
+    // What each document still declared at the moment the wipe deleted it.
+    db.exec(`
+      CREATE TEMP TABLE wiped (items INTEGER NOT NULL);
+      CREATE TEMP TRIGGER wipe_sees BEFORE DELETE ON main.documents
+        BEGIN
+          INSERT INTO wiped
+            SELECT COUNT(*) FROM main.document_items WHERE document_id = OLD.id;
+        END;
+    `);
+
+    expect(await directWriteGate(db).deleteAllBySource(SOURCE)).toBe(DAYS * 2);
+
+    const wiped = db.prepare<[], { items: number }>("SELECT items FROM temp.wiped").all();
+    expect(wiped).toHaveLength(DAYS * 2);
+    expect(wiped.filter((row) => row.items > 0)).toEqual([]);
+    expect(count("documents")).toBe(1);
+    expect(itemsOf("synth-chat:other")).toBe(THREE.length);
+  });
+
+  it("walks the source's documents through the index on the source, without sorting", () => {
+    const plan = db
+      .prepare<[string, number, number], { detail: string }>(
+        `EXPLAIN QUERY PLAN ${SOURCE_ITEMS_STEP_SQL}`,
+      )
+      .all(SOURCE, 0, 10)
+      .map((row) => row.detail)
+      .join("\n");
+    expect(plan).toContain("idx_documents_source_id");
+    expect(plan).not.toMatch(/TEMP B-TREE|SCAN/);
   });
 });

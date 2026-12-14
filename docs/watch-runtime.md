@@ -144,36 +144,56 @@ stop at the same bound and resume where they stopped.
 ### History is not news
 
 The ledger is always brought up to date. An `added` or `edited` event is
-written only for a change that is happening now, so connecting a chat does not
-announce its past, and neither does an upgrade: a watch hears what arrives from
-then on, and nobody is asked to resync. Three cases are recorded in silence:
+written only for a change that is news, so connecting a chat does not announce
+its past, and neither does an upgrade: a watch hears what is written from then
+on, and nobody is asked to resync.
 
-- **The source is replaying history** — a first sync, a resync, an import —
-  as it stood when the document arrived.
-- **The item was already in a document the ledger is reading for the first
-  time.** A document the gateway held before the ledger ever read it is what an
-  upgrade meets, and what a source that starts declaring items over bodies it
-  already sent looks like. What the gateway held is history; what the write
-  being read added is not. The two are told apart by time: an item is
-  announced when it was written after the gateway last stored the document
-  before that write, and recorded in silence otherwise. A write that changes
-  only the declaration added nothing to the body, so all of it is recorded in
-  silence, and so is everything in a document the recovery sweep reads, which
-  does not know what the document held before.
-- **The item is more than seven days old.** A message from last year arriving
-  today is history however it arrived. This is the backstop for a replay the
-  first two cannot see, such as the first page of a first sync.
+The ledger keeps, in `item_ledger_streams`, a **live-since instant** for each
+source and device stream: the gateway's clock when the ledger first read an
+item declaration from it. For a stream the gateway held nothing of, that is the
+capture time of the first write; for one it already held documents of (an
+upgrade, a source that starts declaring items), it is the last time the gateway
+stored anything of the stream before that write, found newest first on
+`idx_documents_source_id_updated_at` once in the stream's life. The instant is
+written once and never moves, lives in `watch.db`, outlives the source's
+documents and is restored with a backup, so an account removed and added back,
+or resynced from scratch, keeps the one it had.
 
-The second rule compares two clocks, the source's for the item and the
-gateway's for the store, and makes no allowance between them. Any allowance
-would announce a message the held body already showed, which is the one thing
-the rule must never do. What the exact comparison can miss is narrow: a message
-written before the gateway's previous store of its document and delivered
-after it, on the first reading of that one document. A source whose clock runs
-ahead of the gateway's can have a held message announced the same way, once.
-When several writes to one document wait for the same drain, the instant used
-is the one before the oldest of them, and a replayed write among them silences
-the reading.
+An item is announced as `added` when the ledger has never held it and all of
+these hold:
+
+- **It was written after its stream's live-since instant.** Everything a source
+  holds from before that instant is history however it arrives — a first sync,
+  a resync, an import, a re-send after an upgrade — and whatever phase the
+  source reports. A message written after it is news, including one that
+  arrives while the source is still walking its history.
+- **It was not in a body the gateway already held.** On the ledger's first
+  reading of a document the gateway stored before, an item is announced only
+  when it was written after the gateway last stored that document before the
+  write being read. A write that changes only the declaration added nothing to
+  the body, so all of it is recorded in silence. The recovery sweep, which
+  reads documents changed while nothing was listening, takes the journal's
+  checkpoint as that instant: what a document held at the checkpoint was
+  already accounted for.
+- **It is at most seven days old.** A message from last year is not news
+  however it got here.
+
+An `edited` event follows the second and third rules, and is also silent while
+the source was replaying its history when the document arrived (a bootstrap, a
+resync or an import that meets different words in a message has met a change
+of unknown age). The live-since instant does not apply to an edit: words that
+change today on a message from before the account was connected changed today.
+
+These rules compare two clocks, the source's for the item and the gateway's for
+the instants, and make no allowance between them. Any allowance would announce
+a message the held body already showed, which is the one thing they must never
+do. A source whose clock runs ahead of the gateway's by some seconds has that
+many seconds of history read as written after the live-since instant; one whose
+clock runs behind has its first seconds' messages read as history. A message
+written after the account was connected on its device but before the gateway
+first heard from it is history: the gateway cannot place an instant earlier
+than its first contact. When several writes to one document wait for the same
+drain, the instant used for the held body is the one before the oldest of them.
 
 A resync that re-sends a day unchanged finds nothing to record. One that
 re-creates a source's documents under new ids finds every item already in the

@@ -174,6 +174,12 @@ const docItemSchema = z
   .object({
     docId: z.uuid(),
     sourceId: z.string().min(1),
+    /**
+     * The device stream of a partitioned source the document is in; absent for
+     * a source with one stream. Part of the item's identity: two devices of one
+     * source can each hold an item under the same id.
+     */
+    streamId: z.string().min(1).optional(),
     providerId: z.string().min(1),
     documentType: z.string().min(1).nullable(),
     title: z.string(),
@@ -185,7 +191,7 @@ const docItemSchema = z
     degraded: z.boolean().optional(),
     item: z
       .object({
-        /** The source's own id for the item, unique among the source's items. */
+        /** The source's own id for the item, unique among the items of its stream. */
         id: z.string().min(1),
         /** When the item was written. */
         at: instant,

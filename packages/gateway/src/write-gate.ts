@@ -155,6 +155,7 @@ import {
  */
 
 import { advanceOccWatermark } from "./data/occ-materialized.js";
+import { deleteSourceItemsStep, type SourceItemsCursor } from "./data/document-items.js";
 import type { PairingGenerationFence } from "./data/pairing-generation-fence.js";
 import { withPairingGenerationFence } from "./data/pairing-generation-fence.js";
 type Db = Database.Database;
@@ -1032,6 +1033,10 @@ export interface WriteGate extends KnowledgeWriteGate {
     },
   ): Promise<AbsenceSweepBatch>;
   acknowledgeAbsenceCascade(id: number, part: "index" | "cognition"): Promise<void>;
+  /**
+   * Delete every document of a source. The source's item rows go first, in
+   * bounded writer operations, so the delete that follows does not carry them.
+   */
   deleteAllBySource(sourceId: string): Promise<number>;
   /**
    * Delete one device stream of a partitioned source — its documents,
@@ -2859,6 +2864,16 @@ export function maintenanceCanonicalWriteGate(
     },
   );
 }
+/**
+ * Run a source's item rows out a step at a time, each step its own writer
+ * operation, until a step reports there are no more documents to look at.
+ */
+async function eachSourceItemsStep(
+  step: (after: number) => Promise<SourceItemsCursor>,
+): Promise<void> {
+  for (let after: SourceItemsCursor = 0; after !== null;) after = await step(after);
+}
+
 export function writeGateFromCall(call: WriterCallFn): WriteGate {
   const gate: WriteGate = {
     ...knowledgeGateFromCall(call),
@@ -2917,8 +2932,16 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     reclaimStaleAbsences: (candidates) => call("db.reclaimStaleAbsences", [[...candidates]]),
     sweepDueAbsences: (documentIds, opts) => call("db.sweepDueAbsences", [documentIds, opts]),
     acknowledgeAbsenceCascade: (id, part) => call("db.acknowledgeAbsenceCascade", [id, part]),
-    deleteAllBySource: (sourceId) => call("db.deleteAllBySource", [sourceId]),
-    deleteAllByStream: (sourceId, streamId) => call("db.deleteAllByStream", [sourceId, streamId]),
+    deleteAllBySource: async (sourceId) => {
+      await eachSourceItemsStep((after) => call("db.deleteSourceItemsStep", [{ sourceId }, after]));
+      return call("db.deleteAllBySource", [sourceId]);
+    },
+    deleteAllByStream: async (sourceId, streamId) => {
+      await eachSourceItemsStep((after) =>
+        call("db.deleteSourceItemsStep", [{ sourceId, streamId }, after]),
+      );
+      return call("db.deleteAllByStream", [sourceId, streamId]);
+    },
     deleteAllByProvider: (providerId) => call("db.deleteAllByProvider", [providerId]),
     markSourceStatsDirty: (sourceId) => call("db.markSourceStatsDirty", [sourceId]),
     refreshSourceStatsRow: (sourceId) => call("db.refreshSourceStatsRow", [sourceId]),
@@ -3614,8 +3637,16 @@ export function directWriteGate(db: Db): WriteGate {
         deleteDocumentsByIds: deleteWholeDocumentsByIds,
       }),
     acknowledgeAbsenceCascade: async (id, part) => acknowledgeAbsenceCascade(db, id, part),
-    deleteAllBySource: async (sourceId) => deleteAllBySource(db, sourceId),
-    deleteAllByStream: async (sourceId, streamId) => deleteAllByStream(db, sourceId, streamId),
+    deleteAllBySource: async (sourceId) => {
+      await eachSourceItemsStep(async (after) => deleteSourceItemsStep(db, { sourceId }, after));
+      return deleteAllBySource(db, sourceId);
+    },
+    deleteAllByStream: async (sourceId, streamId) => {
+      await eachSourceItemsStep(async (after) =>
+        deleteSourceItemsStep(db, { sourceId, streamId }, after),
+      );
+      return deleteAllByStream(db, sourceId, streamId);
+    },
     deleteAllByProvider: async (providerId) => deleteAllByProvider(db, providerId),
     markSourceStatsDirty: async (sourceId) => markSourceStatsDirty(db, sourceId),
     refreshSourceStatsRow: async (sourceId) => refreshSourceStatsRow(db, sourceId),

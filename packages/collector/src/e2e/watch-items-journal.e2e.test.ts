@@ -57,6 +57,7 @@ import {
 const WHATSAPP = PLATFORMS.whatsapp;
 const BEEPER = PLATFORMS.beeper;
 const TELEGRAM = PLATFORMS.telegram;
+const SLACK = PLATFORMS.slack;
 
 describe("the item ledger over real ingestion", () => {
   let harness: MultiCollectorHarness;
@@ -69,6 +70,7 @@ describe("the item ledger over real ingestion", () => {
   const whatsapp = sourceIdOf(WHATSAPP);
   const beeper = sourceIdOf(BEEPER);
   const telegram = sourceIdOf(TELEGRAM);
+  const slack = sourceIdOf(SLACK);
 
   const clientOf = (collector: PairedCollector): HttpGatewayClient =>
     new HttpGatewayClient(collector.gatewayBase, collector.token);
@@ -151,12 +153,17 @@ describe("the item ledger over real ingestion", () => {
     await harness.json("/admin/source-document-profiles", {
       method: "POST",
       body: JSON.stringify({
-        entries: [profileEntry(WHATSAPP), profileEntry(BEEPER), profileEntry(TELEGRAM)],
+        entries: [
+          profileEntry(WHATSAPP),
+          profileEntry(BEEPER),
+          profileEntry(TELEGRAM),
+          profileEntry(SLACK),
+        ],
       }),
     });
     desk = await harness.addCollector({
       name: "desk",
-      hostableSourceTypes: [WHATSAPP.sourceType, BEEPER.sourceType],
+      hostableSourceTypes: [WHATSAPP.sourceType, BEEPER.sourceType, SLACK.sourceType],
     });
     const partitioned = { [TELEGRAM.sourceType]: "partitioned" as const };
     phoneA = await harness.addCollector({
@@ -171,6 +178,7 @@ describe("the item ledger over real ingestion", () => {
     });
     await register(desk, WHATSAPP);
     await register(desk, BEEPER);
+    await register(desk, SLACK);
     await register(phoneA, TELEGRAM);
     await register(phoneB, TELEGRAM);
     live = liveWindowStart();
@@ -187,9 +195,10 @@ describe("the item ledger over real ingestion", () => {
   let seededIds: Set<string>;
   const idsOf = (platform: ChatPlatform, chat: Chat): string => `${platform.chatId(chat)}:`;
 
-  test("a first sync journals no item, however recent its messages are", async () => {
-    // Dated yesterday and the day before, well inside the seven-day horizon:
-    // what keeps them quiet is the source saying it is replaying its history.
+  test("a first sync journals no item, however recent its messages are and whatever its source reports", async () => {
+    // Dated yesterday and the day before, well inside the seven-day horizon,
+    // from a source that reports no phase at all: what keeps them quiet is
+    // that they were written before the gateway first heard from the account.
     history = generateHistory({
       seed: 11,
       directChats: 3,
@@ -199,26 +208,36 @@ describe("the item ledger over real ingestion", () => {
       newestDayStart: Date.parse(`${utcDay(live - DAY_MS)}T00:00:00.000Z`),
     });
     mayaChat = history.find((chat) => !chat.group && chat.members[0] === MAYA) as Chat;
+    // And three more, at the ages a first sync always carries: an hour ago,
+    // yesterday, last month.
+    const now = Date.now();
+    const recent = newChat("Riverside Estate", true, [SARAH]);
+    say(recent, SARAH, now - 30 * DAY_MS, "See you at the reunion");
+    say(recent, SARAH, now - DAY_MS, "Did you get home safely");
+    say(recent, SARAH, now - HOUR_MS, "Call me when you can");
     seededIds = new Set(
-      history.flatMap((chat) => chat.messages.map((message) => WHATSAPP.itemId(chat, message))),
+      [...history, recent].flatMap((chat) =>
+        chat.messages.map((message) => WHATSAPP.itemId(chat, message)),
+      ),
     );
-    const documents = renderChats(WHATSAPP, history);
-    expect(documents).toHaveLength(12);
+    const documents = renderChats(WHATSAPP, [...history, recent]);
+    const stored = 12 + new Set(recent.messages.map((message) => utcDay(message.at))).size;
+    expect(documents).toHaveLength(stored);
 
-    await reportPhase(desk, whatsapp, "bootstrap");
     await pushAndJournal(desk, whatsapp, documents);
 
-    expect(documentCount(harness.getDbPath(), whatsapp)).toBe(12);
-    expect(ledgerSize(watchDb, whatsapp), "the ledger did not learn the history").toBe(96);
+    expect(documentCount(harness.getDbPath(), whatsapp)).toBe(stored);
+    expect(ledgerSize(watchDb, whatsapp), "the ledger did not learn the history").toBe(99);
     expect(changes(itemEvents(watchDb, whatsapp)), "a first sync was announced").toEqual([]);
-    await reportPhase(desk, whatsapp, "incremental");
   }, 180_000);
 
-  test("history older than a week is quiet even from a source that is not replaying", async () => {
+  test("history that arrives after the first sync is quiet too", async () => {
+    // A week-old day and a month-old one the first sync did not carry.
     const old = newChat("Sarah Mendez", false, [SARAH]);
     for (let index = 0; index < 5; index += 1) {
       say(old, SARAH, live - 30 * DAY_MS + index * MINUTE_MS, `An old line number ${index}`);
     }
+    say(old, SARAH, live - 3 * DAY_MS, "A line from earlier this week");
     const before = head();
     await pushAndJournal(desk, whatsapp, renderChats(WHATSAPP, [old]));
     await barrier();
@@ -226,10 +245,39 @@ describe("the item ledger over real ingestion", () => {
       changes(since(whatsapp, before)).filter(
         (change) => !change.includes(WHATSAPP.chatId(barrierChat)),
       ),
-      "a month-old message was announced",
+      "a message from before the account was connected was announced",
     ).toEqual([]);
-    expect(ledgerSize(watchDb, whatsapp, idsOf(WHATSAPP, old))).toBe(5);
+    expect(ledgerSize(watchDb, whatsapp, idsOf(WHATSAPP, old))).toBe(6);
   }, 120_000);
+
+  test("a message written after an account was connected is announced while its source reports a bootstrap throughout", async () => {
+    // A long history import: every page arrives under the bootstrap phase,
+    // and somebody writes while it runs.
+    await reportPhase(desk, slack, "bootstrap");
+    const imported = generateHistory({
+      seed: 23,
+      directChats: 2,
+      groupChats: 1,
+      days: 2,
+      messagesPerDay: 5,
+      newestDayStart: Date.parse(`${utcDay(live - DAY_MS)}T00:00:00.000Z`),
+    });
+    const [first, second, third] = imported as [Chat, Chat, Chat];
+    await pushAndJournal(desk, slack, renderChats(SLACK, [first, second]));
+    expect(changes(itemEvents(watchDb, slack)), "an import announced its history").toEqual([]);
+
+    // The next page of the import: a chat the gateway has not seen, and the
+    // first chat again with the message written since.
+    const written = say(first, first.members[0] ?? MAYA, live + 3 * MINUTE_MS, "Are you there");
+    await pushAndJournal(desk, slack, [
+      ...renderChats(SLACK, [third]),
+      ...renderDay(SLACK, first, utcDay(written.at)),
+    ]);
+
+    expect(changes(itemEvents(watchDb, slack))).toEqual([`added:${SLACK.itemId(first, written)}`]);
+    expect(ledgerSize(watchDb, slack)).toBe(31);
+    await reportPhase(desk, slack, "incremental");
+  }, 180_000);
 
   test("a new message journals exactly one `added`, dated when it was written", async () => {
     const before = head();
@@ -432,8 +480,14 @@ describe("the item ledger over real ingestion", () => {
 
   test("a reply to a message in another day's document resolves to that document", async () => {
     const yesterday = utcDay(live - DAY_MS);
-    const root = say(mayaChat, "self", live - DAY_MS + 3 * HOUR_MS, "Can you send the floor plan");
-    // The owner's own late message of yesterday is itself new: it is announced.
+    const root = say(
+      mayaChat,
+      "self",
+      Date.parse(`${yesterday}T00:00:00.000Z`) + 20 * HOUR_MS,
+      "Can you send the floor plan",
+    );
+    // Yesterday's message was written before the account was connected: the
+    // ledger records it and announces nothing.
     await pushAndJournal(desk, whatsapp, renderDay(WHATSAPP, mayaChat, yesterday));
     const before = head();
 

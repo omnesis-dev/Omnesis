@@ -46,16 +46,20 @@ export function utcDay(atMs: number): string {
 }
 
 /**
- * The start of a two-hour window that ends just before `now` and lies inside
- * one UTC day, so messages a test calls new are minutes old and a day's worth
- * of them is one document.
+ * The start of a two-hour window that lies inside one UTC day and begins a
+ * quarter of an hour after `now`, so a day's worth of what a test calls new is
+ * one document.
+ *
+ * The window is ahead of the clock because of what makes an item news: it was
+ * written after the gateway first heard from its account. A suite makes that
+ * first contact while it runs, so a message dated inside the window is later
+ * than any first contact of the suite, and one dated before `now` is part of
+ * what the account held when it was connected.
  */
 export function liveWindowStart(now = Date.now()): number {
-  let end = now - MINUTE_MS;
-  if (utcDay(end - 2 * HOUR_MS) !== utcDay(end)) {
-    end = Date.parse(`${utcDay(end)}T00:00:00.000Z`) - 1_000;
-  }
-  return end - 2 * HOUR_MS;
+  const start = now + 15 * MINUTE_MS;
+  const end = start + 2 * HOUR_MS;
+  return utcDay(start) === utcDay(end) ? start : Date.parse(`${utcDay(end)}T00:00:00.000Z`);
 }
 
 // ── Cast ────────────────────────────────────────────────────────────────────

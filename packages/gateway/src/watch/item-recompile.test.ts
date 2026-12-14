@@ -25,7 +25,7 @@ import { WatchEngineHost } from "./engine-host.js";
 import { InFlightRequests } from "./in-flight-requests.js";
 import {
   asTheSameWatch,
-  clearPlanState,
+  carryPlanState,
   ITEM_RECOMPILE_NOTE,
   ITEM_REVISION_NOTE,
   ItemRecompiler,
@@ -33,7 +33,7 @@ import {
   itemSurfaceKey,
   PLAN_STATE_TABLES,
   recompilableRequest,
-  WATCH_STATE_TABLES,
+  survivingNodeIds,
 } from "./item-recompile.js";
 import { buildOntologySnapshot } from "./ontology.js";
 import { WatchJournalStore } from "./store.js";
@@ -43,6 +43,7 @@ import { WriteLease } from "./write-lease.js";
 import type { CompileRequest } from "./authoring.js";
 import type { StoredWatch } from "./definitions.js";
 import type { ItemRecompileDeps } from "./item-recompile.js";
+import type { WatchDefinition } from "@omnesis/watch";
 import type { Db } from "../data/types.js";
 import type { EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import type { NewJournalEvent } from "./store.js";
@@ -1020,7 +1021,133 @@ describe("the key an attempt is recorded under", () => {
   });
 });
 
+/**
+ * The tables of the runtime's state that belong to the watch, whichever plan
+ * it runs: what it has said, where it has read to, whether it is running and
+ * how much of the day's allowance it has spent.
+ */
+const WATCH_STATE_TABLES = [
+  "watch_firings",
+  "watch_deliveries",
+  "consumer_cursor",
+  "watch_state",
+  "delivery_counts",
+  "wake_counts",
+];
+
+/** A plan with these nodes, as the runtime reads one. */
+function plan(nodes: unknown[], sink: string): WatchDefinition {
+  return watchDslSchema.parse({
+    watch: {
+      name: "budget-talk",
+      nl_query: REQUEST,
+      firing_policy: "stays_active",
+      ontology_fingerprint: "any",
+      nodes,
+      sink: { input: sink },
+    },
+  }).watch;
+}
+
+const MAIL_NODE = {
+  id: "mail",
+  type: "source.document_event",
+  filter: { source: "fictional-mail", event: ["created", "updated"], documentType: "email" },
+  recall: { lexical: { terms: ["budget"], match: "token" } },
+  judge: { proposition: "The email is about the budget", output_schema: { because: "string" } },
+};
+const DAY_NODE = {
+  id: "day",
+  type: "source.document_event",
+  filter: { source: "fictional-chat", event: ["created", "updated"], documentType: "chat-day" },
+  recall: { semantic: { query: "the budget", threshold: 0.1 } },
+  judge: { proposition: "Maya Reeves mentions the budget", output_schema: { because: "string" } },
+};
+const MESSAGE_NODE = {
+  id: "msg",
+  type: "source.document_item",
+  filter: { source: "fictional-chat" },
+};
+const either = (...inputs: string[]) => ({
+  id: "any",
+  type: "stateless.or",
+  inputs: Object.fromEntries(inputs.map((input) => [input, { role: "arm" }])),
+});
+
+describe("which nodes a new plan has as the old one did", () => {
+  it("is a node with the same id and the same definition", () => {
+    const before = plan([MAIL_NODE, DAY_NODE, either("mail", "day")], "any");
+    const after = plan([MAIL_NODE, MESSAGE_NODE, either("mail", "msg")], "any");
+    expect([...survivingNodeIds(before, after)]).toEqual(["mail"]);
+  });
+
+  it("is not a node whose definition moved under the same id", () => {
+    const moved = { ...MAIL_NODE, recall: { lexical: { terms: ["invoice"], match: "token" } } };
+    expect([...survivingNodeIds(plan([MAIL_NODE], "mail"), plan([moved], "mail"))]).toEqual([]);
+  });
+
+  it("is not a node the compiler gave another id", () => {
+    const renamed = { ...MAIL_NODE, id: "email" };
+    expect([...survivingNodeIds(plan([MAIL_NODE], "mail"), plan([renamed], "email"))]).toEqual([]);
+  });
+
+  it("is not a node that reads, at any distance, from one that changed", () => {
+    const relay = { id: "relay", type: "stateless.or", inputs: { any: { role: "arm" } } };
+    const before = plan([MAIL_NODE, DAY_NODE, either("mail", "day"), relay], "relay");
+    const moved = { ...DAY_NODE, recall: { semantic: { query: "the budget", threshold: 0.5 } } };
+    const after = plan([MAIL_NODE, moved, either("mail", "day"), relay], "relay");
+    expect([...survivingNodeIds(before, after)]).toEqual(["mail"]);
+  });
+
+  it("is every node of a plan that did not change, whatever order its fields are in", () => {
+    const { judge, recall, ...rest } = MAIL_NODE;
+    const reordered = { judge, recall, ...rest };
+    expect(Object.keys(reordered)).not.toEqual(Object.keys(MAIL_NODE));
+    const before = plan([MAIL_NODE, DAY_NODE, either("mail", "day")], "any");
+    const after = plan([DAY_NODE, reordered, either("day", "mail")], "any");
+    expect([...survivingNodeIds(before, after)].sort()).toEqual(["any", "day", "mail"]);
+  });
+});
+
 describe("what a replaced plan leaves behind", () => {
+  const columnsOf = (table: string) =>
+    hostDb.prepare(`PRAGMA table_info(${table})`).all() as { name: string; type: string }[];
+  const count = (table: string, watchId: string, nodeId?: string) =>
+    (
+      hostDb
+        .prepare(
+          `SELECT COUNT(*) AS n FROM ${table} WHERE watch_id = ?${nodeId === undefined ? "" : " AND node_id = ?"}`,
+        )
+        .get(...(nodeId === undefined ? [watchId] : [watchId, nodeId])) as { n: number }
+    ).n;
+
+  /** One row in every per-watch table, for each of these nodes where the table has one. */
+  function fill(watchId: string, nodeIds: readonly string[]): void {
+    for (const table of [...PLAN_STATE_TABLES, ...WATCH_STATE_TABLES]) {
+      const columns = columnsOf(table);
+      const perNode = columns.some((column) => column.name === "node_id");
+      for (const nodeId of perNode && PLAN_STATE_TABLES.includes(table as never)
+        ? nodeIds
+        : ["x"]) {
+        const values = columns.map((column) =>
+          column.name === "watch_id"
+            ? watchId
+            : column.name === "node_id"
+              ? nodeId
+              : /INT|REAL/i.test(column.type)
+                ? 1
+                : "x",
+        );
+        hostDb
+          .prepare(
+            `INSERT INTO ${table} (${columns.map((column) => column.name).join(", ")})
+             VALUES (${columns.map(() => "?").join(", ")})`,
+          )
+          .run(...values);
+      }
+    }
+  }
+
   it("classifies every table the runtime keeps per watch", () => {
     // A table the runtime gains has to be put on one side or the other: left
     // unlisted, a replaced plan's rows in it would be read by the new plan.
@@ -1040,36 +1167,14 @@ describe("what a replaced plan leaves behind", () => {
     fresh.close();
 
     expect([...PLAN_STATE_TABLES, ...WATCH_STATE_TABLES].sort()).toEqual(perWatch.sort());
-    expect(
-      PLAN_STATE_TABLES.filter((table) => WATCH_STATE_TABLES.includes(table as never)),
-    ).toEqual([]);
+    expect(PLAN_STATE_TABLES.filter((table) => WATCH_STATE_TABLES.includes(table))).toEqual([]);
   });
 
-  it("clears the plan's rows for that watch and nothing else", () => {
-    const columnsOf = (table: string) =>
-      hostDb.prepare(`PRAGMA table_info(${table})`).all() as { name: string; type: string }[];
-    const count = (table: string, watchId: string) =>
-      (
-        hostDb
-          .prepare<[string]>(`SELECT COUNT(*) AS n FROM ${table} WHERE watch_id = ?`)
-          .get(watchId) as { n: number }
-      ).n;
-    for (const table of [...PLAN_STATE_TABLES, ...WATCH_STATE_TABLES]) {
-      const columns = columnsOf(table);
-      for (const watchId of ["w-1", "w-other"]) {
-        const values = columns.map((column) =>
-          column.name === "watch_id" ? watchId : /INT|REAL/i.test(column.type) ? 1 : "x",
-        );
-        hostDb
-          .prepare(
-            `INSERT INTO ${table} (${columns.map((column) => column.name).join(", ")})
-             VALUES (${columns.map(() => "?").join(", ")})`,
-          )
-          .run(...values);
-      }
-    }
+  it("clears every node's rows for that watch, and nothing else, when no node is the same", () => {
+    fill("w-1", ["day"]);
+    fill("w-other", ["day"]);
 
-    clearPlanState(hostDb, "w-1");
+    carryPlanState(hostDb, "w-1", plan([DAY_NODE], "day"), plan([MESSAGE_NODE], "msg"));
 
     for (const table of PLAN_STATE_TABLES) {
       expect(count(table, "w-1"), `${table} kept the replaced plan's rows`).toBe(0);
@@ -1078,6 +1183,55 @@ describe("what a replaced plan leaves behind", () => {
     for (const table of WATCH_STATE_TABLES) {
       expect(count(table, "w-1"), `${table} lost what the watch itself holds`).toBe(1);
     }
+  });
+
+  it("keeps the rows of a node that is the same, and clears those of one that changed or went", () => {
+    fill("w-1", ["mail", "day", "any"]);
+    const before = plan([MAIL_NODE, DAY_NODE, either("mail", "day")], "any");
+    const after = plan([MAIL_NODE, MESSAGE_NODE, either("mail", "msg")], "any");
+
+    carryPlanState(hostDb, "w-1", before, after);
+
+    for (const table of PLAN_STATE_TABLES) {
+      if (!columnsOf(table).some((column) => column.name === "node_id")) {
+        // Not any one node's: kept while the plan has a node that was waiting.
+        expect(count(table, "w-1"), table).toBe(1);
+        continue;
+      }
+      expect(count(table, "w-1", "mail"), `${table} lost the unchanged node's rows`).toBe(1);
+      expect(count(table, "w-1", "day"), `${table} kept a removed node's rows`).toBe(0);
+      expect(count(table, "w-1", "any"), `${table} kept a changed node's rows`).toBe(0);
+    }
+  });
+
+  it("starts a document node that is new to the plan on the documents the watch has fired on", () => {
+    const looks = () =>
+      hostDb
+        .prepare(
+          "SELECT node_id, doc_id, looked_on, matched FROM node_looks WHERE watch_id = 'w-1' ORDER BY node_id, doc_id",
+        )
+        .all();
+    const look = hostDb.prepare(
+      "INSERT INTO node_looks (watch_id, node_id, doc_id, looked_on, matched) VALUES ('w-1', ?, ?, ?, ?)",
+    );
+    look.run("mail", "fired-on", 7, 1);
+    look.run("mail", "declined", 8, 0);
+    look.run("day", "a-day", 9, 1);
+
+    // The compiler wrote the same email node under another name.
+    const renamed = { ...MAIL_NODE, id: "email" };
+    carryPlanState(
+      hostDb,
+      "w-1",
+      plan([MAIL_NODE, DAY_NODE, either("mail", "day")], "any"),
+      plan([renamed, MESSAGE_NODE, either("email", "msg")], "any"),
+    );
+
+    expect(looks()).toEqual([
+      { node_id: "email", doc_id: "a-day", looked_on: 9, matched: 1 },
+      { node_id: "email", doc_id: "fired-on", looked_on: 7, matched: 1 },
+    ]);
+    expect(count("item_looks", "w-1"), "an item node was given document looks").toBe(0);
   });
 });
 
@@ -1111,14 +1265,20 @@ describe("the watch, before and after, as the runtime runs it", () => {
     ];
   }
 
-  function message(day: number, hour: number, itemId: string): NewJournalEvent {
+  function message(
+    day: number,
+    hour: number,
+    itemId: string,
+    on: { docId?: string; streamId?: string } = {},
+  ): NewJournalEvent {
     return {
       kind: "doc.item",
       occurredAt: at(day, hour),
       observedAt: at(day, hour),
       payload: {
-        docId: DAY_ONE,
+        docId: on.docId ?? DAY_ONE,
         sourceId: "fictional-chat",
+        ...(on.streamId === undefined ? {} : { streamId: on.streamId }),
         providerId: "example",
         documentType: "chat-day",
         title: "Planning",
@@ -1229,6 +1389,42 @@ describe("the watch, before and after, as the runtime runs it", () => {
     expect((await host.evaluate()).firings).toBe(2);
   });
 
+  it("fires on each of two devices' messages that carry the same id, and on neither twice", async () => {
+    const host = new WatchEngineHost({
+      db: hostDb,
+      journal,
+      definitions,
+      analytics: { query: () => Promise.resolve({ rows: [], columns: [] } as never) },
+      judge: { judge: () => ({ fired: true, output: { because: "it is" } }) },
+      recall: { score: () => 1 },
+      traces: new WatchTraceStore(hostDb),
+      writes: new WriteLease(),
+      ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
+    });
+    const plan = onMessages() as { watch: Record<string, unknown> };
+    addWatch(
+      {
+        watch: {
+          ...plan.watch,
+          firing_policy: "stays_active",
+          ontology_fingerprint: (await host.liveOntology()).fingerprint,
+        },
+      },
+      { referenceDigest: null },
+    );
+    // Two phones of one partitioned source, each numbering its own messages.
+    const onPhoneA = { docId: DAY_ONE, streamId: "phone-a" };
+    const onPhoneB = { docId: "d3333333-0000-4000-8000-000000000009", streamId: "phone-b" };
+
+    journal.commit({ events: [message(1, 10, "17", onPhoneA), message(1, 11, "17", onPhoneB)] });
+    const first = await host.evaluate();
+    expect(first.paused, "the watch did not validate").toBe(0);
+    expect(first.firings, "one phone's message was taken for the other's").toBe(2);
+
+    journal.commit({ events: [message(1, 10, "17", onPhoneA), message(1, 11, "17", onPhoneB)] });
+    expect((await host.evaluate()).firings).toBe(0);
+  });
+
   it("keeps running on its old plan while the compile is out, and after one that failed", async () => {
     const writes = new WriteLease();
     const host = new WatchEngineHost({
@@ -1268,6 +1464,126 @@ describe("the watch, before and after, as the runtime runs it", () => {
     expect(after.paused).toBe(0);
     expect(after.firings).toBe(1);
     expect(host.firings("w-1")).toHaveLength(2);
+  });
+});
+
+describe("a watch on an email source and a chat source, recompiled", () => {
+  const EMAIL = "e4444444-0000-4000-8000-000000000001";
+
+  function email(day: number, op: "created" | "updated"): NewJournalEvent[] {
+    return [
+      {
+        kind: "doc.event",
+        occurredAt: at(1),
+        observedAt: at(day),
+        payload: {
+          op,
+          docId: EMAIL,
+          sourceId: "fictional-mail",
+          providerId: "example",
+          documentType: "email",
+          title: "Budget review",
+          contentHash: `h-${day}`,
+          semanticTime: at(1),
+          changedFields: op === "updated" ? ["contentHash"] : [],
+          contentChanged: true,
+          metadata: {},
+          people: [{ personId: MAYA, role: "participant", isSelf: false }],
+        },
+      },
+      {
+        kind: "doc.indexed",
+        occurredAt: at(day),
+        observedAt: at(day),
+        payload: { docId: EMAIL, eventIndexedAt: at(day) },
+      },
+    ];
+  }
+
+  function document(fingerprint: string, nodes: unknown[]): unknown {
+    return {
+      watch: {
+        name: "budget-talk",
+        nl_query: REQUEST,
+        firing_policy: "stays_active",
+        ontology_fingerprint: fingerprint,
+        nodes,
+        sink: { input: "any" },
+      },
+    };
+  }
+
+  /** Fire once on an email under the old plan, recompile to `nodes`, update the email. */
+  async function firingsAfterTheEmailIsUpdated(nodes: unknown[]): Promise<number> {
+    publish("fictional-mail", { ...CHAT, documentTypes: ["email"] });
+    db.prepare(
+      `INSERT INTO documents (id, provider_id, source_id, external_id, title, content, content_hash,
+                              metadata, source_created_at, source_updated_at, ingested_at, updated_at)
+       VALUES (?, 'example', 'fictional-mail', 'seed-mail', 'seed', '', 'h', '{}', ?, ?, ?, ?)`,
+    ).run(EMAIL, at(1), at(1), at(1), at(1));
+    const writes = new WriteLease();
+    const host = new WatchEngineHost({
+      db: hostDb,
+      journal,
+      definitions,
+      analytics: { query: () => Promise.resolve({ rows: [], columns: [] } as never) },
+      judge: { judge: () => ({ fired: true, output: { because: "it is" } }) },
+      recall: { score: () => 1 },
+      documentText: () => Promise.resolve("The budget is due on Friday."),
+      traces: new WatchTraceStore(hostDb),
+      writes,
+      ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
+    });
+    const live = await host.liveOntology();
+    addWatch(document(live.fingerprint, [MAIL_NODE, DAY_NODE, either("mail", "day")]), {
+      referenceDigest: null,
+    });
+
+    journal.commit({ events: email(1, "created") });
+    const first = await host.evaluate();
+    expect(first.paused, "the watch did not validate").toBe(0);
+    expect(first.firings, "the watch never fired on the email, so the case proves nothing").toBe(1);
+    // The old plan does not fire a second time on an email it fired on.
+    journal.commit({ events: email(2, "updated") });
+    expect((await host.evaluate()).firings).toBe(0);
+
+    const passes = new WriteLease();
+    const recompiler = new ItemRecompiler({
+      definitions,
+      db: hostDb,
+      ontology: () => host.liveOntology(),
+      compile: () => Promise.resolve(compiled(document("the-compiler's", nodes))),
+      inFlight: new InFlightRequests(),
+      writes,
+      betweenPasses: (work) => passes.run(work),
+      now: () => nowMs,
+    });
+    await look(recompiler);
+    expect(
+      dslOf("w-1").watch.nodes.map((node) => node.type),
+      "the recompile was not installed",
+    ).toContain("source.document_item");
+
+    journal.commit({ events: email(3, "updated") });
+    const after = await host.evaluate();
+    expect(after.paused).toBe(0);
+    return after.firings;
+  }
+
+  it("does not fire again on an email it had fired on, through the node the new plan kept", async () => {
+    expect(
+      await firingsAfterTheEmailIsUpdated([MAIL_NODE, MESSAGE_NODE, either("mail", "msg")]),
+    ).toBe(0);
+  });
+
+  it("does not fire again on it when the compiler wrote the email node under another name", async () => {
+    expect(
+      await firingsAfterTheEmailIsUpdated([
+        { ...MAIL_NODE, id: "email" },
+        MESSAGE_NODE,
+        either("email", "msg"),
+      ]),
+    ).toBe(0);
   });
 });
 

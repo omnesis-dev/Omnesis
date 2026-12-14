@@ -105,6 +105,13 @@ function expectSameDocument(withItems: DocumentView, without: DocumentView): voi
   for (const field of STABLE_FIELDS) expect(withItems[field], field).toEqual(without[field]);
 }
 
+/**
+ * How far past the moment of writing a message written "now" is dated, so that
+ * a platform that keeps whole seconds still dates it after the gateway's last
+ * store.
+ */
+const SOON_MS = 5_000;
+
 describe("a fleet where one collector declares items and one does not", () => {
   let harness: MultiCollectorHarness;
   let oldBox: PairedCollector;
@@ -418,13 +425,16 @@ describe("a fleet where one collector declares items and one does not", () => {
     expect((await read(id)).items).toHaveLength(2);
   }, 120_000);
 
-  test("a resync after a collector's upgrade announces nothing, and the next live message is heard", async () => {
-    const day = utcDay(live);
+  test("a resync after a collector's upgrade announces no message the gateway held, and hears each one written since", async () => {
+    // Messages the gateway stores before the upgrade were written before it
+    // stored them, as a collector's are.
+    const written = Date.now() - 3 * MINUTE_MS;
+    const day = utcDay(written);
     const garden = newChat("Example Garden", true, [MAYA, JAMIE]);
     const shed = newChat("Example Shed", true, [DAVID, JAMIE]);
-    say(garden, MAYA, live + 40 * MINUTE_MS, "Beans are up");
-    say(garden, JAMIE, live + 41 * MINUTE_MS, "Watering can is by the tap");
-    say(shed, DAVID, live + 42 * MINUTE_MS, "Rake is back on its hook");
+    say(garden, MAYA, written, "Beans are up");
+    say(garden, JAMIE, written + 1_000, "Watering can is by the tap");
+    say(shed, DAVID, written + 2_000, "Rake is back on its hook");
     const prefixes = [garden, shed].map((chat) => `${TELEGRAM.chatId(chat)}:`);
 
     // Before its upgrade the collector sends days with no items, and the
@@ -448,10 +458,10 @@ describe("a fleet where one collector declares items and one does not", () => {
     const watch = await addWatch(json, itemWatch("after-the-resync", TELEGRAM.sourceType), 0);
 
     // The upgraded collector resyncs: everything it holds, now with items.
-    // One day gained a message since the gateway last read it, written this
-    // very moment, and it arrives as part of the replay.
+    // One day gained a message since the gateway last stored anything of the
+    // source, and it arrives as part of the replay: it is news all the same.
     await reportSyncPhase(json, newBox, telegram, "bootstrap");
-    const duringResync = say(garden, JAMIE, Date.now(), "Slugs got the lettuce");
+    const duringResync = say(garden, JAMIE, Date.now() + SOON_MS, "Slugs got the lettuce");
     await push(newBox, renderChats(TELEGRAM, [garden, shed]));
     await until(
       "the journal to have read every resynced day",
@@ -464,21 +474,23 @@ describe("a fleet where one collector declares items and one does not", () => {
       "the ledger did not learn what the resync delivered",
     ).toBe(4);
 
-    // The first message after the resync is the first thing the watch hears.
-    const liveMessage = say(shed, DAVID, Date.now(), "Who has the loppers");
-    await push(newBox, renderChats(TELEGRAM, [shed]));
     await awaitFiredItems(
       json,
       watch,
-      [TELEGRAM.itemId(shed, liveMessage)],
-      "the message after the resync, and nothing the resync delivered",
+      [TELEGRAM.itemId(garden, duringResync)],
+      "the message written during the resync, and nothing the gateway held before it",
     );
+
+    const liveMessage = say(shed, DAVID, Date.now() + SOON_MS, "Who has the loppers");
+    await push(newBox, renderChats(TELEGRAM, [shed]));
+    const heard = [TELEGRAM.itemId(garden, duringResync), TELEGRAM.itemId(shed, liveMessage)];
+    await awaitFiredItems(json, watch, heard, "the two messages written since the upgrade");
     await awaitEvaluated(json, watch);
-    expect(await firedItemIds(json, watch)).toEqual([TELEGRAM.itemId(shed, liveMessage)]);
+    expect((await firedItemIds(json, watch)).sort()).toEqual([...heard].sort());
     expect(
-      changes(itemEvents(watchDb, telegram)),
-      `a resync announced a message (the one written during it is ${TELEGRAM.itemId(garden, duringResync)})`,
-    ).toEqual([`added:${TELEGRAM.itemId(shed, liveMessage)}`]);
+      changes(itemEvents(watchDb, telegram)).sort(),
+      "a resync announced a message the gateway already held",
+    ).toEqual(heard.map((id) => `added:${id}`).sort());
     expect(await watchStatus(json, watch)).toBe("active");
   }, 240_000);
 });

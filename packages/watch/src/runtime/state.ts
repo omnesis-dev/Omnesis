@@ -374,6 +374,10 @@ CREATE TABLE IF NOT EXISTS item_looks (
   watch_id  TEXT NOT NULL,
   node_id   TEXT NOT NULL,
   source_id TEXT NOT NULL,
+  -- The device stream of a partitioned source the item is in, '' for a source
+  -- with one stream. Two devices of one source can each hold an item under
+  -- the same id, and they are two items.
+  stream_id TEXT NOT NULL DEFAULT '',
   item_id   TEXT NOT NULL,
   doc_id    TEXT NOT NULL,
   -- A digest of the item's words and facts as last looked at. Equal means the
@@ -383,7 +387,7 @@ CREATE TABLE IF NOT EXISTS item_looks (
   looked_on INTEGER NOT NULL,
   -- 1 once the node fired on this item. Never cleared.
   matched   INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (watch_id, node_id, source_id, item_id)
+  PRIMARY KEY (watch_id, node_id, source_id, stream_id, item_id)
 ) WITHOUT ROWID;
 
 -- Item nominations a judge was asked for and could not answer.
@@ -396,13 +400,14 @@ CREATE TABLE IF NOT EXISTS pending_item_nominations (
   watch_id    TEXT NOT NULL,
   node_id     TEXT NOT NULL,
   source_id   TEXT NOT NULL,
+  stream_id   TEXT NOT NULL DEFAULT '',
   item_id     TEXT NOT NULL,
   seq         INTEGER NOT NULL,
   at_ms       INTEGER NOT NULL,
   observed_at TEXT,
   retry_at_ms INTEGER NOT NULL DEFAULT 0,
   event_json  TEXT NOT NULL,
-  PRIMARY KEY (watch_id, node_id, source_id, item_id)
+  PRIMARY KEY (watch_id, node_id, source_id, stream_id, item_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS pending_item_nominations_order
   ON pending_item_nominations (watch_id, seq);
@@ -1382,13 +1387,13 @@ export class WatchStateStore {
   // --- items ---------------------------------------------------------------
 
   /** What this node last decided about this item, or null if it never looked. */
-  itemLook(watchId: string, nodeId: string, sourceId: string, itemId: string): ItemLook | null {
+  itemLook(watchId: string, nodeId: string, item: ItemKey): ItemLook | null {
     const row = this.db
       .prepare(
         `SELECT revision, looked_on, matched FROM item_looks
-          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND stream_id = ? AND item_id = ?`,
       )
-      .get(watchId, nodeId, sourceId, itemId) as
+      .get(watchId, nodeId, item.sourceId, item.streamId, item.itemId) as
       { revision: string; looked_on: number; matched: number } | undefined;
     if (row === undefined) return null;
     return { revision: row.revision, lookedOn: row.looked_on, matched: row.matched === 1 };
@@ -1403,8 +1408,7 @@ export class WatchStateStore {
   recordItemLook(look: {
     watchId: string;
     nodeId: string;
-    sourceId: string;
-    itemId: string;
+    item: ItemKey;
     docId: string;
     revision: string;
     seq: number;
@@ -1413,9 +1417,9 @@ export class WatchStateStore {
     this.db
       .prepare(
         `INSERT INTO item_looks
-           (watch_id, node_id, source_id, item_id, doc_id, revision, looked_on, matched)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(watch_id, node_id, source_id, item_id) DO UPDATE SET
+           (watch_id, node_id, source_id, stream_id, item_id, doc_id, revision, looked_on, matched)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(watch_id, node_id, source_id, stream_id, item_id) DO UPDATE SET
              doc_id = excluded.doc_id,
              revision = excluded.revision,
              looked_on = excluded.looked_on,
@@ -1424,8 +1428,9 @@ export class WatchStateStore {
       .run(
         look.watchId,
         look.nodeId,
-        look.sourceId,
-        look.itemId,
+        look.item.sourceId,
+        look.item.streamId,
+        look.item.itemId,
         look.docId,
         look.revision,
         look.seq,
@@ -1439,19 +1444,19 @@ export class WatchStateStore {
    * The parked nomination goes, and so does the look — unless the node fired
    * on the item, which is kept so the same id reappearing is not news twice.
    */
-  forgetItem(watchId: string, nodeId: string, sourceId: string, itemId: string): void {
+  forgetItem(watchId: string, nodeId: string, item: ItemKey): void {
     this.db
       .prepare(
         `DELETE FROM pending_item_nominations
-          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND stream_id = ? AND item_id = ?`,
       )
-      .run(watchId, nodeId, sourceId, itemId);
+      .run(watchId, nodeId, item.sourceId, item.streamId, item.itemId);
     this.db
       .prepare(
         `DELETE FROM item_looks
-          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ? AND matched = 0`,
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND stream_id = ? AND item_id = ? AND matched = 0`,
       )
-      .run(watchId, nodeId, sourceId, itemId);
+      .run(watchId, nodeId, item.sourceId, item.streamId, item.itemId);
   }
 
   /** How many items a watch's nodes hold a look for. */
@@ -1472,8 +1477,7 @@ export class WatchStateStore {
   parkItemNomination(parked: {
     watchId: string;
     nodeId: string;
-    sourceId: string;
-    itemId: string;
+    item: ItemKey;
     seq: number;
     atMs: number;
     observedAt: string | null;
@@ -1483,9 +1487,10 @@ export class WatchStateStore {
     this.db
       .prepare(
         `INSERT INTO pending_item_nominations
-           (watch_id, node_id, source_id, item_id, seq, at_ms, observed_at, retry_at_ms, event_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(watch_id, node_id, source_id, item_id) DO UPDATE SET
+           (watch_id, node_id, source_id, stream_id, item_id, seq, at_ms, observed_at, retry_at_ms,
+            event_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(watch_id, node_id, source_id, stream_id, item_id) DO UPDATE SET
              at_ms = CASE WHEN excluded.seq > seq THEN excluded.at_ms ELSE at_ms END,
              observed_at =
                CASE WHEN excluded.seq > seq THEN excluded.observed_at ELSE observed_at END,
@@ -1498,8 +1503,9 @@ export class WatchStateStore {
       .run(
         parked.watchId,
         parked.nodeId,
-        parked.sourceId,
-        parked.itemId,
+        parked.item.sourceId,
+        parked.item.streamId,
+        parked.item.itemId,
         parked.seq,
         parked.atMs,
         parked.observedAt,
@@ -1509,13 +1515,13 @@ export class WatchStateStore {
   }
 
   /** Whether an item nomination is parked for this node and item. */
-  itemNominationParked(watchId: string, nodeId: string, sourceId: string, itemId: string): boolean {
+  itemNominationParked(watchId: string, nodeId: string, item: ItemKey): boolean {
     const row = this.db
       .prepare(
         `SELECT 1 AS held FROM pending_item_nominations
-          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND stream_id = ? AND item_id = ?`,
       )
-      .get(watchId, nodeId, sourceId, itemId);
+      .get(watchId, nodeId, item.sourceId, item.streamId, item.itemId);
     return row !== undefined;
   }
 
@@ -1524,15 +1530,19 @@ export class WatchStateStore {
     return (
       this.db
         .prepare(
-          `SELECT node_id, source_id, item_id, seq, at_ms, observed_at, retry_at_ms, event_json
+          `SELECT node_id, source_id, stream_id, item_id, seq, at_ms, observed_at, retry_at_ms,
+                  event_json
              FROM pending_item_nominations
             WHERE watch_id = ? ORDER BY seq, node_id LIMIT ?`,
         )
         .all(watchId, limit) as Record<string, unknown>[]
     ).map((row) => ({
       nodeId: row.node_id as string,
-      sourceId: row.source_id as string,
-      itemId: row.item_id as string,
+      item: {
+        sourceId: row.source_id as string,
+        streamId: row.stream_id as string,
+        itemId: row.item_id as string,
+      },
       seq: row.seq as number,
       atMs: row.at_ms as number,
       observedAt: (row.observed_at as string | null) ?? null,
@@ -1544,25 +1554,24 @@ export class WatchStateStore {
   rescheduleItemNomination(
     watchId: string,
     nodeId: string,
-    sourceId: string,
-    itemId: string,
+    item: ItemKey,
     retryAtMs: number,
   ): void {
     this.db
       .prepare(
         `UPDATE pending_item_nominations SET retry_at_ms = ?
-          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND stream_id = ? AND item_id = ?`,
       )
-      .run(retryAtMs, watchId, nodeId, sourceId, itemId);
+      .run(retryAtMs, watchId, nodeId, item.sourceId, item.streamId, item.itemId);
   }
 
-  clearItemNomination(watchId: string, nodeId: string, sourceId: string, itemId: string): void {
+  clearItemNomination(watchId: string, nodeId: string, item: ItemKey): void {
     this.db
       .prepare(
         `DELETE FROM pending_item_nominations
-          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND stream_id = ? AND item_id = ?`,
       )
-      .run(watchId, nodeId, sourceId, itemId);
+      .run(watchId, nodeId, item.sourceId, item.streamId, item.itemId);
   }
 
   // --- index events awaiting their document --------------------------------
@@ -1859,11 +1868,21 @@ export interface ItemLook {
   readonly matched: boolean;
 }
 
+/**
+ * Which item a look or a parked nomination is about. A source's id for an item
+ * is unique within one stream of the source, so the stream is part of it.
+ */
+export interface ItemKey {
+  readonly sourceId: string;
+  /** The device stream of a partitioned source, `""` for a source with one stream. */
+  readonly streamId: string;
+  readonly itemId: string;
+}
+
 /** An item nomination waiting for a judge. */
 export interface PendingItemNomination {
   readonly nodeId: string;
-  readonly sourceId: string;
-  readonly itemId: string;
+  readonly item: ItemKey;
   /** The `doc.item` sequence it was nominated at. */
   readonly seq: number;
   readonly atMs: number;

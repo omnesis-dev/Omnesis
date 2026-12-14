@@ -143,6 +143,7 @@ import {
   skipNewNotes,
 } from "../brain/note-agent/storage.js";
 import { advanceOccWatermark } from "../data/occ-materialized.js";
+import { deleteSourceItemsStep } from "../data/document-items.js";
 import {
   preparePendingSourcePage,
   acknowledgePendingSourcePage,
@@ -996,6 +997,11 @@ export const writerHandlers = {
     }),
   "db.acknowledgeAbsenceCascade": (db: Db, id: number, part: "index" | "cognition") =>
     acknowledgeAbsenceCascade(db, id, part),
+  "db.deleteSourceItemsStep": (
+    db: Db,
+    scope: { sourceId: string; streamId?: string },
+    after: number,
+  ) => deleteSourceItemsStep(db, scope, after),
   "db.deleteAllBySource": (db: Db, sourceId: string) => deleteAllBySource(db, sourceId),
   "db.deleteAllByStream": (db: Db, sourceId: string, streamId: string) =>
     deleteAllByStream(db, sourceId, streamId),

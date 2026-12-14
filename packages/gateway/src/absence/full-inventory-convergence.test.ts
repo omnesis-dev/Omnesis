@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { OneDriveSource } from "@omnesis/provider-outlook/src/onedrive.js";
 import { DeltaExpiredError } from "@omnesis/provider-outlook/src/graph-client.js";
 import { resolveAttachmentConfig } from "@omnesis/core";
-import { createDatabase, upsertDocuments, deleteDocumentsByIds } from "../db.js";
+import { createDatabase, upsertDocuments, deleteWholeDocumentsByIds } from "../db.js";
 import {
   computeSnapshotAbsencePlan,
   applySnapshotAbsencePlan,
@@ -101,7 +101,7 @@ test.each([false, true].flatMap((legacy) => [false, true].map((limited) => ({ le
         dueBefore: NOW + 2 * DAY,
         now: NOW + 3 * DAY,
         importWindows: due.flatMap((x) => (x.importWindow ? [x.importWindow] : [])),
-        deleteDocumentsByIds,
+        deleteDocumentsByIds: deleteWholeDocumentsByIds,
       },
     );
     expect({

@@ -18,6 +18,8 @@ import {
   SCOPE_ADMIN,
   SCOPE_READ,
   SCOPE_WRITE_ALL,
+  AccountId,
+  SourceType,
   type DocumentItemFacts,
   type Scope,
 } from "@omnesis/types";
@@ -26,7 +28,10 @@ import { createServer } from "../../server.js";
 import { createIndexDatabase, EMBEDDING_DIM, upsertChunks } from "../../indexer/db.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
+import { createSource } from "../../data/repositories/SourceRepository.js";
 import { documentItemViews } from "../../domain/document-item-view.js";
+import { defaultAuthorizationScope } from "../../access/store.js";
+import { authorizeInteractiveAccess } from "../../access/test-utils.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -1306,6 +1311,74 @@ describe("GET /documents/:id", () => {
       "INSERT OR REPLACE INTO knowledge_source_revisions (document_id, content_hash, deleted, updated_at) VALUES (?, 'h', 1, 0)",
     ).run(id);
     expect((await req(`/documents/${id}`, {}, readToken)).status).toBe(404);
+  });
+
+  test("is not a route an external agent's access reaches, whatever its grant shows or hides", async () => {
+    await push([
+      day("team/2026-03-01", [
+        { id: "old-1", time: "21:40", name: MAYA, words: "Dinner on Friday?" },
+      ]),
+      day("team/2026-03-02", [
+        {
+          id: "r1",
+          time: "09:00",
+          name: JAMIE,
+          words: "Friday works",
+          facts: { parent: { id: "old-1", externalId: "team/2026-03-01" } },
+        },
+      ]),
+    ]);
+    const parentId = idOf("team/2026-03-01")!;
+    const replyId = idOf("team/2026-03-02")!;
+    const resource = "https://gateway.example.org/mcp";
+    const agent = (sources: { mode: "all" | "allowlist" | "denylist"; sourceIds: string[] }) =>
+      authorizeInteractiveAccess(db, {
+        resource,
+        scope: defaultAuthorizationScope(),
+        selection: {
+          kind: "new-principal",
+          principalName: `Fictional assistant ${randomUUID()}`,
+          grantName: "Direct",
+          rules: [{ capability: "direct", sources }],
+          credentialLabel: "Fictional client",
+          expiresAt: null,
+        },
+      }).tokens.accessToken;
+
+    // A grant names connected sources, so the chat and one other are connected.
+    const device = createDevice(db, { name: "Fixture collector", kind: "collector" });
+    const [chat, notes] = [SOURCE, "fixture-notes"].map(
+      (type) =>
+        createSource(db, {
+          type: SourceType(type),
+          accountId: AccountId("local"),
+          deviceId: device.id,
+          config: {},
+        }).id,
+    );
+
+    // An agent granted every source, one whose grant hides the chat, and one
+    // whose grant shows nothing else: the document read answers none of them,
+    // so no item, author or parent is served to an agent from here.
+    for (const sources of [
+      { mode: "all" as const, sourceIds: [] },
+      { mode: "denylist" as const, sourceIds: [chat!] },
+      { mode: "allowlist" as const, sourceIds: [notes!] },
+    ]) {
+      const token = agent(sources);
+      for (const id of [replyId, parentId]) {
+        const response = await req(`/documents/${id}`, {}, token);
+        expect(response.status, `${sources.mode} grant, document ${id}`).toBe(401);
+        const body = await response.text();
+        expect(body).not.toContain("items");
+        expect(body).not.toContain(parentId);
+        expect(body).not.toContain("Dinner on Friday");
+      }
+    }
+
+    // A grant is about agents: the owner's own read is what it was.
+    const served = await read("team/2026-03-02");
+    expect(served.items![0]!.parent).toMatchObject({ id: "old-1", documentId: parentId });
   });
 
   test("leaves an unreadable part out of the continuation and keeps the count", async () => {

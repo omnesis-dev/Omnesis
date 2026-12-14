@@ -164,6 +164,8 @@ interface MessageSpec {
   readonly flags?: readonly string[];
   readonly parent?: { readonly itemId: string; readonly authorIsSelf?: boolean };
   readonly source?: string;
+  /** The device stream of a partitioned source the message is in. */
+  readonly stream?: string;
   readonly channel?: string;
   readonly group?: boolean;
   /** Changes exactly when the words do. Defaults to `<id>-1`. */
@@ -196,6 +198,7 @@ function message(spec: MessageSpec): JournalEvent {
     payload: {
       docId: docOf(source, channel),
       sourceId: source,
+      ...(spec.stream === undefined ? {} : { streamId: spec.stream }),
       providerId: "example",
       documentType: "chat",
       title: `${channel} — 1 June`,
@@ -333,6 +336,64 @@ describe("an item node looks at each item once", () => {
     );
   });
 
+  it("fires on each of two devices' messages that carry the same id", () =>
+    withStore(async (store) => {
+      // Two phones of one partitioned source: each numbers its own messages,
+      // so the same id on both is two messages, in two documents.
+      const first = await run(
+        fromMaya,
+        [
+          message({ seq: 1, id: "17", stream: "phone-a", channel: "maya" }),
+          message({ seq: 2, id: "17", stream: "phone-b", channel: "maya-b" }),
+        ],
+        { store },
+      );
+      expect(first.firings.map((f) => (f.items ?? []).map((item) => item.docId))).toEqual([
+        [docOf("chat", "maya")],
+        [docOf("chat", "maya-b")],
+      ]);
+
+      // Each is still looked at once: delivered again, neither fires again.
+      const again = await run(
+        fromMaya,
+        [
+          message({ seq: 3, id: "17", stream: "phone-a", channel: "maya" }),
+          message({ seq: 4, id: "17", stream: "phone-b", channel: "maya-b" }),
+        ],
+        { store },
+      );
+      expect(again.firings).toEqual([]);
+    }));
+
+  it("drops what it holds about one device's removed message and keeps the other's", () =>
+    withStore(async (store) => {
+      const words = new Words().set("18-1", "Nothing to see here");
+      const watch = single({ recall: EXACT_INVOICE });
+      await run(
+        watch,
+        [
+          message({ seq: 1, id: "18", stream: "phone-a", channel: "maya" }),
+          message({ seq: 2, id: "18", stream: "phone-b", channel: "maya-b" }),
+        ],
+        { store, words },
+      );
+      expect(store.itemLookCount(WATCH_ID)).toBe(2);
+
+      await run(
+        watch,
+        [message({ seq: 3, id: "18", stream: "phone-b", channel: "maya-b", change: "removed" })],
+        { store, words },
+      );
+      expect(store.itemLookCount(WATCH_ID)).toBe(1);
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "phone-a", itemId: "18" })
+          ?.matched,
+      ).toBe(false);
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "phone-b", itemId: "18" }),
+      ).toBeNull();
+    }));
+
   it("dates a firing when the message was written, not when the journal saw it", async () => {
     const trace = await run(fromMaya, [message({ seq: 1, id: "m1", at: 5, observedAt: 240 })]);
 
@@ -447,8 +508,12 @@ describe("an item node looks at each item once", () => {
 
       await run(watch, [message({ seq: 3, id: "m1", at: 1, change: "removed" })], { store, words });
       expect(store.itemLookCount(WATCH_ID)).toBe(1);
-      expect(store.itemLook(WATCH_ID, "msg", "chat", "m1")).toBeNull();
-      expect(store.itemLook(WATCH_ID, "msg", "chat", "m2")).not.toBeNull();
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "", itemId: "m1" }),
+      ).toBeNull();
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "", itemId: "m2" }),
+      ).not.toBeNull();
     }));
 
   it("never fires on a removal, and never again on a message that returns after firing", () =>
@@ -775,7 +840,9 @@ describe("reading an item's words", () => {
       expect(asked).toEqual([]);
       expect(words.asked).toEqual(["m1-1"]);
       // Looked at, and found not to match: the same event again reads nothing.
-      expect(store.itemLook(WATCH_ID, "msg", "chat", "m1")?.matched).toBe(false);
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "", itemId: "m1" })?.matched,
+      ).toBe(false);
       await run(
         single({ recall: LEXICAL_INVOICE, judge: ABOUT_INVOICE }),
         [message({ seq: 2, id: "m1", at: 1 })],
@@ -1107,7 +1174,9 @@ describe("a judge that does not say yes", () => {
       // The unanswered item did not fire and did not stop the next one.
       expect(firedItems(first)).toEqual(["m2"]);
       expect(store.pendingCount(WATCH_ID)).toBe(1);
-      expect(store.itemLook(WATCH_ID, "msg", "chat", "m1")).toBeNull();
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "", itemId: "m1" }),
+      ).toBeNull();
 
       const up = judgeWith(() => YES);
       const later = await run(judged, [], {
@@ -1848,7 +1917,9 @@ describe("a host that answers off the main thread", () => {
 
       expect(firedItems(trace)).toEqual(["m1", "m3"]);
       expect(store.firings(WATCH_ID)).toHaveLength(2);
-      expect(store.itemLook(WATCH_ID, "msg", "chat", "m2")?.matched).toBe(false);
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "", itemId: "m2" })?.matched,
+      ).toBe(false);
     }));
 
   it("fires nothing, and marks nothing as looked at, when reading the words fails", () =>
@@ -1868,6 +1939,8 @@ describe("a host that answers off the main thread", () => {
       expect(trace.firings).toEqual([]);
       expect(asked).toEqual([]);
       // Not settled as a message that did not match: nobody read it.
-      expect(store.itemLook(WATCH_ID, "msg", "chat", "m1")).toBeNull();
+      expect(
+        store.itemLook(WATCH_ID, "msg", { sourceId: "chat", streamId: "", itemId: "m1" }),
+      ).toBeNull();
     }));
 });

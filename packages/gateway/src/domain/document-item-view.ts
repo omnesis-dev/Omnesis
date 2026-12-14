@@ -92,8 +92,14 @@ export interface DocumentItemSubject {
  * Resolves authors to people the way the people resolver links a mention,
  * without writing anything: the owner's own items go to the self person, an
  * agent to nobody, and identifiers through the alias table and its merges.
+ *
+ * The one reading of an item's author: the document read and the watch
+ * runtime both ask this, so a message is by the same person wherever it is
+ * shown or matched. Its lookups are remembered for as long as the resolver is
+ * held, so hold one for a request or a batch and never for a process, or a
+ * person merged afterwards keeps their old id.
  */
-function authorResolver(db: Db): (author: DocumentItemAuthor) => string | null {
+export function itemAuthorPersonResolver(db: Db): (author: DocumentItemAuthor) => string | null {
   const cache = new AliasLookupCache();
   let self: string | null | undefined;
   let nonIdentifying: Set<string> | undefined;
@@ -289,7 +295,7 @@ export function documentItemViews(
   const stored = readDocumentItems(db, subject.id, subject.contentHash);
   if (!stored) return undefined;
 
-  const resolve = authorResolver(db);
+  const resolve = itemAuthorPersonResolver(db);
   const people = new Map<DocumentItemAuthor, string | null>();
   for (const item of stored) {
     if (item.author && !people.has(item.author)) people.set(item.author, resolve(item.author));

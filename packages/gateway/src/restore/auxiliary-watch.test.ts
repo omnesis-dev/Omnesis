@@ -109,6 +109,11 @@ test("item state is restored as history, with parked item work discarded and com
     .run();
   source
     .prepare(
+      "INSERT INTO item_ledger_streams(source_id,stream_id,live_since_ms) VALUES('invented-chat','',1700000000000)",
+    )
+    .run();
+  source
+    .prepare(
       "INSERT INTO item_looks(watch_id,node_id,source_id,item_id,doc_id,revision,looked_on) VALUES('invented-watch','n','invented-chat','m-1','invented-doc','r',1)",
     )
     .run();
@@ -147,6 +152,9 @@ test("item state is restored as history, with parked item work discarded and com
       output.prepare(`SELECT count(*) FROM ${table}`).pluck().get();
     expect(count("item_ledger")).toBe(1);
     expect(count("item_ledger_documents")).toBe(1);
+    expect(output.prepare("SELECT live_since_ms FROM item_ledger_streams").pluck().get()).toBe(
+      1_700_000_000_000,
+    );
     expect(count("item_looks")).toBe(1);
     expect(count("pending_item_nominations")).toBe(0);
     expect(
@@ -168,6 +176,7 @@ test("a backup written before items existed restores, with the item tables left 
     "item_ledger",
     "item_ledger_documents",
     "item_ledger_wholes",
+    "item_ledger_streams",
     "item_looks",
     "pending_item_nominations",
     "watch_definition_revisions",

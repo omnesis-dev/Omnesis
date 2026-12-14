@@ -176,6 +176,12 @@ export function prepareDocumentItems(items: DocumentItems): PreparedDocumentItem
  * the document is stored without it: refusing the document would stall the
  * source's cursor on one bad page for good, and a document with no items is
  * exactly what every reader already handles.
+ *
+ * A continuation that cannot be read is not the same as none. A document that
+ * declares none is a whole on its own, and the parts stored under its id go;
+ * one whose declaration this build cannot read has said it is a part of
+ * something, so `continuationUnreadable` tells the writer to leave what is
+ * stored about the whole as it is.
  */
 export function checkedItemDeclarations(document: {
   externalId: string;
@@ -185,12 +191,16 @@ export function checkedItemDeclarations(document: {
 }): {
   items?: DocumentItems;
   continuation?: DocumentContinuation;
+  continuationUnreadable?: true;
   problems: string[];
 } {
   const problems: string[] = [];
-  const out: { items?: DocumentItems; continuation?: DocumentContinuation; problems: string[] } = {
-    problems,
-  };
+  const out: {
+    items?: DocumentItems;
+    continuation?: DocumentContinuation;
+    continuationUnreadable?: true;
+    problems: string[];
+  } = { problems };
   if (document.items !== undefined && document.items !== null) {
     const problem = documentItemsProblem(document.content, document.items);
     if (problem) problems.push(problem);
@@ -198,8 +208,10 @@ export function checkedItemDeclarations(document: {
   }
   if (document.continuation !== undefined && document.continuation !== null) {
     const problem = documentContinuationProblem(document.externalId, document.continuation);
-    if (problem) problems.push(problem);
-    else out.continuation = document.continuation as DocumentContinuation;
+    if (problem) {
+      problems.push(problem);
+      out.continuationUnreadable = true;
+    } else out.continuation = document.continuation as DocumentContinuation;
   }
   return out;
 }
@@ -719,4 +731,69 @@ export function readItemStarts(
     }
   }
   return out;
+}
+
+/** How many of a source's documents one step of {@link deleteSourceItemsStep} looks at. */
+export const SOURCE_ITEMS_STEP_DOCUMENTS = 5_000;
+/** How many item rows one step deletes before it stops looking at further documents. */
+export const SOURCE_ITEMS_STEP_ITEMS = 5_000;
+
+/** The documents a step looks at, exported so a test can read its query plan. */
+export const SOURCE_ITEMS_STEP_SQL = `
+  SELECT rowid AS cursor, id, stream_id FROM documents INDEXED BY idx_documents_source_id
+   WHERE source_id = ? AND rowid > ? ORDER BY rowid LIMIT ?`;
+
+/** Where a pass over a source's documents has got to; `null` once it has seen them all. */
+export type SourceItemsCursor = number | null;
+
+/**
+ * Delete the item rows and layouts of the next documents of a source, or of
+ * one stream of it, and say where to go on from.
+ *
+ * Deleting a document cascades to one row and two index entries for every
+ * item it declares, so deleting every document of a chat source in a single
+ * statement holds the writer for as long as the source has messages. A wipe
+ * calls this first, a step at a time, each step its own writer operation, so
+ * the statement that then deletes the documents finds few item rows left and
+ * other writes run in between.
+ *
+ * A step is bounded twice over: by the documents it looks at, since most
+ * sources declare no items and a step must still end, and by the item rows it
+ * deletes. One document's rows go in one statement whatever their number; a
+ * source keeps that bounded by storing a long document in parts. A document
+ * loses its rows and its layout together, so one a reader finds in between is
+ * a document with no items.
+ *
+ * The documents are walked in rowid order through the index on `source_id`,
+ * so a step costs what it looks at and never the source.
+ */
+export function deleteSourceItemsStep(
+  db: Db,
+  scope: { sourceId: string; streamId?: string },
+  after: number,
+  limits: { documents?: number; items?: number } = {},
+): SourceItemsCursor {
+  const maxDocuments = limits.documents ?? SOURCE_ITEMS_STEP_DOCUMENTS;
+  const maxItems = limits.items ?? SOURCE_ITEMS_STEP_ITEMS;
+  return db.transaction((): SourceItemsCursor => {
+    const documents = db
+      .prepare<[string, number, number], { cursor: number; id: string; stream_id: string }>(
+        SOURCE_ITEMS_STEP_SQL,
+      )
+      .all(scope.sourceId, after, maxDocuments);
+    const dropItems = db.prepare<[string]>("DELETE FROM document_items WHERE document_id = ?");
+    const dropLayout = db.prepare<[string]>(
+      "DELETE FROM document_item_layouts WHERE document_id = ?",
+    );
+    let items = 0;
+    let cursor = after;
+    for (const document of documents) {
+      cursor = document.cursor;
+      if (scope.streamId !== undefined && document.stream_id !== scope.streamId) continue;
+      if (dropLayout.run(document.id).changes === 0) continue;
+      items += dropItems.run(document.id).changes;
+      if (items >= maxItems) return cursor;
+    }
+    return documents.length < maxDocuments ? null : cursor;
+  })();
 }

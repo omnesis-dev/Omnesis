@@ -28,11 +28,15 @@
  *   other compile so a stopping gateway refuses to start one and drains the
  *   one running.
  * - **Nothing already seen is seen again.** The watch keeps its id, name,
- *   status, start, delivery block, firings, trace and cursor. What the old
- *   plan's nodes held — cells, deadlines, looks, parked nominations — is
- *   cleared with the swap, because a new plan's nodes cannot read it and a
- *   reused node id would misread it. The cursor does not move, so an item
- *   event from before the swap is never handed to the new plan.
+ *   status, start, delivery block, firings, trace and cursor. A node the new
+ *   plan has exactly as the old one did keeps everything it held, so a
+ *   document it has fired on is still one it has fired on. What every other
+ *   node of the old plan held — cells, deadlines, looks, parked nominations —
+ *   is cleared with the swap, because a different node cannot read it and a
+ *   reused node id would misread it; a document node that is new to the plan
+ *   starts out knowing the documents the watch has already fired on. The
+ *   cursor does not move, so an item event from before the swap is never
+ *   handed to the new plan.
  * - **Only a compiled watch.** A watch written by hand has no request to
  *   compile from; it is recorded as such and left alone.
  */
@@ -42,6 +46,7 @@ import { createLogger, type Logger } from "@omnesis/core";
 import {
   canonicalJson,
   documentNodesThatShouldReadItems,
+  nodeInputs,
   validateWatch,
   watchDslSchema,
   watchReadsItems,
@@ -86,7 +91,8 @@ const DEFAULT_FAULT_COOLDOWN_MS = 60 * 60_000;
 
 /**
  * The tables of the runtime's state that belong to a watch's *plan*: what its
- * nodes hold between events. Cleared when the plan is replaced.
+ * nodes hold between events. Every table the runtime keeps per watch is either
+ * one of these or the watch's own, which a replaced plan keeps.
  */
 export const PLAN_STATE_TABLES = [
   "node_cells",
@@ -99,23 +105,85 @@ export const PLAN_STATE_TABLES = [
 ] as const;
 
 /**
- * The tables of the runtime's state that belong to the *watch*, whichever plan
- * it runs: what it has said, where it has read to, whether it is running and
- * how much of the day's allowance it has spent. A replaced plan keeps them.
+ * The plan state that is not any one node's: index events waiting for their
+ * document, which whichever nodes the plan has will settle.
  */
-export const WATCH_STATE_TABLES = [
-  "watch_firings",
-  "watch_deliveries",
-  "consumer_cursor",
-  "watch_state",
-  "delivery_counts",
-  "wake_counts",
-] as const;
+const PLAN_WIDE_TABLES: readonly (typeof PLAN_STATE_TABLES)[number][] = ["pending_index"];
 
-/** Drop what a watch's nodes hold, leaving everything the watch itself holds. */
-export function clearPlanState(db: EncryptedSqliteDatabase, watchId: string): void {
+/**
+ * The nodes of `next` that are the nodes `previous` had: the same id, the same
+ * definition, and reading from nodes that are themselves the same.
+ *
+ * The last part matters because a node's state is made of what its inputs
+ * sent it. A join whose own definition did not move, fed by a source that
+ * did, holds cells the new source never produced.
+ */
+export function survivingNodeIds(
+  previous: WatchDefinition,
+  next: WatchDefinition,
+): ReadonlySet<string> {
+  const before = new Map(previous.nodes.map((node) => [node.id, canonicalJson(node)]));
+  const surviving = new Map<string, readonly string[]>();
+  for (const node of next.nodes) {
+    if (before.get(node.id) === canonicalJson(node)) {
+      surviving.set(node.id, Object.keys(nodeInputs(node)));
+    }
+  }
+  for (let settled = false; !settled;) {
+    settled = true;
+    for (const [id, inputs] of surviving) {
+      if (inputs.every((input) => surviving.has(input))) continue;
+      surviving.delete(id);
+      settled = false;
+    }
+  }
+  return new Set(surviving.keys());
+}
+
+/**
+ * Bring a watch's plan state across a change of plan.
+ *
+ * A surviving node ({@link survivingNodeIds}) keeps every row it has. Every
+ * other node's rows go. A document node the new plan has and the old one did
+ * not then takes a look, marked as fired, for each document any node of the
+ * old plan fired on: it stands where one of those nodes stood, whatever the
+ * compiler called it this time, and the watch has already spoken about those
+ * documents.
+ */
+export function carryPlanState(
+  db: EncryptedSqliteDatabase,
+  watchId: string,
+  previous: WatchDefinition,
+  next: WatchDefinition,
+): void {
+  const surviving = survivingNodeIds(previous, next);
+  const fired = db
+    .prepare<[string], { doc_id: string; looked_on: number }>(
+      `SELECT doc_id, MAX(looked_on) AS looked_on FROM node_looks
+        WHERE watch_id = ? AND matched = 1 GROUP BY doc_id`,
+    )
+    .all(watchId);
+  const kept = JSON.stringify([...surviving]);
   for (const table of PLAN_STATE_TABLES) {
-    db.prepare<[string]>(`DELETE FROM ${table} WHERE watch_id = ?`).run(watchId);
+    if (PLAN_WIDE_TABLES.includes(table)) {
+      if (surviving.size === 0) {
+        db.prepare<[string]>(`DELETE FROM ${table} WHERE watch_id = ?`).run(watchId);
+      }
+      continue;
+    }
+    db.prepare<[string, string]>(
+      `DELETE FROM ${table}
+        WHERE watch_id = ? AND node_id NOT IN (SELECT value FROM json_each(?))`,
+    ).run(watchId, kept);
+  }
+  const inherit = db.prepare<[string, string, string, number]>(
+    `INSERT INTO node_looks (watch_id, node_id, doc_id, looked_on, matched)
+     VALUES (?, ?, ?, ?, 1)
+       ON CONFLICT(watch_id, node_id, doc_id) DO NOTHING`,
+  );
+  for (const node of next.nodes) {
+    if (node.type !== "source.document_event" || surviving.has(node.id)) continue;
+    for (const look of fired) inherit.run(watchId, node.id, look.doc_id, look.looked_on);
   }
 }
 
@@ -524,7 +592,7 @@ export class ItemRecompiler {
             referenceDigest,
             referenceEntries,
           });
-          clearPlanState(this.deps.db, stored.id);
+          carryPlanState(this.deps.db, stored.id, candidate.watch, parsed.data.watch);
           this.deps.definitions.recordItemRecompile({
             watchId: stored.id,
             surfaceKey,

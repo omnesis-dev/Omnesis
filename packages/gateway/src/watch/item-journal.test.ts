@@ -136,15 +136,24 @@ function facts(externalId = DAY, stream = ""): ItemJournalDocument {
   };
 }
 
+/** When the account these tests read was connected, unless one says otherwise. */
+const CONNECTED = Date.parse("2026-02-20T09:00:00.000Z");
+
 const LIVE: ItemJournalMode = {
   created: false,
   replaying: false,
   capturedAtMs: NOW,
   declaresItems: true,
   bodyHeldAtMs: null,
+  liveSince: () => CONNECTED,
 };
 const CREATED: ItemJournalMode = { ...LIVE, created: true };
-const REPLAYING: ItemJournalMode = { ...LIVE, created: true, replaying: true };
+/** A reading that must find the stream's live-since instant already recorded. */
+const KNOWN_STREAM: Pick<ItemJournalMode, "liveSince"> = {
+  liveSince: () => {
+    throw new Error("the ledger asked again when a stream it knows went live");
+  },
+};
 
 interface Pass {
   readonly events: DocItemEvent[];
@@ -597,14 +606,16 @@ describe("a body that arrives with no item declaration", () => {
     expect(gone.changes.sort()).toEqual(["removed:m-1", "removed:m-2"]);
   });
 
-  it("keeps replay and the news horizon when the declaration returns", () => {
+  it("keeps the news horizon when the declaration returns", () => {
     send([MORNING, INVOICE]);
     read(CREATED);
     send([MORNING, INVOICE, THANKS], { undeclared: true });
     read();
     send([MORNING, INVOICE, THANKS]);
 
-    expect(read({ ...LIVE, replaying: true })).toMatchObject({ changes: [], silent: 1 });
+    expect(
+      read({ ...LIVE, capturedAtMs: Date.parse(THANKS.at) + ITEM_NEWS_HORIZON_MS + 1 }),
+    ).toMatchObject({ changes: [], silent: 1 });
   });
 });
 
@@ -613,13 +624,23 @@ describe("two phones holding an item with the same id", () => {
     send([MORNING], { stream: "phone-a" });
     send([MORNING, INVOICE], { stream: "phone-b" });
 
-    expect(read(CREATED, DAY, "phone-a").changes).toEqual(["added:m-1"]);
-    expect(
-      read(CREATED, DAY, "phone-b").changes,
-      "the second phone's copy was taken for the first's",
-    ).toEqual(["added:m-1", "added:m-2"]);
+    const first = read(CREATED, DAY, "phone-a");
+    expect(first.changes).toEqual(["added:m-1"]);
+    const second = read(CREATED, DAY, "phone-b");
+    expect(second.changes, "the second phone's copy was taken for the first's").toEqual([
+      "added:m-1",
+      "added:m-2",
+    ]);
+    // Each event names its stream, which is what tells a watch the two apart.
+    expect(first.events.map((event) => event.streamId)).toEqual(["phone-a"]);
+    expect(second.events.map((event) => event.streamId)).toEqual(["phone-b", "phone-b"]);
     expect(ledgerDocOf("m-1", "phone-a")).toBe(facts(DAY, "phone-a").docId);
     expect(ledgerDocOf("m-1", "phone-b")).toBe(facts(DAY, "phone-b").docId);
+  });
+
+  it("names no stream on an item of a source that has one", () => {
+    send([MORNING]);
+    expect(read(CREATED).events[0]).not.toHaveProperty("streamId");
   });
 
   it("removes from one stream without touching the other", () => {
@@ -663,18 +684,135 @@ describe("two phones holding an item with the same id", () => {
 });
 
 describe("history that is not news", () => {
-  it("records a replayed day in silence, then announces what arrives live", () => {
+  it("records what an account held when it was connected in silence, then announces what is written after", () => {
+    // The first page of a new account, whatever phase its source reports:
+    // every message in it was written before the gateway first heard from it.
+    const connected = Date.parse("2026-03-02T08:18:00.000Z");
     send([MORNING, INVOICE]);
-    const replayed = read(REPLAYING);
-    expect(replayed.changes, "a bootstrap announced its history").toEqual([]);
-    expect(replayed.silent).toBe(2);
+    const first = read({ ...CREATED, liveSince: () => connected });
+    expect(first.changes, "a first sync announced its history").toEqual([]);
+    expect(first.silent).toBe(2);
     expect(ledgerDocOf("m-2")).toBe(facts().docId);
+    expect(store.ledgerStream(SOURCE, "")).toBe(connected);
 
     send([MORNING, INVOICE, THANKS]);
-    expect(read().changes).toEqual(["added:m-3"]);
+    expect(read({ ...LIVE, ...KNOWN_STREAM }).changes).toEqual(["added:m-3"]);
   });
 
-  it("records an edit made during a replay in silence", () => {
+  it("announces a message written after the account was connected that arrives among its history", () => {
+    // A long history import is still running when someone writes: the page
+    // that carries the message carries older ones the ledger never held too.
+    const connected = Date.parse("2026-03-02T08:18:00.000Z");
+    send([MORNING]);
+    read({ ...CREATED, liveSince: () => connected });
+
+    send([MORNING, INVOICE, THANKS]);
+    const page = read({ ...LIVE, ...KNOWN_STREAM });
+    expect(page.changes).toEqual(["added:m-3"]);
+    expect(page.silent, "the older message was not recorded").toBe(1);
+
+    // A day the import reaches later, new to the gateway and older than the
+    // connection, is history whole.
+    send([message("m-0", "07:00", "Maya Reeves", "Early start")], { externalId: "team/earlier" });
+    const earlier = read({ ...CREATED, ...KNOWN_STREAM }, "team/earlier");
+    expect(earlier.changes).toEqual([]);
+    expect(earlier.silent).toBe(1);
+  });
+
+  it("takes a message written at the very instant the stream went live as history, and one a millisecond later as news", () => {
+    send([MORNING, INVOICE]);
+    const first = read({ ...CREATED, liveSince: () => Date.parse(MORNING.at) });
+    expect(first.changes).toEqual(["added:m-2"]);
+    expect(first.silent).toBe(1);
+  });
+
+  it("records when a stream went live once, and never moves it", () => {
+    const connected = Date.parse("2026-03-02T08:12:00.000Z");
+    send([MORNING]);
+    read({ ...CREATED, liveSince: () => connected });
+
+    // A later reading that would answer differently is not asked.
+    send([MORNING, INVOICE]);
+    expect(read({ ...LIVE, liveSince: () => NOW }).changes).toEqual(["added:m-2"]);
+    expect(store.ledgerStream(SOURCE, "")).toBe(connected);
+  });
+
+  it("does not ask when a stream went live for a document that declares nothing or has not changed", () => {
+    send([MORNING], { undeclared: true });
+    expect(read({ ...CREATED, ...KNOWN_STREAM }).changes).toEqual([]);
+    expect(store.ledgerStream(SOURCE, "")).toBeUndefined();
+
+    send([MORNING]);
+    read(LIVE);
+    send([MORNING]);
+    expect(read({ ...LIVE, ...KNOWN_STREAM }).changes).toEqual([]);
+  });
+
+  it("keeps one live-since instant per device stream", () => {
+    const early = Date.parse("2026-03-02T08:00:00.000Z");
+    const late = Date.parse("2026-03-02T08:18:00.000Z");
+    send([MORNING, INVOICE], { stream: "phone-a" });
+    send([MORNING, INVOICE], { stream: "phone-b" });
+
+    const both = pass((batch) => [
+      batch.readDocument(facts(DAY, "phone-a"), { ...CREATED, liveSince: () => early }),
+      batch.readDocument(facts(DAY, "phone-b"), { ...CREATED, liveSince: () => late }),
+    ]);
+    expect(both.changes).toEqual(["added:m-1", "added:m-2"]);
+    expect(both.silent).toBe(2);
+    expect(store.ledgerStream(SOURCE, "phone-a")).toBe(early);
+    expect(store.ledgerStream(SOURCE, "phone-b")).toBe(late);
+  });
+
+  it("asks once for a stream read twice in one drain", () => {
+    let asked = 0;
+    const mode: ItemJournalMode = {
+      ...CREATED,
+      liveSince: () => {
+        asked += 1;
+        return Date.parse(MORNING.at);
+      },
+    };
+    send([MORNING]);
+    send([INVOICE], { externalId: "team/other" });
+    const drain = pass((batch) => [
+      batch.readDocument(facts(), mode),
+      batch.readDocument(facts("team/other"), mode),
+    ]);
+    expect(asked).toBe(1);
+    expect(drain.changes).toEqual(["added:m-2"]);
+  });
+
+  it("announces nothing when an account is removed and added back, or resynced from scratch", () => {
+    // Removing a source deletes its documents and records no deletion, so the
+    // ledger keeps its items and the instant the stream went live.
+    const connected = Date.parse("2026-03-02T08:12:00.000Z");
+    send([MORNING, INVOICE]);
+    read({ ...CREATED, liveSince: () => connected });
+    const before = facts().docId;
+    db.prepare("DELETE FROM documents WHERE source_id = ?").run(SOURCE);
+
+    // The account returns with everything it had, a message from before it
+    // was first connected that the gateway never held, and one written since.
+    const unseen = message("m-0", "08:05", "Maya Reeves", "Is anyone in yet?");
+    send([unseen, MORNING, INVOICE, THANKS]);
+    expect(facts().docId).not.toBe(before);
+    const returned = read({ ...CREATED, ...KNOWN_STREAM });
+    expect(returned.changes).toEqual(["added:m-3"]);
+    expect(returned.silent).toBe(1);
+    expect(ledgerDocOf("m-2")).toBe(facts().docId);
+  });
+
+  it("announces an edit to a message from before the stream went live", () => {
+    send([MORNING, INVOICE]);
+    read({ ...CREATED, liveSince: () => NOW });
+    send([MORNING, { ...INVOICE, words: "The corrected invoice is attached." }]);
+
+    const edited = read({ ...LIVE, ...KNOWN_STREAM });
+    expect(edited.changes).toEqual(["edited:m-2"]);
+  });
+
+  it("records an edit found during a replay in silence", () => {
     send([MORNING, INVOICE]);
     read(CREATED);
     send([MORNING, { ...INVOICE, words: "The corrected invoice is attached." }]);
@@ -683,6 +821,15 @@ describe("history that is not news", () => {
     expect(replayed.changes).toEqual([]);
     expect(replayed.silent).toBe(1);
     expect(read().changes, "the silent edit was announced by the next reading").toEqual([]);
+  });
+
+  it("announces a message written since the stream went live that a replay delivers", () => {
+    // A live message is never history, whatever the source says it is doing.
+    send([MORNING]);
+    read(CREATED);
+    send([MORNING, INVOICE]);
+
+    expect(read({ ...LIVE, replaying: true }).changes).toEqual(["added:m-2"]);
   });
 
   it("says nothing when a resync re-sends a day unchanged", () => {
@@ -695,12 +842,12 @@ describe("history that is not news", () => {
     expect(resynced.silent).toBe(0);
   });
 
-  it("still announces a removal found during a replay, so state kept about the item can go", () => {
+  it("announces the removal of a message from before the stream went live, so state kept about it can go", () => {
     send([MORNING, INVOICE]);
-    read(CREATED);
+    read({ ...CREATED, liveSince: () => NOW });
     send([MORNING]);
 
-    expect(read({ ...LIVE, replaying: true }).changes).toEqual(["removed:m-2"]);
+    expect(read().changes).toEqual(["removed:m-2"]);
   });
 
   it("records a document the gateway already held, read for items for the first time, in silence", () => {
@@ -745,11 +892,24 @@ describe("history that is not news", () => {
     expect(first.silent).toBe(1);
   });
 
-  it("announces nothing on a first reading whose source is replaying, whatever was written since", () => {
+  it("announces, on the first reading of a held document, only what is later than both the held body and the stream going live", () => {
     send([MORNING, INVOICE, THANKS]);
-    const first = read({ ...LIVE, replaying: true, bodyHeldAtMs: 0 });
-    expect(first.changes).toEqual([]);
-    expect(first.silent).toBe(3);
+    const afterMorning = Date.parse("2026-03-02T08:12:00.000Z");
+    const afterInvoice = Date.parse("2026-03-02T08:18:00.000Z");
+
+    const first = read({ ...LIVE, bodyHeldAtMs: afterMorning, liveSince: () => afterInvoice });
+    expect(first.changes).toEqual(["added:m-3"]);
+    expect(first.silent).toBe(2);
+  });
+
+  it("applies the held body's instant when the stream went live before it", () => {
+    send([MORNING, INVOICE, THANKS]);
+    const afterMorning = Date.parse("2026-03-02T08:12:00.000Z");
+    const afterInvoice = Date.parse("2026-03-02T08:18:00.000Z");
+
+    const first = read({ ...LIVE, bodyHeldAtMs: afterInvoice, liveSince: () => afterMorning });
+    expect(first.changes).toEqual(["added:m-3"]);
+    expect(first.silent).toBe(2);
   });
 
   it("keeps the news horizon on a first reading", () => {
@@ -958,7 +1118,7 @@ describe("how much a drain examines", () => {
     send([MORNING, INVOICE, THANKS]);
     const batch = new ItemJournalBatch(db, store, () => NOW);
 
-    batch.readDocument(facts(), REPLAYING);
+    batch.readDocument(facts(), { ...CREATED, liveSince: () => NOW });
     expect(batch.spent).toBe(3);
   });
 

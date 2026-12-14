@@ -242,7 +242,7 @@ function readParked(
     items.push({
       nodeId: row.nodeId,
       docId: event.docId,
-      itemId: row.itemId,
+      itemId: row.item.itemId,
       seq: row.seq,
       atMs: row.atMs,
     });

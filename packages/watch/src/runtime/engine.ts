@@ -71,6 +71,7 @@ import {
   hashKey,
   WatchStateStore,
   type NodeCell,
+  type ItemKey,
   type PendingItemNomination,
   type PendingNomination,
   type WatchFailure,
@@ -1323,7 +1324,7 @@ export class WatchEngine {
     const node = this.nodes.get(parked.nodeId);
     const event = parseDocItemEvent(parked.event);
     const clear = (): void =>
-      this.store.clearItemNomination(this.watchId, parked.nodeId, parked.sourceId, parked.itemId);
+      this.store.clearItemNomination(this.watchId, parked.nodeId, parked.item);
     // The node was edited out of the watch, or the row is one this build
     // cannot read. Neither is a nomination any more.
     if (
@@ -1365,8 +1366,7 @@ export class WatchEngine {
         this.store.rescheduleItemNomination(
           this.watchId,
           parked.nodeId,
-          parked.sourceId,
-          parked.itemId,
+          parked.item,
           normalizedRetryAt(verdict.unanswered.retryAtMs, reached),
         );
         return "stop";
@@ -1873,13 +1873,13 @@ export class WatchEngine {
     const item = event.item;
     if (item.change === "removed") {
       if (listensToSource(node, event.sourceId)) {
-        this.store.forgetItem(this.watchId, node.id, event.sourceId, item.id);
+        this.store.forgetItem(this.watchId, node.id, itemKeyOf(event));
       }
       return;
     }
     if (!this.itemMatches(node, event)) return;
 
-    const look = this.store.itemLook(this.watchId, node.id, event.sourceId, item.id);
+    const look = this.store.itemLook(this.watchId, node.id, itemKeyOf(event));
     if (look?.matched === true) return;
     if (look !== null && look.revision === itemRevision(event)) return;
 
@@ -1889,7 +1889,7 @@ export class WatchEngine {
       item.change === "edited" &&
       !changes.includes("edited") &&
       look === null &&
-      !this.store.itemNominationParked(this.watchId, node.id, event.sourceId, item.id)
+      !this.store.itemNominationParked(this.watchId, node.id, itemKeyOf(event))
     ) {
       return;
     }
@@ -1914,8 +1914,7 @@ export class WatchEngine {
     this.store.recordItemLook({
       watchId: this.watchId,
       nodeId: node.id,
-      sourceId: event.sourceId,
-      itemId: event.item.id,
+      item: itemKeyOf(event),
       docId: event.docId,
       revision: itemRevision(event),
       seq,
@@ -1941,7 +1940,7 @@ export class WatchEngine {
     const recall = node.recall!;
     const decline = (detail: string): void => {
       this.noteItemLook(node, event, seq, false);
-      this.store.clearItemNomination(this.watchId, node.id, event.sourceId, item.id);
+      this.store.clearItemNomination(this.watchId, node.id, itemKeyOf(event));
       this.trace.record(seq, node.id, SINGLETON_KEY, "ignored", detail);
     };
 
@@ -2000,7 +1999,7 @@ export class WatchEngine {
     }
 
     if (recall.lexical?.exact && literalMatch) {
-      this.store.clearItemNomination(this.watchId, node.id, event.sourceId, item.id);
+      this.store.clearItemNomination(this.watchId, node.id, itemKeyOf(event));
       await this.settleItem(node, event, { fired: true, output: {} }, seq, atMs);
       return;
     }
@@ -2018,8 +2017,7 @@ export class WatchEngine {
       this.store.parkItemNomination({
         watchId: this.watchId,
         nodeId: node.id,
-        sourceId: event.sourceId,
-        itemId: item.id,
+        item: itemKeyOf(event),
         seq,
         atMs,
         observedAt: this.currentObservedAt,
@@ -2039,7 +2037,7 @@ export class WatchEngine {
       return;
     }
 
-    this.store.clearItemNomination(this.watchId, node.id, event.sourceId, item.id);
+    this.store.clearItemNomination(this.watchId, node.id, itemKeyOf(event));
     await this.settleItem(node, event, verdict, seq, atMs);
   }
 
@@ -3705,6 +3703,11 @@ function boundedPersonRoles(
  */
 function sourceMatches(named: string, documentSourceId: string): boolean {
   return sourceIdAddresses(named, documentSourceId);
+}
+
+/** The item an event is about, as the store keys what a node holds on it. */
+function itemKeyOf(event: DocItemEvent): ItemKey {
+  return { sourceId: event.sourceId, streamId: event.streamId ?? "", itemId: event.item.id };
 }
 
 /** Whether any source a node's filter names covers the source an event came from. */

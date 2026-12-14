@@ -9,9 +9,16 @@
  * normalizer declared about its fixture chats, as `GET /documents/:id` serves
  * it once the gateway has stored it, resolved its authors to people and its
  * replies to the documents that hold what they answer.
+ *
+ * The universe synced is a copy of the default one made when the suite starts,
+ * with one chat source's messages moved, by whole days, to end within the last
+ * day. A first sync then delivers messages recent enough to be announced were
+ * they new, which is what makes its silence about them worth asserting.
  */
 
 import "./synth-env.js";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -61,8 +68,40 @@ interface StoredReply {
 
 const CHAT_SOURCE_TYPES = ["whatsapp-messages", "apple-imessage", "slack", "beeper"] as const;
 
+const DAY_SECONDS = 86_400;
+const WEEK_MS = 7 * DAY_SECONDS * 1000;
+/** The chat source whose fixture messages are moved to the days before the run. */
+const RECENT_SOURCE_TYPE = "slack";
+
+/**
+ * A copy of the default universe whose Slack messages keep their times of day
+ * and their distances from each other, and end within the day before `nowMs`.
+ */
+function universeWithRecentMessages(nowMs: number): string {
+  const dir = mkdtempSync(join(tmpdir(), "omnesis-watch-items-twins-"));
+  cpSync(join(import.meta.dirname, "../../../..", "evals", "universes", "default"), dir, {
+    recursive: true,
+  });
+  const fixture = join(dir, "sources", RECENT_SOURCE_TYPE, "messages.json");
+  const text = readFileSync(fixture, "utf8");
+  const stamp = /"(ts|thread_ts)": "(\d+)\.(\d+)"/g;
+  const newest = Math.max(...[...text.matchAll(stamp)].map((match) => Number(match[2])));
+  const days = Math.floor((nowMs / 1000 - 600 - newest) / DAY_SECONDS);
+  writeFileSync(
+    fixture,
+    text.replace(
+      stamp,
+      (_whole, field: string, seconds: string, fraction: string) =>
+        `"${field}": "${Number(seconds) + days * DAY_SECONDS}.${fraction}"`,
+    ),
+  );
+  return dir;
+}
+
 describe("the chat sources' items as the gateway serves them", () => {
   let harness: SyntheticE2EHarness;
+  let universe: string;
+  let startedAtMs: number;
 
   function query<T>(sql: string, ...params: string[]): T[] {
     const db = new Database(harness.getDbPath(), { readonly: true, timeout: 10_000 });
@@ -77,10 +116,12 @@ describe("the chat sources' items as the gateway serves them", () => {
     harness.gatewayJson<DocumentView>(`/documents/${id}`);
 
   beforeAll(async () => {
+    startedAtMs = Date.now();
+    universe = universeWithRecentMessages(startedAtMs);
     harness = new SyntheticE2EHarness({
       gatewayMode: "experimental",
       labFeatures: { watches: true },
-      universe: "default",
+      universe,
     });
     await harness.start();
     await harness.syncAllSources(300_000);
@@ -88,6 +129,7 @@ describe("the chat sources' items as the gateway serves them", () => {
 
   afterAll(async () => {
     await harness?.destroy();
+    if (universe) rmSync(universe, { recursive: true, force: true });
   }, 60_000);
 
   test.each(CHAT_SOURCE_TYPES)(
@@ -223,7 +265,20 @@ describe("the chat sources' items as the gateway serves them", () => {
     expect(await read((whole as { id: string }).id)).not.toHaveProperty("continuation");
   }, 120_000);
 
-  test("a first sync by the real sources announces none of their messages", async () => {
+  test("a first sync by the real sources announces none of their messages, however recent", async () => {
+    // Messages a watch would be told about, were they new: the source stored
+    // them dated within the week before the sync.
+    const recent = query<{ at_ms: number }>(
+      `SELECT i.at_ms AS at_ms FROM document_items i JOIN documents d ON d.id = i.document_id
+        WHERE d.source_id = ? OR d.source_id LIKE ?`,
+      RECENT_SOURCE_TYPE,
+      `${RECENT_SOURCE_TYPE}:%`,
+    ).filter((item) => item.at_ms > startedAtMs - WEEK_MS && item.at_ms <= startedAtMs);
+    expect(
+      recent.length,
+      "no fixture message is recent, so the sync's silence proves nothing",
+    ).toBeGreaterThan(10);
+
     const watchDb = join(harness.getConfigDir(), "watch.db");
     // The journal has read a source once the declaration its ledger holds for
     // each document is the one stored.

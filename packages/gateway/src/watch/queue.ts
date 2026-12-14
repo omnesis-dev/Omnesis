@@ -83,8 +83,10 @@ export interface QueuedDocument {
    * Whether the source was replaying its history when this arrived. A fact
    * about the moment, like {@link QueuedRow.backfill}: by the time the queue
    * drains, the bootstrap that produced the document may have finished. Read
-   * only for the document's items, whose history must not be announced as
-   * news; the document's own event is journaled either way.
+   * only for edits to the document's items: a replay that finds different
+   * words in a message found a change of unknown age. The document's own
+   * event is journaled either way, and whether an item is new is decided by
+   * when it was written, not by what the source was doing.
    */
   readonly replaying: boolean;
 }

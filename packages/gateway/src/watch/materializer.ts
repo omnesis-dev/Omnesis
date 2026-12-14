@@ -110,6 +110,21 @@ const ANALYTICS_OUTBOX_CURSOR = "analytics.outbox.cursor";
  * day cannot stop the journal.
  */
 const DEFAULT_ITEMS_PER_DRAIN = 5_000;
+/**
+ * Rows of other device streams the newest-first search for a stream's last
+ * store walks past before it asks the stream's own index instead. A source
+ * with one stream finds its answer in the first row.
+ */
+const DEFAULT_PRIOR_STORE_SCAN = 1_000;
+
+/**
+ * The newest documents of a source stored at or before an instant, newest
+ * first. Served by `idx_documents_source_id_updated_at`; exported so a test
+ * can hold the query plan.
+ */
+export const PRIOR_STORES_SQL = `SELECT id, stream_id, updated_at FROM documents
+  WHERE source_id = ? AND updated_at <= ?
+  ORDER BY updated_at DESC LIMIT ?`;
 
 /**
  * A row's key as the analytics store holds it.
@@ -175,6 +190,8 @@ export interface MaterializerDeps {
   readonly batchSize?: number;
   /** Items examined per drain; see {@link DEFAULT_ITEMS_PER_DRAIN}. */
   readonly itemsPerDrain?: number;
+  /** Sibling-stream rows a last-store search walks; see {@link DEFAULT_PRIOR_STORE_SCAN}. */
+  readonly priorStoreScan?: number;
 }
 
 /** What one drain did, for the resource accounting shadow mode reports. */
@@ -212,6 +229,7 @@ interface DocumentFacts {
 
 interface DocumentRow {
   id: string;
+  ingested_at: string;
   source_id: string;
   stream_id: string;
   provider_id: string;
@@ -228,6 +246,7 @@ export class Materializer {
   private readonly settlementMs: number;
   private readonly batchSize: number;
   private readonly itemsPerDrain: number;
+  private readonly priorStoreScan: number;
   /** Set while the startup sweep still has pages to walk. */
   private recovering = true;
   /** Prepared on first use: a drain asks it once per journalled document. */
@@ -241,6 +260,7 @@ export class Materializer {
     this.settlementMs = deps.settlementMs ?? DEFAULT_SETTLEMENT_MS;
     this.batchSize = deps.batchSize ?? 500;
     this.itemsPerDrain = deps.itemsPerDrain ?? DEFAULT_ITEMS_PER_DRAIN;
+    this.priorStoreScan = deps.priorStoreScan ?? DEFAULT_PRIOR_STORE_SCAN;
   }
 
   /** Next durable analytics page/row this materializer owes the journal. */
@@ -407,7 +427,7 @@ export class Materializer {
     const rows = this.deps.db
       .prepare<[string, string, number], DocumentRow>(
         `SELECT id, source_id, stream_id, provider_id, title, content_hash, metadata,
-                source_created_at, updated_at, people_resolved_at
+                source_created_at, ingested_at, updated_at, people_resolved_at
            FROM documents
           WHERE (updated_at, id) > (?, ?)
           ORDER BY updated_at ASC, id ASC
@@ -416,10 +436,11 @@ export class Materializer {
       .all(checkpoint.at, checkpoint.id, SWEEP_PAGE);
     if (rows.length === 0) return true;
 
-    // A document the journal has never said anything about arrived while
-    // nothing was listening, so this pass is its creation as far as its items
-    // go; any other was already held, and is compared like a live update.
-    const journaled = this.deps.store.seenDocuments(rows.map((row) => row.id));
+    // What the journal already accounts for ends at the checkpoint: a document
+    // first stored after it arrived while nothing was listening, and any other
+    // was held, as it stood at the checkpoint or earlier, before the change
+    // being recovered.
+    const checkpointMs = Date.parse(checkpoint.at);
     let cursor = checkpoint;
     let recovered = 0;
     for (const row of rows) {
@@ -437,12 +458,17 @@ export class Materializer {
       );
       events.push(event);
       const read = items.readDocument(itemDocument(event.payload, row.stream_id), {
-        created: !journaled.has(row.id),
+        created: Number.isNaN(checkpointMs) || Date.parse(row.ingested_at) > checkpointMs,
         replaying: false,
         capturedAtMs: this.now(),
         declaresItems: this.declaresItems(row.source_id),
-        // The sweep knows the document changed, not what it held before.
-        bodyHeldAtMs: null,
+        bodyHeldAtMs: Number.isNaN(checkpointMs) ? null : checkpointMs,
+        // Every store of the stream at or before the checkpoint came before
+        // the gap being recovered. A stream with none first reached the
+        // gateway inside the gap, and the sweep walks the gap oldest first.
+        liveSince: () =>
+          this.priorStoreMs(row, checkpoint.at, NO_DOCUMENTS) ??
+          finiteOr(Date.parse(row.updated_at), this.now()),
       });
       events.push(...read.events);
       result.items += read.events.length;
@@ -484,6 +510,7 @@ export class Materializer {
       Pick<DocumentRow, "people_resolved_at" | "updated_at" | "stream_id">
     >("SELECT people_resolved_at, updated_at, stream_id FROM documents WHERE id = ?");
     const bodyHeldAt = bodiesHeldAt(queued);
+    const firstWrites = new Map<string, QueuedSourceWrites>();
     let newestJournaled: Checkpoint | null = null;
     let examined = 0;
 
@@ -550,6 +577,31 @@ export class Materializer {
         capturedAtMs: entry.at,
         declaresItems: this.declaresItems(projection.sourceId),
         bodyHeldAtMs: bodyHeldAt.get(projection.id) ?? null,
+        liveSince: () => {
+          let writes = firstWrites.get(projection.sourceId);
+          if (!writes) {
+            writes = queuedWritesOf(queued, projection.sourceId);
+            firstWrites.set(projection.sourceId, writes);
+          }
+          let lastStored = this.priorStoreMs(
+            {
+              provider_id: projection.providerId,
+              source_id: projection.sourceId,
+              stream_id: row.stream_id,
+            },
+            new Date(writes.firstAt).toISOString(),
+            writes.stored,
+          );
+          // A document the queue stored again no longer carries the time it
+          // was stored before, which may be the latest the stream has: the
+          // day a new message lands in is the day stored last.
+          for (const id of writes.stored) {
+            const heldAt = bodyHeldAt.get(id);
+            if (heldAt === undefined || (lastStored !== null && heldAt <= lastStored)) continue;
+            if (documentState.get(id)?.stream_id === row.stream_id) lastStored = heldAt;
+          }
+          return lastStored ?? writes.firstAt;
+        },
       }).events;
       result.items += itemEvents.length;
 
@@ -856,6 +908,58 @@ export class Materializer {
     if (last !== null) state[DELETED_CURSOR] = String(last);
   }
 
+  /**
+   * When the gateway last stored a document of this source and stream, at or
+   * before `through` and leaving out the documents in `except`; `null` when it
+   * held none.
+   *
+   * This is what a stream's live-since instant is taken from the first time
+   * the ledger reads an item declaration from it: whatever the stream held
+   * when it was last stored is history, and what arrived since is not. It runs
+   * once in a stream's life, on the main thread.
+   *
+   * The search walks the source's documents newest first on
+   * `idx_documents_source_id_updated_at` and stops at the first one of the
+   * stream. For a source with one stream that is the first row it does not
+   * skip. Only a stream that has been quiet while its siblings stored more
+   * than {@link DEFAULT_PRIOR_STORE_SCAN} documents falls through to an exact read of
+   * the stream's own documents, whose cost is the stream's size.
+   */
+  private priorStoreMs(
+    stream: Pick<DocumentRow, "provider_id" | "source_id" | "stream_id">,
+    through: string,
+    except: ReadonlySet<string>,
+  ): number | null {
+    const limit = except.size + this.priorStoreScan;
+    let walked = 0;
+    for (const row of this.deps.db
+      .prepare<[string, string, number], Pick<DocumentRow, "id" | "stream_id" | "updated_at">>(
+        PRIOR_STORES_SQL,
+      )
+      .iterate(stream.source_id, through, limit)) {
+      walked += 1;
+      if (row.stream_id !== stream.stream_id || except.has(row.id)) continue;
+      const storedAt = Date.parse(row.updated_at);
+      if (!Number.isNaN(storedAt)) return storedAt;
+    }
+    if (walked < limit) return null;
+    const newest = this.deps.db
+      .prepare<[string, string, string, string, string], { updated_at: string | null }>(
+        `SELECT MAX(updated_at) AS updated_at FROM documents
+          WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND updated_at <= ?
+            AND id NOT IN (SELECT value FROM json_each(?))`,
+      )
+      .get(
+        stream.provider_id,
+        stream.source_id,
+        stream.stream_id,
+        through,
+        JSON.stringify([...except]),
+      )?.updated_at;
+    const storedAt = newest ? Date.parse(newest) : Number.NaN;
+    return Number.isNaN(storedAt) ? null : storedAt;
+  }
+
   /** Whether reading this document's items would take the drain past its item budget. */
   private overItemBudget(items: ItemJournalBatch, docId: string): boolean {
     return items.spent > 0 && items.spent + items.cost(docId) > this.itemsPerDrain;
@@ -961,23 +1065,46 @@ export class Materializer {
  * A document's items are read once per drain, as they stand after every write
  * queued about it, so the instant that separates what was held from what is
  * new is the one before the first of those writes, whichever entry the read
- * happens on. A document with a queued write from a source replaying its
- * history has no such instant: what a replay delivers is history however
- * recent, and it cannot be told from what a live write beside it added.
+ * happens on.
  */
 function bodiesHeldAt(queued: readonly QueuedDocument[]): Map<string, number> {
   const heldAt = new Map<string, number>();
-  const replayed = new Set<string>();
   for (const entry of queued) {
+    if (entry.bodyHeldAtMs === undefined) continue;
     const id = entry.document.id;
-    if (entry.replaying) {
-      replayed.add(id);
-      heldAt.delete(id);
-    } else if (entry.bodyHeldAtMs !== undefined && !replayed.has(id)) {
-      heldAt.set(id, Math.min(heldAt.get(id) ?? Number.POSITIVE_INFINITY, entry.bodyHeldAtMs));
-    }
+    heldAt.set(id, Math.min(heldAt.get(id) ?? Number.POSITIVE_INFINITY, entry.bodyHeldAtMs));
   }
   return heldAt;
+}
+
+const NO_DOCUMENTS: ReadonlySet<string> = new Set();
+
+/** The writes a drain holds about one source. */
+interface QueuedSourceWrites {
+  /** When the oldest of them was captured. */
+  readonly firstAt: number;
+  /**
+   * The documents they stored. Each carries the time of a queued write, not of
+   * a store that came before every queued one, so none of them says when the
+   * source was last heard from before the queue. A declaration-only write
+   * stores nothing and is left out.
+   */
+  readonly stored: ReadonlySet<string>;
+}
+
+function queuedWritesOf(queued: readonly QueuedDocument[], sourceId: string): QueuedSourceWrites {
+  let firstAt = Number.POSITIVE_INFINITY;
+  const stored = new Set<string>();
+  for (const entry of queued) {
+    if (entry.document.sourceId !== sourceId) continue;
+    firstAt = Math.min(firstAt, entry.at);
+    if (!entry.itemsOnly) stored.add(entry.document.id);
+  }
+  return { firstAt, stored };
+}
+
+function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback;
 }
 
 /** A document event's facts, as its item events repeat them. */

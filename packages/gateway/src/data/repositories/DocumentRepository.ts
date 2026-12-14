@@ -136,33 +136,82 @@ export type PreparedDocumentInput = DocumentInput & {
 export interface PreparedItemDeclarations {
   items?: PreparedDocumentItems;
   continuation?: DocumentContinuation;
+  /**
+   * The document declared a continuation this build could not read. The
+   * writer leaves the stored continuation state of the document, and the
+   * parts stored under its id, as they are.
+   */
+  continuationUnreadable?: true;
+}
+
+/**
+ * Declarations dropped as unsound, counted by source and kind of problem so
+ * they are reported as a count and never one line per document.
+ */
+type DeclarationProblemTally = Map<string, { sourceId: string; problem: string; count: number }>;
+
+/**
+ * The problems already reported at warning level in this process, by source
+ * and kind. A source that sends one unsound declaration sends it again on
+ * every push, so each kind is a warning once and a debug line after.
+ */
+const warnedDeclarationProblems = new Set<string>();
+
+function reportDeclarationProblems(tally: DeclarationProblemTally): void {
+  for (const [key, { sourceId, problem, count }] of tally) {
+    const line = `Stored ${count} document${count === 1 ? "" : "s"} of ${sourceId} without what ${count === 1 ? "it" : "they"} declared: ${problem}`;
+    if (warnedDeclarationProblems.has(key)) {
+      log.debug(line);
+      continue;
+    }
+    warnedDeclarationProblems.add(key);
+    log.warn(`${line} (said once per source and problem)`);
+  }
 }
 
 /**
  * Check what a document declares about its items and continuation, and turn
  * the item declaration into its stored form. Off the writer where the caller
  * prepares its documents; the writer falls back to it for the few that reach
- * it unprepared.
+ * it unprepared. Problems are added to `tally` when the caller reports a
+ * batch at once, and reported here otherwise.
  */
-export function prepareItemDeclarations(document: DocumentInput): PreparedItemDeclarations {
+export function prepareItemDeclarations(
+  document: DocumentInput,
+  tally?: DeclarationProblemTally,
+): PreparedItemDeclarations {
   if (document.items === undefined && document.continuation === undefined) return {};
   const checked = checkedItemDeclarations(document);
-  for (const problem of checked.problems) {
-    log.warn(
-      `Stored ${document.sourceId} ${document.externalId} without what it declared: ${problem}`,
-    );
+  if (checked.problems.length > 0) {
+    const counted: DeclarationProblemTally = tally ?? new Map();
+    for (const found of checked.problems) {
+      // The position of the item at fault differs per document; the kind of
+      // problem is what repeats.
+      const problem = found.replace(/^item \d+ /, "an item ");
+      const key = `${document.sourceId}\u0000${problem}`;
+      const entry = counted.get(key);
+      if (entry) entry.count += 1;
+      else counted.set(key, { sourceId: document.sourceId, problem, count: 1 });
+    }
+    if (!tally) reportDeclarationProblems(counted);
   }
   return {
     ...(checked.items ? { items: prepareDocumentItems(checked.items) } : {}),
     ...(checked.continuation ? { continuation: checked.continuation } : {}),
+    ...(checked.continuationUnreadable ? { continuationUnreadable: true } : {}),
   };
 }
 
+/**
+ * Finish preparing documents with pre-resolved source URL canonicalization and
+ * checked item declarations.
+ */
 export function prepareDocumentsForWrite(
   documents: readonly PreparedDocumentInput[],
   canonicalizers?: ReadonlyMap<string, UrlCanonicalizerSpec>,
 ): PreparedDocumentInput[] {
-  return documents.map((document) => ({
+  const problems: DeclarationProblemTally = new Map();
+  const prepared = documents.map((document) => ({
     ...document,
     // Always overwrite a same-named wire field. Document schemas deliberately
     // preserve unknown fields, so trusting an existing value would let an
@@ -172,8 +221,10 @@ export function prepareDocumentsForWrite(
       : null,
     // Overwritten for the same reason: the stored form of a declaration is
     // only ever what this function derived from the checked one.
-    preparedItemDeclarations: prepareItemDeclarations(document),
+    preparedItemDeclarations: prepareItemDeclarations(document, problems),
   }));
+  reportDeclarationProblems(problems);
+  return prepared;
 }
 
 /** The freshest document of one source; bound as `(sourceId, sourceId)`. */
@@ -786,8 +837,13 @@ export function upsertDocuments(
         }
         // A document that declares no continuation is still looked at when
         // its source stores split documents: it may have been a part, or
-        // parts may be stored under its id.
-        if (declarations.continuation || hasStoredContinuations(doc.sourceId, streamId)) {
+        // parts may be stored under its id. One that declared a continuation
+        // nobody here can read has not said it is whole, so what is stored
+        // about it stays.
+        if (
+          !declarations.continuationUnreadable &&
+          (declarations.continuation || hasStoredContinuations(doc.sourceId, streamId))
+        ) {
           const base = writeDocumentContinuation(
             db,
             {

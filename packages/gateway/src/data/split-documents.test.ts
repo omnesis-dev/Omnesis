@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { continuationExternalId, type DocumentInput } from "@omnesis/types";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { planRestorerSnapshot } from "../absence/restorer-snapshot.js";
@@ -36,6 +36,7 @@ import {
   deleteDocuments,
   deleteDocumentsByIds,
   deleteWholeDocumentsByIds,
+  prepareDocumentsForWrite,
   upsertDocuments,
   upsertWithCursor,
 } from "./repositories/DocumentRepository.js";
@@ -406,6 +407,114 @@ describe("a whole stored without a continuation", () => {
     const result = upsertDocuments(db, [plain("mail-a"), plain("mail-b#part-9")]);
     expect(result.stalePartCascades).toBeUndefined();
     expect(stored()).toEqual(["mail-a", "mail-b", "mail-b#part-2", "mail-b#part-9"]);
+  });
+});
+
+describe("a continuation this build cannot read", () => {
+  // More parts than any build accepts, and a shape no build has declared.
+  const TOO_MANY = { of: "mail-a", part: 1, parts: 1_000_000 };
+  const UNKNOWN_SHAPE = { whole: "mail-a", index: 0 };
+
+  function continuations(): string[] {
+    return db
+      .prepare<[], { external_id: string; part: number; parts: number }>(
+        `SELECT d.external_id, c.part, c.parts FROM document_continuations c
+           JOIN documents d ON d.id = c.document_id ORDER BY d.external_id`,
+      )
+      .all()
+      .map((row) => `${row.external_id} ${row.part}/${row.parts}`);
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    upsertDocuments(db, [...split("mail-a", 3), ...split("mail-b", 2)]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["with more parts than the limit", TOO_MANY],
+    ["of an unknown shape", UNKNOWN_SHAPE],
+    ["that is not an object", "part 1 of 3"],
+  ])("leaves the later parts stored when the first part arrives %s", (_, continuation) => {
+    const before = continuations();
+    const result = upsertDocuments(
+      db,
+      prepareDocumentsForWrite([
+        plain("mail-a", { content: "a new body", contentHash: "hash:new", continuation } as never),
+      ]),
+    );
+
+    expect(result.acceptedDocumentCount).toBe(1);
+    expect(result.stalePartCascades, "the later parts were queued for deletion").toBeUndefined();
+    expect(stored()).toEqual([
+      "mail-a",
+      "mail-a#part-2",
+      "mail-a#part-3",
+      "mail-b",
+      "mail-b#part-2",
+    ]);
+    expect(continuations(), "the stored whole was rewritten").toEqual(before);
+    expect(
+      db.prepare("SELECT content FROM documents WHERE external_id = 'mail-a'").pluck().get(),
+      "the document itself was not stored",
+    ).toBe("a new body");
+  });
+
+  it("leaves them stored when the unreadable declaration arrives with an unchanged body", () => {
+    const before = continuations();
+    const result = upsertDocuments(db, [plain("mail-a", { continuation: TOO_MANY })]);
+    expect(result.stalePartCascades).toBeUndefined();
+    expect(continuations()).toEqual(before);
+    expect(stored()).toHaveLength(5);
+  });
+
+  it("leaves a later part recorded as one when it is the one that arrives unreadable", () => {
+    const before = continuations();
+    upsertDocuments(db, [plain("mail-a#part-2", { continuation: { ...TOO_MANY, part: 2 } })]);
+    expect(continuations()).toEqual(before);
+  });
+
+  it("still takes the first part without any continuation as a whole on its own", () => {
+    const result = upsertDocuments(db, [plain("mail-a")]);
+    expect(result.stalePartCascades?.flatMap((cascade) => cascade.documentIds)).toHaveLength(2);
+    expect(stored()).toEqual(["mail-a", "mail-b", "mail-b#part-2"]);
+  });
+
+  it("is repaired by the next readable declaration", () => {
+    upsertDocuments(db, [plain("mail-a", { continuation: TOO_MANY })]);
+    const result = upsertDocuments(db, split("mail-a", 2));
+    expect(result.stalePartCascades?.flatMap((cascade) => cascade.documentIds)).toHaveLength(1);
+    expect(stored()).toEqual(["mail-a", "mail-a#part-2", "mail-b", "mail-b#part-2"]);
+    expect(continuations()).toEqual([
+      "mail-a 1/2",
+      "mail-a#part-2 2/2",
+      "mail-b 1/2",
+      "mail-b#part-2 2/2",
+    ]);
+  });
+
+  it("reports the problem as a count for the source, once, and names no document", () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    const source = "local-files:declaration-log";
+    const broken = (externalId: string): DocumentInput =>
+      plain(externalId, {
+        sourceId: source as DocumentInput["sourceId"],
+        continuation: { ...TOO_MANY, of: externalId },
+      });
+
+    upsertDocuments(db, prepareDocumentsForWrite([broken("chat-with-someone"), broken("other")]));
+    upsertDocuments(db, prepareDocumentsForWrite([broken("chat-with-someone")]));
+
+    const lines = warn.mock.calls.map((call) => call.join(" "));
+    const said = lines.filter((line) => line.includes("without what"));
+    expect(said, "the same problem was warned about on every push").toHaveLength(1);
+    expect(said[0]).toContain(`Stored 2 documents of ${source} without what they declared`);
+    expect(said[0]).toContain("continuation.part is not a position within continuation.parts");
+    expect(lines.join("\n")).not.toContain("chat-with-someone");
   });
 });
 

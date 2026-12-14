@@ -40,9 +40,12 @@
  *   recognised as the same item. `item_ledger_documents` remembers the item
  *   declaration last read for a document, so an unchanged one costs one
  *   comparison, and `item_ledger_wholes` which document is the first part of
- *   the split whole a later part belongs to. Like `analytics_seen` they outlive a removed source on
- *   purpose: the items a re-added source replays are silent because the
- *   ledger still knows them.
+ *   the split whole a later part belongs to. `item_ledger_streams` holds,
+ *   for each source and device stream, the instant its items count as live
+ *   from: nothing written at or before it is ever announced as added. Like
+ *   `analytics_seen` they outlive a removed source on purpose: the items a
+ *   re-added source replays are silent because the ledger still knows them
+ *   and still knows when it first heard from the account.
  *
  * The file is encrypted with its own storage key when the install has live
  * storage encryption armed. It holds document titles, person ids and analytics
@@ -73,6 +76,17 @@ export interface LedgerItem {
   readonly docId: string;
   readonly fingerprint: string;
   readonly atMs: number;
+}
+
+/**
+ * The instant from which one source and device stream's items are news: the
+ * gateway's own clock at the moment the account, as far as the item ledger is
+ * concerned, was connected.
+ */
+export interface LedgerStream {
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly liveSinceMs: number;
 }
 
 /** The key of a {@link LedgerItem}. */
@@ -182,6 +196,15 @@ export class WatchJournalStore {
         doc_id TEXT PRIMARY KEY,
         whole_doc_id TEXT NOT NULL
       ) WITHOUT ROWID;
+      -- The instant a source and stream's items count as live from. Written
+      -- once, at the ledger's first reading of an item declaration from that
+      -- stream, and never moved.
+      CREATE TABLE IF NOT EXISTS item_ledger_streams (
+        source_id TEXT NOT NULL,
+        stream_id TEXT NOT NULL,
+        live_since_ms INTEGER NOT NULL,
+        PRIMARY KEY (source_id, stream_id)
+      ) WITHOUT ROWID;
     `);
     return new WatchJournalStore(db);
   }
@@ -208,6 +231,8 @@ export class WatchJournalStore {
     ledgerDocuments?: ReadonlyMap<string, string | null>;
     /** The first part of the whole a later part belongs to; `null` forgets it. */
     ledgerWholes?: ReadonlyMap<string, string | null>;
+    /** Live-since instants to record. One a stream already has is kept. */
+    ledgerStreams?: readonly LedgerStream[];
   }): void {
     const insertEvent = this.db.prepare<[string, string, string, string]>(
       `INSERT INTO watch_events (kind, occurred_at, observed_at, payload) VALUES (?, ?, ?, ?)`,
@@ -247,6 +272,10 @@ export class WatchJournalStore {
     const forgetLedgerWhole = this.db.prepare<[string]>(
       "DELETE FROM item_ledger_wholes WHERE doc_id = ?",
     );
+    const putLedgerStream = this.db.prepare<[string, string, number]>(
+      `INSERT INTO item_ledger_streams (source_id, stream_id, live_since_ms) VALUES (?, ?, ?)
+         ON CONFLICT(source_id, stream_id) DO NOTHING`,
+    );
 
     this.db.transaction(() => {
       for (const event of batch.events) {
@@ -280,6 +309,9 @@ export class WatchJournalStore {
       for (const [docId, wholeDocId] of batch.ledgerWholes ?? []) {
         if (wholeDocId === null) forgetLedgerWhole.run(docId);
         else putLedgerWhole.run(docId, wholeDocId);
+      }
+      for (const stream of batch.ledgerStreams ?? []) {
+        putLedgerStream.run(stream.sourceId, stream.streamId, stream.liveSinceMs);
       }
     })();
   }
@@ -477,6 +509,18 @@ export class WatchJournalStore {
         "SELECT whole_doc_id FROM item_ledger_wholes WHERE doc_id = ?",
       )
       .get(docId)?.whole_doc_id;
+  }
+
+  /**
+   * The instant a source and stream's items count as live from, or `undefined`
+   * when the ledger has read no item declaration from that stream.
+   */
+  ledgerStream(sourceId: string, streamId: string): number | undefined {
+    return this.db
+      .prepare<[string, string], { live_since_ms: number }>(
+        "SELECT live_since_ms FROM item_ledger_streams WHERE source_id = ? AND stream_id = ?",
+      )
+      .get(sourceId, streamId)?.live_since_ms;
   }
 
   /**

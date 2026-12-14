@@ -47,23 +47,45 @@
  * ## When a difference is not news
  *
  * The ledger is always brought up to date; an event is written only for a
- * change that is happening now. Three cases are recorded in silence:
+ * change that is news. An item is announced as added when the ledger has never
+ * held it and all of these hold:
  *
- * - **The source is replaying its history** — a bootstrap, a resync, an import
- *   — as captured when the document arrived (`replaying-history.ts`).
- * - **The item was already in a document the ledger is reading for the first
- *   time.** A document the gateway held before the ledger read it is a source
- *   that has started declaring items over a body it had already sent. What
- *   that body held is history; what the write being read added to it is not.
- *   The two are told apart by time: an item written after the gateway last
- *   stored the document, before that write, cannot have been in what it held
- *   (see {@link ItemJournalMode.bodyHeldAtMs}). An item at or before that
- *   instant is taken as held, and so is every item of a first reading that
- *   comes with no such instant.
- * - **The item is older than {@link ITEM_NEWS_HORIZON_MS}.** A message from
- *   last year arriving today is history however it got here. This is the
- *   backstop for a replay the first two cannot see, such as the first page of a
- *   bootstrap, which arrives before the source has reported its phase.
+ * - **It was written after its stream went live.** The ledger keeps, for each
+ *   source and device stream, the instant its items count as live from
+ *   ({@link ItemJournalMode.liveSince}): in effect when the account was
+ *   connected. Everything a source holds from before that instant is history
+ *   however it arrives and whatever the source says it is doing — a first
+ *   sync, a resync, an import, a re-send after an upgrade. Everything written
+ *   after it is news, including a message that arrives while the source is
+ *   still walking its history. The instant is written once and never moves; it
+ *   outlives the source's documents, so an account removed and added back, or
+ *   resynced from scratch, has the same one.
+ * - **It was not in a body the gateway already held.** A document the gateway
+ *   held before the ledger first reads it is a source that has started
+ *   declaring items over a body it had already sent. What that body held is
+ *   history; what the write being read added to it is not. The two are told
+ *   apart by time: an item written after the gateway last stored the document,
+ *   before that write, cannot have been in what it held (see
+ *   {@link ItemJournalMode.bodyHeldAtMs}). An item at or before that instant
+ *   is taken as held, and so is every item of such a first reading that comes
+ *   with no such instant.
+ * - **It is not older than {@link ITEM_NEWS_HORIZON_MS}.** A message from last
+ *   year is not news however it got here.
+ *
+ * An edit is announced unless the item is older than the horizon, falls under
+ * the held-body rule, or was found while the source was replaying its history
+ * (`replaying-history.ts`): a bootstrap, a resync or an import that meets
+ * different words in a message has met a change of unknown age. The live-since
+ * instant does not apply to an edit: words that change today on a message from
+ * before the account was connected changed today.
+ *
+ * Both instants are the gateway's clock and an item's time is its source's.
+ * A source whose clock runs ahead of the gateway's by some seconds has that
+ * many seconds of history, counted back from the live-since instant, read as
+ * written after it; one whose clock runs behind has the messages of its first
+ * seconds read as history. Likewise a message written after the account was
+ * connected on its device but before the gateway first heard from it is
+ * history: the gateway cannot place an instant earlier than its first contact.
  *
  * A removal is always written: it exists so state kept about the item can be
  * dropped, and no source node fires on one.
@@ -86,14 +108,19 @@ import { itemAuthorResolver, type ItemAuthorResolver } from "./item-author.js";
 import { itemRowIn, itemRowsInSource, type ItemLayoutEntry } from "./item-reads.js";
 import { ledgerKey } from "./store.js";
 import type { Db } from "../data/types.js";
-import type { NewJournalEvent, WatchJournalStore, LedgerItem, LedgerItemKey } from "./store.js";
+import type {
+  NewJournalEvent,
+  WatchJournalStore,
+  LedgerItem,
+  LedgerItemKey,
+  LedgerStream,
+} from "./store.js";
 
 /**
  * How old an item may be and still be announced as added or edited.
  *
  * Long enough for a phone that was offline over a long weekend to deliver what
- * it missed; short enough that a source replaying its past announces at most
- * its last few days.
+ * it missed; short enough that a notification is still about something recent.
  */
 export const ITEM_NEWS_HORIZON_MS = 7 * 24 * 60 * 60_000;
 
@@ -131,10 +158,25 @@ export interface ItemJournalDocument {
 export interface ItemJournalMode {
   /** Whether this change created the document. */
   readonly created: boolean;
-  /** Whether the source was replaying its history when the document arrived. */
+  /**
+   * Whether the source was replaying its history when the document arrived.
+   * Silences an edit. Says nothing about whether an item is new.
+   */
   readonly replaying: boolean;
   /** When the change was captured; what the news horizon is measured from. */
   readonly capturedAtMs: number;
+  /**
+   * The instant to record as the stream's live-since when the ledger holds
+   * none: this is its first reading of an item declaration from the stream.
+   * Asked at most once per stream, and not at all for a stream the ledger
+   * already knows.
+   *
+   * The caller answers with the last time the gateway stored anything of the
+   * stream before the write being read, so that what the stream held until
+   * then is history and what the write added is not; or, for a stream the
+   * gateway held nothing of, with the time of that first write.
+   */
+  readonly liveSince: () => number;
   /** Whether the source's profile says its documents declare items. */
   readonly declaresItems: boolean;
   /**
@@ -180,6 +222,9 @@ export class ItemJournalBatch {
   private readonly documents = new Map<string, string | null>();
   /** The first part of the whole a later part belongs to; `null` forgets it. */
   private readonly wholes = new Map<string, string | null>();
+  /** Live-since instants by stream; those in `adopted` are this drain's to record. */
+  private readonly streams = new Map<string, number>();
+  private readonly adopted: LedgerStream[] = [];
   /** Documents already read in this drain: a second event about one finds nothing new. */
   private readonly read = new Set<string>();
   private readonly authors: ItemAuthorResolver;
@@ -200,7 +245,12 @@ export class ItemJournalBatch {
 
   /** Whether anything is waiting to be committed. */
   get dirty(): boolean {
-    return this.rows.size > 0 || this.documents.size > 0 || this.wholes.size > 0;
+    return (
+      this.rows.size > 0 ||
+      this.documents.size > 0 ||
+      this.wholes.size > 0 ||
+      this.adopted.length > 0
+    );
   }
 
   /** What to hand `WatchJournalStore.commit`. */
@@ -209,6 +259,7 @@ export class ItemJournalBatch {
     forgottenLedgerItems: LedgerItemKey[];
     ledgerDocuments: Map<string, string | null>;
     ledgerWholes: Map<string, string | null>;
+    ledgerStreams: LedgerStream[];
   } {
     const ledgerItems: LedgerItem[] = [];
     const forgottenLedgerItems: LedgerItemKey[] = [];
@@ -221,6 +272,7 @@ export class ItemJournalBatch {
       forgottenLedgerItems,
       ledgerDocuments: this.documents,
       ledgerWholes: this.wholes,
+      ledgerStreams: this.adopted,
     };
   }
 
@@ -256,6 +308,7 @@ export class ItemJournalBatch {
     if (head.items_hash === known) return { events, silent };
     this.read.add(docId);
     this.rememberWhole(docId);
+    const liveSince = this.liveSince(document.sourceId, document.streamId, mode);
 
     const current = this.db
       .prepare<[string], CurrentItem>(
@@ -306,7 +359,7 @@ export class ItemJournalBatch {
       });
       if (change === null) continue;
       if (
-        mode.replaying ||
+        (change === "added" ? item.at_ms <= liveSince : mode.replaying) ||
         item.at_ms < horizon ||
         (heldThrough !== null && item.at_ms <= heldThrough)
       ) {
@@ -408,6 +461,21 @@ export class ItemJournalBatch {
         },
       },
     };
+  }
+
+  /**
+   * The instant a stream's items count as live from: the ledger's, or the one
+   * this reading establishes when the ledger has none.
+   */
+  private liveSince(sourceId: string, streamId: string, mode: ItemJournalMode): number {
+    const key = `${sourceId}\u0000${streamId}`;
+    let liveSinceMs = this.streams.get(key) ?? this.store.ledgerStream(sourceId, streamId);
+    if (liveSinceMs === undefined) {
+      liveSinceMs = mode.liveSince();
+      this.adopted.push({ sourceId, streamId, liveSinceMs });
+    }
+    this.streams.set(key, liveSinceMs);
+    return liveSinceMs;
   }
 
   /** The event for one stored item, or null when its row vanished mid-drain. */
@@ -580,6 +648,7 @@ function instantOf(atMs: number): string | null {
 function documentFacts(document: ItemJournalDocument): {
   docId: string;
   sourceId: string;
+  streamId?: string;
   providerId: string;
   documentType: string | null;
   title: string;
@@ -591,6 +660,9 @@ function documentFacts(document: ItemJournalDocument): {
   return {
     docId: document.docId,
     sourceId: document.sourceId,
+    // Named only where a source has more than one: it is what keeps the same
+    // item id on two devices two items to a watch.
+    ...(document.streamId === "" ? {} : { streamId: document.streamId }),
     providerId: document.providerId,
     documentType: document.documentType,
     title: document.title,
