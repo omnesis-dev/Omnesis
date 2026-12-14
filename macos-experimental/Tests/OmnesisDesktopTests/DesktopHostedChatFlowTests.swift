@@ -477,7 +477,7 @@ final class ScriptedAgentFixture {
         self.url = url
     }
 
-    static func start(scriptName: String = "scripted-agent.mjs") async throws -> ScriptedAgentFixture {
+    static func start(scriptName: String = "scripted-agent.mjs", completeAnswer: Bool = false) async throws -> ScriptedAgentFixture {
         guard ["scripted-agent.mjs", "api-context-fixture.mjs"].contains(scriptName) else { throw Failure("Unknown owned HTTP fixture") }
         let macos = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = macos.appendingPathComponent(".node-fixture", isDirectory: true)
@@ -500,6 +500,7 @@ final class ScriptedAgentFixture {
         let process = Process(), closed = DispatchSemaphore(value: 0)
         process.executableURL = node
         process.arguments = [macos.appendingPathComponent("Tests/Support/" + scriptName).path]
+        if completeAnswer { process.arguments?.append("--complete-answer") }
         process.currentDirectoryURL = root
         process.environment = ["PATH": "/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path, "OMNESIS_GUI_FIXTURE_ROOT": root.path]
         process.standardInput = FileHandle.nullDevice

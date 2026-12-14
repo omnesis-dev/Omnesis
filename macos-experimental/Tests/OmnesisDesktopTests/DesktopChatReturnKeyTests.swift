@@ -15,7 +15,7 @@ final class DesktopChatReturnKeyTests: XCTestCase {
 
     private enum Phase: String {
         case materialize, ownedComposerReady, streamReady, typeDraft, sendEnabled, editorProof, returnDispatch
-        case firstResponse, completionRequest, completedAnswer, presentationRetirement, streamsRetired, finalStatus
+        case completedAnswer, presentationRetirement, streamsRetired, finalStatus
     }
 
     private enum Fact: String, CaseIterable {
@@ -64,7 +64,9 @@ final class DesktopChatReturnKeyTests: XCTestCase {
     }
 
     func testReturnInTheOwnedFocusedComposerSendsExactlyOneRealRequestAndCompletes() async throws {
-        let fixture = try await ScriptedAgentFixture.start()
+        // The server completes this turn without waiting for a partial frame to render.
+        // DesktopHostedChatFlowTests holds the answer open to exercise the live Stop control.
+        let fixture = try await ScriptedAgentFixture.start(completeAnswer: true)
         defer { fixture.writeEvidence(name: "hosted-return-http-status")
             fixture.stop()
         }
@@ -163,20 +165,14 @@ final class DesktopChatReturnKeyTests: XCTestCase {
             }
             NSApp.sendEvent(event)
             facts[.eventReturned] = true
-            phase = .firstResponse
-            try await wait {
-                let status = try await observedStatus(fixture.status())
-                return try status.sends == 1 && DesktopAccessibilityDriver.contains("The fictional", in: hosting)
-            }
-            XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-stop", in: hosting).isAccessibilityEnabled())
-            phase = .completionRequest
-            try await fixture.complete()
             phase = .completedAnswer
             try await wait {
                 try DesktopAccessibilityDriver.contains("Example reference: PROJECT-42", in: hosting) &&
                     (try? DesktopAccessibilityDriver.element("chat-stop", in: hosting)) == nil
             }
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("The fictional", in: hosting))
             let completed = try await observedStatus(fixture.status())
+            XCTAssertEqual(completed.creates, 1)
             XCTAssertEqual(completed.sends, 1)
             XCTAssertEqual(completed.cancels, 0)
             XCTAssertEqual(completed.unauthorized, 0)
