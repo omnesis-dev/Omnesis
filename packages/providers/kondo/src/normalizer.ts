@@ -6,15 +6,33 @@
  * Discord use, so search, the people graph and message counting treat a
  * LinkedIn conversation like any other messaging source.
  *
- * Kondo's messages carry no ids. A message is identified by what it is —
- * thread, instant, direction and text — which is stable across reads and is
- * what removes a message Kondo's cache hands back twice.
+ * Kondo's messages carry no ids and name their sender by display name only.
+ * Two identities are derived from what a message is:
+ *
+ *  - {@link messageId}, from thread, instant, direction and text, removes a
+ *    message Kondo's cache hands back twice.
+ *  - {@link itemIds}, from thread, instant and direction without the text,
+ *    names the item a message is declared as, so an edited message stays the
+ *    same item with different words. See there for what it cannot tell apart.
+ *
+ * A day too long for one document continues in further ones ("parts"):
+ * nothing is cut and nothing is left out.
  */
 
 import { createHash } from "node:crypto";
 import { cleanPersonName, computeContentHash, formatLid } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, personIdentifiers, renderItemizedParts } from "@omnesis/types";
 import { chatDayExternalId, utcDay } from "./types.js";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  ItemizedBlock,
+  ItemizedPart,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import type { KondoChat, KondoMessage, KondoParticipant } from "./types.js";
 
 export interface NormalizeContext {
@@ -27,8 +45,11 @@ export interface NormalizeContext {
   archived: boolean;
 }
 
-/** Longest day document rendered; a day past it ends with a count of what was left out. */
-const MAX_CONTENT_CHARS = 200_000;
+/**
+ * Longest body one document holds. A day past it continues in further
+ * documents; a single message longer than this gets a document to itself.
+ */
+export const MAX_PART_CHARS = 200_000;
 
 /** The platform half of the LinkedIn member lid, which `selfIdentity` names too. */
 export const LINKEDIN_LID_PLATFORM = "linkedin";
@@ -46,6 +67,33 @@ export function messageId(threadKey: string, message: KondoMessage): string {
     )
     .digest("hex")
     .slice(0, 24);
+}
+
+/**
+ * The item id of every message, in the order given (oldest first, as read).
+ *
+ * An id is a digest of thread, instant and direction. Messages that share all
+ * three are told apart by their position among themselves: the first keeps
+ * the bare digest, the next carry `:2`, `:3`. What follows from that:
+ *
+ *  - An edit keeps the id; only the item's fingerprint changes.
+ *  - A message Kondo re-dates is a different item.
+ *  - When several messages share an instant and a direction, deleting one, or
+ *    Kondo listing them in another order, moves the ids of the others.
+ */
+export function itemIds(threadKey: string, messages: readonly KondoMessage[]): string[] {
+  const seen = new Map<string, number>();
+  return messages.map((message) => {
+    const digest = createHash("sha256")
+      .update(
+        JSON.stringify([threadKey, new Date(message.time).toISOString(), message.self === true]),
+      )
+      .digest("hex")
+      .slice(0, 24);
+    const occurrence = (seen.get(digest) ?? 0) + 1;
+    seen.set(digest, occurrence);
+    return occurrence === 1 ? digest : `${digest}:${occurrence}`;
+  });
 }
 
 /** The public-profile handle of a `linkedin.com/in/<handle>` URL, lower-cased. */
@@ -106,6 +154,10 @@ interface Roster {
   /** LinkedIn member ids of the other people in the chat, where Kondo sent them. */
   otherProfileIds: string[];
   selfName?: string;
+  /** The owner's own entry in `people`, when the chat shows the owner at all. */
+  self?: PersonMention;
+  /** The entries of `people` that are not the owner. */
+  counterparts: PersonMention[];
 }
 
 /**
@@ -160,22 +212,64 @@ function roster(chat: KondoChat, messages: KondoMessage[], ownerUrn: string | un
     people.push({ role: "participant", name, allowPersonCreation: false });
   }
 
+  const counterparts = [...people];
+  let self: PersonMention | undefined;
   if (selfLids.size > 0 || selfName) {
     selfName ??= cleanPersonName([...selfSenders][0]);
-    people.unshift({
+    self = {
       role: "participant",
       ...(selfName ? { name: selfName } : {}),
       ...(selfLids.size ? { lids: [...selfLids] } : { isSelf: true }),
-    });
+    };
   } else if (messages.some((m) => m.self === true)) {
-    people.unshift({ role: "participant", isSelf: true });
+    self = { role: "participant", isSelf: true };
   }
-  return { people, others, otherProfileIds, selfName };
+  if (self) people.unshift(self);
+  return { people, others, otherProfileIds, selfName, ...(self ? { self } : {}), counterparts };
+}
+
+/** A message that renders a line, with what the line is made of. */
+interface RenderedMessage {
+  message: KondoMessage;
+  itemId: string;
+  /** The name the line shows. */
+  who: string;
+  text: string;
+}
+
+function declaredIdentifiers(mention: PersonMention | undefined): DocumentItemAuthor {
+  const identifiers = mention
+    ? personIdentifiers(mention)
+        .filter((identifier) => identifier.value.length <= DOCUMENT_ITEM_LIMITS.identifierChars)
+        .slice(0, DOCUMENT_ITEM_LIMITS.identifiers)
+    : [];
+  return identifiers.length > 0 ? { identifiers } : {};
 }
 
 /**
- * Render every UTC day of a chat from `fromDay` on (inclusive). Days that
- * render no message produce no document.
+ * Who wrote a message. The owner is identified as the chat's `people`
+ * identify them. Anyone else is known by display name alone, which names
+ * nobody for certain, so they carry identifiers only when the chat has
+ * exactly one other person, who must then be the sender; in a chat with
+ * several, an author is a name.
+ */
+function authorOf(r: RenderedMessage, people: Roster): DocumentItemAuthor | undefined {
+  const fits = (name: string | undefined): string | undefined =>
+    name && name.length <= DOCUMENT_ITEM_LIMITS.nameChars ? name : undefined;
+  if (r.message.self === true) {
+    const name = fits(cleanPersonName(r.message.sender ?? undefined) ?? people.selfName);
+    return { ...(name ? { name } : {}), ...declaredIdentifiers(people.self), isSelf: true };
+  }
+  const name = fits(personName(r.message.sender));
+  const only = people.counterparts.length === 1 ? people.counterparts[0] : undefined;
+  const author: DocumentItemAuthor = { ...(name ? { name } : {}), ...declaredIdentifiers(only) };
+  return author.name || author.identifiers ? author : undefined;
+}
+
+/**
+ * Render every UTC day of a chat from `fromDay` on (inclusive), each as one
+ * document or, past {@link MAX_PART_CHARS}, as several. Days that render no
+ * message produce no document.
  */
 export function normalizeChat(
   chat: KondoChat,
@@ -185,87 +279,106 @@ export function normalizeChat(
   const unique = new Map<string, KondoMessage>();
   for (const m of chat.messages) unique.set(messageId(chat.threadKey, m), m);
   const messages = [...unique.values()].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-  const byDay = new Map<string, KondoMessage[]>();
-  for (const m of messages) {
+  const ids = itemIds(chat.threadKey, messages);
+  const people = roster(chat, messages, ctx.ownerUrn);
+
+  const byDay = new Map<string, RenderedMessage[]>();
+  messages.forEach((m, index) => {
     const day = utcDay(Date.parse(m.time));
-    if (fromDay && day < fromDay) continue;
+    if (fromDay && day < fromDay) return;
+    const text = (m.text ?? "").trim();
+    if (!text) return;
+    const who =
+      m.self === true
+        ? (cleanPersonName(m.sender ?? undefined) ?? people.selfName ?? "You")
+        : (cleanPersonName(m.sender ?? undefined) ?? "Unknown");
+    const rendered: RenderedMessage = { message: m, itemId: ids[index]!, who, text };
     const bucket = byDay.get(day);
-    if (bucket) bucket.push(m);
-    else byDay.set(day, [m]);
-  }
+    if (bucket) bucket.push(rendered);
+    else byDay.set(day, [rendered]);
+  });
   if (byDay.size === 0) return [];
 
-  const people = roster(chat, messages, ctx.ownerUrn);
   const chatName = people.others.length > 0 ? people.others.join(", ") : "LinkedIn conversation";
   const labels = chat.labelKeys.map((k) => ctx.labels[k]).filter((n): n is string => !!n);
   const sourceUrl = chatUrl(chat.chatUrl);
   const docs: DocumentInput[] = [];
   for (const [day, dayMessages] of byDay) {
-    const doc = renderDay(chat, day, dayMessages, {
-      ctx,
-      people,
-      chatName,
-      labels,
-      sourceUrl,
-    });
-    if (doc) docs.push(doc);
+    docs.push(...renderDay(chat, day, dayMessages, { ctx, people, chatName, labels, sourceUrl }));
   }
   return docs;
+}
+
+interface Shared {
+  ctx: NormalizeContext;
+  people: Roster;
+  chatName: string;
+  labels: string[];
+  sourceUrl?: string;
+}
+
+/** A day's title on its first document; later documents say which part they are. */
+function partTitle(title: string, part: number): string {
+  return part <= 1 ? title : `${title} (part ${part})`;
 }
 
 function renderDay(
   chat: KondoChat,
   day: string,
-  messages: KondoMessage[],
-  shared: {
-    ctx: NormalizeContext;
-    people: Roster;
-    chatName: string;
-    labels: string[];
-    sourceUrl?: string;
-  },
-): DocumentInput | null {
-  const rendered = messages
-    .map((m) => {
-      const text = (m.text ?? "").trim();
-      if (!text) return null;
-      const who =
-        m.self === true
-          ? (cleanPersonName(m.sender ?? undefined) ?? shared.people.selfName ?? "You")
-          : (cleanPersonName(m.sender ?? undefined) ?? "Unknown");
-      return { message: m, line: `**${formatTime(m.time)}** ${who}: ${text}` };
-    })
-    .filter((r): r is { message: KondoMessage; line: string } => r !== null);
-  if (rendered.length === 0) return null;
-
-  const selfMessages = rendered.filter((r) => r.message.self === true);
-  const lastRendered = rendered[rendered.length - 1].message;
-  const lastSelf = selfMessages[selfMessages.length - 1]?.message;
-
+  rendered: RenderedMessage[],
+  shared: Shared,
+): DocumentInput[] {
   const title =
     shared.people.others.length > 0
       ? `LinkedIn chat with ${shared.chatName} — ${day}`
       : `LinkedIn chat — ${day}`;
-  const lines = [`# ${title}`, ""];
-  let length = lines[0].length + 1;
-  let shown = 0;
-  for (const { line } of rendered) {
-    if (length + line.length > MAX_CONTENT_CHARS) break;
-    lines.push(line);
-    length += line.length + 1;
-    shown++;
-  }
-  const omitted = rendered.length - shown;
-  if (omitted > 0) lines.push("", `_… ${omitted} more messages not shown_`);
-  const content = lines.join("\n");
+  const byItemId = new Map(rendered.map((r) => [r.itemId, r.message]));
+  const parts = renderItemizedParts({
+    externalId: chatDayExternalId(chat.threadKey, day),
+    maxChars: MAX_PART_CHARS,
+    separator: "\n",
+    header: (part) => `# ${partTitle(title, part)}\n\n`,
+    blocks: rendered.map((r): ItemizedBlock => {
+      const facts: DocumentItemFacts = { id: r.itemId, at: r.message.time };
+      const author = authorOf(r, shared.people);
+      if (author) facts.author = author;
+      if (r.message.self === true) facts.flags = ["fromSelf"];
+      return {
+        facts,
+        write: (w) => {
+          w.append(`**${formatTime(r.message.time)}** ${r.who}: `);
+          w.text(r.text);
+        },
+      };
+    }),
+  });
+  return parts.map((part) => partDocument(chat, day, title, part, byItemId, shared));
+}
+
+/** One document of a day. Its counts and times describe the messages it holds. */
+function partDocument(
+  chat: KondoChat,
+  day: string,
+  dayTitle: string,
+  part: ItemizedPart,
+  byItemId: ReadonlyMap<string, KondoMessage>,
+  shared: Shared,
+): DocumentInput {
+  const messages = part.items.items.map((item) => byItemId.get(item.id)!);
+  const selfMessages = messages.filter((m) => m.self === true);
+  const first = messages[0];
+  const last = messages[messages.length - 1];
+  const lastSelf = selfMessages[selfMessages.length - 1];
 
   return {
     providerId: shared.ctx.providerId,
     sourceId: shared.ctx.sourceId,
-    externalId: chatDayExternalId(chat.threadKey, day),
-    title,
-    content,
-    contentHash: computeContentHash(content),
+    externalId: part.externalId,
+    title: partTitle(dayTitle, part.continuation?.part ?? 1),
+    content: part.content,
+    contentHash: computeContentHash(part.content),
+    items: part.items,
+    ...(part.continuation ? { continuation: part.continuation } : {}),
     metadata: {
       ...(shared.sourceUrl ? { sourceUrl: shared.sourceUrl } : {}),
       documentType: "conversation",
@@ -276,7 +389,7 @@ function renderDay(
         conversationId: chat.threadKey,
         chatName: shared.chatName,
         isGroup: shared.people.others.length > 1,
-        messageCount: rendered.length,
+        messageCount: messages.length,
         participants: shared.people.others,
         labels: shared.labels,
         archived: shared.ctx.archived,
@@ -288,11 +401,11 @@ function renderDay(
         participantProfileIds: shared.people.otherProfileIds,
         direction: selfMessages.length === 0 ? "received" : "sent",
         selfMessageCount: selfMessages.length,
-        lastMessageFromSelf: lastRendered.self === true,
+        lastMessageFromSelf: last.self === true,
         ...(lastSelf ? { lastSelfMessageAt: new Date(lastSelf.time).toISOString() } : {}),
       },
     },
-    sourceCreatedAt: new Date(rendered[0].message.time).toISOString(),
-    sourceUpdatedAt: new Date(rendered[rendered.length - 1].message.time).toISOString(),
+    sourceCreatedAt: new Date(first.time).toISOString(),
+    sourceUpdatedAt: new Date(last.time).toISOString(),
   };
 }

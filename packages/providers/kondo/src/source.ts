@@ -10,7 +10,8 @@
  * watermark), or the start of the history window on a first sync. Every chat
  * listed above that floor is read with `read_chat` in small batches, and its
  * days from the floor's day onward are rendered whole, so a day that gained a
- * message is re-emitted complete. The watermark moves only when the cycle has
+ * message is re-emitted complete: every document of it, when the day is long
+ * enough to continue past one. The watermark moves only when the cycle has
  * read every chat it listed.
  *
  * One upstream step per `sync()` call — a status check, a listing page, or a

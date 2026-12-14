@@ -16,7 +16,9 @@
  * inside that window whose activity has not moved since the previous cycle are
  * skipped; every other chat above the floor is read, and its UTC days from the
  * floor's day onward are rendered whole, so a day that gained a message is
- * re-emitted complete. An account's watermark moves only when its walk has
+ * re-emitted complete: every document of it, when the day is long enough to
+ * continue past one. The gateway removes the documents a day no longer needs
+ * once it has shrunk. An account's watermark moves only when its walk has
  * read every chat it listed, and only while Beeper reports the account
  * connected.
  *

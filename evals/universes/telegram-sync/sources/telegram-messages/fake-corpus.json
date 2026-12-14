@@ -24,6 +24,12 @@
       "id": 5550100204,
       "firstName": "David",
       "lastName": "Lin"
+    },
+    {
+      "id": 5550100205,
+      "firstName": "Tide Table Bot",
+      "username": "tide_table_example_bot",
+      "isBot": true
     }
   ],
   "chats": [
@@ -181,6 +187,113 @@
           "at": "2026-03-12T08:00:00Z",
           "from": -1001500000002,
           "text": "The community garden opens on Sunday."
+        }
+      ]
+    },
+    {
+      "id": -4001500002,
+      "kind": "group",
+      "title": "Harbor cleanup crew",
+      "messages": [
+        {
+          "id": 201,
+          "at": "2026-03-14T09:00:00Z",
+          "from": 5550100203,
+          "text": "Low tide is at 07:40 on Sunday, so we start at the north slipway."
+        },
+        {
+          "id": 202,
+          "at": "2026-03-14T09:02:00Z",
+          "from": 5550100203,
+          "text": "Bring gloves 🧤 and the long grabbers 🦀"
+        },
+        {
+          "id": 203,
+          "at": "2026-03-14T09:10:00Z",
+          "from": 5550100201,
+          "text": "I can take the pier end. Who has the skip key?"
+        },
+        {
+          "id": 204,
+          "at": "2026-03-14T09:15:00Z",
+          "from": 5550100204,
+          "text": "鍵は私が持っています。九時に門を開けます。"
+        },
+        {
+          "id": 205,
+          "at": "2026-03-14T09:16:00Z",
+          "from": 5550100204,
+          "text": "המפתח אצלי — אפתח את השער בתשע"
+        },
+        {
+          "id": 206,
+          "at": "2026-03-14T09:30:00Z",
+          "from": 5550100205,
+          "text": "Tide table for Sunday: low 07:40, high 13:55."
+        },
+        {
+          "id": 207,
+          "at": "2026-03-15T08:05:00Z",
+          "from": 5550100203,
+          "text": "David has it, he opens the gate at nine.",
+          "replyTo": 203
+        },
+        {
+          "id": 208,
+          "at": "2026-03-15T08:06:00Z",
+          "from": 5550100203,
+          "text": "Meeting point is the south slipway, not the north one.",
+          "editedAt": "2026-03-15T08:20:00Z"
+        },
+        {
+          "id": 209,
+          "at": "2026-03-15T08:30:00Z",
+          "from": 5550100204,
+          "text": "Car park B is closed on Sunday morning.",
+          "forwardFrom": "Riverside Estate news"
+        },
+        {
+          "id": 210,
+          "at": "2026-03-15T08:45:00Z",
+          "from": 5550100201,
+          "text": "The skip, already half full",
+          "media": {
+            "kind": "photo",
+            "isViewOnce": false
+          }
+        },
+        {
+          "id": 211,
+          "at": "2026-03-15T09:00:00Z",
+          "from": 5550100204,
+          "text": "",
+          "media": {
+            "kind": "voice",
+            "fileId": "tg-file-david-voice",
+            "mimeType": "audio/ogg",
+            "durationSec": 7,
+            "isViewOnce": false,
+            "content": "I will bring the trolley and two spare bags."
+          }
+        },
+        {
+          "id": 212,
+          "at": "2026-03-16T18:00:00Z",
+          "from": 5550100201,
+          "text": "Thanks all, eleven bags in total."
+        },
+        {
+          "id": 213,
+          "at": "2026-03-16T18:02:00Z",
+          "from": 5550100203,
+          "text": "Best turnout yet 🎉",
+          "replyTo": 212
+        },
+        {
+          "id": 214,
+          "at": "2026-03-16T18:03:00Z",
+          "from": 5550100203,
+          "text": "Same time next month?"
         }
       ]
     }

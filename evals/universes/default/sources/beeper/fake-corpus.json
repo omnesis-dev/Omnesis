@@ -82,6 +82,125 @@
           "text": "Thanks for the introduction last month. The pricing notes you sent were useful."
         }
       ]
+    },
+    {
+      "id": "!whatsapp-example-hike:beeper.example",
+      "accountID": "whatsapp",
+      "title": "Ridge loop hike",
+      "type": "group",
+      "participants": ["self", "p_emma", "p_dave"],
+      "bots": { "trail": "Trail Conditions" },
+      "messages": [
+        {
+          "from": "p_emma",
+          "time": "2026-11-12T08:00:00.000Z",
+          "text": "Forecast for Sunday looks clear ☀️ Shall we do the ridge loop?"
+        },
+        {
+          "from": "p_emma",
+          "time": "2026-11-12T08:02:00.000Z",
+          "text": "It is about 14 km with a long descent at the end."
+        },
+        {
+          "key": "car-park",
+          "from": "self",
+          "time": "2026-11-12T08:10:00.000Z",
+          "text": "I am in. Which car park do we meet at?"
+        },
+        {
+          "from": "p_dave",
+          "time": "2026-11-12T08:15:00.000Z",
+          "text": "我可以带热茶和饼干。"
+        },
+        {
+          "from": "p_dave",
+          "time": "2026-11-12T08:16:00.000Z",
+          "text": "נפגשים בשמונה ליד השער"
+        },
+        {
+          "from": "trail",
+          "time": "2026-11-12T08:30:00.000Z",
+          "text": "Ridge loop: open. North col: icy above 900 m."
+        },
+        {
+          "from": "p_emma",
+          "time": "2026-11-12T08:40:00.000Z",
+          "text": "Ignore that, wrong group.",
+          "deleted": true
+        },
+        {
+          "from": "p_dave",
+          "time": "2026-11-13T07:30:00.000Z",
+          "text": "The upper car park, by the gate.",
+          "replyTo": "car-park"
+        },
+        {
+          "from": "p_dave",
+          "time": "2026-11-13T07:31:00.000Z",
+          "text": "Bring microspikes just in case.",
+          "edited": true
+        },
+        {
+          "from": "p_emma",
+          "time": "2026-11-13T07:45:00.000Z",
+          "text": "The map with the route marked",
+          "attachments": [{ "kind": "image", "fileName": "ridge-loop.png" }],
+          "reactions": ["👍", "👍", "❤️"]
+        },
+        {
+          "key": "running-late",
+          "from": "self",
+          "time": "2026-11-13T08:00:00.000Z",
+          "text": "",
+          "attachments": [
+            {
+              "kind": "voice",
+              "durationSec": 6,
+              "transcript": "Running ten minutes late, start without me if you must."
+            }
+          ]
+        },
+        {
+          "from": "p_emma",
+          "time": "2026-11-13T08:05:00.000Z",
+          "text": "No rush, we will wait.",
+          "replyTo": "running-late"
+        },
+        {
+          "key": "album",
+          "from": "self",
+          "time": "2026-11-14T19:00:00.000Z",
+          "text": "Great day out. Photos are in the shared album."
+        },
+        {
+          "from": "p_emma",
+          "time": "2026-11-14T19:05:00.000Z",
+          "text": "My legs disagree 😅"
+        },
+        {
+          "from": "p_emma",
+          "time": "2026-11-14T19:06:00.000Z",
+          "text": "Same again next month?"
+        },
+        {
+          "from": "p_dave",
+          "time": "2026-11-14T19:10:00.000Z",
+          "text": "Count me in.",
+          "replyTo": "album"
+        }
+      ]
+    },
+    {
+      "id": "!whatsapp-example-inventory:beeper.example",
+      "accountID": "whatsapp",
+      "participants": ["self", "p_dave"],
+      "generated": {
+        "startsAt": "2026-11-08T06:00:00.000Z",
+        "count": 1600,
+        "everySeconds": 30,
+        "from": ["p_dave", "self"],
+        "text": "Gear store count, shelf {n}: ropes checked and coiled, harness buckles inspected, quickdraws sorted by length, chalk restocked, helmets wiped down, and the sign-out sheet for shelf {n} matches what is physically on the shelf as of this count."
+      }
     }
   ],
   "postedLater": [

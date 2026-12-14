@@ -248,6 +248,7 @@ export class TelegramMessagesSource {
       sourceId: this.options.sourceId,
       ...(this.options.phoneRegion ? { phoneRegion: this.options.phoneRegion } : {}),
       ...(day.changedAt !== undefined ? { changedAt: day.changedAt } : {}),
+      ...(this.cutoffTs !== undefined ? { cutoffTs: this.cutoffTs } : {}),
     });
     const attachments = await this.media.extractAttachments(doc, context);
     // Every attachment the day still holds is in this render; the ledger

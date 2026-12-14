@@ -7,10 +7,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { loadUniverse, resetActiveUniverseCache } from "@omnesis/providers-synth-common";
-import type { DocumentInput } from "@omnesis/types";
+import { documentContinuationProblem, documentItemsProblem } from "@omnesis/types";
+import type { DocumentInput, DocumentItem } from "@omnesis/types";
 
 const OWNER = "900000101";
 const SOURCE_ID = `kondo:${OWNER}`;
+
+const LEO = "thread-example-leo";
+const LEO_DAYS = [`${LEO}:2026-11-12`, `${LEO}:2026-11-13`, `${LEO}:2026-11-14`];
+const AUDIT_DAY = "thread-example-audit:2026-11-07";
+const AUDIT_PARTS = [AUDIT_DAY, `${AUDIT_DAY}#part-2`, `${AUDIT_DAY}#part-3`];
 
 let configDir: string;
 beforeEach(() => {
@@ -106,6 +112,8 @@ test("runs the real source over the simulated server: chats, labels, archive, la
 
   const first = await cycle(instance, null);
   expect(first.documents.map((d) => d.externalId).sort()).toEqual([
+    ...AUDIT_PARTS,
+    ...LEO_DAYS,
     "thread-example-nora:2026-10-02",
     "thread-example-offsite:2026-11-15",
     "thread-example-sarah:2026-11-18",
@@ -144,4 +152,137 @@ test("runs the real source over the simulated server: chats, labels, archive, la
 
   await instance.dispose?.();
   expect((await load()).controller(SOURCE_ID)).toBeUndefined();
+});
+
+function itemsOf(doc: DocumentInput): DocumentItem[] {
+  return doc.items?.items ?? [];
+}
+
+/** The words an item's text range covers. */
+function words(doc: DocumentInput, item: DocumentItem): string {
+  return item.textStart === undefined ? "" : doc.content.slice(item.textStart, item.textEnd);
+}
+
+test("every chat day declares its messages, with authors a one-to-one chat can name", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const { instance } = await createSource();
+  const first = await cycle(instance, null);
+  for (const doc of first.documents) {
+    expect(documentItemsProblem(doc.content, doc.items), doc.externalId).toBeNull();
+    expect(itemsOf(doc).length, doc.externalId).toBe(doc.metadata.extra?.["messageCount"]);
+  }
+
+  const byId = new Map(first.documents.map((d) => [d.externalId, d]));
+  const day = byId.get(LEO_DAYS[0]!)!;
+  expect(itemsOf(day).map((item) => words(day, item))).toEqual([
+    "Morning John. The workshop room at Studio Northstar is free on the 24th, shall I hold it? 🗓️",
+    "Yes please, hold it.\nHalf a day is enough.",
+    "Held.",
+    "The confirmation code is NS-2411.",
+  ]);
+  expect(itemsOf(day).map((item) => [item.author?.name, item.author?.isSelf, item.flags])).toEqual([
+    ["Leo Martins", undefined, undefined],
+    ["John Smith", true, ["fromSelf"]],
+    ["Leo Martins", undefined, undefined],
+    ["Leo Martins", undefined, undefined],
+  ]);
+  // The two messages of one minute share everything an id is made of but their order.
+  expect(itemsOf(day)[3]!.id).toBe(`${itemsOf(day)[2]!.id}:2`);
+  expect(itemsOf(day)[0]!.author?.identifiers).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ value: expect.stringContaining("leo-martins") }),
+    ]),
+  );
+
+  const scripts = byId.get(LEO_DAYS[1]!)!;
+  expect(itemsOf(scripts).map((item) => words(scripts, item))).toEqual([
+    "Agenda draft: 自己紹介, then the roadmap review, then open questions.",
+    "Looks good 👍🏽 add a slot for the pricing discussion.",
+    "Added. The caterer replied: תודה רבה, מאושר ל-24.",
+  ]);
+
+  // In a group nothing ties a sender's name to one member: the name alone.
+  const group = byId.get("thread-example-offsite:2026-11-15")!;
+  expect(itemsOf(group).map((item) => [item.author?.name, item.author?.identifiers])).toEqual([
+    ["Leo Martins", undefined],
+    ["Nora Patel", undefined],
+    ["John Smith", expect.any(Array)],
+  ]);
+  await instance.dispose?.();
+});
+
+test("a day too long for one document continues in parts that lose no message", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const { instance } = await createSource();
+  const first = await cycle(instance, null);
+  const parts = AUDIT_PARTS.map((id) => first.documents.find((d) => d.externalId === id)!);
+
+  expect(parts.map((p) => p.continuation)).toEqual([
+    { of: AUDIT_DAY, part: 1, parts: 3 },
+    { of: AUDIT_DAY, part: 2, parts: 3 },
+    { of: AUDIT_DAY, part: 3, parts: 3 },
+  ]);
+  for (const part of parts) {
+    expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+    expect(documentItemsProblem(part.content, part.items)).toBeNull();
+    expect(part.content.length).toBeLessThanOrEqual(200_000);
+    expect(part.metadata.extra?.["messageCount"]).toBe(itemsOf(part).length);
+  }
+  expect(parts.map((p) => p.title)).toEqual([
+    "LinkedIn chat with Sarah Mendez, Leo Martins — 2026-11-07",
+    "LinkedIn chat with Sarah Mendez, Leo Martins — 2026-11-07 (part 2)",
+    "LinkedIn chat with Sarah Mendez, Leo Martins — 2026-11-07 (part 3)",
+  ]);
+
+  const items = parts.flatMap((part) => itemsOf(part).map((item) => ({ part, item })));
+  expect(items).toHaveLength(1600);
+  expect(new Set(items.map(({ item }) => item.id)).size).toBe(1600);
+  items.forEach(({ part, item }, index) => {
+    expect(words(part, item)).toContain(`candidate file ${index + 1}:`);
+  });
+  await instance.dispose?.();
+});
+
+test("a re-read chat keeps its messages' ids; an edit changes one fingerprint, a removal one item", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const { instance, ctrl } = await createSource();
+  const first = await cycle(instance, null);
+  const before = first.documents.find((d) => d.externalId === "thread-example-sarah:2026-11-19")!;
+  expect(itemsOf(before)).toHaveLength(1);
+
+  ctrl.postLater();
+  ctrl.server.edit(
+    "thread-example-sarah",
+    { self: false, time: "2026-11-19T14:30:00.000Z" },
+    "Great, I sent an invite for Thursday at 3:30pm.",
+  );
+  const second = await cycle(instance, first.cursor);
+  const edited = second.documents.find((d) => d.externalId === before.externalId)!;
+  expect(itemsOf(edited).map((item) => item.id)).toEqual([
+    itemsOf(before)[0]!.id,
+    expect.any(String),
+  ]);
+  expect(itemsOf(edited)[0]!.fingerprint).not.toBe(itemsOf(before)[0]!.fingerprint);
+  expect(words(edited, itemsOf(edited)[0]!)).toBe(
+    "Great, I sent an invite for Thursday at 3:30pm.",
+  );
+
+  // LinkedIn says nothing of a removal: the item is gone the next time its
+  // day is rendered, which is only a day the chat's new activity reaches.
+  const friday = second.documents.find((d) => d.externalId === "thread-example-sarah:2026-11-20")!;
+  ctrl.server.remove("thread-example-sarah", { self: false, time: "2026-11-20T16:40:00.000Z" });
+  ctrl.server.remove("thread-example-sarah", { self: true, time: "2026-11-19T15:10:00.000Z" });
+  ctrl.server.post("thread-example-sarah", {
+    sender: "John Smith",
+    self: true,
+    time: "2026-11-20T17:05:00.000Z",
+    text: "Friday at 10 works.",
+  });
+  const third = await cycle(instance, second.cursor);
+  expect(third.documents.map((d) => d.externalId)).toEqual([friday.externalId]);
+  const shrunk = third.documents[0]!;
+  expect(itemsOf(shrunk).map((item) => words(shrunk, item))).toEqual(["Friday at 10 works."]);
+  expect(itemsOf(shrunk)[0]!.id).not.toBe(itemsOf(friday)[0]!.id);
+  expect(documentItemsProblem(shrunk.content, shrunk.items)).toBeNull();
+  await instance.dispose?.();
 });

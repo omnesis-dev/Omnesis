@@ -10,8 +10,13 @@
  * networks apart on a document is `extra.network` (Beeper's display name, for
  * example "LinkedIn"), `extra.bridgeType` (Beeper's stable bridge key) and the
  * first tag, which is the network name lower-cased with dashes.
+ *
+ * Every rendered message is declared as an item of its document. A day too
+ * long for one document continues in further ones ("parts"): nothing is cut
+ * and nothing is left out.
  */
 
+import { createHash } from "node:crypto";
 import {
   cleanPersonName,
   computeContentHash,
@@ -20,8 +25,20 @@ import {
   isNonIdentifyingEmail,
   normalizePhone,
 } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, personIdentifiers, renderItemizedParts } from "@omnesis/types";
 import { chatDayExternalId, utcDay } from "./types.js";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  DocumentItemFlag,
+  ItemizedBlock,
+  ItemizedPart,
+  ItemWriter,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import type {
   BeeperAccount,
   BeeperAttachment,
@@ -39,11 +56,22 @@ export interface NormalizeContext {
   phoneRegion?: string;
 }
 
-/** Longest day document rendered; a day past it ends with a count of what was left out. */
-const MAX_CONTENT_CHARS = 200_000;
+/**
+ * Longest body one document holds. A day past it continues in further
+ * documents; a single message longer than this gets a document to itself.
+ */
+export const MAX_PART_CHARS = 200_000;
 
-/** Longest single message rendered; the rest is cut with a marker. */
-const MAX_MESSAGE_CHARS = 20_000;
+/**
+ * The id of a message's item: Beeper's message id, scoped by its chat since
+ * nothing says a bridge's ids are unique across chats. An id too long to
+ * declare is replaced by a digest of itself, which is as stable.
+ */
+export function beeperItemId(chatId: string, messageId: string): string {
+  const id = `${chatId}:${messageId}`;
+  if (id.length <= DOCUMENT_ITEM_LIMITS.idChars) return id;
+  return `sha256:${createHash("sha256").update(id).digest("hex")}`;
+}
 
 /** The platform half of the lid a Beeper user id is filed under. */
 export const BEEPER_LID_PLATFORM = "beeper";
@@ -264,13 +292,17 @@ function attachmentKind(a: BeeperAttachment): string {
   return "file";
 }
 
-/** `[image: plan.png]`, or a voice note's transcription where Beeper made one. */
-function describeAttachment(a: BeeperAttachment): string {
+/** `[image: plan.png]`: what stands in the body for an attachment's file. */
+function attachmentPlaceholder(a: BeeperAttachment): string {
   const parts = [attachmentKind(a)];
   if (typeof a.duration === "number" && a.duration > 0) parts.push(formatDuration(a.duration));
   const label = a.fileName?.trim() ? `${parts.join(" ")}: ${a.fileName.trim()}` : parts.join(" ");
-  const spoken = a.transcription?.transcription.trim();
-  return spoken ? `[${label}] ${spoken}` : `[${label}]`;
+  return `[${label}]`;
+}
+
+/** What a voice note says, where Beeper transcribed it. */
+function spokenText(a: BeeperAttachment): string {
+  return a.transcription?.transcription.trim() ?? "";
 }
 
 /** A tag, or a character entity: what marks a message body as HTML rather than plain text. */
@@ -281,8 +313,7 @@ function messageText(message: BeeperMessage): string {
   const raw = (message.text ?? "").trim();
   const text = MARKUP.test(raw) ? htmlToMarkdown(raw).trim() : raw;
   const title = message.fullTitle?.trim();
-  const body = title && !text.includes(title) ? [title, text].filter(Boolean).join("\n") : text;
-  return body.length > MAX_MESSAGE_CHARS ? `${body.slice(0, MAX_MESSAGE_CHARS)}…` : body;
+  return title && !text.includes(title) ? [title, text].filter(Boolean).join("\n") : text;
 }
 
 function reactionSummary(reactions: string[]): string {
@@ -305,9 +336,96 @@ function compareMessages(a: BeeperMessage, b: BeeperMessage): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/** A message that renders a line, with what the line is made of. */
+interface RenderedMessage {
+  message: BeeperMessage;
+  itemId: string;
+  /** The name the line shows. */
+  who: string;
+  text: string;
+}
+
+function renderedMessage(
+  chat: BeeperChat,
+  message: BeeperMessage,
+  people: Roster,
+): RenderedMessage | null {
+  const text = messageText(message);
+  if (!text && message.attachments.length === 0) return null;
+  const who = message.isSender
+    ? (people.selfName ?? "You")
+    : (personName(message.senderName) ??
+      (message.senderID ? people.names.get(message.senderID) : undefined) ??
+      "Unknown");
+  return { message, itemId: beeperItemId(chat.id, message.id), who, text };
+}
+
 /**
- * Render every UTC day of a chat from `fromDay` on (inclusive). Days that
- * render no message produce no document.
+ * Write one message's line through `w`: time, name, attachment placeholders
+ * and the edit and reaction markers with `append`, the sender's own words
+ * with `text`. The words are the message's text; a message without text whose
+ * first attachment is a transcribed voice note has that transcript as its
+ * words. Any further transcript is shown after its placeholder.
+ */
+function writeMessage(w: ItemWriter, r: RenderedMessage): void {
+  const { message, text } = r;
+  w.append(`**${formatTime(message.time)}** ${r.who}: `);
+  w.text(text);
+  message.attachments.forEach((attachment, index) => {
+    const lead = text || index > 0 ? " " : "";
+    w.append(`${lead}${attachmentPlaceholder(attachment)}`);
+    const spoken = spokenText(attachment);
+    if (!spoken) return;
+    w.append(" ");
+    if (!text && index === 0) w.text(spoken);
+    else w.append(spoken);
+  });
+  if (message.edited) w.append(" _(edited)_");
+  w.append(reactionSummary(message.reactions));
+}
+
+/** Everything a message says: its text and every voice note's transcript. */
+function wordsOf(r: RenderedMessage): string[] {
+  return [r.text, ...r.message.attachments.map(spokenText)].filter((piece) => piece.length > 0);
+}
+
+/** A name short enough to declare, unless it is a stand-in for no name. */
+function declaredName(name: string | undefined): string | undefined {
+  return name && name.length <= DOCUMENT_ITEM_LIMITS.nameChars ? name : undefined;
+}
+
+/**
+ * Who wrote a message, identified the way the day's `people` identify them:
+ * the owner by `isSelf`, anyone else by the identifiers of their mention. A
+ * bot is software and carries a name only.
+ */
+function authorOf(r: RenderedMessage, people: Roster): DocumentItemAuthor | undefined {
+  const { message } = r;
+  if (message.isSender) {
+    const name = declaredName(people.selfName);
+    return { ...(name ? { name } : {}), isSelf: true };
+  }
+  const name = declaredName(r.who === "Unknown" ? undefined : r.who);
+  if (message.senderID && people.bots.has(message.senderID)) {
+    return { ...(name ? { name } : {}), kind: "agent" };
+  }
+  const mention = message.senderID ? people.mentions.get(message.senderID) : undefined;
+  const identifiers = mention
+    ? personIdentifiers(mention)
+        .filter((identifier) => identifier.value.length <= DOCUMENT_ITEM_LIMITS.identifierChars)
+        .slice(0, DOCUMENT_ITEM_LIMITS.identifiers)
+    : [];
+  if (!name && identifiers.length === 0) return undefined;
+  return { ...(name ? { name } : {}), ...(identifiers.length > 0 ? { identifiers } : {}) };
+}
+
+/**
+ * Render every UTC day of a chat from `fromDay` on (inclusive), each as one
+ * document or, past {@link MAX_PART_CHARS}, as several. Days that render no
+ * message produce no document.
+ *
+ * `rawMessages` may reach back before `fromDay`: a reply to one of those
+ * names its parent in that earlier day's document.
  */
 export function normalizeChat(
   chat: BeeperChat,
@@ -319,17 +437,22 @@ export function normalizeChat(
   for (const message of rawMessages) unique.set(message.id, message);
   const messages = [...unique.values()].filter(isContent).sort(compareMessages);
 
-  const byDay = new Map<string, BeeperMessage[]>();
+  const people = roster(chat, messages, ctx);
+  const byDay = new Map<string, RenderedMessage[]>();
+  /** Every message that has a line, on any day, by Beeper message id. */
+  const lines = new Map<string, RenderedMessage>();
   for (const message of messages) {
+    const rendered = renderedMessage(chat, message, people);
+    if (!rendered) continue;
+    lines.set(message.id, rendered);
     const day = utcDay(message.time);
     if (fromDay && day < fromDay) continue;
     const bucket = byDay.get(day);
-    if (bucket) bucket.push(message);
-    else byDay.set(day, [message]);
+    if (bucket) bucket.push(rendered);
+    else byDay.set(day, [rendered]);
   }
   if (byDay.size === 0) return [];
 
-  const people = roster(chat, messages, ctx);
   const network = chat.network ?? ctx.account?.network?.trim() ?? undefined;
   const shared: Shared = {
     ctx,
@@ -342,10 +465,68 @@ export function normalizeChat(
         : (chat.title ?? "Conversation"),
     tags: [...new Set([networkTag(network), ...chat.labels].filter((t): t is string => !!t))],
   };
+
+  const factsOf = (r: RenderedMessage): DocumentItemFacts => {
+    const facts: DocumentItemFacts = { id: r.itemId, at: r.message.time };
+    const author = authorOf(r, people);
+    if (author) facts.author = author;
+    const flags: DocumentItemFlag[] = [];
+    if (author?.isSelf) flags.push("fromSelf");
+    if (author?.kind === "agent") flags.push("automated");
+    const linked = r.message.linkedMessageID;
+    const parent = linked && linked !== r.message.id ? lines.get(linked) : undefined;
+    if (parent) {
+      // Which document holds the parent is settled once every day is split.
+      facts.parent = { id: parent.itemId };
+      if (parent.message.isSender) flags.push("repliesToSelf");
+    }
+    if (r.message.edited) flags.push("edited");
+    if (flags.length > 0) facts.flags = flags;
+    // Taken over every word the message shows, since a transcript can sit
+    // outside the text range.
+    facts.fingerprintOf = wordsOf(r).join("\n");
+    return facts;
+  };
+
+  const days = [...byDay].map(([day, dayMessages]) => ({
+    day,
+    title: dayTitle(chat, day, shared),
+    parts: [] as ItemizedPart[],
+    messages: dayMessages,
+  }));
+  /** The document each item of a rendered day is in. */
+  const holder = new Map<string, string>();
+  for (const entry of days) {
+    entry.parts = renderItemizedParts({
+      externalId: chatDayExternalId(chat.id, entry.day),
+      maxChars: MAX_PART_CHARS,
+      separator: "\n",
+      header: (part) => `# ${partTitle(entry.title, part)}\n\n`,
+      blocks: entry.messages.map((r): ItemizedBlock => ({
+        facts: factsOf(r),
+        write: (w) => writeMessage(w, r),
+      })),
+    });
+    for (const part of entry.parts) {
+      for (const item of part.items.items) holder.set(item.id, part.externalId);
+    }
+  }
+
+  const byItemId = new Map([...lines.values()].map((r) => [r.itemId, r]));
   const docs: DocumentInput[] = [];
-  for (const [day, dayMessages] of byDay) {
-    const doc = renderDay(chat, day, dayMessages, shared);
-    if (doc) docs.push(doc);
+  for (const entry of days) {
+    for (const part of entry.parts) {
+      for (const item of part.items.items) {
+        if (!item.parent) continue;
+        // A parent on a day this call does not render is named by that day's
+        // first document: how such a day is split is not known from here.
+        const parent = byItemId.get(item.parent.id)!;
+        const at =
+          holder.get(item.parent.id) ?? chatDayExternalId(chat.id, utcDay(parent.message.time));
+        if (at !== part.externalId) item.parent.externalId = at;
+      }
+      docs.push(partDocument(chat, entry.day, entry.title, part, byItemId, shared));
+    }
   }
   return docs;
 }
@@ -358,72 +539,48 @@ interface Shared {
   tags: string[];
 }
 
-function renderDay(
-  chat: BeeperChat,
-  day: string,
-  messages: BeeperMessage[],
-  shared: Shared,
-): DocumentInput | null {
-  let attachmentCount = 0;
-  const rendered = messages
-    .map((message) => {
-      const pieces = [messageText(message), ...message.attachments.map(describeAttachment)].filter(
-        (piece) => piece.length > 0,
-      );
-      if (pieces.length === 0) return null;
-      attachmentCount += message.attachments.length;
-      const who = message.isSender
-        ? (shared.people.selfName ?? "You")
-        : (personName(message.senderName) ??
-          (message.senderID ? shared.people.names.get(message.senderID) : undefined) ??
-          "Unknown");
-      const edited = message.edited ? " _(edited)_" : "";
-      return {
-        message,
-        line: `**${formatTime(message.time)}** ${who}: ${pieces.join(" ")}${edited}${reactionSummary(message.reactions)}`,
-      };
-    })
-    .filter((r): r is { message: BeeperMessage; line: string } => r !== null);
-  if (rendered.length === 0) return null;
-
-  const selfMessages = rendered.filter((r) => r.message.isSender);
-  const last = rendered[rendered.length - 1].message;
-  const lastSelf = selfMessages[selfMessages.length - 1]?.message;
-
+function dayTitle(chat: BeeperChat, day: string, shared: Shared): string {
   const label = shared.network ? `${shared.network} ` : "";
-  const title = chat.isGroup
+  return chat.isGroup
     ? `${label}group chat ${shared.chatName} — ${day}`
     : `${label}chat with ${shared.chatName} — ${day}`;
-  const lines = [`# ${title}`, ""];
-  let length = lines[0].length + 1;
-  let shown = 0;
-  for (const { line } of rendered) {
-    if (length + line.length > MAX_CONTENT_CHARS) break;
-    lines.push(line);
-    length += line.length + 1;
-    shown++;
-  }
-  const omitted = rendered.length - shown;
-  if (omitted > 0) lines.push("", `_… ${omitted} more messages not shown_`);
-  const content = lines.join("\n");
+}
+
+/** A day's title on its first document; later documents say which part they are. */
+function partTitle(title: string, part: number): string {
+  return part <= 1 ? title : `${title} (part ${part})`;
+}
+
+/** One document of a day. Its counts and times describe the messages it holds. */
+function partDocument(
+  chat: BeeperChat,
+  day: string,
+  dayTitleText: string,
+  part: ItemizedPart,
+  byItemId: ReadonlyMap<string, RenderedMessage>,
+  shared: Shared,
+): DocumentInput {
+  const messages = part.items.items.map((item) => byItemId.get(item.id)!.message);
+  const selfMessages = messages.filter((message) => message.isSender);
+  const first = messages[0];
+  const last = messages[messages.length - 1];
+  const lastSelf = selfMessages[selfMessages.length - 1];
   const bridgeType = shared.ctx.account?.bridge?.type?.trim();
 
   return {
     providerId: shared.ctx.providerId,
     sourceId: shared.ctx.sourceId,
-    externalId: chatDayExternalId(chat.id, day),
-    title,
-    content,
-    contentHash: computeContentHash(content),
+    externalId: part.externalId,
+    title: partTitle(dayTitleText, part.continuation?.part ?? 1),
+    content: part.content,
+    contentHash: computeContentHash(part.content),
+    items: part.items,
+    ...(part.continuation ? { continuation: part.continuation } : {}),
     metadata: {
       // Beeper documents no link that opens one chat, so none is invented.
       documentType: "conversation",
       tags: shared.tags,
-      people: peopleOfDay(
-        chat,
-        rendered.map((r) => r.message),
-        shared.people,
-      ),
+      people: peopleOfDay(chat, messages, shared.people),
       extra: {
         chatId: chat.id,
         conversationId: chat.id,
@@ -432,8 +589,8 @@ function renderDay(
         ...(bridgeType ? { bridgeType } : {}),
         accountId: chat.accountID,
         isGroup: chat.isGroup,
-        messageCount: rendered.length,
-        attachmentCount,
+        messageCount: messages.length,
+        attachmentCount: messages.reduce((sum, message) => sum + message.attachments.length, 0),
         participants: shared.people.others,
         participantIds: shared.people.otherIds,
         labels: chat.labels,
@@ -446,7 +603,7 @@ function renderDay(
         ...(lastSelf ? { lastSelfMessageAt: new Date(lastSelf.time).toISOString() } : {}),
       },
     },
-    sourceCreatedAt: new Date(rendered[0].message.time).toISOString(),
+    sourceCreatedAt: new Date(first.time).toISOString(),
     sourceUpdatedAt: new Date(last.time).toISOString(),
   };
 }

@@ -24,10 +24,15 @@ import {
   isNonIdentifyingEmail,
   transcriptionPlaceholderNote,
 } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
 import { servicePhrase } from "./message-extractor.js";
 import { telegramLinks } from "./links.js";
 import type {
   DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  DocumentItemFlag,
+  ItemWriter,
   PersonIdentifier,
   PersonMention,
   ProviderId,
@@ -58,6 +63,11 @@ export interface DayRenderInput {
   phoneRegion?: string;
   /** Unix seconds the day last changed after it was archived, deleted messages included. */
   changedAt?: number;
+  /**
+   * Unix seconds before which no message is published. A reply to a message
+   * older than it names no parent, since no document holds that message.
+   */
+  cutoffTs?: number;
 }
 
 type PhoneRegion = Parameters<typeof extractPhonesFromText>[1];
@@ -100,11 +110,25 @@ export function dayExternalId(chatId: number, date: string): string {
 }
 
 /**
+ * The id of a message's item. Telegram numbers messages per chat (and shares
+ * one sequence across private chats and basic groups), so the chat scopes it.
+ */
+export function telegramItemId(chatId: number, msgId: number): string {
+  return `${chatId}:${msgId}`;
+}
+
+/** The UTC calendar day a unix-seconds timestamp falls on, `YYYY-MM-DD`. */
+function utcDate(ts: number): string {
+  return new Date(ts * 1000).toISOString().slice(0, 10);
+}
+
+/**
  * Bumped when a day's rendering changes for the same archive rows, so an
  * archive opened by a newer build re-renders the days an older one published.
  * 2: clock times in the host's local time instead of UTC.
+ * 3: every message is declared as an item of its day.
  */
-export const RENDER_REVISION = 2;
+export const RENDER_REVISION = 3;
 
 /**
  * `HH:MM` in the collector host's local time, as WhatsApp's day documents
@@ -166,9 +190,77 @@ export function normalizeDayChat(input: DayRenderInput): DocumentInput {
 
   const topicOf = (m: StoredMessage): string | undefined =>
     m.topicId !== undefined ? input.topics?.get(m.topicId) : undefined;
-  const lines = [`# ${chat.title} — ${date}`, ""];
-  for (const m of messages) lines.push(renderMessage(m, senderName, replies, topicOf(m)));
-  const content = lines.join("\n");
+
+  const isSelf = (m: Pick<StoredMessage, "outgoing" | "senderId">): boolean =>
+    m.outgoing || m.senderId === self.id;
+  const selfIdentifiers: PersonIdentifier[] = [
+    { kind: "lid", value: `${TELEGRAM_LID_PREFIX}:${self.id}` },
+    ...(self.phoneE164 ? [{ kind: "phone" as const, value: self.phoneE164 }] : []),
+  ];
+
+  /** Who wrote a message, as the day's `people` identify them. */
+  const authorOf = (m: StoredMessage): DocumentItemAuthor | undefined => {
+    const shown = senderName(m);
+    const name =
+      shown !== "Unknown" && shown.length <= DOCUMENT_ITEM_LIMITS.nameChars ? shown : undefined;
+    if (isSelf(m)) return { name: "You", identifiers: selfIdentifiers, isSelf: true };
+    const user = m.senderId !== undefined ? users.get(m.senderId) : undefined;
+    if (user?.isBot) return { ...(name ? { name } : {}), kind: "agent" };
+    // A deleted account, a channel or anonymous admin posting as the chat and
+    // Telegram's own service account are not people: a name and nothing else.
+    const person =
+      m.senderId !== undefined &&
+      m.senderId > 0 &&
+      m.senderId !== TELEGRAM_SERVICE_USER_ID &&
+      !user?.isDeleted;
+    if (!person) return name ? { name } : undefined;
+    return {
+      ...(name ? { name } : {}),
+      identifiers: telegramPersonIdentifiers(m.senderId!, users),
+    };
+  };
+
+  const inDay = new Set(messages.map((m) => m.msgId));
+  const factsOf = (m: StoredMessage): DocumentItemFacts => {
+    const facts: DocumentItemFacts = {
+      id: telegramItemId(chat.chatId, m.msgId),
+      at: m.ts * 1000,
+    };
+    // A service line is the platform's: no author, and the action is all
+    // that can change about it.
+    if (m.service) return { ...facts, flags: ["system"], fingerprintOf: m.service };
+    const author = authorOf(m);
+    if (author) facts.author = author;
+    const flags: DocumentItemFlag[] = [];
+    if (author?.isSelf) flags.push("fromSelf");
+    if (author?.kind === "agent") flags.push("automated");
+    const target =
+      m.replyToId !== undefined && m.replyToId !== m.msgId ? replies.get(m.replyToId) : undefined;
+    if (target) {
+      if (isSelf(target)) flags.push("repliesToSelf");
+      const id = telegramItemId(chat.chatId, target.msgId);
+      const targetDate = utcDate(target.ts);
+      if (inDay.has(target.msgId)) {
+        facts.parent = { id };
+      } else if (
+        targetDate !== date &&
+        (input.cutoffTs === undefined || target.ts >= input.cutoffTs)
+      ) {
+        facts.parent = { id, externalId: dayExternalId(chat.chatId, targetDate) };
+      }
+    }
+    if (m.editTs) flags.push("edited");
+    if (flags.length > 0) facts.flags = flags;
+    return facts;
+  };
+
+  const out = new ItemizedText();
+  out.append(`# ${chat.title} — ${date}\n`);
+  for (const m of messages) {
+    out.append("\n");
+    out.item(factsOf(m), (w) => writeMessage(w, m, senderName, replies, topicOf(m)));
+  }
+  const { content, items } = out.finish();
   // The forum topics the day's messages were posted in, in order of first appearance.
   const topics = [...new Set(messages.flatMap((m) => topicOf(m) ?? []))];
 
@@ -245,6 +337,9 @@ export function normalizeDayChat(input: DayRenderInput): DocumentInput {
     title: `${chat.title} — ${date}`,
     content,
     contentHash: computeContentHash(content),
+    // A declaration past the bound is refused whole, so a day with more
+    // messages than one document may declare goes out without one.
+    ...(items.items.length <= DOCUMENT_ITEM_LIMITS.items ? { items } : {}),
     metadata: {
       documentType: "conversation",
       tags: isGroup ? ["group"] : [],
@@ -270,28 +365,35 @@ export function normalizeDayChat(input: DayRenderInput): DocumentInput {
 }
 
 /**
- * A message's media placeholder. A transcribed voice note carries its text
- * after the placeholder, so it is searchable; one without says why.
+ * The placeholder of media that carries no transcript; a voice note's says
+ * why it has none.
  */
 function messagePlaceholder(m: StoredMessage): string | undefined {
   const media = m.media!;
-  if (media.kind !== "voice") return mediaPlaceholder(media);
-  const transcript = m.transcript?.trim();
-  const base = mediaPlaceholder(media)!;
-  if (transcript) return `${base}: ${transcript}`;
-  if (!m.transcription) return base;
-  return `${base.slice(0, -1)} — ${transcriptionPlaceholderNote(m.transcription)}]`;
+  if (media.kind !== "voice" || !m.transcription) return mediaPlaceholder(media);
+  return `${mediaPlaceholder(media)!.slice(0, -1)} — ${transcriptionPlaceholderNote(m.transcription)}]`;
 }
 
-function renderMessage(
+/**
+ * Write one message's line through `w`: the reply preview, time, topic tag,
+ * sender, forward origin, media placeholder and edit marker with `append`,
+ * the sender's own words with `text`. A voice note's transcript and the
+ * message's text are words; when a message has both they are one run, the
+ * space between them included.
+ */
+function writeMessage(
+  w: ItemWriter,
   m: StoredMessage,
   senderName: (m: Pick<StoredMessage, "outgoing" | "senderId" | "senderName">) => string,
   replies: ReadonlyMap<number, StoredMessage>,
   topic: string | undefined,
-): string {
+): void {
   const time = topic ? `**${formatTime(m.ts)}** [#${topic}]` : `**${formatTime(m.ts)}**`;
   const sender = senderName(m);
-  if (m.service) return `${time} _${sender} ${servicePhrase(m.service)}_`;
+  if (m.service) {
+    w.append(`${time} _${sender} ${servicePhrase(m.service)}_`);
+    return;
+  }
 
   let quote = "";
   const target = m.replyToId !== undefined ? replies.get(m.replyToId) : undefined;
@@ -299,12 +401,34 @@ function renderMessage(
     const quoted = target.text.split("\n")[0] || (target.media && mediaPlaceholder(target.media));
     if (quoted) quote = `> _${senderName(target)}: ${quoted}_\n`;
   }
+  w.append(`${quote}${time} ${sender}: `);
 
-  const parts: string[] = [];
-  if (m.forwardFrom) parts.push(`(forwarded from ${m.forwardFrom})`);
-  const placeholder = m.media ? messagePlaceholder(m) : undefined;
-  if (placeholder) parts.push(placeholder);
-  if (m.text) parts.push(m.text);
-  const edited = m.editTs ? " (edited)" : "";
-  return `${quote}${time} ${sender}: ${parts.join(" ")}${edited}`;
+  // Pieces are separated by one space; `wrote` says whether one came before.
+  let wrote = false;
+  let spoke = false;
+  if (m.forwardFrom) {
+    w.append(`(forwarded from ${m.forwardFrom})`);
+    wrote = true;
+  }
+  if (m.media) {
+    const transcript = m.media.kind === "voice" ? m.transcript?.trim() : undefined;
+    if (transcript) {
+      w.append(`${wrote ? " " : ""}${mediaPlaceholder(m.media)!}: `);
+      w.text(transcript);
+      wrote = true;
+      spoke = true;
+    } else {
+      const placeholder = messagePlaceholder(m);
+      if (placeholder) {
+        w.append(`${wrote ? " " : ""}${placeholder}`);
+        wrote = true;
+      }
+    }
+  }
+  if (m.text) {
+    if (spoke) w.text(" ");
+    else if (wrote) w.append(" ");
+    w.text(m.text);
+  }
+  if (m.editTs) w.append(" (edited)");
 }

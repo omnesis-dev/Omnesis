@@ -7,13 +7,26 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { loadUniverse, resetActiveUniverseCache } from "@omnesis/providers-synth-common";
-import type { DocumentInput } from "@omnesis/types";
+import { documentContinuationProblem, documentItemsProblem } from "@omnesis/types";
+import type { DocumentInput, DocumentItem } from "@omnesis/types";
 
 /** One source per network the fixture's Beeper has connected. */
 const ACCOUNTS = ["linkedin", "instagramgo", "whatsapp"];
 const ACCOUNT = "linkedin";
 const SOURCE_ID = `beeper:${ACCOUNT}`;
 const JANE_CHAT = "!linkedin-example-jane:beeper.example";
+const HIKE = "!whatsapp-example-hike:beeper.example";
+const INVENTORY = "!whatsapp-example-inventory:beeper.example";
+/** Every document the WhatsApp network's first sync emits, newest chat first. */
+const WHATSAPP_FIRST_SYNC = [
+  `${HIKE}:2026-11-12`,
+  `${HIKE}:2026-11-13`,
+  `${HIKE}:2026-11-14`,
+  "!whatsapp-example-climbing:beeper.example:2026-11-10",
+  `${INVENTORY}:2026-11-08`,
+  `${INVENTORY}:2026-11-08#part-2`,
+  `${INVENTORY}:2026-11-08#part-3`,
+];
 
 let configDir: string;
 beforeEach(() => {
@@ -136,7 +149,9 @@ test("each network is its own source over the simulated server: its chats only, 
   // The WhatsApp network is another source, with its own chats and label.
   const whatsapp = await createSource("whatsapp");
   expect(whatsapp.instance.label).toBe("WhatsApp via Beeper");
-  const group = (await cycle(whatsapp.instance, null)).documents;
+  const group = (await cycle(whatsapp.instance, null)).documents.filter((d) =>
+    d.externalId.startsWith("!whatsapp-example-climbing:"),
+  );
   expect(group.map((d) => d.title)).toEqual([
     "WhatsApp group chat Climbing wall regulars — 2026-11-10",
   ]);
@@ -166,8 +181,141 @@ test("each network is its own source over the simulated server: its chats only, 
   expect(later.documents[0]!.contentHash).toBe(jane.contentHash);
   expect(later.documents[1]!.content).toContain("Accepted, see you then.");
   // The later posts are LinkedIn's alone.
-  expect((await cycle(whatsapp.instance, null)).documents).toHaveLength(1);
+  expect((await cycle(whatsapp.instance, null)).documents.map((d) => d.externalId)).toEqual(
+    WHATSAPP_FIRST_SYNC,
+  );
 
   await instance.dispose?.();
   expect((await load()).controller(SOURCE_ID)).toBeUndefined();
+});
+
+test("every document of every network declares its items, each id once", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const ids = new Set<string>();
+  for (const account of ACCOUNTS) {
+    const { instance } = await createSource(account);
+    for (const doc of (await cycle(instance, null)).documents) {
+      expect(documentItemsProblem(doc.content, doc.items), doc.externalId).toBeNull();
+      expect(doc.items!.items).toHaveLength(Number(doc.metadata.extra?.messageCount));
+      for (const item of doc.items!.items) {
+        expect(ids.has(item.id), item.id).toBe(false);
+        ids.add(item.id);
+      }
+    }
+    await instance.dispose?.();
+  }
+  expect(ids.size).toBeGreaterThan(1600);
+});
+
+test("a group over three days: repeated senders, a bot, an edit, a deletion, media, a voice note, replies", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const { instance } = await createSource("whatsapp");
+  const docs = new Map((await cycle(instance, null)).documents.map((d) => [d.externalId, d]));
+  const day = (date: string): DocumentInput => docs.get(`${HIKE}:${date}`)!;
+  const view = (doc: DocumentInput, item: DocumentItem) => ({
+    ...item,
+    shown: doc.content.slice(item.start, item.end),
+    words:
+      item.textStart === undefined ? undefined : doc.content.slice(item.textStart, item.textEnd),
+  });
+  const items = (date: string) => day(date).items!.items.map((item) => view(day(date), item));
+
+  const first = items("2026-11-12");
+  // The deleted message is listed by Beeper and rendered nowhere.
+  expect(day("2026-11-12").content).not.toContain("wrong group");
+  expect(first).toHaveLength(6);
+  const names = first.map((item) => item.author?.name);
+  expect(names[0]).toBe(names[1]);
+  expect(names[3]).toBe(names[4]);
+  expect(first[0]!.words).toBe("Forecast for Sunday looks clear ☀️ Shall we do the ridge loop?");
+  expect(first[2]).toMatchObject({ author: { isSelf: true }, flags: ["fromSelf"] });
+  expect(first[3]!.words).toBe("我可以带热茶和饼干。");
+  expect(first[4]!.words).toBe("נפגשים בשמונה ליד השער");
+  expect(first[5]).toMatchObject({
+    author: { name: "Trail Conditions", kind: "agent" },
+    flags: ["automated"],
+    words: "Ridge loop: open. North col: icy above 900 m.",
+  });
+  // A person carries the identifiers of their people entry; a bot is not among the people.
+  expect(first[0]!.author!.identifiers!.length).toBeGreaterThan(0);
+  expect(day("2026-11-12").metadata.people!.map((p) => p.name)).not.toContain("Trail Conditions");
+
+  const second = items("2026-11-13");
+  expect(second).toHaveLength(5);
+  // A reply written the next day names the owner's question in the first day's document.
+  expect(second[0]).toMatchObject({
+    parent: { id: first[2]!.id, externalId: `${HIKE}:2026-11-12` },
+    flags: ["repliesToSelf"],
+    words: "The upper car park, by the gate.",
+  });
+  expect(second[1]).toMatchObject({ flags: ["edited"], words: "Bring microspikes just in case." });
+  expect(second[1]!.shown.endsWith("Bring microspikes just in case. _(edited)_")).toBe(true);
+  expect(second[2]!.words).toBe("The map with the route marked");
+  expect(
+    second[2]!.shown.endsWith(
+      "The map with the route marked [image: ridge-loop.png] _(reactions: 👍×2 ❤️)_",
+    ),
+  ).toBe(true);
+  expect(second[3]).toMatchObject({
+    flags: ["fromSelf"],
+    words: "Running ten minutes late, start without me if you must.",
+  });
+  expect(second[3]!.shown).toContain("[voice note 0:06] Running ten minutes late");
+  // A same-day reply to the owner's voice note.
+  expect(second[4]).toMatchObject({ parent: { id: second[3]!.id }, flags: ["repliesToSelf"] });
+  expect(second[4]!.parent!.externalId).toBeUndefined();
+  expect(day("2026-11-13").metadata.extra).toMatchObject({ messageCount: 5, attachmentCount: 2 });
+
+  const third = items("2026-11-14");
+  expect(third.map((item) => item.words)).toEqual([
+    "Great day out. Photos are in the shared album.",
+    "My legs disagree 😅",
+    "Same again next month?",
+    "Count me in.",
+  ]);
+  expect(third[3]).toMatchObject({ parent: { id: third[0]!.id }, flags: ["repliesToSelf"] });
+  await instance.dispose?.();
+});
+
+test("a day too long for one document arrives as three, every message once and whole", async () => {
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  const { instance } = await createSource("whatsapp");
+  const first = await cycle(instance, null);
+  expect(first.documents.map((d) => d.externalId)).toEqual(WHATSAPP_FIRST_SYNC);
+  const parts = first.documents.filter((d) => d.externalId.startsWith(INVENTORY));
+  const base = `${INVENTORY}:2026-11-08`;
+  expect(parts.map((d) => d.continuation)).toEqual([
+    { of: base, part: 1, parts: 3 },
+    { of: base, part: 2, parts: 3 },
+    { of: base, part: 3, parts: 3 },
+  ]);
+  expect(parts[0]!.title).toMatch(/^WhatsApp chat with \S.* — 2026-11-08$/);
+  expect(parts[1]!.title).toBe(`${parts[0]!.title} (part 2)`);
+  expect(parts[2]!.title).toBe(`${parts[0]!.title} (part 3)`);
+  const numbers: number[] = [];
+  for (const doc of parts) {
+    expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+    expect(doc.content.length).toBeLessThanOrEqual(200_000);
+    expect(doc.content.startsWith(`# ${doc.title}\n\n**`)).toBe(true);
+    for (const item of doc.items!.items) {
+      const words = doc.content.slice(item.textStart, item.textEnd);
+      const shelf = /^Gear store count, shelf (\d+): .* shelf \1 matches .* this count\.$/u.exec(
+        words,
+      );
+      expect(shelf, words.slice(0, 60)).not.toBeNull();
+      numbers.push(Number(shelf![1]));
+    }
+  }
+  // Nothing is left out and nothing is repeated, across the three documents.
+  expect(numbers).toEqual(Array.from({ length: 1600 }, (_, i) => i + 1));
+  expect(parts.reduce((sum, d) => sum + Number(d.metadata.extra?.messageCount), 0)).toBe(1600);
+  expect(first.documents.some((d) => d.content.includes("more messages"))).toBe(false);
+
+  // A second first-sync of the same inbox renders the same documents, byte for byte.
+  const again = await cycle(instance, null);
+  expect(again.documents.map((d) => [d.externalId, d.contentHash])).toEqual(
+    first.documents.map((d) => [d.externalId, d.contentHash]),
+  );
+  expect(again.documents.map((d) => d.items)).toEqual(first.documents.map((d) => d.items));
+  await instance.dispose?.();
 });

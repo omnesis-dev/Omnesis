@@ -98,6 +98,73 @@
           "text": "Saw your talk on lighthouse tiling, do you share the slides?"
         }
       ]
+    },
+    {
+      "threadKey": "thread-example-leo",
+      "participants": ["self", "leo"],
+      "messages": [
+        {
+          "from": "leo",
+          "time": "2026-11-12T08:15:00.000Z",
+          "text": "Morning John. The workshop room at Studio Northstar is free on the 24th, shall I hold it? 🗓️"
+        },
+        {
+          "from": "self",
+          "time": "2026-11-12T08:40:00.000Z",
+          "text": "Yes please, hold it.\nHalf a day is enough."
+        },
+        {
+          "from": "leo",
+          "time": "2026-11-12T08:41:00.000Z",
+          "text": "Held."
+        },
+        {
+          "from": "leo",
+          "time": "2026-11-12T08:41:00.000Z",
+          "text": "The confirmation code is NS-2411."
+        },
+        {
+          "from": "leo",
+          "time": "2026-11-13T11:05:00.000Z",
+          "text": "Agenda draft: 自己紹介, then the roadmap review, then open questions."
+        },
+        {
+          "from": "self",
+          "time": "2026-11-13T11:20:00.000Z",
+          "text": "Looks good 👍🏽 add a slot for the pricing discussion."
+        },
+        {
+          "from": "leo",
+          "time": "2026-11-13T11:22:00.000Z",
+          "text": "Added. The caterer replied: תודה רבה, מאושר ל-24."
+        },
+        {
+          "from": "self",
+          "time": "2026-11-14T07:55:00.000Z",
+          "text": "Can we start at 9:30 instead of 9?"
+        },
+        {
+          "from": "leo",
+          "time": "2026-11-14T08:10:00.000Z",
+          "text": "9:30 works. I moved the invite."
+        },
+        {
+          "from": "self",
+          "time": "2026-11-14T08:12:00.000Z",
+          "text": "Thanks Leo."
+        }
+      ]
+    },
+    {
+      "threadKey": "thread-example-audit",
+      "participants": ["self", "sarah", "leo"],
+      "generated": {
+        "startsAt": "2026-11-07T06:00:00.000Z",
+        "count": 1600,
+        "everySeconds": 30,
+        "from": ["sarah", "self", "leo"],
+        "text": "Interview scorecard review, candidate file {n}: structured notes are complete, the rubric scores are filled in for every competency, the two interviewers agree within one point, references are logged, and file {n} is ready for the hiring committee."
+      }
     }
   ],
   "postedLater": [

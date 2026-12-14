@@ -15,7 +15,7 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
 export { KondoClient, READ_ONLY_TOOLS } from "./client.js";
 export type { TokenSource } from "./client.js";
 export { KondoSource } from "./source.js";
-export { normalizeChat, messageId } from "./normalizer.js";
+export { normalizeChat, messageId, itemIds } from "./normalizer.js";
 export { kondoStateSpec } from "./state.js";
 export type { KondoCursor } from "./state.js";
 
@@ -50,6 +50,11 @@ const settings = config.object({
 export const kondoDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant"],
+  // Every document declares one item per message. Kondo says which side wrote
+  // a message and nothing else about it: no reply target, no edit marker, no
+  // sender id. An author other than the owner is identified only in a chat
+  // with one other person, and is a display name in a chat with several.
+  items: { noun: "message", authored: true, threaded: false, flags: ["fromSelf"] },
   metadataFields: [
     {
       path: "tags",
@@ -79,7 +84,8 @@ export const kondoDocumentProfile: DocumentEventProfile = {
       path: "extra.messageCount",
       type: "number",
       semantics: "message-count",
-      description: "Messages exchanged in the chat that day.",
+      description:
+        "Messages in this document: the chat's messages that day, or this part's share of a day long enough to continue in further documents.",
     },
     {
       path: "extra.isGroup",
@@ -182,7 +188,7 @@ export default defineProvider<KondoContext>({
       documentEventProfile: kondoDocumentProfile,
       contract: {
         apiVersion: 2,
-        outputRevision: 1,
+        outputRevision: 2,
         state: kondoStateSpec,
         requires: ["state-envelope", "typed-config"],
       },
