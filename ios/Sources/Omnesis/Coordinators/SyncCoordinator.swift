@@ -382,9 +382,10 @@ final class SyncCoordinator {
         if !observed.isEmpty {
             blockedSourceIds = Set(observed.flatMap { $0 }).sorted()
         }
-        let now = Date()
-        lastSyncAt = now
-        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.lastSyncAtKey)
+        if let completedAt = summaries.compactMap(\.completedAt).max() {
+            lastSyncAt = completedAt
+            UserDefaults.standard.set(completedAt.timeIntervalSince1970, forKey: Self.lastSyncAtKey)
+        }
         await refreshBufferCount()
     }
 

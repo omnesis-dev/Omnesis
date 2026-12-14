@@ -34,6 +34,8 @@ public actor CollectorCore {
         public let uploaded: Int
         public let remaining: Int
         public let error: String?
+        /// Only a completed pass can advance the phone's last sync time.
+        public let completedAt: Date?
         /// Sources whose batches the gateway refused with 403 during the drain
         /// this sync triggered, or `nil` when no drain observed the buffer.
         ///
@@ -159,6 +161,9 @@ public actor CollectorCore {
     static let initialReadEstimate = WorkEstimate(initial: 2, ceiling: 5)
     private var directDrains = 0
     private var lastSyncAt: [String: Date] = [:]
+    /// One offline pass per source is quiet. A further failure before
+    /// recovery needs attention even when no data reached the upload queue.
+    private var awaitingGateway: Set<String> = []
     private var acceptingSyncs = true
     private var quiescenceWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -345,6 +350,18 @@ public actor CollectorCore {
         resumeQuiescenceWaitersIfReady()
     }
 
+    private struct GatewayUnavailable: Error {}
+
+    /// Only these requests qualify. A source's own network failures
+    /// must still surface as source errors.
+    private func gatewayRequest<Value: Sendable>(_ request: () async throws -> Value) async throws -> Value {
+        do {
+            return try await request()
+        } catch where CursorStore.isOffline(error) {
+            throw GatewayUnavailable()
+        }
+    }
+
     // One pass over `source`, under the budget recorded in `runs`.
     //
     // Reads and uploads alternate: after each page is buffered it is
@@ -364,6 +381,7 @@ public actor CollectorCore {
         var pass = PassTally()
         var errorMessage: String?
         var wasCancelled = false
+        var gatewayUnavailable = false
         // A bounded pass that had no time to read even one page did no sync;
         // reporting it complete would show "synced just now" for nothing.
         var outOfTimeUnread = false
@@ -391,13 +409,15 @@ public actor CollectorCore {
         ))
 
         do {
-            if !preparedSourceIds.contains(source.id) {
-                try await prepareSource?(source.id, source.multiDeviceMode)
-                preparedSourceIds.insert(source.id)
-            }
             // Quote the epoch observed with this cursor on every page, even
             // when a concurrent reset has already advanced the gateway.
-            let position = try await cursorStore.loadPosition(for: source.id, refresh: true)
+            let position = try await gatewayRequest {
+                if !preparedSourceIds.contains(source.id) {
+                    try await prepareSource?(source.id, source.multiDeviceMode)
+                    preparedSourceIds.insert(source.id)
+                }
+                return try await cursorStore.loadPosition(for: source.id, refresh: true)
+            }
             var cursor = try await source.beginPass(cursor: position.cursor)
             passCursor = cursor
             var pages = 0
@@ -439,12 +459,14 @@ public actor CollectorCore {
 
                 cursor = result.cursor
                 passCursor = cursor
-                try await cursorStore.save(
-                    sourceId: source.id,
-                    cursor: result.cursor,
-                    label: source.displayName,
-                    writeEpoch: position.epoch
-                )
+                try await gatewayRequest {
+                    try await cursorStore.save(
+                        sourceId: source.id,
+                        cursor: result.cursor,
+                        label: source.displayName,
+                        writeEpoch: position.epoch
+                    )
+                }
 
                 await emitProgress(Progress(
                     sourceId: source.id,
@@ -462,7 +484,6 @@ public actor CollectorCore {
                     await deliver(for: source.id, budget: budget, pass: &pass)
                 }
             }
-            lastSyncAt[source.id] = Date()
         } catch {
             // NSURLErrorCancelled (-999) means iOS suspended the process
             // mid-request (typical when an HKObserver background wake
@@ -482,6 +503,9 @@ public actor CollectorCore {
             if isCancelled || error is CancellationError || error is GatewayClient.CursorRejected {
                 wasCancelled = true
                 log.notice("Sync for \(source.id, privacy: .private) interrupted; retrying on the next wake")
+            } else if error is GatewayUnavailable {
+                gatewayUnavailable = true
+                log.notice("Gateway unreachable for \(source.id, privacy: .private); retrying on the next wake")
             } else {
                 errorMessage = String(describing: error)
                 log.error("Sync failed for \(source.id, privacy: .private): \(String(describing: error), privacy: .private)")
@@ -500,27 +524,37 @@ public actor CollectorCore {
         if errorMessage == nil, !wasCancelled, let refusal = pass.refusal {
             errorMessage = refusal
         }
+        if gatewayUnavailable, !awaitingGateway.insert(source.id).inserted, errorMessage == nil {
+            errorMessage = "This phone still can’t reach Omnesis. Check the gateway and network. Sync will retry automatically."
+        }
         let remaining: Int = if let stats {
             stats.remaining
         } else {
             await bufferCount()
         }
 
+        let completedAt: Date?
         if let errorMessage {
+            completedAt = nil
             await emitLifecycle(.error(
                 sourceId: source.id,
                 displayName: source.displayName,
                 message: errorMessage
             ))
-        } else if wasCancelled || outOfTimeUnread {
+        } else if wasCancelled || outOfTimeUnread || gatewayUnavailable || pass.deliveryStalled {
+            completedAt = nil
             await emitLifecycle(.idle(sourceId: source.id, displayName: source.displayName))
         } else {
+            awaitingGateway.remove(source.id)
+            let now = Date()
+            completedAt = now
+            lastSyncAt[source.id] = now
             let coverage = await source.coverage(afterPass: passCursor)
             await emitLifecycle(.completed(
                 sourceId: source.id,
                 displayName: source.displayName,
                 records: pass.items,
-                completedAt: Date(),
+                completedAt: now,
                 coverage: coverage
             ))
         }
@@ -532,6 +566,7 @@ public actor CollectorCore {
             uploaded: pass.uploaded,
             remaining: remaining,
             error: errorMessage,
+            completedAt: completedAt,
             blocked: stats?.blocked
         )
         summary = result
@@ -609,17 +644,27 @@ extension CollectorCore {
             // Only this source's own failures stall its pass: another source
             // the gateway cannot take right now is no reason to stop
             // delivering this one.
-            if stats.failedSources.contains(sourceId) { pass.deliveryStalled = true }
-            // A drain that never walked the buffer (`blocked == nil`) saw
-            // nothing either way, so it keeps what an earlier drain saw.
-            if stats.blocked != nil {
-                pass.refusal = stats.refused.first { $0.sourceId == sourceId }?.message
+            // Even a partial drain can observe a new failure. Require a
+            // full walk before clearing a failure from an earlier drain.
+            let walkedQueue = stats.blocked != nil && !stats.outOfTime && stats.failed == 0
+            if stats.failedSources.contains(sourceId) || stats.blocked?.contains(sourceId) == true {
+                pass.deliveryStalled = true
+            } else if walkedQueue {
+                pass.deliveryStalled = false
+            }
+            if let refusal = stats.refused.first(where: { $0.sourceId == sourceId }) {
+                pass.refusal = refusal.message
+            } else if walkedQueue {
+                pass.refusal = nil
             }
             pass.lastDrain = stats
         } catch {
             log.error("Drain failed: \(String(describing: error), privacy: .private)")
             pass.deliveryStalled = true
             pass.lastDrain = nil
+            if case GatewayClient.Error.unauthorized = error {
+                pass.refusal = "Omnesis refused this phone’s token. Check the pairing in Settings."
+            }
         }
     }
 

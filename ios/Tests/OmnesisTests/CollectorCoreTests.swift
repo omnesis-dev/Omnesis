@@ -289,7 +289,7 @@ final class CollectorCoreTests: XCTestCase {
             cursorStore: CursorStore(gateway: gateway),
             uploader: Uploader(gateway: gateway, buffer: buffer),
             sources: [source],
-            prepareSource: { _, _ in throw URLError(.cannotConnectToHost) }
+            prepareSource: { _, _ in throw URLError(.secureConnectionFailed) }
         )
         let result = await core.sync(sourceId: source.id)
         XCTAssertNotNil(result?.error)

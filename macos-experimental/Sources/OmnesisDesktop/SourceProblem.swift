@@ -18,7 +18,7 @@ struct DesktopSourceProblem: Equatable {
     static func of(_ health: DesktopSourceHealth?, source: DesktopSource) -> Self? {
         guard let health else { return nil }
         let reports = health.members?.isEmpty == false ? health.members ?? [] : [health]
-        let failing = reports.first { ["error", "stale"].contains($0.state) || $0.needsAccessRecovery }
+        let failing = reports.first { $0.failed || $0.needsAccessRecovery }
             ?? reports.first { $0.displayNotices.contains { $0.severity == "error" } }
         guard let report = failing else { return nil }
         let device = report.deviceId ?? (reports.count == 1 ? source.deviceId : nil)
@@ -40,7 +40,7 @@ struct DesktopSourceProblem: Equatable {
         }
         let notice = report.displayNotices.first { $0.severity == "error" } ?? report.displayNotices.first
         guard let notice else {
-            return Self(deviceId: device, title: report.title, detail: report.errorMessage, steps: [], executable: nil)
+            return Self(deviceId: device, title: report.title, detail: report.displayError, steps: [], executable: nil)
         }
         return Self(deviceId: device, title: notice.title, detail: notice.detail, steps: notice.steps ?? [], executable: nil)
     }
