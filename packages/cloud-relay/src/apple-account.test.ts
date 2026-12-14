@@ -45,6 +45,9 @@ test("Apple verifies issuer, audience, lifetime and operation nonce without requ
     ...identity(),
     expiresAt: expect.any(Number),
   });
+  await expect(
+    verifier.verify(token, "bound", { at: identity().expiresAt + 60 }),
+  ).rejects.toThrow();
   await expect(verifier.verify(token)).rejects.toThrow();
   await expect(verifier.verify(token, "different")).rejects.toThrow();
   for (const fields of [
@@ -145,6 +148,19 @@ test("native Apple authorizes one discovery for the initiating device only", asy
   } finally {
     native.close();
     passkeys.close();
+    db.close();
+  }
+});
+
+test("Apple fails closed without configuration or with a Google issuer", async () => {
+  const { db, accounts, sessions, apple, auth } = fixture();
+  try {
+    await expect(
+      new AccountAuthentication(origin, accounts, sessions).appleSignIn("token", "nonce"),
+    ).rejects.toMatchObject({ status: 503 });
+    apple.verify.mockResolvedValueOnce({ ...identity(), issuer: "https://accounts.google.com" });
+    await expect(auth.appleSignIn("token", "nonce")).rejects.toMatchObject({ status: 400 });
+  } finally {
     db.close();
   }
 });

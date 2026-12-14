@@ -857,7 +857,12 @@ export function installAccountUI() {
         code.className = "code";
         root.append(
           code,
-          ui.node("p", "Only continue if you started this on that machine and the code matches."),
+          ui.node(
+            "p",
+            pending.kind === "android"
+              ? "Switch back to Omnesis on this phone and check that it shows the same code. Continue only if it matches."
+              : "Only continue if you started this on that machine and the code matches.",
+          ),
         );
       }
       if (creating && pending.signupClosed) {

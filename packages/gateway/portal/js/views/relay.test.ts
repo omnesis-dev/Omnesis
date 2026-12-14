@@ -1267,6 +1267,7 @@ describe("sign-ins on the account and confirming a passkey", () => {
           { type: "passkey", id: "passkeyfictional1", at: 4, via: "gateway-origin" },
           { type: "passkey", id: "passkeyfictional4", at: 5, via: "android-app" },
           { type: "passkey", id: "passkeyfictional5", at: 6, via: "later-way" },
+          { type: "apple", id: "applefictional6", at: 7, via: "native-apple-approval" },
         ],
       },
     });
@@ -1283,6 +1284,7 @@ describe("sign-ins on the account and confirming a passkey", () => {
       "Passkey · ending nal3 | Not confirmed on this gateway yet: devices that sign in with it wait for your OK · Source not recorded",
       "Passkey · ending nal4 | Confirmed in the Android app",
       "Passkey · ending nal5 | Confirmed",
+      "Apple Account | Confirmed when you approved a device",
     ]);
     expect(host.querySelector(".relay-sign-in .relay-row-value")?.getAttribute("title")).toBe(
       "Passkey passkeyfictional1",

@@ -998,6 +998,8 @@ test("sign-in checks use this installation's relay, Android origins and Google a
   await local.initialize();
   const proofs = local.pairingIdentity()!.enrollment;
   expect(await proofs.verifyProof(googleProof, nonce)).toBeUndefined();
+  // A malformed token is rejected locally before looking up Apple's signing keys.
+  expect(await proofs.verifyProof({ ...googleProof, type: "apple" }, nonce)).toBeUndefined();
   // With no trusted Google client at all, no Google proof is checked.
   const untrusted = new GatewayAccountLink({
     ...f.options,
@@ -1153,6 +1155,21 @@ test("Apple keeps web sign-ins held, confirms only a listed native identity, and
   expect(await enrollment.verifyProof(await proof("wrong", nonce), nonce)).toBeUndefined();
   const web = await proof(officialAppleClients.web, nonce);
   const ios = await proof(officialAppleClients.ios, nonce);
+  // Even an adapter that reports a verified subject for another issuer cannot vouch for Apple.
+  const wrongIssuer = new GatewaySignInVerifier({
+    apple: () => ({
+      verify: async () => ({
+        issuer: "https://accounts.google.com",
+        subject,
+        expiresAt: Math.floor(Date.now() / 1000) + 60,
+      }),
+    }),
+    google: () => undefined,
+    trusted: () => [],
+    relayOrigin: () => origin,
+    passkeyOrigins: () => [],
+  });
+  expect(await wrongIssuer.verify(ios, "device-enrollment", nonce)).toBeUndefined();
   const held = await enrollment.verifyProof(web, nonce);
   expect(held).toMatchObject({ channel: "web-apple", id, trusted: false });
   expect(held).not.toHaveProperty("email");
@@ -1165,6 +1182,14 @@ test("Apple keeps web sign-ins held, confirms only a listed native identity, and
   await manager.trustSignIn(app!);
   expect(await enrollment.verifyProof(ios, nonce)).toMatchObject({ trusted: true });
   expect(await enrollment.verifyProof(web, nonce)).toMatchObject({ trusted: false });
+  // The listing started before a newer local choice must not overwrite that record.
+  credentials.mockImplementationOnce(async () => {
+    await manager.setEnrollmentPolicy("ask");
+    return { google: [], apple: [id], passkeys: [] };
+  });
+  await manager.refresh();
+  expect(manager.enrollmentPolicy()).toBe("ask");
+  expect(enrollment.accountApple?.()).toBe(false);
   await manager.refresh();
   expect(enrollment.accountApple?.()).toBe(true);
   credentials.mockResolvedValue({ google: [], apple: [], passkeys: [] });

@@ -31,6 +31,7 @@ async function fixture(
   desktopSignIn = false,
   signup: "trusted" | "missing" | "spent" = "trusted",
   limits?: LoginAdmission,
+  appleAvailable = false,
 ) {
   const db = new Database(":memory:"),
     accounts = new OmnesisAccounts(db);
@@ -86,6 +87,7 @@ async function fixture(
     deleteAccount: (account, version) => void accounts.delete(account, version),
     unlinkGateway: () => {},
     googleAvailable,
+    appleAvailable,
     desktop,
     signupAdmission: signup === "missing" ? undefined : () => admission,
     admission: limits,
@@ -999,4 +1001,38 @@ test("Apple linking binds the provider and the account session throughout the re
   const result = await f.web.completeApple("token", "nonce", context, request);
   expect(result.location).toBe("/_relay/account?linked=apple");
   expect(f.accounts.federatedDigests(accountId, "apple")).toHaveLength(1);
+});
+
+test("Apple availability is reflected before and after sign-in and protects the last usable credential", async () => {
+  const f = await fixture(undefined, false, false, "trusted", undefined, true);
+  const url = f.url + "/_relay/account/api/session";
+  expect(await (await fetch(url)).json()).toMatchObject({
+    authenticated: false,
+    appleAvailable: true,
+  });
+  const mark = await fetch(f.url + "/_relay/account/apple-mark");
+  expect(mark.headers.get("content-type")).toBe("image/svg+xml");
+  expect(await mark.text()).toContain("<svg");
+  const authenticator = passkeyAuthenticator();
+  const begin = await (await f.post("passkeys/register/options", { createAccount: true })).json();
+  const registered = await f.post("passkeys/register/complete", {
+    ceremonyId: begin.ceremonyId,
+    credential: authenticator.registration(begin.options.challenge),
+  });
+  const cookie = f.browser + "; " + registered.headers.getSetCookie()[0]!.split(";")[0]!;
+  const session = await (await fetch(url, { headers: { cookie } })).json();
+  expect(session).toMatchObject({ authenticated: true, appleAvailable: true });
+  expect((await f.post("passkeys/remove", { id: authenticator.id }, cookie)).status).toBe(409);
+  f.accounts.linkFederated(session.accountId, "apple", "e".repeat(64));
+  expect((await f.post("passkeys/remove", { id: authenticator.id }, cookie)).status).toBe(200);
+});
+
+test("Apple retries and cancellations preserve only a well-formed operation", async () => {
+  const f = await fixture();
+  const desktop = "b1fba1ce-2398-4c2c-a66b-9044433d1a02";
+  const retry = (value: string) =>
+    f.web.appleRetry({ url: "/_relay/apple/start?desktop=" + value } as IncomingMessage);
+  expect(retry("invalid")).toBe("/_relay/account?failed=apple");
+  expect(retry(desktop)).toBe("/_relay/account?failed=apple&desktop=" + desktop);
+  expect(f.web.appleFailure(JSON.stringify({ provider: "apple", desktop }))).toBe(retry(desktop));
 });

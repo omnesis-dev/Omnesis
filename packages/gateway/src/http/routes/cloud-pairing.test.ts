@@ -1158,6 +1158,7 @@ test("verified enrollment delivers a private reminder only to an updated adminis
 
 function enrollmentServer(options: {
   trusted: boolean;
+  apple?: boolean;
   spki?: string | undefined;
   gatewayPasskey?: { rpId: string; origin: string };
 }) {
@@ -1193,6 +1194,7 @@ function enrollmentServer(options: {
     verifyApproval: vi.fn(async () => true),
     passkeyApproval: () => Boolean(options.gatewayPasskey),
     accountPasskey: () => Boolean(options.gatewayPasskey),
+    accountApple: () => Boolean(options.apple),
     // A passkey is confirmed here, so loosening actions through the relay ask for it first.
     stepUpRequired: () => true,
   };
@@ -1264,6 +1266,16 @@ async function signedRequest(
   };
   return { body, response: await post(server, "/devices/account/request", body) };
 }
+
+test("the portal offers Apple only when available on the linked account", async () => {
+  const { server } = enrollmentServer({ trusted: false, apple: true });
+  const config = await (await server.request("/devices/google/config")).json();
+  expect(config).toMatchObject({ accountSignIn: true, accountApple: true, accountPasskey: false });
+  const other = enrollmentServer({ trusted: false }).server;
+  expect(await (await other.request("/devices/google/config")).json()).not.toHaveProperty(
+    "accountApple",
+  );
+});
 
 test("account config advertises automatic enrollment with the gateway SPKI only when both are available", async () => {
   const { server, spki } = enrollmentServer({ trusted: true });

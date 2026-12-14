@@ -3513,3 +3513,112 @@ test("an existing Google session confirms ownership before linking Apple", async
     "https://relay.example.test/_relay/web/start?then=link-provider",
   );
 });
+
+test("Apple creation stays on the gateway request and reminds returning users to link first", async () => {
+  for (const method of ["apple", undefined]) {
+    const f = setup();
+    f.location.search = signupOperation;
+    f.session({
+      ...signedOut,
+      appleAvailable: true,
+      pending: { purpose: "gateway-signup", gatewayName: "Fixture", intent: "create", method },
+    });
+    installAccountUI();
+    await f.wait("link Apple under Sign-in methods");
+    expect(Boolean(f.button("Create with Google"))).toBe(method === undefined);
+    await press(f, "Continue with Apple");
+    expect(f.location.assign).toHaveBeenCalledWith(
+      "https://relay.example.test/_relay/apple/start" + signupOperation,
+    );
+  }
+});
+
+test("an Android browser sign-in keeps the comparison code visible and returns to the requesting app", async () => {
+  const pending = {
+    purpose: "desktop-discovery",
+    kind: "android",
+    method: "apple",
+    deviceName: "Fixture phone",
+    code: "TEST-1234",
+    needsProof: true,
+  };
+  const query = "?desktop=b1fba1ce-2398-4c2c-a66b-9044433d1a02";
+  const disabled = setup();
+  disabled.location.search = query;
+  disabled.session({ ...signedOut, pending });
+  installAccountUI();
+  await disabled.wait("Apple sign-in is unavailable");
+  expect(disabled.button("Continue with Apple")).toBeUndefined();
+  const f = setup();
+  f.location.search = query;
+  f.session({ ...signedOut, appleAvailable: true, pending });
+  installAccountUI();
+  await f.wait(pending.code);
+  await f.wait("Switch back to Omnesis on this phone");
+  expect(f.button("Sign in with Google")).toBeUndefined();
+  await press(f, "Continue with Apple");
+  expect(f.location.assign).toHaveBeenCalledWith(
+    "https://relay.example.test/_relay/apple/start" + query,
+  );
+  const ready = setup();
+  ready.location.search = query;
+  ready.session({
+    ...authenticated,
+    appleAvailable: true,
+    pending: { ...pending, needsProof: false },
+  });
+  installAccountUI();
+  await ready.wait("return to Omnesis on Android");
+  expect(ready.button("Continue on this device")).toBeDefined();
+  expect(ready.continued()).toBe(0);
+});
+
+test("Apple confirms a stale session before linking Google, leaving the final choice to the owner", async () => {
+  const account = {
+    ...authenticated,
+    appleAvailable: true,
+    credentials: { passkeys: [], federated: [{ ...google, provider: "apple" }] },
+  };
+  const f = setup();
+  f.session({ ...account, credentialsRequireSignIn: true });
+  installAccountUI();
+  await press(f, "Link Google");
+  await press(f, "Continue with Apple");
+  expect(f.location.assign).toHaveBeenCalledWith(
+    "https://relay.example.test/_relay/apple/start?then=link-provider",
+  );
+  const confirmed = setup();
+  confirmed.location.search = "?then=link-provider";
+  confirmed.session(account);
+  installAccountUI();
+  await confirmed.wait("Choose the sign-in method you want to link.");
+  expect(confirmed.location.assign).not.toHaveBeenCalled();
+  expect(confirmed.button("Link Google")).toBeDefined();
+});
+
+test("Apple cancellation, missing accounts and unusable passkeys leave other methods available", async () => {
+  const f = setup();
+  f.location.search = "?failed=apple";
+  f.session({ ...signedOut, appleAvailable: true });
+  installAccountUI();
+  await f.wait("Sign in with Apple");
+  expect(f.alert()).toContain("Apple sign-in did not complete");
+  f.credentials.get.mockRejectedValueOnce(named("NotAllowedError"));
+  await press(f, "Sign in with Passkey");
+  await vi.waitFor(() => expect(f.alert()).toContain("use another sign-in method"));
+  f.request.mockResolvedValueOnce(
+    Response.json({ ceremonyId: "fixture-ceremony", options: f.options }),
+  );
+  f.request.mockResolvedValueOnce(Response.json({ error: "unknown-passkey" }, { status: 401 }));
+  await press(f, "Sign in with Passkey");
+  await vi.waitFor(() =>
+    expect(f.alert()).toContain("Choose another passkey or another sign-in method"),
+  );
+  expect(f.button("Sign in with Apple").disabled).toBe(false);
+  const missing = setup();
+  missing.location.search = "?failed=no-account";
+  missing.session({ ...signedOut, appleAvailable: true });
+  installAccountUI();
+  await missing.wait("Sign in with Apple");
+  expect(missing.alert()).toContain("link Apple under Sign-in methods");
+});

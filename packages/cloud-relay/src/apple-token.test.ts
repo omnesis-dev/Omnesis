@@ -110,3 +110,17 @@ test("only a configured HTTPS relay can enable Apple, and malformed key material
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("the default transport sends an Apple code without an optional redirect URI", async () => {
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ id_token: "identity" }));
+  vi.stubGlobal("fetch", transport);
+  try {
+    await expect(appleAuthorizationCode(options)).resolves.toBe("identity");
+    expect(transport).toHaveBeenCalledOnce();
+    const [url, request] = transport.mock.calls[0]!;
+    expect(url).toBe("https://appleid.apple.com/auth/token");
+    expect(new URLSearchParams(String(request?.body)).has("redirect_uri")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
