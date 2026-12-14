@@ -8,6 +8,9 @@ import dev.omnesis.android.transport.dto.IngestDocumentsBody
 import dev.omnesis.android.transport.dto.IngestDocumentsResponse
 import dev.omnesis.android.transport.dto.ReconcileDocumentsBody
 import dev.omnesis.android.transport.dto.ReconcileDocumentsResponse
+import dev.omnesis.android.transport.dto.SourceDocumentProfileEntry
+import dev.omnesis.android.transport.dto.SourceDocumentProfilesBody
+import dev.omnesis.android.transport.dto.SourceDocumentProfilesResponse
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.postJson
 
@@ -40,4 +43,12 @@ class DocumentsClient(private val http: GatewayHttp) {
         "documents/reconcile",
         ReconcileDocumentsBody(providerId = providerId, sourceId = sourceId, presentExternalIds = presentExternalIds),
     )
+
+    /**
+     * `POST /admin/source-document-profiles` — declare what the documents of
+     * the source types this device hosts can be asked about. Needs `admin` or
+     * `write:*`; a token holding only `write:<sourceType>` is refused.
+     */
+    suspend fun publishProfiles(entries: List<SourceDocumentProfileEntry>): SourceDocumentProfilesResponse =
+        http.postJson("admin/source-document-profiles", SourceDocumentProfilesBody(entries))
 }

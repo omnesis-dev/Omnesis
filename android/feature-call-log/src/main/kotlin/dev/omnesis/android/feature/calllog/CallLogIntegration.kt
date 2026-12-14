@@ -45,6 +45,7 @@ class CallLogIntegration @Inject constructor(
     override val sourceId = CallLogSyncCoordinator.SOURCE_ID
     /** This phone's running pass of the source, which every coordinator it builds reports to. */
     val livePass = LiveSyncPass()
+    private val profilePublisher = CallLogProfilePublisher()
 
     override val hostedSourceContract = HostedSourceContract(
         CallLogSource.SOURCE_TYPE,
@@ -65,6 +66,7 @@ class CallLogIntegration @Inject constructor(
         sourceFactory = { CallLogSource(context.contentResolver) },
         analytics = analytics,
         documents = documents,
+        publishProfile = { profilePublisher.publish { entries -> documents.publishProfiles(entries) } },
         settings = settings,
         hasPermission = ::hasPermission,
         sendEvent = sendEvent,
