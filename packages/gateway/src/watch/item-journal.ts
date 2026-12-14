@@ -1,0 +1,497 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Turning a document's item declaration into `doc.item` journal events.
+ *
+ * A document that declares items — a day of a chat, a day of notes — changes
+ * many times while staying one document, and each change re-sends every item
+ * it holds. What happened is the difference between the items stored now and
+ * the items the journal last knew, so the journal keeps a ledger: one row per
+ * item, keyed by the item's source, device stream and own id, holding the
+ * document it sat in and the fingerprint of its words.
+ *
+ * ## What a difference means
+ *
+ * - An item the ledger has never held was **added**.
+ * - An item whose fingerprint differs from the ledger's was **edited**. Any
+ *   other change to it — its position, its flags, the document it sits in — is
+ *   recorded and announced by nothing, because nobody's words changed.
+ * - An item the ledger places in a document that no longer holds it, and that
+ *   no other document of the same source and stream holds either, was
+ *   **removed**. One that another document holds has moved: a source that
+ *   splits a long day into parts moves items between them as the day grows.
+ *
+ * The key includes the stream because a partitioned source keeps one stream of
+ * documents per device, and two phones may each hold an item with the same id.
+ *
+ * ## When a difference is not news
+ *
+ * The ledger is always brought up to date; an event is written only for a
+ * change that is happening now. Three cases are recorded in silence:
+ *
+ * - **The source is replaying its history** — a bootstrap, a resync, an import
+ *   — as captured when the document arrived (`replaying-history.ts`).
+ * - **The document predates what the ledger knows of it.** A document the
+ *   gateway already held, read for items for the first time, is a source that
+ *   has started declaring items over a body it had already sent: every item in
+ *   it was there before.
+ * - **The item is older than {@link ITEM_NEWS_HORIZON_MS}.** A message from
+ *   last year arriving today is history however it got here. This is the
+ *   backstop for a replay the first two cannot see, such as the first page of a
+ *   bootstrap, which arrives before the source has reported its phase.
+ *
+ * A removal is always written: it exists so state kept about the item can be
+ * dropped, and no source node fires on one.
+ *
+ * ## Cost
+ *
+ * Everything here runs in the materializer's drain, on the main thread. A
+ * document whose declaration is unchanged costs one primary-key read. A
+ * changed one costs two range reads the size of the document — its item ids
+ * and fingerprints, and the ledger's — and a handful of row reads per item
+ * actually announced: the item, its author's aliases, the item it answers.
+ * The drain bounds a pass through {@link ItemJournalBatch.spent}, which counts
+ * an examined item as one and an announced one as
+ * {@link ANNOUNCEMENT_COST} more.
+ */
+
+import { toJournalInstant } from "@omnesis/watch";
+import { decodeItemFlags } from "../data/document-items.js";
+import { itemAuthorResolver, type ItemAuthorResolver } from "./item-author.js";
+import { itemRowIn, itemRowsInSource, type ItemLayoutEntry } from "./item-reads.js";
+import { ledgerKey } from "./store.js";
+import type { Db } from "../data/types.js";
+import type { NewJournalEvent, WatchJournalStore, LedgerItem, LedgerItemKey } from "./store.js";
+
+/**
+ * How old an item may be and still be announced as added or edited.
+ *
+ * Long enough for a phone that was offline over a long weekend to deliver what
+ * it missed; short enough that a source replaying its past announces at most
+ * its last few days.
+ */
+export const ITEM_NEWS_HORIZON_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * What announcing one item costs, in items examined: comparing an item is one
+ * row of a range read, and announcing it is several point reads.
+ */
+const ANNOUNCEMENT_COST = 20;
+
+/**
+ * What an empty item declaration is recorded as: a document the ledger has
+ * read and found no items in. Distinct from a document it has never read.
+ */
+const NO_ITEMS = "";
+
+/** The document facts every `doc.item` event of that document carries. */
+export interface ItemJournalDocument {
+  readonly docId: string;
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly providerId: string;
+  readonly documentType: string | null;
+  readonly title: string;
+  readonly contentHash?: string;
+  readonly metadata: Readonly<Record<string, unknown>>;
+  readonly people: readonly { personId: string | null; role: string; isSelf: boolean }[];
+  /** Set when the document's people never settled. */
+  readonly degraded?: boolean;
+}
+
+/** The circumstances a document's items are read in. */
+export interface ItemJournalMode {
+  /** Whether this change created the document. */
+  readonly created: boolean;
+  /** Whether the source was replaying its history when the document arrived. */
+  readonly replaying: boolean;
+  /** When the change was captured; what the news horizon is measured from. */
+  readonly capturedAtMs: number;
+  /** Whether the source's profile says its documents declare items. */
+  readonly declaresItems: boolean;
+}
+
+/** What reading one document's items did. */
+export interface ItemJournalOutcome {
+  readonly events: NewJournalEvent[];
+  /** Changes recorded in the ledger and announced by no event. */
+  readonly silent: number;
+}
+
+interface CurrentItem {
+  item_id: string;
+  fingerprint: string;
+  at_ms: number;
+}
+
+/**
+ * One drain's reading of items: the ledger as the store holds it, overlaid
+ * with what this drain has decided and not yet committed.
+ */
+export class ItemJournalBatch {
+  /** Ledger rows this drain wrote (`null`: forgot), by {@link ledgerKey}. */
+  private readonly rows = new Map<string, LedgerItem | null>();
+  private readonly forgottenKeys = new Map<string, LedgerItemKey>();
+  /** Item declarations this drain recorded per document; `null` forgets one. */
+  private readonly documents = new Map<string, string | null>();
+  /** Documents already read in this drain: a second event about one finds nothing new. */
+  private readonly read = new Set<string>();
+  private readonly authors: ItemAuthorResolver;
+  private examined = 0;
+
+  constructor(
+    private readonly db: Db,
+    private readonly store: WatchJournalStore,
+    private readonly now: () => number,
+  ) {
+    this.authors = itemAuthorResolver(db);
+  }
+
+  /** Work done so far, in items examined, for the drain's per-pass bound. */
+  get spent(): number {
+    return this.examined;
+  }
+
+  /** Whether anything is waiting to be committed. */
+  get dirty(): boolean {
+    return this.rows.size > 0 || this.documents.size > 0;
+  }
+
+  /** What to hand `WatchJournalStore.commit`. */
+  writes(): {
+    ledgerItems: LedgerItem[];
+    forgottenLedgerItems: LedgerItemKey[];
+    ledgerDocuments: Map<string, string | null>;
+  } {
+    const ledgerItems: LedgerItem[] = [];
+    const forgottenLedgerItems: LedgerItemKey[] = [];
+    for (const [key, row] of this.rows) {
+      if (row !== null) ledgerItems.push(row);
+      else forgottenLedgerItems.push(this.forgottenKeys.get(key)!);
+    }
+    return { ledgerItems, forgottenLedgerItems, ledgerDocuments: this.documents };
+  }
+
+  /**
+   * How many items reading this document would examine: zero when its
+   * declaration is the one the ledger last read.
+   */
+  cost(docId: string): number {
+    if (this.read.has(docId)) return 0;
+    const head = this.head(docId);
+    const known = this.known(docId);
+    if (!head) return known === undefined || known === NO_ITEMS ? 0 : this.placedIn(docId).size;
+    return head.items_hash === known ? 0 : head.item_count;
+  }
+
+  /** Read a stored document's items against the ledger. */
+  readDocument(document: ItemJournalDocument, mode: ItemJournalMode): ItemJournalOutcome {
+    const events: NewJournalEvent[] = [];
+    let silent = 0;
+    const { docId } = document;
+    if (this.read.has(docId)) return { events, silent };
+    const head = this.head(docId);
+    const known = this.known(docId);
+    if (!head) {
+      if (known === undefined) {
+        // A new document of a source that declares items, holding none yet:
+        // remembered as read, so the items it gains later are news rather than
+        // a first reading of something that was always there.
+        if (mode.created && mode.declaresItems) this.documents.set(docId, NO_ITEMS);
+        return { events, silent };
+      }
+      if (known === NO_ITEMS) return { events, silent };
+    } else if (head.items_hash === known) {
+      return { events, silent };
+    }
+    this.read.add(docId);
+
+    const current = head
+      ? this.db
+          .prepare<[string], CurrentItem>(
+            // Oldest first, so a drain's events about one document are in the
+            // order their items were written.
+            "SELECT item_id, fingerprint, at_ms FROM document_items WHERE document_id = ? ORDER BY at_ms, item_id",
+          )
+          .all(docId)
+      : [];
+    const placed = this.placedIn(docId);
+    this.examined += Math.max(current.length, placed.size);
+
+    const elsewhere = this.lookup(
+      document.sourceId,
+      document.streamId,
+      current.filter((item) => !placed.has(item.item_id)).map((item) => item.item_id),
+    );
+    const quiet = mode.replaying || (known === undefined && !mode.created);
+    const horizon = mode.capturedAtMs - ITEM_NEWS_HORIZON_MS;
+    const announced: { itemId: string; change: "added" | "edited" }[] = [];
+    const present = new Set<string>();
+
+    for (const item of current) {
+      present.add(item.item_id);
+      const key: LedgerItemKey = {
+        sourceId: document.sourceId,
+        streamId: document.streamId,
+        itemId: item.item_id,
+      };
+      const held = placed.get(item.item_id) ?? elsewhere.get(ledgerKey(key));
+      const change =
+        held === undefined ? "added" : held.fingerprint !== item.fingerprint ? "edited" : null;
+      if (
+        held !== undefined &&
+        change === null &&
+        held.docId === docId &&
+        held.atMs === item.at_ms
+      ) {
+        continue;
+      }
+      this.rows.set(ledgerKey(key), {
+        ...key,
+        docId,
+        fingerprint: item.fingerprint,
+        atMs: item.at_ms,
+      });
+      if (change === null) continue;
+      if (quiet || item.at_ms < horizon) silent += 1;
+      else announced.push({ itemId: item.item_id, change });
+    }
+
+    if (announced.length > 0) {
+      this.examined += announced.length * ANNOUNCEMENT_COST;
+      const hasText = this.itemsWithText(docId);
+      for (const { itemId, change } of announced) {
+        const event = this.itemEvent(document, itemId, change, hasText);
+        if (event) events.push(event);
+      }
+    }
+    for (const held of placed.values()) {
+      if (present.has(held.itemId)) continue;
+      const removal = this.leave(document, held);
+      if (removal) events.push(removal);
+    }
+    this.documents.set(docId, head ? head.items_hash : NO_ITEMS);
+    return { events, silent };
+  }
+
+  /**
+   * Account for a deleted document: every item the ledger placed in it has
+   * either moved to another document or is gone with it.
+   */
+  removeDocument(document: ItemJournalDocument): ItemJournalOutcome {
+    const events: NewJournalEvent[] = [];
+    const placed = this.placedIn(document.docId);
+    this.examined += placed.size;
+    for (const held of placed.values()) {
+      const removal = this.leave({ ...document, streamId: held.streamId }, held);
+      if (removal) events.push(removal);
+    }
+    if (this.known(document.docId) !== undefined) this.documents.set(document.docId, null);
+    return { events, silent: 0 };
+  }
+
+  /** How many items the ledger places in a document. */
+  placedCount(docId: string): number {
+    return this.placedIn(docId).size;
+  }
+
+  /**
+   * An item its document no longer holds: re-pointed at the document of the
+   * same source and stream that holds it now, or forgotten and reported
+   * removed when none does.
+   *
+   * A moved item keeps the fingerprint the ledger had, so the reading of the
+   * document it moved to is what announces an edit made on the way.
+   */
+  private leave(document: ItemJournalDocument, held: LedgerItem): NewJournalEvent | null {
+    const key = ledgerKey(held);
+    const holder = itemRowsInSource(this.db, held.sourceId, held.streamId, held.itemId).find(
+      (row) => row.documentId !== document.docId,
+    );
+    if (holder) {
+      this.rows.set(key, { ...held, docId: holder.documentId });
+      return null;
+    }
+    this.rows.set(key, null);
+    this.forgottenKeys.set(key, {
+      sourceId: held.sourceId,
+      streamId: held.streamId,
+      itemId: held.itemId,
+    });
+    const observedAt = new Date(this.now()).toISOString();
+    return {
+      kind: "doc.item",
+      occurredAt: instantOf(held.atMs) ?? observedAt,
+      observedAt,
+      payload: {
+        ...documentFacts(document),
+        item: {
+          id: held.itemId,
+          at: instantOf(held.atMs) ?? observedAt,
+          change: "removed",
+          // The ledger keeps an item's identity and words' fingerprint, not who
+          // wrote it: a removal names the item and nothing else about it.
+          author: null,
+          flags: [],
+          fingerprint: held.fingerprint,
+          hasText: false,
+        },
+      },
+    };
+  }
+
+  /** The event for one stored item, or null when its row vanished mid-drain. */
+  private itemEvent(
+    document: ItemJournalDocument,
+    itemId: string,
+    change: "added" | "edited",
+    hasText: ReadonlySet<string>,
+  ): NewJournalEvent | null {
+    const row = itemRowIn(this.db, document.docId, itemId);
+    if (!row) return null;
+    const observedAt = new Date(this.now()).toISOString();
+    const at = instantOf(row.atMs) ?? observedAt;
+    const author = this.authors(row.author);
+
+    let parent: { itemId: string; docId?: string; authorIsSelf?: boolean } | undefined;
+    if (row.parentItemId !== null) {
+      const answered =
+        itemRowIn(this.db, document.docId, row.parentItemId) ??
+        itemRowsInSource(this.db, document.sourceId, document.streamId, row.parentItemId)[0];
+      parent = { itemId: row.parentItemId };
+      if (answered) {
+        if (answered.documentId !== document.docId) parent.docId = answered.documentId;
+        parent.authorIsSelf =
+          this.authors(answered.author)?.isSelf === true ||
+          decodeItemFlags(answered.flags).includes("fromSelf");
+      }
+    }
+
+    return {
+      kind: "doc.item",
+      occurredAt: at,
+      observedAt,
+      payload: {
+        ...documentFacts(document),
+        item: {
+          id: itemId,
+          at,
+          change,
+          author:
+            author === null
+              ? null
+              : {
+                  // People that never settled cannot be trusted to name anyone:
+                  // the aliases an author resolves through are written by the
+                  // same resolution the document is still waiting for.
+                  personId: document.degraded ? null : author.personId,
+                  isSelf: author.isSelf,
+                  ...(author.shownName === null ? {} : { name: author.shownName }),
+                  kind: author.kind,
+                },
+          flags: decodeItemFlags(row.flags),
+          ...(parent ? { parent } : {}),
+          fingerprint: row.fingerprint,
+          hasText: hasText.has(itemId),
+        },
+      },
+    };
+  }
+
+  /** The ids of a document's items that have words of their own. */
+  private itemsWithText(docId: string): Set<string> {
+    const withText = new Set<string>();
+    const row = this.db
+      .prepare<[string], { layout: string }>(
+        "SELECT layout FROM document_item_layouts WHERE document_id = ?",
+      )
+      .get(docId);
+    if (!row) return withText;
+    try {
+      for (const [id, , , textStart, textEnd] of JSON.parse(row.layout) as ItemLayoutEntry[]) {
+        if (textStart !== null && textEnd !== null && textEnd > textStart) withText.add(id);
+      }
+    } catch {
+      // An unreadable layout places no words; every item reads as wordless.
+    }
+    return withText;
+  }
+
+  private head(docId: string): { items_hash: string; item_count: number } | undefined {
+    return this.db
+      .prepare<[string], { items_hash: string; item_count: number }>(
+        "SELECT items_hash, item_count FROM document_item_layouts WHERE document_id = ?",
+      )
+      .get(docId);
+  }
+
+  /** The declaration the ledger last read for a document, this drain included. */
+  private known(docId: string): string | undefined {
+    if (this.documents.has(docId)) return this.documents.get(docId) ?? undefined;
+    return this.store.ledgerDocument(docId);
+  }
+
+  /** The items the ledger places in a document, this drain's writes included. */
+  private placedIn(docId: string): Map<string, LedgerItem> {
+    const placed = new Map<string, LedgerItem>();
+    for (const row of this.store.ledgerItemsOfDocument(docId)) {
+      if (!this.rows.has(ledgerKey(row))) placed.set(row.itemId, row);
+    }
+    for (const row of this.rows.values()) {
+      if (row !== null && row.docId === docId) placed.set(row.itemId, row);
+    }
+    return placed;
+  }
+
+  /** Ledger rows by key, this drain's writes taking precedence over the store's. */
+  private lookup(
+    sourceId: string,
+    streamId: string,
+    itemIds: readonly string[],
+  ): Map<string, LedgerItem> {
+    const found = new Map<string, LedgerItem>();
+    const unread: string[] = [];
+    for (const itemId of itemIds) {
+      const key = ledgerKey({ sourceId, streamId, itemId });
+      const pending = this.rows.get(key);
+      if (pending === undefined) unread.push(itemId);
+      else if (pending !== null) found.set(key, pending);
+    }
+    if (unread.length > 0) {
+      for (const [key, row] of this.store.ledgerItems(sourceId, streamId, unread)) {
+        found.set(key, row);
+      }
+    }
+    return found;
+  }
+}
+
+function instantOf(atMs: number): string | null {
+  const date = new Date(atMs);
+  return Number.isNaN(date.getTime()) ? null : toJournalInstant(date.toISOString());
+}
+
+function documentFacts(document: ItemJournalDocument): {
+  docId: string;
+  sourceId: string;
+  providerId: string;
+  documentType: string | null;
+  title: string;
+  contentHash?: string;
+  metadata: Record<string, unknown>;
+  people: { personId: string | null; role: string; isSelf: boolean }[];
+  degraded?: boolean;
+} {
+  return {
+    docId: document.docId,
+    sourceId: document.sourceId,
+    providerId: document.providerId,
+    documentType: document.documentType,
+    title: document.title,
+    ...(document.contentHash ? { contentHash: document.contentHash } : {}),
+    metadata: { ...document.metadata },
+    people: document.people.map((person) => ({ ...person })),
+    ...(document.degraded ? { degraded: true } : {}),
+  };
+}

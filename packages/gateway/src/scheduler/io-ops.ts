@@ -22,7 +22,7 @@ import { STORAGE_INDEX_READS } from "../storage/reads.js";
 import { IO_READS } from "./io-read-ports.js";
 import { ioReadOpNames, ioReadPort, type ReadPort } from "./read-port.js";
 import type { AbsenceImportPolicy } from "../absence/import-window.js";
-import type { DocumentTextReader } from "@omnesis/watch";
+import type { DocumentTextReader, ItemTextEvidence, ItemTextRequest } from "@omnesis/watch";
 import type { KnowledgeSelectionReads } from "../brain/knowledge/selection-reads.js";
 import type {
   AutoDetectedRule,
@@ -128,7 +128,16 @@ export interface IoGate
     excludedSources?: readonly string[],
   ): Promise<import("../brain/knowledge/discovery-timeline.js").KnowledgeDiscoveryMonth[]>;
   watchDocumentText: DocumentTextReader;
+  /** One item's words and context for a Watch item node; see `readWatchItemText`. */
+  watchItemText(request: ItemTextRequest): Promise<ItemTextEvidence | null>;
+  /** One item's own words, for a semantic score; see `readWatchItemWords`. */
+  watchItemWords(request: import("../watch/item-text.js").ItemWordsRequest): Promise<string | null>;
   watchPeopleDirectory: PeopleDirectoryReader;
+  /** Who wrote each fired item and an excerpt of its words; see `readFiringItemSummaries`. */
+  watchFiringItems(
+    items: readonly import("@omnesis/watch").FiringItem[],
+    options?: import("../watch/firing-items.js").FiringItemReadOptions,
+  ): Promise<import("../watch/firing-items.js").FiringItemSummary[]>;
   /** Recent revisions of documents in the watch journal, on the worker's journal handle. */
   watchDocumentHistories: JournalHistoryReader;
   /** One catalog table's statistics, or null when it does not exist; see `computeSqliteTableStats`. */
@@ -584,6 +593,9 @@ const COMPUTE_OP_DEFS: readonly IoOpDef[] = [
   // The Watch ontology reads the whole people table on every evaluation pass.
   { name: "io.watchPeopleDirectory", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
   { name: "io.watchDocumentText", priority: "background" },
+  { name: "io.watchItemText", priority: "background" },
+  { name: "io.watchItemWords", priority: "background" },
+  { name: "io.watchFiringItems", priority: "background" },
   { name: "io.watchDocumentHistories", priority: "background" },
   // A catalog table's row count and MIN/MAX: one table walk per call.
   { name: "io.sqliteTableStats", priority: "background", latencyBudgetMs: HEAVY_BUDGET_MS },
@@ -750,6 +762,9 @@ export function ioGateFromScheduler(scheduler: Scheduler): IoGate {
     watchPeopleDirectory: (knownHash) => call("io.watchPeopleDirectory", [knownHash]),
     watchDocumentText: (document, terms, match = "token") =>
       call("io.watchDocumentText", [document, [...terms], match]),
+    watchItemText: (request) => call("io.watchItemText", [request]),
+    watchItemWords: (request) => call("io.watchItemWords", [request]),
+    watchFiringItems: (items, options) => call("io.watchFiringItems", [[...items], options]),
     watchDocumentHistories: (requests) => call("io.watchDocumentHistories", [[...requests]]),
     sqliteTableStats: (tableName) => call("io.sqliteTableStats", [tableName]),
     bootstrapCorpusByMonth: (recencyFloor, todayIso) =>

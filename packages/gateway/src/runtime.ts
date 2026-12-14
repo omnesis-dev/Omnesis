@@ -271,6 +271,7 @@ import { watchDisclosure, watchDisclosureSummaries } from "./watch/disclosure.js
 import { LiveRecall } from "./watch/recall.js";
 import { createCompilePort, DEFAULT_COMPILE_TIMEOUT_MS } from "./watch/compile-port.js";
 import { InFlightRequests } from "./watch/in-flight-requests.js";
+import { ItemRecompiler, itemRecompileTask } from "./watch/item-recompile.js";
 import { liveBacktestPort } from "./watch/live-backtest.js";
 import { WatchCompileRecorder } from "./watch/compile-run.js";
 import { preflight, type PreflightOutcome } from "./watch/preflight.js";
@@ -2702,6 +2703,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       journal: watchV2.store,
       journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
       documentText: (document, terms, match) => ioGate.watchDocumentText(document, terms, match),
+      itemText: (request) => ioGate.watchItemText(request),
+      itemWords: (request) => ioGate.watchItemWords(request),
       // Shared with the materializer: both write the journal from the main
       // runner, and a synchronous driver makes the loser block the event loop
       // rather than wait.
@@ -2735,7 +2738,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // for an absent agent is still worth it, and one rebuilt for every firing
       // would forget — so an install with no agent would pay the wait on each of
       // them. `getAgent` is a thunk, so a single opener still sees every swap.
-      delivery: () => omnesisNotifyDelivery(() => pushTransport.current(), firingThreadOpener),
+      delivery: () =>
+        omnesisNotifyDelivery(
+          () => pushTransport.current(),
+          firingThreadOpener,
+          (items, options) => ioGate.watchFiringItems(items, options),
+        ),
       agentIntegration: () => watchFiringAgent() !== null,
       // Waking an agent goes through the subscription apparatus rather than a
       // transport: the wake, the answer authority, the privacy reviewer and the
@@ -2886,6 +2894,23 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       setWakeAnchor,
     };
     watchAuthoring = authoring;
+    // A watch that reads whole documents on a source that has since declared
+    // its items is recompiled from its own request, once, in the background.
+    // A tick only starts the compile, which is tracked with every other one.
+    scheduler.schedule(
+      itemRecompileTask(
+        new ItemRecompiler({
+          enabled: () => labFeatureEnabled(db, "watches"),
+          definitions: watchV2Engine.definitions,
+          db: watchStores.stores.adminDb,
+          ontology: () => watchV2Engine.ontology(),
+          ...(authoring.compile ? { compile: authoring.compile } : {}),
+          inFlight: compilesInFlight,
+          writes: watchV2.writes,
+          betweenPasses: (work) => watchV2Engine.betweenPasses(work),
+        }),
+      ),
+    );
     // The owner's and the agents' pauses, both held on the definition the
     // runtime reads, through the runtime's own write turn.
     const pauses = watchPauses({
@@ -2950,6 +2975,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       journal: watchV2.store,
       ontology: { db, analyticsDb, semanticallyIndexed: () => true },
       firings: (id, limit) => watchV2Engine.firings(id, limit),
+      firingItems: (items, options) => ioGate.watchFiringItems(items, options),
       evidenceDocuments: (ids) =>
         [...getDocumentTitlesAndSources(db, [...ids])].map(([id, found]) => ({
           id,
@@ -3024,13 +3050,18 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
             journalHistories: (requests) => ioGate.watchDocumentHistories(requests),
             documentText: (document, terms, match) =>
               ioGate.watchDocumentText(document, terms, match),
+            itemText: (request) => ioGate.watchItemText(request),
             now: () => Date.now(),
             ontology: async () =>
               Ontology.parse(
                 await buildOntologySnapshot({ db, analyticsDb, semanticallyIndexed: () => true }),
               ),
             analytics: () => analyticsPortFor(analyticsDb),
-            recall: new LiveRecall({ indexDb, embedder: () => getSemanticEmbedder() }),
+            recall: new LiveRecall({
+              indexDb,
+              embedder: () => getSemanticEmbedder(),
+              itemWords: (request) => ioGate.watchItemWords(request),
+            }),
             canScore: () => indexDb !== null && getSemanticEmbedder() !== null,
           },
           watch,

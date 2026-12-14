@@ -153,7 +153,9 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
       queue.take();
       return;
     }
-    queue.pushDocument(capture(event, Date.now()));
+    queue.pushDocument(
+      capture(event, Date.now(), isReplayingHistory(options.signals, event.after.sourceId)),
+    );
     notifyInput();
   });
   options.analyticsDb?.enableWatchOutbox(
@@ -166,6 +168,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
   let lastOutboxPrune = 0;
   const idleResult = (): DrainResult => ({
     documents: 0,
+    items: 0,
     rows: 0,
     indexed: 0,
     deleted: 0,
@@ -220,6 +223,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         });
         if (
           result.documents ||
+          result.items ||
           result.rows ||
           result.indexed ||
           result.deleted ||
@@ -238,7 +242,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         await pruneOutbox();
         if (!result.idle) {
           log.debug(
-            `materialized ${result.documents} doc, ${result.rows} row, ${result.indexed} indexed, ${result.deleted} deleted ` +
+            `materialized ${result.documents} doc, ${result.items} item, ${result.rows} row, ${result.indexed} indexed, ${result.deleted} deleted ` +
               `(${result.deferred} deferred, ${result.pending} queued, ${result.degraded} degraded, ` +
               `${result.droppedRedeliveries} redelivered) in ${Date.now() - started}ms`,
           );
@@ -267,21 +271,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         // nothing to do — the batch went back to the queue and the next tick
         // will find it. The counts are zero because this drain accomplished
         // nothing, not because nothing was pending.
-        return {
-          kind: "done",
-          value: {
-            documents: 0,
-            rows: 0,
-            indexed: 0,
-            deleted: 0,
-            recovered: 0,
-            deferred: 0,
-            pending: 0,
-            degraded: 0,
-            droppedRedeliveries: 0,
-            idle: true,
-          },
-        };
+        return { kind: "done", value: idleResult() };
       }
     },
   };

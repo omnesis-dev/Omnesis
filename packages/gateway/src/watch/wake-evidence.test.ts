@@ -36,6 +36,16 @@ describe("what a watch can offer", () => {
     expect(wakeEvidenceKind(watch([mail], "mail"))).toBe("documents");
   });
 
+  it("offers documents when the reachable source reads items of documents", () => {
+    const messages = { id: "messages", type: "source.document_item", filter: {} };
+    expect(wakeEvidenceKind(watch([messages], "messages"))).toBe("documents");
+    // An item arm beside a clock is still a watch that can cite a document.
+    const or = { id: "either", type: "stateless.or", inputs: { messages: {}, tick: {} } };
+    expect(wakeEvidenceKind(watch([messages, tick, or], "either"))).toBe("documents");
+    // An item node nothing downstream reads decides nothing.
+    expect(wakeEvidenceKind(watch([messages, tick], "tick"))).toBe("condition-only");
+  });
+
   it("offers documents for a join over two document arms", () => {
     // Both arms contribute, and the firing carries both — which is what an
     // agent asking "what caused this" usually needs, since the answer to a

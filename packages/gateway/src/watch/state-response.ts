@@ -94,6 +94,8 @@ export interface WatchStateResponse {
   readonly parked: readonly {
     readonly nodeId: string;
     readonly docId: string;
+    /** The item waiting, when one item of the document was nominated rather than the document. */
+    readonly itemId?: string;
     readonly seq: number;
     readonly at: string;
     /** `budget` or `provider`, or null when the trace that said so is gone. */
@@ -248,6 +250,7 @@ export function stateResponse(input: StateResponseInput): WatchStateResponse {
     parked: snapshot.parked.map((nomination) => ({
       nodeId: nomination.nodeId,
       docId: nomination.docId,
+      ...(nomination.itemId === undefined ? {} : { itemId: nomination.itemId }),
       seq: nomination.seq,
       at: new Date(nomination.atMs).toISOString(),
       failure: classes.get(`${nomination.nodeId}:${nomination.seq}`) ?? null,

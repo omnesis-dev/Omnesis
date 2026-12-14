@@ -25,6 +25,7 @@ import { plainNavigation } from "../../lib/navigation.js";
 import { currentPortalPath } from "../../lib/return-path.js";
 import { replaceRoute } from "../../lib/router.js";
 import { watchAuditHref, watchFiringPageHref, watchPageHref, watchTechnicalHref } from "../../lib/watch-paths.js";
+import { documentsWithoutItems, readWatchFiringItems } from "../../lib/watch-items.js";
 import { DocChip } from "../../components/doc-chip.js";
 import { Loading } from "../../components/loading.js";
 import {
@@ -43,6 +44,7 @@ import {
 } from "../shared/privacy-vocabulary.js";
 import { WatchBreadcrumbs } from "./breadcrumbs.js";
 import { connectionDeliveryRoute, firingDeliveryStatus, watchDeliveryRoute } from "./delivery.js";
+import { WatchFiringItems } from "./firing-items.js";
 import {
   installedWatchDocument,
   installedWatchTitle,
@@ -130,10 +132,20 @@ function When({ at }) {
 }
 
 /**
- * What made the watch fire, in one sentence: the document it saw, or how many
- * it saw; null for a firing nothing in the corpus is behind.
+ * What made the watch fire, in one sentence: the item or document it saw, or
+ * how many it saw; null for a firing nothing in the corpus is behind.
+ *
+ * `items` is the list `readWatchFiringItems` returns. A firing about items is
+ * told by them — one message of a chat, and the chat only as where it sits.
  */
-export function firingMatchSentence(documents) {
+export function firingMatchSentence(documents, items = []) {
+  if (items.length === 1) {
+    const title = documents.find((document) => document?.id === items[0].docId)?.title?.trim();
+    return title
+      ? t("content.watches.firing.matchedItemIn", { title })
+      : t("content.watches.firing.matchedItem");
+  }
+  if (items.length > 1) return t("content.watches.firing.matchedItems", { count: items.length });
   if (documents.length === 0) return null;
   if (documents.length === 1) {
     const title = documents[0].title?.trim();
@@ -145,14 +157,16 @@ export function firingMatchSentence(documents) {
 /** What made the watch fire: the documents it saw, else the kind of thing that came true. */
 function WhatHappened({ firing }) {
   const documents = Array.isArray(firing.evidenceDocuments) ? firing.evidenceDocuments : [];
-  const sentence = firingMatchSentence(documents);
+  const items = readWatchFiringItems(firing.items);
+  const sentence = firingMatchSentence(documents, items);
   return html`<section class="watch-firing-part" aria-labelledby="watch-firing-what">
     <h2 id="watch-firing-what">${t("content.watches.firing.whatHappened")}</h2>
     ${sentence === null
       ? html`<p class="watch-firing-note">${t("content.watches.firing.noCorpusEvidence")}</p>`
       : html`<p class="watch-firing-lede">${sentence}</p>
         <div class="watch-firing-evidence">
-          ${documents.map((document) => html`<${DocChip}
+          <${WatchFiringItems} items=${items} documents=${documents} />
+          ${documentsWithoutItems(documents, items).map((document) => html`<${DocChip}
             key=${document.id}
             documentId=${document.id}
             title=${document.title}

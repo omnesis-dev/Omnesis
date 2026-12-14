@@ -18,7 +18,7 @@ export function readWatchOwnerSample(
   const event = journal.read(seq - 1, 1)[0];
   if (!event || event.seq !== seq) return null;
   const document =
-    event.kind === "doc.event"
+    event.kind === "doc.event" || event.kind === "doc.item"
       ? event.payload
       : event.kind === "doc.indexed"
         ? journal.documentAt(event.payload.docId, seq)?.event

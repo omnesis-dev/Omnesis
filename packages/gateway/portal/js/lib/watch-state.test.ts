@@ -282,6 +282,25 @@ describe("the upcoming list", () => {
     // nomination stays; null says so rather than guessing a class.
     expect(rolledOff.parked[0].failure).toBeNull();
   });
+
+  test("tells a parked item from a parked document", () => {
+    expect(snapshot.parked[0].itemId).toBeNull();
+    const items = readWatchStateSnapshot({
+      ...PAYLOAD,
+      parked: [
+        { nodeId: "sift", docId: "doc-1", itemId: "chat+g.us:3EB0/1", seq: 401, at: iso(0) },
+        { nodeId: "sift", docId: "doc-1", itemId: "chat+g.us:3EB0/2", seq: 402, at: iso(0) },
+        { nodeId: "sift", docId: "doc-1", itemId: "", seq: 403, at: iso(0) },
+        { nodeId: "sift", docId: "doc-1", itemId: 7, seq: 404, at: iso(0) },
+      ],
+    });
+    expect(items.parked.map((nomination: { itemId: string | null }) => nomination.itemId)).toEqual([
+      "chat+g.us:3EB0/1",
+      "chat+g.us:3EB0/2",
+      null,
+      null,
+    ]);
+  });
 });
 
 describe("the countdown bar", () => {

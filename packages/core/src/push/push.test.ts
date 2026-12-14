@@ -103,6 +103,37 @@ describe("notification messages", () => {
     });
   });
 
+  test("a watch firing reached through an item names the item and its document", () => {
+    const itemId = "chat+g.us:3EB0/1?x=#y 🧾";
+    const message = {
+      kind: "watch" as const,
+      title: "invoices",
+      body: "Maya Reeves, 08:16: On my way",
+      data: { watchId: "watch_chat", firingKey: "watch_chat:7", docId: "doc_day", itemId },
+      collapseId: "watch_chat:7",
+    };
+    const parsed = notificationMessageSchema.parse(message);
+    expect(notificationTargetId(parsed)).toBe("watch_chat");
+    const route = notificationRoute(parsed);
+    expect(route).toEqual({
+      kind: "watch",
+      watchId: "watch_chat",
+      firingKey: "watch_chat:7",
+      docId: "doc_day",
+      itemId,
+    });
+    expect(notificationRouteSchema.parse(route)).toEqual(route);
+
+    // Bounded: an id longer than the message carries is refused, not clipped.
+    for (const data of [
+      { ...message.data, itemId: "i".repeat(1025) },
+      { ...message.data, itemId: "" },
+      { ...message.data, docId: "d".repeat(257) },
+    ]) {
+      expect(notificationMessageSchema.safeParse({ ...message, data }).success).toBe(false);
+    }
+  });
+
   test("a notification about a watch itself names no firing", () => {
     const parsed = notificationMessageSchema.parse({
       kind: "watch",

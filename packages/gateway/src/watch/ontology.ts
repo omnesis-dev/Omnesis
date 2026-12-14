@@ -185,6 +185,11 @@ async function declaredSurface(deps: OntologyDeps): Promise<DeclaredSurface> {
         documentTypes: entry.profile.documentTypes ?? [],
         personRoles: entry.profile.personRoles ?? [],
         metadataFields: entry.profile.metadataFields ?? [],
+        // Named only by a source that declares items, so the absence of the key
+        // is the declaration of a source that has none. It is part of what the
+        // source promises and so part of the fingerprint: an item node is valid
+        // on a source only because of it.
+        ...(entry.profile.items === undefined ? {} : { items: entry.profile.items }),
       },
     }))
     .sort(byString((s) => s.sourceId));

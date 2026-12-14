@@ -517,7 +517,7 @@ export function WatchWatchStateSection({ state, onSelectKey }) {
             <p class="watch-pane-note">${t("debug.watchState.parkedNote")}</p>
             <ul class="watch-pane-list">
               ${state.parked.map(
-                (nomination) => html`<li key=${`${nomination.nodeId}:${nomination.docId}`}>
+                (nomination) => html`<li key=${`${nomination.nodeId}:${nomination.docId}:${nomination.itemId ?? ""}`}>
                   <code>${nomination.nodeId}</code>
                   <span class=${`watch-parked-class ${nomination.failure ?? "unknown"}`}>
                     ${nomination.failure ?? t("debug.watchState.parkedMissingClass")}

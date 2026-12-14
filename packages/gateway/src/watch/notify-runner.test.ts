@@ -118,4 +118,43 @@ describe("NotifyRunner", () => {
     await new NotifyRunner({ publish }).run(input, [deviceB]);
     expect(publish).toHaveBeenCalledWith(expect.any(Object), [deviceB]);
   });
+
+  test("names the item a firing was reached through, beside the firing", async () => {
+    const publish = vi.fn(() => Promise.resolve([]));
+    const itemId = "chat+g.us:3EB0/1?x=#y 🧾";
+    await new NotifyRunner({ publish }).run({ ...input, item: { docId: "doc-day", itemId } });
+    expect(publish.mock.calls[0]?.[0]).toMatchObject({
+      kind: "watch",
+      data: {
+        watchId: input.watchId,
+        firingKey: input.firingKey,
+        docId: "doc-day",
+        itemId,
+      },
+    });
+  });
+
+  test("leaves out an item reference the message cannot carry, and still sends", async () => {
+    const publish = vi.fn(() => Promise.resolve([]));
+    const runner = new NotifyRunner({ publish });
+    for (const item of [
+      { docId: "doc-day", itemId: "i".repeat(1025) },
+      { docId: "d".repeat(257), itemId: "m-1" },
+      { docId: "", itemId: "m-1" },
+      { docId: "doc-day", itemId: "" },
+    ]) {
+      await runner.run({ ...input, item });
+    }
+    expect(publish).toHaveBeenCalledTimes(4);
+    for (const [message] of publish.mock.calls as unknown as [{ data: unknown }][]) {
+      expect(message.data).toEqual({ watchId: input.watchId, firingKey: input.firingKey });
+    }
+  });
+
+  test("carries an item id at the longest the message allows", async () => {
+    const publish = vi.fn(() => Promise.resolve([]));
+    const itemId = "i".repeat(1024);
+    await new NotifyRunner({ publish }).run({ ...input, item: { docId: "doc-day", itemId } });
+    expect(publish.mock.calls[0]?.[0]).toMatchObject({ data: { itemId } });
+  });
 });

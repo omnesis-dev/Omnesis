@@ -14,8 +14,8 @@
  * the append-only migration discipline would apply to a table whose shape is
  * still moving.
  *
- * Three tables, and each one is here because the raw substrate cannot answer a
- * question the runtime has to ask:
+ * Each table is here because the raw substrate cannot answer a question the
+ * runtime has to ask:
  *
  * - `watch_events` is the durable ordered feed. The in-process bus is
  *   at-most-once and in-memory, so a consumer that starts late or crashes
@@ -33,6 +33,15 @@
  *   and the rows it replays are only silent because their hashes outlived the
  *   source. The cost is one small row per analytics row the install has ever
  *   seen, which is the same order as the analytics store itself.
+ * - `item_ledger` remembers each item of each document that declares items —
+ *   which document held it and the fingerprint of its words — so that a
+ *   document re-sent with one more message produces one item event rather
+ *   than one per message, and an item a source moved between documents is
+ *   recognised as the same item. `item_ledger_documents` remembers the item
+ *   declaration last read for a document, so an unchanged one costs one
+ *   comparison. Like `analytics_seen` they outlive a removed source on
+ *   purpose: the items a re-added source replays are silent because the
+ *   ledger still knows them.
  *
  * The file is encrypted with its own storage key when the install has live
  * storage encryption armed. It holds document titles, person ids and analytics
@@ -51,6 +60,30 @@ import {
 import type { JournalEvent } from "@omnesis/watch/journal";
 
 const log = createLogger("gateway").child("watch-v2:store");
+
+/**
+ * What the journal last said about one item: where it sat and what its words
+ * were. Keyed by the item's source, device stream and own id.
+ */
+export interface LedgerItem {
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly itemId: string;
+  readonly docId: string;
+  readonly fingerprint: string;
+  readonly atMs: number;
+}
+
+/** The key of a {@link LedgerItem}. */
+export type LedgerItemKey = Pick<LedgerItem, "sourceId" | "streamId" | "itemId">;
+
+/**
+ * One string for an item's ledger key, for maps that hold ledger rows in
+ * memory. Joined on NUL, which no source, stream or item id contains.
+ */
+export function ledgerKey(key: LedgerItemKey): string {
+  return `${key.sourceId}\u0000${key.streamId}\u0000${key.itemId}`;
+}
 
 /** An event on its way into the journal. `seq` is assigned by the store. */
 export type NewJournalEvent = Omit<JournalEvent, "seq">;
@@ -126,6 +159,22 @@ export class WatchJournalStore {
         doc_id TEXT PRIMARY KEY,
         event_hash TEXT NOT NULL
       ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS item_ledger (
+        source_id TEXT NOT NULL,
+        stream_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        at_ms INTEGER NOT NULL,
+        PRIMARY KEY (source_id, stream_id, item_id)
+      ) WITHOUT ROWID;
+      -- The items the ledger places in one document: what a diff of that
+      -- document compares against, and what its deletion removes.
+      CREATE INDEX IF NOT EXISTS item_ledger_doc ON item_ledger (doc_id);
+      CREATE TABLE IF NOT EXISTS item_ledger_documents (
+        doc_id TEXT PRIMARY KEY,
+        items_hash TEXT NOT NULL
+      ) WITHOUT ROWID;
     `);
     return new WatchJournalStore(db);
   }
@@ -145,6 +194,11 @@ export class WatchJournalStore {
     state?: Readonly<Record<string, string>>;
     seenRows?: readonly { table: string; pkHash: string; rowHash: string }[];
     seenDocuments?: readonly { docId: string; eventHash: string }[];
+    /** Item ledger rows to write, and keys to forget. A key in both is forgotten. */
+    ledgerItems?: readonly LedgerItem[];
+    forgottenLedgerItems?: readonly LedgerItemKey[];
+    /** The item declaration read for a document; `null` forgets the document. */
+    ledgerDocuments?: ReadonlyMap<string, string | null>;
   }): void {
     const insertEvent = this.db.prepare<[string, string, string, string]>(
       `INSERT INTO watch_events (kind, occurred_at, observed_at, payload) VALUES (?, ?, ?, ?)`,
@@ -161,6 +215,22 @@ export class WatchJournalStore {
       `INSERT INTO documents_seen (doc_id, event_hash) VALUES (?, ?)
          ON CONFLICT(doc_id) DO UPDATE SET event_hash = excluded.event_hash`,
     );
+    const putLedgerItem = this.db.prepare<[string, string, string, string, string, number]>(
+      `INSERT INTO item_ledger (source_id, stream_id, item_id, doc_id, fingerprint, at_ms)
+       VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(source_id, stream_id, item_id) DO UPDATE SET
+           doc_id = excluded.doc_id, fingerprint = excluded.fingerprint, at_ms = excluded.at_ms`,
+    );
+    const forgetLedgerItem = this.db.prepare<[string, string, string]>(
+      "DELETE FROM item_ledger WHERE source_id = ? AND stream_id = ? AND item_id = ?",
+    );
+    const putLedgerDocument = this.db.prepare<[string, string]>(
+      `INSERT INTO item_ledger_documents (doc_id, items_hash) VALUES (?, ?)
+         ON CONFLICT(doc_id) DO UPDATE SET items_hash = excluded.items_hash`,
+    );
+    const forgetLedgerDocument = this.db.prepare<[string]>(
+      "DELETE FROM item_ledger_documents WHERE doc_id = ?",
+    );
 
     this.db.transaction(() => {
       for (const event of batch.events) {
@@ -174,6 +244,23 @@ export class WatchJournalStore {
       for (const [key, value] of Object.entries(batch.state ?? {})) putState.run(key, value);
       for (const row of batch.seenRows ?? []) putSeen.run(row.table, row.pkHash, row.rowHash);
       for (const doc of batch.seenDocuments ?? []) putSeenDoc.run(doc.docId, doc.eventHash);
+      for (const item of batch.ledgerItems ?? []) {
+        putLedgerItem.run(
+          item.sourceId,
+          item.streamId,
+          item.itemId,
+          item.docId,
+          item.fingerprint,
+          item.atMs,
+        );
+      }
+      for (const key of batch.forgottenLedgerItems ?? []) {
+        forgetLedgerItem.run(key.sourceId, key.streamId, key.itemId);
+      }
+      for (const [docId, itemsHash] of batch.ledgerDocuments ?? []) {
+        if (itemsHash === null) forgetLedgerDocument.run(docId);
+        else putLedgerDocument.run(docId, itemsHash);
+      }
     })();
   }
 
@@ -348,7 +435,78 @@ export class WatchJournalStore {
     return found;
   }
 
+  /**
+   * The item declaration last read for a document, or `undefined` when the
+   * ledger has never read one for it.
+   */
+  ledgerDocument(docId: string): string | undefined {
+    return this.db
+      .prepare<[string], { items_hash: string }>(
+        "SELECT items_hash FROM item_ledger_documents WHERE doc_id = ?",
+      )
+      .get(docId)?.items_hash;
+  }
+
+  /**
+   * The items the ledger places in a document, at most `limit` of them in key
+   * order. One seek on `item_ledger_doc`, so the cost is the document's.
+   */
+  ledgerItemsOfDocument(docId: string, limit = -1): LedgerItem[] {
+    return this.db
+      .prepare<[string, number], LedgerRow>(
+        `SELECT source_id, stream_id, item_id, doc_id, fingerprint, at_ms
+           FROM item_ledger WHERE doc_id = ?
+          ORDER BY source_id, stream_id, item_id LIMIT ?`,
+      )
+      .all(docId, limit)
+      .map(asLedgerItem);
+  }
+
+  /** The ledger rows for these item ids of one source and stream, keyed by {@link ledgerKey}. */
+  ledgerItems(
+    sourceId: string,
+    streamId: string,
+    itemIds: readonly string[],
+  ): Map<string, LedgerItem> {
+    const found = new Map<string, LedgerItem>();
+    for (let offset = 0; offset < itemIds.length; offset += 5_000) {
+      const rows = this.db
+        .prepare<[string, string, string], LedgerRow>(
+          `SELECT l.source_id, l.stream_id, l.item_id, l.doc_id, l.fingerprint, l.at_ms
+             FROM json_each(?) AS wanted
+             JOIN item_ledger AS l
+               ON l.source_id = ? AND l.stream_id = ? AND l.item_id = wanted.value`,
+        )
+        .all(JSON.stringify(itemIds.slice(offset, offset + 5_000)), sourceId, streamId);
+      for (const row of rows) {
+        const item = asLedgerItem(row);
+        found.set(ledgerKey(item), item);
+      }
+    }
+    return found;
+  }
+
   close(): void {
     this.db.close();
   }
+}
+
+interface LedgerRow {
+  source_id: string;
+  stream_id: string;
+  item_id: string;
+  doc_id: string;
+  fingerprint: string;
+  at_ms: number;
+}
+
+function asLedgerItem(row: LedgerRow): LedgerItem {
+  return {
+    sourceId: row.source_id,
+    streamId: row.stream_id,
+    itemId: row.item_id,
+    docId: row.doc_id,
+    fingerprint: row.fingerprint,
+    atMs: row.at_ms,
+  };
 }

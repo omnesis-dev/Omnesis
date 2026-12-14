@@ -18,7 +18,9 @@
 
 import { createLogger, type Logger } from "@omnesis/core";
 import { watchFiringPushCopy } from "../agent/watch-firing-thread.js";
+import { leadFiringItem, type FiringItemReader, type FiringItemSummary } from "./firing-items.js";
 import { WatchFiringThreadNoAgentError } from "./firing-thread.js";
+import { watchItemFiringBody } from "./push-copy.js";
 import type {
   WatchDeliveryOutcome,
   WatchDeliveryPort,
@@ -41,7 +43,19 @@ export interface WatchFiringThreadRequest {
   readonly firedAt: number;
   /** The documents that made the firing true. */
   readonly evidenceDocumentIds: readonly string[];
+  /**
+   * The items of those documents the firing was reached through, with who
+   * wrote each and the opening of its words. Absent for a firing about a
+   * document as a whole, a row or the clock.
+   */
+  readonly evidenceItems?: readonly FiringItemSummary[];
 }
+
+/**
+ * How much of an item's words is read for a delivery. The agent's briefing
+ * quotes all of it; the banner shows its opening.
+ */
+export const WATCH_DELIVERY_ITEM_CHARS = 1_000;
 
 /** An agent-opened conversation about a firing. */
 export interface WatchFiringThread {
@@ -67,10 +81,15 @@ export interface WatchPushRunner {
  *
  * `getRunner` is a thunk so delivery always uses the host's current push
  * wiring rather than a captured runner that may have been replaced.
+ *
+ * `readItems` is what turns the items a firing names into something to say
+ * about them. Without it an item firing is delivered exactly as a document
+ * firing is.
  */
 export function omnesisNotifyDelivery(
   getRunner: () => WatchPushRunner | null,
   openThread?: (request: WatchFiringThreadRequest) => Promise<WatchFiringThread>,
+  readItems?: FiringItemReader,
 ): WatchDeliveryPort {
   return {
     async send(notification: WatchNotification): Promise<WatchDeliveryOutcome> {
@@ -86,7 +105,8 @@ export function omnesisNotifyDelivery(
       // plain notification — a firing is never lost to a conversation that
       // failed to open. Asked for even when the author wrote their own copy:
       // the conversation is the thing a tap opens, not just a source of words.
-      const opened = await openFiringThread(openThread, notification);
+      const items = await firingItems(readItems, notification);
+      const opened = await openFiringThread(openThread, notification, items);
       const thread = opened.thread;
       // Words the author wrote outrank both the composed default and the
       // agent's account: a watch whose banner text somebody chose says that,
@@ -95,7 +115,12 @@ export function omnesisNotifyDelivery(
         ? watchFiringPushCopy(notification.watchName, thread.openingMessage)
         : { title: notification.title, body: notification.body };
       const title = notification.authoredCopy.title ?? written.title;
-      const body = notification.authoredCopy.body ?? written.body;
+      // A firing reached through an item says the item: who wrote it, when,
+      // and how it opens. That outranks the agent's sentence about it, which
+      // the conversation still holds, because the message is what the owner
+      // asked to be told of.
+      const body = notification.authoredCopy.body ?? watchItemFiringBody(items) ?? written.body;
+      const lead = leadFiringItem(items);
 
       const result = await runner.run({
         watchId: notification.watchId,
@@ -114,6 +139,7 @@ export function omnesisNotifyDelivery(
         // quoting — and one it did not lands on the watch and the line of its
         // ledger, which is all there is to show.
         ...(thread === null ? {} : { conversationId: thread.conversationId }),
+        ...(lead === null ? {} : { item: { docId: lead.docId, itemId: lead.id } }),
       });
 
       if (result.delivered === 0) {
@@ -142,6 +168,30 @@ export function omnesisNotifyDelivery(
 }
 
 /**
+ * Who wrote the items a firing names and how each opens, or nothing.
+ *
+ * A read that fails costs the firing its item, never its delivery: the
+ * notification goes out as a document firing's would.
+ */
+async function firingItems(
+  read: FiringItemReader | undefined,
+  notification: WatchNotification,
+): Promise<readonly FiringItemSummary[]> {
+  const items = notification.items ?? [];
+  if (!read || items.length === 0) return [];
+  try {
+    return await read(items, { excerptChars: WATCH_DELIVERY_ITEM_CHARS });
+  } catch (err) {
+    log.warn(
+      `firing ${notification.firingId}: its items could not be read: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+    return [];
+  }
+}
+
+/**
  * Ask for a conversation about the firing, or say why there will not be one.
  *
  * Every failure degrades rather than propagates: no agent configured, a
@@ -157,6 +207,7 @@ export function omnesisNotifyDelivery(
 async function openFiringThread(
   open: ((request: WatchFiringThreadRequest) => Promise<WatchFiringThread>) | undefined,
   notification: WatchNotification,
+  items: readonly FiringItemSummary[],
 ): Promise<{ thread: WatchFiringThread | null; degraded?: WatchThreadDegrade }> {
   if (!open) return { thread: null, degraded: "no-opener" };
   try {
@@ -167,6 +218,7 @@ async function openFiringThread(
       condition: notification.condition,
       firedAt: Date.parse(notification.firedAt),
       evidenceDocumentIds: notification.documentIds,
+      ...(items.length === 0 ? {} : { evidenceItems: items }),
     });
     return { thread };
   } catch (err) {

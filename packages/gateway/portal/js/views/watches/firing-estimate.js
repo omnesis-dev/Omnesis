@@ -4,6 +4,7 @@
 import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
 import { DocChip } from "../../components/doc-chip.js";
+import { WatchItemLink } from "./firing-items.js";
 
 /**
  * How often a watch is expected to fire, in a sentence an owner reads without
@@ -29,7 +30,10 @@ export function watchFiringEstimateCaveats(estimate) {
   return caveats;
 }
 
-/** The estimate as a sentence, its caveats and the documents the replay would have fired on. */
+/**
+ * The estimate as a sentence, its caveats and what the replay would have fired
+ * on: a document, or one item of it when the sample names one (`itemId`).
+ */
 export function WatchFiringEstimateBody({ estimate, watchId }) {
   const text = watchFiringEstimateText(estimate);
   if (!text) return null;
@@ -41,7 +45,9 @@ export function WatchFiringEstimateBody({ estimate, watchId }) {
     ${samples.length > 0 && watchId ? html`<div class="watch-replay-samples">
       <p>${t("watches.estimate.samples", { count: samples.length })}</p>
       <ul>${samples.map((sample) => html`<li key=${sample.seq}>
-        ${sample.docId ? html`<${DocChip} documentId=${sample.docId} sourceId=${sample.sourceId} title=${sample.title} />`
+        ${sample.docId && typeof sample.itemId === "string" && sample.itemId
+          ? html`<${WatchItemLink} item=${{ id: sample.itemId, docId: sample.docId }} document=${sample} />`
+          : sample.docId ? html`<${DocChip} documentId=${sample.docId} sourceId=${sample.sourceId} title=${sample.title} />`
           : html`<span>${t("watches.estimate.missingSample")}</span>`}
       </li>`)}</ul>
     </div>` : null}

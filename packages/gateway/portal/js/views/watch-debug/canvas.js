@@ -27,6 +27,7 @@
  */
 
 import { html } from "htm/preact";
+import { sourceLabel } from "../../lib/format.js";
 import { t } from "../../lib/i18n.js";
 
 import {
@@ -64,6 +65,9 @@ function edgeStyle(edge) {
  * graph is laid out vertically so a pane never covers it, which only holds if
  * the canvas makes room for whichever pane is open — a selected node's, or a
  * selected event's, whose path is the thing the reader opened it to see.
+ * @param names People a state read resolved, as a `Map` from id to name, so a
+ * node that names a person says the name. Null reads every person as the id the
+ * definition wrote.
  */
 export function WatchDagCanvas({
   layout,
@@ -73,6 +77,7 @@ export function WatchDagCanvas({
   dimmed = null,
   verdicts = null,
   paneOpen = false,
+  names = null,
 }) {
   return html`<div class=${`watch-dag-scroll ${paneOpen ? "has-pane" : ""}`.trim()}>
     <div class="watch-dag" style=${`width:${layout.width}px;height:${layout.height}px;`}>
@@ -126,6 +131,7 @@ export function WatchDagCanvas({
           dim=${dimmed !== null && !dimmed.has(node.id)}
           verdict=${verdicts ? (verdicts.get(node.id) ?? null) : null}
           lit=${verdicts !== null}
+          names=${names}
           onSelect=${onSelect}
         />`,
       )}
@@ -182,6 +188,7 @@ function NodeBox({
   dim = false,
   verdict = null,
   lit = false,
+  names = null,
 }) {
   const isSink = node.kind === "sink";
   const classes = [
@@ -204,7 +211,7 @@ function NodeBox({
     onClick=${() => onSelect(node.id)}
   >
     <${CellCount} count=${count} />
-    ${isSink ? html`<${SinkBoxBody} node=${node} />` : html`<${NodeBoxBody} node=${node} />`}
+    ${isSink ? html`<${SinkBoxBody} node=${node} />` : html`<${NodeBoxBody} node=${node} names=${names} />`}
   </button>`;
 }
 
@@ -241,8 +248,8 @@ function VerdictChip({ node, verdict }) {
   >${verdict.label}</span>`;
 }
 
-function NodeBoxBody({ node }) {
-  const summary = watchNodeSummary(node.node);
+function NodeBoxBody({ node, names = null }) {
+  const summary = watchNodeSummary(node.node, { names, sourceLabel });
   return html`
     <span class="watch-dag-node-type">${node.type}</span>
     <code class="watch-dag-node-id">${node.id}</code>

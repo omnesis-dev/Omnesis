@@ -41,7 +41,6 @@
 import { createLogger, localDayBounds, localDayKey, type Logger } from "@omnesis/core";
 import {
   Ontology,
-  RecordingOntology,
   WatchEngine,
   WatchStateStore,
   readWatchState,
@@ -49,6 +48,7 @@ import {
   watchDslSchema,
   type AnalyticsPort,
   type DocumentTextReader,
+  type ItemTextReader,
   type JudgeProvider,
   type RecallScorer,
   type WatchFailure,
@@ -83,6 +83,8 @@ import {
 } from "./ontology.js";
 import { WATCH_JOURNAL_FILENAME } from "./journal-path.js";
 import { withFingerprint } from "./definitions.js";
+import { WATCH_ITEM_EVIDENCE_CHARS } from "./item-text.js";
+import { watchSurfaceReading } from "./surface.js";
 import { PrefetchedJournalDocuments, type JournalHistoryReader } from "./journal-document.js";
 import type { WatchDefinitionStore, StoredWatch, WatchStatus } from "./definitions.js";
 import type { WatchTraceStore } from "./traces.js";
@@ -172,6 +174,11 @@ export interface EngineHostDeps {
   readonly idleEvaluateIntervalMs?: number;
   readonly analytics: AnalyticsPort;
   readonly documentText?: DocumentTextReader;
+  /**
+   * Reads one item's words and context for an item node. Absent, no item's
+   * words can be read and such a node matches nothing.
+   */
+  readonly itemText?: ItemTextReader;
   readonly judge: JudgeProvider;
   readonly recall: RecallScorer;
   readonly ontology: OntologyDeps;
@@ -329,6 +336,14 @@ export interface WatchNotification {
    * standing between "an agent was woken" and "an agent can act on it".
    */
   readonly documentIds: readonly string[];
+  /**
+   * The items of those documents the firing was reached through, when it was
+   * reached through any: which message, not only which day of a conversation.
+   * Identifiers and instants only. Whatever delivers the firing reads the
+   * words itself, when it sends, so it never quotes an item that has since
+   * been edited or removed.
+   */
+  readonly items?: NonNullable<WatchFiring["items"]>;
   /**
    * What the plan reported as satisfying the condition — the fields its author
    * chose to record. Never shown to a reader: a banner says what was asked
@@ -1015,8 +1030,10 @@ export class WatchEngineHost {
   } | null> {
     // Validated through a recorder, so the pass that decides whether the watch
     // runs also produces the only evidence that could justify re-stamping it
-    // later: exactly which ontology entries the answer rested on.
-    const reading = new RecordingOntology(ontology);
+    // later: exactly which ontology entries the answer rested on. Read as this
+    // watch reads them, so a source's items declaration is part of the surface
+    // only for a watch with an item node on that source.
+    const reading = watchSurfaceReading(stored.dsl, ontology);
     let check = validateWatch(stored.dsl, reading);
     let dsl = stored.dsl;
     let referenceDigest = check.valid ? reading.digest() : null;
@@ -1058,7 +1075,7 @@ export class WatchEngineHost {
       const restampable = errors.some((d) => d.code === "ONTOLOGY_FINGERPRINT_MISMATCH");
       if (restampable) {
         const candidate = withFingerprint(stored.dsl, ontology.fingerprint);
-        const rereading = new RecordingOntology(ontology);
+        const rereading = watchSurfaceReading(candidate, ontology);
         const revalidated = validateWatch(candidate, rereading);
         const surface = rereading.digest();
         if (revalidated.valid && stored.referenceDigest === null) {
@@ -1173,6 +1190,9 @@ export class WatchEngineHost {
       lookupDocument: (docId, atSeq) => documents.lookup(docId, atSeq),
       store: this.state,
       ...(this.deps.documentText ? { documentText: this.deps.documentText } : {}),
+      ...(this.deps.itemText
+        ? { itemText: this.deps.itemText, itemEvidenceChars: WATCH_ITEM_EVIDENCE_CHARS }
+        : {}),
       judge: this.deps.judge,
       recall: this.deps.recall,
       // The materializer writes this file from its own task on the same thread.
@@ -1365,6 +1385,7 @@ export class WatchEngineHost {
             ? { thread: watch.delivery.thread }
             : {}),
           documentIds: firing.documentIds,
+          ...(firing.items !== undefined && firing.items.length > 0 ? { items: firing.items } : {}),
           payload: firing.payload,
         });
         if (outcome.delivered > 0) delivered += 1;
@@ -1657,5 +1678,16 @@ export class WatchEngineHost {
     const ontology = Ontology.parse(snapshot);
     this.cached = { snapshot, ontology };
     return ontology;
+  }
+
+  /**
+   * The ontology the next evaluation validates against.
+   *
+   * For a host task that decides something about a stored watch between
+   * passes: a document it stamps and records a surface for is then measured
+   * against the same ontology the evaluation that follows will read.
+   */
+  liveOntology(): Promise<Ontology> {
+    return this.currentOntology();
   }
 }

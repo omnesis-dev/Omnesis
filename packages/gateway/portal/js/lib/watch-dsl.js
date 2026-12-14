@@ -21,6 +21,8 @@
  * defensive: a field of the wrong type reads as absent rather than throwing.
  */
 
+import { getLocale, t } from "./i18n.js";
+
 /** The synthetic id the sink box carries. Real node ids are `[a-z][a-z0-9_]*`. */
 export const WATCH_SINK_ID = "$sink";
 
@@ -33,6 +35,7 @@ export const WATCH_SINK_ID = "$sink";
  */
 const NODE_TRAITS = {
   "source.document_event": { source: true, cancellable: false, firedBy: false, stateful: false },
+  "source.document_item": { source: true, cancellable: false, firedBy: false, stateful: false },
   "source.analytics_row": { source: true, cancellable: false, firedBy: false, stateful: false },
   "source.open_loop": { source: true, cancellable: false, firedBy: false, stateful: false },
   "source.time": { source: true, cancellable: false, firedBy: false, stateful: false },
@@ -94,10 +97,18 @@ export function watchNodeReportsFiredBy(node) {
  *
  * Null when the node type is unrecognised, so nothing is asserted about a node
  * this build cannot read.
+ *
+ * `options` carries what a caller happens to know beyond the definition, each
+ * member optional: `names`, a `Map` from a person id to that person's name;
+ * `sourceLabel`, a function from a source id to the name the portal shows for
+ * it; and `itemNoun`, a function from a source id to what that source calls
+ * one of its items ("message", "note"), or null when it does not say. Without
+ * them a person and a source read as the ids the definition wrote, and an item
+ * reads as "item".
  */
-export function watchNodeSummary(node) {
-  const summarize = NODE_SUMMARIES[node?.type];
-  return summarize ? (summarize(node) ?? null) : null;
+export function watchNodeSummary(node, options = {}) {
+  const summarize = Object.hasOwn(NODE_SUMMARIES, node?.type) ? NODE_SUMMARIES[node.type] : null;
+  return summarize ? (summarize(node, options ?? {}) ?? null) : null;
 }
 
 const NODE_SUMMARIES = {
@@ -108,6 +119,33 @@ const NODE_SUMMARIES = {
     if (documentType) parts.push(documentType);
     const events = textList(filter.event);
     if (events) parts.push(`on ${events}`);
+    return parts.join(" · ");
+  },
+  "source.document_item": (node, options) => {
+    const filter = isPlainObject(node.filter) ? node.filter : {};
+    const sources = stringList(filter.source);
+    const subject = [
+      itemChangesPhrase(filter.changes, itemNoun(sources, options.itemNoun)),
+      ...itemAuthorPhrases(filter.author, options.names),
+      itemReplyPhrase(filter.replyTo),
+    ]
+      .filter((phrase) => phrase !== null)
+      .join(" ");
+    const label = typeof options.sourceLabel === "function" ? options.sourceLabel : null;
+    const source = wordList(
+      sources.map((id) => label?.(id) || id),
+      "disjunction",
+    );
+    const parts = [source ? t("debug.watchItem.inSource", { subject, source }) : subject];
+    const documentType = textList(filter.documentType);
+    if (documentType) parts.push(documentType);
+    const required = wordList(stringList(filter.flags?.required).map(itemFlagLabel), "conjunction");
+    if (required) parts.push(t("debug.watchItem.flagsRequired", { flags: required }));
+    const forbidden = wordList(
+      stringList(filter.flags?.forbidden).map(itemFlagLabel),
+      "disjunction",
+    );
+    if (forbidden) parts.push(t("debug.watchItem.flagsForbidden", { flags: forbidden }));
     return parts.join(" · ");
   },
   "source.analytics_row": (node) => {
@@ -163,6 +201,104 @@ const NODE_SUMMARIES = {
     return mode ? `${mode}: ${proposition}` : proposition;
   },
 };
+
+// ── Item nodes ──────────────────────────────────────────────────────────────
+
+/**
+ * The changes an item node listens to, in the order the DSL names them.
+ *
+ * A node that lists none listens to items being added, which is the DSL's own
+ * default. A change this build has never heard of is kept as written.
+ */
+export function watchItemChanges(changes) {
+  const listed = stringList(changes);
+  return listed.length > 0 ? [...new Set(listed)] : ["added"];
+}
+
+/** "each new message", "each new or edited note": what arrives, and how. */
+function itemChangesPhrase(changes, noun) {
+  const listed = watchItemChanges(changes);
+  const known = listed.every((change) => change === "added" || change === "edited");
+  if (!known) {
+    return t("debug.watchItem.eachOnChanges", { noun, changes: wordList(listed, "disjunction") });
+  }
+  if (listed.length === 2) return t("debug.watchItem.eachAddedOrEdited", { noun });
+  return t(listed[0] === "edited" ? "debug.watchItem.eachEdited" : "debug.watchItem.eachAdded", {
+    noun,
+  });
+}
+
+/**
+ * What one of these sources' items is called.
+ *
+ * The noun is the source's own, so it is used only when every source the node
+ * names agrees on it; a node over a chat and a notebook watches "items".
+ */
+function itemNoun(sources, nounOf) {
+  if (typeof nounOf === "function" && sources.length > 0) {
+    const nouns = new Set(
+      sources.map((source) => {
+        const noun = nounOf(source);
+        return typeof noun === "string" && noun.trim().length > 0 ? noun.trim() : null;
+      }),
+    );
+    const [only] = nouns;
+    if (nouns.size === 1 && only !== null) return only;
+  }
+  return t("debug.watchItem.noun");
+}
+
+/**
+ * Who must have written the item: named people, the owner, or not the owner.
+ *
+ * `person` and `isSelf` are one predicate with two members, so both are said
+ * when both are set — "from Maya Reeves not from me" is how the DSL writes
+ * "Maya, and never my own".
+ */
+function itemAuthorPhrases(author, names) {
+  if (!isPlainObject(author)) return [];
+  const phrases = [];
+  const people = wordList(
+    stringList(author.person).map((id) => watchPersonName(id, names)),
+    "disjunction",
+  );
+  if (people) phrases.push(t("debug.watchItem.fromPeople", { people }));
+  if (author.isSelf === true) phrases.push(t("debug.watchItem.fromMe"));
+  if (author.isSelf === false) phrases.push(t("debug.watchItem.notFromMe"));
+  return phrases;
+}
+
+/** What the item must answer, or null when replies and non-replies both match. */
+function itemReplyPhrase(replyTo) {
+  if (replyTo === "self") return t("debug.watchItem.replyToMe");
+  if (replyTo === "any") return t("debug.watchItem.replyToAny");
+  return typeof replyTo === "string" && replyTo.length > 0
+    ? t("debug.watchItem.replyToOther", { target: replyTo })
+    : null;
+}
+
+const ITEM_FLAG_LABELS = {
+  fromSelf: "debug.watchItem.flag.fromSelf",
+  mentionsSelf: "debug.watchItem.flag.mentionsSelf",
+  repliesToSelf: "debug.watchItem.flag.repliesToSelf",
+  automated: "debug.watchItem.flag.automated",
+  edited: "debug.watchItem.flag.edited",
+  system: "debug.watchItem.flag.system",
+};
+
+/** An item flag in words. A flag this build has never heard of reads as itself. */
+function itemFlagLabel(flag) {
+  return Object.hasOwn(ITEM_FLAG_LABELS, flag) ? t(ITEM_FLAG_LABELS[flag]) : flag;
+}
+
+/**
+ * A person id as the name a caller resolved for it, or as the id itself when
+ * nothing did.
+ */
+export function watchPersonName(id, names = null) {
+  const name = names instanceof Map ? names.get(id) : null;
+  return typeof name === "string" && name.length > 0 ? name : id;
+}
 
 // ── Badges ──────────────────────────────────────────────────────────────────
 
@@ -222,7 +358,14 @@ export function watchNodeBadges(node) {
     add("includes backfill", "Rows a source replayed count too, not only ones it reported live.");
   }
   if (isPlainObject(node?.judge)) {
-    add("judged", "Nomination is never firing: a judge decides every document this source recalls.");
+    if (node.type === "source.document_item") {
+      add(t("debug.watchItem.judgedBadge"), t("debug.watchItem.judgedBadgeTitle"));
+    } else {
+      add(
+        "judged",
+        "Nomination is never firing: a judge decides every document this source recalls.",
+      );
+    }
   }
   return badges;
 }
@@ -371,6 +514,22 @@ export function textList(value) {
     return items.length > 0 ? items.join(", ") : null;
   }
   return null;
+}
+
+/** A string, or an array of them, as an array of its non-empty strings. */
+export function stringList(value) {
+  if (typeof value === "string") return value.length > 0 ? [value] : [];
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => typeof item === "string" && item.length > 0);
+}
+
+/**
+ * Words joined the way the active language joins a list: "a, b, or c" for a
+ * `disjunction`, "a, b, and c" for a `conjunction`. Null for an empty list.
+ */
+function wordList(words, type) {
+  if (words.length === 0) return null;
+  return new Intl.ListFormat(getLocale(), { style: "long", type }).format(words);
 }
 
 export function isPlainObject(value) {

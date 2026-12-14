@@ -21,7 +21,7 @@ graduating it.
 
 ## What is running
 
-Two scheduler tasks, both on the main runner, both writing `watch.db`:
+Three scheduler tasks, all on the main runner, all writing `watch.db`:
 
 - **`watchV2.materialize.tick`** turns document bus events and transactional
   analytics outbox pages into a durable, ordered, enriched journal. The
@@ -30,6 +30,9 @@ Two scheduler tasks, both on the main runner, both writing `watch.db`:
   instead of losing them. All enrichment and deduplication happens in the drain.
 - **`watchV2.evaluate.tick`** runs each active watch over its own cursor into
   that journal.
+- **`watchV2.itemRecompile.tick`** recompiles, once each and one at a time, the
+  watches that read whole documents on a source whose documents declare items.
+  See [The automatic recompile](#the-automatic-recompile).
 
 The first document or newly committed analytics page wakes an idle drain.
 Further arrivals share its active cadence. A drain that commits new journal
@@ -53,6 +56,156 @@ holds data, the gateway refuses to choose and says so, leaving both untouched.
 The journal is part of `omnesis backup`. That matters more than it sounds: the
 event stream can be replayed from the corpus, but a watch's definition — what
 you asked to be told about — is held nowhere else.
+
+## Watching the items of a document
+
+Some sources send one document for many things: a day of a chat is one
+document holding every message of that day, and it is re-sent whole each time a
+message arrives. A watch on the document can only say "this day changed". A
+condition about a message — who wrote it, what it says, whether it answers
+something of yours — needs the message itself as the thing that happened.
+
+A source that declares where each message sits in the body (its **items**: an
+id, a time, an author, flags, the item it answers, and a fingerprint of its
+words) gets a second event kind in the journal and a second source node in the
+DSL.
+
+- **`doc.item`** is the journal event: one item of one document was `added`,
+  `edited` or `removed`. It carries the document's facts as its `doc.event`
+  does, and the item's own: id, time, author (the resolved person, whether it
+  is the owner, the name the source shows, person or agent), flags, the item
+  it answers, the fingerprint, and whether it has words of its own. Its
+  `occurredAt` is when the item was written, not when the document was stored.
+- **`source.document_item`** is the node that wakes on those events. It
+  filters on the item's facts and may carry a recall and a judge, both asked
+  about the item's own words rather than the document's.
+
+A build that has never heard of `doc.item` skips those rows as it skips any row
+it cannot parse, and reads on.
+
+### The item ledger
+
+A re-sent day says what it holds now, not what changed. The materializer works
+out the difference against a ledger in `watch.db`: one row per item, keyed by
+source, device stream and item id, holding the document the item sits in and
+its fingerprint. The stream is in the key because a partitioned source keeps
+one stream of documents per device, and two phones can each hold an item with
+the same id.
+
+- An item the ledger has never held was **added**.
+- An item whose fingerprint differs was **edited**. A change to anything else
+  about it — a reaction, its position — is recorded and announces nothing.
+- An item its document no longer holds, and no other document of the same
+  source and stream holds either, was **removed**. One that another document
+  holds has **moved** and announces nothing: a source that splits a long day
+  into parts moves items between them as the day grows.
+
+The ledger and the events are committed together with the drain's cursors, so
+a crash repeats or loses neither. Item events are written directly after their
+document's own event, oldest item first. A document whose item declaration is
+unchanged costs one primary-key read.
+
+One drain does at most 5,000 items of work, an item compared counting as one
+and an item announced as twenty more. A document that would take the drain
+past that waits, whole, for the next one; a single document larger than the
+bound still goes through on its own. The recovery sweep and the deletion sweep
+stop at the same bound and resume where they stopped.
+
+### History is not news
+
+The ledger is always brought up to date. An `added` or `edited` event is
+written only for a change that is happening now, so connecting a chat does not
+announce its past. Three cases are recorded in silence:
+
+- **The source is replaying history** — a first sync, a resync, an import —
+  as it stood when the document arrived.
+- **The document was already held and is being read for items for the first
+  time.** This is what an upgrade meets, and what a source that starts
+  declaring items over bodies it already sent looks like: nothing in the
+  document is new.
+- **The item is more than seven days old.** A message from last year arriving
+  today is history however it arrived. This is the backstop for a replay the
+  first two cannot see, such as the first page of a first sync.
+
+A resync that re-sends a day unchanged finds nothing to record. One that
+re-creates a source's documents under new ids finds every item already in the
+ledger and re-points it without a word.
+
+Removals are always written, replay or not: they exist so state kept about an
+item can be dropped, and no node fires on one.
+
+The cost of the seven-day rule is deliberate: a phone that was offline for
+more than a week delivers what it missed without waking a watch.
+
+### Judging and scoring an item
+
+A judge asked about an item is shown the item's own words, and separately the
+items around it — the one it answers, wherever in the source that is stored,
+then the items just before it — marked as context that may explain the words
+and may not decide the answer. The words are read at judging time and only if
+the stored item still has the fingerprint the event announced; an item edited
+or removed since is not judged on words nobody announced. Item and context
+together are capped at 8,000 characters, the same as a document's excerpt.
+
+A recall on an item node embeds the item's own words and compares them with
+the query. It needs the embedder at evaluation time: with none assigned, or
+the item's words gone, the score is unavailable and the item is not nominated,
+rather than scored zero. Item scores come from short texts embedded as queries
+and are not on the same scale as a document's chunk scores, so a threshold
+tuned on documents does not carry over.
+
+A pre-flight replay reads and scores items the same way and reports the ones
+whose words are no longer stored as unavailable. A probe does not score item
+arms; it reports them as unscored.
+
+### Item firings
+
+A firing reached through items names them: each with its id, its document and
+its time. The firings routes add the author and the opening of the item's own
+words, read when the route is asked, so an item deleted since shows as named
+and empty. The portal links each to `/portal/doc/<docId>?item=<itemId>`.
+
+A delivered item firing says which message it was: the notification body is
+the author, the time and the opening of the most recent item's words, with a
+count of the rest. The push payload carries the document and item ids beside
+the fields it already had, and the agent that opens a conversation about the
+firing is told which items fired.
+
+### Items and existing watches
+
+A source starting to declare items changes nothing an existing watch means: no
+node but `source.document_item` reads the declaration. Each watch's ontology
+surface therefore includes a source's items only where one of its own item
+nodes names that source, so a document-event watch is not held for review when
+its source gains items, and an item watch is held when the declaration it was
+checked against changes.
+
+### The automatic recompile
+
+A `source.document_event` node with a recall settles once per document. On a
+source whose documents are days of a chat, that is a condition about one
+message judged against the whole day, silent after the day's first match. The
+same request compiles to an item node once the source declares items, but only
+a compile can make that change.
+
+So each such watch is recompiled from its own request, in the background,
+through the ordinary compile path:
+
+- The stored definition keeps running until the replacement parses, validates
+  against the ontology evaluation reads, has an item node, and leaves what a
+  wake may carry as it was. Any other ending leaves the watch as it stood.
+- Each watch is attempted once per set of item declarations. Every ending —
+  upgraded, unchanged, failed, not recompilable — is recorded, and a recorded
+  attempt is not repeated.
+- One compile runs at a time. The task looks every minute while there is work
+  and every ten when there is none, and first looks two minutes after boot.
+- The watch keeps its id, name, status, delivery, firings, trace and cursor.
+  State held by the old plan's nodes is cleared with the swap, and the cursor
+  does not move, so nothing already seen is seen again.
+- A watch written by hand has no request to compile from and is left alone.
+
+Each swap is kept as a revision of the definition, with the document it
+replaced.
 
 ## Turning it on
 

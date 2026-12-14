@@ -23,26 +23,57 @@ export interface AuxiliaryRestoreResult {
 export type RestoredAuxiliarySource =
   | { sourcePath: string; sourceKey: Buffer; sourceImage?: never }
   | { sourceImage: Buffer; sourcePath?: never; sourceKey?: never };
-const discard = new Set(["node_cells", "timers", "pending_nominations", "pending_index"]);
+const discard = new Set([
+  "node_cells",
+  "timers",
+  "pending_nominations",
+  "pending_item_nominations",
+  "pending_index",
+]);
 const preserve = new Set([
   "watch_events",
   "materializer_state",
   "analytics_seen",
   "documents_seen",
+  "item_ledger",
+  "item_ledger_documents",
   "watch_firings",
   "watch_deliveries",
   "consumer_cursor",
   "watch_state",
   "node_looks",
+  "item_looks",
   "delivery_counts",
   "wake_counts",
   "watch_defs",
+  "watch_definition_revisions",
+  "watch_item_recompiles",
   "watch_traces",
   "watch_trace_class_counts",
   "watch_judgements",
   "watch_judge_exchanges",
   "watch_judge_spend",
 ]);
+/**
+ * Tables a backup may lack because the build that wrote it predates them. The
+ * restored store keeps them empty, which is what that build's data means: no
+ * item has been read, and no watch has been revised.
+ */
+const absentInOlderBackups = new Set([
+  "item_ledger",
+  "item_ledger_documents",
+  "item_looks",
+  "pending_item_nominations",
+  "watch_definition_revisions",
+  "watch_item_recompiles",
+]);
+/**
+ * Columns a backup's table may lack for the same reason. Each has a default
+ * that says what its absence meant.
+ */
+const absentColumnsInOlderBackups: Readonly<Record<string, readonly string[]>> = {
+  watch_firings: ["items_json"],
+};
 
 /** Initializes only the product's reviewed schema, never a backup's sqlite_master program. */
 export function initializeRestoredWatchSchema(path: string, key: Buffer): EncryptedSqliteDatabase {
@@ -132,9 +163,14 @@ export function rebuildRestoredWatchDatabase(
       .filter(({ type }) => type === "table")
       .map(({ name }) => name)
       .sort();
-    if (JSON.stringify(tables) !== JSON.stringify(incoming))
+    const held = new Set(incoming);
+    if (
+      incoming.some((table) => !tables.includes(table)) ||
+      tables.some((table) => !held.has(table) && !absentInOlderBackups.has(table))
+    )
       throw new Error("The Watch backup needs a reviewed schema migration");
-    for (const table of tables) {
+    const columnsOf = new Map<string, string[]>();
+    for (const table of incoming) {
       const columns = source.prepare(`PRAGMA table_xinfo(${identifier(table)})`).all() as {
         name: string;
         hidden: number;
@@ -142,12 +178,17 @@ export function rebuildRestoredWatchDatabase(
       const expected = output.prepare(`PRAGMA table_xinfo(${identifier(table)})`).all() as {
         name: string;
       }[];
+      const names = columns.map(({ name }) => name);
+      const optional = absentColumnsInOlderBackups[table] ?? [];
+      const required = expected.map(({ name }) => name);
       if (
         columns.some(({ hidden }) => hidden !== 0) ||
-        JSON.stringify(columns.map(({ name }) => name)) !==
-          JSON.stringify(expected.map(({ name }) => name))
+        (JSON.stringify(names) !== JSON.stringify(required) &&
+          JSON.stringify(names) !==
+            JSON.stringify(required.filter((name) => !optional.includes(name))))
       )
         throw new Error("The Watch backup columns need a reviewed migration");
+      columnsOf.set(table, names);
     }
     if (source.pragma("integrity_check", { simple: true }) !== "ok")
       throw new Error("The Watch backup is damaged");
@@ -155,7 +196,7 @@ export function rebuildRestoredWatchDatabase(
       pendingWorkDiscarded = 0;
     const destination = output;
     output.transaction(() => {
-      for (const table of tables) {
+      for (const table of incoming) {
         options.signal.throwIfAborted();
         const count = Number(
           source!
@@ -168,9 +209,7 @@ export function rebuildRestoredWatchDatabase(
           pendingWorkDiscarded += count;
           continue;
         }
-        const names = (
-          destination.prepare(`PRAGMA table_info(${identifier(table)})`).all() as { name: string }[]
-        ).map(({ name }) => name);
+        const names = columnsOf.get(table)!;
         const insert = destination.prepare(
           `INSERT INTO ${identifier(table)} (${names.map(identifier).join(",")}) VALUES (${names.map(() => "?").join(",")})`,
         );
@@ -190,6 +229,12 @@ export function rebuildRestoredWatchDatabase(
       destination.exec(
         "UPDATE watch_defs SET status=CASE WHEN status='retired' THEN 'retired' ELSE 'paused' END, note=CASE WHEN note IS NULL OR note='' THEN 'Restored history: review before enabling' ELSE note || char(10) || 'Restored history: review before enabling' END, compile_run_id=NULL, request_key=NULL, reference_digest=NULL",
       );
+      // A compile run is a row of the main store's ledger, which a restore
+      // does not carry with it.
+      destination.exec(
+        "UPDATE watch_definition_revisions SET compile_run_id=NULL, previous_compile_run_id=NULL",
+      );
+      destination.exec("UPDATE watch_item_recompiles SET compile_run_id=NULL");
       destination.exec("UPDATE watch_state SET active=0");
     })();
     const watchesPaused = Number(

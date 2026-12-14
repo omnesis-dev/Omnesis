@@ -58,6 +58,14 @@ export interface QueuedDocument {
   readonly op: "created" | "updated";
   readonly changedFields: readonly string[];
   readonly contentChanged: boolean;
+  /**
+   * Whether the source was replaying its history when this arrived. A fact
+   * about the moment, like {@link QueuedRow.backfill}: by the time the queue
+   * drains, the bootstrap that produced the document may have finished. Read
+   * only for the document's items, whose history must not be announced as
+   * news; the document's own event is journaled either way.
+   */
+  readonly replaying: boolean;
 }
 
 /** An analytics row handed to the drain by its durable outbox (or a unit fixture). */
@@ -87,9 +95,14 @@ export interface QueueSnapshot {
 export const DEFAULT_QUEUE_CAPACITY = 50_000;
 
 /** Reduce a bus event to the fields the drain reads, dropping the bodies. */
-export function capture(event: DocumentUpsertedEvent, at: number): QueuedDocument {
+export function capture(
+  event: DocumentUpsertedEvent,
+  at: number,
+  replaying = false,
+): QueuedDocument {
   return {
     at,
+    replaying,
     document: event.after,
     op: event.before === null ? "created" : "updated",
     changedFields: event.changedFields,
