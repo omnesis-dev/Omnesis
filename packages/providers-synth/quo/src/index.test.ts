@@ -76,7 +76,8 @@ test("runs the real source over the simulated API: names, self side, groups and 
   const { definition, entry, instance, ctrl } = await createSource();
   expect(definition.authenticate).toBeUndefined();
   expect(definition.credentials).toBeUndefined();
-  expect(entry.contract).toBeUndefined();
+  // Only the output revision is inherited; the state declaration is not.
+  expect(Object.keys(entry.contract ?? {})).toEqual(["outputRevision"]);
   expect(instance.label).toBe("Harbor Lane Studio");
 
   const page = await instance.sync(null);
@@ -143,7 +144,8 @@ test("serves the universe's calls to the real quo-calls source: summary, transcr
   const { definition } = await load();
   const ctx = await definition.createContext!({ accountId: ORG } as never);
   const entry = definition.sources.find((s) => s.id === "quo-calls")!;
-  expect(entry.contract).toBeUndefined();
+  // Only the output revision is inherited; the state declaration is not.
+  expect(Object.keys(entry.contract ?? {})).toEqual(["outputRevision"]);
   const instance = await entry.create!(
     {
       sourceId: `quo-calls:${ORG}`,

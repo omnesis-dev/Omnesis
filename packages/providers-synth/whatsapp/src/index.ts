@@ -40,10 +40,9 @@ export default defineSource<SynthCursor>({
       instructions: "This is a synthetic pairing; nothing leaves this machine.",
     }),
   cleanupCredentials: undefined,
-  // A double drives its own cursor, which the real source's decoder does not
-  // know. Inheriting the declaration would refuse that cursor on the tick
-  // after the first one and park the source.
-  contract: undefined,
+  // The double drives its own cursor; the real source's decoder does not
+  // know it, so only the output revision is inherited.
+  contract: { outputRevision: realWhatsapp.contract?.outputRevision },
   async create(opts) {
     // Two synth modes, selected by what the active universe ships:
     //

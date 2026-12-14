@@ -48,7 +48,8 @@ test("runs the real source over the simulated server and indexes only the owned,
   const sourceId = SourceId(`immich:${SELF}`);
   const ctx = await definition.createContext!({ accountId: SELF } as never);
   const entry = definition.sources[0]!;
-  expect(entry.contract).toBeUndefined();
+  // Only the output revision is inherited; the state declaration is not.
+  expect(Object.keys(entry.contract ?? {})).toEqual(["outputRevision"]);
   const instance = await entry.create!(
     {
       sourceId,

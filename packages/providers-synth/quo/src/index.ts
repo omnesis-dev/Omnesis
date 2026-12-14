@@ -71,9 +71,9 @@ export default defineProvider<QuoContext>({
   disposeContext: async () => {},
   sources: rest.sources.map((source) => ({
     ...source,
-    // A double never inherits the real state declaration. The real source
-    // decodes its own cursor at the top of sync().
-    contract: undefined,
+    // The real source decodes its own cursor at the top of sync(), so the double
+    // drops the state declaration and inherits only the output revision.
+    contract: { outputRevision: source.contract?.outputRevision },
     // The real source's settings fall back to their defaults without it.
     config: undefined,
     async create(options, provider) {

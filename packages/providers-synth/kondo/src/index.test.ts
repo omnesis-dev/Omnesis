@@ -102,7 +102,8 @@ test("stays experimental and inherits no live path from the real source", async 
   expect(definition.authType).toBe("local");
   expect(definition.authenticate).toBeUndefined();
   expect(definition.cleanupCredentials).toBeUndefined();
-  expect(definition.sources[0]!.contract).toBeUndefined();
+  // Only the output revision is inherited; the state declaration is not.
+  expect(Object.keys(definition.sources[0]!.contract ?? {})).toEqual(["outputRevision"]);
   expect(definition.sources[0]!.config).toBeUndefined();
 });
 
