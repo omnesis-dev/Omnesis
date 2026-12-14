@@ -34,6 +34,7 @@ import { GATEWAY_SIGNUP_PROTOCOL, gatewaySignupTranscript } from "./gateway-sign
 import { GatewaySignupClient, relaySignupAccess } from "./gateway-signup-client.js";
 import { readOrCreateGatewayOwnerKey, type registerGatewayKey } from "./gateway-key-client.js";
 import { accountId, RelaySessions } from "./identity.js";
+import { ACCOUNT_CREDENTIALS_EVIDENCE } from "./account-browser-contract.js";
 import { ACCOUNT_TERMS_VERSION } from "./omnesis-accounts.js";
 import { createCloudRelay } from "./server.js";
 import { InviteVerifier, invitePublicKeyValue, signInvite } from "./invites.js";
@@ -77,6 +78,7 @@ async function fixture(
   loginLimits?: Parameters<typeof createCloudRelay>[0]["loginLimits"],
   /** What the ID token says besides its issue time, such as the email. */
   idTokenClaims: Record<string, unknown> = {},
+  appleLogin?: Parameters<typeof createCloudRelay>[0]["appleLogin"],
 ) {
   const accounts = new RelayAccounts(":memory:", maxAccounts),
     sessions = new RelaySessions(randomBytes(32)),
@@ -89,6 +91,7 @@ async function fixture(
     sessions,
     controlOrigin: origin,
     loginLimits,
+    appleLogin,
     accountSignIn: { enrollmentAuthority: authority, signup, connectShortUrl },
     webLogin: {
       clientId: "fictional-web-client",
@@ -1491,4 +1494,99 @@ test("an invite-only relay serves its invite page and says it is invite-only; a 
     "protocol",
     "signup",
   ]);
+});
+
+test("Apple signup, credential listing and native discovery agree on the same opaque account", async () => {
+  const identity = { ...googleIdentity(), issuer: "https://appleid.apple.com" };
+  const verify = vi.fn((_token: string, _nonce?: string) => Promise.resolve(identity));
+  const f = await fixture(
+    { policy: "open" },
+    100,
+    undefined,
+    undefined,
+    {},
+    {
+      clientId: "test.example.web",
+      signing: {
+        teamId: "TESTTEAM01",
+        keyId: "TESTKEY001",
+        privateKey: generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+          .privateKey.export({ type: "pkcs8", format: "pem" })
+          .toString(),
+      },
+      web: { verify },
+      native: { verify },
+      fetch: () => Promise.resolve(Response.json({ id_token: "test-token" })),
+    },
+  );
+  const op = await f.launched("create");
+  expect(await f.session(op)).toMatchObject({ appleAvailable: true });
+  const start = f.url + "/_relay/apple/start" + op.query;
+  const retry = await fetch(start, { redirect: "manual" });
+  expect(retry.headers.get("location")).toContain("failed=apple");
+  const begin = await fetch(start, {
+    redirect: "manual",
+    headers: { "sec-fetch-site": "same-origin", cookie: op.cookie },
+  });
+  const params = new URL(begin.headers.get("location")!).searchParams;
+  expect(params.has("scope")).toBe(false);
+  const beginCookie = begin.headers.getSetCookie()[0]!.split(";")[0]!;
+  const callback = await fetch(f.url + "/_relay/apple/callback", {
+    method: "POST",
+    body: new URLSearchParams({ state: params.get("state")!, code: "fictional" }),
+    redirect: "manual",
+  });
+  const returned = callback.headers.getSetCookie()[0]!.split(";")[0]!;
+  const finish = await fetch(f.url + "/_relay/apple/finish", {
+    headers: { cookie: [op.cookie, beginCookie, returned].join("; ") },
+    redirect: "manual",
+  });
+  expect(verify).toHaveBeenCalledWith("test-token", params.get("nonce"));
+  const cookie = finish.headers
+    .getSetCookie()
+    .find((v) => v.startsWith("__Host-omnesis-account="))!
+    .split(";")[0]!;
+  expect((await f.api("continue", op.query, op.cookie + "; " + cookie)).status).toBe(200);
+  const poll = await (await f.post("poll", op.redemption)).json();
+  expect(poll.signInProof).toMatchObject({ type: "apple", idToken: "test-token" });
+  const headers = await f.registerGateway();
+  expect((await f.post("link", op.redemption, headers)).status).toBe(200);
+  const listing = await fetch(f.url + "/_relay/v3/account-browser/credentials", {
+    headers: {
+      ...headers,
+      [ACCOUNT_CREDENTIALS_EVIDENCE.header]: ACCOUNT_CREDENTIALS_EVIDENCE.countersignatures,
+    },
+  });
+  expect(await listing.json()).toMatchObject({
+    apple: [accountId(identity)],
+    google: [],
+    accountId: poll.accountId,
+  });
+  const native = (path: string, input: unknown) =>
+    fetch(f.url + "/_relay/v3/native/" + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  const verifier = opaque();
+  const operation = await (
+    await native("start", {
+      kind: "ios",
+      nonce: opaque(),
+      challenge: createHash("sha256").update(verifier).digest("base64url"),
+    })
+  ).json();
+  const discovery = await native("apple", {
+    operationId: operation.operationId,
+    ticket: operation.ticket,
+    verifier,
+    idToken: "native",
+  });
+  expect(await discovery.json()).toMatchObject({ accountId: poll.accountId });
+  expect(verify).toHaveBeenLastCalledWith("native", operation.googleNonce);
+  const replay = await fetch(f.url + "/_relay/apple/finish", {
+    headers: { cookie: [beginCookie, returned].join("; ") },
+    redirect: "manual",
+  });
+  expect(replay.headers.get("location")).toContain("failed=apple");
 });

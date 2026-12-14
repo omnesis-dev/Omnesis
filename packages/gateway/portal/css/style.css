@@ -20542,6 +20542,9 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 .cloud-pairing-login .btn-secondary { margin-top: 10px; }
 
 /* Google identity artwork keeps its original colors in either portal theme. */
+.login-button.apple-sign-in-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: #000; color: #fff; border: 1px solid #747775; border-radius: 8px; padding: 10px 12px; font-weight: 500; margin-bottom: 10px; }
+.apple-sign-in-button img { filter: invert(1); }
+.login-button.apple-sign-in-button:hover:not(:disabled) { background: #181818; color: #fff; }
 .login-button.google-sign-in-button,
 .btn-secondary.google-sign-in-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; border: 1px solid #747775; border-radius: 8px; padding: 10px 12px; font-weight: 500; }
 .google-sign-in-button img { flex: none; object-fit: contain; }

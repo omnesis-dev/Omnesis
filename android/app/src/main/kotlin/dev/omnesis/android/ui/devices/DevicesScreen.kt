@@ -1169,6 +1169,7 @@ internal fun deviceJoinLabel(enrollment: DeviceEnrollmentRecord): String? = when
 /** The sign-in a waiting device used, as one word beside its kind. */
 internal fun deviceSignInMethod(signIn: String?): String? = when (signIn) {
     "google" -> "Google"
+    "apple" -> "Apple"
     "passkey" -> "Passkey"
     else -> null
 }

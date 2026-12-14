@@ -174,9 +174,16 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         func choice(google: Bool = true, notice: String? = nil, failure: String? = nil) -> some View {
             NavigationStack {
-                AccountSignInChoiceView(googleAvailable: google, notice: notice, failure: failure, onGoogle: {}, onPasskey: {})
-                    .navigationTitle(AccountSignInChoiceView.title)
-                    .navigationBarTitleDisplayMode(.inline)
+                AccountSignInChoiceView(
+                    googleAvailable: google,
+                    notice: notice,
+                    failure: failure,
+                    onApple: google ? {} : nil,
+                    onGoogle: {},
+                    onPasskey: {}
+                )
+                .navigationTitle(AccountSignInChoiceView.title)
+                .navigationBarTitleDisplayMode(.inline)
             }
         }
         snapshot(choice(), name: "sign-in-choice")

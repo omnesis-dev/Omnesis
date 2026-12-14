@@ -39,6 +39,7 @@ import { dnsChallengeValueSchema } from "./acme-dns.js";
 import { accountId } from "./identity.js";
 import { completeKeyEnrollment } from "./key-enrollment.js";
 import { GatewayDirectory } from "./gateway-directory.js";
+import { AppleBrowserLogin } from "./apple-browser-login.js";
 import { AccountServices, type AccountSignInConfiguration } from "./account-services.js";
 import { tlsSpkiFingerprint } from "./pinned-key.js";
 import { RelayRecovery } from "./relay-recovery.js";
@@ -47,6 +48,7 @@ import {
   createGoogleBrowserRoutes,
   type GoogleBrowserServerConfiguration,
 } from "./google-browser-server.js";
+import type { AppleSigning } from "./apple-token.js";
 import type { Identity, IdentityProvider, RelaySessions } from "./identity.js";
 import type { AcmeDnsChallenges } from "./acme-dns.js";
 import type { RelayAccounts } from "./accounts.js";
@@ -73,6 +75,13 @@ export interface CloudRelayOptions {
   publicDataPort?: number;
   hostnameProof?: (hostname: string, account: string, gatewayId: string) => Promise<boolean>;
   webLogin?: Omit<RelayWebLoginOptions, "accountBrowser">;
+  appleLogin?: {
+    signing: AppleSigning;
+    fetch?: typeof fetch;
+    clientId: string;
+    web: IdentityProvider;
+    native: IdentityProvider;
+  };
   accountSignIn?: AccountSignInConfiguration;
   acmeDns?: AcmeDnsChallenges;
   recoveryPolicy?: TrustedRecoveryPolicy;
@@ -205,6 +214,7 @@ export function createCloudRelay(options: CloudRelayOptions): {
         accounts: options.accounts,
         sessions: options.sessions,
         google: options.webLogin?.identity,
+        apple: options.appleLogin,
         admission: loginAdmission,
         ownerAdmission,
         gatewayAccounts,
@@ -260,6 +270,25 @@ export function createCloudRelay(options: CloudRelayOptions): {
                 accountServices.completeGoogle(token, nonce, context, request),
               failed: (context) => accountServices.googleFailure(context),
               retry: (req) => accountServices.googleRetry(req),
+            },
+          },
+          loginAdmission,
+        )
+      : undefined;
+  const appleLogin =
+    options.appleLogin && accountServices
+      ? new AppleBrowserLogin(
+          {
+            clientId: options.appleLogin.clientId,
+            signing: options.appleLogin.signing,
+            fetch: options.appleLogin.fetch,
+            publicOrigin: options.controlOrigin!,
+            accountBrowser: {
+              begin: (req) => accountServices.appleContext(req),
+              complete: (token, nonce, context, request) =>
+                accountServices.completeApple(token, nonce, context, request),
+              failed: (context) => accountServices.appleFailure(context),
+              retry: (req) => accountServices.appleRetry(req),
             },
           },
           loginAdmission,
@@ -355,6 +384,7 @@ export function createCloudRelay(options: CloudRelayOptions): {
         throw new RelayError(421, "Use the relay's public address");
       if (accountServices && (await accountServices.handle(req, res))) return;
       if (googleBrowser && (await googleBrowser.handle(req, res))) return;
+      if (appleLogin && (await appleLogin.handle(req, res))) return;
       if (webLogin && (await webLogin.handle(req, res))) return;
       if (req.url === "/healthz" && req.method === "GET") {
         const policy = options.recoveryPolicy;
@@ -831,6 +861,7 @@ export function createCloudRelay(options: CloudRelayOptions): {
       for (const front of fronts) front.close();
       cdn?.proxies.close?.();
       accountServices?.close();
+      appleLogin?.close();
       webLogin?.close();
       googleBrowser?.close();
       if (router.server.listening) await router.close();

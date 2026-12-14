@@ -39,6 +39,7 @@ class PairingEntryMenuTest {
             acquirePasskey = { _, _ -> error("provider") },
             createClient = { clients++; error("relay unreachable") },
             applyPairing = { error("session") },
+            appleAvailable = { true },
         ),
         googleAvailable = true,
         passkeyAvailable = true,
@@ -90,6 +91,15 @@ class PairingEntryMenuTest {
         compose.onNodeWithText("Back").performClick()
         compose.onNodeWithTag("pairing.entry.manual").assertIsDisplayed()
         assertEquals(0, clients)
+    }
+
+    @Test fun `Apple appears only after opening the sign-in choices and starts its own attempt`() {
+        show()
+        assertFalse(exists("pairing.entry.apple"))
+        compose.onNodeWithTag("pairing.entry.cloudAccount").performClick()
+        compose.onNodeWithTag("pairing.entry.apple").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(1, clients)
     }
 
     @Test fun `the cloud account row opens the choice of Google or a passkey and Back returns to the menu`() {

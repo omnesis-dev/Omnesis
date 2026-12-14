@@ -541,6 +541,7 @@ function confirmedVia() {
   return {
     "gateway-origin": t("access.relay.confirmedVia.gatewayOrigin"),
     "android-app": t("access.relay.confirmedVia.androidApp"),
+    "native-apple-approval": t("access.relay.confirmedVia.nativeGoogleApproval"),
     "native-google-approval": t("access.relay.confirmedVia.nativeGoogleApproval"),
     "admin-app-google": t("access.relay.confirmedVia.adminAppGoogle"),
   };
@@ -566,6 +567,7 @@ const DEFAULT_PASSKEY_LABEL = /^Passkey(?: on (?:iPhone|iPad|Android|Mac|Windows
  * decides nothing.
  */
 function signInName(signIn) {
+  if (signIn.type === "apple") return t("access.enrollment.appleAccount");
   if (signIn.type !== "passkey") return t("access.relay.googleAccount");
   const label = typeof signIn.label === "string" ? signIn.label.trim() : "";
   if (!label) return t("access.relay.passkey");
@@ -638,7 +640,7 @@ function SignInList({ enrollment, confirmable, actions, ready, busy, run, reques
         return html`<li class="relay-sign-in" key=${`${signIn.type}:${signIn.id}`}>
           <span
             class="relay-row-value"
-            title=${`${signIn.type === "passkey" ? t("access.relay.passkey") : t("access.relay.googleAccount")} ${signIn.id}${day(signIn.addedAt) ? t("access.relay.onGatewaySince", { date: day(signIn.addedAt) }) : ""}`}
+            title=${`${signIn.type === "passkey" ? t("access.relay.passkey") : signInName(signIn)} ${signIn.id}${day(signIn.addedAt) ? t("access.relay.onGatewaySince", { date: day(signIn.addedAt) }) : ""}`}
           >
             ${name}${detail && html`<span class="relay-hint">${` · ${detail}`}</span>`}
           </span>

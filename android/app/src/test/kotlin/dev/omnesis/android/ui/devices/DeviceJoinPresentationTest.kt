@@ -19,6 +19,8 @@ class DeviceJoinPresentationTest {
         // Any other way in, as a pairing code or QR, has no label.
         assertNull(deviceJoinLabel(DeviceEnrollmentRecord("something-newer")))
         assertEquals("Google", deviceSignInMethod("google"))
+        assertEquals("Apple", deviceSignInMethod("apple"))
+        assertEquals("Remember this Apple Account", pairingApprovalRemember("apple"))
         assertEquals("Passkey", deviceSignInMethod("passkey"))
         assertNull(deviceSignInMethod(null))
     }

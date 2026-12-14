@@ -677,7 +677,7 @@ export function isNotificationDeliveryHealth(value: string): value is Notificati
 /** Record representing a device row. Dates serialized as numbers (unix ms). */
 export const DEVICE_ENROLLMENT_METHODS = ["automatic", "approved"] as const;
 export type DeviceEnrollmentMethod = (typeof DEVICE_ENROLLMENT_METHODS)[number];
-export type DeviceEnrollmentSignIn = "google" | "passkey";
+export type DeviceEnrollmentSignIn = "apple" | "google" | "passkey";
 
 /** How a device joined by signing in. Absent for every other device. */
 export interface DeviceEnrollment {
@@ -685,7 +685,7 @@ export interface DeviceEnrollment {
   signIn: DeviceEnrollmentSignIn | null;
   /**
    * The trusted sign-in it joined with: the id `omnesis cloud trusted-sign-ins`
-   * lists for it (a passkey id, or a Google account's digest). Absent for a
+   * lists for it (a passkey id, or a federated account's digest). Absent for a
    * device that joined before it was recorded.
    */
   signInId?: string;

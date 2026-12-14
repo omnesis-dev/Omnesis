@@ -47,6 +47,7 @@ extension AccountCloudPairingConfiguration {
 
 protocol AccountPairingSession: Sendable {
     func begin(challenge: CloudPairingChallenge) async throws -> String
+    func apple(idToken: String) async throws -> [AccountGatewayChoice]
     func google(idToken: String) async throws -> [AccountGatewayChoice]
     func passkeyOptions() async throws -> AccountCloudPairingClient.PasskeyOptions
     func passkey(options: AccountCloudPairingClient.PasskeyOptions, assertion: Data) async throws -> [AccountGatewayChoice]
@@ -72,7 +73,7 @@ extension AccountCloudPairingClient: AccountPairingSession {}
 /// the codes match, because a hacked relay can list a gateway of its own (F6).
 @MainActor @Observable final class AccountCloudPairingCoordinator {
     enum Phase: Equatable { case idle, connecting, signingIn, finding, choosing, waitingForGateway, joining, comparing, pairing, failed }
-    enum Method { case google, passkey }
+    enum Method { case apple, google, passkey }
     private(set) var phase: Phase = .idle
     private(set) var gateways: [AccountGatewayChoice] = []
     private(set) var verificationCode: String?
@@ -85,6 +86,7 @@ extension AccountCloudPairingClient: AccountPairingSession {}
     private(set) var continuesOnApproval = false
     /// The gateway's own page that approves the held request with a passkey, when it offers one.
     private(set) var approvalPage: URL?
+    @ObservationIgnored private let appleToken: @MainActor (String) async throws -> String
     @ObservationIgnored private let googleBrowser: any GooglePairingBrowser
     @ObservationIgnored private let passkeyProvider: any AccountPasskeyProvider
     @ObservationIgnored private let approvalBrowser: (any OmnesisAccountBrowsing)?
@@ -112,6 +114,7 @@ extension AccountCloudPairingClient: AccountPairingSession {}
     init(
         googleBrowser: any GooglePairingBrowser,
         passkeyProvider: any AccountPasskeyProvider,
+        appleToken: @escaping @MainActor (String) async throws -> String = { try await AppleAccountAuthorization().token(nonce: $0) },
         approvalBrowser: (any OmnesisAccountBrowsing)? = nil,
         makeClient: @escaping (AccountCloudPairingConfiguration) throws -> any AccountPairingSession = {
             try AccountCloudPairingClient(
@@ -127,6 +130,7 @@ extension AccountCloudPairingClient: AccountPairingSession {}
         recordEnrollment: @escaping (CloudPairingConfirmation) -> Void = { _ in },
         now: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 }
     ) {
+        self.appleToken = appleToken
         self.googleBrowser = googleBrowser
         self.passkeyProvider = passkeyProvider
         self.approvalBrowser = approvalBrowser
@@ -136,6 +140,16 @@ extension AccountCloudPairingClient: AccountPairingSession {}
         self.retryWait = retryWait
         self.recordEnrollment = recordEnrollment
         self.now = now
+    }
+
+    func appleAvailable(configuration: AccountCloudPairingConfiguration) async -> Bool {
+        struct Capabilities: Decodable { let appleAvailable: Bool? }
+        let transport = makeTransport()
+        defer { transport.close() }
+        let url = configuration.relayOrigin.appendingPathComponent("_relay/account/api/session")
+        guard let data = try? await transport.requestData(url: url, method: "GET", body: nil, bearer: nil, form: false),
+              let capabilities = try? JSONDecoder().decode(Capabilities.self, from: data) else { return false }
+        return capabilities.appleAvailable == true
     }
 
     @discardableResult func start(configuration: AccountCloudPairingConfiguration, method: Method) -> Task<Void, Never>? {
@@ -153,6 +167,11 @@ extension AccountCloudPairingClient: AccountPairingSession {}
                 phase = .signingIn
                 let choices: [AccountGatewayChoice]
                 switch method {
+                case .apple:
+                    let token = try await appleToken(nonce)
+                    try checkCurrent(operation)
+                    phase = .finding
+                    choices = try await client.apple(idToken: token)
                 case .google:
                     guard let google = configuration.google else { throw CloudPairingError.configuration }
                     let authorization = try GoogleNativeAuthorization(clientId: google.clientId, nonce: nonce, now: now())

@@ -70,6 +70,7 @@ export class AccountServices {
       accounts: RelayAccounts;
       sessions: RelaySessions;
       google?: IdentityProvider;
+      apple?: { web: IdentityProvider; native: IdentityProvider };
       admission: LoginAdmission;
       ownerAdmission: LoginAdmission;
       gatewayAccounts(google: string): string[];
@@ -201,17 +202,20 @@ export class AccountServices {
       options.google,
       migrate,
       legacyAdmission,
+      options.apple?.web,
     );
-    this.nativeGoogleAuthentication = options.configuration.nativeGoogleIdentity
-      ? new AccountAuthentication(
-          options.origin,
-          accounts,
-          options.sessions,
-          options.configuration.nativeGoogleIdentity,
-          migrate,
-          legacyAdmission,
-        )
-      : this.authentication;
+    this.nativeGoogleAuthentication =
+      options.configuration.nativeGoogleIdentity || options.apple
+        ? new AccountAuthentication(
+            options.origin,
+            accounts,
+            options.sessions,
+            options.configuration.nativeGoogleIdentity,
+            migrate,
+            legacyAdmission,
+            options.apple?.native,
+          )
+        : this.authentication;
     this.passkeys = new Passkeys(accounts, {
       origin: options.origin,
       androidOrigins: options.configuration.associations?.androidOrigins(),
@@ -278,6 +282,7 @@ export class AccountServices {
         accountCredentials: (account) => ({
           // These are the digests a gateway computes from a Google token: see AccountAuthentication.
           google: accounts.federatedDigests(account, "google"),
+          ...(options.apple ? { apple: accounts.federatedDigests(account, "apple") } : {}),
           // A gateway trusts a passkey only with the key this relay registered for it.
           passkeys: accounts.passkeyKeys(account),
         }),
@@ -353,6 +358,7 @@ export class AccountServices {
       },
       deleteAccount: options.deleteAccount,
       googleAvailable: Boolean(options.google),
+      appleAvailable: Boolean(options.apple),
       admission: options.admission,
       browser: this.browser,
       desktop: this.desktop,
@@ -381,6 +387,24 @@ export class AccountServices {
       Boolean(await this.browserHttp?.handle(req, res)) ||
       (await this.web.handle(req, res))
     );
+  }
+  appleContext(req: IncomingMessage) {
+    return this.web.appleContext(req);
+  }
+  async completeApple(
+    token: string,
+    nonce: string,
+    context: string | undefined,
+    request: IncomingMessage,
+  ) {
+    await this.policy.refresh();
+    return this.web.completeApple(token, nonce, context, request);
+  }
+  appleFailure(context: string | undefined) {
+    return this.web.appleFailure(context);
+  }
+  appleRetry(req: IncomingMessage) {
+    return this.web.appleRetry(req);
   }
   googleContext(req: IncomingMessage) {
     return this.web.googleContext(req);

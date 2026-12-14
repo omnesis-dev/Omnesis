@@ -133,6 +133,8 @@ final class DeviceTokenRotationTests: XCTestCase {
         XCTAssertNil(DeviceJoinPresentation.joinLabel(info(nil)))
         XCTAssertNil(DeviceJoinPresentation.joinLabel(info("qr")))
         XCTAssertEqual(DeviceJoinPresentation.signInMethod("google"), "Google")
+        XCTAssertEqual(DeviceJoinPresentation.signInMethod("apple"), "Apple")
+        XCTAssertEqual(PairingApprovalPresentation.remember(signIn: "apple"), "Remember this Apple Account")
         XCTAssertEqual(DeviceJoinPresentation.signInMethod("passkey"), "Passkey")
         XCTAssertNil(DeviceJoinPresentation.signInMethod(nil))
     }

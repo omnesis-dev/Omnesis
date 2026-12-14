@@ -110,6 +110,7 @@ public actor AccountCloudPairingClient {
 
     private let origin: URL
     private let clientId: String
+    private let appleAudience: String?
     private let direct: any CloudPairingTransport
     private let gatewayFactory: any CloudPairingLeafTransportFactory
     private let loadDeviceKey: @Sendable () throws -> any DeviceEnrollmentSigning
@@ -138,6 +139,7 @@ public actor AccountCloudPairingClient {
     public init(
         relayOrigin: URL,
         clientId: String,
+        appleAudience: String? = Bundle.main.bundleIdentifier,
         direct: any CloudPairingTransport = CloudPairingHTTP(),
         gatewayFactory: any CloudPairingLeafTransportFactory = CloudPairingHTTPFactory(),
         deviceKey: @escaping @Sendable () throws -> any DeviceEnrollmentSigning = { try DeviceEnrollmentKey.loadOrCreate() },
@@ -147,6 +149,7 @@ public actor AccountCloudPairingClient {
     ) throws {
         origin = try Self.exactOrigin(relayOrigin.absoluteString)
         self.clientId = clientId
+        self.appleAudience = appleAudience
         self.direct = direct
         self.gatewayFactory = gatewayFactory
         loadDeviceKey = deviceKey
@@ -190,29 +193,44 @@ public actor AccountCloudPairingClient {
     }
 
     public func google(idToken: String) async throws -> [AccountGatewayChoice] {
+        guard clientId.hasSuffix(".apps.googleusercontent.com") else { throw AccountPairingError.response }
+        return try await federated(idToken, provider: "google", audience: clientId)
+    }
+
+    public func apple(idToken: String) async throws -> [AccountGatewayChoice] {
+        guard let bundleId = appleAudience else { throw AccountPairingError.response }
+        return try await federated(idToken, provider: "apple", audience: bundleId)
+    }
+
+    private func federated(_ idToken: String, provider: String, audience: String) async throws -> [AccountGatewayChoice] {
         try transition(.authenticating, .verifying)
         let op = try currentOperation()
-        guard clientId.hasSuffix(".apps.googleusercontent.com"), !idToken.isEmpty,
+        guard !idToken.isEmpty,
               idToken.utf8.count <= 16384 else { throw AccountPairingError.response }
         let keys = try await direct.requestData(
-            url: URL(string: "https://www.googleapis.com/oauth2/v3/certs")!,
+            url: URL(string: provider == "apple" ? "https://appleid.apple.com/auth/keys" : "https://www.googleapis.com/oauth2/v3/certs")!,
             method: "GET",
             body: nil,
             bearer: nil,
             form: false
         )
         try checkOpen()
-        _ = try GoogleIdentityVerifier(jwks: keys, clientIds: [clientId]).verify(idToken, nonce: op.googleNonce, now: now())
-        struct Google: Encodable { let operationId: String
+        let verifierKeys = try GoogleIdentityVerifier(jwks: keys, clientIds: [audience])
+        if provider == "apple" {
+            try verifierKeys.verifyApple(idToken, nonce: op.googleNonce, now: now())
+        } else {
+            _ = try verifierKeys.verify(idToken, nonce: op.googleNonce, now: now())
+        }
+        struct Federated: Encodable { let operationId: String
             let ticket: String
             let verifier: String
             let idToken: String
         }
         let session: Discovery = try await signIn(
-            "/_relay/v3/native/google",
-            body: JSONEncoder().encode(Google(operationId: op.operationId, ticket: op.ticket, verifier: verifier, idToken: idToken))
+            "/_relay/v3/native/\(provider)",
+            body: JSONEncoder().encode(Federated(operationId: op.operationId, ticket: op.ticket, verifier: verifier, idToken: idToken))
         )
-        proof = SignInProof(type: "google", idToken: idToken, salt: op.salt)
+        proof = SignInProof(type: provider, idToken: idToken, salt: op.salt)
         return try await authenticated(session)
     }
 

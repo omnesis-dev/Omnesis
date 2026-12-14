@@ -99,11 +99,31 @@ initial trust uses the independent comparison, not an expired login token.
 
 ## Optional Omnesis account sign-in
 
-An Omnesis account has its own permanent identifier. Google sign-in and synced
-passkeys are credentials for that account; neither grants access to gateway data.
+An Omnesis account has its own permanent identifier. Apple, Google and synced
+passkeys are credentials for that account. Signing in alone grants no access to gateway data.
 An account may have multiple linked gateways and multiple passkeys. Removing the
 last usable sign-in method is refused. Link an additional method while signed in;
 matching email addresses never merge accounts.
+
+### Sign in with Apple
+
+Enable Sign in with Apple for the primary iOS App ID `dev.omnesis.ios`. Associate
+the web Services ID `dev.omnesis.signin` with that same app so native and browser
+sign-ins use the same Apple subject. Register the relay host and the exact HTTPS
+return URL `https://relay.example.org/_relay/apple/callback` (substitute your
+host). Refresh the app provisioning profile for the entitlement. On the account relay,
+set `OMNESIS_CLOUD_RELAY_APPLE_SECRET_FILE` to the path of a private JSON file
+(mode 600) containing `teamId`, `keyId` and `privateKey` (the Sign in with Apple
+PKCS#8 PEM from the .p8 file). Keep it outside the checkout and app bundles.
+Leave this unset for a relay without those registrations.
+
+The iPhone presents the system authorization sheet. The web, Mac and Android
+clients use the relay's browser flow. It requests a single-use code with
+`form_post` and no profile scopes. The relay exchanges it with Apple using a
+short-lived signed client secret and verifies the nonce-bound ID token.
+It does not persist Apple access or refresh tokens. The relay checks a different audience for each channel.
+Apple sign-up follows the same admission policy as passkeys. To add Apple to
+an existing account, sign in first and select **Link Apple**.
 
 Gateway settings offer account linking and unlinking. Native clients and `omnesis cloud pair --kind cli` or `--kind collector`
 let the user sign in, explicitly choose a gateway, and request enrollment. By
@@ -111,9 +131,9 @@ default a trusted gateway device must approve the request, and the requesting
 device must confirm the comparison code. A gateway whose owner chose
 automatic enrollment lets a device join without that step only with a sign-in the
 owner confirmed on the gateway itself, made where no relay page could make it: a
-passkey on the gateway's own page or in the Android app, or Google in an Omnesis
-app ([docs/device-enrollment.md](../../docs/device-enrollment.md)). The resulting
-pinned device credential is independent of Google, passkeys, and the chosen LAN
+passkey on the gateway's own page or in the Android app, Google in an Omnesis
+app, or Apple in the iPhone app ([docs/device-enrollment.md](../../docs/device-enrollment.md)). The resulting
+pinned device credential is independent of Apple, Google, passkeys, and the chosen LAN
 or relay connection path. QR/manual pairing and independently configured direct
 access remain available.
 
@@ -155,7 +175,7 @@ it, in one transaction, and closes those gateways' tunnels. What each table keep
 | ---------------------------------------------------------- | --------------------------------------------------------------- |
 | `omnesis_accounts`, `omnesis_account_consents`             | The account's row is deleted                                    |
 | `omnesis_account_sessions`                                 | Every session of the account is deleted                         |
-| `omnesis_federated_credentials`, `omnesis_google_aliases`  | Its Google sign-in and that sign-in's aliases are deleted       |
+| `omnesis_federated_credentials`, `omnesis_google_aliases`  | Apple and Google sign-ins and Google aliases are deleted        |
 | `omnesis_passkeys`, `omnesis_passkey_endorsements`         | Its passkeys and the sign-ins that vouched for them are deleted |
 | `omnesis_deleted_passkeys`                                 | Keeps a SHA-256 digest of each of its passkeys' credential ids  |
 | `omnesis_passkey_countersignatures`                        | Each countersignature an earlier relay stored is deleted        |
@@ -580,7 +600,7 @@ example in a tab another site opened; such a request, or a link from another
 site, is sent back to the account page with the same operation and
 `failed=again`, where the next press continues.
 A gateway's sign-in page that already chose a sign-in, such as its "Continue
-with Google" button, adds `method=google` (or `method=passkey`) to its one-use
+with Google" button, adds `method=google`, `method=apple` or `method=passkey` to its one-use
 launch link. The account page then offers only that sign-in as its one step,
 and falls back to every sign-in it has if it can't offer that one. The hint
 changes no proof, confirmation or approval.
@@ -1418,6 +1438,6 @@ routing records, not unique people. DNS proof publication is not confirmation
 that a certificate authority issued a certificate. A zero recovery expiry means
 that independent recovery policy is not configured.
 
-Native apps offer Google and passkey sign-in before pairing without consulting
+Native apps offer Apple, Google and passkey sign-in before pairing without consulting
 a gateway. Valid platform OAuth configuration is required for Google. Direct
 and QR pairing work without an account.

@@ -13,6 +13,7 @@ import java.net.URI
 internal class AccountPairingSession(private val client: AccountCloudPairingClient) : AccountPairingAttempt {
     private lateinit var pending: CloudPairingConfirmation
     override suspend fun begin(challenge: CloudPairingChallenge) = client.begin(challenge)
+    override suspend fun apple(challenge: CloudPairingChallenge, open: (String, String) -> Unit) = client.apple(challenge, open)
     override suspend fun google(token: String) = client.google(token)
     override suspend fun passkeyOptions() = client.passkeyOptions()
     override suspend fun passkey(options: AccountCloudPairingClient.PasskeyOptions, assertion: String) = client.passkey(options, assertion)

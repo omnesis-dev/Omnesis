@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.Log
 import dev.omnesis.android.BuildConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -75,6 +76,7 @@ class PairingViewModel internal constructor(
         val pending: Pending? = null,
         val googleAvailable: Boolean = false,
         val passkeyAvailable: Boolean = false,
+        val appleAvailable: Boolean = false,
         /** The Omnesis account sign-in; null when this phone has no way to sign in. */
         val account: AccountPairingState? = null,
         /** The account's sign-in choices are open, past the entry's single button. */
@@ -84,6 +86,8 @@ class PairingViewModel internal constructor(
         val canSubmit: Boolean get() = gatewayUrl.isNotBlank() && pairingCode.isNotBlank() && !isPairing
     }
 
+    private val checkApple = accountPorts.appleAvailable
+    private var appleCheck: Job? = null
     private val signIn = googleAvailable || passkeyAvailable
     private val _state = MutableStateFlow(State(
         mode = if (signIn) Mode.Account else Mode.Scan,
@@ -107,7 +111,23 @@ class PairingViewModel internal constructor(
     /** The entry's one button: the next step asks how to sign in. */
     fun showSignInChoices() {
         if (account == null) return
-        _state.update { it.copy(mode = Mode.Account, choosingSignIn = true, error = null) }
+        _state.update { it.copy(mode = Mode.Account, choosingSignIn = true, error = null, appleAvailable = false) }
+        appleCheck?.cancel()
+        appleCheck = viewModelScope.launch {
+            val available = try {
+                checkApple()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                false
+            }
+            _state.update { it.copy(appleAvailable = available) }
+        }
+    }
+    fun startApple(context: Context) {
+        val account = account?.takeIf { _state.value.appleAvailable } ?: return
+        _state.update { it.copy(mode = Mode.Account, choosingSignIn = true) }
+        account.start(context, AccountPairingController.Method.Apple)
     }
     fun startGoogle(context: Context) {
         val account = account?.takeIf { _state.value.googleAvailable } ?: return

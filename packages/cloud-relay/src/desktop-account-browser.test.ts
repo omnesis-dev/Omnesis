@@ -512,3 +512,36 @@ test("an extension sign-in completed through a code cannot redeem discovery or a
     }),
   ).rejects.toThrow("must finish");
 });
+
+test("Android Apple sign-in grants only discovery and requires gateway approval", async () => {
+  const f = await fixture(),
+    verifier = opaque(),
+    input = {
+      kind: "android",
+      name: "Fixture phone",
+      nonce: opaque(),
+      challenge: createHash("sha256").update(verifier).digest("base64url"),
+    };
+  expect(() => f.broker.start({ ...input, loopbackPort: 24680 })).toThrow("Invalid desktop");
+  const { operationId, ticket, authorizeUrl } = f.broker.start(input);
+  const cookie = f.broker
+    .launch(operationId, new URL(authorizeUrl).searchParams.get("ticket")!, "")
+    .cookie!.split(";")[0]!;
+  expect(f.broker.describe(operationId, cookie)).toMatchObject({
+    method: "apple",
+    approvalRequired: true,
+  });
+  expect(() => f.signIn({ operationId, cookie })).toThrow("Use Apple");
+  f.broker.recordProof(operationId, cookie, {
+    type: "apple",
+    accountId: f.actor.accountId,
+    idToken: "fictional-apple-token",
+    nonce: f.broker.googleProofNonce(operationId, cookie),
+  });
+  expect(f.broker.confirm(operationId, cookie, f.actor).location).toBe(
+    origin + "/_relay/v3/desktop/return-to-app",
+  );
+  const value = await f.broker.redeem({ operationId, ticket, verifier });
+  expect(value.status).toBe("approved");
+  expect(value).not.toHaveProperty("signInProof");
+});

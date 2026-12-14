@@ -29,6 +29,7 @@ internal object AccountPairingDefaults {
         },
         applyPairing = { session.pairFromEnrollment(it) },
         gatewayPasskey = ::defaultGatewayPasskeySigner,
+        appleAvailable = { AccountCloudPairingClient.appleAvailable(BuildConfig.CLOUD_RELAY_URL) },
     )
 }
 

@@ -114,6 +114,7 @@ export function mountCloudPairingRoutes(
           ? {
               passkeyApproval: active.pairing.passkeyApproval(),
               accountPasskey: active.pairing.accountPasskey(),
+              ...(active.pairing.accountApple() ? { accountApple: true } : {}),
             }
           : {}),
         ...(active.managedClient

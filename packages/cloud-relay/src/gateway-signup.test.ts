@@ -322,7 +322,7 @@ test("a cancelled operation refuses every kind of sign-in", async () => {
   for (const google of [{ account: "a".repeat(64) }, {}]) {
     const op = f.launched({}, "create");
     f.signup.cancel(op.redemption);
-    expect(() => f.signup.authorizeGoogle(op.id, op.cookie, google)).toThrow("cancelled");
+    expect(() => f.signup.authorizeFederated(op.id, op.cookie, google)).toThrow("cancelled");
   }
   const op = f.launched();
   f.signIn(op);
@@ -336,9 +336,9 @@ test("an existing account connects another gateway without an invite", async () 
     const f = fixture(configuration);
     for (const intent of ["existing", "create"] as const) {
       const op = f.launched({}, intent);
-      expect(f.signup.authorizeGoogle(op.id, op.cookie, { account: "a".repeat(64) })).toMatchObject(
-        { gatewayId: f.gatewayId },
-      );
+      expect(
+        f.signup.authorizeFederated(op.id, op.cookie, { account: "a".repeat(64) }),
+      ).toMatchObject({ gatewayId: f.gatewayId });
       expect(f.signup.describe(op.id, op.cookie)).not.toHaveProperty("denied");
     }
     const op = f.launched();
@@ -361,12 +361,12 @@ test("signing in never creates an account: an unknown Google sign-in is refused 
         canCreate: true,
       });
       expect(f.signup.creationAdmission(op.id, op.cookie)).toBeUndefined();
-      expect(() => f.signup.authorizeGoogle(op.id, op.cookie, {})).toThrow(NoAccount);
+      expect(() => f.signup.authorizeFederated(op.id, op.cookie, {})).toThrow(NoAccount);
       // Having no account is not a refusal by the operator: the operation goes on.
       expect(f.signup.describe(op.id, op.cookie)).not.toHaveProperty("denied");
       expect(f.signup.poll(op.redemption)).toMatchObject({ status: "pending" });
       // An account that exists signs in whichever view is showing.
-      expect(f.signup.authorizeGoogle(op.id, op.cookie, { account: known })).toMatchObject({
+      expect(f.signup.authorizeFederated(op.id, op.cookie, { account: known })).toMatchObject({
         gatewayId: f.gatewayId,
       });
       // Only the browser holding the operation can switch it.
@@ -378,14 +378,14 @@ test("signing in never creates an account: an unknown Google sign-in is refused 
         gatewayId: f.gatewayId,
         ...(carried ? { invite: { id: expect.any(String) } } : {}),
       });
-      expect(f.signup.authorizeGoogle(op.id, op.cookie, {})).toMatchObject({
+      expect(f.signup.authorizeFederated(op.id, op.cookie, {})).toMatchObject({
         gatewayId: f.gatewayId,
         ownerAccountId: f.ownerAccountId,
       });
       // And back: the offer to create is withdrawn.
       f.signup.setIntent(op.id, op.cookie, "existing");
       expect(f.signup.creationAdmission(op.id, op.cookie)).toBeUndefined();
-      expect(() => f.signup.authorizeGoogle(op.id, op.cookie, {})).toThrow(NoAccount);
+      expect(() => f.signup.authorizeFederated(op.id, op.cookie, {})).toThrow(NoAccount);
     }
   }
 });
@@ -395,7 +395,7 @@ test("an invite-only sign-up without an invite cannot create an account, and say
     op = f.launched({}, "create");
   expect(f.signup.describe(op.id, op.cookie)).toMatchObject({ intent: "create", canCreate: false });
   expect(f.signup.creationAdmission(op.id, op.cookie)).toBeUndefined();
-  expect(() => f.signup.authorizeGoogle(op.id, op.cookie, {})).toThrow(SignupDenied);
+  expect(() => f.signup.authorizeFederated(op.id, op.cookie, {})).toThrow(SignupDenied);
   expect(f.signup.describe(op.id, op.cookie)).toMatchObject({
     denied: { reason: "not-allowed", inviteRequired: true },
   });
@@ -405,7 +405,9 @@ test("an invite-only sign-up without an invite cannot create an account, and say
   const closed = fixture({ policy: "closed" }),
     refused = closed.launched({}, "create");
   expect(closed.signup.describe(refused.id, refused.cookie)).toMatchObject({ canCreate: false });
-  expect(() => closed.signup.authorizeGoogle(refused.id, refused.cookie, {})).toThrow(SignupDenied);
+  expect(() => closed.signup.authorizeFederated(refused.id, refused.cookie, {})).toThrow(
+    SignupDenied,
+  );
   expect(closed.signup.describe(refused.id, refused.cookie).denied).toEqual({
     reason: "not-allowed",
     signupClosed: true,
@@ -504,7 +506,7 @@ test("outside invite-only, an invite check that fails for another reason still f
 test("the choice to create can't be made on an operation that is refused, approved or cancelled", async () => {
   const f = fixture({ policy: "closed" });
   const denied = f.launched({}, "create");
-  expect(() => f.signup.authorizeGoogle(denied.id, denied.cookie, {})).toThrow(SignupDenied);
+  expect(() => f.signup.authorizeFederated(denied.id, denied.cookie, {})).toThrow(SignupDenied);
   expect(() => f.signup.setIntent(denied.id, denied.cookie, "existing")).toThrow(
     "no longer waiting",
   );
@@ -536,7 +538,7 @@ test("the owner signature does not cover the intent, so the same request starts 
 test("a refusal ends the operation and reaches the gateway", () => {
   const f = fixture({ policy: "closed" });
   const google = f.launched({}, "create");
-  expect(() => f.signup.authorizeGoogle(google.id, google.cookie, {})).toThrow(SignupDenied);
+  expect(() => f.signup.authorizeFederated(google.id, google.cookie, {})).toThrow(SignupDenied);
   expect(f.signup.describe(google.id, google.cookie)).toMatchObject({
     denied: { reason: "not-allowed" },
   });
@@ -731,7 +733,9 @@ test("a refused, cancelled or replaced request cannot be reopened", () => {
   const listed = fixture({ policy: "closed" });
   const denied = listed.launched({}, "create"),
     ticket = new URL(denied.started.authorizeUrl).searchParams.get("ticket")!;
-  expect(() => listed.signup.authorizeGoogle(denied.id, denied.cookie, {})).toThrow(SignupDenied);
+  expect(() => listed.signup.authorizeFederated(denied.id, denied.cookie, {})).toThrow(
+    SignupDenied,
+  );
   expect(() => listed.signup.launch(denied.id, ticket, "")).toThrow("opened in another browser");
   expect(() => listed.codes.claim(denied.started.code, "")).toThrow("opened in another browser");
   expect(listed.signup.describe(denied.id, denied.cookie)).toMatchObject({
@@ -832,7 +836,7 @@ test("the policy in force decides, as it changes, while an existing account stil
     signupClosed: true,
   });
   const creating = f.launched({}, "create");
-  expect(() => f.signup.authorizeGoogle(creating.id, creating.cookie, {})).toThrow(SignupDenied);
+  expect(() => f.signup.authorizeFederated(creating.id, creating.cookie, {})).toThrow(SignupDenied);
   expect(f.signup.describe(creating.id, creating.cookie).denied).toEqual({
     reason: "not-allowed",
     signupClosed: true,

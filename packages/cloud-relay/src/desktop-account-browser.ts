@@ -24,6 +24,7 @@ const startFields = {
   name: z.string().trim().min(1).max(80),
 };
 const startSchema = z.discriminatedUnion("kind", [
+  z.object({ ...startFields, kind: z.literal("android") }).strict(),
   z
     .object({
       ...startFields,
@@ -198,6 +199,7 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
       purpose: "desktop-discovery" as const,
       deviceName: operation.input.name,
       kind: operation.input.kind,
+      ...(operation.input.kind === "android" ? { method: "apple" } : {}),
       code: operation.code,
       expiresAt: operation.expiresAt,
       needsProof: operation.proof.needed(),
@@ -211,7 +213,10 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
     return this.signingIn(id, cookieHeader).proof.googleNonce();
   }
   recordProof(id: string, cookieHeader: string, evidence: ProofEvidence): void {
-    this.signingIn(id, cookieHeader).proof.record(evidence);
+    const operation = this.signingIn(id, cookieHeader);
+    if (operation.input.kind === "android" && evidence.type !== "apple")
+      throw new RelayError(403, "Use Apple for this sign-in");
+    operation.proof.record(evidence);
   }
   confirm(id: string, cookieHeader: string, actor: AccountBrowserAccount) {
     const operation = this.browser(id, cookieHeader);
@@ -230,7 +235,12 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
     if (port === undefined && !redirect)
       return {
         cookie: this.cookie(id, ""),
-        location: new URL("/_relay/v3/desktop/complete", this.origin).href,
+        location: new URL(
+          operation.input.kind === "android"
+            ? "/_relay/v3/desktop/return-to-app"
+            : "/_relay/v3/desktop/complete",
+          this.origin,
+        ).href,
       };
     const completion = secret();
     operation.completionHash = digest(completion);
@@ -311,7 +321,9 @@ export class DesktopAccountBrowser implements AccountOperationBroker {
   }
   /** The listener to send the browser to, unless the browser may be on another machine. */
   private loopback(operation: Operation): number | undefined {
-    return operation.viaCode || operation.input.kind === "browser"
+    return operation.viaCode ||
+      operation.input.kind === "browser" ||
+      operation.input.kind === "android"
       ? undefined
       : operation.input.loopbackPort;
   }

@@ -78,7 +78,11 @@ internal fun pairingApprovalHeadline(name: String) = "$name wants to connect"
 internal fun pairingApprovalQuestion(name: String) = "Does $name show this code?"
 
 /** "Remember this Google account" or "Remember this passkey": the sign-in, not the device. */
-internal fun pairingApprovalRemember(signIn: String?) = if (signIn == "passkey") "Remember this passkey" else "Remember this Google account"
+internal fun pairingApprovalRemember(signIn: String?) = when (signIn) {
+    "apple" -> "Remember this Apple Account"
+    "passkey" -> "Remember this passkey"
+    else -> "Remember this Google account"
+}
 
 /** The named request first, the others in the gateway's order. */
 internal fun pairingRequestsInOrder(requests: List<GatewayPairingApprovalRequest>, focus: String?) =

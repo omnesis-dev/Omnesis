@@ -8,6 +8,7 @@ import Observation
 import XCTest
 
 #if canImport(AuthenticationServices)
+import AuthenticationServices
 
 @MainActor final class AccountCloudPairingModelTests: XCTestCase {
     private struct Fixture: Decodable { let clock: Double
@@ -413,6 +414,39 @@ import XCTest
 }
 
 extension AccountCloudPairingModelTests {
+    func testAppleRequiresTheRelayToAdvertiseIt() async throws {
+        for body in ["{}", #"{"appleAvailable":"true"}"#, #"{"appleAvailable":true}"#] {
+            let model = AccountCloudPairingCoordinator(
+                googleBrowser: AccountModelGoogle(),
+                passkeyProvider: AccountModelPasskey(),
+                makeTransport: { AccountCapabilitiesTransport(reply: Data(body.utf8)) }
+            )
+            let enabled = try await model.appleAvailable(configuration: configuration())
+            XCTAssertEqual(enabled, body == #"{"appleAvailable":true}"#)
+        }
+    }
+
+    func testAppleUsesEnrollmentNonceWithoutRequestingPersonalDetails() async throws {
+        let fixture = try fixture()
+        let session = AccountModelSession(binding: fixture.gateway, clock: fixture.clock, gate: AccountApprovalGate())
+        let model = AccountCloudPairingCoordinator(
+            googleBrowser: AccountModelGoogle(),
+            passkeyProvider: AccountModelPasskey(),
+            appleToken: { nonce in
+                let request = AppleAccountAuthorization.request(nonce: nonce)
+                XCTAssertEqual(request.nonce, String(repeating: "n", count: 43))
+                XCTAssertTrue(request.requestedScopes?.isEmpty ?? true)
+                return "fictional-native-apple-token"
+            },
+            makeClient: { _ in session }
+        )
+        _ = try await model.start(configuration: configuration(), method: .apple)?.value
+        XCTAssertEqual(model.phase, .choosing)
+        XCTAssertEqual(model.gateways.count, 2)
+    }
+}
+
+extension AccountCloudPairingModelTests {
     func testAMissingPasskeyIsExplainedWithTheSignInChoicesOpenAndACancelStaysSilent() async throws {
         let fixture = try fixture(), provider = AccountModelPasskey()
         let session = AccountModelSession(binding: fixture.gateway, clock: fixture.clock, gate: AccountApprovalGate())
@@ -768,6 +802,16 @@ private actor AccountModelSession: AccountPairingSession {
         return String(repeating: "n", count: 43)
     }
 
+    func apple(idToken: String) async throws -> [AccountGatewayChoice] {
+        XCTAssertEqual(idToken, "fictional-native-apple-token")
+        return withSecondChoice(AccountGatewayChoice(
+            gatewayId: binding.gatewayId,
+            publicOrigin: binding.publicOrigin,
+            displayName: nil,
+            online: true
+        ))
+    }
+
     func google(idToken: String) async throws -> [AccountGatewayChoice] {
         XCTAssertEqual(idToken, "fictional-native-google-token")
         return withSecondChoice(AccountGatewayChoice(
@@ -914,6 +958,20 @@ private actor AccountModelSession: AccountPairingSession {
             holds()
         }
     }
+}
+
+private struct AccountCapabilitiesTransport: CloudPairingTransport {
+    let reply: Data
+
+    func requestData(url: URL, method: String, body: Data?, bearer: String?, form: Bool) async throws -> Data {
+        XCTAssertEqual(url.absoluteString, "https://relay.example.test/_relay/account/api/session")
+        XCTAssertEqual(method, "GET")
+        XCTAssertNil(body)
+        XCTAssertNil(bearer)
+        return reply
+    }
+
+    func close() {}
 }
 
 private struct AccountModelTokenTransport: CloudPairingTransport {

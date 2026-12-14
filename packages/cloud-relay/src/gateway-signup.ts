@@ -64,8 +64,8 @@ export class SignupDenied extends RelayError {
   }
 }
 
-/** What a Google sign-in brings to the policy: the account it already has, if any. */
-export interface GoogleSignupIdentity {
+/** What a federated sign-in brings to the policy: the account it already has, if any. */
+export interface FederatedSignupIdentity {
   account?: string;
 }
 
@@ -302,14 +302,14 @@ export class GatewaySignup implements AccountOperationBroker {
     operation.proof.record(evidence);
   }
 
-  /** Runs after Google verifies the token and before any account exists for it. */
-  authorizeGoogle(
+  /** The provider has verified the token. Admission still requires the account owner's intent. */
+  authorizeFederated(
     id: string,
     cookieHeader: string,
-    google: GoogleSignupIdentity,
+    identity: FederatedSignupIdentity,
   ): AccountAdmission {
     const operation = this.active(id, cookieHeader);
-    if (!google.account) {
+    if (!identity.account) {
       if (operation.intent !== "create") throw new NoAccount();
       if (!this.creationAllowed(operation)) {
         operation.denied = { reason: "not-allowed", ...this.refusal() };

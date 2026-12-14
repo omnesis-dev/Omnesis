@@ -49,6 +49,7 @@ import { loadRelayRecoveryPolicy, runRelayRecoveryCommand } from "./relay-recove
 import { assertRelayDnsIsolation, startIndependentDnsDaemon } from "./dns-broker-runtime.js";
 import { exportGatewayKeys, importRegistry, readRegistryExport } from "./dns-broker-registry.js";
 import { googleBrowserConfiguration } from "./google-browser-runtime.js";
+import { appleConfiguration } from "./apple-configuration.js";
 import { googleFixture } from "./google-fixture.js";
 import { CloudRelayMetrics } from "./metrics.js";
 import { startRelayMetricsServer } from "./metrics-server.js";
@@ -86,6 +87,7 @@ const envSchema = z.object({
   OMNESIS_CLOUD_RELAY_GOOGLE_GATEWAY_WEB_CLIENT_ID: z.string().min(1).optional(),
   OMNESIS_CLOUD_RELAY_GOOGLE_GATEWAY_WEB_SECRET_FILE: z.string().min(1).optional(),
   OMNESIS_CLOUD_RELAY_GOOGLE_ANDROID_CLIENT_ID: z.string().min(1).optional(),
+  OMNESIS_CLOUD_RELAY_APPLE_SECRET_FILE: z.string().min(1).optional(),
   OMNESIS_CLOUD_RELAY_GOOGLE_WEB_CLIENT_ID: z.string().min(1).optional(),
   OMNESIS_CLOUD_RELAY_GOOGLE_WEB_SECRET_FILE: z.string().min(1).optional(),
   OMNESIS_SYNTHETIC: z.literal("1").optional(),
@@ -168,6 +170,11 @@ export async function startRelayDaemon(
     config.OMNESIS_CLOUD_RELAY_GOOGLE_FIXTURE_URL,
     config.OMNESIS_CLOUD_RELAY_BIND,
     config.OMNESIS_SYNTHETIC === "1",
+  );
+  const appleLogin = await appleConfiguration(
+    config.OMNESIS_CLOUD_RELAY_APPLE_SECRET_FILE,
+    config.OMNESIS_CLOUD_RELAY_PUBLIC_ORIGIN,
+    Boolean(mockKey) || config.OMNESIS_SYNTHETIC === "1",
   );
   const webClient = config.OMNESIS_CLOUD_RELAY_GOOGLE_WEB_CLIENT_ID;
   const gatewayClient = config.OMNESIS_CLOUD_RELAY_GOOGLE_GATEWAY_CLIENT_ID;
@@ -310,6 +317,7 @@ export async function startRelayDaemon(
       sessions,
       accounts,
       webLogin,
+      appleLogin,
       accountSignIn: await accountRuntimeConfiguration({
         env,
         database: config.OMNESIS_CLOUD_RELAY_DB,

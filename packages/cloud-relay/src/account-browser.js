@@ -49,6 +49,11 @@ export function installAccountUI() {
   };
   // The one sign-in a gateway's page already chose, such as its "Continue with Google" button.
   const methodCopy = {
+    apple: {
+      title: "Continue with Apple",
+      signIn: "Use the Apple Account you linked to Omnesis.",
+      action: "Continue with Apple",
+    },
     google: {
       title: "Continue with Google",
       signIn: "Sign in to this gateway with the Google account you use for Omnesis.",
@@ -231,6 +236,28 @@ export function installAccountUI() {
       parent.append(element);
       return element;
     },
+    appleButton(text, action, parent = root) {
+      const button = ui.button(text, action, false, parent);
+      button.className = "apple";
+      const mark = document.createElement("img");
+      mark.src = "/_relay/account/apple-mark";
+      mark.alt = "";
+      mark.width = 17;
+      mark.height = 21;
+      button.prepend(mark);
+      return button;
+    },
+    hasApple(session) {
+      return session.credentials.federated.some((credential) => credential.provider === "apple");
+    },
+    appleConfirmation(session, panel, then, endorse) {
+      if (session.appleAvailable && ui.hasApple(session))
+        ui.appleButton(
+          "Continue with Apple",
+          () => ui.federated("apple", false, then, endorse),
+          panel,
+        );
+    },
     googleButton(text, action, secondary = false, parent = root) {
       const button = ui.button(text, action, secondary, parent);
       const mark = document.createElement("img");
@@ -259,13 +286,15 @@ export function installAccountUI() {
             : error?.name === "SignInRefused"
               ? signInRefused
               : error?.name === "UnknownPasskey"
-                ? `${unknownPasskey} ${current.googleAvailable ? "Choose another passkey, or continue with Google." : "Choose another passkey."}`
+                ? `${unknownPasskey} ${current.appleAvailable ? "Choose another passkey or another sign-in method." : current.googleAvailable ? "Choose another passkey, or continue with Google." : "Choose another passkey."}`
                 : error?.name === "InviteUnusable"
                   ? inviteUnusable
                   : error?.name === "SignupClosed"
                     ? `${signupClosed} ${signupClosedNext}`
                     : error?.name === "NotAllowedError" || error?.name === "AbortError"
-                      ? "No passkey was used. The request may have been cancelled, timed out, or no matching passkey was available. Try again, or sign in with Google to add a passkey."
+                      ? current?.appleAvailable
+                        ? "No passkey was used. Try again, or use another sign-in method to add a passkey."
+                        : "No passkey was used. The request may have been cancelled, timed out, or no matching passkey was available. Try again, or sign in with Google to add a passkey."
                       : failure;
       } finally {
         busy = false;
@@ -461,8 +490,8 @@ export function installAccountUI() {
       }
     },
     /** A sign-in on the plain page also prepares the handoff, wherever the browser can keep one. */
-    enter(google) {
-      const signIn = () => (google ? ui.google(false) : ui.signIn());
+    enter(provider) {
+      const signIn = () => (provider ? ui.federated(provider, false) : ui.signIn());
       let capable = false;
       try {
         capable = Boolean(!operationKey && window.crypto.subtle && window.sessionStorage);
@@ -530,7 +559,7 @@ export function installAccountUI() {
     },
     async perform(intent) {
       confirming = undefined;
-      if (intent.kind === "link") return ui.google(true);
+      if (intent.kind === "link") return ui.federated(intent.provider, true);
       if (intent.kind === "remove") {
         failure = "The passkey could not be removed. Please try again.";
         await ui.api("passkeys/remove", { id: intent.id });
@@ -686,8 +715,11 @@ export function installAccountUI() {
         "gateways",
       );
     },
-    google(link, then, endorse) {
-      const url = new URL("/_relay/web/start", window.location.origin);
+    federated(provider, link, then, endorse) {
+      const url = new URL(
+        provider === "apple" ? "/_relay/apple/start" : "/_relay/web/start",
+        window.location.origin,
+      );
       if (link) url.searchParams.set("link", "1");
       else if (endorse) url.searchParams.set("endorse", endorse);
       else if (then) url.searchParams.set("then", then);
@@ -718,32 +750,42 @@ export function installAccountUI() {
     },
     /** `only` is the one sign-in the gateway's page already chose, when it chose one. */
     signInChoices(session, only) {
-      if (only !== "google")
-        ui.button(only ? methodCopy.passkey.action : "Sign in with Passkey", () => ui.enter(false));
-      if (session.googleAvailable && only !== "passkey")
+      if (!only || only === "passkey")
+        ui.button(only ? methodCopy.passkey.action : "Sign in with Passkey", () => ui.enter());
+      if (session.appleAvailable && (!only || only === "apple"))
+        ui.appleButton(only ? methodCopy.apple.action : "Sign in with Apple", () =>
+          ui.enter("apple"),
+        );
+      if (session.googleAvailable && (!only || only === "google"))
         ui.googleButton(
           only ? methodCopy.google.action : "Sign in with Google",
-          () => ui.enter(true),
+          () => ui.enter("google"),
           !only,
         );
     },
     /** An account is created only from here, by the sign-in the person picks on this view. */
     createChoices(session, only) {
-      const google = session.googleAvailable && only !== "passkey";
-      if (google) ui.googleButton("Create with Google", () => ui.google(false));
-      if (session.canCreateAccount && only !== "google")
-        ui.button("Create with a passkey", () => ui.signIn(true), google);
+      const google = session.googleAvailable && (!only || only === "google");
+      const apple = session.appleAvailable && (!only || only === "apple");
+      if (apple) ui.appleButton("Continue with Apple", () => ui.federated("apple", false));
+      if (google) ui.googleButton("Create with Google", () => ui.federated("google", false));
+      if (session.canCreateAccount && (!only || only === "passkey"))
+        ui.button("Create with a passkey", () => ui.signIn(true), google || apple);
       const note = ui.node(
         "p",
-        "If this Google account already has an Omnesis account, you'll be signed in to it instead.",
+        apple
+          ? "Already use Omnesis? Sign in with your usual method, then link Apple under Sign-in methods."
+          : "If this Google account already has an Omnesis account, you'll be signed in to it instead.",
       );
       note.className = "note";
-      if (google) root.append(note);
+      if (google || apple) root.append(note);
     },
     /** The sign-in a gateway's page chose, if this page can offer it. */
     method(session) {
       const { method } = session.pending;
-      return method === "passkey" || (method === "google" && session.googleAvailable)
+      return method === "passkey" ||
+        (method === "apple" && session.appleAvailable) ||
+        (method === "google" && session.googleAvailable)
         ? method
         : undefined;
     },
@@ -801,12 +843,26 @@ export function installAccountUI() {
         ui.denied(pending.denied);
         return;
       }
+      if (pending.kind === "android" && !session.appleAvailable) {
+        root.append(
+          ui.node(
+            "p",
+            "Apple sign-in is unavailable. Return to the app and choose another method.",
+          ),
+        );
+        return;
+      }
       if (pending.code) {
         const code = ui.node("p", pending.code);
         code.className = "code";
         root.append(
           code,
-          ui.node("p", "Only continue if you started this on that machine and the code matches."),
+          ui.node(
+            "p",
+            pending.kind === "android"
+              ? "Switch back to Omnesis on this phone and check that it shows the same code. Continue only if it matches."
+              : "Only continue if you started this on that machine and the code matches.",
+          ),
         );
       }
       if (creating && pending.signupClosed) {
@@ -836,11 +892,13 @@ export function installAccountUI() {
       root.append(
         ui.node(
           "p",
-          pending.kind === "browser"
-            ? "Return to the extension, then approve this browser on a device that's already paired and compare the codes."
-            : pending.approvalRequired && copy.approval
-              ? copy.approval
-              : copy.ready,
+          pending.kind === "android"
+            ? "Continue, then return to Omnesis on Android. You’ll need to approve the request on a paired device."
+            : pending.kind === "browser"
+              ? "Return to the extension, then approve this browser on a device that's already paired and compare the codes."
+              : pending.approvalRequired && copy.approval
+                ? copy.approval
+                : copy.ready,
         ),
       );
       ui.button(copy.action, ui.continueOperation);
@@ -926,13 +984,15 @@ export function installAccountUI() {
           ui.node("p", `Confirming with a passkey removes “${confirming.label}” right away.`),
         );
       if (hasPasskey) ui.button("Confirm with passkey", ui.confirm, false, panel);
+      const then = confirming.kind === "link" ? "link-provider" : "remove-passkey";
+      ui.appleConfirmation(session, panel, then);
       if (
         session.googleAvailable &&
         session.credentials.federated.some((credential) => credential.provider === "google")
       )
         ui.googleButton(
           "Confirm with Google",
-          () => ui.google(false, "remove-passkey"),
+          () => ui.federated("google", false, then),
           hasPasskey,
           panel,
         );
@@ -957,13 +1017,14 @@ export function installAccountUI() {
           ),
         );
         if (hasPasskey) ui.button("Confirm with passkey", ui.confirm, false, panel);
+        ui.appleConfirmation(session, panel, "unlink-gateway");
         if (
           session.googleAvailable &&
           session.credentials.federated.some((credential) => credential.provider === "google")
         )
           ui.googleButton(
             "Confirm with Google",
-            () => ui.google(false, "unlink-gateway"),
+            () => ui.federated("google", false, "unlink-gateway"),
             hasPasskey,
             panel,
           );
@@ -1018,13 +1079,14 @@ export function installAccountUI() {
           ),
         );
         if (hasPasskey) ui.button("Confirm with passkey", ui.confirm, false, panel);
+        ui.appleConfirmation(session, panel, "delete-account");
         if (
           session.googleAvailable &&
           session.credentials.federated.some((credential) => credential.provider === "google")
         )
           ui.googleButton(
             "Confirm with Google",
-            () => ui.google(false, "delete-account"),
+            () => ui.federated("google", false, "delete-account"),
             hasPasskey,
             panel,
           );
@@ -1169,7 +1231,8 @@ export function installAccountUI() {
           "Confirm with a sign-in you already use, so that someone else using this browser can't add a passkey of their own.",
         ),
       );
-      const confirmWithGoogle = () => ui.google(false, undefined, endorsing.id);
+      ui.appleConfirmation(session, panel, undefined, endorsing.id);
+      const confirmWithGoogle = () => ui.federated("google", false, undefined, endorsing.id);
       if (google) ui.googleButton("Confirm with Google", confirmWithGoogle, false, panel);
       for (const credential of passkeys)
         ui.button(
@@ -1286,7 +1349,11 @@ export function installAccountUI() {
         row.className = "credential";
         row.append(
           ui.row(
-            credential.provider === "google" ? "Google" : credential.provider,
+            credential.provider === "google"
+              ? "Google"
+              : credential.provider === "apple"
+                ? "Apple"
+                : credential.provider,
             `Linked ${ui.date(credential.createdAt)}`,
             fresh.has(`provider:${credential.provider}`),
           ),
@@ -1321,7 +1388,11 @@ export function installAccountUI() {
           true,
           row,
         );
-        if (session.credentials.passkeys.length === 1 && !(session.googleAvailable && hasGoogle)) {
+        if (
+          session.credentials.passkeys.length === 1 &&
+          !(session.googleAvailable && hasGoogle) &&
+          !(session.appleAvailable && ui.hasApple(session))
+        ) {
           remove.dataset.unavailable = "1";
           remove.disabled = true;
           remove.title = "Keep at least one sign-in method";
@@ -1346,10 +1417,17 @@ export function installAccountUI() {
           true,
           actions,
         ).className = "quiet add";
+        if (session.appleAvailable && !ui.hasApple(session))
+          ui.button(
+            "Link Apple",
+            () => ui.change({ kind: "link", provider: "apple" }),
+            true,
+            actions,
+          ).className = "quiet";
         if (session.googleAvailable && !hasGoogle)
           ui.googleButton(
             "Link Google",
-            () => ui.change({ kind: "link" }),
+            () => ui.change({ kind: "link", provider: "google" }),
             true,
             actions,
           ).className = "quiet";
@@ -1368,6 +1446,8 @@ export function installAccountUI() {
     // A gateway's setup opens this page to add a passkey; the request is kept across a sign-in.
     if (query.getAll("add").includes("passkey")) ui.rememberGateway(true);
     await ui.refresh();
+    if (query.get("failed") === "apple")
+      alert.textContent = "Apple sign-in did not complete. You can try again.";
     if (query.get("failed") === "google")
       alert.textContent = "Google sign-in did not complete. Try again or use a passkey.";
     if (query.get("failed") === "again") ui.say(googleAgain);
@@ -1378,7 +1458,10 @@ export function installAccountUI() {
         : current.pending?.intent
           ? `${noAccount} You can create one below.`
           : `${noAccount} Create one from your gateway: open its portal, then Settings and Omnesis account.`;
-    const linked = query.get("linked") === "google",
+    if (query.get("failed") === "no-account" && current.appleAvailable)
+      alert.textContent +=
+        " If you already have an account, sign in the way you usually do and link Apple under Sign-in methods.";
+    const linked = query.get("linked"),
       thens = query.getAll("then"),
       endorsed = query.getAll("endorse");
     if (query.has("linked") || query.has("then") || query.has("endorse") || query.has("add")) {
@@ -1399,13 +1482,18 @@ export function installAccountUI() {
     }
     if (current.credentialsRequireSignIn) return;
     if (
-      linked &&
-      current.credentials.federated.some((credential) => credential.provider === "google")
+      (linked === "apple" || linked === "google") &&
+      current.credentials.federated.some((credential) => credential.provider === linked)
     ) {
-      fresh.add("provider:google");
-      notice = "Google linked. You can now sign in with Google.";
+      fresh.add(`provider:${linked}`);
+      notice =
+        linked === "apple"
+          ? "Apple linked. You can now sign in with Apple."
+          : "Google linked. You can now sign in with Google.";
       ui.render();
     }
+    if (thens.length === 1 && thens[0] === "link-provider")
+      ui.say("Confirmed. Choose the sign-in method you want to link.");
     if (thens.length === 1 && thens[0] === "remove-passkey")
       ui.say("Confirmed. You can remove it now.");
     if (thens.length === 1 && thens[0] === "delete-account")

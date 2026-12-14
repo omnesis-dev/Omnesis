@@ -13,7 +13,7 @@ import { RelayError } from "./tunnels.js";
 import {
   accountCredentialsRequireSignIn,
   type AccountAuthentication,
-  type GoogleAdmission,
+  type FederatedAdmission,
 } from "./account-authentication.js";
 import { SignupDenied, type GatewaySignup } from "./gateway-signup.js";
 import { InviteRefused } from "./invites.js";
@@ -51,10 +51,16 @@ const unlinkBody = z
 const emptyBody = z.object({}).strict();
 const intentBody = z.object({ intent: z.enum(["create", "existing"]) }).strict();
 const handoffBody = z.object({ gatewayId: z.string().min(1).max(128) }).strict();
-/** A change needing a fresh sign-in that a Google confirmation may carry back to the account page. */
-const credentialChanges = ["remove-passkey", "delete-account", "unlink-gateway"] as const;
-const googleContextSchema = z
+/** A change needing a fresh sign-in that a provider confirmation may carry back to the account page. */
+const credentialChanges = [
+  "link-provider",
+  "remove-passkey",
+  "delete-account",
+  "unlink-gateway",
+] as const;
+const providerContextSchema = z
   .object({
+    provider: z.literal("apple").optional(),
     linkSession: z.string().min(1).max(4096).optional(),
     operation: z.string().uuid().optional(),
     desktop: z.string().uuid().optional(),
@@ -80,18 +86,18 @@ interface OperationTarget {
   kind: OperationKind;
   id: string;
 }
-function contextTarget(value: z.infer<typeof googleContextSchema>): OperationTarget | undefined {
+function contextTarget(value: z.infer<typeof providerContextSchema>): OperationTarget | undefined {
   const kind = operationKinds.find((candidate) => value[candidate]);
   return kind && { kind, id: value[kind]! };
 }
-type GoogleContext = z.infer<typeof googleContextSchema>;
+type ProviderContext = z.infer<typeof providerContextSchema>;
 /** Returns to the plain account page, or to the one operation or front-door request it serves. */
 const accountLocation = (
-  value?: GoogleContext,
-  failed?: "google" | "no-account" | "invite" | "again",
+  value?: ProviderContext,
+  failed?: "apple" | "google" | "no-account" | "invite" | "again",
 ) => {
   const query = new URLSearchParams(
-      failed ? { failed } : value?.linkSession ? { linked: "google" } : {},
+      failed ? { failed } : value?.linkSession ? { linked: value.provider ?? "google" } : {},
     ),
     target = value && contextTarget(value);
   // A portal sign-in happens on the plain page, so it keeps what that page was asked to do.
@@ -116,6 +122,7 @@ export class AccountWeb {
       unlinkGateway(account: string, gatewayId: string): void;
       deleteAccount(account: string, version: number): void;
       googleAvailable: boolean;
+      appleAvailable?: boolean;
       admission?: LoginAdmission;
       browser?: AccountBrowserBroker;
       desktop?: DesktopAccountBrowser;
@@ -128,7 +135,16 @@ export class AccountWeb {
     this.admission = options.admission ?? new LoginAdmission();
   }
 
-  async googleContext(req: IncomingMessage): Promise<{ context?: string; nonce?: string }> {
+  appleContext(req: IncomingMessage) {
+    return this.providerContext(req, "apple");
+  }
+  googleContext(req: IncomingMessage) {
+    return this.providerContext(req, "google");
+  }
+  private async providerContext(
+    req: IncomingMessage,
+    provider: "google" | "apple",
+  ): Promise<{ context?: string; nonce?: string }> {
     const query = new URL(req.url!, this.origin).searchParams;
     if (query.getAll("link").length > 1 || (query.has("link") && query.get("link") !== "1"))
       throw new RelayError(400, "Invalid account linking request");
@@ -139,7 +155,7 @@ export class AccountWeb {
     let linkSession: string | undefined;
     if (query.has("link")) {
       linkSession = cookie(req, sessionCookie);
-      if (!linkSession) throw new RelayError(401, "Sign in before linking Google");
+      if (!linkSession) throw new RelayError(401, "Sign in before linking a provider");
       await this.options.authentication.authenticate(linkSession, true);
     }
     // Only the plain account page may be asked to open the gateway; anything else is dropped.
@@ -154,8 +170,9 @@ export class AccountWeb {
       : undefined;
     return {
       context:
-        linkSession || target || open || then
+        linkSession || target || open || then || provider === "apple"
           ? JSON.stringify({
+              ...(provider === "apple" ? { provider } : {}),
               linkSession,
               ...(then ? { then } : { open }),
               ...(target ? { [target.kind]: target.id } : {}),
@@ -165,25 +182,42 @@ export class AccountWeb {
     };
   }
 
-  async completeGoogle(
+  completeApple(idToken: string, nonce: string, context: string | undefined, req: IncomingMessage) {
+    return this.completeProvider("apple", idToken, nonce, context, req);
+  }
+  completeGoogle(
+    idToken: string,
+    nonce: string,
+    context: string | undefined,
+    req: IncomingMessage,
+  ) {
+    return this.completeProvider("google", idToken, nonce, context, req);
+  }
+  private async completeProvider(
+    provider: "google" | "apple",
     idToken: string,
     nonce: string,
     context: string | undefined,
     request: IncomingMessage,
   ): Promise<{ cookie?: string; location: string }> {
     const value =
-      context === undefined ? undefined : parse(googleContextSchema, JSON.parse(context));
+      context === undefined ? undefined : parse(providerContextSchema, JSON.parse(context));
+    if ((value?.provider ?? "google") !== provider)
+      throw new RelayError(400, "Sign-in provider mismatch");
+    if (
+      provider === "apple" &&
+      value?.linkSession &&
+      value.linkSession !== cookie(request, sessionCookie)
+    )
+      throw new RelayError(401, "Sign in again before linking Apple");
     const target = value && contextTarget(value),
       cookieHeader = request.headers.cookie ?? "",
       broker = target && this.broker(target.kind);
     let session;
     try {
-      session = await this.options.authentication.googleSignIn(
-        idToken,
-        nonce,
-        value?.linkSession,
-        target && this.googleAdmission(target, cookieHeader),
-      );
+      session = await this.options.authentication[
+        provider === "apple" ? "appleSignIn" : "googleSignIn"
+      ](idToken, nonce, value?.linkSession, target && this.providerAdmission(target, cookieHeader));
     } catch (error) {
       // The refusal is on the operation, so the page can show the person what to send the operator.
       if (error instanceof SignupDenied) return { location: accountLocation(value) };
@@ -195,7 +229,7 @@ export class AccountWeb {
     }
     if (target)
       broker!.recordProof(target.id, cookieHeader, {
-        type: "google",
+        type: provider,
         accountId: session.accountId,
         idToken,
         nonce,
@@ -204,27 +238,42 @@ export class AccountWeb {
   }
 
   /** A failed sign-in returns to its operation, because its launch ticket can't be used again. */
-  googleFailure(context: string | undefined): string {
+  appleFailure(context: string | undefined) {
+    return this.providerFailure(context, "apple");
+  }
+  googleFailure(context: string | undefined) {
+    return this.providerFailure(context, "google");
+  }
+  private providerFailure(context: string | undefined, provider: "apple" | "google"): string {
     const value =
-      context === undefined ? undefined : googleContextSchema.safeParse(JSON.parse(context));
-    return accountLocation(value?.success ? value.data : undefined, "google");
+      context === undefined ? undefined : providerContextSchema.safeParse(JSON.parse(context));
+    return accountLocation(value?.success ? value.data : undefined, provider);
   }
 
   /**
-   * The page a Google start returns to when the browser didn't vouch for the press that made it,
+   * The page a provider sign-in returns to when the browser didn't vouch for the press that made it,
    * with the operation it served, so the next press continues. A confirmation can't be resumed from
    * a link, so it comes back as not completed.
    */
-  googleRetry(req: IncomingMessage): string {
+  appleRetry(req: IncomingMessage) {
+    return this.providerRetry(req, "apple");
+  }
+  googleRetry(req: IncomingMessage) {
+    return this.providerRetry(req, "google");
+  }
+  private providerRetry(req: IncomingMessage, provider: "apple" | "google"): string {
     const query = new URL(req.url!, this.origin).searchParams,
       fields: Record<string, string> = {};
     for (const key of [...operationKinds, "open", "then"]) {
       const values = query.getAll(key);
       if (values.length === 1) fields[key] = values[0]!;
     }
-    const value = googleContextSchema.safeParse(fields);
-    if (!value.success) return accountLocation(undefined, "again");
-    return accountLocation(value.data, value.data.then ? "google" : "again");
+    const value = providerContextSchema.safeParse(fields);
+    if (!value.success) return accountLocation(undefined, provider === "apple" ? "apple" : "again");
+    return accountLocation(
+      value.data,
+      value.data.then || provider === "apple" ? provider : "again",
+    );
   }
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -261,6 +310,14 @@ export class AccountWeb {
       res.end(style);
       return true;
     }
+    if (req.method === "GET" && path === "/_relay/account/apple-mark") {
+      // Apple's trademark, the same artwork as the portal's apple-logo.svg (see TRADEMARKS.md).
+      res.writeHead(200, { "content-type": "image/svg+xml" });
+      res.end(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 814 1000">
+  <path d="M788.1 340.9c-5.8 4.5-108.2 62.2-108.2 190.5 0 148.4 130.3 200.9 134.2 202.2-.6 3.2-20.7 71.9-68.7 141.9-42.8 61.6-87.5 123.1-155.5 123.1s-85.5-39.5-164-39.5c-76.5 0-103.7 40.8-165.9 40.8s-105.6-57-155.5-127C46.7 790.7 0 663 0 541.8c0-194.4 126.4-297.5 250.8-297.5 66.1 0 121.2 43.4 162.7 43.4 39.5 0 101.1-46 176.3-46 28.5 0 130.9 2.6 198.3 99.2zm-234-181.5c31.1-36.9 53.1-88.1 53.1-139.3 0-7.1-.6-14.3-1.9-20.1-50.6 1.9-110.8 33.7-147.1 75.8-28.5 32.4-55.1 83.6-55.1 135.5 0 7.8 1.3 15.6 1.9 18.1 3.2.6 8.4 1.3 13.6 1.3 45.4 0 102.5-30.4 135.5-71.3z"/>
+</svg>`);
+      return true;
+    }
     if (req.method === "GET" && path === "/_relay/account/google-mark") {
       res.writeHead(200, { "content-type": "image/png" });
       res.end(Buffer.from(googleSignInMarkDataUrl.split(",")[1]!, "base64"));
@@ -287,6 +344,7 @@ export class AccountWeb {
         return respond(res, {
           authenticated: false,
           googleAvailable: this.options.googleAvailable,
+          ...(this.options.appleAvailable ? { appleAvailable: true } : {}),
           canCreateAccount: Boolean(this.creationAdmission(req)),
           ...(pending ? { pending } : {}),
           ...(handoff ? { handoff } : {}),
@@ -297,6 +355,7 @@ export class AccountWeb {
         accountId: session.accountId,
         credentialsRequireSignIn: accountCredentialsRequireSignIn(session.authTime),
         googleAvailable: this.options.googleAvailable,
+        ...(this.options.appleAvailable ? { appleAvailable: true } : {}),
         credentials: this.options.accounts.list(session.accountId),
         gateways: this.options.choices(session.accountId),
         // A browser signed in to one account may still create another for the gateway it connects.
@@ -360,12 +419,12 @@ export class AccountWeb {
     }
   }
 
-  private googleAdmission(
+  private providerAdmission(
     target: OperationTarget,
     cookieHeader: string,
-  ): GoogleAdmission | undefined {
+  ): FederatedAdmission | undefined {
     if (target.kind === "signup")
-      return (google) => this.signup().authorizeGoogle(target.id, cookieHeader, google);
+      return (identity) => this.signup().authorizeFederated(target.id, cookieHeader, identity);
     return target.kind === "operation"
       ? this.options.signupAdmission?.(target.id, cookieHeader)
       : undefined;
@@ -558,7 +617,10 @@ export class AccountWeb {
       this.options.accounts.removePasskey(
         account.accountId,
         value.id,
-        this.options.googleAvailable ? ["google"] : [],
+        [
+          ...(this.options.googleAvailable ? ["google"] : []),
+          ...(this.options.appleAvailable ? ["apple"] : []),
+        ],
         account.version,
       );
       appendCookie(res, accountCookie("", true));
@@ -638,4 +700,4 @@ async function jsonBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omnesis account</title><link rel="stylesheet" href="/_relay/account/style.css"><script type="module" src="/_relay/account/script.js"></script></head><body><main>${brand}<p id="account-error" role="alert"></p><div id="account-root" aria-live="polite"><p>Loading…</p></div></main></body></html>`;
-const style = `:root{color-scheme:light dark;--bg:#fff;--fg:#15171b;--muted:#5c636e;--line:#e6e8ec;--soft:#f3f4f6;--primary:#15171b;--on-primary:#fff;--focus:#3f5bd9;--alert:#b3261e;--mark:#1f6feb;--online:#1a7f37;--shadow:0 8px 28px rgba(21,23,27,.14);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}@media(prefers-color-scheme:dark){:root{--bg:#0e1013;--fg:#eceef2;--muted:#9aa1ad;--line:#262a31;--soft:#181b20;--primary:#eceef2;--on-primary:#0e1013;--focus:#93a6ff;--alert:#f2a59d;--mark:#58a6ff;--online:#3fb950;--shadow:0 8px 28px rgba(0,0,0,.5)}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}main{--top:clamp(2rem,7vh,4rem);position:relative;max-width:28rem;margin:0 auto;padding:var(--top) 1rem 4rem}main.wide{max-width:calc(768px + 2rem)}.brand{display:flex;align-items:center;justify-content:center;gap:.625rem;min-height:2.75rem;margin:0 0 3rem;font-size:1.5rem;line-height:1;font-weight:600;letter-spacing:-.015em;color:var(--fg)}.brand-mark{flex:none;width:2rem;height:2rem}.brand-mark path{fill:var(--mark)}h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.2;font-weight:600;letter-spacing:-.015em}h1:focus{outline:none}h2{margin:0 0 .5rem;font-size:1.25rem;line-height:1.3;font-weight:700;letter-spacing:-.01em}section{margin-top:3.5rem}section>p{max-width:40rem}h3{margin:0 0 .5rem;font-size:1rem;font-weight:600}p{margin:0 0 1rem;color:var(--muted)}a{color:inherit}#account-error{margin:0;color:var(--alert)}#account-error:not(:empty){margin-bottom:1.5rem}.pending-host{margin-bottom:1.5rem;color:var(--fg);font-weight:500;overflow-wrap:anywhere}.code{margin:0 0 .75rem;color:var(--fg);font:500 1.5rem/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-wrap:anywhere}.code.long{font-size:.875rem;letter-spacing:0}button{font:inherit;font-weight:500;min-height:3rem;display:flex;align-items:center;justify-content:center;gap:.75rem;width:100%;margin:.75rem 0 0;padding:.75rem 1rem;border:1px solid var(--primary);border-radius:.5rem;background:var(--primary);color:var(--on-primary);cursor:pointer;transition:opacity .15s}button:hover{opacity:.86}button:disabled{opacity:.45;cursor:wait}button.secondary{background:transparent;color:var(--fg);border-color:var(--line)}button.secondary:hover{opacity:1;border-color:var(--muted)}.actions{margin:2rem 0}.note{margin-top:1.5rem;font-size:.875rem}label{display:block;margin:2rem 0 .5rem;font-size:.875rem;font-weight:600}input{font:inherit;width:100%;min-height:3rem;padding:.625rem .875rem;border:1px solid var(--line);border-radius:.5rem;background:transparent;color:var(--fg)}form button{margin-top:1rem}.code-input{font:500 1.25rem/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}.code-input::placeholder{color:var(--line)}.gateway,.credential{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:3.5rem;padding:.875rem 0;color:inherit;text-decoration:none}.gateway-item{position:relative}.gateway-item .row-text{padding-right:3rem}.row-more{position:absolute;top:0;bottom:0;right:1.5rem;z-index:1;display:flex;align-items:center}.row-more:focus-within{z-index:2}.row-more>button.more-button{margin:0;gap:.125rem;color:var(--muted)}.row-more>button.more-button span{width:.1875rem;height:.1875rem}.row-more>button.more-button:hover,.row-more>button.more-button:focus-visible,.row-more>button.more-button[aria-expanded=true]{color:var(--fg)}.gateway-item+.gateway-item,.confirm+.gateway-item,.credential+.credential{border-top:1px solid var(--line)}.presence{display:inline-flex;align-items:center;gap:.375rem;color:var(--muted);font-size:.875rem;line-height:1.45}.presence::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--muted)}.presence.online{color:var(--fg)}.presence.online::before{background:var(--online)}.row-text{display:flex;flex-direction:column;flex:1;min-width:0}.row-title{font-weight:600;line-height:1.4;overflow-wrap:anywhere}.row-meta{color:var(--muted);font-size:.875rem;line-height:1.45}.gateway .row-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gateway::after{content:"";flex:none;width:.5rem;height:.5rem;margin-right:.25rem;border:solid var(--muted);border-width:2px 2px 0 0;transform:rotate(45deg)}.gateway:hover .row-title{text-decoration:underline}.credential button{flex:none;width:auto;min-height:2.75rem;margin:0;padding:.25rem .875rem;font-size:.875rem}.badge{display:inline-block;margin-left:.25rem;padding:0 .5rem;border-radius:1rem;background:var(--primary);color:var(--on-primary);font-size:.75rem;font-weight:600;line-height:1.5;vertical-align:.1em}.status{margin:1rem 0;padding:.75rem 1rem;border-radius:.5rem;background:var(--soft);color:var(--fg);font-size:.9375rem;line-height:1.45}.status:empty{display:none}.confirm{margin-top:1rem;padding:1.25rem;border:1px solid var(--line);border-radius:.75rem}.list .confirm{margin:0 0 1rem}.confirm h3:focus{outline:none}.confirm p{margin-bottom:.5rem;font-size:.9375rem}.list-actions{display:flex;flex-wrap:wrap;gap:0 1.75rem;margin-top:.25rem}button.quiet{width:auto;min-height:2.75rem;margin:0;padding:.25rem 0;border:0;background:none;color:var(--focus);font-size:.9375rem;gap:.5rem}button.quiet:hover{opacity:1;text-decoration:underline}button.quiet img{width:1rem;height:1rem}.note button.quiet{display:inline-flex;min-height:0;padding:0;font-size:inherit}.add::before{content:"";flex:none;width:.75rem;height:.75rem;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}.more{position:absolute;top:var(--top);right:1rem}button.more-button{width:2.75rem;min-height:2.75rem;margin:0 -.75rem 0 0;padding:0;gap:.1875rem;border:0;border-radius:50%;background:none;color:var(--fg)}button.more-button:hover,.more-button[aria-expanded=true]{opacity:1;background:var(--soft)}.more-button span{width:.3125rem;height:.3125rem;border-radius:50%;background:currentColor}.more-list{position:absolute;z-index:1;top:calc(100% + .25rem);right:-.75rem;min-width:12rem;padding:.375rem;border:1px solid var(--line);border-radius:.75rem;background:var(--bg);box-shadow:var(--shadow)}.more-list[hidden]{display:none}.more-list button{justify-content:flex-start;min-height:2.75rem;margin:0;padding:.5rem .75rem;border:0;border-radius:.5rem;background:none;color:var(--fg);font-weight:400;white-space:nowrap}.more-list button:hover{opacity:1;background:var(--soft)}.more-list button.danger{background:none;color:var(--alert)}.more-list button.danger:hover{background:var(--soft)}.delete-account{margin-top:1.5rem}.delete-account h2{margin-top:2.5rem}.delete-account ul{max-width:40rem;margin:0 0 1.5rem;padding-left:1.25rem;color:var(--muted);line-height:1.5}.delete-account li{margin-bottom:.5rem}button.danger{background:var(--alert);border-color:var(--alert);color:var(--bg)}.gateway:focus-visible,button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}@media(min-width:561px){.confirm button,.delete-account button{max-width:22rem}}@media(max-width:560px){main{--top:1.5rem}.brand{margin-bottom:2.25rem}section{margin-top:3rem}}`;
+const style = `:root{color-scheme:light dark;--bg:#fff;--fg:#15171b;--muted:#5c636e;--line:#e6e8ec;--soft:#f3f4f6;--primary:#15171b;--on-primary:#fff;--focus:#3f5bd9;--alert:#b3261e;--mark:#1f6feb;--online:#1a7f37;--shadow:0 8px 28px rgba(21,23,27,.14);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}@media(prefers-color-scheme:dark){:root{--bg:#0e1013;--fg:#eceef2;--muted:#9aa1ad;--line:#262a31;--soft:#181b20;--primary:#eceef2;--on-primary:#0e1013;--focus:#93a6ff;--alert:#f2a59d;--mark:#58a6ff;--online:#3fb950;--shadow:0 8px 28px rgba(0,0,0,.5)}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}main{--top:clamp(2rem,7vh,4rem);position:relative;max-width:28rem;margin:0 auto;padding:var(--top) 1rem 4rem}main.wide{max-width:calc(768px + 2rem)}.brand{display:flex;align-items:center;justify-content:center;gap:.625rem;min-height:2.75rem;margin:0 0 3rem;font-size:1.5rem;line-height:1;font-weight:600;letter-spacing:-.015em;color:var(--fg)}.brand-mark{flex:none;width:2rem;height:2rem}.brand-mark path{fill:var(--mark)}h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.2;font-weight:600;letter-spacing:-.015em}h1:focus{outline:none}h2{margin:0 0 .5rem;font-size:1.25rem;line-height:1.3;font-weight:700;letter-spacing:-.01em}section{margin-top:3.5rem}section>p{max-width:40rem}h3{margin:0 0 .5rem;font-size:1rem;font-weight:600}p{margin:0 0 1rem;color:var(--muted)}a{color:inherit}#account-error{margin:0;color:var(--alert)}#account-error:not(:empty){margin-bottom:1.5rem}.pending-host{margin-bottom:1.5rem;color:var(--fg);font-weight:500;overflow-wrap:anywhere}.code{margin:0 0 .75rem;color:var(--fg);font:500 1.5rem/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-wrap:anywhere}.code.long{font-size:.875rem;letter-spacing:0}button{font:inherit;font-weight:500;min-height:3rem;display:flex;align-items:center;justify-content:center;gap:.75rem;width:100%;margin:.75rem 0 0;padding:.75rem 1rem;border:1px solid var(--primary);border-radius:.5rem;background:var(--primary);color:var(--on-primary);cursor:pointer;transition:opacity .15s}button:hover{opacity:.86}button:disabled{opacity:.45;cursor:wait}button.secondary{background:transparent;color:var(--fg);border-color:var(--line)}button.apple{background:#000;color:#fff;border-color:#000}button.apple img{filter:invert(1)}@media(prefers-color-scheme:dark){button.apple{background:#fff;color:#000;border-color:#fff}button.apple img{filter:none}}button.secondary:hover{opacity:1;border-color:var(--muted)}.actions{margin:2rem 0}.note{margin-top:1.5rem;font-size:.875rem}label{display:block;margin:2rem 0 .5rem;font-size:.875rem;font-weight:600}input{font:inherit;width:100%;min-height:3rem;padding:.625rem .875rem;border:1px solid var(--line);border-radius:.5rem;background:transparent;color:var(--fg)}form button{margin-top:1rem}.code-input{font:500 1.25rem/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}.code-input::placeholder{color:var(--line)}.gateway,.credential{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:3.5rem;padding:.875rem 0;color:inherit;text-decoration:none}.gateway-item{position:relative}.gateway-item .row-text{padding-right:3rem}.row-more{position:absolute;top:0;bottom:0;right:1.5rem;z-index:1;display:flex;align-items:center}.row-more:focus-within{z-index:2}.row-more>button.more-button{margin:0;gap:.125rem;color:var(--muted)}.row-more>button.more-button span{width:.1875rem;height:.1875rem}.row-more>button.more-button:hover,.row-more>button.more-button:focus-visible,.row-more>button.more-button[aria-expanded=true]{color:var(--fg)}.gateway-item+.gateway-item,.confirm+.gateway-item,.credential+.credential{border-top:1px solid var(--line)}.presence{display:inline-flex;align-items:center;gap:.375rem;color:var(--muted);font-size:.875rem;line-height:1.45}.presence::before{content:"";flex:none;width:.5rem;height:.5rem;border-radius:50%;background:var(--muted)}.presence.online{color:var(--fg)}.presence.online::before{background:var(--online)}.row-text{display:flex;flex-direction:column;flex:1;min-width:0}.row-title{font-weight:600;line-height:1.4;overflow-wrap:anywhere}.row-meta{color:var(--muted);font-size:.875rem;line-height:1.45}.gateway .row-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gateway::after{content:"";flex:none;width:.5rem;height:.5rem;margin-right:.25rem;border:solid var(--muted);border-width:2px 2px 0 0;transform:rotate(45deg)}.gateway:hover .row-title{text-decoration:underline}.credential button{flex:none;width:auto;min-height:2.75rem;margin:0;padding:.25rem .875rem;font-size:.875rem}.badge{display:inline-block;margin-left:.25rem;padding:0 .5rem;border-radius:1rem;background:var(--primary);color:var(--on-primary);font-size:.75rem;font-weight:600;line-height:1.5;vertical-align:.1em}.status{margin:1rem 0;padding:.75rem 1rem;border-radius:.5rem;background:var(--soft);color:var(--fg);font-size:.9375rem;line-height:1.45}.status:empty{display:none}.confirm{margin-top:1rem;padding:1.25rem;border:1px solid var(--line);border-radius:.75rem}.list .confirm{margin:0 0 1rem}.confirm h3:focus{outline:none}.confirm p{margin-bottom:.5rem;font-size:.9375rem}.list-actions{display:flex;flex-wrap:wrap;gap:0 1.75rem;margin-top:.25rem}button.quiet{width:auto;min-height:2.75rem;margin:0;padding:.25rem 0;border:0;background:none;color:var(--focus);font-size:.9375rem;gap:.5rem}button.quiet:hover{opacity:1;text-decoration:underline}button.quiet img{width:1rem;height:1rem}.note button.quiet{display:inline-flex;min-height:0;padding:0;font-size:inherit}.add::before{content:"";flex:none;width:.75rem;height:.75rem;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}.more{position:absolute;top:var(--top);right:1rem}button.more-button{width:2.75rem;min-height:2.75rem;margin:0 -.75rem 0 0;padding:0;gap:.1875rem;border:0;border-radius:50%;background:none;color:var(--fg)}button.more-button:hover,.more-button[aria-expanded=true]{opacity:1;background:var(--soft)}.more-button span{width:.3125rem;height:.3125rem;border-radius:50%;background:currentColor}.more-list{position:absolute;z-index:1;top:calc(100% + .25rem);right:-.75rem;min-width:12rem;padding:.375rem;border:1px solid var(--line);border-radius:.75rem;background:var(--bg);box-shadow:var(--shadow)}.more-list[hidden]{display:none}.more-list button{justify-content:flex-start;min-height:2.75rem;margin:0;padding:.5rem .75rem;border:0;border-radius:.5rem;background:none;color:var(--fg);font-weight:400;white-space:nowrap}.more-list button:hover{opacity:1;background:var(--soft)}.more-list button.danger{background:none;color:var(--alert)}.more-list button.danger:hover{background:var(--soft)}.delete-account{margin-top:1.5rem}.delete-account h2{margin-top:2.5rem}.delete-account ul{max-width:40rem;margin:0 0 1.5rem;padding-left:1.25rem;color:var(--muted);line-height:1.5}.delete-account li{margin-bottom:.5rem}button.danger{background:var(--alert);border-color:var(--alert);color:var(--bg)}.gateway:focus-visible,button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}@media(min-width:561px){.confirm button,.delete-account button{max-width:22rem}}@media(max-width:560px){main{--top:1.5rem}.brand{margin-bottom:2.25rem}section{margin-top:3rem}}`;

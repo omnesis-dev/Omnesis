@@ -18,7 +18,12 @@ import {
   OFFICIAL_GOOGLE_BROWSER_TRUST,
 } from "./google-browser-trust.js";
 import { hostedGatewayHostname } from "./hosted-name.js";
-import { accountId as identityDigest, googleIdentityProvider } from "./identity.js";
+import {
+  accountId as identityDigest,
+  appleIdentityProvider,
+  officialAppleClients,
+  googleIdentityProvider,
+} from "./identity.js";
 import {
   gatewayPasskeyChallenge,
   gatewayPasskeyPinBinding,
@@ -993,6 +998,8 @@ test("sign-in checks use this installation's relay, Android origins and Google a
   await local.initialize();
   const proofs = local.pairingIdentity()!.enrollment;
   expect(await proofs.verifyProof(googleProof, nonce)).toBeUndefined();
+  // A malformed token is rejected locally before looking up Apple's signing keys.
+  expect(await proofs.verifyProof({ ...googleProof, type: "apple" }, nonce)).toBeUndefined();
   // With no trusted Google client at all, no Google proof is checked.
   const untrusted = new GatewayAccountLink({
     ...f.options,
@@ -1081,9 +1088,11 @@ test("refresh drops pins the account no longer lists and never adds one", async 
   const saved = new GatewayAccountLink(f.options);
   await saved.initialize();
   expect(saved.enrollmentStatus().trustedSignIns).toEqual([]);
-  // With nothing pinned there is nothing to ask the relay.
+  // Even an account with no pins can add Apple. Offer the button without trusting its identity.
+  credentials.mockResolvedValueOnce({ google: [], apple: [google], passkeys: [] });
   await listed.refresh();
-  expect(credentials).toHaveBeenCalledTimes(4);
+  expect(listed.pairingIdentity()!.enrollment.accountApple?.()).toBe(true);
+  expect(pins()).toEqual([]);
   expect(listed.status().lastError).toBeUndefined();
 });
 
@@ -1100,6 +1109,94 @@ beforeAll(async () => {
   googleKey = pair.privateKey as CryptoKey;
   const jwk: JWK = { ...(await exportJWK(pair.publicKey)), kid: "1", alg: "RS256" };
   googleKeys = createLocalJWKSet({ keys: [jwk] });
+});
+test("Apple keeps web sign-ins held, confirms only a listed native identity, and withdraws it on unlink", async () => {
+  const f = await fixture();
+  const credentials = vi.fn<NonNullable<AccountBrowserPort["credentials"]>>();
+  const options = {
+    ...f.options,
+    browser: { ...f.browser, credentials },
+    apple: () => appleIdentityProvider(Object.values(officialAppleClients), googleKeys),
+  };
+  const manager = new GatewayAccountLink(options);
+  await manager.initialize();
+  const subject = "example-subject";
+  const issuer = "https://appleid.apple.com";
+  const id = identityDigest({ issuer, subject, expiresAt: 1 });
+  const nonce = opaque();
+  const proof = async (audience: string, binding: string) => {
+    const salt = opaque();
+    const idToken = await new SignJWT({
+      nonce: googleProofNonce(salt, binding),
+      email: "ignored@example.org",
+      email_verified: true,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "1" })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setSubject(subject)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(googleKey);
+    return { type: "apple" as const, salt, idToken };
+  };
+  const link = await proof(officialAppleClients.web, linkNonce(nonce));
+  await manager.completeSignup({
+    accountId: f.accountId,
+    nonce,
+    proof: link,
+    signal: new AbortController().signal,
+  });
+  expect(manager.enrollmentStatus().trustedSignIns).toMatchObject([
+    { type: "apple", id, source: "link-page" },
+  ]);
+  const enrollment = manager.pairingIdentity()!.enrollment;
+  expect(await enrollment.verifyProof(link, nonce)).toBeUndefined();
+  expect(await enrollment.verifyProof(await proof("wrong", nonce), nonce)).toBeUndefined();
+  const web = await proof(officialAppleClients.web, nonce);
+  const ios = await proof(officialAppleClients.ios, nonce);
+  // Even an adapter that reports a verified subject for another issuer cannot vouch for Apple.
+  const wrongIssuer = new GatewaySignInVerifier({
+    apple: () => ({
+      verify: async () => ({
+        issuer: "https://accounts.google.com",
+        subject,
+        expiresAt: Math.floor(Date.now() / 1000) + 60,
+      }),
+    }),
+    google: () => undefined,
+    trusted: () => [],
+    relayOrigin: () => origin,
+    passkeyOrigins: () => [],
+  });
+  expect(await wrongIssuer.verify(ios, "device-enrollment", nonce)).toBeUndefined();
+  const held = await enrollment.verifyProof(web, nonce);
+  expect(held).toMatchObject({ channel: "web-apple", id, trusted: false });
+  expect(held).not.toHaveProperty("email");
+  const app = await enrollment.verifyProof(ios, nonce);
+  expect(app).toMatchObject({ channel: "native-apple", id, trusted: false });
+  credentials.mockResolvedValue({ google: [id], passkeys: [] });
+  expect(await manager.canTrust(app!)).toBe(false);
+  credentials.mockResolvedValue({ google: [], apple: [id], passkeys: [] });
+  expect(await manager.canTrust(held!)).toBe(false);
+  await manager.trustSignIn(app!);
+  expect(await enrollment.verifyProof(ios, nonce)).toMatchObject({ trusted: true });
+  expect(await enrollment.verifyProof(web, nonce)).toMatchObject({ trusted: false });
+  // The listing started before a newer local choice must not overwrite that record.
+  credentials.mockImplementationOnce(async () => {
+    await manager.setEnrollmentPolicy("ask");
+    return { google: [], apple: [id], passkeys: [] };
+  });
+  await manager.refresh();
+  expect(manager.enrollmentPolicy()).toBe("ask");
+  expect(enrollment.accountApple?.()).toBe(false);
+  await manager.refresh();
+  expect(enrollment.accountApple?.()).toBe(true);
+  credentials.mockResolvedValue({ google: [], apple: [], passkeys: [] });
+  await manager.refresh();
+  expect(enrollment.accountApple?.()).toBe(false);
+  expect(await enrollment.verifyProof(ios, nonce)).toMatchObject({ trusted: false });
+  expect(manager.confirmedSignIns()).toEqual([]);
 });
 type Listed = {
   id: string;

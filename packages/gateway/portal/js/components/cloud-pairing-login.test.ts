@@ -577,6 +577,16 @@ test("an account without a passkey is offered Google alone, saying the browser w
   expect(norm(host.textContent)).toContain("You'll approve this browser on your phone.");
 });
 
+test("a linked Apple account hands one browser request to the configured authority",async()=>{
+ api.cloudPairingConfig.mockResolvedValueOnce({...config,accountSignIn:true,accountApple:true,authorizationRelayOrigin:"https://relay.example.test"});
+ const destination="https://relay.example.test/_relay/v3/account-browser/begin?operationId=00000000-0000-4000-8000-000000000000&ticket="+"a".repeat(43);
+ transport.mockResolvedValue(new Response(JSON.stringify({authorizationUrl:destination})));
+ await show();
+ await act(async()=>button("Continue with Apple").click());
+ await vi.waitFor(()=>expect(location.assign).toHaveBeenCalledWith(`${destination}&method=apple`));
+ expect(transport.mock.calls[0]![0]).toBe("/devices/account/authorize");
+});
+
 test("neutral account sign-in offers Google and passkey choices and uses only the configured account authority", async () => {
   api.cloudPairingConfig.mockResolvedValueOnce({
     ...config,

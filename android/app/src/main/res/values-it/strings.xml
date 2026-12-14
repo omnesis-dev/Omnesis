@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Omnesis</string>
+    <string name="sign_in_with_apple">Accedi con Apple</string>
     <string name="tile_tell_brain">Omnesis</string>
     <!-- A Quick Settings tile's second line is about ten characters wide; a longer one scrolls. -->
     <string name="tile_subtitle_ready">Parla</string>

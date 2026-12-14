@@ -400,3 +400,13 @@ test("extension passkey sign-in returns to Chrome's callback and redeems only di
   });
   expect(redeemed.headers.get("set-cookie")).toBeNull();
 });
+
+test("Android completion directs the browser back to the app and reminds the owner to approve", async () => {
+  const f = await fixture();
+  const done = await fetch(f.url + "/_relay/v3/desktop/return-to-app");
+  expect(done.status).toBe(200);
+  const text = await done.text();
+  expect(text).toContain("return to the Omnesis app");
+  expect(text).toContain("Approve the request on a paired device.");
+  expect(text).not.toContain("your terminal");
+});

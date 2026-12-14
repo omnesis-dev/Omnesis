@@ -5,7 +5,7 @@
 import SwiftUI
 
 /// The first pairing step: the three ways to pair, in one list. Signing in opens
-/// `AccountSignInChoiceView`, where the person picks Google or a passkey.
+/// `AccountSignInChoiceView`, where the person picks a sign-in method.
 @available(iOS 17.0, *)
 struct PairingAccountEntryView: View {
     static let signInTitle = "Sign in with cloud account"
@@ -66,7 +66,7 @@ struct PairingAccountEntryView: View {
     }
 }
 
-/// The second step of signing in: Google or a passkey. A sign-in that ended without pairing
+/// The second step of signing in: a sign-in method. A sign-in that ended without pairing
 /// comes back here with what happened under the buttons.
 @available(iOS 17.0, *)
 struct AccountSignInChoiceView: View {
@@ -77,6 +77,7 @@ struct AccountSignInChoiceView: View {
     var notice: String?
     /// Why the last sign-in failed.
     var failure: String?
+    var onApple: (() -> Void)?
     let onGoogle: () -> Void
     let onPasskey: () -> Void
 
@@ -87,6 +88,14 @@ struct AccountSignInChoiceView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                #if !OMNESIS_DEMO
+                if let onApple {
+                    AppleAccountButton(action: onApple)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .accessibilityIdentifier("pairing.account.apple")
+                }
+                #endif
                 if googleAvailable {
                     GoogleSignInButton(fillsWidth: true, action: onGoogle)
                         .accessibilityIdentifier("pairing.account.google")
@@ -136,9 +145,16 @@ private func pairingEntryPreview() -> some View {
 @available(iOS 17.0, *)
 private func signInChoicePreview(google: Bool = true, notice: String? = nil, failure: String? = nil) -> some View {
     NavigationStack {
-        AccountSignInChoiceView(googleAvailable: google, notice: notice, failure: failure, onGoogle: {}, onPasskey: {})
-            .navigationTitle(AccountSignInChoiceView.title)
-            .navigationBarTitleDisplayMode(.inline)
+        AccountSignInChoiceView(
+            googleAvailable: google,
+            notice: notice,
+            failure: failure,
+            onApple: google ? {} : nil,
+            onGoogle: {},
+            onPasskey: {}
+        )
+        .navigationTitle(AccountSignInChoiceView.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

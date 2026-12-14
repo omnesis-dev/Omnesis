@@ -330,6 +330,12 @@ test("sign-ins on the account say what each passkey is called, and whether and h
           // Status is data from the gateway: never terminal control in a label.
           label: "Work\u001b[2Jlaptop",
         },
+        {
+          type: "apple",
+          id: "apple-five",
+          at: Date.UTC(2028, 0, 8) / 1000,
+          via: "native-apple-approval",
+        },
         { type: "passkey", id: "passkey-four", at: Date.UTC(2028, 0, 7) / 1000, via: "later" },
       ],
     },
@@ -339,6 +345,7 @@ test("sign-ins on the account say what each passkey is called, and whether and h
     'passkey-one  passkey "Passkey on Mac", created 2028-01-02T00:00:00.000Z, signed in on the Omnesis account page, added 2028-01-03T00:00:00.000Z, confirmed on this gateway\'s own page 2028-01-05T00:00:00.000Z',
     "google-two  Google account, already on the account, signed for by one of its passkeys, added 2028-01-04T00:00:00.000Z, not confirmed on this gateway",
     'passkey-three  passkey "Work [2Jlaptop", confirmed in the Android app 2028-01-06T00:00:00.000Z',
+    "apple-five  Apple Account, confirmed when you approved a device signed in with Apple 2028-01-08T00:00:00.000Z",
     "passkey-four  passkey, confirmed 2028-01-07T00:00:00.000Z",
     "",
   ]);
