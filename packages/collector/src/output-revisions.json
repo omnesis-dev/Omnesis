@@ -37,7 +37,7 @@
     "filters": {}
   },
   "beeper": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "browser-history": {
@@ -65,7 +65,7 @@
     "filters": {}
   },
   "discord": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.channelId": 2
     }
@@ -75,7 +75,7 @@
     "filters": {}
   },
   "github": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.repositoryIds": 2
     }
@@ -129,7 +129,7 @@
     "filters": {}
   },
   "kondo": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "local-files": {
@@ -159,11 +159,11 @@
     "filters": {}
   },
   "omatel-calls": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "omatel-messages": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "onedrive": {
@@ -218,13 +218,13 @@
     "filters": {}
   },
   "slack": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.channelId": 0
     }
   },
   "slack-session": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "strava-activities": {
@@ -232,7 +232,7 @@
     "filters": {}
   },
   "telegram-messages": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.chatId": 0
     }
