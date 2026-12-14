@@ -57,4 +57,6 @@ data class HealthPresenceState(
     val confirmations: Int = 0,
     val completedAt: String? = null,
     val attemptedAt: String? = null,
+    /** When the table last held more records than one membership claim carries. */
+    val exceededAt: String? = null,
 )

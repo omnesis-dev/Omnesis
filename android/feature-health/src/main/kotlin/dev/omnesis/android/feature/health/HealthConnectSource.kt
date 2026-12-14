@@ -281,6 +281,10 @@ class HealthConnectSource(
             currentCoroutineContext().ensureActive()
             current = recovery.attempted(current, table)
             try {
+                if (inventory.exceeded) {
+                    current = tooLarge(recovery, current, table)
+                    continue
+                }
                 if (!inventory.complete) {
                     failed += "$table inventory incomplete: ${inventory.failureReason ?: "check complete history permissions and retry"}"
                     continue
@@ -293,8 +297,8 @@ class HealthConnectSource(
                     failed += "$table inventory permissions changed; grant complete history access and retry"
                     continue
                 }
-                if (!inventory.complete) {
-                    failed += "$table inventory exceeds the safe membership limit; sync changes continue"
+                if (inventory.exceeded) {
+                    current = tooLarge(recovery, current, table)
                     continue
                 }
                 currentCoroutineContext().ensureActive()
@@ -323,6 +327,18 @@ class HealthConnectSource(
             current = current.copy(lastFullSyncAt = HealthNormalizer.isoUtcMillis(clock()))
         }
         return SyncOutcome(current, upserted, deleted, skipped, failed)
+    }
+
+    /**
+     * A table too large for one membership claim is not a failed sync: every
+     * record was read and uploaded, and deletions still arrive through the
+     * change feed. Only the backstop for deletions missed while a change token
+     * was expired is unavailable for this table.
+     */
+    private fun tooLarge(recovery: HealthPresenceRecovery, cursor: HealthCursor, table: String): HealthCursor {
+        Log.i("Omnesis:health", "$table holds more records than one membership claim carries; " +
+            "skipping its deletion audit until next month")
+        return recovery.exceeded(cursor, table)
     }
 
     private data class EntryResult(val cursor: HealthCursor, val upserted: Int, val deleted: Int, val recovered: Boolean = false)
@@ -558,8 +574,8 @@ class HealthConnectSource(
                 freshInPage++
                 if (record.metadata.dataOrigin.packageName == selfPackageName) continue
                 inventory?.add(record.metadata.id)
-                // An inventory-only scan can stop at its size limit. The table reports
-                // that limit separately while ordinary history uploads keep going.
+                // An inventory-only scan stops once its inventory is abandoned (size
+                // limit or an unusable ID); ordinary history uploads keep going.
                 if (!normalizeRows && inventory?.complete == false) return
                 if (normalizeRows) buffer += HealthNormalizer.normalize(record, accountId)
             }
