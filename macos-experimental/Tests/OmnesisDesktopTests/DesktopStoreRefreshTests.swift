@@ -286,6 +286,42 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertEqual(StoreRefreshFixtureProtocol.count, 0)
     }
 
+    func testSetupDistinguishesLocalSourcesAndPhoneRepairsFromOtherDevices() async throws {
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = try api(collectorDeviceId: "here")
+        store.sources = try JSONDecoder().decode([DesktopSource].self, from: Data("""
+        [{"id":"remote","type":"example","accountId":"notes","enabled":true,"deviceId":"there"},
+         {"id":"paused","type":"example","accountId":"mail","enabled":false,"deviceId":"here"}]
+        """.utf8))
+        store.devices = try JSONDecoder().decode([DesktopDevice].self, from: Data("""
+        [{"id":"phone","kind":"android","name":"Phone","online":true},
+         {"id":"old","kind":"ios","name":"Old phone","revokedAt":1,"needsPairing":true}]
+        """.utf8))
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupChecklist(loadStatus: false).environment(store),
+            name: "setup-remote-only-and-phone-repair", size: CGSize(width: 1080, height: 1000)
+        ) { view in
+            let sources = try DesktopAccessibilityDriver.element("setup-sources", in: view)
+            XCTAssertEqual(sources.accessibilityTextValue(), "Mail, messages, notes and more")
+            let phone = try DesktopAccessibilityDriver.element("setup-iphone", in: view)
+            XCTAssertEqual(phone.accessibilityTextValue(), "A phone needs to reconnect")
+        }
+
+        store.devices.removeLast()
+        store.sources += try JSONDecoder().decode([DesktopSource].self, from: Data("""
+        [{"id":"shared","type":"example","accountId":"files","enabled":true,"deviceId":"there","members":["there","here"]}]
+        """.utf8))
+        try await DesktopSnapshotRenderer.render(
+            DesktopSetupChecklist(loadStatus: false).environment(store),
+            name: "setup-shared-source-and-online-phone", size: CGSize(width: 1080, height: 1000)
+        ) { view in
+            let sources = try DesktopAccessibilityDriver.element("setup-sources", in: view)
+            XCTAssertEqual(sources.accessibilityTextValue(), "1 source on this Mac")
+            let phone = try DesktopAccessibilityDriver.element("setup-iphone", in: view)
+            XCTAssertEqual(phone.accessibilityTextValue(), "Connected")
+        }
+    }
+
     func testAllHealthySetupUsesObservedEmptyRosterAndFreshHomeEvidenceThenLossKeepsReads() async throws {
         _ = StoreRefreshFixtureProtocol.take()
         let bridge = RuntimeBridge()
@@ -326,7 +362,10 @@ final class DesktopStoreRefreshTests: XCTestCase {
             size: CGSize(width: 900, height: 720)
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("You’re all set", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Omnesis is collecting on this Mac.", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Optional steps", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Add your sources", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect an assistant", in: view))
         }
         store.settingsTab = "general"
         try await DesktopSnapshotRenderer.render(

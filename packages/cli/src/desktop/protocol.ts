@@ -20,6 +20,7 @@ const requestSchema = z
     command: z.enum([
       "status",
       "prepare",
+      "dismissHomeChoice",
       "connect",
       "stop",
       "restart",

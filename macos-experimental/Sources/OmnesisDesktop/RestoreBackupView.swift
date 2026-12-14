@@ -35,15 +35,11 @@ struct DesktopRestoreBackupView: View {
                         }
                     } else if let outcome = flow.outcome {
                         Label(
-                            outcome
-                                .status == .committed ? "Backup applied; check it by starting Omnesis" :
-                                "Previous library recovered; check it by starting Omnesis",
+                            outcome.status == .committed ? "Backup applied" : "Previous library recovered",
                             systemImage: "pause.circle"
                         )
                         .font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Text(
-                            "Your backup has been applied, but Omnesis has not checked it while running yet. Start Omnesis below to finish restoring."
-                        )
+                        Text("Omnesis still needs to check that the library opens and its data is encrypted.")
                         if outcome.modelRolesPaused == true {
                             Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
                         }
@@ -170,7 +166,8 @@ struct DesktopRestoreBackupView: View {
     }
 
     private var accountParameters: [String: BridgeValue] {
-        flow.requiresAccount ? accountIntent.parameters(invite: invitation, termsAccepted: termsAccepted) : [:]
+        guard flow.requiresAccount else { return [:] }
+        return accountIntent.parameters(invite: invitation, termsAccepted: termsAccepted, policy: flow.signup?.policy)
     }
 
     private func restoredLibrary(recordingReview: DesktopRecordingReviewContent) -> some View {
@@ -210,11 +207,15 @@ struct DesktopRestoreBackupView: View {
     private var accountFields: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
             Text("Connect your account before starting").font(DesktopDesignTokens.Typography.body.weight(.medium))
-            Picker("Omnesis account", selection: $accountIntent) {
-                Text("I have an account").tag(DesktopAccountIntent.existing)
-                Text("Create an account").tag(DesktopAccountIntent.create)
-            }.pickerStyle(.segmented)
-            if accountIntent == .create, flow.signup?.policy != "open" {
+            if flow.signup?.policy == "closed" {
+                Text("New accounts are closed for now. Sign in with your existing Omnesis account.")
+            } else {
+                Picker("Omnesis account", selection: $accountIntent) {
+                    Text("I have an account").tag(DesktopAccountIntent.existing)
+                    Text("Create an account").tag(DesktopAccountIntent.create)
+                }.pickerStyle(.segmented)
+            }
+            if accountIntent.needsInvitation(policy: flow.signup?.policy) {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Invitation code or link").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                         .accessibilityIdentifier("restore-invitation-code-label")

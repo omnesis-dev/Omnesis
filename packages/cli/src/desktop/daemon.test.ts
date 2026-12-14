@@ -202,6 +202,10 @@ test("home waits for account and encrypted readiness, then drains only its child
   const run = f.run();
   await f.event("collector", "waiting-account");
   expect(f.children.map((child) => child.component)).toEqual(["gateway"]);
+  expect(f.children[0]!.env.OMNESIS_BIND).toBe("127.0.0.1");
+  expect(f.children[0]!.env.OMNESIS_DESKTOP_LAN).toBe(
+    process.platform === "darwin" && process.env.OMNESIS_RUNTIME_MODE !== "test" ? "1" : undefined,
+  );
   // What the app owns is declared before the gateway it launches starts.
   expect(f.deps.declareManaged).toHaveBeenCalledWith(f.profile);
   f.setLinked(true);
@@ -214,6 +218,7 @@ test("home waits for account and encrypted readiness, then drains only its child
     NODE_EXTRA_CA_CERTS: join(f.profile.configDir, "tls", "cert.pem"),
   });
   expect(f.children[1]!.env).not.toHaveProperty("OMNESIS_TOKEN");
+  expect(f.children[1]!.env).not.toHaveProperty("OMNESIS_DESKTOP_LAN");
   f.controller.abort();
   expect(await run).toBe("stopped");
   expect(f.kills).toEqual(["collector:SIGTERM", "gateway:SIGTERM"]);

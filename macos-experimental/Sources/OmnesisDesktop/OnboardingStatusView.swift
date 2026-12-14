@@ -78,6 +78,16 @@ struct DesktopWaitingStep: View {
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("waiting-stopped-start")
             }
+        } else if let role = store.state.pendingSignIn {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                Text(role == "collector"
+                    ? "You’ve approved access to your library. Sign in once more to collect from this Mac."
+                    : "Sign in to finish connecting this Mac to your library.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .accessibilityIdentifier("resume-library-sign-in")
+            }
         } else if store.state.waitingForLocalLibrary {
             DesktopStatusCard(
                 kind: .working,
@@ -160,7 +170,7 @@ struct DesktopOnboardingErrorStep: View {
 }
 
 /// Starting failed before any library was open: one sentence and Try Again. Above the welcome screen
-/// it is a card whose button stays secondary, so Get Started remains the one primary action.
+/// it is a card whose button stays secondary to the setup choice.
 struct DesktopOnboardingFailureStep: View {
     @Environment(DesktopStore.self) private var store
     var inline = false

@@ -18,6 +18,23 @@ final class DesktopSourcesPageTests: XCTestCase {
 
     // MARK: - Presentation
 
+    func testSummaryRequiresFreshReportsFromEverySource() {
+        let ready = DesktopSourceStatus(kind: .ready, label: "Up to date")
+        let paused = DesktopSourceStatus(kind: .paused, label: "Paused")
+        let offline = DesktopSourceStatus(kind: .off, label: "Computer offline")
+        let history = DesktopSourceStatus(kind: .off, label: "History only")
+        let signingIn = DesktopSourceStatus(kind: .attention, label: "Sign in again")
+        XCTAssertEqual(DesktopSourceStatus.summary([ready, ready], reachable: true).label, "All up to date")
+        XCTAssertEqual(DesktopSourceStatus.summary([ready], reachable: false).kind, .off)
+        XCTAssertEqual(DesktopSourceStatus.summary([ready, nil], reachable: true).kind, .off)
+        XCTAssertEqual(DesktopSourceStatus.summary([ready, paused, offline], reachable: true).kind, .off)
+        XCTAssertEqual(DesktopSourceStatus.summary([paused], reachable: true), paused)
+        XCTAssertEqual(DesktopSourceStatus.summary([offline], reachable: true), offline)
+        XCTAssertEqual(DesktopSourceStatus.summary([history], reachable: true), history)
+        XCTAssertEqual(DesktopSourceStatus.summary([signingIn, paused], reachable: true).kind, .attention)
+        XCTAssertEqual(DesktopSourceStatus.summary([], reachable: true).kind, .working)
+    }
+
     func testCountsFollowThePortalPriority() {
         XCTAssertEqual(DesktopSourceCounts.resolve(documents: 10, units: 40, analytics: nil, primaryCount: nil), 40)
         XCTAssertEqual(DesktopSourceCounts.resolve(documents: 10, units: 10, analytics: 7, primaryCount: nil), 7)

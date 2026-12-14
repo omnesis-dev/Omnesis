@@ -7,7 +7,7 @@ import SwiftUI
 
 // MARK: - Choose a device
 
-/// Connect a device: one tile per kind of device, each opening its own short steps.
+/// Connect a device: everyday devices first, then other ways to connect.
 struct DesktopAddDeviceView: View {
     @Environment(DesktopStore.self) private var store
     @State private var chosen: DesktopDeviceKind?
@@ -21,7 +21,7 @@ struct DesktopAddDeviceView: View {
         switch kind {
         case .ios: "Scan a code with the Omnesis app"
         case .android: "Scan a code with the Omnesis app"
-        case .collector: "Another Mac or PC, to add its sources"
+        case .collector: "Another Mac, or a computer without the app"
         case .browser: "Save the pages you read"
         case .portal: "Use your library in any browser"
         case .cli: "For scripts and terminals"
@@ -32,19 +32,28 @@ struct DesktopAddDeviceView: View {
     var body: some View {
         DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
             DesktopTileGrid(minimum: 200) {
-                ForEach(Self.offered) { kind in
+                ForEach(Self.offered.filter { $0 != .cli }) { kind in
                     DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopDeviceIcon.art(kind: kind.rawValue)) {
                         chosen = kind
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
                 }
             }
-            DesktopSection(title: "Assistants like ChatGPT or Claude") {
-                DesktopListRow(
-                    title: "Connect an assistant",
-                    detail: "Let an AI assistant ask your library questions",
-                    art: DesktopIdentityArt(symbol: "sparkles"),
-                    action: { store.destination = .assistants }
-                )
+            DesktopSection(title: "Other connections") {
+                DesktopRowGroup {
+                    DesktopConnectionChoice(
+                        title: "Connect an assistant",
+                        detail: "Let ChatGPT, Claude or another assistant ask your library questions",
+                        art: DesktopIdentityArt(symbol: "sparkles"),
+                        action: { store.destination = .assistants }
+                    )
+                    DesktopRowSeparator()
+                    DesktopConnectionChoice(
+                        title: DesktopDeviceKind.cli.title,
+                        detail: Self.detail(.cli),
+                        art: DesktopDeviceIcon.art(kind: DesktopDeviceKind.cli.rawValue),
+                        action: { chosen = .cli }
+                    ).accessibilityIdentifier("connect-device-cli")
+                }
             }
         }
         .task(id: store.apiContextEpoch) {
@@ -168,6 +177,35 @@ struct DesktopCodePairingView: View {
     @State private var pairing: DesktopCodePairing
     @State private var connections = DesktopConnections()
     @State private var reviewingHold = false
+    /// Signing in on another Mac needs no pairing code. A code is for an explicitly chosen
+    /// installation without the app, and that choice belongs to this library connection only.
+    @State private var loadedEpoch: UInt64?
+    @State private var computerCodeEpoch: UInt64?
+    @State private var addressRetry = 0
+
+    private struct Request: Equatable {
+        let epoch: UInt64
+        let advanced: Bool
+        let retry: Int
+    }
+
+    private var advanced: Bool {
+        kind == .collector && repairing == nil && computerCodeEpoch == store.apiContextEpoch
+    }
+
+    private var installAddressReady: Bool {
+        connections.gatewayOrigin != nil && connections.readiness == .ready
+    }
+
+    private var installAddressFailure: String? {
+        if connections.waitingForAddress { return nil }
+        if connections.readiness == .notConnected { return connections.readiness?.message }
+        return connections.failure
+    }
+
+    private var offersMacSignIn: Bool {
+        kind == .collector && repairing == nil && computerCodeEpoch != store.apiContextEpoch
+    }
 
     @MainActor init(kind: DesktopDeviceKind, repairing: DesktopDeviceRow? = nil, pairing: DesktopCodePairing? = nil) {
         self.kind = kind
@@ -195,7 +233,7 @@ struct DesktopCodePairingView: View {
     private var title: String {
         if let repairing { return "Reconnect \(repairing.name)" }
         switch kind {
-        case .collector: return "Connect another computer"
+        case .collector: return offersMacSignIn ? "Connect another computer" : "Connect without the app"
         case .browser: return "Connect the browser extension"
         case .portal: return "Use your library in a browser"
         case .cli: return "Connect the command line"
@@ -206,7 +244,19 @@ struct DesktopCodePairingView: View {
     private var steps: [String] {
         let enter = repairing == nil ? "When it asks, enter the code below." : "When it asks to reconnect, enter the code below."
         switch kind {
-        case .collector: return ["Install Omnesis on the other computer.", "Sign in with the same Omnesis account. It appears here for you to approve.", "If it asks for a code instead, enter the code below."]
+        case .collector:
+            if offersMacSignIn {
+                return [
+                    "Install and open Omnesis on the other Mac. Choose “Sign in to Omnesis”.",
+                    "Use the same Omnesis account and choose whether to collect from that Mac.",
+                    "If a request appears here, check that the codes match before you approve it.",
+                ]
+            }
+            if repairing != nil {
+                return ["Open Omnesis on the other computer and choose Sign In Again if asked.", "If you use Omnesis without the app, enter the code below when prompted."]
+            }
+            if pairing.code == nil { return ["Prepare a one-time code for a Mac or Linux computer without the Omnesis app."] }
+            return ["Use the command below on a Mac or Linux computer without the Omnesis app.", enter]
         case .browser: return ["Install the Omnesis extension in your browser.", "Open its settings and enter your library’s address.", enter]
         case .portal: return ["On the other computer, open your library’s address in a browser.", enter]
         case .cli: return ["Install the Omnesis command line.", "Copy the command below, paste it into a terminal and press Return."]
@@ -230,14 +280,36 @@ struct DesktopCodePairingView: View {
                     }.padding(DesktopDesignTokens.Space.medium)
                 }
             }
-            if kind == .collector || kind == .cli {
+            if kind == .cli {
                 Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopTextLink()
                     .font(DesktopDesignTokens.Typography.secondary)
             } else if kind == .browser, let install = extensionInstall {
                 Button(install.label) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("pairing-install-extension")
             }
-            if let failure = pairing.failure {
+            if offersMacSignIn {
+                DesktopSection(title: "Advanced") {
+                    Button("Connect without the app…") {
+                        guard loadedEpoch == store.apiContextEpoch else { return }
+                        computerCodeEpoch = store.apiContextEpoch
+                    }
+                    .buttonStyle(DesktopButtonStyle())
+                    .disabled(loadedEpoch != store.apiContextEpoch)
+                    .accessibilityIdentifier("pairing-without-app")
+                }
+            } else if advanced, !installAddressReady {
+                if let failure = installAddressFailure {
+                    DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { addressRetry += 1 })
+                        .accessibilityIdentifier("computer-address-failure")
+                } else {
+                    DesktopStatusCard(
+                        kind: .working,
+                        title: "Getting your library’s secure address…",
+                        message: "The command and code will appear here when the address is ready."
+                    )
+                    .accessibilityIdentifier("computer-address-waiting")
+                }
+            } else if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
                     Button("Try again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }
@@ -248,10 +320,22 @@ struct DesktopCodePairingView: View {
                 DesktopLoadingRows(count: 1)
             }
         }
-        .task(id: store.apiContextEpoch) {
+        .task(id: Request(epoch: store.apiContextEpoch, advanced: advanced, retry: addressRetry)) {
             await pairing.follow(store.apiContext)
             guard let context = store.apiContext else { return }
-            await connections.load(context: context)
+            if advanced {
+                // An address-less code cannot form an install command. Wait before issuing
+                // the credential so its lifetime starts when the person can actually use it.
+                await connections.loadReadyAddress(context: context)
+                guard installAddressReady else { return }
+            } else {
+                await connections.load(context: context)
+            }
+            guard !Task.isCancelled, context.isCurrent else { return }
+            if offersMacSignIn {
+                loadedEpoch = context.id
+                return
+            }
             if pairing.code == nil { await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: context) }
         }
         .onDisappear { if !reviewingHold { Task { await pairing.close() } } }
@@ -514,7 +598,7 @@ struct DesktopPhonePairingView: View {
                     Link("Get Omnesis on the App Store", destination: DesktopStoreLinks.iPhone).desktopTextLink()
                 }
             }
-            step(2, repairing == nil ? "Open it and choose Scan a code." : "Open it and choose Reconnect.") { EmptyView() }
+            step(2, repairing == nil ? "Open it and choose the option to scan a QR code." : "Open it and choose Reconnect.") { EmptyView() }
             step(3, "Point the camera at the code.") { EmptyView() }
             Text("The code works at home and away, once.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)

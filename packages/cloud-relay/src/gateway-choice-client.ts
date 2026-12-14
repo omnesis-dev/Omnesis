@@ -62,6 +62,7 @@ export interface GatewayDirectoryOptions {
   fetch?: typeof fetch;
 }
 interface GatewaySelectionOptions extends GatewayDirectoryOptions {
+  confirmSingleGateway?: boolean;
   select(choices: readonly GatewayChoice[], signal: AbortSignal): Promise<string>;
 }
 
@@ -117,9 +118,10 @@ async function selectGateway(
   if (expected && eligible.length !== 1)
     throw new Error("The approved library is unavailable or ambiguous; start again");
   options.signal.throwIfAborted();
-  // There is nothing to choose between with one gateway.
+  // A prior decision can still need confirmation if a directory has shrunk to a single home.
+  // An already pinned grant (e.g. the second role) never prompts again.
   const selected =
-    eligible.length === 1
+    eligible.length === 1 && (expected || !options.confirmSingleGateway)
       ? eligible[0]!.gatewayId
       : await selectBeforeAbort(
           () => options.select(Object.freeze(eligible), options.signal),

@@ -68,3 +68,14 @@ test("trusted Docker host record replaces container addresses and uses its publi
     gatewayDirectCandidates({ configDir: "private", port: 7600 }, dependencies).candidates,
   ).toHaveLength(8);
 });
+
+test("a managed listener offers exactly its bound private interface and never falls back to guessing", () => {
+  const port = 18431;
+  let address: string | undefined;
+  const options = { port, boundDirectAddress: () => address };
+  expect(gatewayDirectCandidates(options).candidates).toEqual([]);
+  address = interfaces().en0![0]!.address;
+  expect(gatewayDirectCandidates(options).candidates).toEqual([{ address, port }]);
+  address = "203.0.113.5";
+  expect(gatewayDirectCandidates(options).candidates).toEqual([]);
+});

@@ -36,6 +36,7 @@ import {
 import { type OmnesisConfig } from "@omnesis/config";
 import { Ontology } from "@omnesis/watch";
 import { setActivityMarker } from "@omnesis/agent";
+import { DesktopLan } from "./desktop-lan.js";
 import { resolveGatewayLocale } from "./i18n/index.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
 import { captureGatewayStorageProtection } from "./storage-protection.js";
@@ -434,6 +435,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
 
   // mDNS / Bonjour advertiser. Started after the listen port is known
   // (below), held at module scope so the shutdown coordinator can reach it.
+  let desktopLan: DesktopLan | undefined;
   let advertiser: MdnsAdvertiser | undefined;
 
   const configDir = boot.configDir;
@@ -2267,6 +2269,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     inContainer,
     onRotation: (fingerprintSha256) => {
       advertiser?.setFingerprint(fingerprintSha256);
+      desktopLan?.setFingerprint(fingerprintSha256);
       void tailscaleEmbed?.refreshGatewayCertificate().catch((error: unknown) => {
         log.warn(
           `Embedded Tailscale certificate refresh failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -3530,6 +3533,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // allowlist entry: phones verify them through platform trust at any port.
     publiclyTrustedPairingHosts: () => tlsLifecycle.publiclyTrustedNames(),
     advertisedPairingHost: () => advertiser?.advertisedHost() ?? null,
+    ...(runsInManagedRuntime() ? { boundDirectAddress: () => desktopLan?.boundAddress() } : {}),
     certificateRenewsAt: () => tlsLifecycle.nextRenewalAt(),
     // Offered to phones only while the served certificate still covers them: a
     // certificate kept from before a name was added does not.
@@ -4716,6 +4720,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     // Stop advertising on the LAN first — it's I/O-cheap and releases the
     // multicast socket so a quick restart doesn't collide on it.
     try {
+      await desktopLan?.stop();
       await advertiser?.stop();
     } catch (err) {
       log.error(
@@ -5026,6 +5031,21 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   if (!startup.ready()) throw new Error("Gateway portal prerequisites did not complete");
   log.info(`Listening on https://localhost:${listenPort}, db=${DB_PATH}`);
   // Optional work starts only after successful production readiness and never delays it.
+  if (
+    process.env.OMNESIS_DESKTOP_LAN === "1" &&
+    process.env.OMNESIS_BIND === "127.0.0.1" &&
+    runsInManagedRuntime() &&
+    !reverseProxyTrusted() &&
+    mdnsCfg?.enabled !== false
+  ) {
+    desktopLan = new DesktopLan({
+      https: activeServer,
+      port: listenPort,
+      linked: () => cloudRelayManagement?.hasLinkedAccount() === true,
+      fingerprint: () => tlsLifecycle.fingerprintSha256(),
+    });
+    desktopLan.start();
+  }
   void installationTelemetry?.start();
   scheduleSearchCachePrewarm();
   searchWorkerPool?.warmDateRecognizers();

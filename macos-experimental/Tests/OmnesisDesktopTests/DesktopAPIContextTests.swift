@@ -4,6 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -217,6 +218,35 @@ final class DesktopAPIContextTests: XCTestCase {
         XCTAssertEqual(written.body?["fields"] as? [String: String], ["apiKey": "invented-scoped-key"])
         let replacementWrites = try await pair.writesB()
         XCTAssertTrue(replacementWrites.isEmpty)
+    }
+
+    func testCleanupFailureSurvivesTheFollowingStorageMeasurement() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        try await pair.configureA([
+            "GET /admin/storage": ["body": Self.storage],
+            "POST /admin/storage/cleanup/jobs": ["status": 500, "body": [:]],
+        ])
+        let store = DesktopStore(startRuntime: false)
+        store.api = pair.apiA
+        let mounted = mount(.storage, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait {
+            (try? DesktopAccessibilityDriver.element("storage-review-cleanup", in: mounted.host).isAccessibilityEnabled()) == true
+        }
+        try DesktopAccessibilityDriver.press("storage-review-cleanup", in: mounted.host)
+        try await wait { (try? self.control("storage-confirm-cleanup", mounted: mounted)) != nil }
+        var refreshed = Self.storage
+        refreshed["pressure"] = ["state": "warning", "reasons": ["disk-used"]]
+        try await pair.configureA([
+            "GET /admin/storage": ["body": refreshed],
+            "POST /admin/storage/cleanup/jobs": ["status": 500, "body": [:]],
+        ])
+        let confirm = try control("storage-confirm-cleanup", mounted: mounted)
+        XCTAssertTrue(confirm.accessibilityPerformPress())
+        try await wait { try DesktopAccessibilityDriver.contains("Storage is running low", in: mounted.host) }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("The cleanup didn’t start", in: mounted.host))
     }
 
     func testStorageConfirmationAndPolicyActionsCannotCrossApiReplacement() async throws {
@@ -433,6 +463,29 @@ final class DesktopAPIContextTests: XCTestCase {
         let status = try await second.status()
         XCTAssertEqual(status.documentReads, 0)
         XCTAssertEqual(status.sends, 0)
+    }
+
+    func testMemoryReadingDisappearsWhenRefreshFailsAndReturnsOnRecovery() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let healthy: [String: Any] = [
+            "GET /admin/config": ["body": ["config": ["gateway": [:]]]],
+            "GET /admin/process-vitals": ["body": ["memory": ["current": ["rssBytes": 2048]]]],
+        ]
+        try await pair.configureA(healthy)
+        let store = DesktopStore(startRuntime: false)
+        store.api = pair.apiA
+        let mounted = mount(.memory, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host) }
+        try await pair.configureA(["GET /admin/process-vitals": ["status": 503, "body": [:]]])
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait { try DesktopAccessibilityDriver.contains("Memory use is unavailable", in: mounted.host) }
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host))
+        try await pair.configureA(healthy)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await wait { try DesktopAccessibilityDriver.contains("Your library is using", in: mounted.host) }
     }
 
     func testMemoryAndBackupButtonsCannotReuseReviewedOldContext() async throws {
@@ -703,7 +756,7 @@ final class DesktopAPIContextTests: XCTestCase {
     }
 
 
-    private enum Screen { case models, storage, search, memory, backups }
+    private enum Screen { case models, storage, search, memory, backups, notes }
     private struct Root: View {
         @Environment(DesktopStore.self) private var store
         let screen: Screen
@@ -712,6 +765,10 @@ final class DesktopAPIContextTests: XCTestCase {
         var body: some View {
             Group {
                 switch screen {
+                case .notes:
+                    if store.destination == .notes {
+                        DesktopLibraryStack { DesktopNotesView(context: store.apiContext) }
+                    } else { Color.clear }
                 case .models: NavigationStack { DesktopModelsView(context: store.apiContext).navigationTitle("Settings") }
                 case .storage: DesktopStorageView(context: store.apiContext)
                 case .search: DesktopLibraryStack { DesktopSearchView(context: store.apiContext) }
@@ -846,6 +903,240 @@ final class DesktopAPIContextTests: XCTestCase {
     private static let storage: [String: Any] = [
         "pressure": ["state": "normal"], "policy": [:], "cleanupJobs": [], "retention": [],
     ]
+}
+
+// MARK: Notes across sidebar navigation and connection replacement
+
+extension DesktopAPIContextTests {
+    private func note(_ id: String) -> [String: String] {
+        [
+            "id": id, "day": "2026-03-01", "text": "Fictional entry \(id)",
+            "capturedAt": "2026-03-01T12:00:00Z", "updatedAt": "2026-03-01T12:00:00Z",
+        ]
+    }
+
+    private func notesPage(_ ids: [String], next: String? = nil) -> [String: Any] {
+        var info: [String: Any] = ["hasMore": next != nil]
+        info["nextCursor"] = next
+        return ["pageInfo": info, "entries": ids.map(note)]
+    }
+
+    func testMountedNotesPageResumesDraftLoadsEarlierHistoryAndSavesOnReturn() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = pair.apiA
+        store.destination = .notes
+        let model = try XCTUnwrap(store.apiContext?.notes)
+        try await pair.configureA([
+            "GET /notes/history?limit=25": ["body": notesPage(["recent"], next: "earlier")],
+            "GET /notes/history?limit=25&cursor=earlier": ["body": notesPage(["older"])],
+            "POST /notes": ["body": note("draft")],
+        ])
+        let mounted = mount(.notes, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { (try? DesktopAccessibilityDriver.element("notes-load-more", in: mounted.host)) != nil }
+        try DesktopAccessibilityDriver.press("notes-load-more", in: mounted.host)
+        try await wait { try DesktopAccessibilityDriver.contains("Fictional entry older", in: mounted.host) }
+        model.draft = "Fictional entry draft"
+        store.destination = .ask
+        try await wait { (try? DesktopAccessibilityDriver.element("notes-save", in: mounted.host)) == nil }
+        store.destination = .notes
+        try await wait {
+            let button = try? DesktopAccessibilityDriver.element("notes-save", in: mounted.host)
+            return button?.isAccessibilityEnabled() == true
+        }
+        try DesktopAccessibilityDriver.press("notes-save", in: mounted.host)
+        try await wait { model.justSaved && model.draft.isEmpty }
+        let writes = try await pair.writesA()
+        XCTAssertEqual(writes.map(\.path), ["/notes"])
+        XCTAssertEqual(writes.first?.body?["text"] as? String, "Fictional entry draft")
+    }
+
+    func testNotesRetryAfterNavigationReusesCaptureIdentityAndKeepsNewTypingDuringHeldWrite() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = pair.apiA
+        let context = try XCTUnwrap(store.apiContext)
+        let model = context.notes
+        store.destination = .notes
+        model.draft = "Fictional entry first"
+        try await pair.configureA(["POST /notes": ["status": 503, "body": [:]]])
+        await model.save(context: context)
+        XCTAssertNotNil(model.saveFailure)
+        store.destination = .ask
+        store.destination = .notes
+        let resumed = try XCTUnwrap(store.apiContext?.notes)
+        XCTAssertEqual(resumed.draft, "Fictional entry first")
+        try await pair.configureA(["POST /notes": ["hold": true, "body": note("first")]])
+        let saving = try XCTUnwrap(context.run { await resumed.save(context: $0) })
+        try await wait { try await pair.writesA().count == 2 }
+        store.destination = .ask
+        store.destination = .notes
+        XCTAssertTrue(resumed.saving)
+        resumed.draft = "Fictional entry second"
+        await resumed.save(context: context)
+        try await pair.releaseA()
+        await saving.value
+        XCTAssertEqual(resumed.draft, "Fictional entry second")
+        XCTAssertFalse(resumed.justSaved)
+        XCTAssertNil(resumed.saveFailure)
+        try await pair.configureA(["POST /notes": ["body": note("second")]])
+        await resumed.save(context: context)
+        let writes = try await pair.writesA()
+        XCTAssertEqual(writes.count, 3)
+        let ids = try writes.map { try XCTUnwrap($0.body?["id"] as? String) }
+        let captures = try writes.map { try XCTUnwrap($0.body?["capturedAt"] as? String) }
+        XCTAssertEqual(ids[0], ids[1])
+        XCTAssertEqual(captures[0], captures[1])
+        XCTAssertNotEqual(ids[1], ids[2])
+        XCTAssertEqual(resumed.notes.map(\.id), ["second", "first"])
+        XCTAssertTrue(resumed.draft.isEmpty)
+        XCTAssertTrue(resumed.justSaved)
+    }
+
+    func testFailureWhileWritingANewDraftRetriesTheOriginalTextOnly() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let context = DesktopAPIContext(api: pair.apiA, id: 1)
+        let model = context.notes
+        try await pair.configureA(["POST /notes": ["hold": true, "status": 503, "body": [:]]])
+        model.draft = "Fictional entry first"
+        let saving = try XCTUnwrap(context.run { await model.save(context: $0) })
+        try await wait { try await pair.writesA().count == 1 }
+        model.draft = "Fictional entry second"
+        try await pair.releaseA()
+        await saving.value
+        let previous = try XCTUnwrap(model.previousFailure?.text)
+        XCTAssertEqual(previous, "Fictional entry first")
+        try await pair.configureA(["POST /notes": ["body": note("first")]])
+        await model.save(context: context)
+        let blocked = try await pair.writesA()
+        XCTAssertEqual(blocked.count, 1, "A second save must not replace the previous failed note")
+        XCTAssertEqual(model.previousFailure?.text, previous)
+        await model.save(text: previous, context: context)
+        XCTAssertEqual(model.draft, "Fictional entry second")
+        XCTAssertNil(model.previousFailure?.text)
+        let writes = try await pair.writesA()
+        XCTAssertEqual(writes.compactMap { $0.body?["text"] as? String }, [previous, previous])
+        XCTAssertEqual(writes.first?.body?["id"] as? String, writes.last?.body?["id"] as? String)
+    }
+
+    func testDiscardingAFailedNoteKeepsTheNewDraftUntilItIsExplicitlySaved() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = pair.apiA
+        store.destination = .notes
+        let context = try XCTUnwrap(store.apiContext)
+        let model = context.notes
+        try await pair.configureA(["POST /notes": ["status": 503, "body": [:]]])
+        model.draft = "Fictional entry first"
+        await model.save(context: context)
+        XCTAssertNotNil(model.saveFailure)
+        model.draft = "Fictional entry second"
+        try await pair.configureA([
+            "GET /notes/history?limit=25": ["body": notesPage([])],
+            "POST /notes": ["body": note("second")],
+        ])
+        try await DesktopSnapshotRenderer.render(
+            DesktopLibraryStack { DesktopNotesView(context: context) }.environment(store),
+            name: "library-notes-previous-save", size: CGSize(width: 640, height: 500)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Fictional entry first", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.element("notes-save", in: view).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("notes-retry-previous", in: view).isAccessibilityEnabled())
+        }
+        let mounted = mount(.notes, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { (try? DesktopAccessibilityDriver.element("notes-discard-previous", in: mounted.host)) != nil }
+        try DesktopAccessibilityDriver.press("notes-discard-previous", in: mounted.host)
+        try await wait { (try? self.control("notes-confirm-discard", mounted: mounted)) != nil }
+        XCTAssertEqual(model.previousFailure?.text, "Fictional entry first")
+        let discard = try control("notes-confirm-discard", mounted: mounted)
+        XCTAssertTrue(discard.accessibilityPerformPress())
+        try await wait {
+            (try? DesktopAccessibilityDriver.element("notes-save", in: mounted.host).isAccessibilityEnabled()) == true
+        }
+        XCTAssertEqual(model.draft, "Fictional entry second")
+        XCTAssertNil(model.previousFailure)
+        XCTAssertNil(model.saveFailure)
+        let prior = try await pair.writesA()
+        XCTAssertEqual(prior.count, 1)
+        try DesktopAccessibilityDriver.press("notes-save", in: mounted.host)
+        try await wait { model.justSaved && model.draft.isEmpty }
+        let writes = try await pair.writesA()
+        XCTAssertEqual(writes.compactMap { $0.body?["text"] as? String }, ["Fictional entry first", "Fictional entry second"])
+        XCTAssertNotEqual(writes.first?.body?["id"] as? String, writes.last?.body?["id"] as? String)
+    }
+
+    func testRetiredNotesCannotPublishAHeldWriteOrFollowTheNextAccount() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = pair.apiA
+        let first = try XCTUnwrap(store.apiContext)
+        first.notes.draft = "Only for this library"
+        first.notes.editText = "Only in this editor"
+        try await pair.configureA(["POST /notes": ["hold": true, "body": note("retired")]])
+        let save = try XCTUnwrap(first.run { await first.notes.save(context: $0) })
+        try await wait { try await pair.writesA().count == 1 }
+        store.api = pair.apiB
+        let second = try XCTUnwrap(store.apiContext)
+        XCTAssertFalse(first.isCurrent)
+        XCTAssertTrue(first.notes.draft.isEmpty)
+        XCTAssertTrue(first.notes.editText.isEmpty)
+        XCTAssertTrue(second.notes.draft.isEmpty)
+        try await pair.releaseA()
+        await save.value
+        XCTAssertTrue(first.notes.notes.isEmpty)
+        XCTAssertNil(first.notes.saveFailure)
+        first.notes.draft = "Late input in the old editor"
+        await first.notes.save(context: second)
+        let writes = try await pair.writesB()
+        XCTAssertTrue(writes.isEmpty)
+        store.api = pair.apiA
+        let returned = try XCTUnwrap(store.apiContext)
+        XCTAssertFalse(returned.notes === first.notes)
+        XCTAssertTrue(returned.notes.draft.isEmpty)
+        XCTAssertTrue(returned.notes.notes.isEmpty)
+    }
+
+    func testOlderNotesSurviveRetryHeldPollAndFreshHeadWithoutDuplicates() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let context = DesktopAPIContext(api: pair.apiA, id: 1)
+        let model = context.notes
+        let history = "GET /notes/history?limit=25"
+        let older = history + "&cursor=earlier"
+        let first = notesPage(["first", "second"], next: "earlier")
+        try await pair.configureA([history: ["body": first]])
+        await model.load(context: context)
+        XCTAssertTrue(model.canLoadMore)
+        try await pair.configureA([older: ["status": 503, "body": [:]]])
+        await model.loadMore(context: context)
+        XCTAssertNotNil(model.olderFailure)
+        XCTAssertTrue(model.canLoadMore)
+        try await pair.configureA([
+            history: ["hold": true, "body": first],
+            older: ["body": notesPage(["second", "third"])],
+        ])
+        let poll = try XCTUnwrap(context.run { await model.load(context: $0) })
+        try await wait { try await pair.requestsA().count == 3 }
+        await model.loadMore(context: context)
+        try await pair.releaseA()
+        await poll.value
+        XCTAssertEqual(model.notes.map(\.id), ["first", "second", "third"])
+        XCTAssertNil(model.olderFailure)
+        XCTAssertFalse(model.canLoadMore)
+        try await pair.configureA([history: ["body": notesPage(["new", "first"], next: "another")]])
+        await model.load(context: context)
+        XCTAssertEqual(model.notes.map(\.id), ["new", "first", "second", "third"])
+        XCTAssertFalse(model.canLoadMore)
+    }
 }
 
 /// A condition that returns after its deadline cannot establish timely readiness.

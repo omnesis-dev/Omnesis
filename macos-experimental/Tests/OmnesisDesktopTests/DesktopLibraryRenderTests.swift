@@ -233,6 +233,14 @@ final class DesktopLibraryRenderTests: XCTestCase {
         ]
         try await render(DesktopNotesView(model: DesktopNotesModel(notes: notes, loaded: true)), "library-notes")
         try await render(DesktopNotesView(model: DesktopNotesModel(loaded: true)), "library-notes-empty")
+        let history = DesktopNotesModel(notes: notes, loaded: true, nextCursor: "earlier")
+        history.draft = "Check the garden gate tomorrow."
+        history.saveFailure = "Your library can’t be reached right now."
+        try await render(DesktopNotesView(model: history), "library-notes-history-retry") { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("notes-load-more", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try again", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show older notes", in: view))
+        }
     }
 
     // MARK: Devices
@@ -248,10 +256,26 @@ final class DesktopLibraryRenderTests: XCTestCase {
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("d2", in: $0), "Device ids never reach the page")
             try self.assertNoRawCopy($0)
         }
-        try await render(DesktopAddDeviceView(), "library-add-device")
-        try await render(DesktopCodePairingView(kind: .collector, pairing: DesktopCodePairing(code: PendingPairing(
+        try await render(DesktopAddDeviceView(), "library-add-device") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Other connections", in: view))
+            for kind in DesktopAddDeviceView.offered {
+                XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view))
+            }
+        }
+        try await render(DesktopCodePairingView(kind: .collector), "library-pair-computer") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Get Omnesis", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-without-app", in: view))
+            try self.assertNoRawCopy(view)
+        }
+        let computer = try XCTUnwrap(devices.first { $0.kind == "collector" })
+        try await render(DesktopCodePairingView(kind: .collector, repairing: computer, pairing: DesktopCodePairing(code: PendingPairing(
             pairingCode: "K7Q-42M", expiresAt: now + 540_000
-        ))), "library-pair-computer")
+        ))), "library-reconnect-computer") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In Again", in: view))
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-code", in: view))
+        }
     }
 
     func testDevicesListThisMacOnceAndNeverTheAppOrFirstStartCredentials() throws {
@@ -274,6 +298,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         XCTAssertEqual(DesktopAssistantKind.allCases.map(\.title), [
             "Claude Code", "Codex", "ChatGPT", "Claude apps", "Grok bot", "Muse", "Antigravity", "OpenClaw", "Hermes", "Another assistant",
         ])
+        XCTAssertEqual(DesktopAssistantKind.allCases.filter(\.isChatApp), [.chatgpt, .claude, .grok, .muse])
         XCTAssertEqual(DesktopAssistantKind.codex.mark, .provider("openai"))
         XCTAssertEqual(DesktopAssistantKind.grok.mark, .provider("xai"))
         XCTAssertEqual(DesktopAssistantKind.muse.mark, .provider("meta"))
@@ -349,11 +374,16 @@ final class DesktopLibraryRenderTests: XCTestCase {
         )], connections: [AccessPendingRequest(id: "r1", clientName: "Claude", createdAt: now - 60000, expiresAt: now + 540_000)])
         try await render(DesktopAssistantsView(context: nil, connections: connections), "library-assistants", store: store) {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for you", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your assistants", in: $0))
             try self.assertNoRawCopy($0)
         }
         let empty = DesktopConnections()
         empty.overview = try decode(AccessOverview.self, #"{"principals":[],"sources":[],"policyFamilies":[]}"#)
-        try await render(DesktopAssistantsView(context: nil, connections: empty), "library-assistants-empty")
+        try await render(DesktopAssistantsView(context: nil, connections: empty), "library-assistants-empty") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Developer tools and other assistants", in: view))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-assistant-chatgpt", in: view))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("connect-assistant-claudeCode", in: view))
+        }
         let detail = PrivacyApprovalDetail(
             id: "ap1", taskId: "t1", workflowId: "w1", conversationId: "c1", workflowName: "Answer", externalAgent: agent, status: .pending,
             createdAt: now - 120_000, expiresAt: now + 3_000_000, resolvedAt: nil, workflowPurpose: "Answer",

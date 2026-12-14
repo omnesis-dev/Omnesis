@@ -149,3 +149,28 @@ private struct DesktopLibraryPage: View {
         }
     }
 }
+
+/// Keep the place the person came from on the stack, including any draft or search.
+struct DesktopSourceSetupAction: View {
+    static let useOnlyMessage = "Add sources on the computer that keeps your library, or choose to collect from this Mac too."
+
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.desktopLibraryNavigator) private var navigator
+
+    var body: some View {
+        let useOnly = store.state.usesLibraryOnly
+        Button(useOnly ? "Collect from This Mac" : "Add a source") {
+            guard let navigator else {
+                store.destination = .sources
+                return
+            }
+            let store = store
+            navigator.open(.place(DesktopPlacePage(id: useOnly ? "collect-here" : "add-source") {
+                if useOnly { return AnyView(DesktopCollectingView().environment(store)) }
+                return AnyView(DesktopAddSourcePage().environment(store))
+            }))
+        }
+        .buttonStyle(DesktopButtonStyle(primary: true))
+        .accessibilityIdentifier("library-source-setup")
+    }
+}

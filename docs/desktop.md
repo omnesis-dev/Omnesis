@@ -127,8 +127,11 @@ boundary without claiming that cloud inference keeps prompts on the computer.
 `discovery.ts` reuses the relay's existing desktop authorization and account
 gateway list. Discovery credentials only list candidate homes; they cannot
 become collection or interactive credentials. An unavailable or malformed
-account directory is an error. Only a validated empty list permits first-home
-setup, preventing an outage from offering to create an unintended second home.
+account directory is an error. Existing users confirm the named library even
+when the directory lists only one. Its id and origin are checked again on enrollment.
+An offline selection cannot create a local installation. A verified empty directory
+offers first-home setup. Creating a separate library is an explicit choice,
+and the first-time creation path explains the distinction before preparing storage.
 
 `enrollment.ts` uses the existing `pairAccountDevice` flow and keeps interactive
 and collector grants separate. The person chooses a home once; collector enrollment
@@ -163,6 +166,15 @@ Account discovery, Bonjour and transport selection have different trust roles:
   cannot weaken TLS or switch the selected library.
 - The relay hostname is the stable address shown for phone pairing and agent
   connections. Routine setup does not require selecting an IP address.
+
+The managed home keeps its primary HTTPS listener on loopback. After account linking,
+the Mac daemon also accepts private peers on the first physical RFC 1918 IPv4
+address at the same port. The listener hands the original socket to the same TLS
+server, preserving the remote address, SNI, device authorization and upgrade checks.
+Only a successfully bound address is advertised. Unlinking, losing the interface
+or stopping the gateway withdraws the advertisement and closes direct sockets.
+A failed bind leaves the loopback listener and relay available. A relay outage
+does not remove a saved account link. No headless service opts into this listener.
 
 The native background helper owns the desktop Bonjour browser. Its private,
 signed-client-only cache query carries bounded ephemeral numeric addresses and

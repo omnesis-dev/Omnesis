@@ -102,7 +102,7 @@ struct OmnesisDesktopShortcuts: AppShortcutsProvider {
 struct DesktopHeldQuestionNotice: View {
     var body: some View {
         if DesktopActionRouter.shared.holdsQuestion {
-            Label("Omnesis will ask your question as soon as your library is ready.", systemImage: "clock")
+            Label("If setup finishes within two minutes, Omnesis will ask your question. After that, you choose when to send it.", systemImage: "clock")
                 .font(DesktopDesignTokens.Typography.secondary)
                 .foregroundStyle(DesktopTheme.secondary)
                 .padding(.vertical, DesktopDesignTokens.Space.medium)

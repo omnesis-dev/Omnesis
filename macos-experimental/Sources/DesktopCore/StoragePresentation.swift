@@ -39,6 +39,7 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
 
     public struct Pressure: Decodable, Sendable {
         public let state: String
+        public let reasons: [String]?
         public let usageBytes: Int64?
         public let measuredAt: Double?
         public let volumes: [Volume]?
@@ -56,10 +57,20 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
             public let minFreeBytes: Int64
         }
 
+        /// A larger quota cannot lift the library computer’s free-space safeguard.
+        public var nextStep: String {
+            if reasons == ["quota"] { return "Raise the library limit or remove older history below." }
+            if reasons?.contains("quota") == true { return "Free up disk space and check the library limit below." }
+            if reasons?.contains("disk-used") == true || reasons?.contains("disk-reserve") == true {
+                return "Free up space on the disk that holds your library."
+            }
+            return "Check free disk space and the library limit below."
+        }
+
         public var message: String {
             switch state {
             case "blocked": "New information is paused to protect storage. Search remains available."
-            case "warning": "Storage is running low. Review the limit or remove history you no longer need."
+            case "warning": "Storage is running low. \(nextStep)"
             case "normal": "Storage has room for new information."
             default: "Storage has not been measured. Refresh before making changes."
             }

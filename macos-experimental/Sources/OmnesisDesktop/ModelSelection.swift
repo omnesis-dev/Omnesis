@@ -37,6 +37,11 @@ struct DesktopModelChoiceGroup: Identifiable, Equatable {
 }
 
 enum DesktopModelSelection {
+    static func isOnHost(_ url: String?) -> Bool {
+        let host = url.flatMap(URL.init(string:))?.host?.lowercased()
+        return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
+    }
+
     /// The catalog role whose models can do `role`'s work, when the catalog has one.
     static func catalogRole(for role: String) -> String? {
         switch role {
@@ -81,14 +86,13 @@ enum DesktopModelSelection {
             where backend.type == "http" && backend.status == "ok" {
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
-            let host = backend.url.flatMap(URL.init(string:))?.host?.lowercased()
             // As on the portal, the candidates are the models the probe classified.
             let models = (backend.modelRoles ?? [:]).filter { !$0.value.contains(role) }.map(\.key)
             for model in models.sorted(by: { $0.lowercased() < $1.lowercased() }) {
                 others.append(.init(
                     id: key + "/" + model,
                     title: "\(name) · \(model)",
-                    onHost: ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? ""),
+                    onHost: isOnHost(backend.url),
                     apply: .assign(key + "/" + model),
                     provider: DesktopAIProviderCatalog.plainProviderName(name),
                     model: model,
@@ -134,8 +138,7 @@ enum DesktopModelSelection {
         }
         for (key, backend) in overview.inference.backends.sorted(by: { $0.key < $1.key })
             where backend.type == "http" && backend.status == "ok" {
-            let host = backend.url.flatMap(URL.init(string:))?.host?.lowercased()
-            let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
+            let local = isOnHost(backend.url)
             let preset = overview.presets.first(where: { $0.id == backend.preset })
             let name = preset?.name ?? key
             let served = (backend.models ?? []).filter { backend.modelRoles?[$0]?.contains(role) == true }
@@ -173,9 +176,13 @@ enum DesktopModelSelection {
         return choices.filter { seen.insert($0.id).inserted }
     }
 
-    /// The model ChatGPT recommends for answers, else its first one.
+    /// A recommendation can only select a model the signed-in runtime offers for answers.
     static func recommendedChatGPTModel(_ codex: CodexBackendStatus) -> String? {
-        codex.modelDetails?.first(where: { $0.recommended == true })?.id ?? codex.models.first
+        guard codex.configured, codex.loggedIn, codex.status == "ok", codex.runtime?.supported == true else { return nil }
+        let candidates = codex.models.filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && codex.modelRoles?[$0]?.contains("agent") == true
+        }
+        return codex.modelDetails?.first(where: { $0.recommended == true && candidates.contains($0.id) })?.id ?? candidates.first
     }
 }
 
@@ -206,7 +213,7 @@ struct DesktopAIReadiness: Equatable {
                 brandId: display.providerId
             )
         }
-        if let codex = overview.inference.codex, codex.loggedIn, codex.status == "ok", codex.runtime?.supported == true,
+        if let codex = overview.inference.codex,
            DesktopModelSelection.recommendedChatGPTModel(codex) != nil {
             return .init(state: .chooseChatGPTModel, provider: "ChatGPT", brandId: "openai")
         }

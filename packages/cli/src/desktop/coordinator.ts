@@ -55,6 +55,7 @@ import {
   desktopSignupPolicy,
   safeBrowserUrl,
   desktopEnrollmentUI,
+  chooseDesktopHome,
 } from "./account-connect.js";
 import {
   desktopCoordinatorDefaults as defaults,
@@ -64,7 +65,12 @@ import {
 import type { DesktopRemovalPlan, DesktopRemovalResult } from "./removal.js";
 import type { DesktopProtocolContext, DesktopProtocolRequest } from "./protocol.js";
 import type { DesktopProfile } from "./environment.js";
-import type { DesktopEnrollmentRole, DesktopEnrollmentUI, DesktopPairing } from "./enrollment.js";
+import type {
+  DesktopEnrollmentRole,
+  DesktopEnrollmentUI,
+  DesktopGatewayChoice,
+  DesktopPairing,
+} from "./enrollment.js";
 import {
   DESKTOP_MIN_FREE_DISK_MB,
   desktopInstallCollects,
@@ -99,7 +105,7 @@ const desktopStoppedState: DesktopState = {
  * the command-line install or a container.
  */
 export const desktopLibraryNotFoundMessage =
-  "The computer that keeps your library must be connected to the same Omnesis account, with its library encrypted. If it uses the command line, run omnesis cloud connect on it.";
+  "If you already have a library, check that it’s encrypted and the computer that keeps it is signed in to the same Omnesis account.";
 const searchModelStorageMessage = `Your library is ready, but this Mac is too full to download its search model safely. Omnesis keeps at least ${Math.round(DESKTOP_MIN_FREE_DISK_MB / 1024)} GB free so your library stays safe. Free up some space, then choose Install search.`;
 
 /** Native views receive verified state; credentials stay on the private bridge and scoped files. */
@@ -112,7 +118,7 @@ export class DesktopCoordinator {
   private transport: DesktopSessionTransport | undefined;
   private transportStartupCleanup?: () => Promise<void>;
   private transportIdentity: string | undefined;
-  private firstHomeOffered = false;
+  private homeChoice?: DesktopState;
   /** The app's own device on this home library, once it has one and this Mac's collector paired. */
   private appDeviceId: string | undefined;
   /** Whether the app's device needs no more work; see `adoptDesktopAppDevice`. */
@@ -285,6 +291,9 @@ export class DesktopCoordinator {
           context.signal.throwIfAborted();
           return this.deps.removeInstall(this.profile, { ...params, signal: context.signal });
         }
+        case "dismissHomeChoice":
+          this.homeChoice = undefined;
+          return await this.status(context.signal);
         case "status":
           return await this.status(context.signal);
         case "prepare":
@@ -419,7 +428,7 @@ export class DesktopCoordinator {
     const retirement = await this.currentLifecycleBlock();
     if (retirement) return retirement;
     const install = await this.deps.readInstall(this.profile);
-    if (!install) return this.firstHomeOffered ? { phase: "chooseHome" } : { phase: "welcome" };
+    if (!install) return this.homeChoice ?? { phase: "welcome" };
     if (install.phase !== "configured" || !(await this.deps.protected(this.profile)))
       return {
         phase: "error",
@@ -652,24 +661,41 @@ export class DesktopCoordinator {
   private async findAndJoin(
     install: DesktopInstall | null,
     relayUrl: string,
-    ui: DesktopEnrollmentUI,
+    ui: ReturnType<typeof desktopEnrollmentUI>,
     context: DesktopProtocolContext,
     collect: boolean | undefined,
   ): Promise<DesktopState> {
+    let selectedHome: DesktopGatewayChoice | undefined;
     if (!install) {
-      const homes = await this.deps.discover({
-        relayUrl,
-        name: this.deps.name(),
-        signal: context.signal,
-        ui,
-      });
+      this.homeChoice = undefined;
+      const homes = await this.deps
+        .discover({
+          relayUrl,
+          name: this.deps.name(),
+          signal: context.signal,
+          ui,
+        })
+        .catch(() => {
+          context.signal.throwIfAborted();
+          throw new DesktopAccountFailure(undefined);
+        });
+      ui.finish();
       if (homes.kind === "no-home") {
-        this.firstHomeOffered = true;
-        return {
-          phase: "chooseHome",
-          message: desktopLibraryNotFoundMessage,
-        };
+        this.homeChoice = { phase: "chooseHome", message: desktopLibraryNotFoundMessage };
+        return this.homeChoice;
       }
+      const selected = await chooseDesktopHome(context, homes.homes, context.signal, true);
+      context.signal.throwIfAborted();
+      if (selected === "createSeparate") {
+        this.homeChoice = { phase: "chooseHome", separateLibrary: true };
+        return this.homeChoice;
+      }
+      if (!selected.online)
+        return {
+          phase: "error",
+          message: "That library is offline. Wake the computer that keeps it and sign in again.",
+        };
+      selectedHome = selected;
       install = await this.deps.prepareInstall(this.profile, {
         mode: "joined",
         totalMemoryBytes: this.deps.memoryBytes(),
@@ -683,7 +709,8 @@ export class DesktopCoordinator {
     // Until the app first joins, a new choice replaces the one an unfinished join recorded.
     if (!interactive && collect !== undefined && desktopInstallCollects(install) !== collect)
       install = await this.deps.setCollecting(this.profile, collect, context.signal);
-    if (!interactive) interactive = await this.enroll("interactive", relayUrl, ui, context);
+    if (!interactive)
+      interactive = await this.enroll("interactive", relayUrl, ui, context, selectedHome);
     if (desktopInstallCollects(install))
       await this.pairCollector(interactive, relayUrl, ui, context);
     else await this.persist("interactive", interactive, context.signal);
@@ -775,9 +802,11 @@ export class DesktopCoordinator {
     relayUrl: string,
     ui: DesktopEnrollmentUI,
     context: DesktopProtocolContext,
+    selectedHome?: DesktopGatewayChoice,
   ): Promise<DesktopPairing> {
     const pairing = await this.deps.enroll({
       role,
+      selectedHome,
       relayUrl,
       name: this.deps.name(),
       deviceKeyFile: join(
@@ -818,6 +847,7 @@ export class DesktopCoordinator {
       return {
         phase: "waiting",
         mode: "joined",
+        pendingSignIn: pairing ? "collector" : "interactive",
         ...(pairing?.homeName ? { homeName: pairing.homeName } : {}),
         message: "Sign in to finish connecting this Mac to your library.",
       };

@@ -100,10 +100,13 @@ final class DesktopAISettingsModel {
         do {
             let fresh: DesktopModelsRead = try await context.request("GET", "admin/models")
             guard context.isCurrent else { return }
+            // Discard an older poll which may still be reading credentials.
+            let mark = UUID()
+            generation = mark
             overview = fresh.overview
             localSetup = fresh.localSetup
             observe(fresh.overview)
-            if let keys = try? await context.perform({ try await $0.admin.listModelCredentials() }), context.isCurrent {
+            if let keys = try? await context.perform({ try await $0.admin.listModelCredentials() }), generation == mark, context.isCurrent {
                 credentials = keys
             }
         } catch {
@@ -206,22 +209,57 @@ final class DesktopAISettingsModel {
         _ = try? await context.perform { try await $0.admin.cancelCodexLogin() }
     }
 
-    /// After signing in: uses ChatGPT's recommended model for answers when nothing else is chosen.
+    var chatGPTRecommendation: String? {
+        guard let codex = overview?.inference.codex else { return nil }
+        return DesktopModelSelection.recommendedChatGPTModel(codex)
+    }
+
+    /// The resolved assignment distinguishes a ChatGPT plan from an OpenAI API key.
+    var chatGPTAnswerModel: String? {
+        guard let overview, overview.inference.allowRemoteInference == true,
+              let display = overview.assignmentDisplays["agent"], display.configured, display.available,
+              let assignment = overview.inference.assignments["agent"], assignment.kind == "codex",
+              let id = assignment.model, let codex = overview.inference.codex,
+              chatGPTRecommendation != nil, codex.models.contains(id), codex.modelRoles?[id]?.contains("agent") == true
+        else { return nil }
+        return id
+    }
+
+    /// Sign-in may fill an empty role, but can never replace an existing answer model.
     func finishChatGPTSignIn() async throws {
         guard let context else { throw CancellationError() }
         let status = try await context.perform { try await $0.admin.refreshCodexBackend() }
         if overview?.assignmentDisplays["agent"]?.configured != true,
            let model = DesktopModelSelection.recommendedChatGPTModel(status) {
+            try await assignFirstChatGPTModel(model, context: context)
+        } else {
+            await reloadAfterWrite()
+        }
+    }
+
+    private func assignFirstChatGPTModel(_ model: String, context: DesktopAPIContext) async throws {
+        do {
             try await context.mutate("POST", "admin/inference/codex/agent", body: ["model": model])
+        } catch DesktopAPIError.refusal(status: 409, code: _, message: _) {
+            // Another device chose a model during sign-in. Keep it and show the actual choice.
         }
         await reloadAfterWrite()
     }
 
-    /// Uses ChatGPT's recommended model for answers.
-    func useChatGPT() async throws {
-        guard let context, let codex = overview?.inference.codex,
-              let model = DesktopModelSelection.recommendedChatGPTModel(codex) else { return }
-        try await context.mutate("POST", "admin/inference/codex/agent", body: ["model": model])
-        await reloadAfterWrite()
+    /// Only the switch confirmation supplies a replacement. Keep initial setup conditional
+    /// on the gateway so a stale empty screen cannot overwrite a choice made elsewhere.
+    func useChatGPT(confirmedReplacement: String? = nil) async throws {
+        guard let context else { throw CancellationError() }
+        guard let model = chatGPTRecommendation else { throw ConnectFailure.noModels }
+        if let confirmedReplacement {
+            guard confirmedReplacement == model else { throw ConnectFailure.noModels }
+            let inference: [String: Any] = ["allowRemoteInference": true, "assignments": ["agent": "codex/" + model]]
+            try await context.mutate("PATCH", "admin/config", body: ["inference": inference])
+            await reloadAfterWrite()
+        } else {
+            try await assignFirstChatGPTModel(model, context: context)
+        }
+        try context.check()
+        guard chatGPTAnswerModel == model else { throw DesktopAPIError.message("Check the current answer model and try again.") }
     }
 }

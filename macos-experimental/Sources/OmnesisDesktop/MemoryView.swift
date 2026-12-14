@@ -13,6 +13,8 @@ struct DesktopMemoryView: View {
     @State private var analyticsAutomatic = true
     @State private var analyticsBudget = "512"
     @State private var residentBytes: Int64?
+    @State private var usageUnavailable = false
+    @State private var usageRequest = UUID()
     @State private var working = false
     @State private var loaded = false
     @State private var restartConfirmation = false
@@ -36,7 +38,9 @@ struct DesktopMemoryView: View {
             usageCard
             DesktopSection(
                 title: "Memory limits",
-                footnote: "Lower limits make search and charts slower. Apps you collect from and private AI models use memory of their own."
+                footnote: "Choose Automatic to let Omnesis set each limit. Lower limits can slow searches and charts. " +
+                    "These limits apply when Omnesis restarts on \(home ? "this Mac" : store.state.homeName ?? "your library computer"). " +
+                    "Local AI models and other apps use memory separately."
             ) {
                 DesktopRowGroup {
                     limitRow(
@@ -94,11 +98,14 @@ struct DesktopMemoryView: View {
 
     @ViewBuilder
     private var usageCard: some View {
-        if let residentBytes {
+        if usageUnavailable {
+            DesktopStatusCard(kind: .attention, title: "Memory use is unavailable", message: "Omnesis will try again automatically.")
+                .accessibilityIdentifier("memory-usage")
+        } else if let residentBytes {
             DesktopStatusCard(
                 kind: .ready,
                 title: "Your library is using \(ByteCountFormatter.string(fromByteCount: residentBytes, countStyle: .memory))",
-                message: home ? "Measured on this Mac just now." : "Measured on \(store.state.homeName ?? "your library computer") just now."
+                message: home ? "Measured on this Mac." : "Measured on \(store.state.homeName ?? "your library computer")."
             )
             .accessibilityIdentifier("memory-usage")
         } else {
@@ -180,10 +187,18 @@ struct DesktopMemoryView: View {
 
     private func readUsage() async {
         guard let context, context.isCurrent else { return }
+        // Returning to the app can trigger another reading while a poll is still running.
+        let request = UUID()
+        usageRequest = request
         do {
             let reading: Vitals = try await context.request("GET", "admin/process-vitals?window=10")
+            guard usageRequest == request, context.isCurrent, !Task.isCancelled else { return }
             residentBytes = reading.memory.current?.rssBytes
+            usageUnavailable = residentBytes == nil
         } catch is CancellationError {} catch {
+            guard usageRequest == request, context.isCurrent, !Task.isCancelled else { return }
+            residentBytes = nil
+            usageUnavailable = true
             DesktopSettingsError.record(error, "Reading memory use failed")
         }
         if !loaded, !working { await load() }

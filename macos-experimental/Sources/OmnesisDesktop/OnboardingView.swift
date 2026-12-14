@@ -10,6 +10,9 @@ import SwiftUI
 struct DesktopOnboardingView: View {
     @Environment(DesktopStore.self) private var store
     @State private var choosingHome = false
+    // Keep both choices when a sign-in window or library picker interrupts the form.
+    @State private var home = DesktopHomeChoiceStep.Home.thisMac
+    @State private var collect = true
     /// Joining a library elsewhere: how this Mac will use it, before signing in finds it.
     @State private var joining = false
     /// A fresh install leads with creating an account; signing in is one click away.
@@ -38,9 +41,14 @@ struct DesktopOnboardingView: View {
         }
         .background(DesktopTheme.canvas)
         .onChange(of: store.state.phase) {
-            guard store.state.phase != .welcome else { return }
+            // Retry can return to the same unprepared form after a directory outage.
+            guard store.state.phase != .welcome, store.state.phase != .error else { return }
             choosingHome = false
             joining = false
+            if store.state.phase == .chooseHome {
+                home = .thisMac
+                accountIntent = .existing
+            }
         }
         .omnesisTheme()
     }
@@ -99,6 +107,8 @@ struct DesktopOnboardingView: View {
         case .account:
             guard let progress = store.accountProgress else { return "" }
             if progress.finished { return "You’re connected" }
+            if progress.role == "collector" { return "Approve collection from this Mac" }
+            if progress.role == "interactive" { return "Approve access to your library" }
             return progress.intent == .find ? "Sign in to find your library" : "Connect your Omnesis account"
         case .question: return RuntimeInteractionView.title(for: store.interaction)
         case .settingUp: return store.setupProgress?.title ?? ""
@@ -114,6 +124,7 @@ struct DesktopOnboardingView: View {
         case .signIn: return DesktopSignInStep.title(policy: store.state.signup?.policy, intent: accountIntent)
         case .preparing: return "Preparing your library"
         case .waiting:
+            if store.state.pendingSignIn != nil { return "Finish connecting this Mac" }
             if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
@@ -124,8 +135,8 @@ struct DesktopOnboardingView: View {
 
     private var subtitle: String? {
         switch current {
-        case .welcome: "Ask questions about your mail, messages and notes. Privately, on your own Mac."
-        case .home: "You can use your library from all your devices, wherever it lives."
+        case .welcome: "Keep your information on one computer and use it across your devices."
+        case .home: "Your library stays on the Mac you choose. Your other devices connect to it."
         case .join: "Your library stays on the computer that keeps it. This Mac connects to it through your Omnesis account."
         case .signIn: store.state.signup?.policy == "closed" ? nil
             : "Your account connects your devices. Your private library stays on the computer where you keep it."
@@ -159,10 +170,22 @@ struct DesktopOnboardingView: View {
             DesktopWelcomeStep(choosingHome: $choosingHome, joining: $joining)
         case .home:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
-            DesktopHomeChoiceStep(back: store.state.phase == .welcome ? { choosingHome = false } : nil) { joining = true }
+            DesktopHomeChoiceStep(choice: $home, back: {
+                choosingHome = false
+                home = .thisMac
+                accountIntent = .create
+                if store.state.phase == .chooseHome { store.command("dismissHomeChoice") }
+            }, signIn: {
+                joining = true
+                if store.state.phase == .chooseHome {
+                    choosingHome = true
+                    accountIntent = .create
+                    store.command("dismissHomeChoice")
+                }
+            })
         case .join:
             if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
-            DesktopJoinStep { joining = false }
+            DesktopJoinStep(collect: $collect) { joining = false }
         case .signIn: DesktopSignInStep(intent: $accountIntent)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()

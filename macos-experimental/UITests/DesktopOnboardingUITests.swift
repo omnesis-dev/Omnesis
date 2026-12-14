@@ -195,11 +195,24 @@ final class DesktopOnboardingUITests: XCTestCase {
         add(attachment)
     }
 
-    func testWelcomeRequiresDiscoveryBeforeCreatingAnotherHome() {
+    func testChoosingAnotherMacExplainsSetupThereAndLetsMeBackOutBeforeSignIn() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.links["find-library"].waitForExistence(timeout: 15))
+        let create = app.buttons["create-library"]
+        XCTAssertTrue(create.waitForExistence(timeout: 15))
+        create.click()
+        let elsewhere = app.descendants(matching: .any)["home-elsewhere"]
+        XCTAssertTrue(elsewhere.waitForExistence(timeout: 5))
+        elsewhere.click()
+        XCTAssertTrue(app.staticTexts["home-elsewhere-guide"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["use-this-mac"].exists)
+        app.buttons["home-elsewhere-sign-in"].click()
+        XCTAssertTrue(app.buttons["join-sign-in"].waitForExistence(timeout: 5))
+        app.buttons["onboarding-back"].click()
+        XCTAssertTrue(app.buttons["home-elsewhere-sign-in"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["use-this-mac"].exists)
+        app.buttons["onboarding-back"].click()
+        XCTAssertTrue(app.links["find-library"].waitForExistence(timeout: 5))
     }
 
     func testFindingALibraryAsksHowThisMacUsesItBeforeSigningIn() {
@@ -211,7 +224,13 @@ final class DesktopOnboardingUITests: XCTestCase {
         let signIn = app.buttons["join-sign-in"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 5), "Choosing comes before any sign-in starts")
         XCTAssertTrue(app.descendants(matching: .any)["join-collect"].exists, "Collecting from this Mac is one choice")
-        XCTAssertTrue(app.descendants(matching: .any)["join-use-only"].exists, "Only using Omnesis here is the other")
+        app.descendants(matching: .any)["join-use-only"].click()
+        let later = app.staticTexts["You can turn on collection later in Settings."]
+        XCTAssertTrue(later.waitForExistence(timeout: 5))
+        app.buttons["onboarding-back"].click()
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        find.click()
+        XCTAssertTrue(later.waitForExistence(timeout: 5), "Returning preserves the choice to keep this Mac’s files out")
         app.buttons["onboarding-back"].click()
         XCTAssertTrue(find.waitForExistence(timeout: 5))
         XCTAssertFalse(signIn.exists)

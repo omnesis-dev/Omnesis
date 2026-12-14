@@ -2364,6 +2364,16 @@
       "reason": "invented private-network fixture for delivery URL validation"
     },
     {
+      "value": "10.42.0.17",
+      "paths": ["packages/collector/src/e2e/desktop-account-lan-fixture.ts"],
+      "reason": "invented private address for the isolated desktop LAN listener"
+    },
+    {
+      "value": "10.42.0.18",
+      "paths": ["packages/collector/src/e2e/desktop-account-lan-fixture.ts"],
+      "reason": "invented private peer in the isolated desktop LAN fixture"
+    },
+    {
       "value": "172.16.0.0",
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",

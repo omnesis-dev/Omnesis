@@ -235,7 +235,7 @@ private struct DesktopAskContent: View {
         } else {
             VStack(spacing: DesktopDesignTokens.Space.regular) {
                 DesktopBrandMark(size: 40)
-                Text("Ask about your information")
+                Text("Ask your library")
                     .font(DesktopDesignTokens.Typography.emptyTitle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("chat-empty-title").accessibilityAddTraits(.isHeader)
                 Text(emptyDescription)
@@ -243,7 +243,7 @@ private struct DesktopAskContent: View {
                     .foregroundStyle(DesktopTheme.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
                 if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, centered: true) }
                 if store.sourcesLoaded, store.sources.isEmpty {
-                    Button("Add a source") { store.destination = .sources }.buttonStyle(DesktopButtonStyle(primary: true))
+                    DesktopSourceSetupAction()
                 }
             }
             .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
@@ -252,14 +252,11 @@ private struct DesktopAskContent: View {
     }
 
     private var emptyDescription: String {
-        guard store.sourcesLoaded
-        else {
-            return "Ask about anything in your library. Omnesis answers from your own information and shows where each fact came from."
-        }
-        if store.sources.isEmpty {
+        if store.sourcesLoaded, store.sources.isEmpty {
+            if store.state.usesLibraryOnly { return DesktopSourceSetupAction.useOnlyMessage }
             return "Add your first source to give Omnesis information to search. Your originals stay where they are."
         }
-        return "Ask about anything in your library. Omnesis answers from your own information and shows where each fact came from."
+        return "Try “What did I agree to last week?” You can open the sources behind each answer."
     }
 
     private var transcript: some View {

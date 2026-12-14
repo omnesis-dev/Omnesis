@@ -24,7 +24,7 @@ final class DesktopCollectingTests: XCTestCase {
     func testJoiningOffersCollectingOrOnlyUsingBeforeSignIn() async throws {
         let store = DesktopStore.preview()
         try await DesktopSnapshotRenderer.render(
-            DesktopJoinStep(back: {}).environment(store).frame(width: 600).padding(48),
+            DesktopJoinStep(collect: .constant(true), back: {}).environment(store).frame(width: 600).padding(48),
             name: "join-choice", size: CGSize(width: 720, height: 520)
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Also collect from this Mac", in: view))
@@ -41,11 +41,12 @@ final class DesktopCollectingTests: XCTestCase {
         let store = DesktopStore.preview()
         store.state = DesktopState(
             phase: .chooseHome,
-            message: "The computer that keeps your library must be connected to the same Omnesis account, with its library encrypted. If it uses the command line, run omnesis cloud connect on it."
+            message: "If you already have a library, check that it’s encrypted and the computer that keeps it is signed in to the same Omnesis account."
         )
         try await DesktopSnapshotRenderer.render(DesktopRootView().environment(store), name: "join-library-not-found", size: Self.size) { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("home-not-found", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("omnesis cloud connect", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("omnesis cloud connect", in: view))
         }
     }
 
@@ -184,6 +185,27 @@ final class DesktopCollectingTests: XCTestCase {
             DesktopSettingsView().environment(joined), name: "settings-general-joined-no-portal", size: CGSize(width: 720, height: 760)
         ) { view in
             XCTAssertNil(try? DesktopAccessibilityDriver.element("settings-open-portal", in: view))
+        }
+    }
+
+    func testSourceActionOpensTheRightPageWithoutLeavingTheCurrentPlace() async throws {
+        for collecting in [false, true] {
+            let store = try joinedStore(collecting: collecting)
+            let navigator = DesktopLibraryNavigator()
+            store.destination = .search
+            try await DesktopSnapshotRenderer.render(
+                DesktopSourceSetupAction().environment(store).environment(\.desktopLibraryNavigator, navigator),
+                name: collecting ? "library-source-action" : "library-collect-action", size: CGSize(width: 320, height: 100)
+            ) { view in
+                let action = try DesktopAccessibilityDriver.element("library-source-setup", in: view)
+                XCTAssertEqual(action.accessibilityLabel(), collecting ? "Add a source" : "Collect from This Mac")
+                try DesktopAccessibilityDriver.press("library-source-setup", in: view)
+                guard case .place(let page) = navigator.path.last else { return XCTFail("Expected an in-window page") }
+                XCTAssertEqual(page.id, collecting ? "add-source" : "collect-here")
+                navigator.back(from: .place(page))
+                XCTAssertTrue(navigator.path.isEmpty)
+                XCTAssertEqual(store.destination, .search)
+            }
         }
     }
 

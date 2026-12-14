@@ -13,7 +13,7 @@ struct DesktopPolicyReviewView: View {
 
     var body: some View {
         DesktopPage(title: "Review changes", subtitle: model.name, width: DesktopDesignTokens.Layout.readingWidth) {
-            Text("Red lines will be removed and green lines added. Changed characters are emphasized.")
+            Text("Check what assistants may share in answers. Lines marked + will be added. Lines marked − will be removed.")
                 .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
             DesktopPolicyDiffView(before: model.document?.policy ?? "", after: model.draft)
             DesktopSection(title: "Who this changes") {
@@ -21,7 +21,7 @@ struct DesktopPolicyReviewView: View {
                     DesktopLoadingRows(count: 1)
                 } else if let affected = model.affected(), !model.accessFailed {
                     if !affected.isEmpty {
-                        Text("Saving changes privacy review at once for:")
+                        Text("The updated policy applies to these assistants and access levels as soon as you save.")
                             .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
                     }
                     DesktopPolicyAffectedList(affected: affected)

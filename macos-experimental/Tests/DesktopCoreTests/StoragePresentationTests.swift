@@ -53,6 +53,17 @@ final class StoragePresentationTests: XCTestCase {
         XCTAssertFalse(pending.outcome.contains("complete"))
     }
 
+    func testStorageAdviceDistinguishesDiskPressureFromQuota() throws {
+        func advice(_ reasons: [String]) throws -> String {
+            let data = try JSONSerialization.data(withJSONObject: ["state": "blocked", "reasons": reasons])
+            return try JSONDecoder().decode(DesktopStorageSnapshot.Pressure.self, from: data).nextStep
+        }
+        XCTAssertTrue(try advice(["quota"]).contains("Raise the library limit"))
+        XCTAssertTrue(try advice(["disk-used"]).contains("Free up space"))
+        XCTAssertTrue(try advice(["disk-reserve", "quota"]).contains("Free up disk space and check the library limit"))
+        XCTAssertFalse(try advice([]).contains("Raise"))
+    }
+
     func testUnknownMeasurementNeverBecomesZero() throws {
         let snapshot = try JSONDecoder().decode(
             DesktopStorageSnapshot.self,

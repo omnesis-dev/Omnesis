@@ -155,6 +155,22 @@ final class DesktopStatusMenuTests: XCTestCase {
         XCTAssertEqual(controller.menu.item(withTitle: "Open Omnesis")?.isEnabled, true)
     }
 
+    func testQuitOnAMacThatOnlyUsesTheLibraryNeverClaimsToCollect() async throws {
+        let (store, session) = try await readyStore(Probe())
+        defer { session.invalidateAndCancel() }
+        store.state = DesktopState(
+            phase: .ready, mode: "joined", connection: store.state.connection, encrypted: true,
+            installationId: store.state.installationId, collecting: false
+        )
+        let controller = try DesktopStatusMenu(store: store, actions: Probe().actions, pause: isolatedPause())
+        controller.install()
+        defer { controller.invalidate() }
+        controller.menuNeedsUpdate(controller.menu)
+        let labels = controller.menu.items.compactMap { $0.accessibilityLabel() }
+        XCTAssertTrue(labels.contains("Your library stays on the other computer."))
+        XCTAssertFalse(labels.contains("Collecting keeps running after you quit."))
+    }
+
     func testActualMenuActionsUseTheirCallbacksAndRecheckAvailabilityAtDispatch() async throws {
         let probe = Probe()
         let (store, session) = try await readyStore(probe)

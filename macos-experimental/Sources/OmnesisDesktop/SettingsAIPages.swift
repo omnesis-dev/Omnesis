@@ -15,15 +15,13 @@ struct DesktopChatGPTSignInPage: View {
     @State private var flow: CodexLoginFlow?
     @State private var starting = false
     @State private var problem: String?
-    @State private var finished = false
+    @State private var replacement: String?
     @State private var confirmingSignOut = false
-    @State private var openedBrowser = false
     @StateObject private var actions = DesktopActionRunner()
 
     init(model: DesktopAISettingsModel, initialFlow: CodexLoginFlow? = nil) {
         self.model = model
         _flow = State(initialValue: initialFlow)
-        _openedBrowser = State(initialValue: initialFlow != nil)
     }
 
     private var signedIn: Bool {
@@ -40,7 +38,8 @@ struct DesktopChatGPTSignInPage: View {
                 pending(flow)
             } else if signedIn {
                 signedInCard
-                if finished { DesktopInlineNotice(tone: .success, text: "You’re signed in. Omnesis now answers with ChatGPT.") }
+                if let problem { DesktopInlineNotice(tone: .error, text: problem) }
+                if case let .failed(message) = actions.phase("use") { DesktopInlineNotice(tone: .error, text: message) }
                 if case let .failed(message) = actions.phase("sign-out") { DesktopInlineNotice(tone: .error, text: message) }
             } else {
                 DesktopStatusCard(kind: problem == nil ? .off : .attention, title: problem == nil ? "Not signed in" : "Sign-in didn’t finish",
@@ -54,6 +53,16 @@ struct DesktopChatGPTSignInPage: View {
             }
         }
         .task(id: flow?.id) { await waitForSignIn() }
+        .confirmationDialog(
+            "Switch to ChatGPT for answers?",
+            isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
+            presenting: replacement
+        ) { id in
+            Button("Use ChatGPT") { useForAnswers(replacingWith: id) }
+                .accessibilityIdentifier("chatgpt-confirm-switch")
+        } message: { _ in
+            Text("ChatGPT will replace your current model and receive what it needs to answer your questions. Other AI services you chose may also receive information.")
+        }
         .confirmationDialog("Sign out of ChatGPT?", isPresented: $confirmingSignOut) {
             Button("Sign out", role: .destructive) { signOut() }
                 .accessibilityIdentifier("chatgpt-sign-out-confirm")
@@ -100,21 +109,28 @@ struct DesktopChatGPTSignInPage: View {
         }
     }
 
+    private var answerStatus: String {
+        if let id = model.chatGPTAnswerModel { return "Answering with \(id)." }
+        if model.chatGPTRecommendation == nil { return "No ChatGPT model is available for answers right now." }
+        if let display = model.overview?.assignmentDisplays["agent"], display.configured {
+            return "Your chosen answer model is still \(display.modelName)."
+        }
+        return "ChatGPT is ready to use."
+    }
+
     private var signedInCard: some View {
-        let display = model.overview?.assignmentDisplays["agent"]
-        let usesChatGPT = display?.configured == true && display?.providerId == "openai"
-            && (model.overview?.inference.assignments["agent"]?.kind == "codex" || display?.providerLabel == "ChatGPT")
-        return DesktopStatusCard(
-            kind: .ready,
+        DesktopStatusCard(
+            kind: model.chatGPTRecommendation == nil ? .attention : .ready,
             title: "Signed in to ChatGPT",
-            message: usesChatGPT ? "Answering with \(display?.modelName ?? "ChatGPT")." : "ChatGPT is ready to use."
+            message: answerStatus
         ) {
-            if !usesChatGPT {
-                DesktopActionButton(title: "Use for answers", workingTitle: "Setting up…", doneTitle: "In use", primary: true) {
-                    try await DesktopSettingsError.explained("Omnesis couldn’t start using ChatGPT. Try again.") {
-                        try await model.useChatGPT()
-                    }
+            if model.chatGPTAnswerModel == nil, let id = model.chatGPTRecommendation {
+                Button(actions.isWorking("use") ? "Setting up…" : "Use for answers") {
+                    if model.overview?.assignmentDisplays["agent"]?.configured == true { replacement = id }
+                    else { useForAnswers() }
                 }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .disabled(actions.isWorking("use") || actions.isWorking("sign-out"))
                 .accessibilityIdentifier("chatgpt-use-for-answers")
             }
             if actions.isWorking("sign-out") {
@@ -129,10 +145,20 @@ struct DesktopChatGPTSignInPage: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("More actions for ChatGPT")
+                    .disabled(actions.isWorking("use"))
                     .accessibilityIdentifier("chatgpt-actions")
             }
         }
         .accessibilityIdentifier("chatgpt-signed-in")
+    }
+
+    private func useForAnswers(replacingWith id: String? = nil) {
+        problem = nil
+        actions.run("use") {
+            try await DesktopSettingsError.explained("Omnesis couldn’t start using ChatGPT. Check your answer model and try again.") {
+                try await model.useChatGPT(confirmedReplacement: id)
+            }
+        }
     }
 
     private func start() async {
@@ -142,8 +168,7 @@ struct DesktopChatGPTSignInPage: View {
         do {
             let started = try await model.startChatGPTSignIn()
             flow = started
-            if !openedBrowser, let link = started.verificationUri, let url = URL(string: link) {
-                openedBrowser = true
+            if let link = started.verificationUri, let url = URL(string: link) {
                 store.openBrowser(url)
             }
         } catch is CancellationError {} catch {
@@ -162,7 +187,6 @@ struct DesktopChatGPTSignInPage: View {
                 case "pending": continue
                 case "complete":
                     try await model.finishChatGPTSignIn()
-                    finished = true
                     flow = nil
                 default:
                     DesktopSettingsError.record(DesktopAPIError.message(current?.reason ?? "no sign-in"), "ChatGPT sign-in ended")
@@ -180,7 +204,8 @@ struct DesktopChatGPTSignInPage: View {
     /// shows the work while it runs and the reason when it fails.
     private func signOut() {
         guard model.context?.isCurrent == true else { return }
-        finished = false
+        actions.clear("use")
+        problem = nil
         actions.run("sign-out") {
             try await DesktopSettingsError.explained("Omnesis couldn’t sign out of ChatGPT. Try again.") {
                 try await model.signOutOfChatGPT()

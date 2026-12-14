@@ -30,13 +30,13 @@
 
     <meta
       name="description"
-      content="The Mac, iOS and Android apps: getting the Mac app from the releases page and the phone apps from the App Store and Google Play or their betas through TestFlight and Google Play testing, account setup, pairing, sources, chat, search, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and troubleshooting."
+      content="The Mac, iOS and Android apps: installing the Mac app and the phone apps from the App Store and Google Play or their betas through TestFlight and Google Play testing, account setup, pairing, sources, chat, search, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and troubleshooting."
     />
     <link rel="canonical" href="https://omnesis.dev/docs/apps" />
     <meta property="og:title" content="Apps — Omnesis Docs" />
     <meta
       property="og:description"
-      content="The Mac, iOS and Android apps: getting the Mac app from the releases page and the phone apps from the App Store and Google Play or their betas through TestFlight and Google Play testing, account setup, pairing, sources, chat, search, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and troubleshooting."
+      content="The Mac, iOS and Android apps: installing the Mac app and the phone apps from the App Store and Google Play or their betas through TestFlight and Google Play testing, account setup, pairing, sources, chat, search, Tasks, phone-only sources such as Apple Health and Health Connect, voice and quick capture, and troubleshooting."
     />
     <meta property="og:image" content="https://omnesis.dev/og-image.png" />
     <meta property="og:type" content="website" />
@@ -168,15 +168,20 @@
 
         <h2 id="mac">Mac application</h2>
         <p>
-          Download the signed disk image for your Mac's processor from the
-          <a href="https://github.com/omnesis-dev/Omnesis/releases">Omnesis releases page</a>, drag
-          the app into Applications, then open it. Sign in to your Omnesis account, or create one
-          with an invitation where required. For a new library, choose the Mac that will keep it. A
-          desktop Mac that stays powered on is a useful choice; follow the
-          <a href="install#mac-server">Mac sleep settings steps</a> so your other devices can use it
-          while its display is off. A library the app keeps listens only on this Mac and is reached
-          through your account's encrypted connection; it does not announce itself on the local
-          network.
+          The Mac app is experimental. Only install a signed Mac disk image for your processor. If
+          the <a href="https://github.com/omnesis-dev/Omnesis/releases">Omnesis release</a>
+          includes one, open it and drag Omnesis into Applications. The command-line installer
+          installs a separate service without the Mac app.
+        </p>
+        <p>
+          If you already use Omnesis, choose <strong>Sign in to Omnesis</strong> and select your
+          existing library. To create your first library, choose the Mac that will keep it. You need
+          an account and, where required, an invitation. A desktop Mac that stays powered on is a
+          useful choice; follow the <a href="install#mac-server">Mac sleep settings steps</a> so
+          your other devices can use it while its display is off. After you link your account, the
+          app announces the library on the local network using Bonjour. Paired Macs prefer a
+          verified local connection and can switch to the encrypted relay when you leave the
+          network. You can decline Local Network access and still use the relay.
         </p>
         <p>
           The Mac app can be used in three ways. It can keep the library. It can join a library kept
@@ -200,9 +205,9 @@
         </p>
         <p>
           To collect from a Mac or Linux computer that won't run the app, add another computer on
-          the Devices page. Besides the one-time code, that page shows an install command with your
-          library's address. Run it on that computer and enter the code when the installer asks for
-          it; the code never appears on the command line.
+          the Devices page and choose the command-line option. Besides the one-time code, that page
+          shows an install command with your library's address. Run it on that computer and enter
+          the code when the installer asks for it; the code never appears on the command line.
         </p>
         <p>
           Setup remains incomplete until automatic startup and the permissions needed by your chosen
@@ -234,13 +239,23 @@
           use your library's confirmed public address. Setting up a chat provider is optional:
           Settings → AI explains what the provider receives and offers the authentication methods
           your library supports. A ChatGPT sign-in is offered only when its supported runtime is
-          available. Search does not require a cloud chat provider.
+          available. Search does not require a cloud chat provider. Settings → Privacy lists the
+          external AI services assigned to your tasks, including those you can only view on the Mac.
+          This shows which services may receive information under the current settings.
         </p>
         <p>
           Ask Omnesis from Spotlight or Siri: type <strong>Ask Omnesis</strong> in Spotlight, or say
           <strong>“Ask Omnesis”</strong> to Siri, which asks what you want to know. The Mac app
-          opens and sends your question in a new conversation; a question asked while the library is
-          still starting, or before an AI model is chosen, is kept and sent once it can be answered.
+          opens a new conversation. If your library or chat model is still getting ready, the app
+          waits up to two minutes to send your question automatically. After that, you can review
+          the question and send it yourself. Keep the app open while you wait.
+        </p>
+        <p>
+          In <strong>Tell Omnesis</strong>, you can open older notes and return to an unfinished
+          note after visiting another page. Drafts and failed submissions stay in memory for the
+          current connection. If a save fails while you write another note, retry the previous note
+          or discard its local copy before saving the new draft. Discarding a retry leaves any copy
+          already in your library intact. Save your note before quitting or switching libraries.
         </p>
         <p>
           Assistant setup distinguishes saved permission, sign-in and a connection that has reached
@@ -254,19 +269,33 @@
           sign-in is unchanged.
         </p>
         <p>
+          Settings → Storage shows library usage and the size limit in GiB. If collection pauses,
+          check whether the library has reached its limit or the disk is low on space. Raising the
+          limit cannot override the disk’s free-space reserve.
+        </p>
+        <p>
+          In Settings → Backups, choose Save copy beside a backup or export to keep a copy
+          elsewhere. If you see Encryption unverified, treat the file as readable and store it
+          somewhere private. After you apply a backup or return to the previous library, start
+          Omnesis to verify that the library opens with encryption enabled.
+        </p>
+        <p>
           Settings includes storage, backups, memory and recovery protection. Appearance follows
           macOS by default; Settings → General offers System, Light and Dark and applies changes to
           open windows. For an app-hosted library, a memory-budget change takes effect after
-          restarting its home Mac. A source-installed gateway keeps its ordinary service, backup and
-          recovery workflows. Closing a window leaves Omnesis open. Collection still requires source
-          access and a working background connection. Automatic startup requires macOS approval;
-          setup stays incomplete until that approval is confirmed. Stopping and removing Omnesis are
-          both in Settings → General. Stop Omnesis on this Mac stops its background operation; while
-          a library kept on this Mac is stopped, your phone, the browser extension and your
-          assistants cannot reach it, and it stays stopped until you choose Start Omnesis or open
-          Omnesis again. Remove Omnesis first reviews what will be kept: preserving the library is
-          the default, and erasing it requires a separate confirmation. Keep a backup and recovery
-          protection before erasing a library you need.
+          restarting the library on its home Mac. If a memory reading fails, the app hides the old
+          reading and retries automatically. A source-installed gateway keeps its ordinary service,
+          backup and recovery workflows. Closing a window leaves Omnesis open. Collection still
+          requires source access and a working background connection. Automatic startup requires
+          macOS approval; setup stays incomplete until that approval is confirmed. Stopping and
+          removing Omnesis are both in Settings → General. Stop Omnesis on this Mac stops its
+          background operation; while a library kept on this Mac is stopped, your phone, the browser
+          extension and your assistants cannot reach it, and it stays stopped until you choose Start
+          Omnesis or open Omnesis again. Remove Omnesis first reviews what will be kept: preserving
+          the library is the default, and erasing it requires a separate confirmation. Keep a backup
+          and recovery protection before erasing a library you need. Erasing removes the local
+          library and saved connections. Original files, application caches and logs can remain on
+          this Mac.
         </p>
         <p>
           After restoring the app from Trash, open Omnesis and choose Retry if its background

@@ -24,6 +24,9 @@ struct DesktopSetupChecklist: View {
     }
 
     var body: some View {
+        let localCount = store.localCollectionSources.count
+        let localDetail = sourceDetail(localCount)
+        let phone = phoneStatus
         DesktopPage(title: "Setup", width: DesktopDesignTokens.Layout.readingWidth) {
             hero
             if let connected = store.accountConnected, !store.requiredSetupReady { DesktopAccountConnectedNote(progress: connected) }
@@ -31,16 +34,17 @@ struct DesktopSetupChecklist: View {
             DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { _, _ in
                 store.destination = .people
             }
-            DesktopSection(title: "Next") {
+            DesktopSection(title: "Optional steps") {
                 DesktopTileGrid(minimum: 150) {
                     // A Mac that only uses its library has nothing of its own to add.
                     if !store.state.usesLibraryOnly {
                         DesktopIconTile(
                             title: "Add your sources",
-                            detail: sourceDetail,
+                            detail: localDetail,
                             art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
-                            selected: !store.sources.isEmpty
+                            selected: localCount > 0
                         ) { store.destination = .sources }
+                            .accessibilityValue(localDetail)
                             .accessibilityIdentifier("setup-sources")
                     }
                     DesktopIconTile(
@@ -55,13 +59,14 @@ struct DesktopSetupChecklist: View {
                     .accessibilityIdentifier("setup-models")
                     DesktopIconTile(
                         title: "Connect your phone",
-                        detail: phoneDetail,
+                        detail: phone.detail,
                         art: DesktopIdentityArt(symbol: "iphone"),
-                        selected: phones.contains { $0.online == true && $0.needsPairing != true }
+                        selected: phone.connected
                     ) { store.destination = .devices }
+                        .accessibilityValue(phone.detail)
                         .accessibilityIdentifier("setup-iphone")
                     DesktopIconTile(
-                        title: "Use in an assistant",
+                        title: "Connect an assistant",
                         detail: assistantDetail,
                         art: DesktopIdentityArt(symbol: "link"),
                         selected: { if case .reached = assistantStatus.progress { return true }
@@ -101,7 +106,7 @@ struct DesktopSetupChecklist: View {
             DesktopStatusCard(
                 kind: .ready,
                 title: "You’re all set",
-                message: store.state.usesLibraryOnly ? "Your library is ready to use on this Mac." : "Omnesis is collecting on this Mac."
+                message: "Your library is ready to use on this Mac."
             )
                 .accessibilityIdentifier("setup-hero")
         } else if store.requiredSetupNeedsAction {
@@ -120,24 +125,26 @@ struct DesktopSetupChecklist: View {
         store.devices.filter { ($0.revokedAt == nil || $0.needsPairing == true) && ["ios", "android"].contains($0.kind) }
     }
 
-    private var sourceDetail: String {
-        let count = store.sources.count
+    private func sourceDetail(_ count: Int) -> String {
         if count == 0 { return "Mail, messages, notes and more" }
-        return count == 1 ? "1 source" : "\(count) sources"
+        return count == 1 ? "1 source on this Mac" : "\(count) sources on this Mac"
     }
 
     private var modelDetail: String {
-        guard let model else { return "Choose an AI model" }
+        guard let model else { return "Choose a model for Ask" }
         if model.configured, model.available { return "\(model.providerLabel) · \(model.modelName)" }
         if model.configured { return "Your model needs you" }
-        return "Choose an AI model"
+        return "Choose a model for Ask"
     }
 
-    private var phoneDetail: String {
-        if phones.contains(where: { $0.needsPairing == true }) { return "Your phone needs to reconnect" }
-        if phones.contains(where: { $0.online == true }) { return "Connected" }
-        if !phones.isEmpty { return "Paired, not online now" }
-        return "Take your library with you"
+    private var phoneStatus: (detail: String, connected: Bool) {
+        let devices = phones
+        if devices.contains(where: { $0.needsPairing == true }) {
+            return (devices.count == 1 ? "Your phone needs to reconnect" : "A phone needs to reconnect", false)
+        }
+        if devices.contains(where: { $0.online == true }) { return ("Connected", true) }
+        if !devices.isEmpty { return ("Paired, not online now", false) }
+        return ("Take your library with you", false)
     }
 
     private var assistantDetail: String {

@@ -5,6 +5,25 @@ import AppKit
 import Omnesis
 import SwiftUI
 
+/// A compact alternative to an icon tile for secondary choices on connection pages.
+/// A row uses a tap gesture. Keep the same keyboard activation as the primary tiles.
+struct DesktopConnectionChoice: View {
+    let title: String
+    let detail: String
+    let art: DesktopIdentityArt
+    let action: () -> Void
+
+    var body: some View {
+        DesktopListRow(title: title, detail: detail, art: art, action: action)
+            .focusable()
+            .onKeyPress(keys: [.space, .return], phases: .down) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                action()
+                return .handled
+            }
+    }
+}
+
 /// One assistant connection as the page lists it.
 struct DesktopAssistantEntry: Identifiable {
     let id: String
@@ -109,10 +128,16 @@ struct DesktopAssistantsView: View {
             connected
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
                 DesktopTileGrid(minimum: 190) {
-                    ForEach(DesktopAssistantKind.allCases) { kind in
+                    ForEach(DesktopAssistantKind.allCases.filter(\.isChatApp)) { kind in
                         DesktopIconTile(title: kind.title, detail: kind.detail, art: marks.art(kind.mark)) { connecting = kind }
                             .accessibilityIdentifier("connect-assistant-\(kind.rawValue)")
                     }
+                }
+            }
+            DesktopSection(title: "Developer tools and other assistants") {
+                DesktopRowList(items: DesktopAssistantKind.allCases.filter { !$0.isChatApp }) { kind in
+                    DesktopConnectionChoice(title: kind.title, detail: kind.detail, art: marks.art(kind.mark), action: { connecting = kind })
+                        .accessibilityIdentifier("connect-assistant-\(kind.rawValue)")
                 }
             }
             DesktopSection(title: "Privacy") {
@@ -184,7 +209,7 @@ struct DesktopAssistantsView: View {
         } else if connections.overview == nil {
             DesktopLoadingRows(count: 2)
         } else if !entries.isEmpty {
-            DesktopSection(title: "Connected") {
+            DesktopSection(title: "Your assistants") {
                 DesktopRowList(items: entries) { entry in
                     DesktopListRow(
                         title: entry.name,
@@ -268,6 +293,12 @@ struct DesktopConnectAssistantView: View {
     @State private var connections = DesktopConnections()
     @State private var authorization = DesktopAgentAuthorization()
     @State private var status = DesktopAssistantConnections()
+    @State private var retry = 0
+    private struct AddressRequest: Equatable {
+        let contextID: UInt64?
+        let retry: Int
+    }
+
     /// The pairing code an agent that installs the Omnesis plugin joins with, made when the page opens.
     @State private var pairing = DesktopCodePairing()
 
@@ -289,6 +320,12 @@ struct DesktopConnectAssistantView: View {
                     authorization: authorization,
                     context: context
                 )
+            } else if connections.waitingForAddress {
+                DesktopStatusCard(
+                    kind: .working,
+                    title: connections.readiness == .settingUp ? "Setting up your secure address…" : "Reconnecting to Omnesis…",
+                    message: "Setup continues here automatically."
+                )
             } else if let mcp = connections.mcpURL {
                 if waiting == nil {
                     addStep(mcp)
@@ -299,24 +336,25 @@ struct DesktopConnectAssistantView: View {
             } else if connections.failure == nil {
                 DesktopLoadingRows(count: 3)
             }
-            if let failure = authorization.failure ?? connections.failure {
+            if let failure = authorization.failure {
                 DesktopInlineFailure(message: failure)
+            } else if let failure = connections.failure, !connections.waitingForAddress {
+                DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { retry += 1 })
             }
         }
-        .task(id: context?.id) {
+        .task(id: AddressRequest(contextID: context?.id, retry: retry)) {
+            await pairing.follow(context)
             guard let context else { return }
-            await connections.load(context: context)
-            if let waiting, let overview = connections.overview, let mcp = connections.mcpURL {
+            await connections.loadReadyAddress(context: context)
+            guard context.isCurrent, !Task.isCancelled, let mcp = connections.mcpURL else { return }
+            if let waiting, let overview = connections.overview {
                 authorization.requestLookup(id: waiting.id, context: context, overview: overview, expectedResource: mcp)
+            } else if kind.pairs, waiting == nil, pairing.code == nil {
+                await pairing.create(kind: "agent", repairDeviceId: nil, context: context)
             }
         }
         .task(id: authorization.decision == .approved) {
             if authorization.decision == .approved { await status.observe(context) }
-        }
-        .task(id: context?.id) {
-            guard kind.pairs, waiting == nil, let context else { return }
-            await pairing.follow(context)
-            if pairing.code == nil { await pairing.create(kind: "agent", repairDeviceId: nil, context: context) }
         }
         .onDisappear { Task { await pairing.close() } }
     }
@@ -326,7 +364,9 @@ struct DesktopConnectAssistantView: View {
             if kind == .chatgpt {
                 DesktopChatGPTInstructions(mcpURL: mcp)
             } else if kind.pairs, pairing.code == nil {
-                if let failure = pairing.failure { DesktopInlineFailure(message: failure) } else { DesktopLoadingRows(count: 2) }
+                if let failure = pairing.failure {
+                    DesktopInlineFailure(message: failure, retryTitle: "Try again", retry: { retry += 1 })
+                } else { DesktopLoadingRows(count: 2) }
             } else {
                 DesktopAssistantSteps(
                     steps: steps,

@@ -90,15 +90,42 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
         return store
     }
 
+    private func assertVisibleSearch(in hosting: NSView) throws {
+        let window = try XCTUnwrap(hosting.window)
+        let bounds = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+        for id in ["library-search-input", "library-search-submit"] {
+            let frame = try DesktopAccessibilityDriver.element(id, in: hosting).accessibilityFrame()
+            XCTAssertFalse(frame.isEmpty)
+            XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), "\(id) must be inside the content area")
+        }
+    }
+
+    func testSearchWithManySourcesKeepsTheQueryInReach() async throws {
+        let store = try readyStore()
+        store.destination = .search
+        let sources = (1 ... 80).map { number in
+            ["id": "example-\(number):notes", "type": "Example notebook \(number)", "accountId": "Example", "deviceId": "fixture-device",
+             "enabled": true] as [String: Any]
+        }
+        store.sources = try JSONDecoder().decode([DesktopSource].self, from: JSONSerialization.data(withJSONObject: sources))
+        try await DesktopSnapshotRenderer.renderVisibleWindow(
+            DesktopRootView().environment(store), name: "search-many-sources", size: CGSize(width: 860, height: 600)
+        ) { hosting in
+            try self.assertVisibleSearch(in: hosting)
+            _ = try DesktopAccessibilityDriver.element("library-search-filters-scroll", in: hosting)
+        }
+    }
+
     func testEveryLibraryDestinationNamesEveryControl() async throws {
         for destination in DesktopStore.Destination.allCases {
             let store = try readyStore()
             store.destination = destination
             try await DesktopSnapshotRenderer.render(
-                DesktopRootView().environment(store),
+                DesktopRootView().environment(store).frame(width: 1080, height: 740, alignment: .topLeading),
                 name: "accessibility-library-\(destination)",
                 size: CGSize(width: 1080, height: 740)
             ) { hosting in
+                if destination == .search { try self.assertVisibleSearch(in: hosting) }
                 XCTAssertGreaterThan(try self.namedControlCount(in: hosting), 3, "The \(destination) screen rendered its controls")
                 let unnamed = try self.unnamedControls(in: hosting)
                 XCTAssertEqual(unnamed, [], "Unnamed controls on \(destination): \(unnamed.joined(separator: "; "))")

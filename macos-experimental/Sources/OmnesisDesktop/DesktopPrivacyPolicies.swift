@@ -77,7 +77,7 @@ struct DesktopPrivacyPoliciesView: View {
         DesktopPage(title: "Privacy policies",
                     subtitle: "Before an answer leaves your library, Omnesis checks it against the policy its assistant uses.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
-            if model.loaded, model.failure == nil {
+            if model.loaded, model.failure == nil, !model.listing.isEmpty {
                 Button { creating = true } label: { Label("New policy", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("policies-new")
             }
@@ -91,6 +91,7 @@ struct DesktopPrivacyPoliciesView: View {
                 DesktopEmptyState(symbol: "hand.raised", title: "No privacy policies yet",
                                   message: "An assistant can receive reviewed answers only once a policy exists.") {
                     Button("New policy") { creating = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("policies-new")
                 }
             } else {
                 DesktopRowList(items: model.listing) { family in row(family) }

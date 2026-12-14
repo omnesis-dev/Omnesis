@@ -16,6 +16,7 @@ struct DesktopBackupsView: View {
     @State private var exportStatus: GenerationStatus?
     @State private var loaded = false
     @State private var creating = false
+    @State private var readProblem: String?
     @State private var problem: String?
     @State private var saving: DesktopArtifact?
     @State private var downloadID: UUID?
@@ -51,7 +52,7 @@ struct DesktopBackupsView: View {
             DesktopSection(title: "Saved backups and exports", footnote: savedFootnote) {
                 if artifacts.isEmpty {
                     DesktopRowGroup {
-                        DesktopSettingsRow(title: loaded ? "Nothing saved yet" : "Loading…", symbol: "tray")
+                        DesktopSettingsRow(title: readProblem != nil ? "Saved files unavailable" : loaded ? "Nothing saved yet" : "Loading…", symbol: "tray")
                     }
                 } else {
                     DesktopRowGroup {
@@ -129,7 +130,10 @@ struct DesktopBackupsView: View {
     @ViewBuilder
     private var statusCard: some View {
         let latest = artifacts.filter { $0.kind == "backup" }.max { ($0.createdDate ?? .distantPast) < ($1.createdDate ?? .distantPast) }
-        if backupStatus?.running == true {
+        if let readProblem {
+            DesktopStatusCard(kind: .attention, title: "Backup status is unavailable", message: readProblem)
+                .accessibilityIdentifier("backup-status")
+        } else if backupStatus?.running == true {
             DesktopStatusCard(kind: .working, title: "Backing up your library…", message: "You can keep using Omnesis.")
                 .accessibilityIdentifier("backup-status")
         } else if let result = backupStatus?.lastResult, !result.ok {
@@ -137,11 +141,16 @@ struct DesktopBackupsView: View {
                 backUpButton("Try again")
             }
             .accessibilityIdentifier("backup-status")
+        } else if let latest, !latest.valid {
+            DesktopStatusCard(kind: .attention, title: "Omnesis couldn’t check the latest backup", message: "Make another backup before relying on this copy.") {
+                backUpButton("Back up now")
+            }
+            .accessibilityIdentifier("backup-status")
         } else if let latest {
             DesktopStatusCard(
-                kind: .ready,
-                title: "Backed up \(latest.createdDate.map { $0.formatted(.relative(presentation: .named)) } ?? "")",
-                message: "\(ByteCountFormatter.string(fromByteCount: latest.bytes, countStyle: .file)) · \(latest.encrypted ? "Encrypted" : "Not fully encrypted")"
+                kind: latest.requiresReadableContentConsent || latest.createdDate == nil ? .attention : .ready,
+                title: Self.backupTitle(latest.createdDate),
+                message: Self.fileDetails(latest)
             ) { backUpButton("Back up now") }
                 .accessibilityIdentifier("backup-status")
         } else if loaded {
@@ -153,6 +162,19 @@ struct DesktopBackupsView: View {
             DesktopStatusCard(kind: .working, title: "Checking your backups…") { backUpButton("Back up now") }
                 .accessibilityIdentifier("backup-status")
         }
+    }
+
+    static func backupTitle(_ date: Date?) -> String {
+        guard let date else { return "Backup date unavailable" }
+        // Clocks on a joined Mac and its library computer can disagree.
+        if date > Date() { return "Backup dated \(date.formatted(date: .abbreviated, time: .shortened))" }
+        return "Backed up \(date.formatted(.relative(presentation: .named)))"
+    }
+
+    private static func fileDetails(_ artifact: DesktopArtifact) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: artifact.bytes, countStyle: .file)
+        if !artifact.encrypted { return "\(size) · Not fully encrypted" }
+        return "\(size) · \(artifact.requiresReadableContentConsent ? "Encryption unverified" : "Encrypted")"
     }
 
     private func backUpButton(_ title: String) -> some View {
@@ -169,11 +191,11 @@ struct DesktopBackupsView: View {
         let name = artifact.kind == "backup" ? "Backup" : "Export" + (artifact.format.map { " · \($0.uppercased())" } ?? "")
         return DesktopSettingsRow(
             title: "\(name) · \(date)",
-            detail: "\(ByteCountFormatter.string(fromByteCount: artifact.bytes, countStyle: .file)) · \(artifact.encrypted ? "Encrypted" : "Not fully encrypted")"
+            detail: Self.fileDetails(artifact)
                 + (artifact.valid ? "" : " · Omnesis can’t read this file’s details, so it can’t save a copy."),
             symbol: artifact.kind == "backup" ? "externaldrive" : "doc.text"
         ) {
-            if artifact.valid { artifactMenu(artifact, name: name) }
+            if artifact.valid { artifactMenu(artifact, name: "\(name) · \(date)") }
         }
     }
 
@@ -189,10 +211,10 @@ struct DesktopBackupsView: View {
                     readableConsent = artifact
                 }
             }
-        } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        } label: { Text("Save copy") }
+            .menuStyle(.borderlessButton).fixedSize()
             .disabled(saving != nil)
-            .accessibilityLabel("Actions for \(name)")
+            .accessibilityLabel("Save copy of \(name)")
             .accessibilityIdentifier("backup-actions-" + artifact.id)
     }
 
@@ -243,9 +265,10 @@ struct DesktopBackupsView: View {
             backupStatus = results.1
             exportStatus = results.2
             loaded = true
-            problem = nil
+            readProblem = nil
         } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your backups. It will try again shortly.")
+            guard context.isCurrent else { return }
+            readProblem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your backups. It will try again shortly.")
         }
     }
 

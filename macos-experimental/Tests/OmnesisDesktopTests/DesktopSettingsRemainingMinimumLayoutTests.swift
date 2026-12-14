@@ -127,11 +127,13 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let exportError = "An invented export could not finish. The existing completed copies are still available."
         let cleanupError = "An invented cleanup could not finish. Your original source files remain unchanged."
+        let now = Date()
+        let formatter = ISO8601DateFormatter()
         let artifacts: [[String: Any]] = [
             [
                 "id": String(repeating: "a", count: 64),
                 "kind": "backup",
-                "createdAt": "2031-04-05T10:00:00Z",
+                "createdAt": formatter.string(from: now.addingTimeInterval(-86_400)),
                 "bytes": 1_048_576,
                 "encrypted": true,
                 "protection": "encrypted-payloads",
@@ -139,7 +141,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
             [
                 "id": String(repeating: "b", count: 64),
                 "kind": "export",
-                "createdAt": "2031-04-06T10:00:00Z",
+                "createdAt": formatter.string(from: now.addingTimeInterval(-3600)),
                 "bytes": 2_097_152,
                 "encrypted": true,
                 "protection": "encrypted-payloads",
@@ -296,6 +298,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                         XCTAssertNil(try? DesktopAccessibilityDriver.element("refresh-recovery-copies", in: hosting))
                         XCTAssertFalse(try DesktopAccessibilityDriver.contains("Restore from a backup", in: hosting), "Joined Macs cannot restore")
                     } else if tab == "memory" {
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("when Omnesis restarts on your library computer", in: hosting))
                         let save = try DesktopAccessibilityDriver.element("memory-save", in: hosting)
                         XCTAssertTrue(save.isAccessibilityEnabled())
                         self.contains(save.accessibilityFrame(), in: endViewport, pixel: pixel)

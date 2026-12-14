@@ -253,6 +253,11 @@ staging and assembling that app. The distribution script rejects Debug or
 unstamped app/helper builds before signing or making a DMG; the Debug example
 above is for isolated development QA.
 
+In Settings → AI, signing in to ChatGPT chooses an available answer model only
+when no other model is assigned. To replace your current model, choose **Use for
+answers** and confirm the switch. The ChatGPT page shows which model answers
+and tells you when your plan has no available answer model.
+
 Managed ChatGPT sign-in uses a dedicated canonical Codex home and strict macOS
 Keychain credential storage. Concurrent workers share that credential namespace
 while keeping separate workspaces and state directories. A legacy plaintext
@@ -307,6 +312,12 @@ person to confirm this is their first and choose the Mac that will stay awake.
 The account form supports existing/new accounts, invitation codes and the
 configured certificate authority's terms. Download progress uses the runtime's
 measured byte counts; a failed model download offers an explicit retry.
+
+In **Devices → Connect a device → Computer**, follow the instructions to sign in
+on the other Mac. Only choose **Connect without the app** for a command-line
+installation. Viewing the Mac instructions never creates a pairing code.
+Setup counts enabled sources on this Mac, including shared sources. A phone
+needing reconnection stays visible even when another phone is online.
 
 Phone pairing and assistant connections use the ready Omnesis relay address
 advertised and authorized by the gateway. They never fall back to a LAN address.

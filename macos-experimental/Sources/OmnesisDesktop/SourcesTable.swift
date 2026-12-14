@@ -103,7 +103,12 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
         switch column {
         case .state:
             if let state = line.state { DesktopStatusBadge(kind: state.kind, label: state.label, compact: true) } else { quiet(nil) }
-        case .count: value(line.count)
+        case .count:
+            ViewThatFits(in: .horizontal) {
+                value(line.count).fixedSize()
+                value(line.count.map { String($0.prefix { $0 != " " }) })
+            }
+            .help(line.count ?? "")
         case .indexed: value(line.indexed)
         case .lastSync: quiet(line.lastSync)
         case .lastActivity: quiet(line.lastActivity)

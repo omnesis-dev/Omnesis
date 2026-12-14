@@ -87,8 +87,10 @@ final class RemovalLayoutTests: XCTestCase {
         switch scenario {
         case "finished", "pending":
             let outcome = try XCTUnwrap(store.removalOutcome)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains(outcome.finished ? "Omnesis is removed" : "Almost done", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains(outcome.finished ? "Omnesis has stopped on this Mac" : "Almost done", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: hosting).contains { $0.accessibilityIdentifier() == "remove-erase-data" })
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains(outcome.message, in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Omnesis is removed", in: hosting))
             let labels = outcome.finished ? ["Keep the App", "Move to Trash and Quit…"] : ["Keep the App", "Try Again"]
             for label in labels {
                 let action = try button(label, in: hosting)
@@ -102,7 +104,7 @@ final class RemovalLayoutTests: XCTestCase {
             XCTAssertTrue(viewport.contains(primary.accessibilityFrame()))
             if scenario == "error" {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("EACCES", in: hosting), "Raw errors are logged, never shown")
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Something didn’t work. Please try again.", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis couldn’t confirm removal. Keep the app and review your choice again.", in: hosting))
             }
         }
         let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)

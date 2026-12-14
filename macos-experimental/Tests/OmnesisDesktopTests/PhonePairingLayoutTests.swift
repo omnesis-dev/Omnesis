@@ -36,8 +36,8 @@ private enum PhonePairingFixturePhase: String {
 
 @MainActor
 final class PhonePairingLayoutTests: XCTestCase {
-    private func wait(_ condition: @MainActor () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
+    private func wait(timeout: Duration = .seconds(3), _ condition: @MainActor () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             let ready = try await condition()
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
@@ -236,6 +236,69 @@ final class PhonePairingLayoutTests: XCTestCase {
         if let failure { throw failure }
     }
 
+    func testComputerSignInNeedsNoPairingCodeUntilThePersonChoosesToConnectWithoutTheApp() async throws {
+        let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
+        defer { fixture.stop() }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let connection = try JSONDecoder().decode(
+            DesktopConnection.self,
+            from: JSONSerialization.data(withJSONObject: ["url": fixture.url.absoluteString, "token": "gui-fixture-token"])
+        )
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let code = "fictional-computer-code"
+        var routes = pairingRoutes(code: code)
+        routes["GET /admin/cloud-relay"] = ["body": ["enabled": true, "publicMcp": ["ready": false]]]
+        _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": routes])
+        store.api = try DesktopAPI(connection: connection)
+        let context = try XCTUnwrap(store.apiContext)
+        let hosting = NSHostingView(rootView: NavigationStack { DesktopAddDeviceView() }.environment(store)
+            .frame(width: 900, height: 750).omnesisTheme())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 750), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            window.close()
+            store.api = nil
+        }
+        func pairingRequests() async throws -> [[String: Any]] {
+            let status = try await control(fixture.url, "fixture-context-status", session: session)
+            return try XCTUnwrap(status["requests"] as? [[String: Any]]).filter { $0["path"] as? String == "/admin/devices/pair" }
+        }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { (try? DesktopAccessibilityDriver.element("connect-device-collector", in: hosting)) != nil }
+        try DesktopAccessibilityDriver.press("connect-device-collector", in: hosting)
+        try await wait { (try? DesktopAccessibilityDriver.element("pairing-without-app", in: hosting).isAccessibilityEnabled()) == true }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: hosting))
+        let before = try await pairingRequests()
+        XCTAssertTrue(before.isEmpty, "Reading the instructions must not issue a credential")
+        try DesktopAccessibilityDriver.press("pairing-without-app", in: hosting)
+        try await wait { (try? DesktopAccessibilityDriver.element("computer-address-waiting", in: hosting)) != nil }
+        // Wait for the advanced page's own read, in addition to the initial security check.
+        try await wait {
+            let status = try await self.control(fixture.url, "fixture-context-status", session: session)
+            let requests = try XCTUnwrap(status["requests"] as? [[String: Any]])
+            return requests.filter { $0["path"] as? String == "/admin/cloud-relay" }.count >= 2
+        }
+        let pending = try await pairingRequests()
+        XCTAssertTrue(pending.isEmpty, "Never issue a code while the install command has no address")
+        _ = try await control(fixture.url, "fixture-config", session: session, body: ["routes": pairingRoutes(code: code)])
+        try await wait(timeout: .seconds(10)) { (try? DesktopAccessibilityDriver.element("pairing-install-command", in: hosting)) != nil }
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains(code, in: hosting))
+        let issued = try await pairingRequests()
+        XCTAssertEqual(issued.compactMap { $0["method"] as? String }, ["POST"])
+
+        store.api = try DesktopAPI(connection: connection)
+        try await wait { (try? DesktopAccessibilityDriver.element("pairing-without-app", in: hosting).isAccessibilityEnabled()) == true }
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains(code, in: hosting))
+        await context.drain()
+        let retired = try await pairingRequests()
+        XCTAssertEqual(retired.compactMap { $0["method"] as? String }, ["POST", "DELETE"])
+        XCTAssertEqual((retired.last?["body"] as? [String: Any])?["pairingCode"] as? String, code)
+    }
+
     private func pairingRoutes(code: String) -> [String: Any] {
         [
             "GET /admin/cloud-relay": ["body": [
@@ -364,6 +427,7 @@ final class PhonePairingLayoutTests: XCTestCase {
                 default: return (try? DesktopAccessibilityDriver.element("phone-pairing-qr", in: content)) != nil
                 }
             }
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("scan a QR code", in: content))
             let pixel = 1 / window.backingScaleFactor
             let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil)).insetBy(dx: -pixel, dy: -pixel)
             phase = .geometry

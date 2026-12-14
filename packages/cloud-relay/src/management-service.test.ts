@@ -307,6 +307,7 @@ test("unconfigured status and close create no files, network, owner keys or back
   });
   expect(manager.isExposing()).toBe(false);
   expect(manager.hasSavedConfiguration()).toBe(false);
+  expect(manager.hasLinkedAccount()).toBe(false);
   expect(manager.publicOrigin()).toBeUndefined();
   expect(manager.fingerprintSha256()).toBeUndefined();
   expect(manager.spkiFingerprintSha256()).toBeUndefined();
@@ -2234,6 +2235,7 @@ test(
       ].sort(),
     );
 
+    expect(manager!.hasLinkedAccount()).toBe(true);
     // A relay that is down, refusing or misbehaving says nothing about the account: the link,
     // the registration and every file stay, and the gateway keeps trying.
     f.register.mockRejectedValueOnce(new Error("fetch failed"));
@@ -2253,6 +2255,7 @@ test(
     await manager!.reconnect();
     const after = await forgotten();
     expect(after).toMatchObject(disconnected);
+    expect(manager!.hasLinkedAccount()).toBe(false);
     expect(after.connect).toBeUndefined();
     expect(manager!.verifiedAccountId()).toBeUndefined();
     expect(manager!.accountPairingIdentity()).toBeUndefined();
@@ -2310,6 +2313,7 @@ test(
     expect(waiting).not.toHaveProperty("notice");
     expect(waiting.gatewayId).toBe(f.connected.gatewayId);
     const again = await settled("done");
+    expect(manager.hasLinkedAccount()).toBe(true);
     expect(again).toMatchObject({
       enabled: true,
       hostname: f.connected.hostname,

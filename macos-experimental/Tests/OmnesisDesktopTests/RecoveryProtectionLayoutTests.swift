@@ -115,7 +115,9 @@ final class RecoveryProtectionLayoutTests: XCTestCase {
                 case "error":
                     XCTAssertTrue(try has("recovery-protection-error", in: hosting))
                     XCTAssertFalse(try DesktopAccessibilityDriver.contains("ECONNRESET", in: hosting), "Raw errors are logged, never shown")
-                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("Something didn’t work. Please try again.", in: hosting))
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis couldn’t check your recovery key.", in: hosting))
+                    XCTAssertTrue(try DesktopAccessibilityDriver.element("recovery-check-again", in: hosting).isAccessibilityEnabled())
+                    XCTAssertFalse(try hasButton("Create Recovery Key", in: hosting))
                 case "draft":
                     XCTAssertFalse(try has("recovery-protection-code", in: hosting))
                     try DesktopAccessibilityDriver.press("recovery-protection-reveal", in: hosting)

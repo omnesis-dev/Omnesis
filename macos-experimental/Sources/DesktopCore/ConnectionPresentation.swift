@@ -6,9 +6,15 @@ import Foundation
 public enum DesktopAccountIntent: String, CaseIterable, Codable, Sendable {
     case existing, create
 
-    public func parameters(invite: String, termsAccepted: Bool) -> [String: BridgeValue] {
-        var result: [String: BridgeValue] = ["intent": .string(rawValue), "termsAccepted": .bool(termsAccepted)]
-        if self == .create {
+    public func needsInvitation(policy: String?) -> Bool {
+        self == .create && policy == "invite"
+    }
+
+    /// Recheck the current policy at submission, even if the person chose Create before it changed.
+    public func parameters(invite: String, termsAccepted: Bool, policy: String? = nil) -> [String: BridgeValue] {
+        let intent: Self = policy == "closed" ? .existing : self
+        var result: [String: BridgeValue] = ["intent": .string(intent.rawValue), "termsAccepted": .bool(termsAccepted)]
+        if intent.needsInvitation(policy: policy) {
             let code = invite.trimmingCharacters(in: .whitespacesAndNewlines)
             if !code.isEmpty { result["invite"] = .string(code) }
         }

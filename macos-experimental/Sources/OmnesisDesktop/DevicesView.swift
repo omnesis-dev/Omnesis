@@ -62,7 +62,7 @@ struct DesktopDeviceRow: Decodable, Identifiable, Equatable {
 
     func detail(isThisMac: Bool, now: Date = Date()) -> String {
         if needsPairing == true { return "Reconnect it to keep its sources updating" }
-        if online == true { return isThisMac ? "This Mac · online now" : "\(kindName) · online now" }
+        if online == true { return isThisMac ? "This Mac" : kindName }
         let seen = DesktopFriendlyDate.relative(lastSeenAt.map { Date(timeIntervalSince1970: $0 / 1000) }, now: now)
         return [isThisMac ? "This Mac" : kindName, seen.map { "last seen \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
@@ -224,9 +224,12 @@ struct DesktopDevicesView: View {
     }
 
     var body: some View {
+        let empty = model.loaded && model.failure == nil && listed.isEmpty
         DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
-            Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
-                .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
+            if !empty {
+                Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
+            }
         } content: {
             DesktopWaitingDevices()
             if let failure = model.actionFailure { DesktopInlineFailure(message: failure) }
@@ -241,6 +244,7 @@ struct DesktopDevicesView: View {
                     message: "Connect your phone or another computer to ask, search and add notes from there."
                 ) {
                     Button("Connect a device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("devices-connect")
                 }
             } else {
                 DesktopRowList(items: listed) { device in row(device) }

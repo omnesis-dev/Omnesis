@@ -100,7 +100,7 @@ struct DesktopChoiceCard: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .accessibilityLabel(Text("\(title). \(detail)"))
+        .accessibilityLabel(Text([title, detail, footnote].compactMap { $0 }.joined(separator: ". ")))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

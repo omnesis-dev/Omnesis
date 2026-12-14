@@ -29,6 +29,11 @@ import {
   installDesktopAccountBridge,
   readDesktopPrepareProgress,
 } from "./desktop-account-bridge.js";
+import {
+  installDesktopLanFixture,
+  exerciseDesktopLan,
+  expectDesktopLanClosed,
+} from "./desktop-account-lan-fixture.js";
 import { startDesktopAccountDns } from "./desktop-account-dns.js";
 import {
   desktopAccountFailureCode,
@@ -44,6 +49,7 @@ import {
   sourceAccountHome,
   homeRoster,
   assertHomeRosterUnchanged,
+  assertUnprepared,
   createAccountJoinedFixture,
   connectExactAccountHome,
   joinedRoleMetadata,
@@ -117,6 +123,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       startupObservation: true,
       relayUrl: world.relayOrigin,
     });
+    await installDesktopLanFixture(home);
     await installDesktopAccountBridge(home, {
       OMNESIS_ACME_DIRECTORY_URL: authority.directoryUrl,
       OMNESIS_ACME_CA_FILE: acmeRoot,
@@ -181,6 +188,7 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       mode: "home",
       encrypted: true,
     });
+    await expectDesktopLanClosed(home);
     const stages: unknown[] = [];
     const openPage = followAccountPages(async (destination, interaction) => {
       expect(interaction).toMatchObject({ stage: "signIn", intent: "existing" });
@@ -243,6 +251,11 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     expect(await home.request("/admin/cloud-relay")).toMatchObject({ account: { linked: true } });
     linkedReady = true;
   }, 300_000);
+
+  test("a linked managed home serves the same paired phone directly and through the relay after LAN withdrawal", async () => {
+    if (!linkedReady || !gatewayHostname) throw new Error("The home was not linked");
+    await exerciseDesktopLan(home, world, gatewayHostname, authority.root);
+  }, 90_000);
 
   test("the account-gated owned collector ingests a real source and survives actual daemon restart", async () => {
     if (!linkedReady) throw new Error("The account setup did not complete");
@@ -311,6 +324,33 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     ).toContain(documentId);
     expect(await home.collectorDeviceId()).toBe(deviceId);
   }, 240_000);
+
+  test("a first sign-in confirms one named home before installation, and a separate library requires another decision", async () => {
+    if (!linkedReady) throw new Error("The account setup did not complete");
+    const managed = await accountHome(home, world.dataPort);
+    const before = await homeRoster(managed);
+    const fixture = await createAccountJoinedFixture(world.relayOrigin, additionalJoined);
+    const state = await fixture.interactiveCommand(
+      "connect",
+      { intent: "existing" },
+      async (interaction) => {
+        expect(interaction).toMatchObject({
+          kind: "chooseGateway",
+          canCreateSeparate: true,
+          choices: [{ id: managed.id, name: expect.any(String), online: true }],
+        });
+        await assertUnprepared(fixture);
+        return "createSeparate";
+      },
+      followAccountPages(async (url) => {
+        expect(new URL(url).origin).toBe(world.relayOrigin);
+        await signInOnThisMachine(owner, url);
+      }),
+    );
+    expect(state).toMatchObject({ phase: "chooseHome", separateLibrary: true });
+    await assertUnprepared(fixture);
+    await assertHomeRosterUnchanged(managed, before);
+  }, 120_000);
 
   test("an ordinary Linux source collector pairs by code and syncs directly to the managed home", async () => {
     if (!linkedReady) throw new Error("The real account home was not linked");

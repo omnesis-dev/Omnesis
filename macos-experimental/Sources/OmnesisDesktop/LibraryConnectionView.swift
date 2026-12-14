@@ -63,7 +63,7 @@ struct DesktopLibraryConnectionView: View {
         } else if flow.failure != nil || (flow.status != nil && !online) {
             DesktopStatusCard(
                 kind: .attention,
-                title: flow.recheckRequested ? "Reconnecting…" : "Your devices can’t reach this Mac",
+                title: flow.recheckRequested ? "Reconnecting…" : "Check remote access",
                 message: flow.recheckRequested ? "This can take a minute." : "Check that this Mac is online, then reconnect."
             ) {
                 Button("Reconnect") {
@@ -76,7 +76,7 @@ struct DesktopLibraryConnectionView: View {
                     .accessibilityIdentifier("library-connection-reconnect")
             }
         } else if flow.status != nil {
-            DesktopStatusCard(kind: .ready, title: "Your devices can reach this Mac")
+            DesktopStatusCard(kind: .ready, title: "Remote access is ready")
         }
     }
 }

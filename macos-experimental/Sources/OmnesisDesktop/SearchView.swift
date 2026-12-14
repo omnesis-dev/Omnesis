@@ -82,15 +82,26 @@ struct DesktopSearchView: View {
                     .accessibilityIdentifier("library-search-submit")
             }
             if !sourceTypes.isEmpty {
-                DesktopFlowLayout(spacing: 6) {
-                    ForEach(sourceTypes, id: \.type) { source in
-                        DesktopFilterChip(title: source.name, art: source.art, selected: selectedTypes.contains(source.type)) {
-                            toggle(source.type)
-                        }
-                    }
-                }.accessibilityElement(children: .contain).accessibilityLabel("Only search in")
+                // Keep the field and results reachable when many source families wrap.
+                ViewThatFits(in: .vertical) {
+                    sourceFilters.fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        sourceFilters
+                    }.accessibilityIdentifier("library-search-filters-scroll")
+                }
+                .frame(maxHeight: 112, alignment: .top)
             }
         }
+    }
+
+    private var sourceFilters: some View {
+        DesktopFlowLayout(spacing: 6) {
+            ForEach(sourceTypes, id: \.type) { source in
+                DesktopFilterChip(title: source.name, art: source.art, selected: selectedTypes.contains(source.type)) {
+                    toggle(source.type)
+                }
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Only search in")
     }
 
     @ViewBuilder
@@ -137,19 +148,23 @@ struct DesktopSearchView: View {
                         }.buttonStyle(DesktopButtonStyle())
                     }
                 }
-            } else if store.sources.isEmpty {
+            } else if store.sourcesLoaded, store.sources.isEmpty {
                 DesktopEmptyState(
                     symbol: "magnifyingglass",
-                    title: "Nothing to search yet",
-                    message: "Add a source, like your mail or notes, and everything in it becomes searchable here."
+                    title: "Search your mail, notes and files",
+                    message: store.state.usesLibraryOnly
+                        ? DesktopSourceSetupAction.useOnlyMessage
+                        : "Choose a source to make it searchable. Your originals stay where they are."
                 ) {
-                    Button("Add a source") { store.destination = .sources }.buttonStyle(DesktopButtonStyle(primary: true))
+                    DesktopSourceSetupAction()
                 }
             } else {
                 DesktopEmptyState(
                     symbol: "magnifyingglass",
                     title: "Find anything in your library",
-                    message: "Type a few words, a name or a date, then press Return. Choose a source above to search only there."
+                    message: sourceTypes.isEmpty
+                        ? "Type a few words, a name or a date, then press Return."
+                        : "Type a few words, a name or a date, then press Return. Choose a source above to search only there."
                 )
             }
         } else {

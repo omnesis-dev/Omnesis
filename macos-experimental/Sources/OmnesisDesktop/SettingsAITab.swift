@@ -44,9 +44,12 @@ struct DesktopModelsView: View {
             hero
             if let overview = model.overview {
                 let ready = model.readiness?.state == .ready
-                if !ready { providers(overview, title: "Connect a service you already use") }
+                let featured = DesktopAIProviderCatalog.featured(
+                    overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
+                )
+                if !ready, !featured.isEmpty { providers(featured, title: "Connect a service you already use") }
                 capabilities(overview)
-                if ready { providers(overview, title: "AI services") }
+                if ready, !featured.isEmpty { providers(featured, title: "AI services") }
                 DesktopSection(title: "Standing instructions") {
                     DesktopRowGroup {
                         DesktopListRow(
@@ -113,7 +116,7 @@ struct DesktopModelsView: View {
                     title: "Choose an AI model to get answers",
                     message: restored
                         ? "Your services were kept after restoring. Choose which one answers your questions."
-                        : "Search works without one. Connect a service you already use below."
+                        : "Search works without one. Choose how Omnesis answers questions below."
                 )
                 .accessibilityIdentifier("ai-hero")
             }
@@ -138,12 +141,10 @@ struct DesktopModelsView: View {
 
     // MARK: Sections
 
-    private func providers(_ overview: ModelsOverview, title: String) -> some View {
+    private func providers(_ featured: [DesktopAIProvider], title: String) -> some View {
         DesktopSection(title: title) {
             DesktopTileGrid(minimum: 150) {
-                ForEach(DesktopAIProviderCatalog.featured(
-                    overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
-                )) { provider in
+                ForEach(featured) { provider in
                     DesktopAIProviderTile(provider: provider, context: model.context) { route = .provider(provider) }
                 }
             }
