@@ -694,6 +694,37 @@ describe("the ontology the runtime reads every few seconds", () => {
     expect(after.people, "the directory was frozen behind the refresh interval").toHaveLength(1);
   });
 
+  it("reads the declared surface at once when asked for a fresh one, and restarts the interval there", async () => {
+    let now = 1_000;
+    const live = new LiveOntology(DEPS(), { refreshMs: 60_000, now: () => now });
+    const before = (await live.current()).fingerprint;
+    expect(live.declaredReads).toBe(1);
+
+    declareSource("gmail", ["email", "attachment"]);
+    expect((await live.current()).fingerprint).toBe(before);
+    expect(live.declaredReads, "a held surface was counted as read").toBe(1);
+
+    const fresh = (await live.current({ fresh: true })).fingerprint;
+    expect(fresh, "a fresh read answered from the held surface").not.toBe(before);
+    expect(live.declaredReads).toBe(2);
+
+    // The interval is measured from the fresh read.
+    now += 59_000;
+    declareSource("gmail", ["email"]);
+    expect((await live.current()).fingerprint).toBe(fresh);
+    now += 1_000;
+    expect((await live.current()).fingerprint).not.toBe(fresh);
+    expect(live.declaredReads).toBe(3);
+  });
+
+  it("answers a fresh read with the same snapshot when nothing declared moved", async () => {
+    const live = new LiveOntology(DEPS(), { refreshMs: 60_000, now: () => 1_000 });
+    const held = await live.current();
+    expect(await live.current({ fresh: true }), "an unchanged surface was indexed again").toBe(
+      held,
+    );
+  });
+
   it("rebuilds the declared surface once its interval has passed", async () => {
     let now = 1_000;
     const live = new LiveOntology(DEPS(), { refreshMs: 60_000, now: () => now });

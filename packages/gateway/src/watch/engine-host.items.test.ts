@@ -166,7 +166,7 @@ const NO_ANALYTICS: AnalyticsPort = {
   query: () => Promise.resolve({ rows: [], columns: [] } as never),
 };
 
-function host(): WatchEngineHost {
+function host(options: { now?: () => number; onProfileRead?: () => void } = {}): WatchEngineHost {
   return new WatchEngineHost({
     db: hostDb,
     journal,
@@ -176,7 +176,16 @@ function host(): WatchEngineHost {
     recall: { score: () => 0 },
     traces: new WatchTraceStore(hostDb),
     writes: new WriteLease(),
-    ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
+    ontology: {
+      db,
+      analyticsDb: null,
+      // Asked once per source each time the sources' profiles are read.
+      semanticallyIndexed: () => {
+        options.onProfileRead?.();
+        return true;
+      },
+    },
+    ...(options.now ? { now: options.now } : {}),
   });
 }
 
@@ -369,6 +378,117 @@ describe("a watch on items, when the declaration it reads moves", () => {
     expect(result.paused).toBe(0);
     expect(result.firings).toBe(1);
     expect(stampOf("w-1")).toBe(after);
+  });
+});
+
+describe("a watch accepted against a profile the engine has not read yet", () => {
+  /**
+   * One long-lived engine on a clock that never reaches its next scheduled
+   * read of the sources' profiles, with a watch on whole documents so every
+   * pass has something to evaluate.
+   */
+  async function running(): Promise<{ engine: WatchEngineHost; reads: () => number }> {
+    let reads = 0;
+    const clock = Date.UTC(2026, 2, 3, 12);
+    const engine = host({ now: () => clock, onProfileRead: () => (reads += 1) });
+    publish(CHAT);
+    addWatch(onDays(await fingerprint()), "w-days");
+    await engine.evaluate();
+    expect(definitions.get("w-days")?.status).toBe("active");
+    return { engine, reads: () => reads };
+  }
+
+  it("runs an item watch added right after its source gained items", async () => {
+    const { engine } = await running();
+
+    // The source's profile gains items and a watch is accepted against it,
+    // both inside the interval at which the engine reads profiles.
+    publish({ ...CHAT, items: ITEMS });
+    const fresh = await fingerprint();
+    addWatch(onMessages(fresh), "w-items");
+    journal.commit({ events: [message(1, DAY_ONE, "m-1")] });
+    const result = await engine.evaluate();
+
+    expect(result.paused, "a valid watch was paused against a profile already replaced").toBe(0);
+    expect(result.firings).toBe(1);
+    expect(definitions.get("w-items")?.status).toBe("active");
+    expect(definitions.get("w-items")?.note).toBeNull();
+    expect(stampOf("w-items")).toBe(fresh);
+    // The watch on whole documents meets the same profiles and carries on.
+    expect(definitions.get("w-days")?.status).toBe("active");
+    expect(stampOf("w-days")).toBe(fresh);
+  });
+
+  it("runs a replaced watch whose new definition reads the profile as it now stands", async () => {
+    const { engine } = await running();
+    publish({ ...CHAT, items: ITEMS });
+    addWatch(onMessages(await fingerprint(), { replyTo: "any" }), "w-days");
+    journal.commit({ events: [message(1, DAY_ONE, "m-1")] });
+
+    const result = await engine.evaluate();
+    expect(result.paused).toBe(0);
+    expect(definitions.get("w-days")?.status).toBe("active");
+  });
+
+  it("pauses a watch that fails against the profiles as they stand", async () => {
+    const { engine } = await running();
+    // No profile gained items: the watch is wrong about the source, not early.
+    addWatch(onMessages(await fingerprint()), "w-items");
+
+    const result = await engine.evaluate();
+    expect(result.paused).toBe(1);
+    expect(definitions.get("w-items")?.status).toBe("paused");
+    expect(definitions.get("w-items")?.note).toContain("ITEM_SOURCE_WITHOUT_ITEMS");
+    expect(definitions.get("w-days")?.status).toBe("active");
+  });
+
+  it("goes on running a valid watch on the profiles it last read, until it reads them again", async () => {
+    const { engine } = await running();
+    publish({ ...CHAT, items: ITEMS });
+    const approved = await fingerprint();
+    addWatch(onMessages(approved), "w-items");
+    journal.commit({ events: [message(1, DAY_ONE, "m-1")] });
+    await engine.evaluate();
+
+    publish({ ...CHAT, items: { ...ITEMS, threaded: false } });
+    journal.commit({ events: [message(2, DAY_ONE, "m-2")] });
+    // The engine's own reading is still the one with threaded items, so the
+    // watch validates and runs until the engine next reads the profiles.
+    expect((await engine.evaluate()).paused).toBe(0);
+    expect(stampOf("w-items")).toBe(approved);
+  });
+
+  it("reads the profiles once more for a pass with failing watches, and not at all for one without", async () => {
+    const { engine, reads } = await running();
+    const settled = reads();
+    await engine.evaluate();
+    expect(reads(), "a pass of valid watches read the profiles again").toBe(settled);
+
+    const current = await fingerprint();
+    const afterFingerprint = reads();
+    addWatch(onMessages(current), "w-a");
+    addWatch(onMessages(current), "w-b");
+    const result = await engine.evaluate();
+    expect(result.paused).toBe(2);
+    expect(reads() - afterFingerprint, "each failing watch read the profiles for itself").toBe(1);
+
+    // Both are paused, so the next pass has nothing to re-check.
+    const before = reads();
+    await engine.evaluate();
+    expect(reads()).toBe(before);
+  });
+
+  it("does not read the profiles twice in a pass that began by reading them", async () => {
+    let reads = 0;
+    publish(CHAT);
+    // A new engine reads the profiles at the start of its first pass.
+    addWatch(onMessages(await fingerprint()), "w-items");
+    const engine = host({ onProfileRead: () => (reads += 1) });
+    reads = 0;
+
+    const result = await engine.evaluate();
+    expect(result.paused).toBe(1);
+    expect(reads).toBe(1);
   });
 });
 

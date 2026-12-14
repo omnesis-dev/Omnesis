@@ -6,10 +6,12 @@
  *
  * Two installs. The first is a fleet in transition: one collector on a build
  * that declares items and one that does not, both hosting the same replicated
- * chat source, plus a source only the old collector hosts. The second is one
- * source living through its own upgrade: its documents arrive without items,
- * watches are compiled over them, its profile then gains items, and each
- * eligible watch is recompiled to read messages by the gateway's own look.
+ * chat source, plus a source only the old collector hosts and one whose
+ * collector upgrades and resyncs. The second is one source living through its
+ * own upgrade: its documents arrive without items, watches are compiled over
+ * them, its profile then gains items, a message watch added that instant hears
+ * the messages that arrive from then on and none the gateway already held, and
+ * each eligible watch is recompiled to read messages by the gateway's own look.
  *
  * Substituted at the production inference seam: the `watch-compiler` model, by
  * a scripted server that answers each request with a fixed watch document and
@@ -38,22 +40,25 @@ import {
   DAY_MS,
   dayExternalId,
   documentId,
+  docEvents,
   documentWatch,
   firedItemIds,
   firingsOf,
   itemEvents,
   itemWatch,
   JAMIE,
+  ledgerCaughtUp,
+  ledgerSize,
   liveWindowStart,
   MAYA,
   MINUTE_MS,
   newChat,
-  ontologyFingerprint,
   PLATFORMS,
   profileEntry,
   refusalCodes,
   renderChats,
   renderDay,
+  reportSyncPhase,
   say,
   sourceIdOf,
   until,
@@ -67,6 +72,7 @@ import {
 
 const SLACK = PLATFORMS.slack;
 const BEEPER = PLATFORMS.beeper;
+const TELEGRAM = PLATFORMS.telegram;
 
 type DocumentView = Record<string, unknown> & {
   id: string;
@@ -109,6 +115,7 @@ describe("a fleet where one collector declares items and one does not", () => {
 
   const slack = sourceIdOf(SLACK);
   const beeper = sourceIdOf(BEEPER);
+  const telegram = sourceIdOf(TELEGRAM);
 
   const push = (collector: PairedCollector, documents: DocumentInput[]): Promise<void> =>
     new HttpGatewayClient(collector.gatewayBase, collector.token).upsertDocuments(documents);
@@ -169,13 +176,18 @@ describe("a fleet where one collector declares items and one does not", () => {
       // The chat source's profile comes from the collector that knows items;
       // the other source is described by a build that does not.
       body: JSON.stringify({
-        entries: [profileEntry(SLACK), profileEntry(BEEPER, { items: false })],
+        entries: [
+          profileEntry(SLACK),
+          profileEntry(BEEPER, { items: false }),
+          // This one's collector upgrades in the course of the suite.
+          profileEntry(TELEGRAM, { items: false }),
+        ],
       }),
     });
     const replicated = { [SLACK.sourceType]: "replicated" as const };
     newBox = await harness.addCollector({
       name: "new-build",
-      hostableSourceTypes: [SLACK.sourceType],
+      hostableSourceTypes: [SLACK.sourceType, TELEGRAM.sourceType],
       multiDeviceModes: replicated,
       syncLease: true,
     });
@@ -188,6 +200,7 @@ describe("a fleet where one collector declares items and one does not", () => {
     expect((await register(newBox, SLACK)).errors ?? []).toEqual([]);
     expect((await register(oldBox, SLACK)).errors ?? []).toEqual([]);
     expect((await register(oldBox, BEEPER)).errors ?? []).toEqual([]);
+    expect((await register(newBox, TELEGRAM)).errors ?? []).toEqual([]);
     live = liveWindowStart();
     barrierChat = newChat("Barrier", false, [DAVID]);
   }, 240_000);
@@ -358,6 +371,70 @@ describe("a fleet where one collector declares items and one does not", () => {
     await push(newBox, [sound]);
     expect((await read(id)).items).toHaveLength(2);
   }, 120_000);
+
+  test("a resync after a collector's upgrade announces nothing, and the next live message is heard", async () => {
+    const day = utcDay(live);
+    const garden = newChat("Example Garden", true, [MAYA, JAMIE]);
+    const shed = newChat("Example Shed", true, [DAVID, JAMIE]);
+    say(garden, MAYA, live + 40 * MINUTE_MS, "Beans are up");
+    say(garden, JAMIE, live + 41 * MINUTE_MS, "Watering can is by the tap");
+    say(shed, DAVID, live + 42 * MINUTE_MS, "Rake is back on its hook");
+    const prefixes = [garden, shed].map((chat) => `${TELEGRAM.chatId(chat)}:`);
+
+    // Before its upgrade the collector sends days with no items, and the
+    // journal carries them as documents.
+    await push(newBox, renderChats(TELEGRAM, [garden, shed], { items: false }));
+    const gardenDay = stored(telegram, TELEGRAM, garden, day);
+    const shedDay = stored(telegram, TELEGRAM, shed, day);
+    await until(
+      "both days to be journaled as documents",
+      () => new Set(docEvents(watchDb, telegram).map((event) => event.docId)),
+      (journaled) => journaled.has(gardenDay) && journaled.has(shedDay),
+    );
+    expect(await read(gardenDay)).not.toHaveProperty("items");
+
+    // The upgrade: the source's profile gains items, and a message watch is
+    // added the moment it does.
+    await json("/admin/source-document-profiles", {
+      method: "POST",
+      body: JSON.stringify({ entries: [profileEntry(TELEGRAM, { outputRevision: 2 })] }),
+    });
+    const watch = await addWatch(json, itemWatch("after-the-resync", TELEGRAM.sourceType), 0);
+
+    // The upgraded collector resyncs: everything it holds, now with items.
+    // One day gained a message since the gateway last read it, written this
+    // very moment, and it arrives as part of the replay.
+    await reportSyncPhase(json, newBox, telegram, "bootstrap");
+    const duringResync = say(garden, JAMIE, Date.now(), "Slugs got the lettuce");
+    await push(newBox, renderChats(TELEGRAM, [garden, shed]));
+    await until(
+      "the journal to have read every resynced day",
+      () => ledgerCaughtUp(harness.getDbPath(), watchDb, telegram),
+      (caughtUp) => caughtUp,
+    );
+    await reportSyncPhase(json, newBox, telegram, "incremental");
+    expect(
+      prefixes.reduce((held, prefix) => held + ledgerSize(watchDb, telegram, prefix), 0),
+      "the ledger did not learn what the resync delivered",
+    ).toBe(4);
+
+    // The first message after the resync is the first thing the watch hears.
+    const liveMessage = say(shed, DAVID, Date.now(), "Who has the loppers");
+    await push(newBox, renderChats(TELEGRAM, [shed]));
+    await awaitFiredItems(
+      json,
+      watch,
+      [TELEGRAM.itemId(shed, liveMessage)],
+      "the message after the resync, and nothing the resync delivered",
+    );
+    await awaitEvaluated(json, watch);
+    expect(await firedItemIds(json, watch)).toEqual([TELEGRAM.itemId(shed, liveMessage)]);
+    expect(
+      changes(itemEvents(watchDb, telegram)),
+      `a resync announced a message (the one written during it is ${TELEGRAM.itemId(garden, duringResync)})`,
+    ).toEqual([`added:${TELEGRAM.itemId(shed, liveMessage)}`]);
+    expect(await watchStatus(json, watch)).toBe("active");
+  }, 240_000);
 });
 
 // ── One source through its own upgrade ──────────────────────────────────────
@@ -437,6 +514,8 @@ describe("a source that starts declaring items", () => {
   const source = sourceIdOf(EXAMPLE);
   let workshop: Chat;
   let crew: Chat;
+  /** A chat the collector does not re-send when it upgrades: held, and never read for items. */
+  let pantry: Chat;
   let kiln: string;
   let ferry: string;
   let mail: string;
@@ -576,7 +655,14 @@ describe("a source that starts declaring items", () => {
     say(workshop, MAYA, live - DAY_MS + 60 * MINUTE_MS, "Shelves are stacked");
     say(workshop, "self", live - DAY_MS + 61 * MINUTE_MS, "Thank you");
     say(workshop, JAMIE, live + 1 * MINUTE_MS, "Morning all");
-    await push(renderChats(EXAMPLE, [workshop], { items: false }));
+    // A day that is today's by the clock, so a message written later in this
+    // run belongs to the same document.
+    pantry = newChat("Example Pantry", true, [MAYA, DAVID]);
+    const now = Date.now();
+    const today = Date.parse(`${utcDay(now)}T00:00:00.000Z`);
+    m.flour = say(pantry, MAYA, Math.max(today, now - 3_000), "Flour is on the top shelf");
+    m.rice = say(pantry, DAVID, Math.max(today + 1, now - 2_000), "Rice bin is nearly empty");
+    await push(renderChats(EXAMPLE, [workshop, pantry], { items: false }));
 
     kiln = await compile(KILN);
     ferry = await compile(FERRY);
@@ -627,51 +713,64 @@ describe("a source that starts declaring items", () => {
     expect(notedFor(KILN)).toBe(0);
   }, 300_000);
 
-  test("gaining items pauses no watch and announces no message already held", async () => {
+  test("gaining items pauses no watch, a message watch added that instant runs, and no message already held is announced", async () => {
     const day = utcDay(live);
     const before = await read(stored(workshop, day));
+    const documentsJournaled = docEvents(watchDb, source).length;
+    const fired = {
+      kiln: await firingCount(kiln),
+      ferry: await firingCount(ferry),
+      glaze: await firingCount(glaze),
+    };
     await json("/admin/source-document-profiles", {
       method: "POST",
       body: JSON.stringify({ entries: [profileEntry(EXAMPLE, { outputRevision: 2 })] }),
     });
-    await until(
-      "the ontology to show the source's items",
-      async () =>
-        (
-          await json<{ sources: { sourceId: string; profile: { items?: unknown } }[] }>(
-            "/admin/watch/ontology",
-          )
-        ).sources.find((each) => each.sourceId === EXAMPLE.sourceType)?.profile.items,
-      (items) => items !== undefined,
+    // Added the moment the profile changed: the engine last read the sources'
+    // profiles before it did, and must not pause the watch for that.
+    everyMessage = await addWatch(json, itemWatch("every-example-message", EXAMPLE.sourceType), 0);
+    await awaitEvaluated(json, everyMessage);
+    expect(await watchStatus(json, everyMessage), "a watch valid when added was paused").toBe(
+      "active",
     );
-    // The upgraded collector re-sends what it holds, now with items.
+
+    // The upgraded collector re-sends what it holds, now with items: the same
+    // bodies, so nothing about the documents themselves changes.
     await push(renderChats(EXAMPLE, [workshop]));
     const after = await read(stored(workshop, day));
     expect(after.items).toHaveLength(5);
     expect(after["itemNoun"]).toBe("message");
     expectSameDocument(after, before);
-
-    // The engine reads the sources' profiles on its own clock, a minute apart,
-    // and validates every watch against what it last read. A watch it holds
-    // on another source carries the new fingerprint once it has read the items.
-    const fingerprint = await ontologyFingerprint(json);
+    // The journal reads the declaration all the same, and says nothing.
     await until(
-      "the engine to have read the source's new profile",
-      () => dslOf(mail),
-      (dsl) => dsl.includes(fingerprint),
-      180_000,
+      "the journal to have read the days that gained a declaration",
+      () => ledgerCaughtUp(harness.getDbPath(), watchDb, source),
+      (caughtUp) => caughtUp,
     );
-    everyMessage = await addWatch(json, itemWatch("every-example-message", EXAMPLE.sourceType), 0);
+    expect(
+      ledgerSize(watchDb, source, `${EXAMPLE.chatId(workshop)}:`),
+      "the ledger did not learn the messages the days already held",
+    ).toBe(workshop.messages.length);
+    expect(changes(itemEvents(watchDb, source)), "a held message was announced").toEqual([]);
+    expect(
+      docEvents(watchDb, source),
+      "a declaration was journaled as a change to its document",
+    ).toHaveLength(documentsJournaled);
+    for (const [name, id] of [
+      ["kiln", kiln],
+      ["ferry", ferry],
+      ["glaze", glaze],
+    ] as const) {
+      await awaitEvaluated(json, id);
+      expect(await firingCount(id), `the ${name} document watch fired on a declaration`).toBe(
+        fired[name],
+      );
+    }
 
     // A message in a chat that starts today is news.
     crew = newChat("Trail Crew", true, [MAYA, JAMIE]);
     m.gate = say(crew, MAYA, live + 10 * MINUTE_MS, "Meet at the north gate");
     await push(renderDay(EXAMPLE, crew, day));
-    await until(
-      "the new chat's message to be journaled",
-      () => changes(itemEvents(watchDb, source)),
-      (journaled) => journaled.includes(`added:${EXAMPLE.itemId(crew, m.gate as ChatMessage)}`),
-    );
     await awaitFiredItems(
       json,
       everyMessage,
@@ -690,35 +789,72 @@ describe("a source that starts declaring items", () => {
       ["ferry", ferry],
       ["mail", mail],
       ["glaze", glaze],
+      ["message", everyMessage],
     ] as const) {
       expect(await watchStatus(json, id), `${name} watch`).toBe("active");
     }
   }, 240_000);
 
-  // A re-send that changes nothing but the declaration stores the items and
-  // is not journaled, so the journal first reads the held day when its next
-  // message arrives, and takes everything in it for what was always there.
-  test.fails(
-    "the next message in a day that was already held is announced",
-    async () => {
-      const day = utcDay(live);
-      m.clay = say(workshop, MAYA, live + 12 * MINUTE_MS, "Clay delivery is here");
-      await push(renderDay(EXAMPLE, workshop, day));
-      // A later message in the chat that started with items: once the watch has
-      // fired on it, the held day's change is behind it in the journal.
-      m.after = say(crew, JAMIE, live + 13 * MINUTE_MS, "On my way to the gate");
-      await push(renderDay(EXAMPLE, crew, day));
-      await until(
-        "the later message to fire the watch",
-        () => firedItemIds(json, everyMessage),
-        (fired) => fired.includes(EXAMPLE.itemId(crew, m.after as ChatMessage)),
-        120_000,
-      );
-      await awaitEvaluated(json, everyMessage);
-      expect(await firedItemIds(json, everyMessage)).toContain(EXAMPLE.itemId(workshop, m.clay));
-    },
-    300_000,
-  );
+  test("the next message in a day whose declaration was re-sent is announced, alone", async () => {
+    const day = utcDay(live);
+    m.clay = say(workshop, MAYA, live + 12 * MINUTE_MS, "Clay delivery is here");
+    await push(renderDay(EXAMPLE, workshop, day));
+    const heard = [EXAMPLE.itemId(crew, m.gate as ChatMessage), EXAMPLE.itemId(workshop, m.clay)];
+    await awaitFiredItems(json, everyMessage, heard, "the new message of the held day");
+    await awaitEvaluated(json, everyMessage);
+    expect(await firedItemIds(json, everyMessage)).toEqual([...heard].sort());
+    expect(
+      changes(itemEvents(watchDb, source)),
+      "a message the day held before its source had items was announced",
+    ).toEqual(heard.map((id) => `added:${id}`));
+  }, 300_000);
+
+  test("the message that arrives with a held day's first declaration is announced once, and the day's older messages never", async () => {
+    // Upgrade day for a chat the collector never re-sent: the gateway holds
+    // its day without items, and the first write to declare them is the one
+    // that carries a message written just now.
+    const held = pantry.messages.map((message) => EXAMPLE.itemId(pantry, message));
+    const prefix = `${EXAMPLE.chatId(pantry)}:`;
+    expect(ledgerSize(watchDb, source, prefix), "the held day was already read for items").toBe(0);
+    m.oats = say(pantry, JAMIE, Date.now(), "Oats are restocked");
+    const oats = EXAMPLE.itemId(pantry, m.oats);
+    await push(renderChats(EXAMPLE, [pantry]));
+
+    const heard = [
+      EXAMPLE.itemId(crew, m.gate as ChatMessage),
+      EXAMPLE.itemId(workshop, m.clay as ChatMessage),
+      oats,
+    ];
+    await awaitFiredItems(json, everyMessage, heard, "the message written on upgrade day");
+    await until(
+      "the journal to have read the chat's days",
+      () => ledgerCaughtUp(harness.getDbPath(), watchDb, source),
+      (caughtUp) => caughtUp,
+    );
+    await awaitEvaluated(json, everyMessage);
+    expect(await firedItemIds(json, everyMessage)).toEqual([...heard].sort());
+    const announced = changes(itemEvents(watchDb, source)).filter((change) =>
+      change.includes(prefix),
+    );
+    expect(announced, "upgrade day announced the wrong messages").toEqual([`added:${oats}`]);
+    for (const id of held) expect(announced).not.toContain(`added:${id}`);
+    expect(ledgerSize(watchDb, source, prefix)).toBe(pantry.messages.length);
+
+    // Sent again as it stands, the day has nothing left to say.
+    await push(renderChats(EXAMPLE, [pantry]));
+    m.salt = say(pantry, MAYA, Date.now(), "Salt is on the list");
+    await push(renderChats(EXAMPLE, [pantry]));
+    await awaitFiredItems(
+      json,
+      everyMessage,
+      [...heard, EXAMPLE.itemId(pantry, m.salt)],
+      "the message after upgrade day",
+    );
+    await awaitEvaluated(json, everyMessage);
+    expect(await firedItemIds(json, everyMessage)).toEqual(
+      [...heard, EXAMPLE.itemId(pantry, m.salt)].sort(),
+    );
+  }, 300_000);
 
   test("an eligible watch is recompiled once to read messages, and keeps what it had", async () => {
     // One look starts one compile and the watches are taken in turn, by the

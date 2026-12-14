@@ -141,6 +141,7 @@ const LIVE: ItemJournalMode = {
   replaying: false,
   capturedAtMs: NOW,
   declaresItems: true,
+  bodyHeldAtMs: null,
 };
 const CREATED: ItemJournalMode = { ...LIVE, created: true };
 const REPLAYING: ItemJournalMode = { ...LIVE, created: true, replaying: true };
@@ -543,6 +544,68 @@ describe("history that is not news", () => {
 
     send([MORNING, INVOICE, THANKS]);
     expect(read().changes).toEqual(["added:m-3"]);
+  });
+
+  it("announces, on the first reading of a held document, only what was written after the body it held", () => {
+    // Upgrade day: the gateway held the day up to the invoice, stored between
+    // the invoice and the thanks, and the write that first declares its items
+    // is the one that adds the thanks.
+    send([MORNING, INVOICE, THANKS]);
+    const heldAt = Date.parse("2026-03-02T08:18:00.000Z");
+
+    const first = read({ ...LIVE, bodyHeldAtMs: heldAt });
+    expect(first.changes).toEqual(["added:m-3"]);
+    expect(first.silent, "the messages already held were not recorded").toBe(2);
+    expect(ledgerDocOf("m-1")).toBe(facts().docId);
+
+    send([MORNING, INVOICE, THANKS]);
+    expect(read().changes, "a message was announced a second time").toEqual([]);
+  });
+
+  it("takes an item written at the very instant the body was stored as held", () => {
+    send([MORNING, INVOICE]);
+    const first = read({ ...LIVE, bodyHeldAtMs: Date.parse(INVOICE.at) });
+    expect(first.changes).toEqual([]);
+    expect(first.silent).toBe(2);
+  });
+
+  it("announces an item one millisecond after the body was stored", () => {
+    send([MORNING, INVOICE]);
+    const first = read({ ...LIVE, bodyHeldAtMs: Date.parse(INVOICE.at) - 1 });
+    expect(first.changes).toEqual(["added:m-2"]);
+    expect(first.silent).toBe(1);
+  });
+
+  it("announces nothing on a first reading whose source is replaying, whatever was written since", () => {
+    send([MORNING, INVOICE, THANKS]);
+    const first = read({ ...LIVE, replaying: true, bodyHeldAtMs: 0 });
+    expect(first.changes).toEqual([]);
+    expect(first.silent).toBe(3);
+  });
+
+  it("keeps the news horizon on a first reading", () => {
+    const old = {
+      ...MORNING,
+      id: "m-old",
+      at: new Date(NOW - ITEM_NEWS_HORIZON_MS - 60_000).toISOString(),
+    };
+    send([old, INVOICE]);
+    const first = read({ ...LIVE, bodyHeldAtMs: 0 });
+    expect(first.changes).toEqual(["added:m-2"]);
+    expect(first.silent).toBe(1);
+  });
+
+  it("reads when the body was held only on a first reading", () => {
+    // A document the ledger has read is compared item by item: a message older
+    // than the previous store that the ledger never held is still new.
+    send([MORNING]);
+    read(CREATED);
+    send([MORNING, INVOICE]);
+    expect(read({ ...LIVE, bodyHeldAtMs: NOW }).changes).toEqual(["added:m-2"]);
+
+    // And a new document is news whole.
+    send([THANKS], { externalId: "team/next" });
+    expect(read({ ...CREATED, bodyHeldAtMs: NOW }, "team/next").changes).toEqual(["added:m-3"]);
   });
 
   it("does not announce an item older than the news horizon, however it arrived", () => {

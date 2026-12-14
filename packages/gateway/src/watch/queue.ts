@@ -17,6 +17,9 @@
  * read, a hash or a write happens later, in the drain task, where the batch is
  * capped in both directions.
  *
+ * A write that changes only a document's item declaration is queued the same
+ * way, marked so the drain reads its items and says nothing of the document.
+ *
  * **Only document events use this live queue.** Analytics ingest is captured
  * transactionally in DuckDB and read from its durable outbox by the drain. A
  * `DocumentUpsertedEvent` carries the
@@ -46,7 +49,11 @@
  */
 
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
-import type { DocumentProjection, DocumentUpsertedEvent } from "../events.js";
+import type {
+  DocumentItemsDeclaredEvent,
+  DocumentProjection,
+  DocumentUpsertedEvent,
+} from "../events.js";
 
 /** A document upsert, reduced to what the drain reads. */
 export interface QueuedDocument {
@@ -58,6 +65,20 @@ export interface QueuedDocument {
   readonly op: "created" | "updated";
   readonly changedFields: readonly string[];
   readonly contentChanged: boolean;
+  /**
+   * Set when the write changed only what the document declares about its
+   * items. The drain reads the items and journals no event about the
+   * document, which did not change.
+   */
+  readonly itemsOnly?: true;
+  /**
+   * When the gateway had last stored the document before a write that changed
+   * its body. An item written after this cannot have been in the body the
+   * gateway held, which is what makes it news on the first reading of a
+   * document that was already there. Absent on an insert, and on a write that
+   * left the body as it was: every item of an unchanged body was already held.
+   */
+  readonly bodyHeldAtMs?: number;
   /**
    * Whether the source was replaying its history when this arrived. A fact
    * about the moment, like {@link QueuedRow.backfill}: by the time the queue
@@ -100,6 +121,10 @@ export function capture(
   at: number,
   replaying = false,
 ): QueuedDocument {
+  const heldAt =
+    event.before !== null && event.contentChanged && event.before.storedAt !== undefined
+      ? Date.parse(event.before.storedAt)
+      : Number.NaN;
   return {
     at,
     replaying,
@@ -107,6 +132,24 @@ export function capture(
     op: event.before === null ? "created" : "updated",
     changedFields: event.changedFields,
     contentChanged: event.contentChanged,
+    ...(Number.isNaN(heldAt) ? {} : { bodyHeldAtMs: heldAt }),
+  };
+}
+
+/** A change to a document's item declaration alone, as the drain reads it. */
+export function captureDeclaration(
+  event: DocumentItemsDeclaredEvent,
+  at: number,
+  replaying = false,
+): QueuedDocument {
+  return {
+    at,
+    replaying,
+    document: event.document,
+    op: "updated",
+    changedFields: [],
+    contentChanged: false,
+    itemsOnly: true,
   };
 }
 

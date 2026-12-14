@@ -43,6 +43,7 @@ import {
   profileEntry,
   renderChats,
   renderDay,
+  reportSyncPhase,
   SARAH,
   say,
   sourceIdOf,
@@ -119,33 +120,12 @@ describe("the item ledger over real ingestion", () => {
     );
   }
 
-  /** Report a sync phase for a source the way a collector's engine does. */
-  async function reportPhase(
+  const reportPhase = (
     collector: PairedCollector,
     sourceId: string,
     phase: "bootstrap" | "incremental",
-  ): Promise<void> {
-    collector.ws.emitEvent("sync.status", {
-      sourceId,
-      deviceId: collector.deviceId,
-      state: phase === "bootstrap" ? "syncing" : "completed",
-      progress: { phase, processed: 0 },
-    });
-    await until(
-      `the gateway to know ${sourceId} is in its ${phase} phase`,
-      async () =>
-        JSON.stringify(
-          await harness
-            .json(`/admin/sync/status/${encodeURIComponent(sourceId)}`)
-            .catch(() => null),
-        ),
-      (status) =>
-        phase === "bootstrap"
-          ? status.includes('"phase":"bootstrap"')
-          : status !== "null" && !status.includes('"phase":"bootstrap"'),
-      20_000,
-    );
-  }
+  ): Promise<void> =>
+    reportSyncPhase((path, init) => harness.json(path, init), collector, sourceId, phase);
 
   async function register(collector: PairedCollector, platform: ChatPlatform): Promise<void> {
     const response = await fetch(`${collector.gatewayBase}/devices/sources/bulk-upsert`, {

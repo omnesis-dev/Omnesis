@@ -929,6 +929,8 @@ export interface WriteGate extends KnowledgeWriteGate {
      * durably; finishing it here only does sooner what the absence sweep would.
      */
     stalePartCascades?: AbsenceCascade[];
+    /** Ids of the documents whose stored item declaration the write changed. */
+    itemDeclarationChanges?: string[];
   }>;
   /**
    * Returns the document_ids that were deleted so the caller can cascade
@@ -3547,6 +3549,9 @@ export function directWriteGate(db: Db): WriteGate {
         ignoredReplicaDocuments: result.ignoredReplicaDocuments,
         suppressedDocuments: result.suppressedDocuments,
         ...(result.stalePartCascades ? { stalePartCascades: result.stalePartCascades } : {}),
+        ...(result.itemDeclarationChanges
+          ? { itemDeclarationChanges: result.itemDeclarationChanges }
+          : {}),
       };
     },
     deleteDocuments: async (

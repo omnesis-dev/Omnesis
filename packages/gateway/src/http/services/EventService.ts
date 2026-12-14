@@ -24,6 +24,10 @@ const log = createLogger("gateway:http").child("events");
  * change-trigger evaluator) can decide what to do with inserts vs
  * field-level updates.
  *
+ * An update that changes nothing the projection carries emits nothing, unless
+ * the write changed the document's item declaration: then it emits
+ * `document.items_declared` instead.
+ *
  * `before` is the pre-write projection if the (provider, source,
  * external) tuple already existed, or `null` for fresh inserts.
  * `after` is built from the `DocumentInput` plus the gateway-assigned
@@ -55,6 +59,12 @@ export class EventService {
     beforeContents?: ReadonlyMap<string, string>,
     /** The stream each source's documents belong to (`""` = the source's one stream). */
     streams?: Readonly<Record<string, string>>,
+    /**
+     * Ids of the documents whose stored item declaration the write changed,
+     * as the writer reported them. One of these that is otherwise unchanged is
+     * announced as `document.items_declared` instead of being passed over.
+     */
+    itemDeclarationChanges?: readonly string[],
   ): Promise<void> {
     if (!this.wantsEmit || docs.length === 0) return;
     const bus = this.eventBus ?? defaultEventBus;
@@ -70,6 +80,11 @@ export class EventService {
     let inserts = 0;
     let updates = 0;
     let suppressed = 0;
+    let declared = 0;
+    const redeclared =
+      itemDeclarationChanges && itemDeclarationChanges.length > 0
+        ? new Set(itemDeclarationChanges)
+        : null;
     for (let i = 0; i < docs.length; i += this.ingestYieldBatch) {
       const sub = docs.slice(i, i + this.ingestYieldBatch);
 
@@ -115,7 +130,15 @@ export class EventService {
         // diffs). Emitting an event here would force every subscriber
         // to re-do its predicate work for nothing — avoid the wake.
         if (beforeProjection !== null && changedFields.length === 0) {
-          suppressed += 1;
+          // The document did not move, so no document subscriber is woken.
+          // Its item declaration did: that is said on its own event, which
+          // no document watch listens to.
+          if (redeclared?.has(dbId)) {
+            declared += 1;
+            bus.emit("document.items_declared", { document: after });
+          } else {
+            suppressed += 1;
+          }
           continue;
         }
 
@@ -139,6 +162,11 @@ export class EventService {
     if (suppressed > 0) {
       log.debug(
         `Suppressed ${suppressed} no-op upsert event${suppressed === 1 ? "" : "s"} (no projection fields changed)`,
+      );
+    }
+    if (declared > 0) {
+      log.debug(
+        `Emitted document.items_declared for ${declared} otherwise unchanged document${declared === 1 ? "" : "s"}`,
       );
     }
     if (inserts > 0 || updates > 0) {

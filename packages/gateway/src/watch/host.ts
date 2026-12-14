@@ -26,7 +26,7 @@
 import { createLogger, experimentalEnabled, type Logger } from "@omnesis/core";
 import { getSourceDocumentProfile } from "../data/repositories/SourceDocumentProfileRepository.js";
 import { Materializer, type DrainResult, type JournalTableSchema } from "./materializer.js";
-import { capture, MaterializerQueue } from "./queue.js";
+import { capture, captureDeclaration, MaterializerQueue } from "./queue.js";
 import { isReplayingHistory, type SyncPhaseSignals } from "./replaying-history.js";
 import { WatchJournalStore } from "./store.js";
 import { WriteLease } from "./write-lease.js";
@@ -155,6 +155,20 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
     }
     queue.pushDocument(
       capture(event, Date.now(), isReplayingHistory(options.signals, event.after.sourceId)),
+    );
+    notifyInput();
+  });
+  const unsubscribeDeclarations = options.bus.on("document.items_declared", (event) => {
+    if (!active()) {
+      queue.take();
+      return;
+    }
+    queue.pushDocument(
+      captureDeclaration(
+        event,
+        Date.now(),
+        isReplayingHistory(options.signals, event.document.sourceId),
+      ),
     );
     notifyInput();
   });
@@ -289,6 +303,7 @@ export function startWatchV2(options: WatchV2HostOptions): WatchV2Host | null {
         : Promise.resolve(null),
     stop: () => {
       unsubscribeDocuments();
+      unsubscribeDeclarations();
       options.analyticsDb?.disableWatchOutbox();
       store.close();
     },

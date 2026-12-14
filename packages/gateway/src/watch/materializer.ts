@@ -30,7 +30,8 @@
  * `doc.item` events saying which of them were added, edited or removed since
  * the journal last read it (`item-journal.ts`). They are written after the
  * document's own event, in the same commit as the ledger rows that account
- * for them.
+ * for them. A write that changes a document's item declaration and nothing
+ * else is read for its items too, and journals no event about the document.
  *
  * ## The checkpoint discipline
  *
@@ -440,6 +441,8 @@ export class Materializer {
         replaying: false,
         capturedAtMs: this.now(),
         declaresItems: this.declaresItems(row.source_id),
+        // The sweep knows the document changed, not what it held before.
+        bodyHeldAtMs: null,
       });
       events.push(...read.events);
       result.items += read.events.length;
@@ -480,6 +483,7 @@ export class Materializer {
       [string],
       Pick<DocumentRow, "people_resolved_at" | "updated_at" | "stream_id">
     >("SELECT people_resolved_at, updated_at, stream_id FROM documents WHERE id = ?");
+    const bodyHeldAt = bodiesHeldAt(queued);
     let newestJournaled: Checkpoint | null = null;
     let examined = 0;
 
@@ -545,8 +549,17 @@ export class Materializer {
         replaying: entry.replaying,
         capturedAtMs: entry.at,
         declaresItems: this.declaresItems(projection.sourceId),
+        bodyHeldAtMs: bodyHeldAt.get(projection.id) ?? null,
       }).events;
       result.items += itemEvents.length;
+
+      // A write that changed the declaration alone: the document has nothing
+      // new to say, so it gets no event, no dedup record and no say in the
+      // checkpoint, which its unchanged `updated_at` could not move anyway.
+      if (entry.itemsOnly) {
+        events.push(...itemEvents);
+        continue;
+      }
 
       // The document mirror of the analytics dedup, and deliberately no more
       // than that: an event identical to the last one journalled about this
@@ -939,6 +952,32 @@ export class Materializer {
       },
     };
   }
+}
+
+/**
+ * For each queued document, when the gateway last stored it before the oldest
+ * queued write that changed its body.
+ *
+ * A document's items are read once per drain, as they stand after every write
+ * queued about it, so the instant that separates what was held from what is
+ * new is the one before the first of those writes, whichever entry the read
+ * happens on. A document with a queued write from a source replaying its
+ * history has no such instant: what a replay delivers is history however
+ * recent, and it cannot be told from what a live write beside it added.
+ */
+function bodiesHeldAt(queued: readonly QueuedDocument[]): Map<string, number> {
+  const heldAt = new Map<string, number>();
+  const replayed = new Set<string>();
+  for (const entry of queued) {
+    const id = entry.document.id;
+    if (entry.replaying) {
+      replayed.add(id);
+      heldAt.delete(id);
+    } else if (entry.bodyHeldAtMs !== undefined && !replayed.has(id)) {
+      heldAt.set(id, Math.min(heldAt.get(id) ?? Number.POSITIVE_INFINITY, entry.bodyHeldAtMs));
+    }
+  }
+  return heldAt;
 }
 
 /** A document event's facts, as its item events repeat them. */

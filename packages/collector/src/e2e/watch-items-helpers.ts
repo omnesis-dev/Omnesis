@@ -32,6 +32,7 @@ import {
   startOpenAiServer,
   type OpenAiServerHandle,
 } from "./brain-bench/openai-server.js";
+import type { PairedCollector } from "./multi-collector-harness.js";
 
 // ── Time ────────────────────────────────────────────────────────────────────
 
@@ -1052,6 +1053,36 @@ export async function until<T>(
     last = await probe();
   }
   return last;
+}
+
+/**
+ * Report a sync phase for a source the way a collector's engine does, and wait
+ * until the gateway knows it. `bootstrap` is a source replaying its history.
+ */
+export async function reportSyncPhase(
+  json: GatewayJson,
+  collector: PairedCollector,
+  sourceId: string,
+  phase: "bootstrap" | "incremental",
+): Promise<void> {
+  collector.ws.emitEvent("sync.status", {
+    sourceId,
+    deviceId: collector.deviceId,
+    state: phase === "bootstrap" ? "syncing" : "completed",
+    progress: { phase, processed: 0 },
+  });
+  await until(
+    `the gateway to know ${sourceId} is in its ${phase} phase`,
+    async () =>
+      JSON.stringify(
+        await json(`/admin/sync/status/${encodeURIComponent(sourceId)}`).catch(() => null),
+      ),
+    (status) =>
+      phase === "bootstrap"
+        ? status.includes('"phase":"bootstrap"')
+        : status !== "null" && !status.includes('"phase":"bootstrap"'),
+    20_000,
+  );
 }
 
 // ── Watches ─────────────────────────────────────────────────────────────────

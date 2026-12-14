@@ -631,6 +631,7 @@ export function upsertDocuments(
   const ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [];
   let acceptedDocumentCount = 0;
   const stalePartCascades: AbsenceCascade[] = [];
+  const itemDeclarationChanges: string[] = [];
   const insertMany = db.transaction((docs: PreparedDocumentInput[]) => {
     // A yielded page commits in several transactions. Stamp each transaction
     // separately so its later chunks cannot land behind an indexer checkpoint
@@ -774,7 +775,14 @@ export function upsertDocuments(
         // A document this transaction inserted has nothing stored to replace
         // or clear, so one that declares nothing costs the writer nothing.
         if (declarations.items || !inserted) {
-          writeDocumentItems(db, documentId, doc.contentHash, declarations.items, Date.now());
+          const wrote = writeDocumentItems(
+            db,
+            documentId,
+            doc.contentHash,
+            declarations.items,
+            Date.now(),
+          );
+          if (wrote !== "unchanged") itemDeclarationChanges.push(documentId);
         }
         // A document that declares no continuation is still looked at when
         // its source stores split documents: it may have been a part, or
@@ -925,6 +933,7 @@ export function upsertDocuments(
       suppressedDocuments,
       acceptedDocumentCount,
       ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+      ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
       ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
       ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
     };
@@ -955,6 +964,7 @@ export function upsertDocuments(
         suppressedDocuments,
         acceptedDocumentCount,
         ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+        ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
         ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
         ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
       };
@@ -967,6 +977,7 @@ export function upsertDocuments(
     suppressedDocuments,
     acceptedDocumentCount,
     ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+    ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
     ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
     ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
   };
@@ -2149,6 +2160,7 @@ export function fetchDocumentProjections(
     metadata: string;
     source_created_at: string;
     source_updated_at: string;
+    updated_at: string;
   }
   for (let i = 0; i < externalIds.length; i += CHUNK) {
     const chunk = externalIds.slice(i, i + CHUNK);
@@ -2156,7 +2168,7 @@ export function fetchDocumentProjections(
     const rows = db
       .prepare<unknown[], Row>(
         `SELECT id, external_id, title, content_hash, metadata,
-                source_created_at, source_updated_at
+                source_created_at, source_updated_at, updated_at
            FROM documents
           WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id IN (${placeholders})`,
       )
@@ -2176,6 +2188,7 @@ export function fetchDocumentProjections(
         metadata,
         sourceCreatedAt: r.source_created_at,
         sourceUpdatedAt: r.source_updated_at,
+        storedAt: r.updated_at,
         people: extractPeopleFromMetadata(metadata),
       });
     }
@@ -2431,6 +2444,8 @@ export interface UpsertWithCursorArgs {
   replicaVersionPolicy?: "source-updated-at";
   /** Internal continuation state for rows ignored before a cooperative writer yield. */
   ignoredReplicaDocuments?: Array<{ sourceId: string; externalId: string }>;
+  /** Internal continuation state for item declarations stored before a cooperative yield. */
+  itemDeclarationChanges?: string[];
   /** Internal continuation state for accepted rows written before a cooperative yield. */
   acceptedDocumentsBeforeResume?: number;
   /** Internal continuation state for stale-part cleanup queued before a cooperative yield. */
@@ -2546,6 +2561,8 @@ export interface UpsertWithCursorResult {
    * the page never named them, and no replica verdict is recorded for them.
    */
   stalePartCascades?: AbsenceCascade[];
+  /** Ids of the page's documents whose stored item declaration changed. */
+  itemDeclarationChanges?: string[];
   /**
    * Tombstones the page carried for items another replica member still
    * holds. Those items were kept and the page advanced without them.
@@ -2716,6 +2733,7 @@ export function upsertWithCursor(
     const ignoredReplicaDocuments = [...(a.ignoredReplicaDocuments ?? [])];
     let acceptedDocumentCount = a.acceptedDocumentsBeforeResume ?? 0;
     const stalePartCascades = [...(a.stalePartCascades ?? [])];
+    const itemDeclarationChanges = [...(a.itemDeclarationChanges ?? [])];
     // A replicated member without deletion authority may only add its voice
     // to an item that already has a deletion history. A tombstone for an
     // existing item with no history is refused before anything is written, so
@@ -2782,6 +2800,7 @@ export function upsertWithCursor(
       ignoredReplicaDocuments.push(...upserted.ignoredReplicaDocuments);
       acceptedDocumentCount += upserted.acceptedDocumentCount;
       stalePartCascades.push(...(upserted.stalePartCascades ?? []));
+      itemDeclarationChanges.push(...(upserted.itemDeclarationChanges ?? []));
       restorerSnapshot = rebaseRestorerSnapshot(
         restorerSnapshot,
         expectedScope,
@@ -2936,6 +2955,7 @@ export function upsertWithCursor(
       tombstoneDeletedDocumentIds: tombstoneDeletedIds,
       ...(tombstoneCascade === undefined ? {} : { tombstoneCascade }),
       ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+      ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
       ignoredReplicaDocuments,
       absence,
       ...(disputedDeletions === undefined
@@ -3102,6 +3122,7 @@ export function upsertWithCursorYieldable(
     ignoredReplicaDocuments,
     acceptedDocumentCount,
     stalePartCascades: removedStaleParts,
+    itemDeclarationChanges: changedItemDeclarations,
     absencePlanScope,
     absencePlanInvalidated,
   } = upsertDocuments(
@@ -3151,6 +3172,10 @@ export function upsertWithCursorYieldable(
     };
   }
   const stalePartCascades = [...(args.stalePartCascades ?? []), ...(removedStaleParts ?? [])];
+  const itemDeclarationChanges = [
+    ...(args.itemDeclarationChanges ?? []),
+    ...(changedItemDeclarations ?? []),
+  ];
   const rebasedPlan =
     args.absencePlan === undefined ||
     !sameSnapshotScope(args.absencePlan, expectedScope) ||
@@ -3188,6 +3213,7 @@ export function upsertWithCursorYieldable(
         acceptedDocumentsBeforeResume:
           (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,
         stalePartCascades,
+        itemDeclarationChanges,
       },
     };
   }
@@ -3214,6 +3240,7 @@ export function upsertWithCursorYieldable(
     acceptedDocumentsBeforeResume:
       (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,
     stalePartCascades,
+    itemDeclarationChanges,
   };
   return { kind: "done", value: upsertWithCursor(db, finalArgs, canonicalizers) };
 }

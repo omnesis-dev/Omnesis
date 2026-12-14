@@ -124,6 +124,87 @@ describe("emitDocumentUpserted id resolution + yield", () => {
     expect(events[0].contentChanged).toBe(true);
   });
 
+  test("a write that changed only an item declaration is announced as that, and as no upsert", async () => {
+    upsertDocuments(db, [doc("held", "the same body"), doc("other", "another body")]);
+    const docs = [doc("held", "the same body"), doc("other", "another body")];
+    const before = beforeMapFor(db, docs);
+    const heldId = before.get("google|drive-test|held")!.id;
+
+    const bus = new EventBus();
+    const upserts: DocumentUpsertedEvent[] = [];
+    const declarations: string[] = [];
+    bus.on("document.upserted", (event) => upserts.push(event));
+    bus.on("document.items_declared", (event) => declarations.push(event.document.id));
+    await new EventService(db, bus, false).emitDocumentUpserted(
+      docs,
+      before,
+      undefined,
+      undefined,
+      [heldId],
+    );
+
+    expect(upserts, "a document subscriber was woken for a declaration").toEqual([]);
+    expect(declarations).toEqual([heldId]);
+  });
+
+  test("a document that changed is an upsert only, whatever its declaration did", async () => {
+    upsertDocuments(db, [doc("grew", "first")]);
+    const before = beforeMapFor(db, [doc("grew", "first")]);
+    const id = before.get("google|drive-test|grew")!.id;
+    // The write also inserted a document, which has no `before`.
+    upsertDocuments(db, [doc("fresh", "new")]);
+    const freshId = fetchDocumentProjections(db, "google", "drive-test", ["fresh"]).get(
+      "fresh",
+    )!.id;
+
+    const bus = new EventBus();
+    const upserts: DocumentUpsertedEvent[] = [];
+    const declarations: string[] = [];
+    bus.on("document.upserted", (event) => upserts.push(event));
+    bus.on("document.items_declared", (event) => declarations.push(event.document.id));
+    await new EventService(db, bus, false).emitDocumentUpserted(
+      [doc("grew", "first and second"), doc("fresh", "new")],
+      before,
+      undefined,
+      undefined,
+      [id, freshId, "an-id-the-batch-does-not-hold"],
+    );
+
+    expect(upserts.map((event) => event.after.externalId)).toEqual(["grew", "fresh"]);
+    expect(declarations).toEqual([]);
+  });
+
+  test("an unchanged document whose declaration did not move emits nothing", async () => {
+    upsertDocuments(db, [doc("still", "body")]);
+    const before = beforeMapFor(db, [doc("still", "body")]);
+
+    const bus = new EventBus();
+    let emitted = 0;
+    bus.on("document.upserted", () => (emitted += 1));
+    bus.on("document.items_declared", () => (emitted += 1));
+    const svc = new EventService(db, bus, false);
+    await svc.emitDocumentUpserted([doc("still", "body")], before);
+    await svc.emitDocumentUpserted([doc("still", "body")], before, undefined, undefined, []);
+
+    expect(emitted).toBe(0);
+  });
+
+  test("the before projection says when the gateway last stored the document", async () => {
+    upsertDocuments(db, [doc("timed", "first")]);
+    const stored = db
+      .prepare<[], { updated_at: string }>(
+        "SELECT updated_at FROM documents WHERE external_id = 'timed'",
+      )
+      .get()!.updated_at;
+    const before = beforeMapFor(db, [doc("timed", "first")]);
+    expect(before.get("google|drive-test|timed")?.storedAt).toBe(stored);
+
+    const { events, svc } = capture(db);
+    await svc.emitDocumentUpserted([doc("timed", "second")], before);
+    expect(events[0]?.before?.storedAt).toBe(stored);
+    expect(events[0]?.after.storedAt, "an input was given a stored time").toBeUndefined();
+  });
+
   test("emits every doc across the yield boundary on a large batch", async () => {
     const n = DEFAULT_INGEST_YIELD_BATCH + 10; // crosses the yield threshold once
     const original = Array.from({ length: n }, (_, i) => doc(`big${i}`, `body ${i}`));

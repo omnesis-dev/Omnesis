@@ -32,10 +32,15 @@
  *
  * - **The source is replaying its history** — a bootstrap, a resync, an import
  *   — as captured when the document arrived (`replaying-history.ts`).
- * - **The document predates what the ledger knows of it.** A document the
- *   gateway already held, read for items for the first time, is a source that
- *   has started declaring items over a body it had already sent: every item in
- *   it was there before.
+ * - **The item was already in a document the ledger is reading for the first
+ *   time.** A document the gateway held before the ledger read it is a source
+ *   that has started declaring items over a body it had already sent. What
+ *   that body held is history; what the write being read added to it is not.
+ *   The two are told apart by time: an item written after the gateway last
+ *   stored the document, before that write, cannot have been in what it held
+ *   (see {@link ItemJournalMode.bodyHeldAtMs}). An item at or before that
+ *   instant is taken as held, and so is every item of a first reading that
+ *   comes with no such instant.
  * - **The item is older than {@link ITEM_NEWS_HORIZON_MS}.** A message from
  *   last year arriving today is history however it got here. This is the
  *   backstop for a replay the first two cannot see, such as the first page of a
@@ -110,6 +115,22 @@ export interface ItemJournalMode {
   readonly capturedAtMs: number;
   /** Whether the source's profile says its documents declare items. */
   readonly declaresItems: boolean;
+  /**
+   * When the gateway had last stored the document before the body it holds
+   * now, or `null` when that is unknown or the body is the one it held. Read
+   * only on the first reading of a document that was already held, where an
+   * item written after it is announced and every other is recorded in silence.
+   *
+   * The comparison is exact, with no allowance for delivery lag. Counting
+   * items slightly older than the instant as new would announce messages the
+   * held body already showed, on every such first reading. The exact rule
+   * instead misses a message written before the gateway's previous store and
+   * delivered after it: one message, once, on the first reading of that one
+   * document. The two clocks are different machines': a source whose clock
+   * runs ahead of the gateway's by more than its delivery lag can still have
+   * a held message read as written after the store.
+   */
+  readonly bodyHeldAtMs: number | null;
 }
 
 /** What reading one document's items did. */
@@ -224,7 +245,10 @@ export class ItemJournalBatch {
       document.streamId,
       current.filter((item) => !placed.has(item.item_id)).map((item) => item.item_id),
     );
-    const quiet = mode.replaying || (known === undefined && !mode.created);
+    // A document the gateway held before the ledger first reads it: only what
+    // was written after the body it held is news.
+    const heldBefore = known === undefined && !mode.created;
+    const heldThrough = heldBefore ? (mode.bodyHeldAtMs ?? Number.POSITIVE_INFINITY) : null;
     const horizon = mode.capturedAtMs - ITEM_NEWS_HORIZON_MS;
     const announced: { itemId: string; change: "added" | "edited" }[] = [];
     const present = new Set<string>();
@@ -254,8 +278,13 @@ export class ItemJournalBatch {
         atMs: item.at_ms,
       });
       if (change === null) continue;
-      if (quiet || item.at_ms < horizon) silent += 1;
-      else announced.push({ itemId: item.item_id, change });
+      if (
+        mode.replaying ||
+        item.at_ms < horizon ||
+        (heldThrough !== null && item.at_ms <= heldThrough)
+      ) {
+        silent += 1;
+      } else announced.push({ itemId: item.item_id, change });
     }
 
     if (announced.length > 0) {

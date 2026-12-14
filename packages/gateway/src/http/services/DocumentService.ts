@@ -624,6 +624,7 @@ export class DocumentService {
         beforeProjections,
         beforeContents,
         streams,
+        writeResult.itemDeclarationChanges,
       );
 
     if (this.deps.onDocumentsUpserted && acceptedDocuments.length > 0) {
@@ -1321,9 +1322,13 @@ export class DocumentService {
     if (acceptedDocuments.length > 0) this.deps.indexerWake?.();
 
     if (wantEmit) {
-      await events.emitDocumentUpserted(acceptedDocuments, beforeProjections, beforeContents, {
-        [body.sourceId]: args.streamId ?? "",
-      });
+      await events.emitDocumentUpserted(
+        acceptedDocuments,
+        beforeProjections,
+        beforeContents,
+        { [body.sourceId]: args.streamId ?? "" },
+        result.itemDeclarationChanges,
+      );
     }
 
     if (this.deps.onDocumentsUpserted && acceptedDocuments.length > 0) {

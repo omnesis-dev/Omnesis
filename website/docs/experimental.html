@@ -3263,10 +3263,14 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <strong>History never fires an item watch.</strong> The gateway always records which
           messages a document holds, but announces one as new only when it is news. Three cases are
           recorded in silence: messages a source replays on a first sync, a resync or an import; the
-          messages of a document the gateway already held when it first read them one by one, which
-          is what an update meets; and any message written more than seven days before it arrived,
-          however it arrived. The last rule means a phone that was offline for more than a week
-          delivers what it missed without waking a watch.
+          messages a document already held when the gateway first read it one by one, which is what
+          an update meets; and any message written more than seven days before it arrived, however
+          it arrived. After an update, a watch hears the messages that arrive from then on and none
+          from before, with no resync: on that first reading, a message counts as new when it was
+          written after the gateway last stored its document. The comparison is exact, so a message
+          written just before that store and delivered just after it is recorded without waking a
+          watch. The seven-day rule means a phone that was offline for more than a week delivers
+          what it missed without waking a watch.
         </p>
         <p>
           <strong>Existing watches are recompiled automatically.</strong> A watch compiled from a

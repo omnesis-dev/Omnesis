@@ -21,7 +21,7 @@ import Database from "better-sqlite3";
 import { EventBus } from "../events.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { startWatchV2, type WatchV2HostOptions } from "./host.js";
-import { capture, MaterializerQueue } from "./queue.js";
+import { capture, captureDeclaration, MaterializerQueue } from "./queue.js";
 import type { Db } from "../data/types.js";
 import type { DocumentProjection, DocumentUpsertedEvent } from "../events.js";
 
@@ -149,7 +149,33 @@ describe("with the gate on", () => {
     host.stop();
 
     bus.emit("document.upserted", upserted());
+    bus.emit("document.items_declared", { document: projection() });
     expect(host.queue.depth, "a stopped host was still queueing events").toBe(0);
+  });
+
+  it("queues a change to a document's item declaration for the drain, and wakes it", () => {
+    const wakeDrain = vi.fn();
+    const host = startWatchV2(options({ wakeDrain }))!;
+    try {
+      bus.emit("document.items_declared", { document: projection() });
+
+      expect(wakeDrain).toHaveBeenCalledTimes(1);
+      const [queued] = host.queue.take().documents;
+      expect(queued?.itemsOnly).toBe(true);
+      expect(queued?.document.id).toBe(projection().id);
+    } finally {
+      host.stop();
+    }
+  });
+
+  it("does not queue a declaration while the layer is off", () => {
+    const host = startWatchV2(options({ active: () => false }))!;
+    try {
+      bus.emit("document.items_declared", { document: projection() });
+      expect(host.queue.depth).toBe(0);
+    } finally {
+      host.stop();
+    }
   });
 
   it("wakes once per burst and only wakes evaluation after journal commit", async () => {
@@ -256,6 +282,40 @@ describe("the queue between the handler and the drain", () => {
   it("reads an insert as a creation and an update as an update", () => {
     expect(capture(upserted(), 0).op).toBe("created");
     expect(capture(upserted({ before: projection() }), 0).op).toBe("updated");
+  });
+
+  it("keeps when the gateway last stored a body that this write replaced", () => {
+    const storedAt = "2026-03-02T08:18:00.000Z";
+    const held = { ...projection(), storedAt };
+    const replaced = capture(upserted({ before: held, contentChanged: true }), 0);
+    expect(replaced.bodyHeldAtMs).toBe(Date.parse(storedAt));
+
+    // A write that left the body alone has no body it replaced, an insert had
+    // none before it, and a stored time that is not a time is not kept.
+    expect(capture(upserted({ before: held, contentChanged: false }), 0)).not.toHaveProperty(
+      "bodyHeldAtMs",
+    );
+    expect(capture(upserted({ contentChanged: true }), 0)).not.toHaveProperty("bodyHeldAtMs");
+    expect(capture(upserted({ before: projection(), contentChanged: true }), 0)).not.toHaveProperty(
+      "bodyHeldAtMs",
+    );
+    expect(
+      capture(upserted({ before: { ...held, storedAt: "not a time" }, contentChanged: true }), 0),
+    ).not.toHaveProperty("bodyHeldAtMs");
+  });
+
+  it("captures a declaration as a reading of items that says nothing of the document", () => {
+    const captured = captureDeclaration({ document: projection() }, 7, true);
+    expect(captured).toMatchObject({
+      at: 7,
+      replaying: true,
+      itemsOnly: true,
+      op: "updated",
+      changedFields: [],
+      contentChanged: false,
+    });
+    expect(captured).not.toHaveProperty("bodyHeldAtMs");
+    expect(capture(upserted(), 0)).not.toHaveProperty("itemsOnly");
   });
 
   it("throws away the overflow rather than the process", () => {

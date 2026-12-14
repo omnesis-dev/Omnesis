@@ -33,6 +33,7 @@ import {
   deleteDocumentsByIds,
   prepareDocumentsForWrite,
   upsertDocuments,
+  upsertWithCursorYieldable,
 } from "./repositories/DocumentRepository.js";
 import type { Db } from "./types.js";
 
@@ -571,6 +572,90 @@ describe("storing a document's items", () => {
     expect(writeDocumentItems(db, row.id, "moved", undefined, 3)).toBe("unchanged");
     expect(writeDocumentItems(db, row.id, "moved-again", undefined, 4)).toBe("cleared");
     expect(writeDocumentItems(db, row.id, "moved-again", undefined, 5)).toBe("unchanged");
+  });
+});
+
+describe("reporting which documents' item declarations a write changed", () => {
+  const FOUR = [...THREE, message("m4", "09:00", MAYA, "Lunch?")];
+
+  it("reports a declaration that arrives for a body the gateway already holds", () => {
+    upsertDocuments(db, [day(THREE, { withItems: false })]);
+    const result = upsertDocuments(db, [day(THREE)]);
+    expect(result.itemDeclarationChanges).toEqual([documentRow()!.id]);
+  });
+
+  it("reports nothing when the same declaration arrives again", () => {
+    upsertDocuments(db, [day(THREE)]);
+    expect(upsertDocuments(db, [day(THREE)]).itemDeclarationChanges).toBeUndefined();
+    expect(
+      upsertDocuments(db, [day(THREE, { title: "Renamed" })]).itemDeclarationChanges,
+      "a change to the document alone was reported as a change to its items",
+    ).toBeUndefined();
+  });
+
+  it("reports a new document that declares items, and a body that grew with its declaration", () => {
+    expect(upsertDocuments(db, [day(THREE)]).itemDeclarationChanges).toEqual([documentRow()!.id]);
+    expect(upsertDocuments(db, [day(FOUR)]).itemDeclarationChanges).toEqual([documentRow()!.id]);
+  });
+
+  it("reports a declaration cleared by a newer body sent without one, and not a kept one", () => {
+    upsertDocuments(db, [day(THREE)]);
+    expect(
+      upsertDocuments(db, [day(THREE, { withItems: false })]).itemDeclarationChanges,
+    ).toBeUndefined();
+    expect(upsertDocuments(db, [day(FOUR, { withItems: false })]).itemDeclarationChanges).toEqual([
+      documentRow()!.id,
+    ]);
+  });
+
+  it("reports nothing for documents that never declared items", () => {
+    expect(upsertDocuments(db, [plain("note", "first")]).itemDeclarationChanges).toBeUndefined();
+    expect(upsertDocuments(db, [plain("note", "second")]).itemDeclarationChanges).toBeUndefined();
+  });
+
+  it("names only the documents of a batch whose declaration moved", () => {
+    upsertDocuments(db, [
+      day(THREE, { withItems: false }),
+      day(THREE, { externalId: "team/2026-03-03" }),
+    ]);
+    const result = upsertDocuments(db, [
+      day(THREE),
+      day(THREE, { externalId: "team/2026-03-03" }),
+      plain("note", "first"),
+    ]);
+    expect(result.itemDeclarationChanges).toEqual([documentRow()!.id]);
+  });
+
+  it("carries what earlier chunks reported across a page that yields between them", () => {
+    const days = ["team/2026-03-01", "team/2026-03-02", "team/2026-03-03"];
+    upsertDocuments(
+      db,
+      days.map((externalId) => day(THREE, { externalId, withItems: false })),
+    );
+    let yields = 0;
+    let outcome = upsertWithCursorYieldable(
+      db,
+      {
+        providerId: PROVIDER,
+        sourceId: SOURCE,
+        documents: prepareDocumentsForWrite(days.map((externalId) => day(THREE, { externalId }))),
+        hasMore: false,
+        cursor: { page: 1 },
+      },
+      { token: { requested: () => true }, chunkSize: 1 },
+    );
+    while (outcome.kind === "yield") {
+      yields += 1;
+      if (yields > days.length) throw new Error("the page never finished");
+      outcome = upsertWithCursorYieldable(db, outcome.resume, {
+        token: { requested: () => true },
+        chunkSize: 1,
+      });
+    }
+    expect(yields, "the page was written in one piece").toBeGreaterThan(0);
+    expect([...(outcome.value.itemDeclarationChanges ?? [])].sort()).toEqual(
+      days.map((externalId) => documentRow(externalId)!.id).sort(),
+    );
   });
 });
 

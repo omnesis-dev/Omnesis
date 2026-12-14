@@ -371,7 +371,8 @@ export function coverageAlarm(coverage: OntologyCoverage): string | null {
  * different clocks.
  *
  * The **declared** half (source profiles, analytics table schemas, provider
- * ownership) is the slow-moving one, so it is rebuilt on an interval. The
+ * ownership) is the slow-moving one, so it is rebuilt on an interval, and on
+ * demand when a caller is about to act on it being current. The
  * **person directory** is re-read every time: a watch naming someone who joined
  * since the last rebuild would otherwise be accepted by the admin route — which
  * builds its own snapshot from scratch — and then paused by the very next
@@ -390,6 +391,7 @@ export class LiveOntology {
   /** The last alarm said out loud, so a steady problem is stated once. */
   private warned: string | null = null;
   private declared: (DeclaredSurface & { atMs: number }) | null = null;
+  private reads = 0;
   /** The last directory read, which a hash-only answer refers back to. */
   private directory: { hash: string; people: readonly PeopleDirectoryEntry[] } | null = null;
   private indexed: { key: string; snapshot: LiveOntologySnapshot } | null = null;
@@ -404,10 +406,28 @@ export class LiveOntology {
     this.now = options.now ?? Date.now;
   }
 
-  async current(): Promise<LiveOntologySnapshot> {
+  /**
+   * How many times the declared half has been read. A caller that compares it
+   * across a call to {@link current} knows whether that call read it.
+   */
+  get declaredReads(): number {
+    return this.reads;
+  }
+
+  /**
+   * The ontology as it stands.
+   *
+   * `fresh` reads the declared half now instead of reusing one read within
+   * the interval. It is for the moment a decision is about to rest on the
+   * declared half being current: a watch accepted against a profile that has
+   * just changed fails against the half read before the change, and pausing
+   * it for that would be pausing it for this reader's own staleness.
+   */
+  async current(options: { fresh?: boolean } = {}): Promise<LiveOntologySnapshot> {
     const at = this.now();
-    if (!this.declared || at - this.declared.atMs >= this.refreshMs) {
+    if (options.fresh || !this.declared || at - this.declared.atMs >= this.refreshMs) {
       this.declared = { ...(await declaredSurface(this.deps)), atMs: at };
+      this.reads += 1;
     }
     const directory = await this.readDirectory();
     const people = directory.people;

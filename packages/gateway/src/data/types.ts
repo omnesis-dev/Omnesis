@@ -222,6 +222,12 @@ export interface UpsertDocumentsResult {
    * that finishes it only does sooner what the absence sweep would.
    */
   stalePartCascades?: AbsenceCascade[];
+  /**
+   * Ids of the documents whose stored item declaration this call changed,
+   * whether or not anything else about the document did. The comparison is the
+   * one the item write already makes, so reporting it costs no read.
+   */
+  itemDeclarationChanges?: string[];
   /** Same plan scope advanced only by this upsert's own arrival evidence. */
   absencePlanScope?: NonNullable<UpsertDocumentsOptions["absencePlanScope"]>;
   /** Another writer changed the scope, so the caller's pre-read plan is stale. */

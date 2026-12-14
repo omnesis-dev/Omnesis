@@ -2498,6 +2498,7 @@ export const writerYieldableHandlers = {
     priorIgnoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [],
     priorSuppressedDocuments: Array<{ sourceId: string; externalId: string }> = [],
     priorStalePartCascades: AbsenceCascade[] = [],
+    priorItemDeclarationChanges: string[] = [],
   ) => {
     const result = upsertDocuments(db, docs, {
       token,
@@ -2507,6 +2508,10 @@ export const writerYieldableHandlers = {
       replicaVersionPolicies,
     });
     const stalePartCascades = [...priorStalePartCascades, ...(result.stalePartCascades ?? [])];
+    const itemDeclarationChanges = [
+      ...priorItemDeclarationChanges,
+      ...(result.itemDeclarationChanges ?? []),
+    ];
     if (result.remaining.length > 0) {
       // Carry the specs into the continuation so yielded chunks
       // still canonicalize.
@@ -2521,6 +2526,7 @@ export const writerYieldableHandlers = {
           [...priorIgnoredReplicaDocuments, ...result.ignoredReplicaDocuments],
           [...priorSuppressedDocuments, ...result.suppressedDocuments],
           stalePartCascades,
+          itemDeclarationChanges,
         ],
       };
     }
@@ -2529,6 +2535,7 @@ export const writerYieldableHandlers = {
       ignoredReplicaDocuments: [...priorIgnoredReplicaDocuments, ...result.ignoredReplicaDocuments],
       suppressedDocuments: [...priorSuppressedDocuments, ...result.suppressedDocuments],
       ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+      ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
     };
   },
 

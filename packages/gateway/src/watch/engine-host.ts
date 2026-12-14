@@ -218,6 +218,17 @@ export interface EngineHostDeps {
   readonly wakeCaps?: Partial<DeliveryCaps>;
 }
 
+/** The ontology one pass validates its watches against. */
+interface EvaluationPass {
+  ontology: Ontology;
+  /**
+   * Whether the sources' profiles behind it were read during this pass. Until
+   * they have been, a watch that fails validation may be failing against a
+   * profile that has since changed.
+   */
+  current: boolean;
+}
+
 /** What one pass over the active watches did. */
 export interface EvaluationResult {
   watches: number;
@@ -836,7 +847,12 @@ export class WatchEngineHost {
       return result;
     }
 
-    const ontology = await this.currentOntology();
+    const readsBefore = this.ontology.declaredReads;
+    const pass: EvaluationPass = {
+      ontology: await this.currentOntology(),
+      current: false,
+    };
+    pass.current = this.ontology.declaredReads !== readsBefore;
     let attempted = 0;
 
     for (const stored of active) {
@@ -855,7 +871,7 @@ export class WatchEngineHost {
       attempted += 1;
       const started = this.now();
       try {
-        const evaluated = await this.evaluateOne(stored, ontology, shouldYield);
+        const evaluated = await this.evaluateOne(stored, pass, shouldYield);
         if (evaluated === null) {
           result.paused += 1;
           continue;
@@ -1016,10 +1032,17 @@ export class WatchEngineHost {
    * profile can change what a filter means, and a watch whose meaning moved
    * under it is not the watch the operator approved. Pausing says so; silently
    * evaluating it would not.
+   *
+   * The ontology a pass starts with may have been assembled up to a refresh
+   * interval ago, while the route that accepts a watch validates against one
+   * assembled for the request. A watch that fails here is therefore checked
+   * once more against sources' profiles as they stand before anything is
+   * decided about it: only a failure against the current ontology is a fact
+   * about the watch.
    */
   private async evaluateOne(
     stored: StoredWatch,
-    ontology: Ontology,
+    pass: EvaluationPass,
     shouldYield?: () => boolean,
   ): Promise<{
     events: number;
@@ -1033,8 +1056,18 @@ export class WatchEngineHost {
     // later: exactly which ontology entries the answer rested on. Read as this
     // watch reads them, so a source's items declaration is part of the surface
     // only for a watch with an item node on that source.
-    const reading = watchSurfaceReading(stored.dsl, ontology);
+    let ontology = pass.ontology;
+    let reading = watchSurfaceReading(stored.dsl, ontology);
     let check = validateWatch(stored.dsl, reading);
+    if (!check.valid && !pass.current) {
+      pass.ontology = await this.currentOntology({ fresh: true });
+      pass.current = true;
+      if (pass.ontology !== ontology) {
+        ontology = pass.ontology;
+        reading = watchSurfaceReading(stored.dsl, ontology);
+        check = validateWatch(stored.dsl, reading);
+      }
+    }
     let dsl = stored.dsl;
     let referenceDigest = check.valid ? reading.digest() : null;
     let referenceEntries = check.valid ? reading.surfaceEntries() : null;
@@ -1667,9 +1700,11 @@ export class WatchEngineHost {
    * rebuilt only when its fingerprint moves, and the people are re-read every
    * pass. `peopleChanged` is the cheap question that decides whether even that
    * needs re-indexing.
+   *
+   * `fresh` reads the declared half now, whatever its age.
    */
-  private async currentOntology(): Promise<Ontology> {
-    const snapshot = await this.ontology.current();
+  private async currentOntology(options: { fresh?: boolean } = {}): Promise<Ontology> {
+    const snapshot = await this.ontology.current(options);
     if (this.lastFingerprint !== null && this.lastFingerprint !== snapshot.fingerprint) {
       log.info(`ontology moved (${this.lastFingerprint} → ${snapshot.fingerprint})`);
     }

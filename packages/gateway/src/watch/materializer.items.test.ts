@@ -22,7 +22,7 @@ import { deleteDocumentsByIds, upsertDocuments } from "../data/repositories/Docu
 import { chatDay, type ChatDayMessage } from "../testing/chat-day.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { Materializer } from "./materializer.js";
-import { capture, MaterializerQueue } from "./queue.js";
+import { capture, captureDeclaration, MaterializerQueue } from "./queue.js";
 import { WatchJournalStore } from "./store.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 import type { Db } from "../data/types.js";
@@ -85,17 +85,24 @@ interface Sent {
  */
 function send(
   messages: readonly ChatDayMessage[],
-  options: { externalId?: string; settled?: boolean } = {},
+  options: {
+    externalId?: string;
+    settled?: boolean;
+    /** Send the body with no item declaration, as a source did before it had items. */
+    undeclared?: boolean;
+  } = {},
 ): Sent {
   const externalId = options.externalId ?? DAY;
   const existed =
     db.prepare("SELECT 1 FROM documents WHERE external_id = ?").get(externalId) !== undefined;
-  const input = chatDay({
+  const declared = chatDay({
     sourceId: SOURCE,
     externalId,
     messages,
     metadata: { documentType: "chat-day" },
   });
+  const { items: _items, ...body } = declared;
+  const input = options.undeclared ? body : declared;
   upsertDocuments(db, [input]);
   writes += 1;
   const updatedAt = new Date(Date.parse("2026-03-02T09:00:00.000Z") + writes * 1_000).toISOString();
@@ -125,16 +132,26 @@ function send(
   };
 }
 
-/** Put a stored change on the queue as the bus handler would. */
-function enqueue(sent: Sent, replaying = false): void {
+/**
+ * Put a stored change on the queue as the bus handler would. `heldAt` is when
+ * the gateway had last stored the document before this change.
+ */
+function enqueue(sent: Sent, replaying = false, heldAt?: string): void {
   const event: DocumentUpsertedEvent = {
-    before: sent.created ? null : sent.projection,
+    before: sent.created
+      ? null
+      : { ...sent.projection, ...(heldAt === undefined ? {} : { storedAt: heldAt }) },
     after: sent.projection,
     afterContent: "",
     changedFields: sent.created ? [] : ["content"],
     contentChanged: true,
   };
   queue.pushDocument(capture(event, clock, replaying));
+}
+
+/** Put a change to a document's item declaration alone on the queue. */
+function enqueueDeclaration(sent: Sent, replaying = false): void {
+  queue.pushDocument(captureDeclaration({ document: sent.projection }, clock, replaying));
 }
 
 function build(overrides: { itemsPerDrain?: number; declaresItems?: boolean } = {}): Materializer {
@@ -279,6 +296,179 @@ describe("a document that declares items, in a drain", () => {
       journal(head).filter((entry) => entry.startsWith("doc.item")),
       "a restart announced items the journal already carried",
     ).toEqual([]);
+  });
+});
+
+describe("a document the gateway held before its source declared items", () => {
+  const HELD_BEFORE_THANKS = "2026-03-02T08:18:00.000Z";
+
+  /** A day stored and journaled with no declaration, by a source whose profile has no items. */
+  async function heldDay(messages: readonly ChatDayMessage[]): Promise<Materializer> {
+    const materializer = await settled({ declaresItems: false });
+    enqueue(send(messages, { undeclared: true }));
+    await materializer.drain();
+    expect(journal()).toEqual(["doc.event:created"]);
+    return materializer;
+  }
+
+  it("reads a re-send that only adds the declaration, and journals nothing about the document", async () => {
+    const materializer = await heldDay([MORNING, INVOICE]);
+    const head = store.head();
+
+    const resent = send([MORNING, INVOICE]);
+    enqueueDeclaration(resent);
+    const result = await materializer.drain();
+
+    expect(result.documents, "a declaration was journaled as a change to its document").toBe(0);
+    expect(result.items).toBe(0);
+    expect(result.droppedRedeliveries).toBe(0);
+    expect(journal(head)).toEqual([]);
+    expect(
+      store
+        .ledgerItemsOfDocument(resent.projection.id)
+        .map((row) => row.itemId)
+        .sort(),
+      "the ledger was not primed by the declaration",
+    ).toEqual(["m-1", "m-2"]);
+
+    // The next message of the day is new to a ledger that knows the day.
+    enqueue(send([MORNING, INVOICE, THANKS]));
+    await materializer.drain();
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.item:added:m-3"]);
+  });
+
+  it("announces the message that arrives with the first declaration, and none the day already held", async () => {
+    const materializer = await heldDay([MORNING, INVOICE]);
+    const head = store.head();
+
+    const sent = send([MORNING, INVOICE, THANKS]);
+    enqueue(sent, false, HELD_BEFORE_THANKS);
+    const result = await materializer.drain();
+
+    expect(result.items).toBe(1);
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.item:added:m-3"]);
+    expect(store.ledgerItemsOfDocument(sent.projection.id)).toHaveLength(3);
+
+    // Sent again, the day has nothing more to say.
+    enqueue(send([MORNING, INVOICE, THANKS]), false, HELD_BEFORE_THANKS);
+    await materializer.drain();
+    expect(journal(head).filter((entry) => entry.startsWith("doc.item"))).toEqual([
+      "doc.item:added:m-3",
+    ]);
+  });
+
+  it("announces nothing when the gateway does not know when it held the body", async () => {
+    const materializer = await heldDay([MORNING, INVOICE]);
+    const head = store.head();
+
+    enqueue(send([MORNING, INVOICE, THANKS]));
+    await materializer.drain();
+
+    expect(journal(head)).toEqual(["doc.event:updated"]);
+  });
+
+  it("announces nothing when the first declaration arrives during a replay", async () => {
+    const materializer = await heldDay([MORNING, INVOICE]);
+    const head = store.head();
+
+    enqueue(send([MORNING, INVOICE, THANKS]), true, HELD_BEFORE_THANKS);
+    await materializer.drain();
+
+    expect(journal(head)).toEqual(["doc.event:updated"]);
+  });
+
+  it("measures from before the oldest queued write when a drain reads several at once", async () => {
+    const materializer = await heldDay([MORNING]);
+    const head = store.head();
+
+    // Two writes before one drain: the invoice, then the thanks. The read
+    // happens on the first entry and sees both messages.
+    enqueue(send([MORNING, INVOICE]), false, "2026-03-02T08:12:00.000Z");
+    enqueue(send([MORNING, INVOICE, THANKS]), false, HELD_BEFORE_THANKS);
+    await materializer.drain();
+
+    expect(journal(head).filter((entry) => entry.startsWith("doc.item"))).toEqual([
+      "doc.item:added:m-2",
+      "doc.item:added:m-3",
+    ]);
+  });
+
+  it("announces the new message when its write is queued behind the declaration's", async () => {
+    const materializer = await heldDay([MORNING, INVOICE]);
+    const head = store.head();
+
+    enqueueDeclaration(send([MORNING, INVOICE]));
+    enqueue(send([MORNING, INVOICE, THANKS]), false, HELD_BEFORE_THANKS);
+    await materializer.drain();
+
+    expect(journal(head)).toEqual(["doc.item:added:m-3", "doc.event:updated"]);
+  });
+
+  it("announces nothing when a replayed write is queued beside a live one", async () => {
+    const materializer = await heldDay([MORNING]);
+    const head = store.head();
+
+    enqueue(send([MORNING, INVOICE]), false, "2026-03-02T08:12:00.000Z");
+    enqueue(send([MORNING, INVOICE, THANKS]), true, HELD_BEFORE_THANKS);
+    await materializer.drain();
+
+    expect(journal(head).filter((entry) => entry.startsWith("doc.item"))).toEqual([]);
+  });
+
+  it("holds a declaration back while its document's people settle", async () => {
+    const materializer = await heldDay([MORNING]);
+    const head = store.head();
+    const resent = send([MORNING], { settled: false });
+    enqueueDeclaration(resent);
+
+    const waiting = await materializer.drain();
+    expect(waiting.deferred).toBe(1);
+    expect(store.ledgerItemsOfDocument(resent.projection.id)).toHaveLength(0);
+
+    clock += 61_000;
+    await materializer.drain();
+    expect(journal(head)).toEqual([]);
+    expect(store.ledgerItemsOfDocument(resent.projection.id)).toHaveLength(1);
+  });
+
+  it("drops a declaration whose document is gone by the time it drains", async () => {
+    const materializer = await heldDay([MORNING]);
+    const resent = send([MORNING]);
+    enqueueDeclaration(resent);
+    deleteDocumentsByIds(db, [resent.projection.id]);
+
+    await materializer.drain();
+    expect(store.ledgerItemsOfDocument(resent.projection.id)).toHaveLength(0);
+  });
+});
+
+describe("a declaration that arrives after its body, for a day the ledger knows", () => {
+  it("announces the messages of a day that was created without them, and no document event", async () => {
+    // A fleet in transition: a collector that predates items delivers a new
+    // day first, and one that declares items delivers the same body after.
+    const materializer = await settled();
+    enqueue(send([MORNING, INVOICE], { undeclared: true }));
+    await materializer.drain();
+    const head = store.head();
+
+    enqueueDeclaration(send([MORNING, INVOICE]));
+    const result = await materializer.drain();
+
+    expect(result.documents).toBe(0);
+    expect(result.items).toBe(2);
+    expect(journal(head)).toEqual(["doc.item:added:m-1", "doc.item:added:m-2"]);
+  });
+
+  it("leaves the checkpoint where the document's own writes put it", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING], { undeclared: true }));
+    await materializer.drain();
+    const checkpoint = store.getState("documents.checkpoint");
+
+    enqueueDeclaration(send([MORNING]));
+    await materializer.drain();
+
+    expect(store.getState("documents.checkpoint")).toBe(checkpoint);
   });
 });
 

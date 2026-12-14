@@ -105,6 +105,14 @@ a crash repeats or loses neither. Item events are written directly after their
 document's own event, oldest item first. A document whose item declaration is
 unchanged costs one primary-key read.
 
+A write can change a document's item declaration and nothing else: a source
+that starts declaring items re-sends bodies the gateway already holds. The
+writer reports which documents' stored declarations moved, from the comparison
+the item write makes anyway, and such a document is handed to the materializer
+on its own signal (`document.items_declared`). Its items are read against the
+ledger like any other's; no `doc.event` is written, because the document did
+not change, so no document watch wakes on it.
+
 One drain does at most 5,000 items of work, an item compared counting as one
 and an item announced as twenty more. A document that would take the drain
 past that waits, whole, for the next one; a single document larger than the
@@ -115,17 +123,35 @@ stop at the same bound and resume where they stopped.
 
 The ledger is always brought up to date. An `added` or `edited` event is
 written only for a change that is happening now, so connecting a chat does not
-announce its past. Three cases are recorded in silence:
+announce its past, and neither does an upgrade: a watch hears what arrives from
+then on, and nobody is asked to resync. Three cases are recorded in silence:
 
 - **The source is replaying history** — a first sync, a resync, an import —
   as it stood when the document arrived.
-- **The document was already held and is being read for items for the first
-  time.** This is what an upgrade meets, and what a source that starts
-  declaring items over bodies it already sent looks like: nothing in the
-  document is new.
+- **The item was already in a document the ledger is reading for the first
+  time.** A document the gateway held before the ledger ever read it is what an
+  upgrade meets, and what a source that starts declaring items over bodies it
+  already sent looks like. What the gateway held is history; what the write
+  being read added is not. The two are told apart by time: an item is
+  announced when it was written after the gateway last stored the document
+  before that write, and recorded in silence otherwise. A write that changes
+  only the declaration added nothing to the body, so all of it is recorded in
+  silence, and so is everything in a document the recovery sweep reads, which
+  does not know what the document held before.
 - **The item is more than seven days old.** A message from last year arriving
   today is history however it arrived. This is the backstop for a replay the
   first two cannot see, such as the first page of a first sync.
+
+The second rule compares two clocks, the source's for the item and the
+gateway's for the store, and makes no allowance between them. Any allowance
+would announce a message the held body already showed, which is the one thing
+the rule must never do. What the exact comparison can miss is narrow: a message
+written before the gateway's previous store of its document and delivered
+after it, on the first reading of that one document. A source whose clock runs
+ahead of the gateway's can have a held message announced the same way, once.
+When several writes to one document wait for the same drain, the instant used
+is the one before the oldest of them, and a replayed write among them silences
+the reading.
 
 A resync that re-sends a day unchanged finds nothing to record. One that
 re-creates a source's documents under new ids finds every item already in the
@@ -245,6 +271,14 @@ When the install's ontology moves, a watch is re-validated against the ontology
 as it now is — and it is **re-stamped and keeps running only if every ontology
 entry it reads is byte-identical to the ones it last validated against**. The
 re-stamp is logged. Anything else is paused with its diagnostics.
+
+The engine reads sources' profiles once a minute, while the route that adds or
+replaces a watch reads them for each request. So before the engine decides
+anything about a watch that fails validation, it reads the profiles again and
+validates the watch once more: only a failure against the ontology as it stands
+pauses or holds a watch. A watch added the moment its source's profile changes
+therefore runs from its first evaluation. The extra read happens at most once
+per evaluation pass, and only in a pass where some watch failed.
 
 That bar is deliberately higher than "it still validates". A field whose type
 widened, an enum that gained a member, a table that gained a column a `SELECT *`
