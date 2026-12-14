@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
             ACTION_ACCESS_AUTHORIZATION -> handleAccessAuthorization(launchIntent, delivery)
             ACTION_AGENT_CONVERSATION -> handleAgentConversation(launchIntent, delivery)
             ACTION_WATCH_FIRING -> handleWatchFiring(launchIntent, delivery)
+            ACTION_DOCUMENT_ITEM -> handleDocumentItem(launchIntent, delivery)
             ACTION_SOURCE_PERMISSION -> handleSourcePermission(launchIntent, delivery)
             ACTION_REMOTE_SOURCE_PERMISSION -> handleRemoteSourcePermission(launchIntent, delivery)
             ACTION_DEVICES -> handleDevices(launchIntent, delivery)
@@ -287,6 +288,15 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private fun handleDocumentItem(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
+        val documentId = launchIntent.getStringExtra(EXTRA_DOCUMENT_ID)?.takeIf { it.isNotBlank() } ?: return false
+        val itemId = launchIntent.getStringExtra(EXTRA_DOCUMENT_ITEM_ID)?.takeIf { it.isNotBlank() } ?: return false
+        val stamp = launchIntent.getLongExtra(EXTRA_DOCUMENT_ITEM_LAUNCH_STAMP, 0L)
+        if (!launches.accept(KIND_DOCUMENT_ITEM, launchIntent, stamp, delivery)) return false
+        notificationLaunchBus.postDocumentItem(documentId, itemId)
+        return true
+    }
+
     private fun handleSourcePermission(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
         val sourceId = launchIntent.getStringExtra(EXTRA_SOURCE_ID)?.takeIf { it.isNotBlank() } ?: return false
         val stamp = launchIntent.getLongExtra(EXTRA_SOURCE_PERMISSION_LAUNCH_STAMP, 0L)
@@ -367,6 +377,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_WATCH_ID = "watch_id"
         const val EXTRA_WATCH_FIRING_KEY = "watch_firing_key"
         const val EXTRA_WATCH_LAUNCH_STAMP = "watch_launch_stamp"
+        const val ACTION_DOCUMENT_ITEM = "dev.omnesis.android.action.DOCUMENT_ITEM"
+        const val EXTRA_DOCUMENT_ID = "document_item_document_id"
+        const val EXTRA_DOCUMENT_ITEM_ID = "document_item_item_id"
+        const val EXTRA_DOCUMENT_ITEM_LAUNCH_STAMP = "document_item_launch_stamp"
         const val ACTION_SOURCE_PERMISSION = "dev.omnesis.android.action.SOURCE_PERMISSION"
         const val EXTRA_SOURCE_ID = "source_permission_source_id"
         const val EXTRA_SOURCE_PERMISSION_LAUNCH_STAMP = "source_permission_launch_stamp"
@@ -393,6 +407,7 @@ class MainActivity : ComponentActivity() {
         private const val KIND_ACCESS_AUTHORIZATION = "access_authorization"
         private const val KIND_AGENT_CONVERSATION = "agent_conversation"
         private const val KIND_WATCH_FIRING = "watch_firing"
+        private const val KIND_DOCUMENT_ITEM = "document_item"
         private const val KIND_SOURCE_PERMISSION = "source_permission"
         private const val KIND_REMOTE_SOURCE_PERMISSION = "remote_source_permission"
         private const val KIND_DEVICES = "devices"

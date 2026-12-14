@@ -247,6 +247,54 @@ class NotificationDispatchTest {
     }
 
     @Test
+    fun a_watch_firing_reached_through_an_item_opens_its_document_at_that_item() {
+        val route = """{"kind":"watch","watchId":"watch_example","firingKey":"watch_example:41",
+            "firingId":"firing-1","docId":"doc-workshop","itemId":"workshop:2026-03-14/w:5 🎉"}"""
+        assertEquals(
+            ClaimedPushAction("watch", NotificationTarget.DocumentItem("doc-workshop", "workshop:2026-03-14/w:5 🎉")),
+            notificationAction(notification("watch", "watch_example", route)),
+        )
+    }
+
+    @Test
+    fun the_thread_the_agent_opened_outranks_the_item() {
+        val route = """{"kind":"watch","watchId":"watch_example","firingKey":"watch_example:41",
+            "conversationId":"conv_firing","docId":"doc-workshop","itemId":"w:5"}"""
+        assertEquals(
+            ClaimedPushAction("watch", NotificationTarget.AgentConversation("conv_firing")),
+            notificationAction(notification("watch", "watch_example", route)),
+        )
+    }
+
+    @Test
+    fun a_watch_firing_whose_item_reference_is_incomplete_or_unusable_opens_the_firing() {
+        val firing = """"kind":"watch","watchId":"watch_example","firingKey":"watch_example:41""""
+        val routes = listOf(
+            """{$firing,"docId":"doc-workshop"}""",
+            """{$firing,"itemId":"w:5"}""",
+            """{$firing,"docId":"","itemId":"w:5"}""",
+            """{$firing,"docId":"doc-workshop","itemId":""}""",
+            """{$firing,"docId":"doc-workshop","itemId":{"id":"w:5"}}""",
+            """{$firing,"docId":"doc\nworkshop","itemId":"w:5"}""",
+            """{$firing,"docId":"doc-workshop","itemId":"w\u0000:5"}""",
+            """{$firing,"docId":"${"d".repeat(257)}","itemId":"w:5"}""",
+            """{$firing,"docId":"doc-workshop","itemId":"${"i".repeat(1025)}"}""",
+        )
+        routes.forEach { route ->
+            assertEquals(
+                route,
+                ClaimedPushAction("watch", NotificationTarget.WatchFiring("watch_example", "watch_example:41")),
+                notificationAction(notification("watch", "watch_example", route)),
+            )
+        }
+        // The longest ids the gateway may send are accepted.
+        assertEquals(
+            NotificationTarget.DocumentItem("d".repeat(256), "i".repeat(1024)),
+            documentItemTarget("d".repeat(256), "i".repeat(1024)),
+        )
+    }
+
+    @Test
     fun malformed_typed_route_uses_the_safe_flat_fallback() {
         assertEquals(
             ClaimedPushAction("conversation", NotificationTarget.AgentConversation("conv_fallback")),

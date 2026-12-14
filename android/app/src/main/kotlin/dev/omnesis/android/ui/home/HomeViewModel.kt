@@ -480,6 +480,7 @@ class HomeViewModel @Inject constructor(
         notificationLaunchBus.agentConversation
     val watchFiringRequest: StateFlow<NotificationLaunchBus.WatchFiring?> =
         notificationLaunchBus.watchFiring
+    val documentItemRequest: StateFlow<NotificationLaunchBus.DocumentItem?> = notificationLaunchBus.documentItem
     val sourcePermissionRequest: StateFlow<NotificationLaunchBus.SourcePermission?> = notificationLaunchBus.sourcePermission
     val remoteSourcePermissionRequest: StateFlow<NotificationLaunchBus.RemoteSourcePermission?> =
         notificationLaunchBus.remoteSourcePermission
@@ -544,6 +545,7 @@ class HomeViewModel @Inject constructor(
 
     fun consumeAgentConversationRequest() = notificationLaunchBus.consumeAgentConversation()
     fun consumeWatchFiringRequest() = notificationLaunchBus.consumeWatchFiring()
+    fun consumeDocumentItemRequest() = notificationLaunchBus.consumeDocumentItem()
     fun consumeSourcePermissionRequest() = notificationLaunchBus.consumeSourcePermission()
     fun consumeRemoteSourcePermissionRequest() = notificationLaunchBus.consumeRemoteSourcePermission()
     fun consumeDevicesRequest() = notificationLaunchBus.consumeDevices()

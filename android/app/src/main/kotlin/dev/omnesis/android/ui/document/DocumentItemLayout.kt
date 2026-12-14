@@ -9,7 +9,7 @@ import dev.omnesis.android.transport.dto.DocumentItemParentView
 import dev.omnesis.android.transport.dto.DocumentItemView
 import dev.omnesis.android.transport.dto.DocumentItemViewFlags
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
@@ -17,7 +17,9 @@ import java.time.ZonedDateTime
  * any item, and each item with its facts and the parts of its rendering.
  *
  * Pure and source-agnostic. It reads only the offsets and facts the gateway
- * serves and the shape of the text between them, never which source wrote it.
+ * serves, never which source wrote the text and never what the text says:
+ * the one thing it looks for in it is a code fence that opens on the line
+ * before an item's words and closes on the line after them.
  */
 
 /** One row of an itemized body. [key] is unique in its document and stable across reloads. */
@@ -29,10 +31,11 @@ sealed interface DocumentBodySegment {
 data class OutsideSegment(override val key: String, val text: String) : DocumentBodySegment
 
 /**
- * One item. The source renders an item as a lead-in (a time, a name, a quoted
- * line, a media placeholder), the author's own words, and a tail (an edit
- * marker, reactions). The words are shown as they are; the lead-in and tail
- * are shown without what the row already states natively.
+ * One item. The source writes an item as a lead (its own label and quoted
+ * lines), the author's own words, and a trail (an edit marker, reactions).
+ * A row shows either the words under a byline of its own, followed by the
+ * trail, or the whole block as the source wrote it; it never shows part of
+ * the lead.
  */
 data class ItemSegment(
     override val key: String,
@@ -42,22 +45,39 @@ data class ItemSegment(
     val author: DocumentItemAuthorView?,
     val flags: Set<String>,
     val parent: DocumentItemParentView?,
-    /** Quoted lines the source put before the item, as the Markdown it wrote. */
-    val quotes: String,
-    /** What the lead-in says beyond the author's name and the time, as plain text. Empty when nothing. */
-    val details: String,
-    /** The author's own words. Empty when the item has none. */
+    /** Everything the source wrote for the item, without the blank lines around it. */
+    val block: String,
+    /** The author's own words, exactly. Empty when the item has none. */
     val words: String,
     /** The source wrote the words inside a literal fence, so they are not Markdown. */
     val literalWords: Boolean,
-    /** What the tail says, as plain text. Empty when nothing. */
-    val trailer: String,
+    /** The words start partway through a line of the body, so their first line is running text. */
+    val wordsStartInline: Boolean,
+    /** What the source wrote after the words, without the space around it. Empty when nothing. */
+    val trail: String,
 ) : DocumentBodySegment {
-    val isSystem: Boolean get() = DocumentItemViewFlags.SYSTEM in flags
     val isEdited: Boolean get() = DocumentItemViewFlags.EDITED in flags
     val mentionsSelf: Boolean get() = DocumentItemViewFlags.MENTIONS_SELF in flags
     val isAutomated: Boolean get() = DocumentItemViewFlags.AUTOMATED in flags || author?.isAgent == true
+
+    /**
+     * The row is a byline over the words. Any other item, one without an
+     * author or one without words, is shown as its whole [block].
+     */
+    val hasByline: Boolean get() = author != null && words.isNotEmpty()
+
+    /** The start of what the item says, on one line, for a row that points at it. */
+    fun excerpt(maxChars: Int = EXCERPT_CHARS): String {
+        val line = WHITESPACE.replace(words.ifEmpty { block }, " ").trim()
+        if (line.length <= maxChars) return line
+        // Never end on half of a surrogate pair.
+        val end = if (line[maxChars - 1].isHighSurrogate()) maxChars - 1 else maxChars
+        return line.substring(0, end).trimEnd() + "…"
+    }
 }
+
+private const val EXCERPT_CHARS = 140
+private val WHITESPACE = Regex("""\s+""")
 
 /** A body's segments in order, with each item findable by its id. */
 class ItemizedDocument(val segments: List<DocumentBodySegment>) {
@@ -73,25 +93,47 @@ class ItemizedDocument(val segments: List<DocumentBodySegment>) {
     val itemCount: Int get() = indexById.size
 }
 
-/** What the item an item answers resolves to. */
+/** What the item an item answers resolves to. [authorName] is who wrote it, as its source names them. */
 sealed interface ReplyTarget {
     /** The parent is an item of the same document. */
-    data class SameDocument(val item: ItemSegment) : ReplyTarget
+    data class SameDocument(val item: ItemSegment, val authorName: String?) : ReplyTarget
 
     /** The parent is an item of another document the reader may open. */
-    data class OtherDocument(val documentId: String, val itemId: String, val title: String?, val at: String?) : ReplyTarget
+    data class OtherDocument(val documentId: String, val itemId: String, val title: String?, val authorName: String?) : ReplyTarget
 
     /** The parent cannot be opened: its document is missing, unreadable, or the item is no longer in this one. */
-    data class Unavailable(val at: String?) : ReplyTarget
+    data object Unavailable : ReplyTarget
 }
 
 /** The target of [item]'s parent, or null when the item answers nothing. */
 fun ItemizedDocument.replyTarget(item: ItemSegment): ReplyTarget? {
     val parent = item.parent ?: return null
+    val authorName = parent.authorName?.takeIf { it.isNotBlank() }
     val documentId = parent.documentId
-    if (documentId != null) return ReplyTarget.OtherDocument(documentId, parent.id, parent.title?.takeIf { it.isNotBlank() }, parent.at)
+    if (documentId != null) return ReplyTarget.OtherDocument(documentId, parent.id, parent.title?.takeIf { it.isNotBlank() }, authorName)
     val same = item(parent.id)
-    return if (same != null && same.id != item.id) ReplyTarget.SameDocument(same) else ReplyTarget.Unavailable(parent.at)
+    return if (same != null && same.id != item.id) ReplyTarget.SameDocument(same, authorName) else ReplyTarget.Unavailable
+}
+
+/** Which items state their date beside their time, and whether that date needs its year. */
+data class ItemDates(val dated: Set<String>, val withYear: Boolean)
+
+/**
+ * The items whose row carries its date in [zone]: every item when the
+ * document's items fall on more than one day, and otherwise any item written
+ * on another day than the item before it. The year is stated when the items
+ * fall in more than one.
+ */
+fun ItemizedDocument.itemDates(zone: ZoneId): ItemDates {
+    val days = segments.filterIsInstance<ItemSegment>().mapNotNull { item -> item.at?.let { item.id to it.atZone(zone).toLocalDate() } }
+    val distinct = days.mapTo(HashSet()) { it.second }
+    val dated = HashSet<String>()
+    var previous = days.firstOrNull()?.second
+    for ((id, day) in days) {
+        if (distinct.size > 1 || day != previous) dated += id
+        previous = day
+    }
+    return ItemDates(dated, withYear = distinct.mapTo(HashSet()) { it.year }.size > 1)
 }
 
 /** The stored, readable parts on either side of a part of a split document. */
@@ -107,7 +149,8 @@ fun DocumentContinuationView.neighbours(): PartNeighbours = PartNeighbours(
  * Cut [content] by [items]. Returns null, so the caller renders the plain
  * body, when there are no items or when any of them cannot be trusted: a range
  * outside the body, out of order or overlapping, empty, splitting a surrogate
- * pair, a words range outside its item or half declared, or an id used twice.
+ * pair, a words range outside its item, reversed or half declared, or an id
+ * used twice. A words range that is empty is an item without words.
  */
 fun itemizeDocument(content: String, items: List<DocumentItemView>?): ItemizedDocument? {
     if (items.isNullOrEmpty()) return null
@@ -121,7 +164,7 @@ fun itemizeDocument(content: String, items: List<DocumentItemView>?): ItemizedDo
         val textEnd = item.textEnd
         if ((textStart == null) != (textEnd == null)) return null
         if (textStart != null && textEnd != null) {
-            if (textStart < item.start || textEnd <= textStart || textEnd > item.end) return null
+            if (textStart < item.start || textEnd < textStart || textEnd > item.end) return null
             if (splitsCharacter(content, textStart) || splitsCharacter(content, textEnd)) return null
         }
         if (!ids.add(item.id)) return null
@@ -145,41 +188,35 @@ private fun outside(content: String, start: Int, end: Int): OutsideSegment? {
 private fun itemSegment(content: String, item: DocumentItemView): ItemSegment {
     val textStart = item.textStart ?: item.end
     val textEnd = item.textEnd ?: item.end
-    val leadIn = content.substring(item.start, textStart)
-    val tail = content.substring(textEnd, item.end)
-    val at = parseItemInstant(item.at)
-    val minute = at?.atOffset(ZoneOffset.UTC)?.minute
-    val name = item.author?.name?.takeIf { it.isNotBlank() }
-
-    val quotes = ArrayList<String>()
-    val details = ArrayList<String>()
-    var fences = 0
-    for (line in leadIn.split('\n')) {
-        when {
-            line.isBlank() -> Unit
-            FENCE_LINE.matches(line) -> fences++
-            line.trimStart().startsWith(">") -> quotes += line.trimStart()
-            else -> cleanDecorationLine(line, name, minute).takeIf { it.isNotEmpty() }?.let(details::add)
-        }
-    }
-    val trailer = tail.split('\n')
-        .filterNot { it.isBlank() || FENCE_LINE.matches(it) }
-        .map { cleanDecorationLine(it, authorName = null, minuteOfHour = null) }
-        .filter { it.isNotEmpty() }
-
+    val after = content.substring(textEnd, item.end)
+    val closing = if (textEnd > textStart) closingFenceLength(content.substring(item.start, textStart), after) else null
     return ItemSegment(
         key = "item:${item.id}",
         id = item.id,
-        at = at,
+        at = parseItemInstant(item.at),
         author = item.author,
         flags = item.flags.toSet(),
         parent = item.parent,
-        quotes = quotes.joinToString("\n"),
-        details = details.joinToString("\n"),
+        block = content.substring(item.start, item.end).trim('\n'),
         words = content.substring(textStart, textEnd),
-        literalWords = fences % 2 == 1,
-        trailer = trailer.joinToString("\n"),
+        literalWords = closing != null,
+        wordsStartInline = textStart > 0 && content[textStart - 1] != '\n',
+        trail = after.substring(closing ?: 0).trim(),
     )
+}
+
+/** The text before an item's words ends by opening a Markdown code fence. Group 1 is the fence. */
+private val OPENING_FENCE = Regex("""(?:^|\n) {0,3}(`{3,}|~{3,})[^\n`]*\n\z""")
+
+/**
+ * When [before] ends by opening a Markdown code fence and [after] starts by
+ * closing it, the length of that closing line in [after]; otherwise null.
+ * Words inside a fence are literal text, and its closing line is no trail.
+ */
+private fun closingFenceLength(before: String, after: String): Int? {
+    val mark = OPENING_FENCE.find(before)?.groupValues?.get(1) ?: return null
+    val closing = Regex("""^\n {0,3}${Regex.escape(mark.take(1))}{${mark.length},}[ \t]*(?:\n|\z)""").find(after)
+    return closing?.value?.length
 }
 
 /** An item's served time as an instant, tolerating an offset form. */
@@ -187,86 +224,4 @@ internal fun parseItemInstant(iso: String?): Instant? {
     if (iso.isNullOrBlank()) return null
     return runCatching { Instant.parse(iso) }.getOrNull()
         ?: runCatching { ZonedDateTime.parse(iso).toInstant() }.getOrNull()
-}
-
-/** A line that only opens or closes a code fence. */
-private val FENCE_LINE = Regex("""^\s*(?:`{3,}|~{3,})[^`]*$""")
-
-/** A clock time such as `08:16`, `8:16:02` or `8:16 PM`. Group 1 is the minutes. */
-private val CLOCK = Regex("""(?<![\d:.])\d{1,2}:(\d{2})(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\b\.?)?(?![\d:])""")
-
-private val BLOCK_MARKER = Regex("""^\s*(?:#{1,6}\s+|[-*+]\s+)""")
-private val STRONG_MARKER = Regex("""\*\*|__""")
-private val EDGE_EMPHASIS = Regex("""(?<![\p{L}\p{N}])[*_]+|[*_]+(?![\p{L}\p{N}])""")
-private val EMPTY_BRACKETS = Regex("""\(\s*\)|\[\s*]""")
-private val SPACE_INSIDE_OPENING = Regex("""([(\[])\s+""")
-private val SPACE_INSIDE_CLOSING = Regex("""\s+([)\]])""")
-private val WHITESPACE = Regex("""\s+""")
-
-/** Characters a source puts between the parts of a lead-in. Alone, they say nothing. */
-private const val SEPARATORS = ":·•—–-,;|"
-
-/**
- * One line of an item's lead-in or tail, as plain text, without what the row
- * states natively: [authorName] where it stands as a whole word, the first
- * clock time whose minutes are those of the item's own time in some time
- * zone ([minuteOfHour] is the item's UTC minute), Markdown block and emphasis
- * markers, and the separators left standing alone. Returns an empty string
- * when nothing that says something remains.
- */
-internal fun cleanDecorationLine(line: String, authorName: String?, minuteOfHour: Int?): String {
-    var text = BLOCK_MARKER.replaceFirst(line, "")
-    if (authorName != null) text = removeWholeWord(text, authorName)
-    if (minuteOfHour != null) {
-        // Time zones sit a multiple of fifteen minutes from UTC.
-        val clock = CLOCK.findAll(text).firstOrNull { (it.groupValues[1].toInt() - minuteOfHour).mod(15) == 0 }
-        if (clock != null) text = text.removeRange(clock.range)
-    }
-    text = STRONG_MARKER.replace(text, "")
-    text = EDGE_EMPHASIS.replace(text, "")
-    repeat(2) { text = EMPTY_BRACKETS.replace(text, " ") }
-    text = SPACE_INSIDE_OPENING.replace(text, "$1")
-    text = SPACE_INSIDE_CLOSING.replace(text, "$1")
-
-    val kept = ArrayList<String>()
-    for (token in WHITESPACE.split(text.trim())) {
-        if (token.isEmpty()) continue
-        val separator = token.all { it in SEPARATORS }
-        when {
-            !separator -> kept += token
-            // A separator opens nothing and follows no other separator, and a colon or comma left alone joins nothing.
-            kept.isEmpty() || kept.last().all { it in SEPARATORS } || token.all { it in ":,;" } -> Unit
-            else -> kept += token
-        }
-    }
-    while (kept.isNotEmpty() && kept.last().all { it in SEPARATORS }) kept.removeAt(kept.lastIndex)
-    val cleaned = kept.joinToString(" ").trimEnd(':', ',', ';').trimStart(':', ',', ';').trim()
-    return if (saysSomething(cleaned)) cleaned else ""
-}
-
-/** Remove the first occurrence of [word] in [text] that is not part of a longer word. */
-private fun removeWholeWord(text: String, word: String): String {
-    var from = 0
-    while (true) {
-        val at = text.indexOf(word, from)
-        if (at < 0) return text
-        val end = at + word.length
-        val before = if (at > 0) text.codePointBefore(at) else null
-        val after = if (end < text.length) text.codePointAt(end) else null
-        val joined = (before != null && Character.isLetterOrDigit(before) && Character.isLetterOrDigit(word.codePointAt(0))) ||
-            (after != null && Character.isLetterOrDigit(after) && Character.isLetterOrDigit(word.codePointBefore(word.length)))
-        if (!joined) return text.removeRange(at, end)
-        from = at + 1
-    }
-}
-
-/** A letter, a digit or a pictograph: something other than punctuation, arrows and spacing. */
-private fun saysSomething(text: String): Boolean {
-    var index = 0
-    while (index < text.length) {
-        val codePoint = text.codePointAt(index)
-        if (Character.isLetterOrDigit(codePoint) || Character.getType(codePoint) == Character.OTHER_SYMBOL.toInt()) return true
-        index += Character.charCount(codePoint)
-    }
-    return false
 }

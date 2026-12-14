@@ -152,6 +152,7 @@ fun HomeScaffold(
     val accessAuthorizationRequest by vm.accessAuthorizationRequest.collectAsStateWithLifecycle()
     val agentConversationRequest by vm.agentConversationRequest.collectAsStateWithLifecycle()
     val watchFiringRequest by vm.watchFiringRequest.collectAsStateWithLifecycle()
+    val documentItemRequest by vm.documentItemRequest.collectAsStateWithLifecycle()
     val sourcePermissionRequest by vm.sourcePermissionRequest.collectAsStateWithLifecycle()
     val remoteSourcePermissionRequest by vm.remoteSourcePermissionRequest.collectAsStateWithLifecycle()
     val devicesRequest by vm.devicesRequest.collectAsStateWithLifecycle()
@@ -346,7 +347,7 @@ fun HomeScaffold(
     val latestHasExplicitLaunch by rememberUpdatedState(
         captureRequest != null || searchRequest != null || taskWidgetRequest != null || privacyApprovalRequest != null ||
             accessAuthorizationRequest != null ||
-            agentConversationRequest != null || watchFiringRequest != null ||
+            agentConversationRequest != null || watchFiringRequest != null || documentItemRequest != null ||
             sourcePermissionRequest != null || remoteSourcePermissionRequest != null || devicesRequest != null ||
             pairingRequestsRequest != null || tailscaleJoinRequest != null,
     )
@@ -643,6 +644,18 @@ fun HomeScaffold(
             closeDrawer()
             openWatch(request.watchId, request.firingKey)
             vm.consumeWatchFiringRequest()
+        }
+    }
+
+    // A watch notification about one item lands on that item. Reading a document is
+    // not a Lab feature, so the launch is not gated on the gateway's watch flag.
+    LaunchedEffect(documentItemRequest, setupPresenting) {
+        val request = documentItemRequest
+        if (request != null && !vm.setupPresenting.value) {
+            vm.recordExplicitLaunch()
+            closeDrawer()
+            nav.navigate(documentRoute(request.documentId, request.itemId))
+            vm.consumeDocumentItemRequest()
         }
     }
 

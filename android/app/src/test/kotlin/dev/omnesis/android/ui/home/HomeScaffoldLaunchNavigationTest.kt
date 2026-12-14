@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.ui.document.DOCUMENT_ITEM_ARGUMENT
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -114,6 +115,24 @@ class HomeScaffoldLaunchNavigationTest {
         harness.waitUntil { compose.onAllNodesWithText("Parcel arrived", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithText("Other parcel", substring = true).fetchSemanticsNodes().isEmpty())
         assertTrue(harness.gateway.requestPaths.any { it.startsWith("/admin/watch/agents/activity?") && "watchId=watch-example" in it })
+    }
+
+    @Test
+    fun aNotificationAboutOneItemOpensItsDocumentAtThatItemWithoutTheWatchesLab() {
+        harness.composeShell()
+        harness.waitUntil { "/status" in harness.gateway.requestPaths }
+        assertFalse(harness.viewModel.lab.value.watches)
+
+        // Ids with every character a route has to carry: separators, a space, a query mark, an emoji.
+        for ((documentId, itemId) in listOf("doc-workshop" to "workshop:2026-03-14/w:5", "doc/next day" to "w:20?a=b&c 🎉")) {
+            harness.launchBus.postDocumentItem(documentId, itemId)
+            harness.waitUntil {
+                harness.currentRoute == DOCUMENT_ROUTE &&
+                    harness.nav.currentBackStackEntry?.arguments?.getString("id") == documentId
+            }
+            assertEquals(itemId, harness.nav.currentBackStackEntry?.arguments?.getString(DOCUMENT_ITEM_ARGUMENT))
+            compose.runOnIdle { assertNull(harness.launchBus.documentItem.value) }
+        }
     }
 
     @Test
@@ -461,5 +480,7 @@ class HomeScaffoldLaunchNavigationTest {
         const val SETTLE_MILLIS = 500L
         const val SETTLE_DEADLINE_MILLIS = 10_000L
         const val POLL_MILLIS = 50L
+
+        const val DOCUMENT_ROUTE = "document/{id}?$DOCUMENT_ITEM_ARGUMENT={$DOCUMENT_ITEM_ARGUMENT}"
     }
 }

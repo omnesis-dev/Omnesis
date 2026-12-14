@@ -23,6 +23,8 @@ internal sealed interface NotificationTarget {
     data object AccessAuthorization : NotificationTarget
     /** A watch, opened at one firing when [firingKey] names it, else as a whole. */
     data class WatchFiring(val watchId: String, val firingKey: String?) : NotificationTarget
+    /** A document, opened at the item a watch firing was reached through. */
+    data class DocumentItem(val documentId: String, val itemId: String) : NotificationTarget
     data class SourcePermission(val sourceId: String) : NotificationTarget
     data class RemoteSourcePermission(
         val sourceId: String,
@@ -110,11 +112,17 @@ internal fun notificationAction(
             // ledger line: the thread holds the account, and this app has no
             // watch ledger to show anyway.
             val conversationId = route?.string("conversationId")?.takeIf(::validNotificationId)
+            // A firing reached through one item, with no thread to open, lands
+            // on that item in its document. A gateway that names no item, or
+            // names only half of the pair, keeps the landing on the watch.
+            val item = route?.let { documentItemTarget(it.string("docId"), it.string("itemId")) }
             if (conversationId != null) {
                 ClaimedPushAction(
                     notification.kind,
                     NotificationTarget.AgentConversation(conversationId),
                 )
+            } else if (item != null) {
+                ClaimedPushAction(notification.kind, item)
             } else if (watchId != null && validNotificationId(watchId) &&
                 (firingKey == null || validOpaqueTarget(firingKey))
             ) {
@@ -178,6 +186,18 @@ internal fun notificationAction(
 
 private fun JsonObject.string(key: String): String? =
     (get(key) as? JsonPrimitive)?.contentOrNull
+
+/** The longest document id and item id a watch notification names; mirrors `packages/core/src/push/message.ts`. */
+private const val WATCH_DOCUMENT_ID_MAX = 256
+private const val WATCH_ITEM_ID_MAX = 1024
+
+/** The document and item a launch names, when both are present, bounded and printable. */
+internal fun documentItemTarget(documentId: String?, itemId: String?): NotificationTarget.DocumentItem? {
+    if (documentId == null || itemId == null) return null
+    if (documentId.length !in 1..WATCH_DOCUMENT_ID_MAX || itemId.length !in 1..WATCH_ITEM_ID_MAX) return null
+    if (documentId.any(Char::isISOControl) || itemId.any(Char::isISOControl)) return null
+    return NotificationTarget.DocumentItem(documentId, itemId)
+}
 
 private fun validOpaqueTarget(value: String): Boolean =
     value.length in 1..512 && value.none(Char::isISOControl)

@@ -7,10 +7,12 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * A document's items and its place in a split whole as `GET /documents/:id`
@@ -22,8 +24,8 @@ import kotlinx.serialization.json.JsonDecoder
  * code units into the same response's `content`, which is what a Kotlin
  * `String` index counts.
  *
- * Both fields are absent for a document without items and on a gateway that
- * predates them. A value this client cannot read decodes as absent, so the
+ * Every field is absent for a document without items and on a gateway that
+ * does not serve it. A value this client cannot read decodes as absent, so the
  * document still opens with its plain body.
  */
 
@@ -65,6 +67,8 @@ data class DocumentItemParentView(
     val title: String? = null,
     /** When the parent was written, ISO 8601, where its item is stored and readable. */
     val at: String? = null,
+    /** Who wrote the parent, as its source names them, under the same condition. */
+    val authorName: String? = null,
 )
 
 /** One item of a served document. */
@@ -76,7 +80,7 @@ data class DocumentItemView(
     /** Everything the body shows for the item, as `[start, end)`. */
     val start: Int,
     val end: Int,
-    /** The author's own words inside `[start, end)`. Both absent when the item has no words. */
+    /** The author's own words inside `[start, end)`. Both absent, or equal, when the item has no words. */
     val textStart: Int? = null,
     val textEnd: Int? = null,
     val flags: List<String> = emptyList(),
@@ -135,4 +139,19 @@ object DocumentContinuationViewSerializer : KSerializer<DocumentContinuationView
     override fun deserialize(decoder: Decoder): DocumentContinuationView? = decoder.decodeOrAbsent(delegate)
 
     override fun serialize(encoder: Encoder, value: DocumentContinuationView?) = delegate.serialize(encoder, value)
+}
+
+/** `DocumentDetail.itemNoun`: a value that is not a string decodes as absent. */
+object DocumentItemNounSerializer : KSerializer<String?> {
+    private val delegate = String.serializer().nullable
+
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): String? {
+        val input = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val value = input.decodeJsonElement() as? JsonPrimitive ?: return null
+        return value.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+    }
+
+    override fun serialize(encoder: Encoder, value: String?) = delegate.serialize(encoder, value)
 }

@@ -35,8 +35,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The document screen for a body that declares items: a chat day, a notes
- * day, an assistant conversation, a call log, a reply to another day and one
- * part of a split day. Every name, number and message is invented.
+ * day, an assistant conversation, a call log, a reply to another day, a
+ * thread over several days from a gateway that names no noun, and one part of
+ * a split day. Every name, number and message is invented.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -72,6 +73,7 @@ class DocumentItemsScreenshotTest {
         title: String,
         externalId: String,
         body: ItemBodyBuilder,
+        itemNoun: String?,
         continuation: DocumentContinuationView? = null,
         people: Int = 0,
     ) = DocumentBundle(
@@ -81,7 +83,7 @@ class DocumentItemsScreenshotTest {
             metadata = sampleMetadata(documentType = documentType),
             // Far enough back that the header shows a date, which does not move with the day the goldens are recorded.
             sourceCreatedAt = "2026-03-14T08:02:00Z",
-            items = body.items, continuation = continuation,
+            items = body.items, itemNoun = itemNoun, continuation = continuation,
         ),
         itemized = body.itemize(),
         people = (1..people).map { PersonMention(personId = "p$it", canonicalName = "Person $it") },
@@ -98,7 +100,7 @@ class DocumentItemsScreenshotTest {
 
     private fun chatDay() = bundle(
         sourceId = "chat:demo", sourceName = "Chat", documentType = "conversation",
-        title = "Workshop planning", externalId = "workshop:2026-03-14", people = 4,
+        title = "Workshop planning", externalId = "workshop:2026-03-14", people = 4, itemNoun = "message",
         body = ItemBodyBuilder()
             .outside("# Workshop planning — 2026-03-14\n")
             .outside("\n").item("w:1", at = "2026-03-14T08:02:00Z", leadIn = "**08:02** _Sarah Mendez joined the group_", flags = listOf("system"))
@@ -107,14 +109,14 @@ class DocumentItemsScreenshotTest {
                 "w:3", at = "2026-03-14T08:19:00Z",
                 leadIn = "> _Maya Reeves: Shall we book the room for Thursday?_\n**08:19** Jamie Lopez: ",
                 words = "Thursday works. I'll bring the slides.", tail = " _(edited)_ [👍 2]",
-                author = jamie, flags = listOf("edited"), parent = DocumentItemParentView(id = "w:2", at = "2026-03-14T08:16:00Z"),
+                author = jamie, flags = listOf("edited"), parent = DocumentItemParentView(id = "w:2", at = "2026-03-14T08:16:00Z", authorName = "Maya Reeves"),
             )
             .outside("\n").item("w:4", at = "2026-03-14T08:21:00Z", leadIn = "**08:21** You: ", words = "Can someone send the agenda before lunch?", author = self, flags = listOf("fromSelf"))
             .outside("\n").item(
                 "w:5", at = "2026-03-14T08:24:00Z",
                 leadIn = "> _You: Can someone send the agenda before lunch?_\n**08:24** Maya Reeves: ",
                 words = "Agenda attached. @Robin please check item 3, it moved to **10:30**.",
-                author = maya, flags = listOf("mentionsSelf", "repliesToSelf"), parent = DocumentItemParentView(id = "w:4", at = "2026-03-14T08:21:00Z"),
+                author = maya, flags = listOf("mentionsSelf", "repliesToSelf"), parent = DocumentItemParentView(id = "w:4", at = "2026-03-14T08:21:00Z", authorName = "You"),
             )
             .outside("\n").item("w:6", at = "2026-03-14T08:25:00Z", leadIn = "**08:25** Maya Reeves: [document: agenda.pdf]", author = maya)
             .outside("\n").item(
@@ -134,7 +136,7 @@ class DocumentItemsScreenshotTest {
 
     @Test fun document_items_chat_large_font_light() = capture("document_items_chat_large_font_light", dark = false, fontScale = 1.6f) { Screen(chatDay()) }
 
-    /** Opened at one message: the list starts there and the message is marked. */
+    /** Opened at one message: the list starts there and the message is tinted and outlined. */
     @Test fun document_items_chat_opened_at_item_dark() = capture("document_items_chat_opened_at_item_dark", dark = true) {
         Screen(chatDay(), focusItemId = "w:5")
     }
@@ -143,7 +145,7 @@ class DocumentItemsScreenshotTest {
 
     private fun notesDay() = bundle(
         sourceId = "omnesis-notes:local", sourceName = "Notes", documentType = "note",
-        title = "Notes — 2026-03-14", externalId = "2026-03-14",
+        title = "Notes — 2026-03-14", externalId = "2026-03-14", itemNoun = "note",
         body = ItemBodyBuilder()
             .item("n:1", at = "2026-03-14T07:45:00Z", leadIn = "## 07:45 · android\n\n", words = "Book the **studio** for Friday.", author = self)
             .outside("\n\n")
@@ -163,7 +165,7 @@ class DocumentItemsScreenshotTest {
 
     private fun conversation() = bundle(
         sourceId = "omnesis-chat:local", sourceName = "Conversations", documentType = "conversation",
-        title = "Planning the workshop", externalId = "conv-1:2026-03-14",
+        title = "Planning the workshop", externalId = "conv-1:2026-03-14", itemNoun = "turn",
         body = ItemBodyBuilder()
             .outside("# Planning the workshop")
             .outside("\n\n")
@@ -173,7 +175,7 @@ class DocumentItemsScreenshotTest {
                 "t:2", at = "2026-03-14T09:10:00Z", leadIn = "**09:10 · Agent (Omnesis)**\n\n```text\n",
                 words = "Two things are open:\n1. The agenda needs a final check of item 3.\n2. Nobody has confirmed catering with Stellar Sound.",
                 tail = "\n```", author = DocumentItemAuthorView(name = "Omnesis", kind = "agent"), flags = listOf("automated"),
-                parent = DocumentItemParentView(id = "t:1", at = "2026-03-14T09:10:00Z"),
+                parent = DocumentItemParentView(id = "t:1", at = "2026-03-14T09:10:00Z", authorName = "You"),
             ),
     )
 
@@ -183,7 +185,7 @@ class DocumentItemsScreenshotTest {
 
     private fun callLog() = bundle(
         sourceId = "android-call-log:local", sourceName = "Call log", documentType = "activity",
-        title = "Calls — 2026-03-14", externalId = "calls:2026-03-14", people = 3,
+        title = "Calls — 2026-03-14", externalId = "calls:2026-03-14", people = 3, itemNoun = "call",
         body = ItemBodyBuilder()
             .outside("# Calls — 2026-03-14\n\n**Total:** 3 calls, 12m 40s\n")
             .outside("\n").item("c:1", at = "2026-03-14T09:14:00Z", leadIn = "- 09:14 Incoming Phone ← Maya Reeves, 5m 2s", author = maya)
@@ -199,32 +201,69 @@ class DocumentItemsScreenshotTest {
 
     private fun nextDay() = bundle(
         sourceId = "chat:demo", sourceName = "Chat", documentType = "conversation",
-        title = "Workshop planning", externalId = "workshop:2026-03-15", people = 3,
+        title = "Workshop planning", externalId = "workshop:2026-03-15", people = 3, itemNoun = "message",
         body = ItemBodyBuilder()
             .outside("# Workshop planning — 2026-03-15\n")
             .outside("\n").item(
                 "w:20", at = "2026-03-15T07:55:00Z",
                 leadIn = "> _Maya Reeves: Agenda attached. @Robin please check item 3, it moved to 10:30._\n**07:55** You: ",
                 words = "Checked. Item 3 is fine at 10:30.", author = self, flags = listOf("fromSelf"),
-                parent = DocumentItemParentView(id = "w:5", documentId = "doc-workshop:2026-03-14", title = "Workshop planning", at = "2026-03-14T08:24:00Z"),
+                parent = DocumentItemParentView(
+                    id = "w:5", documentId = "doc-workshop:2026-03-14", title = "Workshop planning", at = "2026-03-14T08:24:00Z", authorName = "Maya Reeves",
+                ),
             )
             .outside("\n").item(
                 "w:21", at = "2026-03-15T08:05:00Z", leadIn = "**08:05** Jamie Lopez: ", words = "Still on for the dry run?",
                 author = jamie, parent = DocumentItemParentView(id = "w:0", at = "2026-02-27T16:40:00Z"),
             )
             .outside("\n").item(
-                "w:22", at = "2026-03-15T08:06:00Z", leadIn = "**08:06** David Lin: ", words = "Yes, 14:00 in Room B.",
-                author = david, parent = DocumentItemParentView(id = "w:21", at = "2026-03-15T08:05:00Z"),
+                "w:22", at = "2026-03-15T08:06:00Z", leadIn = "**08:06** David Lin: ", words = "1. Yes, 14:00 in Room B.",
+                author = david, parent = DocumentItemParentView(id = "w:21", at = "2026-03-15T08:05:00Z", authorName = "Jamie Lopez"),
+            )
+            .outside("\n").item(
+                "w:23", at = "2026-03-15T08:09:00Z", leadIn = "> _a message in another chat_\n**08:09** Maya Reeves: ", words = "Booked. See the room list.",
+                author = maya, parent = DocumentItemParentView(id = "r:7", documentId = "doc-rooms", title = "Room bookings"),
             ),
     )
 
     @Test fun document_items_cross_document_reply_light() = capture("document_items_cross_document_reply_light", dark = false) { Screen(nextDay()) }
 
+    // MARK: - A thread over several days, from a gateway that names no noun
+
+    private fun thread() = bundle(
+        sourceId = "tracker:demo", sourceName = "Tracker", documentType = "thread",
+        title = "Import fails on empty rows", externalId = "tracker:412", people = 3, itemNoun = null,
+        body = ItemBodyBuilder()
+            .outside("# Import fails on empty rows\n\n")
+            .item(
+                "c:1", at = "2026-03-12T16:40:00Z", leadIn = "**maya-r commented** (2026-03-12 16:40)\n",
+                words = "The importer stops at the first empty row of the 2,000-row sample.", author = maya,
+            )
+            .outside("\n\n")
+            .item("c:2", at = "2026-03-12T17:05:00Z", leadIn = "_jamie-l added the label `bug`_ (2026-03-12 17:05)", flags = listOf("system"))
+            .outside("\n\n")
+            .item(
+                "c:3", at = "2026-03-13T09:12:00Z", leadIn = "**jamie-l commented** (2026-03-13 09:12)\n",
+                words = "Reproduced. Skipping empty rows fixes it; a patch is up.", tail = "\n\n👍 2 · 🎉 1",
+                author = jamie, parent = DocumentItemParentView(id = "c:1", authorName = "maya-r"),
+            )
+            .outside("\n\n")
+            .item(
+                "c:4", at = "2026-03-14T08:02:00Z", leadIn = "**You commented** (2026-03-14 08:02)\n",
+                words = "Merged. Thanks both.", author = self, flags = listOf("fromSelf"),
+                parent = DocumentItemParentView(id = "c:0"),
+            ),
+    )
+
+    @Test fun document_items_multi_day_light() = capture("document_items_multi_day_light", dark = false) { Screen(thread()) }
+
+    @Test fun document_items_multi_day_dark() = capture("document_items_multi_day_dark", dark = true) { Screen(thread()) }
+
     // MARK: - One part of a split day
 
     private fun splitDay() = bundle(
         sourceId = "chat:demo", sourceName = "Chat", documentType = "conversation",
-        title = "Launch room (part 2 of 3)", externalId = "launch:2026-03-14#2", people = 2,
+        title = "Launch room (part 2 of 3)", externalId = "launch:2026-03-14#2", people = 2, itemNoun = "message",
         continuation = DocumentContinuationView(
             part = 2, parts = 3,
             documents = listOf(DocumentContinuationPart("doc-launch-1", 1), DocumentContinuationPart("doc-launch-2", 2), DocumentContinuationPart("doc-launch-3", 3)),

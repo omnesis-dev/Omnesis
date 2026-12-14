@@ -1,5 +1,5 @@
 {
-  "total": 569,
+  "total": 568,
   "files": {
     "android/app/src/main/kotlin/dev/omnesis/android/assistant/AssistantActionActivity.kt": 8,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/access/AccessAuthorizationScreen.kt": 2,
@@ -58,7 +58,7 @@
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyCitations.kt": 2,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyExchangeDetailScreen.kt": 4,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyPolicyScreen.kt": 1,
-    "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyScreen.kt": 7,
+    "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyScreen.kt": 6,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacySpine.kt": 10,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacySubscriptionsScreen.kt": 3,
     "android/app/src/main/kotlin/dev/omnesis/android/ui/privacy/PrivacyWatchCheck.kt": 1,

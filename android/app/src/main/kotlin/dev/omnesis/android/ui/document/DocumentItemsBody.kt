@@ -4,10 +4,13 @@
 package dev.omnesis.android.ui.document
 
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,20 +43,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,30 +73,37 @@ import dev.omnesis.android.designsystem.components.MarkdownText
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.DocumentContinuationView
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** How long an item stays marked after the reader is taken to it. */
 private const val HIGHLIGHT_MILLIS = 2_500L
 
-/** How far a marked row's tint reaches past its text on each side. */
+/** How far a marked row's tint and outline reach past its text on each side. */
 private val HighlightOutset = 8.dp
+
+/** The outline that marks a row for a reader who cannot tell the tint apart. */
+private val HighlightOutline = 1.5.dp
 
 /**
  * A document body as the sequence its items describe, under the same header
  * the plain body has. Rows are laid out lazily and keyed by item id, so a day
  * of thousands of items scrolls like a day of ten.
  *
- * [header] is the document's header and quick facts. [focusItemId] is the item
- * to open at, marked until the reader has had time to see it.
+ * [header] is the document's header and quick facts. [itemNoun] is the
+ * source's word for one item, when the gateway names one. [focusItemId] is
+ * the item to open at: the list starts there, the row is tinted and outlined
+ * until the reader has had time to see it, and focus moves to it so a screen
+ * reader announces it.
  */
 @Composable
 internal fun ItemizedDocumentBody(
     itemized: ItemizedDocument,
+    itemNoun: String?,
     continuation: DocumentContinuationView?,
     focusItemId: String?,
     readOnly: Boolean,
@@ -100,8 +116,12 @@ internal fun ItemizedDocumentBody(
     // Lazy rows ahead of the first segment: the header, the section title, and the part bar when there is one.
     val leading = if (continuation != null) 3 else 2
     val focusIndex = focusItemId?.let(itemized::indexOf)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex?.let { it + leading } ?: 0)
-    var marked by rememberSaveable(focusItemId) { mutableStateOf(focusItemId.takeIf { focusIndex != null }) }
+    val opened = focusItemId.takeIf { focusIndex != null }
+    var marked by rememberSaveable(focusItemId) { mutableStateOf(opened) }
+    // The row focus was last sent to keeps its focus target, so focus stays put once the mark fades.
+    var focusTarget by rememberSaveable(focusItemId) { mutableStateOf(opened) }
+    var focusPending by rememberSaveable(focusItemId) { mutableStateOf(opened) }
+    val focusRequester = remember { FocusRequester() }
     val frozen = LocalInspectionMode.current
     LaunchedEffect(marked) {
         if (marked != null && !frozen) {
@@ -109,8 +129,17 @@ internal fun ItemizedDocumentBody(
             marked = null
         }
     }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex?.let { it + leading } ?: 0)
+    LaunchedEffect(focusPending) {
+        val pending = focusPending ?: return@LaunchedEffect
+        // Focus can only go to a row that is laid out.
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == "item:$pending" } }.first { it }
+        withFrameNanos { }
+        runCatching { focusRequester.requestFocus() }
+        focusPending = null
+    }
     val scope = rememberCoroutineScope()
-    val formatTime = rememberItemTimeFormat()
+    val formatTime = rememberItemTimeFormat(itemized)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -136,7 +165,13 @@ internal fun ItemizedDocumentBody(
                         is ReplyTarget.SameDocument -> fun() {
                             val index = itemized.indexOf(reply.item.id) ?: return
                             marked = reply.item.id
-                            scope.launch { listState.animateScrollToItem(index + leading) }
+                            focusTarget = reply.item.id
+                            focusPending = reply.item.id
+                            // A row the reader can already see whole stays where it is.
+                            val layout = listState.layoutInfo
+                            val shown = layout.visibleItemsInfo.firstOrNull { it.key == reply.item.key }
+                            val inView = shown != null && shown.offset >= 0 && shown.offset + shown.size <= layout.viewportEndOffset
+                            if (!inView) scope.launch { listState.animateScrollToItem(index + leading) }
                         }
                         is ReplyTarget.OtherDocument ->
                             if (readOnly) null else fun() { onOpenDocumentItem(reply.documentId, reply.itemId) }
@@ -145,8 +180,10 @@ internal fun ItemizedDocumentBody(
                     ItemRow(
                         item = segment,
                         reply = reply,
+                        itemNoun = itemNoun,
                         marked = marked == segment.id,
-                        formatTime = formatTime,
+                        focusRequester = focusRequester.takeIf { focusTarget == segment.id },
+                        time = formatTime(segment),
                         onOpenPerson = onOpenPerson.takeUnless { readOnly },
                         onOpenReply = onOpenReply,
                     )
@@ -220,86 +257,91 @@ private fun OutsideText(text: String) {
 private fun ItemRow(
     item: ItemSegment,
     reply: ReplyTarget?,
+    itemNoun: String?,
     marked: Boolean,
-    formatTime: (Instant) -> String,
+    focusRequester: FocusRequester?,
+    time: String?,
     onOpenPerson: ((String) -> Unit)?,
     onOpenReply: (() -> Unit)?,
 ) {
     val c = OmTheme.colors
     val tint by animateColorAsState(if (marked) c.accent.copy(alpha = 0.16f) else Color.Transparent, label = "item-mark")
+    val outline by animateColorAsState(if (marked) c.accent else Color.Transparent, label = "item-mark-outline")
+    val name = itemAuthorLabel(item)
+    val spoken = listOfNotNull(name.takeIf { item.hasByline }, time, item.words.ifEmpty { item.block }).joinToString(", ")
     val row = Modifier
         .fillMaxWidth()
         .drawBehind {
-            if (tint.alpha > 0f) {
+            if (tint.alpha > 0f || outline.alpha > 0f) {
                 val outset = HighlightOutset.toPx()
+                val topLeft = Offset(-outset, -outset / 2)
+                val extent = Size(size.width + outset * 2, size.height + outset)
+                drawRoundRect(color = tint, topLeft = topLeft, size = extent, cornerRadius = CornerRadius(outset))
                 drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(-outset, -outset / 2),
-                    size = Size(size.width + outset * 2, size.height + outset),
-                    cornerRadius = CornerRadius(outset),
+                    color = outline, topLeft = topLeft, size = extent, cornerRadius = CornerRadius(outset),
+                    style = Stroke(HighlightOutline.toPx()),
                 )
             }
         }
-    val time = item.at?.let(formatTime)
-    if (item.isSystem) {
-        SystemRow(item, time, row)
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable() else Modifier)
+        .semantics(mergeDescendants = true) { contentDescription = spoken }
+    if (!item.hasByline) {
+        BlockRow(item, time, row)
         return
     }
     Column(row, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        ItemHeader(item, time, onOpenPerson)
-        if (reply != null) ReplyLabel(reply, formatTime, onOpenReply)
-        if (item.quotes.isNotEmpty()) {
-            MarkdownText(markdown = item.quotes, color = c.textSecondary, style = TextStyle(fontSize = 13.sp))
-        }
-        if (item.details.isNotEmpty()) {
-            // An item without words of its own is what its line says.
-            if (item.words.isEmpty()) {
-                SelectionContainer { Text(item.details, fontSize = 14.sp, color = c.textPrimary) }
+        ItemHeader(item, name, time, onOpenPerson)
+        if (reply != null) ReplyLabel(reply, itemNoun, onOpenReply)
+        SelectionContainer {
+            if (item.literalWords) {
+                Text(item.words, fontSize = 14.sp, color = c.textPrimary)
             } else {
-                Text(item.details, fontSize = 12.sp, color = c.textMuted)
+                MarkdownText(
+                    markdown = item.words, color = c.textPrimary, style = TextStyle(fontSize = 14.sp),
+                    inlineStart = item.wordsStartInline,
+                )
             }
         }
-        if (item.words.isNotEmpty()) {
-            SelectionContainer {
-                if (item.literalWords) {
-                    Text(item.words, fontSize = 14.sp, color = c.textPrimary)
-                } else {
-                    MarkdownText(markdown = item.words, color = c.textPrimary, style = TextStyle(fontSize = 14.sp))
-                }
-            }
-        }
-        if (item.trailer.isNotEmpty()) Text(item.trailer, fontSize = 12.sp, color = c.textMuted)
+        if (item.trail.isNotEmpty()) MarkdownText(markdown = item.trail, color = c.textMuted, style = TextStyle(fontSize = 12.sp))
     }
 }
 
-/** A line the platform wrote, not a person: someone joined, a call was missed. */
+/**
+ * An item without an author, or one without words of its own: a line the
+ * platform wrote, a message that is only an attachment, a call. The row is
+ * the whole of what the source wrote for it, beside the time.
+ */
 @Composable
-private fun SystemRow(item: ItemSegment, time: String?, modifier: Modifier) {
+private fun BlockRow(item: ItemSegment, time: String?, modifier: Modifier) {
     val c = OmTheme.colors
-    val said = listOf(item.details, item.words, item.trailer).filter { it.isNotEmpty() }.joinToString(" ")
-    val line = when {
-        said.isEmpty() -> time.orEmpty()
-        time == null -> said
-        else -> stringResource(R.string.document_item_label_with_time, said, time)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        Box(Modifier.weight(1f, fill = false)) {
+            SelectionContainer {
+                MarkdownText(markdown = item.block, color = c.textMuted, style = TextStyle(fontSize = 13.sp))
+            }
+        }
+        if (time != null) ItemTime(time)
     }
+}
+
+@Composable
+private fun ItemTime(time: String) {
     Text(
-        line,
-        modifier = modifier,
-        textAlign = TextAlign.Center,
+        time,
         fontSize = 12.sp,
-        fontStyle = FontStyle.Italic,
-        color = c.textMuted,
+        color = OmTheme.colors.textMuted,
+        maxLines = 1,
+        softWrap = false,
+        style = TextStyle(fontFeatureSettings = "tnum"),
     )
 }
 
 @Composable
-private fun ItemHeader(item: ItemSegment, time: String?, onOpenPerson: ((String) -> Unit)?) {
+private fun ItemHeader(item: ItemSegment, name: String?, time: String?, onOpenPerson: ((String) -> Unit)?) {
     val c = OmTheme.colors
-    val name = itemAuthorLabel(item)
     val personId = item.author?.personId
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (name != null) {
-            val canOpen = personId != null && onOpenPerson != null
             val open = if (personId != null && onOpenPerson != null) {
                 Modifier
                     .clip(RoundedCornerShape(4.dp))
@@ -315,7 +357,7 @@ private fun ItemHeader(item: ItemSegment, time: String?, onOpenPerson: ((String)
                 modifier = Modifier.weight(1f, fill = false).then(open).padding(vertical = 2.dp),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (canOpen) c.accent else c.textPrimary,
+                color = if (personId != null && onOpenPerson != null) c.accent else c.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -333,17 +375,9 @@ private fun ItemHeader(item: ItemSegment, time: String?, onOpenPerson: ((String)
                 softWrap = false,
             )
         }
-        if (time != null) {
-            Text(
-                time,
-                fontSize = 12.sp,
-                color = c.textMuted,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-            )
-        }
-        if (item.isEdited) {
+        if (time != null) ItemTime(time)
+        // A source that writes its own edit marker after the words has already said so.
+        if (item.isEdited && item.trail.isEmpty()) {
             Icon(Icons.Outlined.Edit, stringResource(R.string.document_item_edited), tint = c.textMuted, modifier = Modifier.size(12.dp))
         }
         if (item.mentionsSelf) {
@@ -360,56 +394,113 @@ private fun itemAuthorLabel(item: ItemSegment): String? {
     return author.personName?.takeIf { it.isNotBlank() } ?: author.name?.takeIf { it.isNotBlank() }
 }
 
+/**
+ * What an item answers, in the row's own words: who wrote it, or that it is
+ * an earlier item, with the start of what it says when it is in this
+ * document and the name of its document when it is in another.
+ */
 @Composable
-private fun ReplyLabel(reply: ReplyTarget, formatTime: (Instant) -> String, onOpen: (() -> Unit)?) {
+private fun ReplyLabel(reply: ReplyTarget, itemNoun: String?, onOpen: (() -> Unit)?) {
     val c = OmTheme.colors
-    val earlier = stringResource(R.string.document_item_reply_to_earlier)
     val what: String
-    val time: String?
+    val excerpt: String?
     val action: String?
     when (reply) {
         is ReplyTarget.SameDocument -> {
-            what = itemAuthorLabel(reply.item)?.let { stringResource(R.string.document_item_reply_to, it) } ?: earlier
-            time = reply.item.at?.let(formatTime)
+            val name = itemAuthorLabel(reply.item) ?: reply.authorName
+            what = name?.let { stringResource(R.string.document_item_reply_to, it) } ?: replyToEarlier(itemNoun)
+            excerpt = reply.item.excerpt().takeIf { it.isNotEmpty() }
             action = stringResource(R.string.document_item_reply_show)
         }
         is ReplyTarget.OtherDocument -> {
-            what = reply.title?.let { stringResource(R.string.document_item_reply_to_document, it) } ?: earlier
-            time = reply.at?.let(::documentDetailTime)
+            val name = reply.authorName
+            val title = reply.title
+            what = when {
+                name != null && title != null -> stringResource(R.string.document_item_reply_to_in_document, name, title)
+                name != null -> stringResource(R.string.document_item_reply_to, name)
+                title != null -> replyToEarlierIn(itemNoun, title)
+                else -> replyToEarlier(itemNoun)
+            }
+            excerpt = null
             action = stringResource(R.string.document_item_reply_open)
         }
-        is ReplyTarget.Unavailable -> {
-            what = earlier
-            time = reply.at?.let(::documentDetailTime)
+        ReplyTarget.Unavailable -> {
+            what = stringResource(R.string.document_item_reply_unavailable, replyToEarlier(itemNoun))
+            excerpt = null
             action = null
         }
     }
-    val label = if (time == null) what else stringResource(R.string.document_item_label_with_time, what, time)
     val color = if (onOpen != null) c.accent else c.textMuted
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .then(if (onOpen != null) Modifier.clickable(onClickLabel = action, role = Role.Button, onClick = onOpen) else Modifier)
             .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
-        Text(label, fontSize = 12.sp, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null, tint = color, modifier = Modifier.padding(top = 2.dp).size(12.dp))
+        Column {
+            Text(what, fontSize = 12.sp, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (excerpt != null) Text(excerpt, fontSize = 12.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
-/** An item's time of day in the device's zone, on the clock the device is set to. */
+/**
+ * The two labels that name an item by the word its source has for one, in
+ * the reader's language. The words are the vocabulary sources share, never a
+ * source's name.
+ */
+private class ItemNounLabels(@StringRes val earlier: Int, @StringRes val earlierInDocument: Int)
+
+/** For a gateway that names no word, and for a word this app has no sentences for. */
+private val ENTRY_LABELS = ItemNounLabels(R.string.document_item_reply_to_earlier_entry, R.string.document_item_reply_to_earlier_in_document_entry)
+
+private val ITEM_NOUN_LABELS = mapOf(
+    "message" to ItemNounLabels(R.string.document_item_reply_to_earlier_message, R.string.document_item_reply_to_earlier_in_document_message),
+    "call" to ItemNounLabels(R.string.document_item_reply_to_earlier_call, R.string.document_item_reply_to_earlier_in_document_call),
+    "voicemail" to ItemNounLabels(R.string.document_item_reply_to_earlier_voicemail, R.string.document_item_reply_to_earlier_in_document_voicemail),
+    "turn" to ItemNounLabels(R.string.document_item_reply_to_earlier_turn, R.string.document_item_reply_to_earlier_in_document_turn),
+    "comment" to ItemNounLabels(R.string.document_item_reply_to_earlier_comment, R.string.document_item_reply_to_earlier_in_document_comment),
+)
+
+private fun itemNounLabels(itemNoun: String?): ItemNounLabels = ITEM_NOUN_LABELS[itemNoun] ?: ENTRY_LABELS
+
+/** "In reply to an earlier message", in the source's word for one item. */
 @Composable
-private fun rememberItemTimeFormat(): (Instant) -> String {
+private fun replyToEarlier(itemNoun: String?): String = stringResource(itemNounLabels(itemNoun).earlier)
+
+/** "In reply to an earlier message in <title>", on the same terms. */
+@Composable
+private fun replyToEarlierIn(itemNoun: String?, title: String): String = stringResource(itemNounLabels(itemNoun).earlierInDocument, title)
+
+/**
+ * An item's time in the device's zone, on the clock the device is set to,
+ * with its date where [ItemizedDocument.itemDates] says the row states one.
+ * Null for an item whose time is unknown.
+ */
+@Composable
+private fun rememberItemTimeFormat(itemized: ItemizedDocument): (ItemSegment) -> String? {
     val context = LocalContext.current
     val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
     val use24HourClock = DateFormat.is24HourFormat(context)
-    return remember(locale, use24HourClock) {
-        val formatter = itemTimeFormatter(locale, use24HourClock, ZoneId.systemDefault())
-        return@remember { instant: Instant -> formatter.format(instant) }
+    val dateAndTime = stringResource(R.string.document_item_date_time)
+    return remember(itemized, locale, use24HourClock, dateAndTime) {
+        val zone = ZoneId.systemDefault()
+        val dates = itemized.itemDates(zone)
+        val time = itemTimeFormatter(locale, use24HourClock, zone)
+        val date = itemDateFormatter(DateFormat.getBestDateTimePattern(locale, if (dates.withYear) "yMMMd" else "MMMd"), locale, zone)
+        return@remember { item: ItemSegment ->
+            item.at?.let { at ->
+                if (item.id in dates.dated) String.format(locale, dateAndTime, date.format(at), time.format(at)) else time.format(at)
+            }
+        }
     }
 }
 
 internal fun itemTimeFormatter(locale: Locale, use24HourClock: Boolean, zone: ZoneId): DateTimeFormatter =
     DateTimeFormatter.ofPattern(if (use24HourClock) "HH:mm" else "h:mm a", locale).withZone(zone)
+
+/** An item's day in [zone], written by [pattern], the device locale's own pattern for a short date. */
+internal fun itemDateFormatter(pattern: String, locale: Locale, zone: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern(pattern, locale).withZone(zone)

@@ -36,6 +36,9 @@ data class DocumentDetail(
     /** The items [content] is made of, in body order. Absent when the document declares none. */
     @Serializable(with = DocumentItemViewsSerializer::class)
     val items: List<DocumentItemView>? = null,
+    /** The source's own word for one item ("message", "call"). Absent when the gateway serves none. */
+    @Serializable(with = DocumentItemNounSerializer::class)
+    val itemNoun: String? = null,
     /** Where the document sits among the parts of a split whole. Absent for a whole on its own. */
     @Serializable(with = DocumentContinuationViewSerializer::class)
     val continuation: DocumentContinuationView? = null,

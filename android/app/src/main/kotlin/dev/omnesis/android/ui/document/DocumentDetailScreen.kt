@@ -380,6 +380,7 @@ private fun DocumentBody(
     if (itemized != null) {
         ItemizedDocumentBody(
             itemized = itemized,
+            itemNoun = doc.itemNoun,
             continuation = doc.continuation,
             focusItemId = focusItemId,
             readOnly = readOnly,

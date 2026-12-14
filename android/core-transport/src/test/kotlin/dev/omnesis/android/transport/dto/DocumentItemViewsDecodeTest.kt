@@ -21,17 +21,19 @@ class DocumentItemViewsDecodeTest {
     )
 
     @Test
-    fun a_document_without_items_decodes_with_both_fields_absent() {
+    fun a_document_without_items_decodes_with_every_item_field_absent() {
         val doc = document("")
         assertNull(doc.items)
+        assertNull(doc.itemNoun)
         assertNull(doc.continuation)
         assertEquals("**08:16** Maya: On my way", doc.content)
     }
 
     @Test
     fun explicit_nulls_decode_as_absent() {
-        val doc = document(""","items":null,"continuation":null""")
+        val doc = document(""","items":null,"itemNoun":null,"continuation":null""")
         assertNull(doc.items)
+        assertNull(doc.itemNoun)
         assertNull(doc.continuation)
     }
 
@@ -42,8 +44,11 @@ class DocumentItemViewsDecodeTest {
                  {"id":"m1","at":"2026-03-02T08:16:00.000Z","start":0,"end":25,"textStart":16,"textEnd":25,
                   "flags":["edited","mentionsSelf"],
                   "author":{"name":"Maya","personId":"p-maya","personName":"Maya Reeves"},
-                  "parent":{"id":"m0","documentId":"doc-0","title":"Team — 1 March","at":"2026-03-01T21:02:00.000Z"}}]""",
+                  "parent":{"id":"m0","documentId":"doc-0","title":"Team — 1 March","at":"2026-03-01T21:02:00.000Z",
+                            "authorName":"Jamie Lopez"}}],"itemNoun":"message"""",
         )
+        assertEquals("message", doc.itemNoun)
+        assertEquals("Jamie Lopez", doc.items!!.single().parent!!.authorName)
         val item = doc.items!!.single()
         assertEquals("m1", item.id)
         assertEquals("2026-03-02T08:16:00.000Z", item.at)
@@ -116,6 +121,22 @@ class DocumentItemViewsDecodeTest {
                  {"id":"c","at":"2026-03-02T08:18:00.000Z","start":9,"end":12,"author":{"name":"נועה לוי"}}]""",
         ).items!!
         assertEquals(listOf("Maya 🧗‍♀️", "山田 太郎", "נועה לוי"), items.map { it.author!!.name })
+    }
+
+    @Test
+    fun a_gateway_that_names_no_noun_or_no_parent_author_leaves_both_absent() {
+        val doc = document(""","items":[{"id":"m1","at":"2026-03-02T08:16:00.000Z","start":0,"end":5,"parent":{"id":"m0"}}]""")
+        assertNull(doc.itemNoun)
+        assertNull(doc.items!!.single().parent!!.authorName)
+    }
+
+    @Test
+    fun an_item_noun_that_is_not_a_word_decodes_as_absent_and_keeps_the_items() {
+        for (value in listOf("7", "true", """["call"]""", """{"one":"call"}""", "\"\"", "\"  \"")) {
+            val doc = document(""","items":[{"id":"m1","at":"2026-03-02T08:16:00.000Z","start":0,"end":5}],"itemNoun":$value""")
+            assertNull("itemNoun=$value", doc.itemNoun)
+            assertEquals(1, doc.items!!.size)
+        }
     }
 
     @Test

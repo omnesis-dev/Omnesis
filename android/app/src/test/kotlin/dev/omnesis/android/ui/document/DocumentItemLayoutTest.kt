@@ -67,15 +67,25 @@ class DocumentItemLayoutTest {
     }
 
     @Test
-    fun a_words_range_outside_its_item_half_declared_or_empty_falls_back() {
+    fun a_words_range_outside_its_item_half_declared_or_reversed_falls_back() {
         val body = "Maya: Hello there"
         assertNotNull(itemizeDocument(body, listOf(one(0, 17, 6, 17))))
         assertNull(itemizeDocument(body, listOf(one(6, 17, 0, 11))))
         assertNull(itemizeDocument(body, listOf(one(0, 11, 6, 17))))
         assertNull(itemizeDocument(body, listOf(one(0, 17, 6, null))))
         assertNull(itemizeDocument(body, listOf(one(0, 17, null, 11))))
-        assertNull(itemizeDocument(body, listOf(one(0, 17, 8, 8))))
         assertNull(itemizeDocument(body, listOf(one(0, 17, 11, 6))))
+    }
+
+    @Test
+    fun an_empty_words_range_is_an_item_without_words() {
+        val body = "Maya: Hello there"
+        for (at in listOf(0, 8, 17)) {
+            val item = itemizeDocument(body, listOf(one(0, 17, at, at)))!!.items().single()
+            assertEquals("", item.words)
+            assertEquals(body, item.block)
+            assertFalse(item.hasByline)
+        }
     }
 
     @Test
@@ -102,31 +112,31 @@ class DocumentItemLayoutTest {
 
     // MARK: - Segments
 
+    private val self = DocumentItemAuthorView(name = "You", isSelf = true)
+
     @Test
     fun a_chat_day_is_cut_into_its_title_and_messages() {
         val body = ItemBodyBuilder()
             .outside("# Team — 2 March\n")
             .outside("\n").item("m1", leadIn = "**08:16** Maya: ", words = "On my way", author = maya())
             .outside("\n").item("m2", at = "2026-03-02T08:17:00.000Z", leadIn = "**08:17** You: ", words = "See you there",
-                tail = " _(edited)_", author = DocumentItemAuthorView(name = "You", isSelf = true), flags = listOf("fromSelf", "edited"))
+                tail = " _(edited)_", author = self, flags = listOf("fromSelf", "edited"))
             .outside("\n")
         val doc = body.itemize()!!
         assertEquals(listOf("text:0", "item:m1", "item:m2"), doc.segments.map { it.key })
         assertEquals("# Team — 2 March", (doc.segments[0] as OutsideSegment).text)
         val (first, second) = doc.items()
         assertEquals("On my way", first.words)
-        assertEquals("", first.details)
-        assertEquals("", first.trailer)
-        assertEquals("", first.quotes)
+        assertEquals("**08:16** Maya: On my way", first.block)
+        assertEquals("", first.trail)
+        assertTrue(first.hasByline)
         assertFalse(first.literalWords)
         assertEquals(Instant.parse("2026-03-02T08:16:00Z"), first.at)
         assertEquals("p-maya", first.author!!.personId)
         assertEquals("See you there", second.words)
-        assertEquals("", second.details)
-        assertEquals("(edited)", second.trailer)
+        assertEquals("_(edited)_", second.trail)
         assertTrue(second.isEdited)
         assertFalse(second.mentionsSelf)
-        assertFalse(second.isSystem)
         assertEquals(2, doc.itemCount)
         assertEquals(1, doc.indexOf("m1"))
         assertEquals(2, doc.indexOf("m2"))
@@ -142,20 +152,21 @@ class DocumentItemLayoutTest {
             "明日の会議は十時からです。",
             "نلتقي غدًا في الساعة ٩ صباحًا",
             "שלום Maya, מה שלומך?",
-            "été 🇫🇷",
+            "été 🇫🇷",
         )
         val body = ItemBodyBuilder().outside("# 山田 太郎 と 🎉\n")
         words.forEachIndexed { index, text ->
             body.outside("\n").item(
-                "m$index", leadIn = "**08:16** 山田 🧗‍♀️: ", words = text, tail = " 👍",
+                "m$index", leadIn = "**08:16** 山田 🧗‍♀️: ", words = text, tail = " 👍🏽 [נועה 🎉]",
                 author = DocumentItemAuthorView(name = "山田 🧗‍♀️"),
             )
         }
         val doc = body.itemize()!!
         assertEquals(words, doc.items().map { it.words })
-        doc.items().forEach {
-            assertEquals("", it.details)
-            assertEquals("👍", it.trailer)
+        doc.items().forEachIndexed { index, item ->
+            assertEquals("👍🏽 [נועה 🎉]", item.trail)
+            assertEquals("**08:16** 山田 🧗‍♀️: ${words[index]} 👍🏽 [נועה 🎉]", item.block)
+            assertTrue(item.hasByline)
         }
         assertEquals("# 山田 太郎 と 🎉", (doc.segments.first() as OutsideSegment).text)
         // Every character of the body is in exactly one segment or is the whitespace between two.
@@ -173,27 +184,11 @@ class DocumentItemLayoutTest {
     }
 
     @Test
-    fun an_item_without_words_keeps_its_line_as_details() {
-        val doc = ItemBodyBuilder()
-            .item("sys", leadIn = "**08:16** _Maya joined the group_", flags = listOf("system"))
-            .outside("\n")
-            .item("photo", leadIn = "**08:16** Maya: [photo]", author = maya())
-            .itemize()!!
-        val (system, photo) = doc.items()
-        assertTrue(system.isSystem)
-        assertEquals("", system.words)
-        assertEquals("Maya joined the group", system.details)
-        assertEquals("[photo]", photo.details)
-        assertEquals("", photo.words)
-    }
-
-    @Test
-    fun a_time_that_is_not_an_instant_leaves_the_item_without_one_and_removes_no_clock() {
-        val doc = ItemBodyBuilder().item("m1", at = "yesterday", leadIn = "**08:16** Maya: ", words = "Hi", author = maya()).itemize()!!
-        val item = doc.items().single()
+    fun a_time_that_is_not_an_instant_leaves_the_item_without_one_and_its_text_whole() {
+        val item = ItemBodyBuilder().item("m1", at = "yesterday", leadIn = "**08:16** Maya: ", words = "Hi", author = maya()).itemize()!!.items().single()
         assertNull(item.at)
-        assertEquals("08:16", item.details)
         assertEquals("Hi", item.words)
+        assertEquals("**08:16** Maya: Hi", item.block)
     }
 
     @Test
@@ -221,142 +216,145 @@ class DocumentItemLayoutTest {
         assertTrue(doc.items().all { it.isAutomated })
     }
 
-    // MARK: - Each kind of source rendering
+    // MARK: - A byline over the words, or the whole block
 
     @Test
-    fun a_quoted_line_before_a_reply_is_kept_as_the_markdown_the_source_wrote() {
-        val item = ItemBodyBuilder().item(
-            "m2", leadIn = "> _Jamie: see you at 9:30_\n**08:16** Maya: ", words = "Yes", author = maya(),
-        ).itemize()!!.items().single()
-        assertEquals("> _Jamie: see you at 9:30_", item.quotes)
-        assertEquals("", item.details)
-        assertEquals("Yes", item.words)
+    fun an_item_with_an_author_and_words_is_a_byline_over_exactly_its_words() {
+        val authors = listOf(
+            maya(),
+            self,
+            DocumentItemAuthorView(isSelf = true),
+            DocumentItemAuthorView(name = "+1 (555) 010-0142"),
+            DocumentItemAuthorView(personId = "p-jamie", personName = "Jamie Lopez"),
+            DocumentItemAuthorView(name = "Room bot", kind = "agent"),
+            // An author the gateway resolved no name for still gets a row of its own.
+            DocumentItemAuthorView(personId = "p-x"),
+        )
+        for (author in authors) {
+            val item = ItemBodyBuilder().item(
+                "m1", leadIn = "> _Jamie: see you at 9:30_\n**08:16** [#Travel] Maya: (forwarded from Harbor News) [voice 0:16]: ",
+                words = "The ferry leaves at 08:16, Maya said", tail = " _(edited)_ [👍 2, ❤️ 1]\n", author = author,
+            ).itemize()!!.items().single()
+            assertTrue("$author", item.hasByline)
+            assertTrue(item.wordsStartInline)
+            // The words keep a name and a clock that also stand in the lead.
+            assertEquals("The ferry leaves at 08:16, Maya said", item.words)
+            assertEquals("_(edited)_ [👍 2, ❤️ 1]", item.trail)
+        }
     }
 
     @Test
-    fun a_topic_a_forward_and_a_media_placeholder_stay_visible_without_the_time_and_name() {
-        val item = ItemBodyBuilder().item(
-            "m3", leadIn = "**08:16** [#Travel] Maya: (forwarded from Harbor News) [voice 0:12]: ",
-            words = "The ferry leaves at noon", tail = " _(edited)_ [👍 2, ❤️ 1]", author = maya(),
-        ).itemize()!!.items().single()
-        assertEquals("[#Travel] (forwarded from Harbor News) [voice 0:12]", item.details)
-        assertEquals("The ferry leaves at noon", item.words)
-        assertEquals("(edited) [👍 2, ❤️ 1]", item.trailer)
+    fun an_item_without_an_author_is_its_whole_block() {
+        val item = ItemBodyBuilder().outside("\n\n")
+            .item("m1", leadIn = "**08:16** Hook: ", words = "Deployed build 42", tail = " _(edited)_", author = null)
+            .outside("\n").itemize()!!.items().single()
+        assertFalse(item.hasByline)
+        assertEquals("**08:16** Hook: Deployed build 42 _(edited)_", item.block)
     }
 
     @Test
-    fun a_notes_heading_keeps_where_and_how_the_note_was_taken() {
+    fun words_that_start_partway_through_a_line_are_marked_as_running_text() {
         val doc = ItemBodyBuilder()
-            .item("n1", at = "2026-03-02T08:16:00.000Z", leadIn = "## 08:16\n\n", words = "Book the **studio** for Friday.")
-            .outside("\n\n")
-            .item("n2", at = "2026-03-02T11:45:00.000Z", leadIn = "## 17:15 · android · Riverside Estate\n\n", words = "Call the tuner.")
+            .item("first", leadIn = "", words = "# At the very start", author = maya())
+            .outside("\n")
+            .item("inline", leadIn = "**08:16** Maya: ", words = "# not a heading\n- a list", author = maya())
+            .outside("\n")
+            .item("own-line", leadIn = "## 08:16\n\n", words = "- a real list", author = maya())
             .itemize()!!
-        val (first, second) = doc.items()
-        assertEquals("", first.details)
-        assertEquals("Book the **studio** for Friday.", first.words)
-        assertFalse(first.literalWords)
-        // 17:15 is 11:45 UTC seen from a zone five and a half hours ahead.
-        assertEquals("android · Riverside Estate", second.details)
+        val (first, inline, ownLine) = doc.items()
+        assertFalse(first.wordsStartInline)
+        assertTrue(inline.wordsStartInline)
+        assertEquals("# not a heading\n- a list", inline.words)
+        assertFalse(ownLine.wordsStartInline)
     }
 
     @Test
-    fun an_agent_turn_inside_a_fence_has_literal_words_and_no_fence_lines() {
+    fun an_item_without_words_is_its_whole_block_whoever_wrote_it() {
+        val doc = ItemBodyBuilder()
+            .item("sys", leadIn = "**08:16** _Maya joined the group_", flags = listOf("system"))
+            .outside("\n")
+            .item("photo", leadIn = "> _Jamie: lunch?_\n**08:16** Maya: [photo]", author = maya())
+            .outside("\n")
+            .item("call", at = "2026-03-02T09:14:00.000Z", leadIn = "- 09:14 Incoming Phone ← Maya Reeves, 5m 2s", author = maya())
+            .outside("\n")
+            .item("placed", leadIn = "- 10:30 Outgoing Phone → +1 (555) 010-0142, 1m 8s", author = DocumentItemAuthorView(isSelf = true), flags = listOf("fromSelf"))
+            .itemize()!!
+        val (system, photo, call, placed) = doc.items()
+        assertEquals("**08:16** _Maya joined the group_", system.block)
+        assertEquals("> _Jamie: lunch?_\n**08:16** Maya: [photo]", photo.block)
+        assertEquals("- 09:14 Incoming Phone ← Maya Reeves, 5m 2s", call.block)
+        assertEquals("- 10:30 Outgoing Phone → +1 (555) 010-0142, 1m 8s", placed.block)
+        doc.items().forEach {
+            assertFalse(it.id, it.hasByline)
+            assertEquals("", it.words)
+            assertEquals("", it.trail)
+        }
+    }
+
+    @Test
+    fun a_trail_of_only_space_is_no_trail() {
+        val item = ItemBodyBuilder().item("m1", leadIn = "Maya: ", words = "Hi", tail = " \n\t\n", author = maya()).itemize()!!.items().single()
+        assertEquals("", item.trail)
+    }
+
+    @Test
+    fun words_between_an_opening_and_a_closing_fence_line_are_literal_and_the_closing_line_is_no_trail() {
         val doc = ItemBodyBuilder()
             .outside("# Planning the trip")
             .outside("\n\n")
-            .item("t1", leadIn = "**08:16 · You**\n\n```text\n", words = "What's on **Friday**?\n```not a fence", tail = "\n```",
-                author = DocumentItemAuthorView(name = "You", isSelf = true))
+            .item("t1", leadIn = "**08:16 · You**\n\n```text\n", words = "What's on **Friday**?\n```not a fence", tail = "\n```", author = self)
             .outside("\n\n")
-            .item("t2", leadIn = "**08:16 · Agent (Omnesis)**\n\n````text\n", words = "Two things:\n```\ncode\n```", tail = "\n````",
+            .item("t2", leadIn = "**08:16 · Agent (Omnesis)**\n\n````text\n", words = "Two things:\n```\ncode\n```", tail = "\n````  \n_(regenerated)_",
                 author = DocumentItemAuthorView(name = "Omnesis", kind = "agent"), flags = listOf("automated"))
             .outside("\n\n")
-            .item("t3", leadIn = "**08:16 · You**\n\n```text\n(empty message)\n```", author = DocumentItemAuthorView(name = "You", isSelf = true))
+            .item("t3", leadIn = "~~~\n", words = "tilde", tail = "\n~~~~\n", author = self)
             .itemize()!!
-        val (user, agent, empty) = doc.items()
+        val (user, agent, tilde) = doc.items()
         assertTrue(user.literalWords)
         assertEquals("What's on **Friday**?\n```not a fence", user.words)
-        assertEquals("", user.details)
-        assertEquals("", user.trailer)
+        assertEquals("", user.trail)
         assertTrue(agent.literalWords)
-        assertEquals("Agent", agent.details)
-        assertEquals("", agent.trailer)
+        assertEquals("Two things:\n```\ncode\n```", agent.words)
+        assertEquals("_(regenerated)_", agent.trail)
+        assertTrue(tilde.literalWords)
+        assertEquals("", tilde.trail)
+    }
+
+    @Test
+    fun a_fence_that_does_not_open_just_before_the_words_and_close_just_after_changes_nothing() {
+        val cases = listOf(
+            // Opened and closed before the words.
+            Triple("```\nlog\n```\nMaya: ", "\n```\nnot closed", "```\nnot closed"),
+            // Opened, never closed.
+            Triple("```text\n", " _(edited)_", "_(edited)_"),
+            // Closed by a shorter fence, or by the other kind.
+            Triple("````text\n", "\n```", "```"),
+            Triple("```text\n", "\n~~~", "~~~"),
+            // Something stands between the words and the closing line.
+            Triple("```text\n", " 👍\n```", "👍\n```"),
+            // The opening line is not the last line of the lead.
+            Triple("```text\nMaya: ", "\n```", "```"),
+        )
+        for ((lead, tail, trail) in cases) {
+            val item = ItemBodyBuilder().item("m1", leadIn = lead, words = "see above", tail = tail, author = maya()).itemize()!!.items().single()
+            assertFalse(lead, item.literalWords)
+            assertEquals(lead, trail, item.trail)
+        }
+        // An item without words has nothing to be literal.
+        val empty = ItemBodyBuilder().item("m2", leadIn = "**08:16 · You**\n\n```text\n(empty message)\n```", author = self).itemize()!!.items().single()
         assertFalse(empty.literalWords)
-        assertEquals("(empty message)", empty.details)
-        assertEquals("", empty.words)
+        assertEquals("**08:16 · You**\n\n```text\n(empty message)\n```", empty.block)
     }
 
     @Test
-    fun a_call_line_keeps_everything_but_the_caller_and_the_time() {
-        val doc = ItemBodyBuilder()
-            .outside("# Calls — 2026-03-02\n\n**Total:** 2 calls, 6m 10s\n")
-            .outside("\n")
-            .item("c1", at = "2026-03-02T09:14:00.000Z", leadIn = "- 09:14 incoming mobile ← Maya Reeves (5m 02s)",
-                author = DocumentItemAuthorView(name = "Maya Reeves", personId = "p-maya"))
-            .outside("\n")
-            .item("c2", at = "2026-03-02T10:30:00.000Z", leadIn = "- 10:30 outgoing mobile → +1 (555) 010-0142 (1m 08s)",
-                author = DocumentItemAuthorView(isSelf = true), flags = listOf("fromSelf"))
-            .itemize()!!
-        val (incoming, outgoing) = doc.items()
-        assertEquals("incoming mobile ← (5m 02s)", incoming.details)
-        assertEquals("outgoing mobile → +1 (555) 010-0142 (1m 08s)", outgoing.details)
-        // The separator the removed name leaves alone goes with it.
-        assertEquals("Incoming Phone ← 5m 2s", cleanDecorationLine("- 09:14 Incoming Phone ← Maya Reeves, 5m 2s", "Maya Reeves", 14))
-        assertEquals("# Calls — 2026-03-02\n\n**Total:** 2 calls, 6m 10s", (doc.segments.first() as OutsideSegment).text)
-    }
-
-    @Test
-    fun a_comment_heading_keeps_its_verb_and_date() {
-        val item = ItemBodyBuilder().item(
-            "c1", at = "2026-03-02T08:16:00.000Z", leadIn = "**maya-r commented** (2026-03-02 08:16)\n",
-            words = "Looks good to me.", author = DocumentItemAuthorView(name = "maya-r"),
-        ).itemize()!!.items().single()
-        assertEquals("commented (2026-03-02)", item.details)
-        assertEquals("Looks good to me.", item.words)
-    }
-
-    // MARK: - Cleaning one line
-
-    @Test
-    fun a_line_of_only_the_name_the_time_and_punctuation_says_nothing() {
-        assertEquals("", cleanDecorationLine("**08:16** Maya: ", "Maya", 16))
-        assertEquals("", cleanDecorationLine("## 08:16", null, 16))
-        assertEquals("", cleanDecorationLine("**8:16:02 PM · Maya**", "Maya", 16))
-        assertEquals("", cleanDecorationLine("— · —", null, null))
-        assertEquals("", cleanDecorationLine("   ", null, null))
-        assertEquals("", cleanDecorationLine("→", null, null))
-    }
-
-    @Test
-    fun only_a_clock_that_can_be_the_items_time_is_removed() {
-        // A duration reads like a clock; its minutes are not the item's.
-        assertEquals("[voice 0:12]", cleanDecorationLine("[voice 0:12]", null, 16))
-        // One whose minutes could be the item's in some time zone is taken for the time.
-        assertEquals("[voice]", cleanDecorationLine("[voice 0:31]", null, 16))
-        // Only the first such clock goes.
-        assertEquals("until 09:16", cleanDecorationLine("08:16 until 09:16", null, 16))
-        // Without the item's time nothing is taken for it.
-        assertEquals("08:16", cleanDecorationLine("**08:16**", null, null))
-        // A ratio or a version is not a clock.
-        assertEquals("v1.10:16:3", cleanDecorationLine("v1.10:16:3", null, 16))
-    }
-
-    @Test
-    fun the_name_is_removed_only_as_a_whole_word_and_only_once() {
-        assertEquals("Also Alma", cleanDecorationLine("Al: Also Alma", "Al", null))
-        assertEquals("Also", cleanDecorationLine("Also Al:", "Al", null))
-        assertEquals("replying to Maya", cleanDecorationLine("Maya replying to Maya", "Maya", null))
-        assertEquals("山田さん", cleanDecorationLine("山田さん", "山田", null))
-        assertEquals("(管理者)", cleanDecorationLine("山田 (管理者):", "山田", null))
-        assertEquals("מנהלת", cleanDecorationLine("נועה לוי · מנהלת", "נועה לוי", null))
-    }
-
-    @Test
-    fun emphasis_markers_go_and_underscores_inside_words_stay() {
-        assertEquals("joined the group", cleanDecorationLine("_joined the group_", null, null))
-        assertEquals("file_name.txt attached", cleanDecorationLine("**file_name.txt** attached", null, null))
-        assertEquals("(edited)", cleanDecorationLine(" _(edited)_", null, null))
-        assertEquals("👍 2", cleanDecorationLine(" 👍 2", null, null))
-        assertEquals("★", cleanDecorationLine("★", null, null))
+    fun an_excerpt_is_one_line_and_never_ends_inside_a_character() {
+        val short = ItemBodyBuilder().item("m1", leadIn = "Maya: ", words = "Lunch\n\n  at   noon?", author = maya()).itemize()!!.items().single()
+        assertEquals("Lunch at noon?", short.excerpt())
+        val long = ItemBodyBuilder().item("m2", leadIn = "Maya: ", words = "ab🎉" + "c".repeat(40), author = maya()).itemize()!!.items().single()
+        assertEquals("ab🎉…", long.excerpt(maxChars = 4))
+        assertEquals("ab…", long.excerpt(maxChars = 3))
+        val call = ItemBodyBuilder().item("c1", leadIn = "- 09:14 Incoming Phone ← Maya Reeves, 5m 2s").itemize()!!.items().single()
+        assertEquals("- 09:14 Incoming Phone ← Maya Reeves, 5m 2s", call.excerpt())
     }
 
     // MARK: - Replies
@@ -366,10 +364,12 @@ class DocumentItemLayoutTest {
         val doc = ItemBodyBuilder()
             .item("m1", leadIn = "Maya: ", words = "Lunch?", author = maya())
             .outside("\n")
-            .item("m2", leadIn = "You: ", words = "Yes", parent = DocumentItemParentView(id = "m1", at = "2026-03-02T08:16:00.000Z"))
+            .item("m2", leadIn = "You: ", words = "Yes", parent = DocumentItemParentView(id = "m1", at = "2026-03-02T08:16:00.000Z", authorName = "Maya"))
+            .outside("\n")
+            .item("m3", leadIn = "You: ", words = "At noon", parent = DocumentItemParentView(id = "m1"))
             .itemize()!!
-        val reply = doc.item("m2")!!
-        assertEquals(ReplyTarget.SameDocument(doc.item("m1")!!), doc.replyTarget(reply))
+        assertEquals(ReplyTarget.SameDocument(doc.item("m1")!!, "Maya"), doc.replyTarget(doc.item("m2")!!))
+        assertEquals(ReplyTarget.SameDocument(doc.item("m1")!!, null), doc.replyTarget(doc.item("m3")!!))
         assertNull(doc.replyTarget(doc.item("m1")!!))
     }
 
@@ -377,17 +377,15 @@ class DocumentItemLayoutTest {
     fun a_parent_in_another_document_resolves_to_that_document_at_the_item() {
         val doc = ItemBodyBuilder().item(
             "m2", leadIn = "You: ", words = "Yes",
-            parent = DocumentItemParentView(id = "m0", documentId = "doc-0", title = "Team — 1 March", at = "2026-03-01T21:02:00.000Z"),
+            parent = DocumentItemParentView(id = "m0", documentId = "doc-0", title = "Team — 1 March", at = "2026-03-01T21:02:00.000Z", authorName = "Jamie Lopez"),
         ).itemize()!!
-        assertEquals(
-            ReplyTarget.OtherDocument("doc-0", "m0", "Team — 1 March", "2026-03-01T21:02:00.000Z"),
-            doc.replyTarget(doc.item("m2")!!),
-        )
+        assertEquals(ReplyTarget.OtherDocument("doc-0", "m0", "Team — 1 March", "Jamie Lopez"), doc.replyTarget(doc.item("m2")!!))
     }
 
     @Test
-    fun a_blank_title_of_another_document_reads_as_none() {
-        val doc = ItemBodyBuilder().item("m2", leadIn = "You: ", words = "Yes", parent = DocumentItemParentView(id = "m0", documentId = "doc-0", title = " "))
+    fun a_blank_title_or_author_of_another_document_reads_as_none() {
+        val doc = ItemBodyBuilder()
+            .item("m2", leadIn = "You: ", words = "Yes", parent = DocumentItemParentView(id = "m0", documentId = "doc-0", title = " ", authorName = ""))
             .itemize()!!
         assertEquals(ReplyTarget.OtherDocument("doc-0", "m0", null, null), doc.replyTarget(doc.item("m2")!!))
     }
@@ -399,8 +397,8 @@ class DocumentItemLayoutTest {
             .outside("\n")
             .item("m2", leadIn = "You: ", words = "Yes", parent = DocumentItemParentView(id = "m2"))
             .itemize()!!
-        assertEquals(ReplyTarget.Unavailable("2026-02-27T10:00:00.000Z"), doc.replyTarget(doc.item("m1")!!))
-        assertEquals(ReplyTarget.Unavailable(null), doc.replyTarget(doc.item("m2")!!))
+        assertEquals(ReplyTarget.Unavailable, doc.replyTarget(doc.item("m1")!!))
+        assertEquals(ReplyTarget.Unavailable, doc.replyTarget(doc.item("m2")!!))
     }
 
     // MARK: - Parts of a split document
@@ -424,14 +422,57 @@ class DocumentItemLayoutTest {
 
     // MARK: - Times
 
+    private val utc = java.time.ZoneId.of("UTC")
+
     @Test
     fun an_items_time_follows_the_devices_clock_and_zone() {
         val at = Instant.parse("2026-03-02T19:05:00Z")
-        val utc = java.time.ZoneId.of("UTC")
         assertEquals("19:05", itemTimeFormatter(java.util.Locale.UK, use24HourClock = true, zone = utc).format(at))
         assertEquals("20:05", itemTimeFormatter(java.util.Locale.ITALY, use24HourClock = true, zone = java.time.ZoneId.of("Europe/Rome")).format(at))
         assertEquals("00:35", itemTimeFormatter(java.util.Locale.UK, use24HourClock = true, zone = java.time.ZoneId.of("Asia/Kolkata")).format(at))
         assertTrue(itemTimeFormatter(java.util.Locale.US, use24HourClock = false, zone = utc).format(at).startsWith("7:05"))
+    }
+
+    @Test
+    fun an_items_date_follows_the_devices_locale_and_zone() {
+        val at = Instant.parse("2026-03-02T23:30:00Z")
+        assertEquals("Mar 2", itemDateFormatter("MMM d", java.util.Locale.US, utc).format(at))
+        assertEquals("3 mar", itemDateFormatter("d MMM", java.util.Locale.ITALY, java.time.ZoneId.of("Europe/Rome")).format(at))
+        assertEquals("Mar 3, 2026", itemDateFormatter("MMM d, y", java.util.Locale.US, java.time.ZoneId.of("Asia/Kolkata")).format(at))
+    }
+
+    private fun day(vararg times: String) = ItemBodyBuilder().also { body ->
+        times.forEachIndexed { index, at -> body.item("m$index", at = at, leadIn = "Maya: ", words = "Message $index", author = maya()).outside("\n") }
+    }.itemize()!!
+
+    @Test
+    fun items_of_one_day_state_no_date() {
+        val doc = day("2026-03-02T00:00:00Z", "2026-03-02T12:00:00Z", "2026-03-02T23:59:59Z")
+        assertEquals(ItemDates(emptySet(), withYear = false), doc.itemDates(utc))
+    }
+
+    @Test
+    fun items_of_several_days_all_state_their_date() {
+        val doc = day("2026-03-02T08:00:00Z", "2026-03-02T09:00:00Z", "2026-03-03T08:00:00Z")
+        assertEquals(ItemDates(setOf("m0", "m1", "m2"), withYear = false), doc.itemDates(utc))
+    }
+
+    @Test
+    fun the_day_is_the_devices_not_the_gateways() {
+        // One UTC day that is two days in Kolkata, and two UTC days that are one day in Honolulu.
+        val oneUtcDay = day("2026-03-02T08:00:00Z", "2026-03-02T19:00:00Z")
+        assertEquals(emptySet<String>(), oneUtcDay.itemDates(utc).dated)
+        assertEquals(setOf("m0", "m1"), oneUtcDay.itemDates(java.time.ZoneId.of("Asia/Kolkata")).dated)
+        val twoUtcDays = day("2026-03-02T22:00:00Z", "2026-03-03T03:00:00Z")
+        assertEquals(setOf("m0", "m1"), twoUtcDays.itemDates(utc).dated)
+        assertEquals(emptySet<String>(), twoUtcDays.itemDates(java.time.ZoneId.of("Pacific/Honolulu")).dated)
+    }
+
+    @Test
+    fun items_of_several_years_state_the_year_and_an_item_without_a_time_states_nothing() {
+        val doc = day("2025-12-31T23:00:00Z", "not a time", "2026-01-01T01:00:00Z")
+        assertEquals(ItemDates(setOf("m0", "m2"), withYear = true), doc.itemDates(utc))
+        assertEquals(ItemDates(emptySet(), withYear = false), day("not a time").itemDates(utc))
     }
 
     // MARK: - Size
