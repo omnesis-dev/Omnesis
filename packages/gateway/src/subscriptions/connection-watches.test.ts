@@ -63,6 +63,7 @@ import {
 import { SubscriptionService } from "./service.js";
 import { ROUTE_TEST_SPACING_MS } from "./test-spacing.js";
 import { decideWatchInstructionsChange, getWatchInstructions } from "./watch-instructions.js";
+import type { WatchOwnerSample } from "../watch/owner-sample.js";
 import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { StoredWatch } from "../watch/definitions.js";
 import type { Ontology } from "@omnesis/watch";
@@ -222,7 +223,7 @@ function seedEndpoint(
 function setup(
   options: {
     noRouteGraceMs?: number;
-    ownerWatchSample?: (seq: number) => { docId: string; title: string } | null;
+    ownerWatchSample?: (seq: number) => WatchOwnerSample | null;
     compileLimits?: { perConnection?: number; total?: number };
   } = {},
 ): Harness {
@@ -3387,12 +3388,13 @@ describe("replay rate owner confirmation", () => {
 
 it("hydrates matching sample documents only for owner approval and watch detail", async () => {
   const sampleTitle = "Fictional depot receipt";
+  const sourceId = "example:depot";
   const docId = "d1e2f3a4-0000-4000-8000-000000000001";
   const lookedUp: number[] = [];
   const h = setup({
     ownerWatchSample: (seq) => {
       lookedUp.push(seq);
-      return seq === 7 ? { docId, title: sampleTitle } : null;
+      return seq === 7 ? { docId, sourceId, title: sampleTitle } : null;
     },
   });
   try {
@@ -3410,7 +3412,7 @@ it("hydrates matching sample documents only for owner approval and watch detail"
     });
     const approval = h.subscriptions.getApproval(h.subscriptions.listApprovals()[0]!.id);
     expect(approval.firingEstimate?.samples).toEqual([
-      { seq: 7, docId, title: sampleTitle },
+      { seq: 7, docId, sourceId, title: sampleTitle },
       { seq: 8 },
     ]);
     expect(h.service.ownerDelivery(watch.watchId)?.firingEstimate?.samples).toEqual(
@@ -3424,6 +3426,7 @@ it("hydrates matching sample documents only for owner approval and watch detail"
       .all(watch.watchId);
     expect(JSON.stringify(events)).not.toContain(sampleTitle);
     expect(JSON.stringify(events)).not.toContain(docId);
+    expect(JSON.stringify(events)).not.toContain(sourceId);
   } finally {
     h.db.close();
   }
