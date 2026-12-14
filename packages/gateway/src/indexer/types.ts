@@ -25,7 +25,14 @@ import type { ListedDocument } from "@omnesis/source-sdk";
  * indexer call sites continue to read naturally ("we're indexing a
  * document"), even though the type itself is shared.
  */
-export type IndexableDocument = ListedDocument;
+export type IndexableDocument = ListedDocument & {
+  /**
+   * Where each item the document declares starts in its literal `content`,
+   * ascending. Present only when the declaration describes this body; the
+   * chunker then never cuts a chunk inside an item.
+   */
+  itemStarts?: number[];
+};
 
 /**
  * Lightweight projection returned by `listUpdatedLightweight()`.

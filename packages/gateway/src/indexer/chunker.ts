@@ -48,6 +48,22 @@ export class DocumentChunker implements Chunker {
     }
 
     const boundaries = readChunkBoundaries(doc.content, doc.metadata.extra?.chunkBoundaries);
+    // Declared sections stay independent chunks; items are the finer and more
+    // general declaration, used when the source declared no sections.
+    const itemStarts =
+      boundaries || !doc.itemStarts
+        ? null
+        : readChunkBoundaries(
+            doc.content,
+            doc.itemStarts[0] === 0 ? doc.itemStarts : [0, ...doc.itemStarts],
+          );
+    if (itemStarts) {
+      return this.splitItems(doc.content, itemStarts).map((text, index) => ({
+        index,
+        text,
+        embeddingInput: buildEmbeddingInput(preamble, text),
+      }));
+    }
     // Slice the literal stored text before normalization can move its offsets.
     // Each source-declared section is independent, even when several would fit.
     const texts = boundaries
@@ -66,6 +82,19 @@ export class DocumentChunker implements Chunker {
       text,
       embeddingInput: buildEmbeddingInput(preamble, text),
     }));
+  }
+
+  /**
+   * Chunks of a body whose items are declared: whole items packed up to the
+   * chunk size, so a chunk never starts or ends inside one. `starts` begins
+   * at 0: text before the first item (a title) is a segment of its own. An
+   * item too long for a chunk is the only thing that gets cut.
+   */
+  private splitItems(content: string, starts: readonly number[]): string[] {
+    const segments = starts
+      .map((start, index) => normalizeContent(content.slice(start, starts[index + 1])).trim())
+      .filter((segment) => segment.length > 0);
+    return this.mergeSegments(segments);
   }
 
   private splitText(content: string, type: string): string[] {

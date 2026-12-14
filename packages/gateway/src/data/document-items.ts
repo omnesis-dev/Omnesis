@@ -30,7 +30,6 @@ import {
   documentItemsProblem,
   itemFingerprint,
   type DocumentContinuation,
-  type DocumentItem,
   type DocumentItemAuthor,
   type DocumentItemFlag,
   type DocumentItems,
@@ -344,6 +343,17 @@ export function writeDocumentContinuation(
   );
 }
 
+/** Whether a source holds any part of a split document in this stream. */
+export function sourceHasContinuations(db: Db, sourceId: string, streamId: string): boolean {
+  return (
+    db
+      .prepare<[string, string], { found: number }>(
+        "SELECT 1 AS found FROM document_continuations WHERE source_id = ? AND stream_id = ? LIMIT 1",
+      )
+      .get(sourceId, streamId) !== undefined
+  );
+}
+
 /**
  * The parts a page of documents leaves behind: stored parts numbered past the
  * count the page now declares for their whole.
@@ -364,12 +374,7 @@ export function staleContinuationExternalIds(
   documents: readonly { externalId: string; continuation?: unknown }[],
 ): string[] {
   if (documents.length === 0) return [];
-  const any = db
-    .prepare<[string, string], { found: number }>(
-      "SELECT 1 AS found FROM document_continuations WHERE source_id = ? AND stream_id = ? LIMIT 1",
-    )
-    .get(sourceId, streamId);
-  if (!any) return [];
+  if (!sourceHasContinuations(db, sourceId, streamId)) return [];
   const declared = new Map<string, number>();
   for (const document of documents) {
     const continuation =
@@ -399,6 +404,10 @@ export function staleContinuationExternalIds(
 export interface StoredDocumentItem {
   id: string;
   atMs: number;
+  /**
+   * Items of one read that store the same author share one object, so a
+   * caller resolving authors does it once per author, not once per item.
+   */
   author: DocumentItemAuthor | null;
   flags: DocumentItemFlag[];
   parent: { id: string; externalId: string | null } | null;
@@ -458,6 +467,16 @@ export function readDocumentItems(
       .all(documentId)
       .map((row) => [row.item_id, row]),
   );
+  const authors = new Map<string, DocumentItemAuthor | null>();
+  const authorOf = (raw: string | null): DocumentItemAuthor | null => {
+    if (raw === null) return null;
+    let author = authors.get(raw);
+    if (author === undefined) {
+      author = parseAuthor(raw);
+      authors.set(raw, author);
+    }
+    return author;
+  };
   const out: StoredDocumentItem[] = [];
   for (const [id, start, end, textStart, textEnd] of layout) {
     const row = rows.get(id);
@@ -465,7 +484,7 @@ export function readDocumentItems(
     out.push({
       id,
       atMs: row.at_ms,
-      author: parseAuthor(row.author),
+      author: authorOf(row.author),
       flags: decodeItemFlags(row.flags),
       parent: row.parent_item_id
         ? { id: row.parent_item_id, externalId: row.parent_external_id }
@@ -499,4 +518,46 @@ export function readDocumentParts(
     )
     .all(own.source_id, own.stream_id, own.base_external_id)
     .map((row) => ({ documentId: row.document_id, part: row.part, parts: row.parts }));
+}
+
+/** How many ids one `IN (...)` lookup names. */
+const ITEM_LOOKUP_CHUNK = 500;
+
+/**
+ * Where each declared item starts, for the documents whose declaration still
+ * describes the body named by `contentHash`. Documents without one are absent
+ * from the result.
+ */
+export function readItemStarts(
+  db: Db,
+  documents: readonly { id: string; contentHash: string }[],
+): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  const hashes = new Map(documents.map((document) => [document.id, document.contentHash]));
+  const ids = [...hashes.keys()];
+  for (let from = 0; from < ids.length; from += ITEM_LOOKUP_CHUNK) {
+    const chunk = ids.slice(from, from + ITEM_LOOKUP_CHUNK);
+    const rows = db
+      .prepare<unknown[], { document_id: string; content_hash: string; layout: string }>(
+        `SELECT document_id, content_hash, layout FROM document_item_layouts
+          WHERE document_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(...chunk);
+    for (const row of rows) {
+      if (hashes.get(row.document_id) !== row.content_hash) continue;
+      try {
+        const layout = JSON.parse(row.layout) as LayoutEntry[];
+        if (layout.length > 0) {
+          out.set(
+            row.document_id,
+            layout.map((entry) => entry[1]),
+          );
+        }
+      } catch {
+        // An unreadable layout is the same as none: the document is chunked
+        // by its type's ordinary rules.
+      }
+    }
+  }
+  return out;
 }

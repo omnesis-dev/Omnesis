@@ -2896,7 +2896,10 @@
     },
     {
       "value": "Maya Reeves",
-      "paths": ["packages/source-sdk/src/filter-lists.test.ts"],
+      "paths": [
+        "packages/gateway/src/indexer/chunker.test.ts",
+        "packages/source-sdk/src/filter-lists.test.ts"
+      ],
       "reason": "Invented identifier equivalence fixture."
     },
     {

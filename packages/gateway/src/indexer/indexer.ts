@@ -540,7 +540,8 @@ export class Indexer {
             if (
               (doc.metadata.documentType !== "conversation" ||
                 doc.metadata.extra?.conversationTurns === undefined) &&
-              doc.metadata.extra?.chunkBoundaries === undefined
+              doc.metadata.extra?.chunkBoundaries === undefined &&
+              doc.itemStarts === undefined
             ) {
               doc.content = normalizeContent(doc.content);
             }
@@ -894,7 +895,8 @@ export class Indexer {
         if (
           (doc.metadata.documentType !== "conversation" ||
             doc.metadata.extra?.conversationTurns === undefined) &&
-          doc.metadata.extra?.chunkBoundaries === undefined
+          doc.metadata.extra?.chunkBoundaries === undefined &&
+          doc.itemStarts === undefined
         ) {
           doc.content = normalizeContent(doc.content);
         }

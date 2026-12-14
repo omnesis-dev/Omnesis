@@ -23,6 +23,7 @@ import {
   getDocumentSourceIds,
 } from "../db.js";
 import { toListedDocument } from "../data/document-mappers.js";
+import { readItemStarts } from "../data/document-items.js";
 import { listIndexableDocumentIds } from "./indexable-documents.js";
 import type { DocumentSource, IndexableDocument, LightweightDocumentHeader } from "./types.js";
 
@@ -85,9 +86,18 @@ export class DirectDocumentSource implements DocumentSource {
   async getByIds(ids: string[]): Promise<IndexableDocument[]> {
     if (ids.length === 0) return [];
     // Indexer is a trusted internal consumer — skip Zod validation.
-    return listDocumentsByIds(this.db, ids).map((d) =>
+    const documents: IndexableDocument[] = listDocumentsByIds(this.db, ids).map((d) =>
       toListedDocument(d, { skipValidation: true }),
     );
+    const starts = readItemStarts(
+      this.db,
+      documents.map((document) => ({ id: document.id, contentHash: document.contentHash })),
+    );
+    for (const document of documents) {
+      const itemStarts = starts.get(document.id);
+      if (itemStarts) document.itemStarts = itemStarts;
+    }
+    return documents;
   }
 
   async hasDocuments(sourceId: string): Promise<boolean> {
