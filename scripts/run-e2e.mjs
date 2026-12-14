@@ -602,7 +602,11 @@ export function parseLauncherArgs(args, env = {}) {
   return { who, json, statusFile, vitestArgs };
 }
 
-export async function runE2E(args = process.argv.slice(2), env = process.env) {
+export async function runE2E(
+  args = process.argv.slice(2),
+  env = process.env,
+  { platform = process.platform } = {},
+) {
   const options = parseLauncherArgs(args, env);
   args = options.vitestArgs;
   if (options.who) {
@@ -705,7 +709,7 @@ export async function runE2E(args = process.argv.slice(2), env = process.env) {
     let exitCode = 0;
     for (const phase of phases) {
       validate();
-      const unsupported = unsupportedPhaseReason(phase);
+      const unsupported = unsupportedPhaseReason(phase, platform);
       if (unsupported) {
         process.stderr.write(`Skipping ${phase.label}: ${unsupported}\n`);
         continue;
