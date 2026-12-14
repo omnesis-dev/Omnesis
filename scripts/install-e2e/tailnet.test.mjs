@@ -138,6 +138,27 @@ case "$1" in
         ;;
     esac
     ;;
+  cert)
+    # Fails FAKE_TS_CERT_FAILS orders the way FAKE_TS_CERT_ERROR names, then
+    # writes the pair like the real CLI.
+    certs="$(cat "$FAKE_TS/certs" 2>/dev/null || echo 0)"
+    echo $((certs + 1)) >"$FAKE_TS/certs"
+    if [ "$certs" -lt "\${FAKE_TS_CERT_FAILS:-0}" ]; then
+      case "$FAKE_TS_CERT_ERROR" in
+        refused) echo "500 Internal Server Error: CreateOrder: 403 urn:ietf:params:acme:error:unauthorized: Error finalizing order :: authorizations for these identifiers not valid: \${!#}" >&2; exit 1 ;;
+        hung) exit 124 ;;
+        denied) echo "Access denied: cert access denied" >&2; exit 1 ;;
+      esac
+    fi
+    shift
+    while [ "$#" -gt 1 ]; do
+      case "$1" in
+        --cert-file) echo cert >"$2"; echo "Wrote public cert to $2"; shift 2 ;;
+        --key-file) echo key >"$2"; echo "Wrote private key to $2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    ;;
   *) exit 2 ;;
 esac
 `,
@@ -211,5 +232,98 @@ describe("ts_wait_peer", () => {
     );
     expect(out).toContain("last ping: no reply");
     expect(out).not.toMatch(/192\.0\.2|203\.0\.113|example-tailnet/);
+  });
+});
+
+// ts_cert under stand-ins: `sudo` runs its command, and `timeout` runs its
+// command without a bound (a hung attempt is the fake's exit 124).
+const certBin = join(work, "cert-bin");
+mkdirSync(certBin);
+writeFileSync(join(certBin, "sudo"), '#!/usr/bin/env bash\nexec "$@"\n');
+writeFileSync(join(certBin, "timeout"), '#!/usr/bin/env bash\nshift\nexec "$@"\n');
+chmodSync(join(certBin, "sudo"), 0o755);
+chmodSync(join(certBin, "timeout"), 0o755);
+
+const FQDN = "omnesis-ci-gw-t3-1234-1.example-tailnet.ts.net";
+
+function cert(error, fails, call = 'ts_cert "$D/cert.pem" "$D/key.pem"') {
+  const state = mkdtempSync(join(work, "cert-"));
+  const r = spawnSync(
+    "bash",
+    [
+      "-c",
+      `set -euo pipefail; . "$1/lib.sh"; . "$1/tailnet.sh"; D="$2"; ${call} "${FQDN}"`,
+      "sh",
+      here,
+      state,
+    ],
+    {
+      encoding: "utf8",
+      timeout: 20_000,
+      env: {
+        ...process.env,
+        PATH: `${certBin}:${fakeBin}:${process.env.PATH}`,
+        E2E_WORK: work,
+        E2E_TS_CERT_RETRY_SECONDS: "0 0",
+        FAKE_TS: state,
+        FAKE_TS_CERT_ERROR: error,
+        FAKE_TS_CERT_FAILS: String(fails),
+      },
+    },
+  );
+  const read = (name) => {
+    try {
+      return readFileSync(join(state, name), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  return { ...r, orders: Number(read("certs") ?? 0), written: read("cert.pem") !== null };
+}
+
+describe("ts_cert", () => {
+  it("orders once when the first order succeeds", () => {
+    const r = cert("refused", 0);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.orders).toBe(1);
+    expect(r.written).toBe(true);
+  });
+
+  it("orders again when the certificate authority refuses an order", () => {
+    const r = cert("refused", 2);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.orders).toBe(3);
+    expect(r.written).toBe(true);
+    expect(r.stdout).toContain("tailscale cert failed on attempt 1");
+    expect(r.stdout).toContain("tailscale cert succeeded on attempt 3");
+    expect(r.stdout).toContain("acme:error:unauthorized");
+  });
+
+  it("orders again after an attempt hangs to its bound", () => {
+    const r = cert("hung", 1);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.orders).toBe(2);
+    expect(r.stdout).toContain("tailscale cert timed out after 120s");
+  });
+
+  it("stops after the bounded attempts with the last error", () => {
+    const r = cert("refused", 99);
+    expect(r.status).toBe(1);
+    expect(r.orders).toBe(3);
+    expect(r.written).toBe(false);
+    expect(r.stderr).toMatch(/::error::tailscale cert failed 3 times \(.*acme:error:unauthorized/);
+  });
+
+  it("does not retry an error that names a cause to fix", () => {
+    const r = cert("denied", 99);
+    expect(r.status).toBe(1);
+    expect(r.orders).toBe(1);
+    expect(r.stderr).toContain("::error::tailscale cert failed with an error a retry does not fix");
+  });
+
+  it("is how the Docker tailnet gateway orders its certificate", () => {
+    const script = readFileSync(join(here, "docker-tailnet-gateway.sh"), "utf8");
+    expect(script).toContain('ts_cert "$E2E_WORK/tls/cert.pem" "$E2E_WORK/tls/key.pem" "$FQDN"');
+    expect(script).not.toMatch(/sudo tailscale cert/);
   });
 });

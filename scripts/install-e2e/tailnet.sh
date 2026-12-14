@@ -92,6 +92,45 @@ without_addresses() {
   sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?/<addr>/g; s/\[?[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){2,7}\]?(:[0-9]+)?/<addr>/g' | redact
 }
 
+# Order this node's certificate from tailscaled into $1 (certificate) and $2
+# (key) for the MagicDNS name $3, each attempt bounded by
+# E2E_TS_CERT_TIMEOUT_SECONDS (default 120).
+#
+# The order goes through Tailscale's control plane and Let's Encrypt, and
+# either can answer a server error or turn one order down on a bad moment
+# (a 500 wrapping "403 ... authorizations for these identifiers not valid"),
+# while the same order succeeds seconds later. Such a failure, or an attempt
+# that hangs to its bound, is tried again after each wait in
+# E2E_TS_CERT_RETRY_SECONDS, the waits the installer uses for the same
+# order; any other failure names a cause no retry fixes and ends the lane at
+# once. Every failed attempt's output is printed redacted.
+ts_cert() {
+  local cert="$1" key="$2" fqdn="$3" wait status attempt=0 detail
+  local limit="${E2E_TS_CERT_TIMEOUT_SECONDS:-120}" out="$E2E_WORK/tailscale-cert.log"
+  for wait in "" ${E2E_TS_CERT_RETRY_SECONDS-10 30}; do
+    if [ -n "$wait" ]; then
+      case "$(cat "$out")" in
+        *"Internal Server Error"* | *"Bad Gateway"* | *"Service Unavailable"* | *"Gateway Timeout"* | *"status: invalid"* | *"timed out"*) ;;
+        *) die "tailscale cert failed with an error a retry does not fix (${detail:-no output})" ;;
+      esac
+      log "tailscale cert failed on attempt $attempt (${detail:-no output}); trying again in ${wait}s"
+      sleep "$wait"
+    fi
+    attempt=$((attempt + 1))
+    status=0
+    timeout "$limit" sudo tailscale cert --cert-file "$cert" --key-file "$key" "$fqdn" >"$out" 2>&1 || status=$?
+    if [ "$status" = 0 ]; then
+      redact <"$out"
+      [ "$attempt" = 1 ] || log "tailscale cert succeeded on attempt $attempt"
+      return 0
+    fi
+    [ "$status" != 124 ] || printf 'tailscale cert timed out after %ss\n' "$limit" >>"$out"
+    redact <"$out" | tail -n 20
+    detail="$(redact <"$out" | tail -n 1)"
+  done
+  die "tailscale cert failed $attempt times (${detail:-no output})"
+}
+
 # Make sure a MagicDNS name resolves through the system resolver, which is
 # what the installer, curl and the CLI use. Returns non-zero when it does not.
 resolves() {
