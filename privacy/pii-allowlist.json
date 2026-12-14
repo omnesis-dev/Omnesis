@@ -2903,6 +2903,10 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-continuation.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/core/src/push/push.test.ts",
         "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/gateway/portal/js/lib/watch-dsl.test.ts",
@@ -12642,6 +12646,7 @@
     {
       "value": "Stellar Sound",
       "paths": [
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/gateway/portal/js/lib/tasks-model.test.ts",
         "packages/gateway/src/sources/omnesis-chat/items.test.ts",
         "packages/gateway/src/transcribe/vocabulary/extract.test.ts",
@@ -13385,6 +13390,8 @@
       "value": "Jamie Lopez",
       "paths": [
         "packages/collector/src/e2e/source-resync.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/gateway/portal/js/lib/watch-dsl.test.ts",
         "packages/gateway/portal/js/lib/watch-items.test.ts",
@@ -13538,6 +13545,8 @@
       "value": "Sarah Mendez",
       "paths": [
         "evals/universes/agent-turns/cast.json",
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/gateway/portal/js/views/recordings.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
@@ -13899,6 +13908,9 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/providers-synth/kondo/src/index.test.ts",
         "packages/providers/kondo/src/source.test.ts",
         "packages/providers/telegram/src/normalizer-items.test.ts",
@@ -13967,6 +13979,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts",
         "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
         "packages/providers/telegram/src/normalizer-items.test.ts",
@@ -14628,6 +14641,43 @@
     {
       "value": "Owner Person",
       "paths": ["packages/providers/discord/src/normalizer-audit.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Allotment Rota",
+      "paths": ["packages/collector/src/e2e/watch-items-continuation.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Book Swap",
+      "paths": ["packages/collector/src/e2e/watch-items-continuation.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Clay Club",
+      "paths": ["packages/collector/src/e2e/watch-items-compat.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Standup Bot",
+      "paths": ["packages/collector/src/e2e/watch-items-chats.e2e.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Studio Volunteers",
+      "paths": [
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-continuation.e2e.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Trail Crew",
+      "paths": [
+        "packages/collector/src/e2e/watch-items-chats.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-compat.e2e.test.ts",
+        "packages/collector/src/e2e/watch-items-journal.e2e.test.ts"
+      ],
       "reason": "Invented fixture value for document item tests."
     }
   ],
