@@ -87,6 +87,12 @@ describe("Slack descriptor contract", () => {
           text: "<@USELF00> queued",
           edited: { ts: "1779184870.000000" },
         },
+        {
+          ts: "1779184920.000000",
+          user: "USELF00",
+          subtype: "channel_topic",
+          text: "<@USELF00> set the channel topic: Reviews",
+        },
       ],
       [
         { id: "USELF00", name: "alex" },

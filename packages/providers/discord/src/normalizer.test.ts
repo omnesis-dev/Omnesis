@@ -372,8 +372,8 @@ describe("the items of a Discord day", () => {
     const [a, b, c, d, e] = items(doc);
     expect(a.parent).toEqual({ id: yesterday.id, externalId: "10:2026-03-07" });
     expect(b.parent).toEqual({ id: elsewhere.id, externalId: "77:2026-03-08" });
-    // An answered message of this day that the day does not render is named without a document.
-    expect(c.parent).toEqual({ id: system.id });
+    // An answered message of this day that the day does not render is no item to point at.
+    expect(c).not.toHaveProperty("parent");
     expect(d).not.toHaveProperty("parent");
     expect(e).not.toHaveProperty("parent");
     expect(shown(doc, a)).toBe("> _Jamie Lopez: see you tomorrow_\n**09:00** Maya Reeves: morning");

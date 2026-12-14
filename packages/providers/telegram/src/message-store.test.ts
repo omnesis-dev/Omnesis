@@ -490,6 +490,102 @@ describe("TelegramArchive writes and drain", () => {
     expect(archive.getChat(chat.id)).toMatchObject({ walkState: "pending", newestSeenId: 0 });
   });
 
+  it("marks the days of the answers dirty when the answered message arrives, changes or goes", () => {
+    const DAY = 86_400;
+    // History is walked newest first: the answers are archived before what they answer.
+    live(chat, stored(chat, 5, T0 + DAY, "On it", { replyToId: 2 }));
+    live(chat, stored(chat, 6, T0 + 2 * DAY, "Me too", { replyToId: 2 }));
+    live(chat, stored(chat, 7, T0 + 3 * DAY, "Unrelated"));
+    drainAll();
+
+    live(chat, stored(chat, 2, T0, "Who has the keys?"));
+    expect(
+      drainAll()
+        .map((d) => d.date)
+        .sort(),
+    ).toEqual(["2026-03-10", "2026-03-11", "2026-03-12"]);
+
+    // An edit changes the preview the answers quote.
+    live(chat, stored(chat, 2, T0, "Who has the spare keys?", { editTs: T0 + 60 }));
+    expect(drainAll()).toHaveLength(3);
+    // The same edit again changes nothing.
+    live(chat, stored(chat, 2, T0, "Who has the spare keys?", { editTs: T0 + 60 }));
+    expect(drainAll()).toHaveLength(0);
+
+    // A deleted answer no longer has a day to refresh.
+    archive.deleteMessages("common", [6]);
+    drainAll();
+    archive.deleteMessages("common", [2]);
+    expect(
+      drainAll()
+        .map((d) => d.date)
+        .sort(),
+    ).toEqual(["2026-03-10", "2026-03-11"]);
+  });
+
+  it("answers in another chat with the same message number are left alone", () => {
+    live(channel, { ...stored(channel, 9, T0 + 86_400, "On it", { replyToId: 2 }) });
+    drainAll();
+    live(chat, stored(chat, 2, T0, "Who has the keys?"));
+    expect(drainAll().map((d) => d.chatId)).toEqual([chat.id]);
+  });
+
+  describe("how many documents a day is published as", () => {
+    const DATE = "2026-03-10";
+
+    it("is one for a day never split, and nothing is remembered about it", () => {
+      expect(archive.settleDayParts(chat.id, DATE, 1, 1)).toBe(1);
+      expect(archive.settleDayParts(chat.id, DATE, 0, 2)).toBe(1);
+      const raw = new Database(join(dir, "archive.db"), { readonly: true });
+      expect(raw.prepare("SELECT COUNT(*) AS c FROM day_parts").get()).toEqual({ c: 0 });
+      raw.close();
+    });
+
+    it("holds the most documents any unacknowledged page published, until one is accepted", () => {
+      live(chat, stored(chat, 1, T0, "Floor plan"));
+      const first = archive.drain({ committedSeq: 0, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 3, first.emitSeq)).toBe(1);
+      // The page was not accepted and the day shrank meanwhile: three may be stored.
+      const second = archive.drain({ committedSeq: 0, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 2, second.emitSeq)).toBe(3);
+      const third = archive.drain({ committedSeq: 0, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 2, third.emitSeq)).toBe(3);
+      // Accepted: two are stored, and that is all a later page has to cover.
+      const fourth = archive.drain({ committedSeq: third.emitSeq, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 0, fourth.emitSeq)).toBe(2);
+      // The removal was not accepted: it names both again.
+      const fifth = archive.drain({ committedSeq: third.emitSeq, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 0, fifth.emitSeq)).toBe(2);
+      // Accepted: the day is forgotten.
+      archive.drain({ committedSeq: fifth.emitSeq, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 1, fifth.emitSeq + 1)).toBe(1);
+    });
+
+    it("survives a restart, a resync and a cursor that acknowledges nothing", () => {
+      const first = archive.drain({ committedSeq: 0, limit: 10 });
+      archive.settleDayParts(chat.id, DATE, 4, first.emitSeq);
+      archive.drain({ committedSeq: first.emitSeq, limit: 10 });
+      archive.close();
+      archive = TelegramArchive.open(dir, null, { now: () => clock });
+      archive.markAllDirty();
+      // A cursor from another archive, or none: nothing is acknowledged, nothing forgotten.
+      archive.drain({ committedSeq: 10_000, limit: 10 });
+      const page = archive.drain({ committedSeq: 0, limit: 10 });
+      expect(archive.settleDayParts(chat.id, DATE, 0, page.emitSeq)).toBe(4);
+    });
+
+    it("opens an archive created before days could be split", () => {
+      archive.close();
+      const raw = new Database(join(dir, "archive.db"));
+      raw.exec("DROP TABLE day_parts; DROP INDEX messages_by_reply;");
+      raw.close();
+      archive = TelegramArchive.open(dir, null, { now: () => clock });
+      expect(archive.settleDayParts(chat.id, DATE, 0, 1)).toBe(1);
+      expect(archive.settleDayParts(chat.id, DATE, 2, 2)).toBe(1);
+      expect(archive.settleDayParts(chat.id, DATE, 1, 3)).toBe(2);
+    });
+  });
+
   it("adds the second schema's columns to an archive the first one created", () => {
     archive.close();
     const path = join(dir, "old");

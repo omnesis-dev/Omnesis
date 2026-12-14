@@ -28,7 +28,7 @@ import {
   AUDIO_UNREADABLE,
   AudioUnreadableError,
   TRANSCRIBER_UNAVAILABLE,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -213,7 +213,7 @@ export class MediaPass {
       };
       const emit = (extraction: ExtractionResult): void => {
         docs.push(
-          buildAttachmentDocument(parent, filename, extraction, {
+          ...buildAttachmentDocuments(parent, filename, extraction, {
             mimeType,
             sizeBytes: size,
             seq,

@@ -122,25 +122,25 @@ export const kondoDocumentProfile: DocumentEventProfile = {
       path: "extra.direction",
       type: "string",
       description:
-        "Whether the account owner wrote anything in this day's conversation (sent) or only others did (received).",
+        "Whether the account owner wrote any of this document's messages (sent) or only others did (received).",
       allowedValues: ["sent", "received"],
     },
     {
       path: "extra.selfMessageCount",
       type: "number",
-      description: "How many of the day's messages the owner wrote.",
+      description: "How many of this document's messages the owner wrote.",
     },
     {
       path: "extra.lastMessageFromSelf",
       type: "boolean",
       description:
-        "Whether the newest message of the day was written by the owner. False means the other side spoke last.",
+        "Whether the newest message in this document was written by the owner. False means the other side spoke last.",
     },
     {
       path: "extra.lastSelfMessageAt",
       type: "string",
       description:
-        "ISO time of the owner's newest message of the day. Absent when they wrote none.",
+        "ISO time of the owner's newest message in this document. Absent when they wrote none.",
     },
   ],
 };

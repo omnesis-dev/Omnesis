@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Caleb Sima
 
 import { cleanPersonName, computeContentHash } from "@omnesis/core";
-import { personIdentifiers, renderItemizedParts } from "@omnesis/types";
+import { DOCUMENT_ITEM_LIMITS, personIdentifiers, renderItemizedParts } from "@omnesis/types";
 import { conversationKind, permalink, tsMs } from "./types.js";
 import type {
   DocumentInput,
@@ -46,6 +46,32 @@ export function messageItemId(conversationId: string, ts: string): string {
 }
 
 const MENTION = /<@([A-Z0-9]+)>/g;
+/**
+ * Message subtypes whose text Slack wrote itself to record an event: a topic
+ * set, a rename, a pin. Nobody typed those words.
+ */
+const SYSTEM_SUBTYPES: ReadonlySet<string> = new Set([
+  "channel_topic",
+  "channel_purpose",
+  "channel_name",
+  "channel_archive",
+  "channel_unarchive",
+  "channel_posting_permissions",
+  "channel_convert_to_private",
+  "channel_convert_to_public",
+  "group_join",
+  "group_leave",
+  "group_topic",
+  "group_purpose",
+  "group_name",
+  "group_archive",
+  "group_unarchive",
+  "pinned_item",
+  "unpinned_item",
+  "ekm_access_denied",
+  "tombstone",
+]);
+const isSystem = (m: Message): boolean => m.subtype !== undefined && SYSTEM_SUBTYPES.has(m.subtype);
 const isReply = (m: Message): boolean => !!m.thread_ts && m.thread_ts !== m.ts;
 const byTs = (a: Message, b: Message): number => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0);
 
@@ -99,12 +125,13 @@ export function normalizeDay(
     text.replace(MENTION, (_, id: string) => "@" + name(id));
   const person = (id: string, role: "participant" | "mentioned"): PersonMention => {
     const label = knownName(id);
-    const email = byId.get(id)?.profile?.email;
+    const email = byId.get(id)?.profile?.email?.trim().toLowerCase();
     return {
       ...(label ? { name: label } : {}),
       role,
       lids: [slackLid(identity.team_id, id)],
-      ...(email ? { emails: [email.trim().toLowerCase()] } : {}),
+      // An address no item author may carry is no identifier at all.
+      ...(email && email.length <= DOCUMENT_ITEM_LIMITS.identifierChars ? { emails: [email] } : {}),
       ...(id === identity.user_id ? { isSelf: true } : {}),
     };
   };
@@ -113,10 +140,13 @@ export function normalizeDay(
   const automated = (m: Message): boolean =>
     m.bot_id !== undefined || m.subtype === "bot_message" || isBotUser(m.user);
   const author = (m: Message): DocumentItemAuthor => {
+    const shown = authorName(m);
+    // A name longer than an item may declare is still rendered, only not declared.
+    const named = shown.length <= DOCUMENT_ITEM_LIMITS.nameChars ? { name: shown } : {};
     // An app that posts without a user, or as a bot user, is not a person.
-    if (!m.user || isBotUser(m.user)) return { name: authorName(m), kind: "agent" };
+    if (!m.user || isBotUser(m.user)) return { ...named, kind: "agent" };
     return {
-      name: authorName(m),
+      ...named,
       identifiers: personIdentifiers(person(m.user, "participant")),
       ...(fromSelf(m) ? { isSelf: true } : {}),
     };
@@ -154,10 +184,18 @@ export function normalizeDay(
     ordered.map(({ message: m, quote }) => {
       const id = messageItemId(conversation.id, m.ts);
       const flags: DocumentItemFlag[] = [];
+      const system = isSystem(m);
       if (fromSelf(m)) flags.push("fromSelf");
-      if (m.text.includes(`<@${identity.user_id}>`)) flags.push("mentionsSelf");
+      // Read from what Slack sent, where a mention is `<@ID>` or `<@ID|label>`.
+      // A system line names whoever acted; it addresses nobody.
+      if (
+        !system &&
+        (m.text.includes(`<@${identity.user_id}>`) || m.text.includes(`<@${identity.user_id}|`))
+      )
+        flags.push("mentionsSelf");
       if (automated(m)) flags.push("automated");
       if (m.edited) flags.push("edited");
+      if (system) flags.push("system");
       const facts: DocumentItemFacts = {
         id,
         at: tsMs(m.ts),
@@ -166,9 +204,11 @@ export function normalizeDay(
         // Taken over what the author typed, so a mentioned person's new name is not an edit.
         fingerprintOf: m.text,
       };
-      if (isReply(m) && m.thread_ts) {
-        const root = known.get(m.thread_ts);
-        if (root && fromSelf(root)) flags.push("repliesToSelf");
+      // A reply whose root is not known names no parent: nothing says that
+      // root is an item of any document.
+      const root = isReply(m) && m.thread_ts ? known.get(m.thread_ts) : undefined;
+      if (root && m.thread_ts) {
+        if (fromSelf(root)) flags.push("repliesToSelf");
         const parentId = messageItemId(conversation.id, m.thread_ts);
         const rootDay = messageDay(m.thread_ts);
         const parentHome =
@@ -191,7 +231,8 @@ export function normalizeDay(
           }
           if (isReply(m)) w.append("  ↳ ");
           w.append(`**${new Date(tsMs(m.ts)).toISOString()}** ${authorName(m)}: `);
-          w.text(rewritten(m.text));
+          if (system) w.append(rewritten(m.text));
+          else w.text(rewritten(m.text));
           for (const f of m.files ?? [])
             w.append(` [File: ${f.name ?? "file"}${f.permalink ? " — " + f.permalink : ""}]`);
           if (m.edited) w.append(" _(edited)_");

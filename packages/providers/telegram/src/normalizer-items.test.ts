@@ -17,7 +17,7 @@ import {
   SourceId,
 } from "@omnesis/types";
 import { extractMessage } from "./message-extractor.js";
-import { normalizeDayChat, telegramItemId, type DayRenderInput } from "./normalizer.js";
+import { normalizeDayParts, telegramItemId, type DayRenderInput } from "./normalizer.js";
 import {
   DAVID,
   HELPER_BOT,
@@ -81,7 +81,7 @@ function render(
   messages: StoredMessage[],
   extra: Partial<DayRenderInput> = {},
 ): DocumentInput {
-  const doc = normalizeDayChat({
+  const [doc, ...more] = normalizeDayParts({
     chat: asStored(chat),
     date: "2026-03-10",
     messages,
@@ -92,8 +92,9 @@ function render(
     sourceId: SOURCE,
     ...extra,
   });
-  expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
-  return doc;
+  expect(more).toHaveLength(0);
+  expect(documentItemsProblem(doc!.content, doc!.items)).toBeNull();
+  return doc!;
 }
 
 const itemsOf = (doc: DocumentInput): DocumentItem[] => doc.items!.items;
@@ -355,12 +356,16 @@ describe("the items of a Telegram day", () => {
     );
     const [channel, service, gone, anon, guest] = itemsOf(doc);
     expect(channel!.author).toBeUndefined();
-    expect(service!.author).toEqual({ name: "T" });
+    // Telegram's own account is software, like a bot.
+    expect(service!.author).toEqual({ name: "T", kind: "agent" });
+    expect(service!.flags).toEqual(["automated"]);
     expect(gone!.author).toBeUndefined();
     expect(shown(doc, gone!)).toBe("**09:00** Unknown: gone");
     expect(anon!.author).toBeUndefined();
     expect(guest!.author).toEqual({ name: "Guest" });
-    for (const item of itemsOf(doc)) expect(item.flags).toBeUndefined();
+    for (const item of [channel, gone, anon, guest]) expect(item!.flags).toBeUndefined();
+    // None of them is one of the day's people.
+    expect(doc.metadata.people).toHaveLength(1);
   });
 
   it("leaves a name too long to declare out of the author, keeping the identifiers", () => {
@@ -636,7 +641,7 @@ describe("the items of a Telegram day", () => {
     });
   });
 
-  it("a very long day declares every message once, and no declaration past the bound", () => {
+  it("a very long day declares every message once", () => {
     const many = Array.from({ length: 3000 }, (_, i) =>
       stored(GROUP, {
         id: i + 1,
@@ -649,22 +654,5 @@ describe("the items of a Telegram day", () => {
     expect(itemsOf(doc)).toHaveLength(3000);
     expect(new Set(itemsOf(doc).map((item) => item.id)).size).toBe(3000);
     expect(words(doc, itemsOf(doc)[2999]!)).toBe("note 2999 🗒️");
-
-    const over = Array.from({ length: DOCUMENT_ITEM_LIMITS.items + 1 }, (_, i) =>
-      stored(GROUP, { id: i + 1, date: T0, text: "x", senderId: JAMIE.id }),
-    );
-    const whole = normalizeDayChat({
-      chat: asStored(GROUP),
-      date: "2026-03-10",
-      messages: over,
-      users: USERS,
-      replies: new Map(),
-      self: { id: SELF.id },
-      providerId: PROVIDER,
-      sourceId: SOURCE,
-    });
-    // Nothing is dropped from the body; the day goes out undeclared.
-    expect(whole.items).toBeUndefined();
-    expect(whole.content.split("\n")).toHaveLength(DOCUMENT_ITEM_LIMITS.items + 3);
   });
 });

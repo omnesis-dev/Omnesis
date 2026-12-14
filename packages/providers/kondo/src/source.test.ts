@@ -175,6 +175,96 @@ describe("KondoSource — bootstrap", () => {
   });
 });
 
+describe("KondoSource — a day that continues past one document", () => {
+  const DAY = "2026-03-08";
+  const BASE = `t-long:${DAY}`;
+
+  /** `count` messages a minute apart from midnight, each about 1,000 characters. */
+  function longDay(count: number): ReturnType<typeof msg>[] {
+    return Array.from({ length: count }, (_, i) =>
+      msg(
+        MAYA,
+        new Date(Date.parse(`${DAY}T00:00:00.000Z`) + i * 60_000).toISOString(),
+        `${i} ${"x".repeat(990)}`,
+      ),
+    );
+  }
+
+  function longChat(count: number): FakeKondo {
+    const fake = new FakeKondo();
+    fake.addChat({ threadKey: "t-long", participants: [OWNER, MAYA], messages: longDay(count) });
+    return fake;
+  }
+
+  test("every document of the day is emitted, and re-emitted when the day gains a message", async () => {
+    const fake = longChat(450);
+    const src = source(fake);
+    const first = await cycle(src, null);
+    expect(first.docs.map((d) => d.externalId)).toEqual([BASE, `${BASE}#part-2`, `${BASE}#part-3`]);
+    fake.post("t-long", msg(MAYA, `${DAY}T23:00:00.000Z`, "one more"));
+    const second = await cycle(src, first.cursor);
+    expect(second.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
+      [BASE, 3],
+      [`${BASE}#part-2`, 3],
+      [`${BASE}#part-3`, 3],
+    ]);
+  });
+
+  test("a day that needs fewer documents says so on each one it still has", async () => {
+    const fake = longChat(450);
+    const src = source(fake);
+    const first = await cycle(src, null);
+    for (const m of longDay(450).slice(250)) fake.remove("t-long", { self: false, time: m.time });
+    fake.post("t-long", msg(MAYA, "2026-03-09T08:00:00.000Z", "next day"));
+    const second = await cycle(src, first.cursor);
+    expect(second.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
+      [BASE, 2],
+      [`${BASE}#part-2`, 2],
+      ["t-long:2026-03-09", undefined],
+    ]);
+  });
+
+  test("a day back down to one document is written under its own id with no continuation", async () => {
+    const fake = longChat(450);
+    const src = source(fake);
+    const first = await cycle(src, null);
+    for (const m of longDay(450).slice(50)) fake.remove("t-long", { self: false, time: m.time });
+    fake.post("t-long", msg(MAYA, `${DAY}T23:00:00.000Z`, "one more"));
+    // A document that names no continuation is what tells the gateway the
+    // later ones are gone.
+    const second = await cycle(src, first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual([BASE]);
+    expect(second.docs[0]!.continuation).toBeUndefined();
+    expect(second.docs[0]!.metadata.extra).toMatchObject({ messageCount: 51 });
+  });
+
+  test("a day Kondo no longer returns is neither written nor deleted, like any other", async () => {
+    const fake = longChat(450);
+    const src = source(fake);
+    const first = await cycle(src, null);
+    for (const m of longDay(450)) fake.remove("t-long", { self: false, time: m.time });
+    fake.post("t-long", msg(MAYA, "2026-03-09T08:00:00.000Z", "next day"));
+    // `cycle` asserts that no page names a deletion or a snapshot.
+    const second = await cycle(src, first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual(["t-long:2026-03-09"]);
+  });
+
+  test("a data cutoff inside the day drops the day whole, never its first document alone", async () => {
+    const fake = longChat(450);
+    fake.post("t-long", msg(MAYA, "2026-03-09T08:00:00.000Z", "next day"));
+    const { docs } = await cycle(source(fake, { dataCutoff: `${DAY}T04:00:00.000Z` }), null);
+    expect(docs.map((d) => d.externalId)).toEqual(["t-long:2026-03-09"]);
+  });
+
+  test("a data cutoff before the day keeps every document of it", async () => {
+    const { docs } = await cycle(
+      source(longChat(450), { dataCutoff: `${DAY}T00:00:00.000Z` }),
+      null,
+    );
+    expect(docs.map((d) => d.externalId)).toEqual([BASE, `${BASE}#part-2`, `${BASE}#part-3`]);
+  });
+});
+
 describe("KondoSource — incremental", () => {
   test("an unchanged inbox yields nothing and reads no chat", async () => {
     const fake = populated();

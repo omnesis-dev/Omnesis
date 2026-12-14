@@ -7,7 +7,8 @@
  * A page is: confirm the session; bring the archive in line with the chat
  * exclusions; spend the walk budget upstream (unless a flood wait is active);
  * drain a bounded set of dirty days from the archive; render each as a day
- * document, or tombstone it when nothing in it survives. The cursor is only
+ * document (several for a day too long for one), or tombstone every document
+ * it had when nothing in it survives. The cursor is only
  * the drain's acknowledgement (`committedSeq` of the archive `storeId`), so
  * everything the gateway did not accept re-emits.
  *
@@ -31,6 +32,7 @@ import {
   type AttachmentExtractionConfig,
   type AudioTranscribeFn,
 } from "@omnesis/core";
+import { continuationExternalId } from "@omnesis/types";
 import {
   HistoryWalker,
   isChatIncluded,
@@ -46,7 +48,7 @@ import {
 } from "./limits.js";
 import { listTelegramChats } from "./chat-list.js";
 import { MediaPass, mediaScopeOf, newMediaBudget, spentLane, type MediaBudget } from "./media.js";
-import { dayExternalId, normalizeDayChat } from "./normalizer.js";
+import { dayExternalId, normalizeDayParts } from "./normalizer.js";
 import { telegramStateSpec } from "./state.js";
 import type { DrainedDay, MediaScope, TelegramArchive } from "./message-store.js";
 import type { HistoryCoverage, SyncOptions, SyncResult, Unsubscribe } from "@omnesis/source-sdk";
@@ -211,7 +213,11 @@ export class TelegramMessagesSource {
     this.mediaWake.unref?.();
   }
 
-  /** One day's document and its attachments; the ids its attachment ledger retired. */
+  /**
+   * One day's documents (one, or several for a day too long for one) and its
+   * attachments; the ids of the attachments and of the day's documents that
+   * no longer exist.
+   */
   private async renderDay(
     chat: NonNullable<ReturnType<TelegramArchive["getChat"]>>,
     day: DrainedDay,
@@ -233,7 +239,7 @@ export class TelegramMessagesSource {
     const topics = chat.isForum ? archive.getTopics(day.chatId) : undefined;
     const context = { chat, messages, users, budget, ...(signal ? { signal } : {}) };
     await this.media.transcribeVoiceNotes(context);
-    const doc = normalizeDayChat({
+    const parts = normalizeDayParts({
       chat,
       date: day.date,
       messages,
@@ -250,7 +256,8 @@ export class TelegramMessagesSource {
       ...(day.changedAt !== undefined ? { changedAt: day.changedAt } : {}),
       ...(this.cutoffTs !== undefined ? { cutoffTs: this.cutoffTs } : {}),
     });
-    const attachments = await this.media.extractAttachments(doc, context);
+    // The day's first document is the parent of all its attachments.
+    const attachments = await this.media.extractAttachments(parts[0]!, context);
     // Every attachment the day still holds is in this render; the ledger
     // retires the rest (a deleted message's file) for tombstoning.
     const retired = archive.settleAttachments(
@@ -259,7 +266,22 @@ export class TelegramMessagesSource {
       attachments.map((a) => a.externalId),
       emitSeq,
     );
-    return { documents: [doc, ...attachments], retired };
+    retired.push(...this.settleParts(day, parts.length, emitSeq));
+    return { documents: [...parts, ...attachments], retired };
+  }
+
+  /**
+   * Record that a day is published as `parts` documents on this page (0: none)
+   * and return the ids of the documents it may have had beyond them.
+   */
+  private settleParts(day: DrainedDay, parts: number, emitSeq: number): string[] {
+    const held = this.provider.getArchive().settleDayParts(day.chatId, day.date, parts, emitSeq);
+    const base = dayExternalId(day.chatId, day.date);
+    const gone: string[] = [];
+    for (let part = parts + 1; part <= held; part += 1) {
+      gone.push(continuationExternalId(base, part));
+    }
+    return gone;
   }
 
   /** The chats a filter can select, from the archive's chats table. */
@@ -321,7 +343,7 @@ export class TelegramMessagesSource {
       // which is a no-op for a day never published.
       if (!chat || messages.length === 0) {
         deletedExternalIds.push(
-          id,
+          ...this.settleParts(day, 0, emitSeq),
           ...archive.settleAttachments(day.chatId, day.date, [], emitSeq),
         );
         continue;

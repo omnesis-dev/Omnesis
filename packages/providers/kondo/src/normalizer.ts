@@ -46,10 +46,11 @@ export interface NormalizeContext {
 }
 
 /**
- * Longest body one document holds. A day past it continues in further
- * documents; a single message longer than this gets a document to itself.
+ * Longest body one document holds, in UTF-16 code units. A day past it
+ * continues in further documents; a single message longer than this gets a
+ * document to itself.
  */
-export const MAX_PART_CHARS = 200_000;
+export const MAX_PART_CHARS = 200_001;
 
 /** The platform half of the LinkedIn member lid, which `selfIdentity` names too. */
 export const LINKEDIN_LID_PLATFORM = "linkedin";
@@ -339,7 +340,7 @@ function renderDay(
     separator: "\n",
     header: (part) => `# ${partTitle(title, part)}\n\n`,
     blocks: rendered.map((r): ItemizedBlock => {
-      const facts: DocumentItemFacts = { id: r.itemId, at: r.message.time };
+      const facts: DocumentItemFacts = { id: r.itemId, at: Date.parse(r.message.time) };
       const author = authorOf(r, shared.people);
       if (author) facts.author = author;
       if (r.message.self === true) facts.flags = ["fromSelf"];

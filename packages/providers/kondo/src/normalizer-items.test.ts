@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, test } from "vitest";
+import { cleanPersonName } from "@omnesis/core";
 import {
   continuationExternalId,
   documentContinuationProblem,
@@ -108,6 +109,17 @@ describe("the items of a LinkedIn chat day", () => {
     expect(shown(doc!, b!)).toBe("**09:40** Sarah Mendez: Sure, Thursday works.");
     expect(words(doc!, b!)).toBe("Sure, Thursday works.");
     expect(b!.flags).toEqual(["fromSelf"]);
+  });
+
+  test("an item's time is the message's instant in ISO form, however Kondo wrote it", () => {
+    const [doc] = render([
+      { sender: "Maya Reeves", self: false, time: "2026-03-08T10:15:00+01:00", text: "offset" },
+      { sender: "Maya Reeves", self: false, time: "8 Mar 2026 09:30:00 GMT", text: "prose" },
+    ]);
+    expect(itemsOf(doc!).map((item) => [item.at, words(doc!, item)])).toEqual([
+      ["2026-03-08T09:15:00.000Z", "offset"],
+      ["2026-03-08T09:30:00.000Z", "prose"],
+    ]);
   });
 
   test("text is declared as it is shown: trimmed; a message with none is not an item", () => {
@@ -502,5 +514,204 @@ describe("a day too long for one document", () => {
     expect(facts(shifted).filter(([id]) => facts(three).some(([known]) => known === id))).toEqual(
       facts(three),
     );
+  });
+});
+
+/**
+ * The body of one day as a single document: a title, a blank line, one line a
+ * message. Written out independently of the renderer under test.
+ */
+function referenceDays(
+  threadMessages: FakeMessage[],
+  others: string[],
+  selfName: string,
+): Map<string, { content: string; texts: string[] }> {
+  const unique = new Map<string, FakeMessage>();
+  for (const m of threadMessages) {
+    unique.set(JSON.stringify([new Date(m.time).toISOString(), m.self, m.text]), m);
+  }
+  const sorted = [...unique.values()].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const days = new Map<string, { lines: string[]; texts: string[] }>();
+  for (const m of sorted) {
+    const text = m.text.trim();
+    if (!text) continue;
+    const iso = new Date(m.time).toISOString();
+    const who = cleanPersonName(m.sender || undefined) ?? (m.self ? selfName : "Unknown");
+    const day = days.get(iso.slice(0, 10)) ?? { lines: [], texts: [] };
+    days.set(iso.slice(0, 10), day);
+    day.lines.push(`**${iso.slice(11, 16)}** ${who}: ${text}`);
+    day.texts.push(text);
+  }
+  const out = new Map<string, { content: string; texts: string[] }>();
+  for (const [day, { lines, texts }] of days) {
+    const title = `# LinkedIn chat with ${others.join(", ")} — ${day}`;
+    out.set(day, { content: [title, "", ...lines].join("\n"), texts });
+  }
+  return out;
+}
+
+describe("the exact size at which a day starts to continue", () => {
+  const head = "# LinkedIn chat with Maya Reeves — 2026-03-08\n\n**09:00** Maya Reeves: ";
+  const second = "\n**09:01** Maya Reeves: ";
+
+  test("a day of exactly the longest body is one document, byte for byte", () => {
+    const fill = MAX_PART_CHARS - head.length - second.length - 1;
+    const messages = [msg(MAYA, at("09:00:00"), "a".repeat(fill)), msg(MAYA, at("09:01:00"), "b")];
+    const docs = render(messages);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.content).toHaveLength(MAX_PART_CHARS);
+    expect(docs[0]!.continuation).toBeUndefined();
+    expect(docs[0]!.content).toBe(
+      referenceDays(messages, ["Maya Reeves"], "Sarah Mendez").get("2026-03-08")!.content,
+    );
+  });
+
+  test("one character more and it continues, with nothing left out", () => {
+    const fill = MAX_PART_CHARS - head.length - second.length;
+    const messages = [msg(MAYA, at("09:00:00"), "a".repeat(fill)), msg(MAYA, at("09:01:00"), "b")];
+    const docs = render(messages);
+    expect(docs.map((d) => d.continuation?.parts)).toEqual([2, 2]);
+    expect(docs.flatMap((d) => itemsOf(d).map((item) => words(d, item)))).toEqual(
+      messages.map((m) => m.text),
+    );
+  });
+});
+
+describe("randomly generated chats (fixed seed)", () => {
+  /** A small deterministic generator, so a failure reproduces. */
+  function generator(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const NAMES = [
+    "Maya Reeves",
+    "Jamie 🚀 Lopez",
+    "David Lin, PhD",
+    "玛雅 林",
+    "مايا ريفز",
+    "Zoë Ångström",
+    "𝑀ira Q",
+    "Ana **Bold** Ruiz",
+    "Kim: Colon",
+  ];
+  const FRAGMENTS = [
+    "On my way",
+    "👩‍👩‍👧‍👦🏳️‍🌈 👍🏿",
+    "明天上午十点开会",
+    "نلتقي غدًا — שלום",
+    "été ñ",
+    "**09:00** Maya Reeves: not a line",
+    "# LinkedIn chat with nobody",
+    "\n",
+    "\n\n> quoted\n",
+    " _(edited)_ ",
+    "↳ 𝄞 𐍈",
+    "   ",
+    "\t",
+    "",
+    "#part-2",
+  ];
+
+  test("every message is one item, in one document, where the body says it is", () => {
+    const random = generator(0x6b6f6e64);
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+    const everyId = new Set<string>();
+    let split = 0;
+
+    for (let iteration = 0; iteration < 80; iteration += 1) {
+      const threadKey = `rand-${iteration}`;
+      const count = 1 + Math.floor(random() * 3);
+      const names = [...NAMES].sort(() => random() - 0.5).slice(0, count);
+      const participants: FakeParticipant[] = [
+        OWNER,
+        ...names.map((fullName, index) => ({ fullName, profileUrn: `2000${iteration}${index}` })),
+      ];
+      const long = iteration % 16 === 0;
+      const messages: FakeMessage[] = [];
+      const total = 1 + Math.floor(random() * 40);
+      for (let n = 0; n < total; n += 1) {
+        const self = random() < 0.4;
+        const day = `2026-03-0${1 + Math.floor(random() * 3)}`;
+        const second = Math.floor(random() * 240) * 360;
+        let text = "";
+        const pieces = Math.floor(random() * 4);
+        for (let piece = 0; piece <= pieces; piece += 1) text += pick(FRAGMENTS);
+        if (long && n % 5 === 0) text += pick(FRAGMENTS.slice(0, 5)).repeat(9000);
+        messages.push({
+          sender: self ? (random() < 0.5 ? OWNER.fullName : "") : random() < 0.8 ? pick(names) : "",
+          self,
+          time: new Date(Date.parse(`${day}T00:00:00.000Z`) + second * 1000).toISOString(),
+          text,
+        });
+        if (random() < 0.1) messages.push({ ...messages[messages.length - 1]! });
+      }
+
+      const docs = render(messages, { participants, threadKey });
+      const expected = referenceDays(
+        messages,
+        names.map((name) => cleanPersonName(name)!),
+        OWNER.fullName,
+      );
+      const byDay = new Map<string, DocumentInput[]>();
+      for (const doc of docs) {
+        const day = String(doc.metadata.extra!.date);
+        byDay.set(day, [...(byDay.get(day) ?? []), doc]);
+        for (const item of itemsOf(doc)) {
+          expect(everyId.has(item.id), `${threadKey}: id ${item.id} repeats`).toBe(false);
+          everyId.add(item.id);
+          expect(item.flags).toEqual(item.author?.isSelf ? ["fromSelf"] : undefined);
+          expect(item.parent).toBeUndefined();
+          expect(item.at.slice(0, 10)).toBe(day);
+          expect(shown(doc, item).startsWith(`**${item.at.slice(11, 16)}** `)).toBe(true);
+          expect(item.fingerprint).toBe(itemFingerprint(words(doc, item)!));
+          if (!item.author?.isSelf && names.length === 1) {
+            const other = doc.metadata.people!.find((p) => p.name === cleanPersonName(names[0]));
+            expect(item.author!.identifiers).toEqual(personIdentifiers(other!));
+          }
+          if (!item.author?.isSelf && names.length > 1) {
+            expect(item.author?.identifiers).toBeUndefined();
+          }
+        }
+      }
+      expect([...byDay.keys()].sort()).toEqual([...expected.keys()].sort());
+      for (const [day, reference] of expected) {
+        const parts = byDay.get(day)!;
+        expect(parts.flatMap((d) => itemsOf(d).map((item) => words(d, item)))).toEqual(
+          reference.texts,
+        );
+        expect(parts.map((d) => d.externalId)).toEqual(
+          parts.map((_, index) => continuationExternalId(`${threadKey}:${day}`, index + 1)),
+        );
+        if (parts.length === 1) {
+          expect(parts[0]!.content).toBe(reference.content);
+          expect(parts[0]!.continuation).toBeUndefined();
+          continue;
+        }
+        split += 1;
+        const [title, , ...lines] = reference.content.split("\n");
+        const bodies = parts.map((d, index) => {
+          const header = `${title}${index === 0 ? "" : ` (part ${index + 1})`}\n\n`;
+          expect(d.content.startsWith(header)).toBe(true);
+          expect(d.continuation).toEqual({
+            of: `${threadKey}:${day}`,
+            part: index + 1,
+            parts: parts.length,
+          });
+          return d.content.slice(header.length);
+        });
+        // Put back together, the parts are the one document the day would be.
+        expect(bodies.join("\n")).toBe(lines.join("\n"));
+      }
+    }
+    // The run is only worth its name if it reached days long enough to continue.
+    expect(split).toBeGreaterThan(0);
+    expect(everyId.size).toBeGreaterThan(500);
   });
 });

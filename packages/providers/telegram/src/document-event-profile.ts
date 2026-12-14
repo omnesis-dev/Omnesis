@@ -28,8 +28,9 @@ export const telegramDocumentEventProfile: DocumentEventProfile = {
   documentTypes: ["conversation", "attachment"],
   personRoles: ["participant", "mentioned"],
   // Every conversation document declares one item per message. A service
-  // notice is a `system` item; a bot's message is `automated`. Telegram's
-  // mentions are not archived, so no item says it mentions the owner.
+  // notice is a `system` item; a message from a bot or from Telegram's own
+  // notification account is `automated`. Telegram's mentions are not
+  // archived, so no item says it mentions the owner.
   items: {
     noun: "message",
     authored: true,

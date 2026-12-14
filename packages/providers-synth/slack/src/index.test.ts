@@ -25,6 +25,7 @@ interface FixtureMessage {
   ts: string;
   text: string;
   thread_ts?: string;
+  subtype?: string;
 }
 interface Fixture {
   messages: FixtureMessage[];
@@ -94,7 +95,8 @@ describe.each(["e2e-minimal", "default"])("the Slack fixture of the %s universe"
     for (const m of fixture.messages) {
       const { doc, item } = find(docs, m.ts);
       expect(item.id).toBe(`${m.conversation}:${m.ts}`);
-      if (m.text === "") expect(item).not.toHaveProperty("textStart");
+      // A line Slack wrote itself, such as the placeholder of a deleted root, has no words.
+      if (m.text === "" || m.subtype === "tombstone") expect(item).not.toHaveProperty("textStart");
       else expect(words(doc, item)).toBe(m.text.replace(/<@USELF00>/g, "@John Smith"));
     }
     const generated = (fixture.generated ?? []).reduce((sum, g) => sum + g.count, 0);
@@ -183,8 +185,9 @@ describe.each(["e2e-minimal", "default"])("the Slack fixture of the %s universe"
     // Slack leaves a placeholder where a deleted root stood; its reply still answers it.
     expect(find(docs, "1779354000.000000").item).toMatchObject({
       author: { name: "Slackbot", kind: "agent" },
-      flags: ["automated"],
+      flags: ["automated", "system"],
     });
+    expect(find(docs, "1779354000.000000").item).not.toHaveProperty("textStart");
     expect(find(docs, "1779354300.000000").item.parent).toEqual({
       id: "CEXAMPLE:1779354000.000000",
     });

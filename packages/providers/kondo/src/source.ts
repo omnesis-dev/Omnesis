@@ -96,9 +96,7 @@ export class KondoSource {
     const pass = cur.pass;
     if (pass.pending.length > 0) {
       const docs = await this.readPending(pass, signal);
-      return syncPage(applyDataCutoff(docs, this.cutoffDate(), log, "chat-days"), cur, {
-        hasMore: true,
-      });
+      return syncPage(this.withinCutoff(docs), cur, { hasMore: true });
     }
 
     if (pass.inbox) {
@@ -123,6 +121,21 @@ export class KondoSource {
 
   private cutoffDate(): Date | undefined {
     return this.cutoffMs !== undefined ? new Date(this.cutoffMs) : undefined;
+  }
+
+  /**
+   * The documents of days that start at or after the data cutoff. A day is
+   * kept or dropped whole, judged by its first document: a later document of
+   * a day that continues past one never stands without the first.
+   */
+  private withinCutoff(docs: DocumentInput[]): DocumentInput[] {
+    const cutoff = this.cutoffDate();
+    if (!cutoff) return docs;
+    const firsts = docs.filter((doc) => (doc.continuation?.part ?? 1) === 1);
+    const kept = new Set(
+      applyDataCutoff(firsts, cutoff, log, "chat-days").map((doc) => doc.externalId),
+    );
+    return docs.filter((doc) => kept.has(doc.continuation?.of ?? doc.externalId));
   }
 
   /** One page of the inbox being listed; queues every chat above the floor. */

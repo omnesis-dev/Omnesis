@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { extractMessage } from "./message-extractor.js";
-import { mediaPlaceholder, normalizeDayChat, type DayRenderInput } from "./normalizer.js";
+import { mediaPlaceholder, normalizeDayParts, type DayRenderInput } from "./normalizer.js";
 import { bareChannelId, telegramLinks } from "./links.js";
 import {
   DAVID,
@@ -16,6 +16,7 @@ import {
   messageIn,
   privateChatWith,
 } from "./testing/fixtures.js";
+import type { DocumentInput } from "@omnesis/types";
 import type { StoredUser } from "./message-store.js";
 import type { TgChat, TgMessage, TgUser } from "./client/types.js";
 import type { StoredChat, StoredMessage } from "./types.js";
@@ -66,8 +67,8 @@ function render(
   chat: TgChat,
   messages: StoredMessage[],
   extra: Partial<DayRenderInput> = {},
-): ReturnType<typeof normalizeDayChat> {
-  return normalizeDayChat({
+): DocumentInput {
+  const parts = normalizeDayParts({
     chat: asStored(chat),
     date: "2026-03-10",
     messages,
@@ -78,12 +79,14 @@ function render(
     sourceId: SOURCE,
     ...extra,
   });
+  expect(parts).toHaveLength(1);
+  return parts[0]!;
 }
 
 const JAMIE_CHAT = privateChatWith(JAMIE);
 const GROUP = chatOf(-4005000005, "group", "Studio Northstar crew");
 
-describe("normalizeDayChat", () => {
+describe("normalizeDayParts", () => {
   // Clock times are the host's local time; pin the host's zone.
   beforeAll(() => vi.stubEnv("TZ", "UTC"));
   afterAll(() => vi.unstubAllEnvs());

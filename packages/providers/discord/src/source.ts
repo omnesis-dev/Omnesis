@@ -66,13 +66,6 @@ const log = createLogger("source:discord");
 /** Message pages (of 100) fetched per channel visit before the cursor is handed back. */
 const DEFAULT_PAGES_PER_CALL = 10;
 
-/**
- * Pages a single UTC day may run to before it is emitted in parts. A day
- * this long is fetched whole across the per-visit cap so its document is not
- * cut at an arbitrary page boundary.
- */
-const MAX_PAGES_PER_DAY = 50;
-
 /** Day documents emitted per visit — a sparse channel's history lands in slices the writer can absorb. */
 const MAX_DAYS_PER_CALL = 100;
 
@@ -313,9 +306,9 @@ export class DiscordSource {
 
   /**
    * Fetch one channel from `start`, oldest first: up to `pagesPerCall`
-   * pages, extended while the UTC day it started in is still open so a long
-   * day is fetched whole, and stopped early once more than `daysPerCall`
-   * days are in hand.
+   * pages, extended for as long as the UTC day it started in is still open,
+   * so a day is always fetched whole however long it is, and stopped early
+   * once more than `daysPerCall` days are in hand.
    */
   private async fetchFrom(
     ref: ChannelRef,
@@ -325,7 +318,7 @@ export class DiscordSource {
     const fetched: DiscordMessage[] = [];
     const days = new Set<string>();
     let after = start;
-    for (let page = 0; page < MAX_PAGES_PER_DAY; page++) {
+    for (let page = 0; ; page++) {
       const res = await this.opts.client.listMessages(ref.id, after, signal);
       if (res.kind !== "ok") return res.kind;
       for (const row of res.rows) {
@@ -350,6 +343,9 @@ export class DiscordSource {
     signal: AbortSignal | undefined,
   ): Promise<ChannelOutcome> {
     const state = cur.channels[ref.id];
+    // A visit that resumes a channel mid-drain starts past the last indexed
+    // day: that day was judged by the visit that began the drain.
+    const resumed = ref.after !== undefined;
     const start = ref.after ?? (state ? dayStartAfter(state.lastId) : this.cutoffAfter());
 
     const page = await this.fetchFrom(ref, start, signal);
@@ -367,7 +363,7 @@ export class DiscordSource {
 
     if (fetched.length === 0) {
       // The last indexed day's messages are all gone: its document goes with them.
-      if (state?.lastDay !== undefined && state.lastHash !== undefined && !ref.after) {
+      if (state?.lastDay !== undefined && state.lastHash !== undefined && !resumed) {
         cur.channels[ref.id] = { lastId: state.lastId, lastDay: state.lastDay };
         return {
           docs: [],
@@ -395,20 +391,18 @@ export class DiscordSource {
     }
     let done = complete && holdFrom === undefined;
     if (holdFrom !== undefined) {
-      if (compareSnowflakes(holdFrom, start) > 0) {
-        fetched = fetched.filter((m) => compareSnowflakes(m.id, holdFrom) <= 0);
-        ref.after = holdFrom;
-        done = false;
-      } else {
-        // ponytail: one UTC day longer than MAX_PAGES_PER_DAY pages is rendered
-        // from this visit's messages only and overwritten by the next part;
-        // buffer the day in the cursor if such channels matter.
-        ref.after = fetched[fetched.length - 1].id;
-        done = false;
-        log.warn(
-          `#${ref.name}: a single day exceeds ${MAX_PAGES_PER_DAY * 100} messages — emitted in parts`,
+      // A fetch only stops short on a day later than the one it started in,
+      // so there is always a whole day to emit before the held-back one.
+      // Rendering part of a day would replace its document with a fragment.
+      if (compareSnowflakes(holdFrom, start) <= 0) {
+        throw new SyncError(
+          "unknown",
+          `Discord channel ${ref.id}: the fetch from ${start} stopped inside the day it started in.`,
         );
       }
+      fetched = fetched.filter((m) => compareSnowflakes(m.id, holdFrom) <= 0);
+      ref.after = holdFrom;
+      done = false;
     }
     if (fetched.length === 0) return { docs: [], deleted: [], done, access: "ok" };
 
@@ -429,7 +423,7 @@ export class DiscordSource {
     // The day indexed last was re-fetched whole and is judged by its
     // rendering: a changed signature re-emits it, a day that now renders
     // nothing is removed, and so are the documents a shorter day no longer fills.
-    const watched = state?.lastDay;
+    const watched = resumed ? undefined : state?.lastDay;
     const watchedParts = state?.lastHash !== undefined ? (state.lastParts ?? 1) : 0;
     if (watched !== undefined && !byDay.has(watched)) {
       deleted.push(...partIds(ref.id, watched, 1, watchedParts));

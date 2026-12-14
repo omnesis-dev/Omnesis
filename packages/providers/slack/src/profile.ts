@@ -19,7 +19,7 @@ export const slackDocumentProfile: DocumentEventProfile = {
     noun: "message",
     authored: true,
     threaded: true,
-    flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "automated", "edited"],
+    flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "automated", "edited", "system"],
   },
   metadataFields: [
     {

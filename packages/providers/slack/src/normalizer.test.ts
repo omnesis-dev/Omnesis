@@ -354,7 +354,7 @@ describe("daily Slack normalizer", () => {
     expect(items(doc)[0].flags).toEqual(["fromSelf"]);
   });
 
-  it("renders a reply whose root is unknown without a quote, still naming its parent", () => {
+  it("renders a reply whose root is unknown without a quote and without a parent", () => {
     const root = at("2026-05-18T10:00:00Z");
     const sameDayRoot = at("2026-05-19T08:00:00Z");
     const doc = one("2026-05-19", [
@@ -367,11 +367,9 @@ describe("daily Slack normalizer", () => {
         "  ↳ **2026-05-19T10:00:00.000Z** Alex Example: Orphan\n\n" +
         "  ↳ **2026-05-19T11:00:00.000Z** River Example: Rootless",
     );
-    expect(items(doc)[0].parent).toEqual({
-      id: `CEXAMPLE:${root}`,
-      externalId: "CEXAMPLE:2026-05-18",
-    });
-    expect(items(doc)[1].parent).toEqual({ id: `CEXAMPLE:${sameDayRoot}` });
+    // Neither root is a message this source knows, so neither is named as an item.
+    expect(root).not.toBe(sameDayRoot);
+    expect(items(doc).map((item) => item.parent)).toEqual([undefined, undefined]);
     expect(items(doc).map((item) => item.flags)).toEqual([["fromSelf"], undefined]);
   });
 

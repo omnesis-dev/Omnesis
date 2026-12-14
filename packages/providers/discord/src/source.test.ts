@@ -823,6 +823,90 @@ describe("DiscordSource items and long days", () => {
     expect(second.docs[0].items!.items[0].flags).toEqual(["fromSelf"]);
   });
 
+  it("keeps every day of a history drained over several visits", async () => {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "sparse" });
+    for (let d = 1; d <= 7; d++)
+      fake.post(msg("10", MAYA, `2026-03-0${d}T09:00:00.000Z`, `day ${d}`));
+    const sliced = await drain(source(fake, { daysPerCall: 2 }), null);
+    expect(sliced.steps).toBeGreaterThan(3);
+    expect(sliced.docs.map((d) => d.externalId)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((d) => `10:2026-03-0${d}`),
+    );
+    expect(tombstones(sliced)).toEqual([]);
+
+    // The same history cut by the page cap instead of the day cap.
+    const busy = new FakeDiscord();
+    busy.addGuild("1", "Northstar Labs");
+    busy.addChannel("1", { id: "10", type: 0, name: "busy" });
+    for (let d = 1; d <= 4; d++) {
+      for (let i = 0; i < 90; i++) {
+        const clock = `${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}`;
+        busy.post(msg("10", JAMIE, `2026-03-0${d}T${clock}:00.000Z`, `d${d} m${i}`));
+      }
+    }
+    const paged = await drain(source(busy, { pagesPerCall: 1 }), null);
+    expect(paged.docs.map((d) => d.externalId)).toEqual(
+      [1, 2, 3, 4].map((d) => `10:2026-03-0${d}`),
+    );
+    expect(tombstones(paged)).toEqual([]);
+    const quiet = await drain(source(busy, { pagesPerCall: 1 }), paged.cursor);
+    expect(quiet.docs).toEqual([]);
+    expect(tombstones(quiet)).toEqual([]);
+  });
+
+  it("still removes the last indexed day when it vanished and the newer history is drained in slices", async () => {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "sparse" });
+    fake.post(msg("10", MAYA, "2026-03-01T09:00:00.000Z", "day 1"));
+    const src = source(fake, { daysPerCall: 2 });
+    const first = await drain(src, null);
+    fake.messages.set("10", []);
+    for (let d = 2; d <= 6; d++)
+      fake.post(msg("10", MAYA, `2026-03-0${d}T09:00:00.000Z`, `day ${d}`));
+    const second = await drain(src, first.cursor);
+    expect(second.docs.map((d) => d.externalId)).toEqual(
+      [2, 3, 4, 5, 6].map((d) => `10:2026-03-0${d}`),
+    );
+    expect(tombstones(second)).toEqual(["10:2026-03-01"]);
+  });
+
+  it("reads a day of more than five thousand messages whole and leaves none out", async () => {
+    const fake = new FakeDiscord();
+    fake.addGuild("1", "Northstar Labs");
+    fake.addChannel("1", { id: "10", type: 0, name: "flood" });
+    const day: ReturnType<typeof msg>[] = [];
+    for (let i = 0; i < 5250; i++) {
+      const clock = [Math.floor(i / 3600), Math.floor(i / 60) % 60, i % 60]
+        .map((n) => String(n).padStart(2, "0"))
+        .join(":");
+      day.push(msg("10", i % 2 ? JAMIE : MAYA, `2026-03-08T${clock}.000Z`, `m${i}`));
+    }
+    fake.messages.set("10", [msg("10", DAVID, "2026-03-07T09:00:00.000Z", "eve"), ...day]);
+    const src = source(fake);
+    const first = await drain(src, null);
+    const ofDay = first.docs.filter((d) => d.externalId.startsWith("10:2026-03-08"));
+    // Every document of the day is emitted once, by one page.
+    expect(ofDay.map((d) => d.externalId)).toEqual(["10:2026-03-08"]);
+    expect(ofDay[0].items!.items.map((item) => item.id)).toEqual(day.map((m) => m.id));
+    expect(ofDay[0].metadata.extra?.messageCount).toBe(5250);
+    expect(documentItemsProblem(ofDay[0].content, ofDay[0].items)).toBeNull();
+    expect(tombstones(first)).toEqual([]);
+
+    const second = await drain(src, first.cursor);
+    expect(second.docs).toEqual([]);
+    expect(tombstones(second)).toEqual([]);
+
+    // An edit near the end of the day lands with the whole day around it.
+    day[5200].content = "m5200 corrected";
+    day[5200].edited_timestamp = "2026-03-08T23:00:00.000Z";
+    const third = await drain(src, second.cursor);
+    expect(third.docs.map((d) => d.externalId)).toEqual(["10:2026-03-08"]);
+    expect(third.docs[0].items!.items).toHaveLength(5250);
+  });
+
   it("refuses a cursor whose part count is not a count", () => {
     const state = { lastId: "5", lastDay: "2026-03-08", lastHash: "h" };
     expect(

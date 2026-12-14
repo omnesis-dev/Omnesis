@@ -2902,10 +2902,13 @@
         "packages/gateway/src/data/document-items.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/indexer/chunker.test.ts",
+        "packages/providers/beeper/src/normalizer-random.test.ts",
+        "packages/providers/discord/src/normalizer-audit.test.ts",
         "packages/providers/github/src/items.test.ts",
         "packages/providers/kondo/src/descriptor.test.ts",
         "packages/providers/kondo/src/normalizer-items.test.ts",
         "packages/providers/maildir/src/normalizer.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts",
         "packages/source-sdk/src/filter-lists.test.ts",
         "packages/types/src/document-items.test.ts",
         "packages/watch/src/journal/item-event.test.ts",
@@ -13360,11 +13363,13 @@
         "packages/gateway/src/data/document-items.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
+        "packages/providers/discord/src/normalizer-audit.test.ts",
         "packages/providers/github/src/items.test.ts",
         "packages/providers/kondo/src/descriptor.test.ts",
         "packages/providers/kondo/src/normalizer-items.test.ts",
         "packages/providers/maildir/src/normalizer.test.ts",
         "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts",
         "packages/watch/src/runtime/items.test.ts"
       ],
       "reason": "Invented correspondent in a fictional Maildir fixture for the resync suite."
@@ -13487,7 +13492,9 @@
         "packages/providers-synth/hermes/src/items.test.ts",
         "packages/providers-synth/openclaw/src/items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
+        "packages/providers/kondo/src/normalizer-items.test.ts",
         "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts",
         "packages/watch/src/runtime/items.test.ts"
       ],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
@@ -13859,7 +13866,8 @@
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
         "packages/providers-synth/kondo/src/index.test.ts",
         "packages/providers/kondo/src/source.test.ts",
-        "packages/providers/telegram/src/normalizer-items.test.ts"
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts"
       ],
       "reason": "Invented Kondo provider fixture identity or prose from the AGENTS.md fictional-name list; never personal corpus data."
     },
@@ -13926,7 +13934,8 @@
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
         "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
-        "packages/providers/telegram/src/normalizer-items.test.ts"
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/providers/telegram/src/normalizer-parts.test.ts"
       ],
       "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
     },
@@ -14213,7 +14222,10 @@
     },
     {
       "value": "Northstar Labs",
-      "paths": ["evals/universes/repository-filters/cast.json"],
+      "paths": [
+        "evals/universes/repository-filters/cast.json",
+        "packages/providers/discord/src/normalizer-audit.test.ts"
+      ],
       "reason": "Invented organization of the repository-filters universe."
     },
     {
@@ -14418,7 +14430,10 @@
     },
     {
       "value": "Deploy Bot",
-      "paths": ["packages/providers/slack/src/normalizer.test.ts"],
+      "paths": [
+        "packages/providers/slack/src/normalizer-audit.test.ts",
+        "packages/providers/slack/src/normalizer.test.ts"
+      ],
       "reason": "Invented fixture value for document item tests."
     },
     {
@@ -14561,6 +14576,21 @@
         "packages/watch/src/runtime/items.test.ts",
         "packages/watch/src/validator/document-item.test.ts"
       ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Blank Mail",
+      "paths": ["packages/providers/slack/src/normalizer-audit.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Helper Bot",
+      "paths": ["packages/providers/telegram/src/normalizer-parts.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Owner Person",
+      "paths": ["packages/providers/discord/src/normalizer-audit.test.ts"],
       "reason": "Invented fixture value for document item tests."
     }
   ],

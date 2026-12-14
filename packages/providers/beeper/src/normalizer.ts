@@ -336,6 +336,28 @@ function compareMessages(a: BeeperMessage, b: BeeperMessage): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/**
+ * The UTC days from `fromDay` on (inclusive) on which Beeper lists a message
+ * marked deleted and on which no message renders a line: days whose documents,
+ * if any were written, hold only messages that are gone. A day Beeper lists
+ * nothing for is not one of them; that is an absence, not a deletion.
+ */
+export function emptiedDays(rawMessages: readonly BeeperMessage[], fromDay?: string): string[] {
+  const unique = new Map<string, BeeperMessage>();
+  for (const message of rawMessages) unique.set(message.id, message);
+  const deleted = new Set<string>();
+  const rendered = new Set<string>();
+  for (const message of unique.values()) {
+    const day = utcDay(message.time);
+    if (fromDay && day < fromDay) continue;
+    if (message.isDeleted) deleted.add(day);
+    else if (isContent(message) && (messageText(message) || message.attachments.length > 0)) {
+      rendered.add(day);
+    }
+  }
+  return [...deleted].filter((day) => !rendered.has(day)).sort();
+}
+
 /** A message that renders a line, with what the line is made of. */
 interface RenderedMessage {
   message: BeeperMessage;

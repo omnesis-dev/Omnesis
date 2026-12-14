@@ -9,11 +9,17 @@
 
 import { cleanPersonName, computeContentHash } from "@omnesis/core";
 import { renderItemizedParts } from "@omnesis/types";
-import { channelDayExternalId, RENDERED_MESSAGE_TYPES, utcDay } from "./types.js";
+import {
+  channelDayExternalId,
+  isWellFormedMessage,
+  RENDERED_MESSAGE_TYPES,
+  utcDay,
+} from "./types.js";
 import type {
   ProviderId,
   SourceId,
   DocumentInput,
+  DocumentItemAuthor,
   DocumentItemFacts,
   DocumentItemFlag,
   ItemizedBlock,
@@ -50,6 +56,39 @@ function isAutomated(user: DiscordUser, msg?: DiscordMessage): boolean {
  * further documents; no message is cut or left out.
  */
 export const MAX_CONTENT_CHARS = 200_000;
+
+/** The longest author name an item may declare. */
+const MAX_ITEM_NAME_CHARS = 256;
+
+/** The longest label an embed's description supplies when it has no title or link. */
+const EMBED_LABEL_CHARS = 80;
+
+/**
+ * The start of an embed's description, as its label. A label never ends on
+ * half a character: a cut between the two halves of one drops both.
+ */
+function descriptionLabel(description: string | undefined): string | undefined {
+  const line = description?.split("\n")[0];
+  if (line === undefined || line.length <= EMBED_LABEL_CHARS) return line;
+  const last = line.charCodeAt(EMBED_LABEL_CHARS - 1);
+  const cutsPair = last >= 0xd800 && last <= 0xdbff;
+  return line.slice(0, cutsPair ? EMBED_LABEL_CHARS - 1 : EMBED_LABEL_CHARS);
+}
+
+/**
+ * The message a reply answers, when Discord attached one whose author and
+ * text can be read. A deleted one comes as `null`, and one missing those
+ * fields is treated the same way.
+ */
+function answered(msg: DiscordMessage): DiscordMessage | undefined {
+  const ref: unknown = msg.referenced_message;
+  if (typeof ref !== "object" || ref === null) return undefined;
+  const { id, content, author } = ref as Partial<DiscordMessage>;
+  if (typeof id !== "string" || id === "" || typeof content !== "string") return undefined;
+  if (typeof author !== "object" || author === null) return undefined;
+  if (typeof author.id !== "string" || typeof author.username !== "string") return undefined;
+  return ref as DiscordMessage;
+}
 
 /** Opens the exact message in the Discord web or desktop app. */
 function messageUrl(guildId: string, channelId: string, messageId: string): string {
@@ -98,12 +137,12 @@ function writeMessage(msg: DiscordMessage, w: ItemWriter): void {
   const placeholders: string[] = [];
   for (const a of msg.attachments ?? []) placeholders.push(`[Attachment: ${a.filename}]`);
   for (const e of msg.embeds ?? []) {
-    const label = e.title?.trim() || e.url || e.description?.split("\n")[0]?.slice(0, 80);
+    const label = e.title?.trim() || e.url || descriptionLabel(e.description);
     if (label) placeholders.push(`[Embed: ${label}]`);
   }
   if (!text && placeholders.length === 0) return;
 
-  const ref = msg.referenced_message;
+  const ref = answered(msg);
   if (ref) {
     const quoted = renderMentions(ref.content, ref.mentions).split("\n")[0].trim();
     w.append(`> _${displayName(ref.author)}: ${quoted || "…"}_\n`);
@@ -137,8 +176,29 @@ export function renderMessage(msg: DiscordMessage): string {
 function mentions(msg: DiscordMessage, userId: string): boolean {
   return (
     (msg.mentions ?? []).some((user) => user.id === userId) ||
-    new RegExp(`<@!?${userId}>`).test(msg.content)
+    msg.content.includes(`<@${userId}>`) ||
+    msg.content.includes(`<@!${userId}>`)
   );
+}
+
+/** Whether a message is one a day shows, and so one a day declares as an item. */
+function isShown(msg: DiscordMessage): boolean {
+  return RENDERED_MESSAGE_TYPES.has(msg.type) && renderMessage(msg) !== "";
+}
+
+/**
+ * Who an item says wrote a message. A bot or a webhook is not a person and
+ * is not resolved to one. The name is left out when an item could not carry it.
+ */
+function itemAuthor(msg: DiscordMessage, self: string | undefined): DocumentItemAuthor {
+  const shown = displayName(msg.author);
+  const name = shown.length > 0 && shown.length <= MAX_ITEM_NAME_CHARS ? { name: shown } : {};
+  if (isAutomated(msg.author, msg)) return { ...name, kind: "agent" };
+  return {
+    ...name,
+    identifiers: [{ kind: "lid", value: discordLid(msg.author.id) }],
+    ...(self === msg.author.id ? { isSelf: true } : {}),
+  };
 }
 
 /**
@@ -155,9 +215,7 @@ export function normalizeChannelDay(
   messages: DiscordMessage[],
   ctx: NormalizeContext,
 ): DocumentInput[] {
-  const rendered = messages.filter(
-    (m) => RENDERED_MESSAGE_TYPES.has(m.type) && renderMessage(m) !== "",
-  );
+  const rendered = messages.filter(isShown);
   if (rendered.length === 0) return [];
   const byId = new Map(rendered.map((m) => [m.id, m]));
   const base = channelDayExternalId(channel.id, day);
@@ -179,37 +237,30 @@ export function normalizeChannelDay(
       const facts: DocumentItemFacts = {
         id: m.id,
         at: toIso(m.timestamp),
-        // A bot or a webhook is not a person and is not resolved to one.
-        author: isAutomated(author, m)
-          ? { name: displayName(author), kind: "agent" }
-          : {
-              name: displayName(author),
-              identifiers: [{ kind: "lid", value: discordLid(author.id) }],
-              ...(self === author.id ? { isSelf: true } : {}),
-            },
+        author: itemAuthor(m, self),
         flags,
         // Taken over what the author typed, so a mentioned person's new name is not an edit.
         fingerprintOf: m.content,
       };
-      const ref = m.referenced_message;
-      if (ref && typeof ref.id === "string" && ref.id !== "" && ref.id !== m.id) {
+      const ref = answered(m);
+      if (ref && ref.id !== m.id) {
         if (self !== undefined && ref.author.id === self) flags.push("repliesToSelf");
-        const ownHome = home?.get(m.id) ?? base;
-        // An answered message of another day, or of another channel, lives in
-        // that day's document; which of a long day's documents is not known here.
-        const parentHome = byId.has(ref.id)
-          ? home?.get(ref.id)
-          : Number.isFinite(Date.parse(ref.timestamp))
-            ? channelDayExternalId(
-                typeof ref.channel_id === "string" ? ref.channel_id : channel.id,
-                utcDay(ref.timestamp),
-              )
-            : undefined;
-        if (byId.has(ref.id) || parentHome !== undefined) {
+        if (byId.has(ref.id)) {
+          const ownHome = home?.get(m.id);
+          const parentHome = home?.get(ref.id);
           facts.parent = {
             id: ref.id,
             ...(parentHome && parentHome !== ownHome ? { externalId: parentHome } : {}),
           };
+        } else if (isWellFormedMessage(ref) && isShown(ref)) {
+          // An answered message of another day, or of another channel, is an
+          // item of that day's document; which of a long day's documents is
+          // not known here. One this day should hold and does not is no item.
+          const parentHome = channelDayExternalId(
+            typeof ref.channel_id === "string" ? ref.channel_id : channel.id,
+            utcDay(ref.timestamp),
+          );
+          if (parentHome !== base) facts.parent = { id: ref.id, externalId: parentHome };
         }
       }
       return { facts, write: (w) => writeMessage(m, w) };
