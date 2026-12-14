@@ -258,7 +258,9 @@ export class OmnesisAccounts {
           label,
           Date.now(),
         );
-      if (endorsement)
+      // An Apple sign-in confirms ownership in this ceremony only. Its token carries the
+      // raw subject and may include an email claim. Keep neither as passkey evidence.
+      if (endorsement && endorsement.type !== "apple")
         this.db
           .prepare("INSERT OR REPLACE INTO omnesis_passkey_endorsements VALUES (?,?)")
           .run(input.credential.id, JSON.stringify(signInProofSchema.parse(endorsement)));
@@ -615,10 +617,10 @@ export class OmnesisAccounts {
     expectedVersion?: number,
   ): void {
     this.remove(account, providers, expectedVersion, () => {
-      if (provider === "google")
+      if (provider === "google" || provider === "apple")
         this.forgetCountersignaturesNaming(
           account,
-          signInDigest({ type: "google", id: subjectDigest }),
+          signInDigest({ type: provider, id: subjectDigest }),
         );
       return this.db
         .prepare(

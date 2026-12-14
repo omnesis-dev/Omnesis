@@ -70,6 +70,22 @@ public struct GoogleIdentityVerifier: Sendable {
 
     public func verify(_ token: String, nonce expectedNonce: String, now: TimeInterval = Date().timeIntervalSince1970)
         throws -> VerifiedGoogleIdentity {
+        let claims = try verifiedClaims(
+            token,
+            nonce: expectedNonce,
+            now: now,
+            issuers: ["https://accounts.google.com", "accounts.google.com"]
+        )
+        return try VerifiedGoogleIdentity(subject: claims.sub, expiresAt: claims.exp)
+    }
+
+    /// Apple uses the same RS256 checks but its own keys, issuer and app audience.
+    func verifyApple(_ token: String, nonce: String, now: TimeInterval) throws {
+        let claims = try verifiedClaims(token, nonce: nonce, now: now, issuers: ["https://appleid.apple.com"])
+        guard claims.aud.values.count == 1 else { throw CloudIdentityError.claims }
+    }
+
+    private func verifiedClaims(_ token: String, nonce expectedNonce: String, now: TimeInterval, issuers: Set<String>) throws -> Claims {
         guard token.utf8.count <= 16384 else { throw CloudIdentityError.invalidToken }
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, let headerBytes = cloudBase64URL(String(parts[0])),
@@ -100,7 +116,7 @@ public struct GoogleIdentityVerifier: Sendable {
         )
         else { throw CloudIdentityError.signature }
         guard let claims = try? JSONDecoder().decode(Claims.self, from: payloadBytes),
-              ["https://accounts.google.com", "accounts.google.com"].contains(claims.iss),
+              issuers.contains(claims.iss),
               !claims.sub.isEmpty, claims.sub.utf8.count <= 255,
               claims.aud.values.contains(where: clientIds.contains),
               claims.azp.map(presenterClientIds.contains) ?? true
@@ -108,7 +124,7 @@ public struct GoogleIdentityVerifier: Sendable {
         guard claims.exp.isFinite, claims.iat.isFinite, claims.exp > now,
               claims.iat <= now, claims.iat >= now - 3600 else { throw CloudIdentityError.expired }
         guard claims.nonce == expectedNonce else { throw CloudIdentityError.nonce }
-        return try VerifiedGoogleIdentity(subject: claims.sub, expiresAt: claims.exp)
+        return claims
     }
 
     private static func derInteger(_ bytes: Data) -> Data {

@@ -43,7 +43,7 @@ struct AccountCloudPairingView: View {
     }
 }
 
-/// Signing in, on its own screen: Google or a passkey first, then the sign-in's progress in
+/// Signing in, on its own screen: choose a sign-in method first, then the sign-in's progress in
 /// their place. A failure brings the choices back with the reason beside them.
 @available(iOS 17.0, *)
 struct AccountSignInScreen: View {
@@ -51,6 +51,7 @@ struct AccountSignInScreen: View {
     let model: AccountCloudPairingCoordinator
     let configuration: AccountCloudPairingConfiguration
     let onPaired: () -> Void
+    @State private var appleAvailable = false
 
     private var choosing: Bool {
         model.phase == .idle || model.phase == .failed
@@ -65,6 +66,7 @@ struct AccountSignInScreen: View {
             approved: model.gatewayApproved,
             error: model.error,
             googleAvailable: configuration.google != nil,
+            onApple: appleAvailable ? { model.start(configuration: configuration, method: .apple) } : nil,
             onGoogle: { model.start(configuration: configuration, method: .google) },
             onPasskey: { model.start(configuration: configuration, method: .passkey) },
             onChoose: { model.choose($0) },
@@ -75,6 +77,11 @@ struct AccountSignInScreen: View {
             continuesOnApproval: model.continuesOnApproval,
             onCancel: { model.cancel() }
         )
+        .task {
+            #if !OMNESIS_DEMO
+            appleAvailable = await model.appleAvailable(configuration: configuration)
+            #endif
+        }
         .onChange(of: model.phase) { _, phase in
             // The gateway joined this device, or the owner approved it on a device they already
             // use and this iPhone checked the gateway's code: there is nothing left to compare.
@@ -117,6 +124,7 @@ struct AccountCloudPairingPanel: View {
     let approved: Bool
     let error: Error?
     let googleAvailable: Bool
+    var onApple: (() -> Void)?
     let onGoogle: () -> Void
     let onPasskey: () -> Void
     let onChoose: (String) -> Void
@@ -136,6 +144,7 @@ struct AccountCloudPairingPanel: View {
                 googleAvailable: googleAvailable,
                 notice: (error as? AccountPairingError)?.signInNotice,
                 failure: error.map(accountPairingErrorMessage),
+                onApple: onApple,
                 onGoogle: onGoogle,
                 onPasskey: onPasskey
             )

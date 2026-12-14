@@ -112,6 +112,7 @@ export interface AccountBrowserPort {
         /** The account the relay says it listed; a gateway checks it against its own link. */
         accountId?: string;
         google: string[];
+        apple?: string[];
         passkeys: Array<{
           id: string;
           publicKey: string;
@@ -185,6 +186,7 @@ const passkeyCreatedAt = z
 export const accountCredentialsListing = z.object({
   accountId: z.string(),
   google: z.array(z.string().max(128)).max(64),
+  apple: z.array(z.string().max(128)).max(64).optional(),
   passkeys: z
     .array(
       z.object({

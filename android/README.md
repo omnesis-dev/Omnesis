@@ -122,8 +122,10 @@ migration is preserved.
 ## Signing in with an Omnesis account
 
 QR and manual pairing need no account. Every build also offers **Sign in with cloud
-account** wherever the phone can sign in, which opens a choice of Google or a passkey
-(Android 9 and later) through Credential Manager.
+account** wherever the phone can sign in, which offers Apple in the system browser,
+plus Google and passkeys (Android 9 and later) through Credential Manager.
+Apple uses the relay's web configuration. Return to the app after signing in
+and approve the device on an existing gateway session. No Apple token reaches the app.
 Supply these public Gradle properties or environment variables (the ignored
 `local.push.properties` may also hold them):
 
@@ -138,7 +140,7 @@ The relay URL must be an https origin; the build fails otherwise. Passkeys need 
 build value: the relay's `/.well-known/assetlinks.json` must list the application
 ID with the SHA-256 fingerprint of the certificate that signs the installed app
 (for a Google Play install, Play's app signing key). Without both Google client IDs
-the choice offers a passkey alone.
+the choice omits Google.
 
 Register the Android OAuth client for the application ID and signing-certificate
 fingerprint. The web client is the ID-token audience; the Android client is an

@@ -14,7 +14,7 @@ const operation = {
 };
 const verifier = z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/);
 const operationSchema = z.object(operation).strict();
-const googleSchema = z
+const identitySchema = z
   .object({ ...operation, verifier, idToken: z.string().min(1).max(16_384) })
   .strict();
 const passkeySchema = z
@@ -26,7 +26,7 @@ const passkeySchema = z
   })
   .strict();
 const paths = new Set(
-  ["start", "google", "passkeys/options", "passkeys/complete", "cancel"].map(
+  ["start", "apple", "google", "passkeys/options", "passkeys/complete", "cancel"].map(
     (value) => `/_relay/v3/native/${value}`,
   ),
 );
@@ -57,9 +57,12 @@ export class NativeAccountHttp {
         const body = await jsonBody(req);
         let value: unknown;
         if (url.pathname === "/_relay/v3/native/start") value = this.authentication.start(body);
-        else if (url.pathname === "/_relay/v3/native/google") {
-          const input = parse(googleSchema, body);
-          value = await this.authentication.google(
+        else if (
+          url.pathname === "/_relay/v3/native/google" ||
+          url.pathname === "/_relay/v3/native/apple"
+        ) {
+          const input = parse(identitySchema, body);
+          value = await this.authentication[url.pathname.endsWith("/apple") ? "apple" : "google"](
             input.operationId,
             input.ticket,
             input.verifier,

@@ -12,7 +12,7 @@ import { t } from "../lib/i18n.js";
  *
  * `automatic`: the device signed in to the owner's Omnesis account and the
  * gateway let it in without asking. `approved`: it signed in the same way and a
- * person approved the request on this gateway. The sign-in method (Google or
+ * person approved the request on this gateway. The sign-in method (Apple, Google or
  * passkey) is not part of the label.
  */
 export function deviceJoinedLabel(enrollment) {
@@ -30,9 +30,14 @@ export function deviceJoinedLabel(enrollment) {
 export function deviceSignIn(enrollment) {
   if (!enrollment || typeof enrollment !== "object") return null;
   const { signIn, signInId } = enrollment;
-  if ((signIn !== "google" && signIn !== "passkey") || typeof signInId !== "string" || !signInId)
-    return null;
-  return { type: signIn, id: signInId, label: signIn === "passkey" ? t("access.enrollment.passkey") : t("access.enrollment.googleAccount") };
+  if (typeof signInId !== "string" || !signInId) return null;
+  const labels = {
+    passkey: t("access.enrollment.passkey"),
+    apple: t("access.enrollment.appleAccount"),
+    google: t("access.enrollment.googleAccount"),
+  };
+  if (typeof signIn !== "string" || !Object.hasOwn(labels, signIn)) return null;
+  return { type: signIn, id: signInId, label: labels[signIn] };
 }
 
 /** The device details line naming the sign-in a device joined with. */
@@ -40,7 +45,7 @@ export function DeviceSignIn({ enrollment }) {
   const signIn = deviceSignIn(enrollment);
   if (!signIn) return null;
   return html`<div class="devices-card-meta devices-card-sign-in">
-    <span>${t("access.enrollment.joinedBy", { label: signIn.label })}</span>
+    <span>${signIn.type === "apple" ? t("access.enrollment.joinedByApple") : t("access.enrollment.joinedBy", { label: signIn.label })}</span>
     <code class="devices-card-id" title=${t("access.enrollment.idTitle")}>${signIn.id}</code>
   </div>`;
 }

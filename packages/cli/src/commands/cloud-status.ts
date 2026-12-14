@@ -117,6 +117,7 @@ const SIGN_IN_SOURCES: Record<string, string> = {
 const CONFIRMED_VIA: Record<string, string> = {
   "gateway-origin": "confirmed on this gateway's own page",
   "android-app": "confirmed in the Android app",
+  "native-apple-approval": "confirmed when you approved a device signed in with Apple",
   "native-google-approval": "confirmed when a device that signed in in the app was approved",
   "admin-app-google": "confirmed from an Omnesis app paired with this gateway",
 };
@@ -139,7 +140,9 @@ export function trustedSignInLines(status: CloudStatus): string[] {
   // A passkey is named by the label its account gave it and when it was created, where known.
   const kind = (signIn: { type?: string } & SignInName) =>
     signIn.type !== "passkey"
-      ? "Google account"
+      ? signIn.type === "apple"
+        ? "Apple Account"
+        : "Google account"
       : `passkey${signIn.label ? ` "${plain(signIn.label)}"` : ""}${signIn.createdAt ? `, created ${iso(signIn.createdAt)}` : ""}`;
   const pinned = enrollment?.trustedSignIns ?? [];
   return [

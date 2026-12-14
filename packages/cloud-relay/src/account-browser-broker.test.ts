@@ -61,6 +61,7 @@ function fixture(limits: { maxOperations?: number; maxPerOwner?: number } = {}) 
     },
     accountCredentials: () => ({
       google: ["d".repeat(64)],
+      apple: ["e".repeat(64)],
       passkeys: [
         {
           id: "fictional-passkey",
@@ -598,6 +599,7 @@ test("gateway owners read the current credentials of their linked account only",
       { id: "fictional-countersigner", publicKey: "fictional-key" },
     ],
   });
+  expect(f.broker.credentials(f.owner, { lenient: true }).apple).toEqual(["e".repeat(64)]);
   expect(f.broker.credentials(f.owner, { lenient: true }).passkeys).toEqual([
     {
       id: "fictional-passkey",

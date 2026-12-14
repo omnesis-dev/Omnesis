@@ -70,7 +70,7 @@ export function signInProofNonce(purpose: SignInPurpose, nonce: string): string 
   return purpose === "gateway-link" ? digestUrl(["omnesis-gateway-link-proof-v1", nonce]) : nonce;
 }
 
-/** Google's `nonce` claim. The salt keeps one enrollment nonce from reusing a token across operations. */
+/** The federated provider’s `nonce` claim. The salt keeps one enrollment nonce from reusing a token across operations. */
 export function googleProofNonce(salt: string, nonce: string): string {
   return digestUrl(["omnesis-google-proof-v3", salt, nonce]);
 }
@@ -90,17 +90,17 @@ export function passkeyEndorsementNonce(credentialId: string, publicKey: string)
 
 /** One sign-in of an account, as a pin and a listing name it. */
 export type AccountSignIn =
-  { type: "google"; id: string } | { type: "passkey"; id: string; publicKey: string };
+  { type: "google" | "apple"; id: string } | { type: "passkey"; id: string; publicKey: string };
 
 /**
- * A fixed-size name for one sign-in: a Google subject digest, or a passkey id with its public key
+ * A fixed-size name for one sign-in: a federated subject digest, or a passkey id with its public key
  * (base64url COSE). A countersignature commits to these, so its size does not grow with the size
  * of each passkey's id and key, and a gateway remembers withdrawn sign-ins by them.
  */
 export function signInDigest(signIn: AccountSignIn): string {
   return digestUrl(
-    signIn.type === "google"
-      ? ["omnesis-sign-in-v1", "google", signIn.id]
+    signIn.type !== "passkey"
+      ? ["omnesis-sign-in-v1", signIn.type, signIn.id]
       : ["omnesis-sign-in-v1", "passkey", signIn.id, signIn.publicKey],
   );
 }
@@ -376,6 +376,8 @@ export const googleSignInProofSchema = z
   })
   .strict();
 
+export const appleSignInProofSchema = googleSignInProofSchema.extend({ type: z.literal("apple") });
+
 const encoded = z.string().min(1).max(65_536).regex(base64url);
 const passkeyAssertionSchema = z
   .object({
@@ -462,6 +464,7 @@ export type PasskeyCountersignature = z.infer<typeof passkeyCountersignatureSche
 
 export const signInProofSchema = z.discriminatedUnion("type", [
   googleSignInProofSchema,
+  appleSignInProofSchema,
   passkeySignInProofSchema,
   passkeyRegistrationProofSchema,
 ]);
@@ -482,6 +485,7 @@ export type DeviceKeyEvidence = z.infer<typeof deviceKeyEvidenceSchema>;
  */
 export const enrollmentProofSchema = z.discriminatedUnion("type", [
   googleSignInProofSchema,
+  appleSignInProofSchema,
   passkeySignInProofSchema,
   passkeyRegistrationProofSchema,
   gatewayPasskeySignInProofSchema,

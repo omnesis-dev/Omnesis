@@ -68,6 +68,7 @@ fun AccountCloudPairingPane(
     /** The sign-in choices are open. Otherwise the entry lists the three ways to pair, one of which opens them. */
     choosingSignIn: Boolean = false,
     onSignIn: () -> Unit = {},
+    onApple: (() -> Unit)? = null,
 ) {
     val colors = OmTheme.colors
     Column(Modifier.fillMaxSize().background(colors.bgPrimary).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -75,8 +76,8 @@ fun AccountCloudPairingPane(
             AccountPairingPhase.Idle, AccountPairingPhase.Failed -> if (choosingSignIn) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(CLOUD_ACCOUNT_SIGN_IN, SIGN_IN_CHOICES_DETAIL)
-                    // Both sign-in buttons share one shape and size; each keeps its own colours.
                     if (googleAvailable) GoogleSignInButton(onClick = onGoogle, modifier = Modifier.fillMaxWidth().testTag("pairing.entry.google"))
+                    if (onApple != null) AppleSignInButton(onClick = onApple, modifier = Modifier.fillMaxWidth().testTag("pairing.entry.apple"))
                     if (passkeyAvailable) PasskeySignInButton(onClick = onPasskey, modifier = Modifier.fillMaxWidth().testTag("pairing.entry.passkey"))
                     val notice = state.notice
                     if (notice != null) EntryMessage(notice, Icons.Outlined.Info, colors.textSecondary, "pairing.account.notice")
@@ -111,7 +112,10 @@ private fun Progress(state: AccountPairingState, onChoose: (String) -> Unit, onP
     when (state.phase) {
         AccountPairingPhase.Idle, AccountPairingPhase.Failed -> Unit
         AccountPairingPhase.Connecting -> Working("Connecting securely…")
-        AccountPairingPhase.SigningIn -> Working("Complete sign-in in the system dialog.")
+        AccountPairingPhase.SigningIn -> if (state.browserCode != null) {
+            Working("Complete sign-in in your browser. Make sure it shows this code.")
+            VerificationCode(state.browserCode)
+        } else Working("Complete sign-in in the system dialog.")
         AccountPairingPhase.Finding -> Working("Finding your gateways…")
         AccountPairingPhase.Choosing -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (gateway in state.gateways) GatewayRow(gateway) { onChoose(gateway.gatewayId) }
@@ -320,5 +324,5 @@ fun accountPairingPreviewState(phase: AccountPairingPhase): AccountPairingState 
     error = if (phase == AccountPairingPhase.Failed) "This Omnesis account has no gateway yet. Connect your gateway to it first, or pair directly with a QR code." else null,
 )
 @Preview @Composable private fun AccountEntryPreview() { OmnesisTheme { AccountCloudPairingPane(accountPairingPreviewState(AccountPairingPhase.Idle), true, true, {}, {}, {}, {}) } }
-@Preview @Composable private fun AccountSignInPreview() { OmnesisTheme { AccountCloudPairingPane(accountPairingPreviewState(AccountPairingPhase.Idle), true, true, {}, {}, {}, {}, choosingSignIn = true) } }
+@Preview @Composable private fun AccountSignInPreview() { OmnesisTheme { AccountCloudPairingPane(accountPairingPreviewState(AccountPairingPhase.Idle), true, true, {}, {}, {}, {}, choosingSignIn = true, onApple = {}) } }
 @Preview @Composable private fun AccountGatewaysPreview() { OmnesisTheme(darkTheme = true) { AccountCloudPairingPane(accountPairingPreviewState(AccountPairingPhase.Choosing), true, true, {}, {}, {}, {}) } }

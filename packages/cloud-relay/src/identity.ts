@@ -30,6 +30,36 @@ const identityClaims = z.object({
   exp: z.number().int().positive(),
 });
 
+export const officialAppleClients = { ios: "dev.omnesis.ios", web: "dev.omnesis.signin" } as const;
+
+export function appleIdentityProvider(
+  audience: string | readonly string[],
+  keys: JWTVerifyGetKey = createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")),
+): IdentityProvider {
+  const audiences = z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .max(16)
+    .parse(typeof audience === "string" ? [audience] : audience);
+  return {
+    async verify(token, nonce, options) {
+      if (!nonce) throw new Error("Apple sign-in requires a nonce");
+      const { payload } = await jwtVerify(token, keys, {
+        ...(options?.at === undefined ? {} : { currentDate: new Date(options.at * 1000) }),
+        algorithms: ["RS256"],
+        issuer: "https://appleid.apple.com",
+        audience: audiences,
+        maxTokenAge: "1h",
+        requiredClaims: ["iss", "sub", "exp", "iat", "nonce"],
+      });
+      if (payload.nonce !== nonce || typeof payload.aud !== "string")
+        throw new Error("Invalid Apple sign-in binding");
+      const claims = identityClaims.parse(payload);
+      return { issuer: claims.iss, subject: claims.sub, expiresAt: claims.exp };
+    },
+  };
+}
+
 export function googleIdentityProvider(
   audience: string | readonly string[],
   keys: JWTVerifyGetKey = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs")),
@@ -234,7 +264,7 @@ export class RelaySessions {
   /** Account sessions are a separate audience and cannot operate gateway control tunnels. */
   async issueAccountSession(
     account: { accountId: string; version: number },
-    method: "google" | "passkey",
+    method: "google" | "apple" | "passkey",
     origin: string,
   ) {
     const value = z
@@ -286,7 +316,7 @@ export class RelaySessions {
         jti: z.string().uuid(),
         purpose: z.literal("omnesis-account-v3"),
         sessionVersion: z.number().int().positive(),
-        method: z.enum(["google", "passkey"]),
+        method: z.enum(["google", "apple", "passkey"]),
         authTime: z.number().int().nonnegative(),
       })
       .parse(payload);

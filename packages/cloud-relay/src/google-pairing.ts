@@ -47,7 +47,7 @@ type RequestIdentity = Pick<GooglePairingRequest, "requestId" | "kind" | "name" 
 export type EnrollmentPolicy = "automatic" | "ask";
 export interface PairingEnrollment {
   method: "automatic" | "approved";
-  signIn?: "google" | "passkey";
+  signIn?: "google" | "apple" | "passkey";
   /** The verified sign-in's id, as the gateway's trusted sign-ins name it. */
   signInId?: string;
   devicePublicKey: string;
@@ -103,6 +103,7 @@ export interface GatewayEnrollment {
   passkeyApproval?(): boolean;
   /** Whether the linked account has a passkey this gateway knows (pinned or confirmed here). */
   accountPasskey?(): boolean;
+  accountApple?(): boolean;
   /** The passkey ids a device may sign in with on the gateway's page, as a prompt hint only. */
   signInPasskeys?(): string[];
   /**
@@ -361,6 +362,10 @@ export class GooglePairingRequests {
     return this.options.enrollment?.passkeyApproval?.() ?? false;
   }
 
+  /** Whether to offer Apple sign-in for this account. Never grants trust. */
+  accountApple(): boolean {
+    return this.options.enrollment?.accountApple?.() ?? false;
+  }
   /** Whether the linked account has a passkey this gateway knows. */
   accountPasskey(): boolean {
     return this.options.enrollment?.accountPasskey?.() ?? false;
@@ -612,7 +617,7 @@ export class GooglePairingRequests {
     verificationCode: string;
     createdAt: number;
     expiresAt: number;
-    signIn?: "google" | "passkey";
+    signIn?: "google" | "apple" | "passkey";
     signInEmail?: string;
     canTrustSignIn: boolean;
     rememberByDefault?: true;
@@ -626,13 +631,13 @@ export class GooglePairingRequests {
         const signIn = row.signIn;
         const hint = signIn && this.options.enrollment?.rememberHint?.(signIn);
         // Remembering is suggested only on the first confirmation, never for a device the owner
-        // removed, and for a Google account only when the owner can see which one it is.
+        // removed, and for a federated account only when the owner can see which one it is.
         const suggested =
           row.trustable === true &&
           !row.revokedDevice &&
           hint?.firstConfirmation === true &&
           !hint.otherGoogleAccount &&
-          (signIn!.type !== "google" || signIn!.email !== undefined);
+          (signIn!.type === "passkey" || signIn!.email !== undefined);
         return {
           requestId: row.requestId,
           kind: row.kind,

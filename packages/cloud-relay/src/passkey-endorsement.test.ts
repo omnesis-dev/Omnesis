@@ -93,6 +93,25 @@ describe("a new passkey waiting on the relay", () => {
     expect(() => f.endorsements.describe(id, f.cookie)).toThrow("no longer waiting");
   });
 
+  test("an Apple sign-in authorizes the new passkey without storing its identity token", () => {
+    const f = fixture(),
+      passkey = registration();
+    f.accounts.linkFederated(f.account.accountId, "apple", "b".repeat(64));
+    const id = f.endorsements.park(f.browser, f.account.accountId, passkey);
+    f.endorsements.recordProof(id, f.cookie, {
+      type: "apple",
+      accountId: f.account.accountId,
+      idToken: "fictional-apple-token",
+      nonce: f.endorsements.googleProofNonce(id, f.cookie),
+    });
+    f.endorsements.complete(id, f.cookie, f.account);
+    expect(f.accounts.passkeyKeys(f.account.accountId)).toMatchObject([
+      { id: passkey.credential.id },
+    ]);
+    expect(f.db.prepare("SELECT proof FROM omnesis_passkey_endorsements").all()).toEqual([]);
+    expect(f.db.serialize().includes("fictional-apple-token")).toBe(false);
+  });
+
   test("only the account's other passkeys are offered to vouch", () => {
     const f = fixture(),
       existing = registration("existing-passkey");

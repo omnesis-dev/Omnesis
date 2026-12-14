@@ -53,6 +53,7 @@ export const LOGIN_COPY = {
   get title() { return t("access.login.title"); },
   get passkey() { return t("access.login.passkey"); },
   passkeyHint: PASSKEY_HINT,
+  get apple() { return t("access.login.apple"); },
   get google() { return t("access.login.google"); },
   get waitingForPasskey() { return t("access.login.waitingForPasskey"); },
   get opening() { return t("access.login.opening"); },
@@ -544,6 +545,16 @@ export function CloudPairingLogin({ onReady } = {}) {
               </button>
               <p class="login-hint">${LOGIN_COPY.passkeyHint}</p>`
             }
+            ${config.accountSignIn && config.accountApple === true && html`
+              <button
+                type="button"
+                class="login-button apple-sign-in-button"
+                disabled=${busy}
+                onClick=${() => start("apple")}
+              >
+                <img src="/portal/img/apple-logo.svg" width="16" height="20" alt="" aria-hidden="true" />
+                <span>${busy ? LOGIN_COPY.opening : LOGIN_COPY.apple}</span>
+              </button>`}
             <button
               type="button"
               class="login-button google-sign-in-button"

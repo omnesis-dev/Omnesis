@@ -85,6 +85,7 @@ final class AccountCloudPairingClientTests: XCTestCase {
         let client = try AccountCloudPairingClient(
             relayOrigin: XCTUnwrap(URL(string: origin)),
             clientId: clientId,
+            appleAudience: "test.example.app",
             direct: control,
             gatewayFactory: factory,
             deviceKey: { key },
@@ -116,6 +117,9 @@ final class AccountCloudPairingClientTests: XCTestCase {
         let clock = value.clock, account = account, salt = salt
         return AccountTestTransport { url, body, bearer in
             switch url.path {
+            case "/auth/keys":
+                XCTAssertEqual(url.host, "appleid.apple.com")
+                return signer.jwks
             case "/oauth2/v3/certs": return signer.jwks
             case "/_relay/v3/native/start":
                 XCTAssertNil(bearer)
@@ -139,7 +143,7 @@ final class AccountCloudPairingClientTests: XCTestCase {
                         "userVerification": "required",
                     ],
                 ])
-            case "/_relay/v3/native/google", "/_relay/v3/native/passkeys/complete":
+            case "/_relay/v3/native/google", "/_relay/v3/native/apple", "/_relay/v3/native/passkeys/complete":
                 XCTAssertNil(bearer)
                 return try JSONSerialization.data(withJSONObject: [
                     "discoveryToken": "opaque-discovery",
@@ -658,6 +662,44 @@ extension AccountCloudPairingClientTests {
         let publicKey = try P256.Signing.PublicKey(derRepresentation: XCTUnwrap(cloudBase64URL(setup.key.publicKey)))
         let signature = try P256.Signing.ECDSASignature(derRepresentation: XCTUnwrap(cloudBase64URL(XCTUnwrap(evidence["signature"]))))
         XCTAssertTrue(publicKey.isValidSignature(signature, for: transcript))
+        await setup.client.close()
+    }
+
+    func testAppleVerifiesAnEmailFreeTokenBeforeSendingAProof() async throws {
+        let setup = try fixture()
+        let nonce = try await setup.client.begin(challenge: setup.challenge)
+        let token = try setup.signer.sign([
+            "iss": "https://appleid.apple.com",
+            "sub": "fixture-apple",
+            "aud": "test.example.app",
+            "iat": setup.fixture.clock - 10,
+            "exp": setup.fixture.clock + 120,
+            "nonce": nonce,
+        ])
+        let choices = try await setup.client.apple(idToken: token)
+        XCTAssertTrue(setup.control.paths.contains("/_relay/v3/native/apple"))
+        _ = try await setup.client.select(gatewayId: choices[0].gatewayId)
+        let proof = try XCTUnwrap(setup.pinned.lastBody(path: "/devices/account/request")?["proof"] as? [String: String])
+        XCTAssertEqual(proof, ["type": "apple", "idToken": token, "salt": salt])
+        await setup.client.close()
+    }
+
+    func testAppleRejectsAnotherIssuerEvenWithTheSameTestKeyAndAudience() async throws {
+        let setup = try fixture()
+        let nonce = try await setup.client.begin(challenge: setup.challenge)
+        let token = try setup.signer.sign([
+            "iss": "https://accounts.google.com",
+            "sub": "fixture-google",
+            "aud": "test.example.app",
+            "iat": setup.fixture.clock - 10,
+            "exp": setup.fixture.clock + 120,
+            "nonce": nonce,
+        ])
+        do {
+            _ = try await setup.client.apple(idToken: token)
+            XCTFail("Accepted a token from another provider")
+        } catch CloudIdentityError.claims {}
+        XCTAssertFalse(setup.control.paths.contains("/_relay/v3/native/apple"))
         await setup.client.close()
     }
 

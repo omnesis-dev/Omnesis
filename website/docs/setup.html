@@ -454,9 +454,9 @@
         <p>
           An Omnesis account helps your devices find the gateway. Linked to one, the gateway is
           reachable away from home through the Omnesis relay at an address of its own, your phones
-          and computers find it by signing in to the account with a passkey or Google instead of
-          scanning a QR code, and a new device can ask to join from anywhere. The relay passes the
-          encrypted connection through without opening it: the gateway's certificate key never
+          and computers find it by signing in to the account with a passkey, Apple or Google instead
+          of scanning a QR code, and a new device can ask to join from anywhere. The relay passes
+          the encrypted connection through without opening it: the gateway's certificate key never
           leaves the gateway, and your documents, searches and answers stay on it. The account knows
           only how you sign in and which gateways are yours. It is optional; pairing codes and QR
           codes work without it. A gateway uses the Omnesis relay unless
@@ -597,12 +597,15 @@
           join by signing in. Nothing on the gateway is deleted, devices already paired keep working
           on your home network, and the gateway can connect again, to the same account or another.
           <strong>Manage your account</strong> opens the account page on the relay, where you add or
-          remove sign-ins, unlink any of your gateways and delete the account. Add a passkey there;
-          your gateway confirms it on its secure address. Deleting the account disconnects every
-          gateway in it and deletes your sign-ins and everything the service stores about the
-          account, after a fresh confirmation; it can't be undone. Devices already paired keep
-          working on your home network, and each gateway says the account was deleted and can be
-          linked to a new one.
+          remove sign-ins, unlink any of your gateways and delete the account. To use Apple with an
+          existing account, sign in with your current method and choose
+          <strong>Link Apple</strong> under <strong>Sign-in methods</strong>. Omnesis does not ask
+          Apple for your name or email address. Using the same email address with two providers does
+          not link them. You can also add a passkey there; your gateway confirms it on its secure
+          address. Deleting the account disconnects every gateway in it and deletes your sign-ins
+          and everything the service stores about the account, after a fresh confirmation; it can't
+          be undone. Devices already paired keep working on your home network, and each gateway says
+          the account was deleted and can be linked to a new one.
         </p>
 
         <h3 id="new-devices">New devices</h3>
@@ -641,8 +644,9 @@
           <strong>Settings → Devices</strong>, and on your paired phone. For a device that signed in
           with the account, check that it shows the same code as the request, then choose
           <strong>Yes, approve</strong> or <strong>No, deny</strong>; you can also remember that
-          passkey or Google account so the next device that uses it joins without asking. After a
-          deny, <strong>Make new devices always ask me</strong> switches to Ask me first.
+          passkey, Apple Account or Google account so the next device that uses it joins without
+          asking. After a deny, <strong>Make new devices always ask me</strong> switches to Ask me
+          first.
         </p>
         <p>
           The account page lists the <strong>Sign-ins on your account</strong> that the gateway has
@@ -1382,7 +1386,7 @@ omnesis.example.com {
         </p>
         <p>
           If you have an Omnesis account, you can instead choose
-          <strong>Sign in to Omnesis</strong>. Use Google or a passkey already linked to your
+          <strong>Sign in to Omnesis</strong>. Use Apple, Google or a passkey already linked to your
           account and choose your gateway. On a device you already use, approve the browser only if
           its code matches, then confirm the comparison in the extension. Signing in requests access
           only to the account and gateway hosts.

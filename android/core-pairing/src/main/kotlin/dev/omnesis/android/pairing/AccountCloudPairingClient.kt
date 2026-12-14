@@ -5,6 +5,7 @@ package dev.omnesis.android.pairing
 
 import dev.omnesis.android.transport.dto.GatewayPasskeyLocation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
@@ -67,6 +68,8 @@ class AccountCloudPairingClient(
     private val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
 
     @Serializable private data class Operation(val operationId: String, val ticket: String, val googleNonce: String, val expiresAt: Long, val salt: String = "")
+    @Serializable private data class BrowserOperation(val operationId: String, val ticket: String, val authorizeUrl: String, val code: String, val expiresAt: Long)
+    @Serializable private data class BrowserResult(val status: String, val expiresAt: Long)
     @Serializable private data class Discovery(val discoveryToken: String, val accountId: String, val expiresAt: Long, val credentialPublicKey: String? = null)
     @Serializable private data class Directory(val gateways: List<AccountGatewayChoice>, val nextCursor: String? = null)
     @Serializable private data class Selected(val binding: GoogleGatewayBinding, val accountId: String, val identityToken: String, val expiresAt: Long)
@@ -97,6 +100,46 @@ class AccountCloudPairingClient(
         intent = challenge; operation = value; enrollment = SignInEnrollment(key, nonce)
         stage.set("authenticating")
         return value.googleNonce
+    }
+
+    /**
+     * Android uses Apple's web flow. The browser receives only the relay launch ticket.
+     * Discovery alone never authorizes a join, even for an already pinned gateway.
+     */
+    suspend fun apple(challenge: CloudPairingChallenge, open: (String, String) -> Unit): List<AccountGatewayChoice> {
+        transition("new", "starting")
+        val key = withContext(Dispatchers.Default) { deviceKeys.loadOrCreate() }
+        val nonce = DeviceEnrollmentContract.enrollmentNonce(challenge.requestId, challenge.kind, challenge.name, challenge.secret, key.publicKey)
+        val op = decode<BrowserOperation>(request("/_relay/v3/desktop/start", buildJsonObject {
+            put("kind", "android"); put("name", challenge.name); put("nonce", nonce)
+            put("challenge", cloudDigestUrl(verifier.toByteArray(Charsets.UTF_8)))
+        }))
+        if (!uuid(op.operationId) || !opaque(op.ticket) || op.expiresAt <= now() || op.expiresAt > now() + 310) invalid()
+        if (!Regex("^[A-Z2-7]{4}-[A-Z2-7]{4}$").matches(op.code)) invalid()
+        val prefix = "$origin/_relay/v3/desktop/begin?operationId=${op.operationId}&ticket="
+        val ticket = op.authorizeUrl.removePrefix(prefix)
+        if (!op.authorizeUrl.startsWith(prefix) || !opaque(ticket) || ticket == op.ticket) invalid()
+        transition("starting", "verifying")
+        intent = challenge
+        enrollment = SignInEnrollment(key, nonce)
+        val body = buildJsonObject {
+            put("operationId", op.operationId); put("ticket", op.ticket); put("verifier", verifier)
+        }
+        open(op.authorizeUrl, op.code)
+        while (now() < op.expiresAt) {
+            val response = request("/_relay/v3/desktop/redeem", body)
+            val result = decode<BrowserResult>(response)
+            if (result.expiresAt <= now() || result.expiresAt > op.expiresAt) invalid()
+            when (result.status) {
+                "pending" -> delay(1000)
+                "approved" -> {
+                    proofExpiresAt = result.expiresAt
+                    return authenticated(response, op.expiresAt)
+                }
+                else -> invalid()
+            }
+        }
+        throw AccountPairingException(AccountPairingException.Reason.EXPIRED)
     }
 
     suspend fun google(idToken: String): List<AccountGatewayChoice> {
@@ -155,10 +198,10 @@ class AccountCloudPairingClient(
             throw error
         }
 
-    private suspend fun authenticated(response: String): List<AccountGatewayChoice> {
+    private suspend fun authenticated(response: String, expiresAt: Long = currentOperation().expiresAt / 1000): List<AccountGatewayChoice> {
         checkOpen()
         val session = decode<Discovery>(response)
-        if (!Regex("^[a-f0-9]{64}$").matches(session.accountId) || session.discoveryToken.isBlank() || session.discoveryToken.length > 4096 || session.expiresAt <= now() || session.expiresAt > currentOperation().expiresAt / 1000) invalid()
+        if (!Regex("^[a-f0-9]{64}$").matches(session.accountId) || session.discoveryToken.isBlank() || session.discoveryToken.length > 4096 || session.expiresAt <= now() || session.expiresAt > expiresAt) invalid()
         discovery = session
         val all = mutableListOf<AccountGatewayChoice>(); var cursor: String? = null
         do {
@@ -231,16 +274,16 @@ class AccountCloudPairingClient(
         val request = sent ?: run {
             val key = enrollment?.key ?: invalid()
             val nonce = enrollment?.nonce ?: invalid()
-            val relayProof = proof ?: invalid()
+            val relayProof = proof
             val identity = pending.challenge
             // Only a passkey sign-in is signed again on the gateway; a Google token is the app's own.
-            val signer = gatewayPasskey?.takeIf { relayProof.text("type") == "passkey" && offersPasskey(pinned, pending, it) }
+            val signer = gatewayPasskey?.takeIf { relayProof?.text("type") == "passkey" && offersPasskey(pinned, pending, it) }
             // The gateway commits to its part of the comparison code before it learns anything
             // about this request: the challenge is asked for with an empty body.
             val issued = decode<IssuedChallenge>(gatewayRequest(pinned, "${pending.origin}/devices/account/challenge", "{}", updateRequiredOn404 = true))
             val challenge = issued.challenge
             if (!opaque(challenge)) invalid()
-            val requireApproval = !verifiedWithoutRelay(pinned, pending)
+            val requireApproval = relayProof == null || !verifiedWithoutRelay(pinned, pending)
             // The join's passkey assertion answers this very challenge and names this device's
             // own enrollment nonce (TM-01): nothing the relay chose is signed for the gateway.
             val signIn = signer?.enrollment(challenge, issued.expiresAt, nonce) ?: relayProof
@@ -251,7 +294,7 @@ class AccountCloudPairingClient(
             val body = json.encodeToJsonElement(identity).jsonObject.toMutableMap().apply {
                 put("identityToken", JsonPrimitive(identityToken))
                 put("deviceKey", buildJsonObject { put("publicKey", key.publicKey); put("challenge", challenge); put("signature", signature) })
-                put("proof", signIn)
+                if (signIn != null) put("proof", signIn)
                 put("requireApproval", JsonPrimitive(requireApproval))
             }
             SentRequest(challenge, JsonObject(body).toString(), requireApproval)
@@ -342,6 +385,12 @@ class AccountCloudPairingClient(
     private fun uuid(value: String) = runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
     private fun invalid(): Nothing = throw AccountPairingException(AccountPairingException.Reason.INVALID_RESPONSE)
     companion object {
+        suspend fun appleAvailable(relayOrigin: String, transport: CloudPairingTransport = CloudPairingHTTP()): Boolean =
+            transport.use {
+                val body = it.request(exactOrigin(relayOrigin) + "/_relay/account/api/session")
+                Json.parseToJsonElement(body).jsonObject["appleAvailable"] == JsonPrimitive(true)
+            }
+
         private const val PROOF_LIFETIME_SECONDS = 600L
         /** How far the relay's `issuedAt` may be from this phone's clock. */
         private const val ISSUED_AT_TOLERANCE_SECONDS = 60L

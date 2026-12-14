@@ -21,7 +21,13 @@ import { readOrCreateGatewayOwnerKey, type registerGatewayKey } from "./gateway-
 import { readPrivateJson } from "./google-credentials.js";
 import { gatewayCredentialOptions } from "./gateway-secret-storage.js";
 import { installationRelayUrl } from "./installation-relay.js";
-import { accountId, googleIdentityProvider, type IdentityProvider } from "./identity.js";
+import {
+  accountId,
+  appleIdentityProvider,
+  officialAppleClients,
+  googleIdentityProvider,
+  type IdentityProvider,
+} from "./identity.js";
 import { CloudRelayManagementFailure } from "./management.js";
 import { RelayError } from "./tunnels.js";
 import { EnrollmentChallenges } from "./enrollment-challenges.js";
@@ -97,8 +103,9 @@ const choices = {
    */
   declinedPasskeys: z.array(z.string().max(2048)).max(MAX_DECLINED_PASSKEYS).default([]),
   /**
-   * Google pins the owner removed on this gateway. A passkey's countersignature never pins
-   * these again; only approving a device that signed in with that Google account does.
+   * Federated pins the owner removed on this gateway. Google and Apple subjects are hashed with
+   * their issuer, so they share this persisted list. A passkey's countersignature never pins
+   * these again; only approving a device that signed in with that account does.
    */
   declinedGoogle: z.array(digest).max(MAX_DECLINED_PASSKEYS).default([]),
   /**
@@ -194,11 +201,13 @@ function unknownPasskey(
 /** Every sign-in a listing names, by the name a countersignature and the withdrawn set use. */
 function listedSignIns(listing: {
   google: readonly string[];
+  apple?: readonly string[];
   passkeys: readonly { id: string; publicKey: string }[];
 }): Map<string, SignInPin> {
   const listed = new Map<string, SignInPin>();
-  for (const id of listing.google)
-    listed.set(signInDigest({ type: "google", id }), { type: "google", id, addedAt: 0 });
+  for (const type of ["apple", "google"] as const)
+    for (const id of listing[type] ?? [])
+      listed.set(signInDigest({ type, id }), { type, id, addedAt: 0 });
   for (const { id, publicKey } of listing.passkeys)
     listed.set(signInDigest({ type: "passkey", id, publicKey }), {
       type: "passkey",
@@ -222,7 +231,7 @@ function confirmedId(record: Extract<Record, { linked: true }>, signIn: SignInPi
 
 /** Whether the owner removed `signIn` on this gateway, so no evidence pins it here again. */
 function declined(record: Extract<Record, { linked: true }>, signIn: SignInPin): boolean {
-  return (signIn.type === "google" ? record.declinedGoogle : record.declinedPasskeys).includes(
+  return (signIn.type !== "passkey" ? record.declinedGoogle : record.declinedPasskeys).includes(
     signIn.id,
   );
 }
@@ -278,6 +287,7 @@ export class GatewayAccountLink {
     label?: string;
     createdAt?: number;
   }[] = [];
+  private listedApple = false;
   private acknowledged: string[] = [];
   private unreadable = false;
   constructor(
@@ -293,6 +303,7 @@ export class GatewayAccountLink {
       /** The public TLS key devices sign for. */
       spkiFingerprint?(): string | undefined;
       google?(): IdentityProvider | undefined;
+      apple?(): IdentityProvider | undefined;
       /** Test seam: production always trusts the compiled-in official Google clients. */
       googleTrust?(): GoogleBrowserTrust;
     },
@@ -300,7 +311,9 @@ export class GatewayAccountLink {
     this.browser =
       options.browser ??
       new ManagedAccountBrowser({ ...options, accountId: () => this.verifiedAccountId() });
+    const apple = appleIdentityProvider(Object.values(officialAppleClients));
     this.verifier = new GatewaySignInVerifier({
+      apple: options.apple ?? (() => apple),
       google: () => (options.google ?? (() => this.googleIdentity()))(),
       relayOrigin: () => bindingOrigin(installationRelayUrl(options.env())!).origin,
       passkeyOrigins: () => [
@@ -666,6 +679,7 @@ export class GatewayAccountLink {
       },
       passkeyApproval: () => this.passkeyApproval(),
       accountPasskey: () => this.knownPasskeys().length > 0,
+      accountApple: () => this.listedApple,
       signInPasskeys: () => this.knownPasskeys(),
       verifyApproval: (proof, binding) => this.verifyConfirmed("approve-request", proof, binding),
       stepUpRequired: () => this.confirmedSignIns().some((value) => value.type === "passkey"),
@@ -815,8 +829,8 @@ export class GatewayAccountLink {
   /**
    * A sign-in made on the relay's account page or in an app. It is trusted only when no relay page
    * could have made it and the owner confirmed it on this gateway: a passkey assertion from the
-   * official Android app with a confirmed passkey, or a Google token an official app presented
-   * for a confirmed Google account. Anything else verified may wait for a person.
+   * official Android app with a confirmed passkey, or a federated token an official app presented
+   * for a confirmed account. Anything else verified may wait for a person.
    */
   private async verifyProof(proof: SignInProof, nonce: string, key: string | undefined) {
     const confirmed = this.confirmedSignIns();
@@ -838,9 +852,9 @@ export class GatewayAccountLink {
   /** Whether `signIn` is one the owner confirmed here, made where no relay page could make it. */
   private confirmed(signIn: VerifiedSignIn): boolean {
     const confirmed = this.confirmedSignIns();
-    return signIn.pin.type === "google"
-      ? signIn.channel === "native-google" &&
-          confirmed.some((value) => value.type === "google" && value.id === signIn.pin.id)
+    return signIn.pin.type !== "passkey"
+      ? signIn.channel === `native-${signIn.pin.type}` &&
+          confirmed.some((value) => value.type === signIn.pin.type && value.id === signIn.pin.id)
       : signIn.channel === "android-app" &&
           confirmed.some(
             (value) =>
@@ -957,8 +971,8 @@ export class GatewayAccountLink {
   /**
    * Whether approving a held request may also confirm its sign-in. Only a sign-in no relay page
    * could have made can be confirmed this way: a passkey on this gateway's page or in the Android
-   * app, or a Google token an official app presented. It must also be the linked account's: the
-   * account lists that Google account, or that passkey id with that key. A sign-in made on a relay
+   * app, or a federated token an official app presented. It must also be the linked account's: the
+   * account lists that federated identity, or that passkey id with that key. A sign-in made on a relay
    * page is confirmed on this gateway's page instead.
    */
   async canTrust(signIn: VerifiedSignIn): Promise<boolean> {
@@ -966,7 +980,8 @@ export class GatewayAccountLink {
       signIn.trusted ||
       this.verifiedAccountId() === undefined ||
       signIn.channel === "relay-page" ||
-      signIn.channel === "web-google"
+      signIn.channel === "web-google" ||
+      signIn.channel === "web-apple"
     )
       return false;
     const current = await this.browser.credentials?.(this.abort.signal).catch((error: unknown) => {
@@ -979,8 +994,8 @@ export class GatewayAccountLink {
     )
       return false;
     const pin = signIn.pin;
-    return pin.type === "google"
-      ? current.google.includes(pin.id)
+    return pin.type !== "passkey"
+      ? current[pin.type]?.includes(pin.id) === true
       : current.passkeys.some((value) => value.id === pin.id && value.publicKey === pin.publicKey);
   }
   /**
@@ -1013,8 +1028,13 @@ export class GatewayAccountLink {
     const at = Math.floor(Date.now() / 1000);
     const pin = signIn.pin;
     const confirmation: ConfirmedSignIn =
-      pin.type === "google"
-        ? { type: "google", id: pin.id, at, via: "native-google-approval" }
+      pin.type !== "passkey"
+        ? {
+            type: pin.type,
+            id: pin.id,
+            at,
+            via: pin.type === "apple" ? "native-apple-approval" : "native-google-approval",
+          }
         : {
             type: "passkey",
             id: pin.id,
@@ -1042,7 +1062,7 @@ export class GatewayAccountLink {
   }
   /**
    * Stops trusting a sign-in and declines it. A sign-in this gateway does not trust can be declined
-   * in advance by the id another gateway lists for it, so no evidence ever pins it here: a Google
+   * in advance by the id another gateway lists for it, so no evidence ever pins it here: a federated
    * subject digest, or a passkey id. Not knowing which, an id that could be either is declined as
    * both. Only approving a device that signed in with it lifts the decline.
    */
@@ -1052,9 +1072,9 @@ export class GatewayAccountLink {
       throw new CloudRelayManagementFailure(400, "configuration-invalid");
     const removed = record.trustedSignIns.filter((value) => value.id === id);
     const passkey = removed.length > 0 ? removed.some((value) => value.type === "passkey") : true;
-    const google =
+    const federated =
       removed.length > 0
-        ? removed.some((value) => value.type === "google")
+        ? removed.some((value) => value.type !== "passkey")
         : digest.safeParse(id).success;
     const decline = (list: string[], add: boolean) =>
       add ? [...list.filter((value) => value !== id), id].slice(-MAX_DECLINED_PASSKEYS) : list;
@@ -1064,7 +1084,7 @@ export class GatewayAccountLink {
         trustedSignIns: record.trustedSignIns.filter((value) => value.id !== id),
         confirmedSignIns: record.confirmedSignIns.filter((value) => value.id !== id),
         declinedPasskeys: decline(record.declinedPasskeys, passkey),
-        declinedGoogle: decline(record.declinedGoogle, google),
+        declinedGoogle: decline(record.declinedGoogle, federated),
       },
       this.abort.signal,
       record,
@@ -1142,6 +1162,7 @@ export class GatewayAccountLink {
     );
     this.bound = true;
     this.listedPasskeys = [];
+    this.listedApple = false;
     this.lastError = undefined;
   }
   /**
@@ -1197,16 +1218,13 @@ export class GatewayAccountLink {
    */
   private async syncCredentials(signal: AbortSignal): Promise<void> {
     const record = this.record;
-    if (
-      !record?.linked ||
-      !this.bound ||
-      record.trustedSignIns.length + record.confirmedSignIns.length === 0
-    )
-      return;
+    if (!record?.linked || !this.bound) return;
     const current = await this.browser.credentials?.(signal);
     // A listing for another account says nothing about this one.
     if (!current || (current.accountId !== undefined && current.accountId !== record.accountId))
       return;
+    if (record !== this.record) return;
+    this.listedApple = Boolean(current.apple?.length);
     this.listedPasskeys = current.passkeys.map(({ id, publicKey, label, createdAt }) => ({
       id,
       publicKey,
@@ -1436,6 +1454,7 @@ export class GatewayAccountLink {
       );
       this.bound = true;
       this.listedPasskeys = [];
+      this.listedApple = false;
       this.lastError = undefined;
     } catch {
       this.lastError = "account-link-failed";

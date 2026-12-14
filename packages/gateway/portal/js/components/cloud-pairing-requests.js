@@ -31,6 +31,7 @@ function kindLabels() {
 }
 function signInLabels() {
   return {
+    apple: t("access.pairingReq.signIn.apple"),
     google: t("access.pairingReq.signIn.google"),
     passkey: t("access.pairingReq.signIn.passkey"),
   };
@@ -136,6 +137,7 @@ export function CloudPairingRequest({
   const approving = request.status === "approving";
   const waiting = (pending || approving) && !expired;
   const locked = busy || approving;
+  const apple = request.signIn === "apple";
   const google = request.signIn === "google";
   const email = google ? request.signInEmail : undefined;
   const meta = [
@@ -179,11 +181,11 @@ export function CloudPairingRequest({
               onChange=${(event) => setChoice(event.target.checked)}
             />
             <span
-              >${google ? t("access.pairingReq.rememberGoogle") : t("access.pairingReq.rememberPasskey")}
+              >${apple ? t("access.pairingReq.rememberApple") : google ? t("access.pairingReq.rememberGoogle") : t("access.pairingReq.rememberPasskey")}
               ${email && html`<strong class="cloud-pairing-email">${email}</strong>`}
               <small
                 >${
-                  google
+                  apple ? t("access.pairingReq.rememberAppleHint") : google
                     ? t("access.pairingReq.rememberGoogleHint")
                     : t("access.pairingReq.rememberPasskeyHint")
                 }</small

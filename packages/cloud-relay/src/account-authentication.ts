@@ -5,12 +5,12 @@ import { accountId, type IdentityProvider, type RelaySessions } from "./identity
 import { bindingOrigin } from "./gateway-binding.js";
 import { RelayError } from "./tunnels.js";
 import { NoAccount, type AccountAdmission } from "./account-admission.js";
-import type { GoogleSignupIdentity } from "./gateway-signup.js";
+import type { FederatedSignupIdentity } from "./gateway-signup.js";
 import type { OmnesisAccounts } from "./omnesis-accounts.js";
 
-/** Decided after Google verifies the token, for callers whose policy depends on who signed in. */
-export type GoogleAdmission =
-  AccountAdmission | ((google: GoogleSignupIdentity) => AccountAdmission);
+/** Decided after verifying the provider token, for callers whose policy depends on who signed in. */
+export type FederatedAdmission =
+  AccountAdmission | ((identity: FederatedSignupIdentity) => AccountAdmission);
 
 /** Credential changes require a recent proof of account ownership. */
 export function accountCredentialsRequireSignIn(authTime: number): boolean {
@@ -32,6 +32,7 @@ export class AccountAuthentication {
     private readonly legacyAdmission?: (
       identities: readonly string[],
     ) => AccountAdmission | undefined,
+    private readonly apple?: IdentityProvider,
   ) {
     this.origin = bindingOrigin(origin).origin;
   }
@@ -63,7 +64,7 @@ export class AccountAuthentication {
     token: string,
     nonce: string,
     linkSession?: string,
-    admission?: GoogleAdmission,
+    admission?: FederatedAdmission,
   ) {
     return this.issueSession(
       await this.googleAccount(token, nonce, linkSession, admission),
@@ -76,42 +77,92 @@ export class AccountAuthentication {
     token: string,
     nonce: string,
     linkSession?: string,
-    admission?: GoogleAdmission,
+    admission?: FederatedAdmission,
+  ) {
+    return this.federatedAccount("google", token, nonce, linkSession, admission);
+  }
+
+  async appleSignIn(
+    token: string,
+    nonce: string,
+    linkSession?: string,
+    admission?: FederatedAdmission,
+  ) {
+    return this.issueSession(
+      await this.appleAccount(token, nonce, linkSession, admission),
+      "apple",
+    );
+  }
+
+  async appleAccount(
+    token: string,
+    nonce: string,
+    linkSession?: string,
+    admission?: FederatedAdmission,
+  ) {
+    return this.federatedAccount("apple", token, nonce, linkSession, admission);
+  }
+
+  private async federatedAccount(
+    provider: "apple" | "google",
+    token: string,
+    nonce: string,
+    linkSession?: string,
+    admission?: FederatedAdmission,
   ) {
     this.assertOpen();
-    if (!this.google) throw new RelayError(503, "Google sign-in is not configured");
+    const verifier = provider === "apple" ? this.apple : this.google;
+    if (!verifier)
+      throw new RelayError(
+        503,
+        provider === "apple"
+          ? "Apple sign-in is not configured"
+          : "Google sign-in is not configured",
+      );
     const linking =
       linkSession === undefined ? undefined : await this.authenticate(linkSession, true);
-    const identity = await this.google.verify(token, nonce);
+    const identity = await verifier.verify(token, nonce);
     this.assertOpen();
     if (
-      !["https://accounts.google.com", "accounts.google.com"].includes(identity.issuer) ||
+      (provider === "apple"
+        ? identity.issuer !== "https://appleid.apple.com"
+        : !["https://accounts.google.com", "accounts.google.com"].includes(identity.issuer)) ||
       identity.expiresAt <= Math.floor(Date.now() / 1000)
     )
-      throw new RelayError(400, "Google account proof refused");
-    const normalized = { ...identity, issuer: "https://accounts.google.com" };
+      throw new RelayError(
+        400,
+        provider === "apple" ? "Apple account proof refused" : "Google account proof refused",
+      );
+    const normalized =
+      provider === "apple" ? identity : { ...identity, issuer: "https://accounts.google.com" };
     const digest = accountId(normalized);
-    const legacy = [digest, accountId({ ...identity, issuer: "accounts.google.com" })];
+    const legacy =
+      provider === "apple"
+        ? []
+        : [digest, accountId({ ...identity, issuer: "accounts.google.com" })];
     let account: string;
     if (linking) {
       // Provider verification may suspend while another request revokes this session.
       await this.authenticate(linkSession!, true);
-      this.accounts.linkFederated(linking.accountId, "google", digest, linking.version);
+      this.accounts.linkFederated(linking.accountId, provider, digest, linking.version);
       account = linking.accountId;
     } else {
-      const existing = this.accounts.federatedAccount("google", digest);
+      const existing = this.accounts.federatedAccount(provider, digest);
       const decided =
         typeof admission === "function" ? admission({ account: existing }) : admission;
       this.assertOpen();
       if (existing) account = existing;
       else {
-        const authority = decided ?? this.legacyAdmission?.(legacy);
+        const authority =
+          decided ?? (provider === "google" ? this.legacyAdmission?.(legacy) : undefined);
         if (!authority) throw new NoAccount();
-        account = this.accounts.signInFederated("google", digest, authority);
+        account = this.accounts.signInFederated(provider, digest, authority);
       }
     }
-    this.accounts.bindGoogleAliases(digest, legacy);
-    this.onGoogleSignIn?.(account, legacy);
+    if (provider === "google") {
+      this.accounts.bindGoogleAliases(digest, legacy);
+      this.onGoogleSignIn?.(account, legacy);
+    }
     return { accountId: account, version: this.accounts.sessionVersion(account)! };
   }
 
@@ -132,7 +183,7 @@ export class AccountAuthentication {
 
   private async issueSession(
     account: { accountId: string; version: number },
-    method: "google" | "passkey",
+    method: "google" | "apple" | "passkey",
   ) {
     this.assertOpen();
     const session = await this.sessions.issueAccountSession(account, method, this.origin);

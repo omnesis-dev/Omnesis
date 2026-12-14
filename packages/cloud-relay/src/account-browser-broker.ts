@@ -64,6 +64,7 @@ export class AccountBrowserBroker implements AccountOperationBroker {
       unlinkAccount(owner: string): void;
       accountCredentials(account: string): {
         google: string[];
+        apple?: string[];
         passkeys: {
           id: string;
           publicKey: string;
@@ -304,17 +305,18 @@ export class AccountBrowserBroker implements AccountOperationBroker {
    * countersignatures, labels and creation times go only to a gateway that sends
    * `ACCOUNT_CREDENTIALS_EVIDENCE` (`lenient`): such a gateway drops fields it doesn't know,
    * whereas one from before that header parses each passkey strictly and would refuse the whole
-   * listing.
+   * listing. The Apple credential list is likewise only sent to lenient readers.
    */
   credentials(owner: AccountBrowserOwner, options: { lenient?: boolean } = {}) {
     if (this.closed) throw new RelayError(503, "Account browser is unavailable");
     this.assertOwner(owner);
     const accountId = this.options.linkedAccount(owner.ownerAccountId);
     if (!accountId) throw new RelayError(404, "This gateway is not linked to an account");
-    const { google, passkeys } = this.options.accountCredentials(accountId);
+    const { google, apple, passkeys } = this.options.accountCredentials(accountId);
     return {
       accountId,
       google,
+      ...(options.lenient && apple ? { apple } : {}),
       passkeys: options.lenient
         ? passkeys
         : passkeys.map(({ id, publicKey, endorsement }) => ({

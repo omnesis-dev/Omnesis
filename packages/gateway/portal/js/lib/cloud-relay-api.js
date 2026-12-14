@@ -251,7 +251,7 @@ export function accountAuthorizationUrl(value, installationRelayUrl, method) {
   )
     throw new Error("Omnesis account sign-in is unavailable.");
   if (method !== undefined) {
-    if (method !== "google" && method !== "passkey")
+    if (method !== "google" && method !== "apple" && method !== "passkey")
       throw new Error("Omnesis account sign-in is unavailable.");
     url.searchParams.set("method", method);
   }

@@ -2,7 +2,23 @@
 // Copyright (c) 2026 Adrien Conrath
 
 #if canImport(SwiftUI) && canImport(UIKit)
+import AuthenticationServices
 import SwiftUI
+
+/// Use the system control, while allowing the coordinator to bind the request to this phone first.
+@available(iOS 17.0, *)
+struct AppleAccountButton: UIViewRepresentable {
+    let action: () -> Void
+
+    func makeUIView(context _: Context) -> ASAuthorizationAppleIDButton {
+        let button = ASAuthorizationAppleIDButton(type: .signIn, style: .whiteOutline)
+        button.cornerRadius = 8
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_: ASAuthorizationAppleIDButton, context _: Context) {}
+}
 
 /// The one shape every sign-in button has: the same rounded rectangle, icon box, type and
 /// padding, so two of them stacked are the same height and width. Each keeps its own colours.

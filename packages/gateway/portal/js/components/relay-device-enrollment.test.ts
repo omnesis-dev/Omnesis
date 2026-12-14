@@ -65,6 +65,14 @@ test("the device details show the sign-in and its id, and nothing without one", 
   expect(host.textContent).toContain("Joined by signing in with a passkey");
   expect(host.querySelector("code")?.textContent).toBe("pk-1");
   await act(async () => {
+    render(
+      h(DeviceSignIn, { enrollment: { method: "approved", signIn: "apple", signInId: "b".repeat(64) } }),
+      host,
+    );
+  });
+  expect(host.textContent).toContain("Joined by signing in with Apple");
+  expect(host.querySelector("code")?.textContent).toBe("b".repeat(64));
+  await act(async () => {
     render(h(DeviceSignIn, { enrollment: { method: "automatic", signIn: "passkey" } }), host);
   });
   expect(host.textContent).toBe("");

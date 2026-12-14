@@ -33,12 +33,13 @@ export class DesktopAccountHttp {
       "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     );
     if (req.url!.length > 2048) throw new RelayError(414, "Desktop sign-in URL is too large");
-    if (url.pathname === "/_relay/v3/desktop/complete") {
+    const android = url.pathname === "/_relay/v3/desktop/return-to-app";
+    if (android || url.pathname === "/_relay/v3/desktop/complete") {
       if (req.method !== "GET") throw new RelayError(405, "Method not allowed");
       if (url.search) throw new RelayError(400, "Invalid desktop completion URL");
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omnesis account</title><link rel="stylesheet" href="/_relay/account/style.css"></head><body><main>${brand}<h1>You're signed in to your Omnesis account</h1><p>Return to Omnesis in your terminal to choose a gateway. Because this sign-in did not finish on that machine, the gateway will ask you to approve it on your phone or another paired device. You can close this page.</p><p><a href="/_relay/account">Manage sign-in methods</a></p></main></body></html>`,
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omnesis account</title><link rel="stylesheet" href="/_relay/account/style.css"></head><body><main>${brand}<h1>You're signed in to your Omnesis account</h1><p>${android ? "Close this tab to return to the Omnesis app and choose a gateway. Approve the request on a paired device." : "Return to Omnesis in your terminal to choose a gateway. Because this sign-in did not finish on that machine, the gateway will ask you to approve it on your phone or another paired device. You can close this page."}</p><p><a href="/_relay/account">Manage sign-in methods</a></p></main></body></html>`,
       );
       return true;
     }

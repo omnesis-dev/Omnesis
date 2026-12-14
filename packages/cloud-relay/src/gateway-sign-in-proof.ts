@@ -20,7 +20,7 @@ import {
 } from "./device-enrollment.js";
 import { bindingOrigin } from "./gateway-binding.js";
 import { verifiedGoogleEmail } from "./google-email.js";
-import { accountId, type IdentityProvider } from "./identity.js";
+import { accountId, officialAppleClients, type IdentityProvider } from "./identity.js";
 
 /** A proof older than this is refused even when its signature still verifies. */
 export const SIGN_IN_PROOF_MAX_AGE_SECONDS = 600;
@@ -46,7 +46,7 @@ export type TrustedSignInSource = z.infer<typeof trustedSignInSourceSchema>;
 export const trustedSignInSchema = z.discriminatedUnion("type", [
   z
     .object({
-      type: z.literal("google"),
+      type: z.enum(["google", "apple"]),
       id: z.string().regex(/^[a-f0-9]{64}$/),
       addedAt: z.number().int().positive(),
       source: trustedSignInSourceSchema,
@@ -84,6 +84,7 @@ export type SignInPin = TrustedSignIn extends infer T
  *   page can produce).
  * - `native-google-approval`: the owner approved a device that signed in with Google in an
  *   official app, comparing its code.
+ * - `native-apple-approval`: the owner approved the official iOS app’s Apple sign-in.
  * - `admin-app-google`: an already paired admin app signed in with Google over its pinned
  *   connection.
  */
@@ -91,6 +92,7 @@ export const confirmedSignInViaSchema = z.enum([
   "gateway-origin",
   "android-app",
   "native-google-approval",
+  "native-apple-approval",
   "admin-app-google",
 ]);
 export type ConfirmedSignInVia = z.infer<typeof confirmedSignInViaSchema>;
@@ -104,7 +106,7 @@ const MAX_SIGNATURE_COUNTER = 0xffff_ffff;
 export const confirmedSignInSchema = z.discriminatedUnion("type", [
   z
     .object({
-      type: z.literal("google"),
+      type: z.enum(["google", "apple"]),
       id: z.string().regex(/^[a-f0-9]{64}$/),
       at: z.number().int().positive(),
       via: confirmedSignInViaSchema,
@@ -138,9 +140,17 @@ export type ConfirmedSignIn = z.infer<typeof confirmedSignInSchema>;
  * - `android-app`: a passkey assertion from the official Android app.
  * - `native-google`: a Google token presented by an official native app client (`azp`).
  * - `web-google`: any other Google token, which a web page could have requested.
+ * - `native-apple`: Apple issued the token for the official iOS bundle.
+ * - `web-apple`: Apple issued the token for a Services ID.
  */
 export type SignInChannel =
-  "relay-page" | "gateway-origin" | "android-app" | "native-google" | "web-google";
+  | "relay-page"
+  | "gateway-origin"
+  | "android-app"
+  | "native-google"
+  | "web-google"
+  | "native-apple"
+  | "web-apple";
 
 /** The official app clients whose Google tokens count as native (see `GoogleBrowserTrust`). */
 export interface NativeGoogleClients {
@@ -150,7 +160,7 @@ export interface NativeGoogleClients {
 
 /** A proof the gateway checked itself. `trusted` says whether a local pin vouches for its signer. */
 export interface VerifiedSignIn {
-  type: "google" | "passkey";
+  type: "google" | "apple" | "passkey";
   id: string;
   trusted: boolean;
   channel: SignInChannel;
@@ -170,6 +180,7 @@ export interface VerifiedSignIn {
 export interface SignInVerifierOptions {
   /** Audiences come from this installation's registry, never from the relay. */
   google(): IdentityProvider | undefined;
+  apple?(): IdentityProvider | undefined;
   relayOrigin(): string;
   /** Android origins from this installation's registry; the relay origin is always included. */
   passkeyOrigins(): readonly string[];
@@ -256,6 +267,7 @@ export class GatewaySignInVerifier {
     if (
       !parsed.success ||
       parsed.data.type === "passkey-registration" ||
+      parsed.data.type === "apple" ||
       (parsed.data.type === "passkey" && parsed.data.credential.id === passkey.id)
     )
       return false;
@@ -263,7 +275,7 @@ export class GatewaySignInVerifier {
     try {
       const verified =
         parsed.data.type === "google"
-          ? await this.google(parsed.data, nonce, trusted, true)
+          ? await this.federated(parsed.data, nonce, trusted, true)
           : await this.passkey(parsed.data, nonce, undefined, trusted, true);
       return verified?.trusted === true;
     } catch {
@@ -278,7 +290,13 @@ export class GatewaySignInVerifier {
    */
   endorsementSigner(input: unknown): { type: "google" | "passkey"; id: string } | undefined {
     const parsed = signInProofSchema.safeParse(input);
-    if (!parsed.success || parsed.data.type === "passkey-registration") return undefined;
+    // Apple tokens are transient and never serve as saved endorsements.
+    if (
+      !parsed.success ||
+      parsed.data.type === "passkey-registration" ||
+      parsed.data.type === "apple"
+    )
+      return undefined;
     if (parsed.data.type === "passkey") return { type: "passkey", id: parsed.data.credential.id };
     try {
       const subject = decodeJwt(parsed.data.idToken).sub;
@@ -340,18 +358,19 @@ export class GatewaySignInVerifier {
     credentialPublicKey: string | undefined,
   ): Promise<VerifiedSignIn | undefined> {
     const trusted = this.options.trusted();
-    if (proof.type === "google") return this.google(proof, nonce, trusted);
+    if (proof.type === "google" || proof.type === "apple")
+      return this.federated(proof, nonce, trusted);
     if (proof.type === "passkey") return this.passkey(proof, nonce, credentialPublicKey, trusted);
     return this.registration(proof, nonce);
   }
 
-  private async google(
-    proof: Extract<SignInProof, { type: "google" }>,
+  private async federated(
+    proof: Extract<SignInProof, { type: "google" | "apple" }>,
     nonce: string,
     trusted: readonly TrustedSignIn[],
     anyAge = false,
   ): Promise<VerifiedSignIn | undefined> {
-    const provider = this.options.google();
+    const provider = proof.type === "apple" ? this.options.apple?.() : this.options.google();
     if (!provider) return undefined;
     const issuedAt = decodeJwt(proof.idToken).iat;
     if (issuedAt === undefined || !this.fresh(issuedAt, anyAge)) return undefined;
@@ -360,6 +379,19 @@ export class GatewaySignInVerifier {
       googleProofNonce(proof.salt, nonce),
       anyAge ? { at: issuedAt } : undefined,
     );
+    if (proof.type === "apple") {
+      if (identity.issuer !== "https://appleid.apple.com") return undefined;
+      const id = accountId(identity);
+      // Only the app bundle is native. A web Services ID can never confirm a device.
+      return {
+        type: "apple",
+        id,
+        trusted: trusted.some((value) => value.type === "apple" && value.id === id),
+        channel:
+          decodeJwt(proof.idToken).aud === officialAppleClients.ios ? "native-apple" : "web-apple",
+        pin: { type: "apple", id, addedAt: this.now() },
+      };
+    }
     const id = accountId({ ...identity, issuer: "https://accounts.google.com" });
     const email = verifiedGoogleEmail(proof.idToken);
     return {

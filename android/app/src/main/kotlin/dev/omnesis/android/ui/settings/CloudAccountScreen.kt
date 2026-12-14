@@ -128,10 +128,10 @@ import javax.inject.Inject
  * here. The session extra is the whole Custom Tabs contract a caller without a warmed-up
  * session needs; a browser that does not offer Custom Tabs opens the address as a normal tab.
  */
-internal fun openInCustomTab(context: Context, url: String) {
+internal fun openInCustomTab(context: Context, url: String): Boolean {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
-    runCatching { context.startActivity(intent) }
+    return runCatching { context.startActivity(intent) }.isSuccess
 }
 
 @HiltViewModel

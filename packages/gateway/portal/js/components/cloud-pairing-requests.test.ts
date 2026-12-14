@@ -88,6 +88,14 @@ async function showRequests() {
   });
 }
 const QUESTION = `Does ${request.name} show this code?`;
+test("Apple approval names the provider without suggesting an email or opting into trust", async () => {
+  await show({ ...request, signIn: "apple", canTrustSignIn: true, signInEmail: "ignored@example.org" });
+  expect(host.textContent).toContain("signed in with Apple");
+  expect(host.textContent).toContain("Remember this Apple Account");
+  expect(host.textContent).not.toContain("ignored@example.org");
+  expect(isOn(remember())).toBe(false);
+});
+
 test("the card asks about the device, shows the gateway's code as sent, and approves in one action", async () => {
   const refreshed = await show();
   // The device, what it is, the question, the code and the two answers. Nothing else.

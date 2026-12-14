@@ -3465,3 +3465,51 @@ test("extension sign-in explains independent gateway approval without claiming s
   expect(f.document.getElementById("account-root")!.textContent).not.toContain("different device");
   expect(f.button("Continue on this device")).toBeDefined();
 });
+
+test("Apple sign-in and linking open distinct local requests only when enabled", async () => {
+  const login = setup();
+  login.session({ ...signedOut, appleAvailable: true });
+  installAccountUI();
+  await login.wait("Sign in with Apple");
+  login.button("Sign in with Apple").click();
+  expect(login.location.assign).toHaveBeenCalledWith(
+    "https://relay.example.test/_relay/apple/start",
+  );
+  const link = setup();
+  link.session({ ...authenticated, appleAvailable: true });
+  installAccountUI();
+  await link.wait("Link Apple");
+  link.button("Link Apple").click();
+  expect(link.location.assign).toHaveBeenCalledWith(
+    "https://relay.example.test/_relay/apple/start?link=1",
+  );
+  const linked = setup();
+  linked.location.search = "?linked=apple";
+  linked.session({
+    ...authenticated,
+    appleAvailable: true,
+    credentials: { ...authenticated.credentials, federated: [{ ...google, provider: "apple" }] },
+  });
+  installAccountUI();
+  await linked.wait("Apple linked. You can now sign in with Apple.");
+  expect(linked.button("Link Apple")).toBeUndefined();
+  expect(linked.button("Remove").disabled).toBe(false);
+});
+
+test("an existing Google session confirms ownership before linking Apple", async () => {
+  const f = setup();
+  f.session({
+    ...authenticated,
+    appleAvailable: true,
+    credentialsRequireSignIn: true,
+    credentials: { passkeys: [], federated: [google] },
+  });
+  installAccountUI();
+  await f.wait("Link Apple");
+  f.button("Link Apple").click();
+  await f.wait("Confirm with Google");
+  f.button("Confirm with Google").click();
+  expect(f.location.assign).toHaveBeenCalledWith(
+    "https://relay.example.test/_relay/web/start?then=link-provider",
+  );
+});

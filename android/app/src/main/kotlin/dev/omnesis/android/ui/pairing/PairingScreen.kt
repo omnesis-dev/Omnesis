@@ -114,6 +114,7 @@ fun PairingScreen(
         onConfirmPending = vm::confirmPending,
         onShowSignInChoices = vm::showSignInChoices,
         onGoogleSignIn = { vm.startGoogle(context) },
+        onAppleSignIn = { vm.startApple(context) },
         onPasskeySignIn = { vm.startPasskey(context) },
         onChooseGateway = vm::chooseAccountGateway,
         onAccountPair = vm::finishAccountPairing,
@@ -144,6 +145,7 @@ fun PairingContent(
     onChooseGateway: (String) -> Unit = {},
     onOpenTailscale: () -> Unit = {},
     onRetryTailnet: () -> Unit = {},
+    onAppleSignIn: () -> Unit = {},
 ) {
     val c = OmTheme.colors
     Scaffold(
@@ -202,6 +204,7 @@ fun PairingContent(
                     AccountCloudPairingPane(
                         account, state.googleAvailable, state.passkeyAvailable, onGoogleSignIn, onPasskeySignIn, onChooseGateway, onAccountPair,
                         onShowScanner, onShowManual, onCancel = onBack, choosingSignIn = state.choosingSignIn, onSignIn = onShowSignInChoices,
+                        onApple = onAppleSignIn.takeIf { state.appleAvailable },
                     )
                 }
             }

@@ -331,17 +331,16 @@
           <li>
             <strong>What the relay stores.</strong> A random account identifier; for each passkey,
             its public key, the label shown for it, and when it was added and last used (the
-            passkey's private key never leaves your device or password manager); for a Google
-            sign-in, a one-way digest of your Google account's identifier, not your name, email
-            address, or profile; the names of the gateways you connect and the relay address of
-            each; the version of the terms you accepted and when; and your sign-in sessions until
+            passkey's private key never leaves your device or password manager); for an Apple or
+            Google sign-in, a one-way digest of the provider’s account identifier, not your name,
+            email address, or profile; the names of the gateways you connect and the relay address
+            of each; the version of the terms you accepted and when; and your sign-in sessions until
             they expire.
           </li>
           <li>
-            <strong>Email.</strong> The relay does not store your email address. When sign-up is by
-            invitation only, the relay asks Google for the email address of the Google account you
-            sign up with and uses it once, to ask Google whether it belongs to the invitation group.
-            It is not kept.
+            <strong>Email.</strong> The relay does not store your email address. Sign in with Apple
+            does not request your name or email address. To use Apple on an existing account, link
+            it while signed in.
           </li>
           <li>
             <strong>Your gateway's content.</strong> The relay never receives your indexed data,
@@ -358,7 +357,7 @@
             <strong>Cloudflare.</strong> <code>relay.omnesis.app</code> is served through
             Cloudflare, which processes requests to it, including the account pages you sign in on,
             under Cloudflare's privacy policy. Google processes a Google sign-in under Google's
-            terms.
+            terms. Apple processes an Apple sign-in under Apple's terms.
           </li>
           <li>
             <strong>Gateway address setup.</strong> The separate DNS broker at

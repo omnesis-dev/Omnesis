@@ -5,6 +5,64 @@ import Foundation
 #if canImport(AuthenticationServices)
 import AuthenticationServices
 
+/// One controller per sign-in. Only the nonce-bound ID token crosses the native pairing boundary.
+@MainActor final class AppleAccountAuthorization: NSObject, ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding {
+    private var window: ASPresentationAnchor?
+    private var continuation: CheckedContinuation<String, Error>?
+    private var controller: ASAuthorizationController?
+
+    static func request(nonce: String) -> ASAuthorizationAppleIDRequest {
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.nonce = nonce
+        return request
+    }
+
+    func token(nonce: String) async throws -> String {
+        guard let anchor = GoogleSystemBrowser.defaultAnchor() else { throw AccountPairingError.response }
+        window = anchor
+        let controller = ASAuthorizationController(authorizationRequests: [Self.request(nonce: nonce)])
+        self.controller = controller
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                controller.performRequests()
+            }
+        } onCancel: {
+            Task { @MainActor in self.finish(.failure(AccountPairingError.cancelled)) }
+        }
+    }
+
+    func presentationAnchor(for _: ASAuthorizationController) -> ASPresentationAnchor {
+        window ?? ASPresentationAnchor()
+    }
+
+    func authorizationController(controller _: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let data = credential.identityToken, let token = String(data: data, encoding: .utf8), !token.isEmpty else {
+            finish(.failure(AccountPairingError.response))
+            return
+        }
+        finish(.success(token))
+    }
+
+    func authorizationController(controller _: ASAuthorizationController, didCompleteWithError error: Error) {
+        finish(.failure((error as? ASAuthorizationError)?.code == .canceled ? AccountPairingError.cancelled : AccountPairingError.response))
+    }
+
+    private func finish(_ result: Result<String, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        controller?.cancel()
+        controller = nil
+        window = nil
+        continuation.resume(with: result)
+    }
+}
+
 @MainActor protocol AccountPasskeyProvider: AnyObject {
     func assertion(options: Data, rpId: String) async throws -> Data
     func cancel()

@@ -18,6 +18,7 @@ public enum DeviceJoinPresentation {
     public static func signInMethod(_ signIn: String?) -> String? {
         switch signIn {
         case "google": "Google"
+        case "apple": "Apple"
         case "passkey": "Passkey"
         default: nil
         }
@@ -57,7 +58,11 @@ public enum PairingApprovalPresentation {
 
     /// "Remember this Google account" or "Remember this passkey": the sign-in, not the device.
     public static func remember(signIn: String?) -> String {
-        signIn == "passkey" ? "Remember this passkey" : "Remember this Google account"
+        switch signIn {
+        case "passkey": "Remember this passkey"
+        case "apple": "Remember this Apple Account"
+        default: "Remember this Google account"
+        }
     }
 }
 

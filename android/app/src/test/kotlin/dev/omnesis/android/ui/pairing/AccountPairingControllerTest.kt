@@ -43,6 +43,10 @@ class AccountPairingControllerTest {
         var joinOnSelect = false
         val signers = mutableListOf<GatewayPasskeySigner?>()
         override suspend fun begin(challenge: CloudPairingChallenge): String { calls += "begin"; return "server-nonce" }
+        override suspend fun apple(challenge: CloudPairingChallenge, open: (String, String) -> Unit): List<AccountGatewayChoice> {
+            calls += "apple"
+            return choices
+        }
         override suspend fun google(token: String): List<AccountGatewayChoice> { calls += "google"; assertEquals("google-token", token); googleError?.let { throw it }; return choices }
         override suspend fun passkeyOptions(): AccountCloudPairingClient.PasskeyOptions { calls += "options"; return AccountCloudPairingClient.PasskeyOptions("ceremony", "assertion-options") }
         override suspend fun passkey(options: AccountCloudPairingClient.PasskeyOptions, assertion: String): List<AccountGatewayChoice> { calls += "passkey"; assertEquals("native-assertion", assertion); return choices }
@@ -61,6 +65,17 @@ class AccountPairingControllerTest {
         { _, nonce -> assertEquals(listOf("begin"), attempt.calls); assertEquals("server-nonce", nonce); "google-token" },
         { _, _ -> error("Wrong provider") }, { attempt }, { applied += it }, { currentTime },
     )
+
+    @Test fun `Apple uses only the browser attempt and offers the account gateway choices`() = runTest {
+        val attempt = Attempt()
+        var state = AccountPairingState()
+        val controller = AccountPairingController(this, ports(attempt)) { state = it }
+        controller.start(context, AccountPairingController.Method.Apple)
+        runCurrent()
+        assertEquals(listOf("apple"), attempt.calls)
+        assertEquals(AccountPairingPhase.Choosing, state.phase)
+        assertEquals(listOf(choice, other), state.gateways)
+    }
 
     @Test fun `nonce precedes native Google, several gateways need a choice, and a held request needs comparison`() = runTest {
         val attempt = Attempt(); var state = AccountPairingState(); val applied = mutableListOf<String>()

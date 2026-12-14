@@ -166,8 +166,11 @@ Per-category toggles persist via `HealthSettings` (UserDefaults-backed). Disable
 
 The pairing screen lists three ways to pair in one menu: scanning the gateway's
 QR code, entering a code manually, and **Sign in with cloud account**, which every
-build offers. Signing in opens a second screen with the two ways to sign in: Google
-or a passkey. QR and manual pairing work without an account.
+build offers. Signing in opens a second screen with Apple, Google and passkey sign-in.
+The production app needs Sign in with Apple enabled on its App ID and provisioning
+profile. Group its Services ID with that App ID so web and iPhone sign-ins identify
+the same person. The relay and gateway must accept the app bundle ID as a native
+audience. The system sheet requests no name or email. The demo omits Apple sign-in. QR and manual pairing work without an account.
 
 `Config.xcconfig` carries the official app's public sign-in identifiers: the relay
 (`OMNESIS_CLOUD_RELAY_URL`), the iOS Google OAuth client (`OMNESIS_GOOGLE_CLIENT_ID`)

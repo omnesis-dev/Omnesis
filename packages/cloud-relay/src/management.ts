@@ -164,7 +164,7 @@ export interface CloudRelayManagementStatus {
     /** Linked, and no sign-in confirmed here yet: every new device waits for a person. */
     confirmationNeeded: boolean;
     trustedSignIns: ({
-      type: "google" | "passkey";
+      type: "google" | "apple" | "passkey";
       id: string;
       addedAt: number;
       source: import("./gateway-sign-in-proof.js").TrustedSignInSource;
@@ -173,7 +173,7 @@ export interface CloudRelayManagementStatus {
     } & PasskeyName)[];
     /** Sign-ins the owner confirmed on this gateway, and how. */
     confirmedSignIns: ({
-      type: "google" | "passkey";
+      type: "google" | "apple" | "passkey";
       id: string;
       at: number;
       via: import("./gateway-sign-in-proof.js").ConfirmedSignInVia;

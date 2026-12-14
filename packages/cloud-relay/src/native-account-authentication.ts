@@ -39,6 +39,16 @@ export class NativeAccountAuthentication {
       issuedAt: commitment.issuedAt,
     };
   }
+  async apple(id: string, ticket: string, verifier: string, idToken: string) {
+    return this.operations.complete(id, ticket, verifier, async (context) => {
+      const account = await this.options.googleAuthentication.appleAccount(
+        idToken,
+        context.googleNonce,
+      );
+      context.current();
+      return this.issue(account, context.intent.nonce, context.expiresAt);
+    });
+  }
   async google(id: string, ticket: string, verifier: string, idToken: string) {
     return this.operations.complete(id, ticket, verifier, async (context) => {
       const account = await this.options.googleAuthentication.googleAccount(

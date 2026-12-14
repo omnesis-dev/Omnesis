@@ -289,6 +289,10 @@ private actor CloudPairingDemoSession: AccountPairingSession {
         "fixture-google-nonce"
     }
 
+    func apple(idToken _: String) async throws -> [AccountGatewayChoice] {
+        throw AccountPairingError.cancelled
+    }
+
     func google(idToken: String) async throws -> [AccountGatewayChoice] {
         guard idToken == "presentation-port-token" else { throw CloudPairingError.response }
         return [Self.gateway]

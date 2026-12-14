@@ -62,6 +62,22 @@ class AccountCloudPairingClientTest {
                     challengeHash = body["challenge"]!!.jsonPrimitive.content
                     json { put("operationId", operationId); put("ticket", "t".repeat(43)); put("salt", salt); put("googleNonce", DeviceEnrollmentContract.googleProofNonce(salt, nonce)); put("expiresAt", (clock + 300) * 1000) }
                 }
+                url.endsWith("/desktop/start") -> {
+                    assertEquals(nonce, body!!["nonce"]!!.jsonPrimitive.content)
+                    assertEquals("android", body["kind"]!!.jsonPrimitive.content)
+                    challengeHash = body["challenge"]!!.jsonPrimitive.content
+                    json {
+                        put("operationId", operationId); put("ticket", "t".repeat(43)); put("code", "ABCD-2345")
+                        put("authorizeUrl", "$origin/_relay/v3/desktop/begin?operationId=$operationId&ticket=" + "u".repeat(43))
+                        put("expiresAt", clock + 300)
+                    }
+                }
+                url.endsWith("/desktop/redeem") -> {
+                    assertEquals(operationId, body!!["operationId"]!!.jsonPrimitive.content)
+                    assertEquals("t".repeat(43), body["ticket"]!!.jsonPrimitive.content)
+                    assertEquals(challengeHash, cloudDigestUrl(body["verifier"]!!.jsonPrimitive.content.toByteArray()))
+                    json { put("status", "approved"); put("discoveryToken", "opaque-discovery"); put("accountId", account); put("expiresAt", clock + 300) }
+                }
                 url.endsWith("/passkeys/options") -> json {
                     put("ceremonyId", "c".repeat(43)); put("salt", passkeySalt); put("issuedAt", issued)
                     putJsonObject("options") { put("rpId", "relay.example.test"); put("challenge", DeviceEnrollmentContract.passkeyProofChallenge(passkeySalt, issued, nonce)); put("userVerification", "required") }
@@ -125,6 +141,40 @@ class AccountCloudPairingClientTest {
         time: () -> Long = { clock },
         onGatewayCreated: (() -> Unit)? = null,
     ) = Fixture(attack, mutateControl, time = time, onGatewayCreated = onGatewayCreated)
+
+    @Test fun `only a true relay capability enables Apple`(): Unit = runBlocking {
+        for (reply in listOf("{}", """{"appleAvailable":false}""", """{"appleAvailable":"true"}""", """{"appleAvailable":true}""")) {
+            val transport = Transport { url, raw, bearer ->
+                assertEquals("$origin/_relay/account/api/session", url)
+                assertNull(raw); assertNull(bearer)
+                reply
+            }
+            assertEquals(reply == """{"appleAvailable":true}""", AccountCloudPairingClient.appleAvailable(origin, transport))
+            assertTrue(transport.closed)
+        }
+    }
+
+    @Test fun `Apple launches only the browser ticket and always requests approval even for a pinned gateway`(): Unit = runBlocking {
+        val fixture = Fixture(trustedKeys = setOf(root["fingerprint"]!!.jsonPrimitive.content))
+        val choices = fixture.client.apple(fixture.challenge) { url, code ->
+            assertEquals("ABCD-2345", code)
+            assertEquals("$origin/_relay/v3/desktop/begin?operationId=$operationId&ticket=" + "u".repeat(43), url)
+        }
+        fixture.client.select(choices.single().gatewayId)
+        val body = fixture.sent.single { it.url.endsWith("/request") }.body
+        assertTrue(body.getValue("requireApproval").jsonPrimitive.boolean)
+        assertNull(body["proof"])
+    }
+
+    @Test fun `Apple refuses a launch URL outside the configured relay`(): Unit = runBlocking {
+        val fixture = fixture(mutateControl = { _, value -> value.replace(origin, "https://other.example.test") })
+        try {
+            fixture.client.apple(fixture.challenge) { _, _ -> fail("Opened an untrusted browser URL") }
+            fail("Accepted a foreign URL")
+        } catch (error: AccountPairingException) {
+            assertEquals(AccountPairingException.Reason.INVALID_RESPONSE, error.reason)
+        }
+    }
 
     @Test fun `native Google uses server nonce and PKCE then waits for explicit gateway selection and approval`(): Unit = runBlocking {
         val (client, challenge, calls) = fixture()

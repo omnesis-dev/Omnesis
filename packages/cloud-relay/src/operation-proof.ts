@@ -17,6 +17,7 @@ export interface ProofCommitment {
   nonce: string;
 }
 export type ProofEvidence =
+  | { type: "apple"; accountId: string; idToken: string; nonce: string }
   | { type: "google"; accountId: string; idToken: string; nonce: string }
   | {
       type: "passkey";
@@ -70,14 +71,14 @@ export class OperationProof {
   }
 
   record(evidence: ProofEvidence): void {
-    if (evidence.type === "google") {
+    if (evidence.type === "google" || evidence.type === "apple") {
       if (!same(evidence.nonce, this.googleNonce()))
         throw new RelayError(403, "This sign-in was made for another request");
       this.recorded = {
         accountId: evidence.accountId,
         proof: {
           signInProof: signInProofSchema.parse({
-            type: "google",
+            type: evidence.type,
             idToken: evidence.idToken,
             salt: this.salt,
           }),

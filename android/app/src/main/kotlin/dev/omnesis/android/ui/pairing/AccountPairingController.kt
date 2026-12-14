@@ -32,6 +32,7 @@ data class AccountPairingState(
     val expiresAt: Long? = null,
     /** An approval continues by itself, with no "codes match" step on this phone. */
     val continues: Boolean = false,
+    val browserCode: String? = null,
 )
 
 /** The person closed the system sign-in dialog. Nothing went wrong, so the choices return without a message. */
@@ -73,6 +74,7 @@ internal const val ACCOUNT_PAIRING_FAILED_MESSAGE =
 
 internal interface AccountPairingAttempt : AutoCloseable {
     suspend fun begin(challenge: CloudPairingChallenge): String
+    suspend fun apple(challenge: CloudPairingChallenge, open: (String, String) -> Unit): List<AccountGatewayChoice>
     suspend fun google(token: String): List<AccountGatewayChoice>
     suspend fun passkeyOptions(): AccountCloudPairingClient.PasskeyOptions
     suspend fun passkey(options: AccountCloudPairingClient.PasskeyOptions, assertion: String): List<AccountGatewayChoice>
@@ -99,6 +101,7 @@ internal class AccountPairingPorts(
     val now: () -> Long = System::currentTimeMillis,
     /** Signs a gateway's passkey ceremony in this app; null where this install has no app origin to name. */
     val gatewayPasskey: (Context) -> GatewayPasskeySigner? = { null },
+    val appleAvailable: suspend () -> Boolean = { false },
 )
 
 internal class AccountPairingController(
@@ -106,7 +109,7 @@ internal class AccountPairingController(
     private val ports: AccountPairingPorts,
     private val changed: (AccountPairingState) -> Unit,
 ) {
-    enum class Method { Google, Passkey }
+    enum class Method { Apple, Google, Passkey }
     private var state = AccountPairingState()
     private var generation = 0L
     private var job: Job? = null
@@ -124,12 +127,18 @@ internal class AccountPairingController(
         job = scope.launch {
             try {
                 val attempt = ports.createClient(); client = attempt
-                val nonce = attempt.begin(CloudPairingChallenge.create("Omnesis Android"))
+                val challenge = CloudPairingChallenge.create("Omnesis Android")
+                val nonce = if (method == Method.Apple) null else attempt.begin(challenge)
                 if (!active(id)) return@launch
                 publish(state.copy(phase = AccountPairingPhase.SigningIn))
                 val choices = when (method) {
+                    Method.Apple -> attempt.apple(challenge) { url, code ->
+                        if (!active(id)) throw CancellationException()
+                        publish(state.copy(browserCode = code))
+                        check(dev.omnesis.android.ui.settings.openInCustomTab(context, url))
+                    }
                     Method.Google -> {
-                        val token = ports.acquireGoogle(context, nonce)
+                        val token = ports.acquireGoogle(context, requireNotNull(nonce))
                         if (!active(id)) return@launch
                         require(token.isNotBlank() && token.length <= 16_384)
                         publish(state.copy(phase = AccountPairingPhase.Finding))

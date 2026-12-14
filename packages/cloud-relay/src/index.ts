@@ -2,7 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export { createCloudRelay } from "./server.js";
-export { googleIdentityProvider, localIdentityProvider, RelaySessions } from "./identity.js";
+export {
+  appleIdentityProvider,
+  officialAppleClients,
+  googleIdentityProvider,
+  localIdentityProvider,
+  RelaySessions,
+} from "./identity.js";
 export type { Identity, IdentityProvider } from "./identity.js";
 export { RelayAccounts } from "./accounts.js";
 export { hostedGatewayLabel, hostedGatewayHostname, hostedGatewayOrigin } from "./hosted-name.js";

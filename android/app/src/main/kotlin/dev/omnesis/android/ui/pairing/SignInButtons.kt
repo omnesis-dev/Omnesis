@@ -53,6 +53,22 @@ internal fun GoogleSignInButton(text: String = "Sign in with Google", modifier: 
 }
 
 @Composable
+internal fun AppleSignInButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = SignInButtonMinHeight),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black, contentColor = Color.White),
+        border = BorderStroke(1.dp, Color.White),
+        shape = SignInButtonShape,
+        contentPadding = SignInButtonPadding,
+    ) {
+        Image(painterResource(R.drawable.apple_sign_in_mark), contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("Sign in with Apple", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
 internal fun PasskeySignInButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = OmTheme.colors
     OutlinedButton(
