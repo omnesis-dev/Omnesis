@@ -4,8 +4,8 @@ package dev.omnesis.android.transport.dto
 
 import kotlinx.serialization.Serializable
 
-// The owner's per-account filter API (`/admin/access/source-filters/...`). Every sentence a
-// response carries (`text`, `cost`, `tooOldText`, ...) is the gateway's, shown as it comes.
+// The owner's per-account filter API (`/admin/access/source-filters/...`). Source-specific
+// guidance comes from the gateway. Clients can localize the preview's numeric reasons.
 
 /** What a source calls one item and several of a kind: `{ one: "label", many: "labels" }`. */
 @Serializable data class FilterNoun(val one: String, val many: String)
@@ -251,6 +251,8 @@ val FilterRef.entryWeight: Int get() = if (isPerson) identifiers?.size ?: 0 else
     /** False for an account that is gone: every count is 0 and only the entries' names mean anything. */
     val connected: Boolean = true,
     val needsRepair: Boolean = false,
+    /** Source-specific coverage, supplied separately by newer gateways for previews with older records. */
+    val rereadLimit: String? = null,
 ) {
     val pending: Boolean get() = status != "ready"
 }

@@ -40,6 +40,7 @@ extension PreviewSnapshotTests {
             unmatched: 7,
             tooOldText: "2 older items were not refreshed and stay hidden.",
             unmatchedText: "7 items lack the details required by this filter and stay hidden.",
+            rereadLimit: "The configured period is included.",
             needsRepair: true,
             items: []
         )
@@ -49,7 +50,7 @@ extension PreviewSnapshotTests {
                 .background(Theme.bgPrimary)
                 .environment(AppStore.preview()),
             name: "filter-unchecked-repair-summary",
-            size: CGSize(width: 393, height: 480),
+            size: CGSize(width: 393, height: 600),
             standardRange: true
         )
     }

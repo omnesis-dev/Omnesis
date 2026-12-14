@@ -177,7 +177,8 @@ final class AccessLevelChangeReviewTests: XCTestCase {
     func testInspectionUsesEachSidesExactPolicyAndPreview() {
         let beforePolicy = filesFilter
         let afterPolicy = filter(files, [projects, jamie], share: false)
-        let beforePreview = ScopePreview(sourceId: files.id, total: 120, visible: 18, hidden: 102, tooOld: 2, items: [])
+        var beforePreview = ScopePreview(sourceId: files.id, total: 120, visible: 18, hidden: 102, tooOld: 2, items: [])
+        beforePreview.rereadLimit = "The active folder is included."
         let afterPreview = ScopePreview(sourceId: files.id, total: 120, visible: 98, hidden: 22, unmatched: 3, items: [])
         let review = reviewing([answer], totals: totals(
             (beforePolicy, .init(shared: 18, hidden: 102, preview: beforePreview)),
@@ -188,6 +189,8 @@ final class AccessLevelChangeReviewTests: XCTestCase {
         XCTAssertEqual(change.before.preview, beforePreview)
         XCTAssertEqual(change.after.policy, afterPolicy)
         XCTAssertEqual(change.after.preview, afterPreview)
+        XCTAssertEqual(change.before.preview?.syncCoverage, "The active folder is included.")
+        XCTAssertNil(change.after.preview?.syncCoverage)
     }
 
     func testAFilterRemovedIsListedUnderBeforeAndTheAccountSharesAllContentAfter() {

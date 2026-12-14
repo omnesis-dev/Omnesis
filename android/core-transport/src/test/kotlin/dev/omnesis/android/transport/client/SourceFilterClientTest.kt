@@ -97,10 +97,18 @@ class SourceFilterClientTest {
         assertFalse(ready.pending)
         assertEquals(2L, ready.hidden); assertEquals(1L, ready.unmatched)
         assertNull(ready.tooOldText)
+        assertNull(ready.rereadLimit)
         assertEquals(true, ready.items.single().missing)
         assertEquals(FilterPreviewItem.NOT_IN_LIST, ready.items.single().reason)
         assertTrue(ready.connected)
         assertEquals(2, server.requestCount)
+    }
+    @Test fun aPreviewCanDescribeSyncCoverageSeparatelyFromItsLegacyExplanation() = runTest {
+        server.enqueue(MockResponse().setBody("""{"status":"ready","sourceId":"chat:one","total":4,"visible":2,"hidden":2,"tooOld":1,
+            "tooOldText":"One older record. Only the active period is included.","rereadLimit":"Only the active period is included."}"""))
+        val preview = client().filterPreview(SourceFilter.empty("chat:one", "new", "answer"))
+        assertEquals(1L, preview.tooOld)
+        assertEquals("Only the active period is included.", preview.rereadLimit)
     }
     @Test fun aTypedAddressIsCheckedByTheGatewayWhichNamesTheProblem() = runTest {
         server.enqueue(MockResponse().setBody("""{"identifier":{"type":"phone","value":"+15550100142"}}"""))

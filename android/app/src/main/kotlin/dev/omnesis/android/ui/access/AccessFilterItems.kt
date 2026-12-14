@@ -191,11 +191,7 @@ internal fun PolicyCounts(state: PolicyPreviewState, after: Boolean) {
 /** The preview whose counts [PolicyCounts] shows, once they have arrived for an account that is still connected. */
 internal val PolicyPreviewState.counted: FilterPreview? get() = preview?.takeIf { policy.editable && settled && it.connected }
 
-/**
- * The gateway's sentences for records a filter keeps hidden whatever it says — too old to carry what it needs, or
- * whose detail is unknown — each only when there are any. The filter editor's result and a review's counts both
- * show them under the counts.
- */
+/** Explain each reason once. The combined count adds information only when both reasons apply. */
 @Composable
 internal fun HiddenRecordLines(preview: FilterPreview, session: FilterEditorSession? = null, policy: SourceFilter? = null) {
     var inspecting by remember(session, policy) { mutableStateOf(false) }
@@ -206,18 +202,35 @@ internal fun HiddenRecordLines(preview: FilterPreview, session: FilterEditorSess
             Text(it, style = AccessType.RowSecondary, color = AccessUi.colors.danger)
         }
     }
-    val unchecked = preview.tooOld + preview.unmatched
-    if (unchecked > 0) {
+    val older = preview.tooOld
+    val unmatched = preview.unmatched
+    if (older > 0 && unmatched > 0) {
         AccessGap(12.dp)
+        val unchecked = older + unmatched
         AccessNotice(pluralStringResource(R.plurals.access_filter_unchecked_count, unchecked.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), accessCount(unchecked)))
-        if (session != null && policy != null) AccessTextAction(stringResource(R.string.access_filter_inspect)) { inspecting = true }
     }
-    if (inspecting && session != null && policy != null) FilterUncheckedSheet(session, policy) { inspecting = false }
+    HiddenRecordReason(older, R.plurals.access_filter_preview_older, preview.tooOldText)
+    HiddenRecordReason(unmatched, R.plurals.access_filter_preview_unmatched, preview.unmatchedText)
+    val coverage = preview.rereadLimit
+    if (older > 0 && !coverage.isNullOrBlank()) {
+        var expanded by remember(policy, coverage) { mutableStateOf(false) }
+        AccessTextAction(stringResource(if (expanded) R.string.access_filter_hide_coverage else R.string.access_filter_coverage),
+            wrapping = true) { expanded = !expanded }
+        if (expanded) Text(coverage, style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
+    }
+    if ((older > 0 || unmatched > 0) && session != null && policy != null) {
+        AccessTextAction(stringResource(R.string.access_filter_inspect), wrapping = true) { inspecting = true }
+        if (inspecting) FilterUncheckedSheet(session, policy) { inspecting = false }
+    }
+}
 
-    listOfNotNull(preview.tooOldText, preview.unmatchedText).filter { it.isNotBlank() }.forEach { line ->
-        AccessGap(12.dp)
-        Text(line, style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
-    }
+/** Older gateways may give only prose. Do not split or repeat provider-specific text. */
+@Composable
+private fun HiddenRecordReason(count: Long, resource: Int, fallback: String?) {
+    val line = if (count > 0) pluralStringResource(resource, count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), accessCount(count))
+        else fallback?.takeIf { it.isNotBlank() } ?: return
+    AccessGap(12.dp)
+    Text(line, style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
 }
 
 /**

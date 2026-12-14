@@ -3,8 +3,7 @@
 
 import Foundation
 
-/// How much of an account one filter leaves shared and hidden, with the gateway's sentences for records it keeps
-/// hidden whatever it says.
+/// Counts and explanations for one filter, with its exact preview for sync coverage and inspection.
 struct AccessFilterTotals: Equatable {
     var shared: Int
     var hidden: Int
@@ -23,8 +22,7 @@ struct AccessAccountSide: Equatable {
     /// The items of this side's filter, listed unmarked directly under its line. Empty when the side holds no filter,
     /// and when both sides hold a filter the editor can express, whose items are listed once after both lines.
     var items: [ScopeRef]
-    /// The gateway's sentences for records this side's filter keeps hidden whatever it says, shown under its line as
-    /// the filter editor's result shows them.
+    /// Fallback reasons when there is no complete preview to inspect.
     var undecided: [String] = []
     var policy: ScopePolicy?
     var preview: ScopePreview?

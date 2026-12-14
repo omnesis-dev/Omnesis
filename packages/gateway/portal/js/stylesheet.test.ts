@@ -117,6 +117,11 @@ describe("the portal stylesheet", () => {
 
 describe("authored portal stylesheets", () => {
   const directory = fileURLToPath(new URL("../css/", import.meta.url));
+  test("the overview spinner leaves space before its counting label", () => {
+    const filters = readFileSync(new URL("../css/source-filters.css", import.meta.url), "utf8");
+    expect(filters).toMatch(/\.account-counting > \.source-filter-spinner[^{]*\{[^}]*margin-(?:inline-end|right):\s*[1-9]\d*px/);
+  });
+
   for (const name of readdirSync(directory).filter((entry) => entry.endsWith(".css"))) {
     test(`${name} has balanced rule boundaries`, () => {
       const content = significant(readFileSync(`${directory}/${name}`, "utf8"));

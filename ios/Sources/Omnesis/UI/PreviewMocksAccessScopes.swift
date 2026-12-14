@@ -215,6 +215,7 @@ extension PreviewMocks {
         unmatched: 2,
         tooOldText: "6 older items could not be resynced and stay hidden from agents using this filter.",
         unmatchedText: "2 records can’t be matched to a folder and stay hidden.",
+        rereadLimit: "The latest sync covers files available outside Trash.",
         items: [.init(ref: accessRootFolders[0].ref, label: "Projects", count: 18)]
     )
 
@@ -235,16 +236,15 @@ extension PreviewMocks {
         ]
     }
 
-    /// What each fixture filter leaves shared and hidden, with the gateway's sentences for the records each
-    /// keeps hidden whatever it says, as its preview gives them.
+    /// Use the complete preview for the account with sync coverage, just like a live review.
     static var accessCanonicalTotals: [ScopePolicy: AccessFilterTotals] {
         let drive = accessDrivePreview.undecidedLines
         let whatsApp = accessWhatsAppPreview.undecidedLines
         return [
-            canonicalAccessPolicy(accessDrivePolicy): .init(shared: 18, hidden: 102, undecided: drive),
+            canonicalAccessPolicy(accessDrivePolicy): .init(shared: 18, hidden: 102, undecided: drive, preview: accessDrivePreview),
             canonicalAccessPolicy(accessWhatsAppPolicy): .init(shared: 83, hidden: 37, undecided: whatsApp),
             canonicalAccessPolicy(accessWhatsAppChangedPolicy): .init(shared: 98, hidden: 22, undecided: whatsApp),
-            canonicalAccessPolicy(accessDirectDrivePolicy): .init(shared: 18, hidden: 102, undecided: drive),
+            canonicalAccessPolicy(accessDirectDrivePolicy): .init(shared: 18, hidden: 102, undecided: drive, preview: accessDrivePreview),
             canonicalAccessPolicy(accessDirectWhatsAppPolicy): .init(shared: 83, hidden: 37, undecided: whatsApp),
         ]
     }

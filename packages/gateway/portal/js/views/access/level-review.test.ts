@@ -403,7 +403,7 @@ describe("a filter's items show under the side that holds them", () => {
     });
   });
 
-  test("the gateway's sentences for records a filter keeps hidden follow the side's counts, as the dialog shows them", async () => {
+  test("each review side explains its own hidden count once", async () => {
     const tooOldText = "3 older items could not be resynced and stay hidden from agents using this filter.";
     api.previewSourceFilter.mockImplementation(async (sourceId: string, draft: ReturnType<typeof filter>) => ({
       sourceId,
@@ -424,8 +424,7 @@ describe("a filter's items show under the side that holds them", () => {
     expect(sides[0]!.querySelector(".source-filter-unchecked")).toBeNull();
     const unchecked = sides[1]!.querySelector(".source-filter-unchecked")!;
     expect([...unchecked.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
-      "3 items cannot be checked and will be hidden.",
-      tooOldText,
+      "3 records are missing up-to-date details for this filter, so agents can’t see them.",
     ]);
     expect(unchecked.querySelector("button")?.textContent).toBe("Inspect hidden items");
   });
@@ -575,7 +574,7 @@ test("edit overview keeps the rule and totals visible and discloses hidden reaso
   const rules = { answer: { ...answer, sources: { mode: "allowlist", sourceIds: [source.id, other.id] } } };
   api.previewSourceFilter.mockResolvedValue({
     sourceId: source.id, status: "ready", visible: 7, hidden: 4, tooOld: 2, unmatched: 1,
-    tooOldText: "Older items are outside the current window.", needsRepair: true,
+    rereadLimit: "Older items are outside the current window.", needsRepair: true,
     items: [{ ref, label: "Design", count: 0, missing: true, reason: "not-in-list" }],
   });
   await act(async () => render(h(LevelFlow, {
@@ -593,8 +592,8 @@ test("edit overview keeps the rule and totals visible and discloses hidden reaso
   expect(overview.querySelector('[role="alert"]')).not.toBeNull();
   expect(row.getAttribute("aria-expanded")).toBe("false");
   const hint = document.getElementById(row.getAttribute("aria-describedby")!)!;
-  expect(hint.textContent).toContain("2 records weren’t refreshed");
-  expect(hint.textContent).toContain("1 record couldn’t be matched");
+  expect(hint.textContent).toContain("2 records are missing up-to-date details");
+  expect(hint.textContent).toContain("whether 1 record matches this filter");
   expect(hint.hidden).toBe(true);
   act(() => { row.querySelector(".account-info")!.dispatchEvent(new window.Event("mouseenter")); });
   expect(hint.hidden).toBe(false);
