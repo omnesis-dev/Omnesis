@@ -427,8 +427,8 @@ function ownedContainer(value, id, nonce, pin) {
  *
  * Measured on hosted runners, with nothing else writing: the flush takes 2.7-7.9 s and
  * the create after it 31-62 ms; without the flush the create takes 2-8 s. With another
- * process writing continuously, the flush takes 16-63 s and the create still waits for
- * what was written meanwhile: 4-30 s. The create limit leaves six times that worst case,
+ * process writing continuously, the flush takes 15-73 s and the create still waits for
+ * what was written meanwhile: up to 30 s. The create limit leaves six times that worst case,
  * so a busy disk is not mistaken for a stuck daemon; it still ends the wait for a daemon
  * that never answers. The flush limit only stops a disk that has stopped writing from
  * holding the job until its timeout.
