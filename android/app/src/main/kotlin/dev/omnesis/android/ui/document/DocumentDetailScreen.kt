@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.DeleteDocumentDialog
 import dev.omnesis.android.designsystem.components.FileTypePill
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -96,6 +98,7 @@ private object ReadOnlyDocumentUriHandler : UriHandler {
 fun DocumentDetailScreen(
     onBack: () -> Unit,
     onOpenDocument: (String) -> Unit = {},
+    onOpenDocumentItem: (documentId: String, itemId: String) -> Unit = { documentId, _ -> onOpenDocument(documentId) },
     onOpenPerson: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenAccess: (String) -> Unit = {},
@@ -111,7 +114,9 @@ fun DocumentDetailScreen(
         onRetry = vm::load,
         loadTrail = vm::loadTrail,
         catalog = vm.catalog,
+        focusItemId = vm.focusItemId,
         onOpenDocument = onOpenDocument,
+        onOpenDocumentItem = onOpenDocumentItem,
         onOpenPerson = onOpenPerson,
         onOpenSettings = onOpenSettings,
         onDelete = { keepCopy -> vm.delete(keepCopy, onBack) },
@@ -146,22 +151,25 @@ fun DocumentDetailContent(
     onRetry: () -> Unit,
     readOnly: Boolean = false,
 ) {
-    val mapped: Loadable<DocumentBundle> = when (state) {
-        Loadable.Loading -> Loadable.Loading
-        is Loadable.Error -> state
-        is Loadable.Content -> Loadable.Content(
-            DocumentBundle(
-                doc = state.value,
-                sourceDisplay = SourceDisplayLookup(
-                    mapOf(
-                        state.value.sourceId to DocumentDetailViewModel.SourceDisplay(
-                            label = sourceTypeFromId(state.value.sourceId),
-                            icon = SourceIconModel(fallbackInitial = sourceTypeFromId(state.value.sourceId).take(1)),
+    val mapped: Loadable<DocumentBundle> = remember(state) {
+        when (state) {
+            Loadable.Loading -> Loadable.Loading
+            is Loadable.Error -> state
+            is Loadable.Content -> Loadable.Content(
+                DocumentBundle(
+                    doc = state.value,
+                    itemized = itemizeDocument(state.value.content, state.value.items),
+                    sourceDisplay = SourceDisplayLookup(
+                        mapOf(
+                            state.value.sourceId to DocumentDetailViewModel.SourceDisplay(
+                                label = sourceTypeFromId(state.value.sourceId),
+                                icon = SourceIconModel(fallbackInitial = sourceTypeFromId(state.value.sourceId).take(1)),
+                            ),
                         ),
                     ),
                 ),
-            ),
-        )
+            )
+        }
     }
     // Markdown and inspector URLs use this handler too, independently of toolbar actions.
     CompositionLocalProvider(LocalUriHandler provides if (readOnly) ReadOnlyDocumentUriHandler else LocalUriHandler.current) {
@@ -177,7 +185,9 @@ fun DocumentDetailContent(
     onRetry: () -> Unit,
     loadTrail: suspend () -> DocumentEventTrail = { DocumentEventTrail() },
     catalog: SourceCatalog = SourceCatalog(),
+    focusItemId: String? = null,
     onOpenDocument: (String) -> Unit = {},
+    onOpenDocumentItem: (documentId: String, itemId: String) -> Unit = { documentId, _ -> onOpenDocument(documentId) },
     onOpenPerson: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onDelete: (keepCopy: Boolean) -> Unit = {},
@@ -291,7 +301,15 @@ fun DocumentDetailContent(
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier.padding(padding),
             )
-            is Loadable.Content -> DocumentBody(state.value, Modifier.padding(padding))
+            is Loadable.Content -> DocumentBody(
+                bundle = state.value,
+                focusItemId = focusItemId,
+                readOnly = readOnly,
+                onOpenPerson = onOpenPerson,
+                onOpenDocument = onOpenDocument,
+                onOpenDocumentItem = onOpenDocumentItem,
+                modifier = Modifier.padding(padding),
+            )
         }
     }
 
@@ -342,9 +360,40 @@ fun DocumentDetailContent(
     }
 }
 
+/**
+ * The document under its header. A body whose items the gateway serves, and
+ * whose offsets hold, is the sequence of those items; any other body is its
+ * text, with the part bar around it when the document is one part of several.
+ */
 @Composable
-private fun DocumentBody(bundle: DocumentBundle, modifier: Modifier = Modifier) {
+private fun DocumentBody(
+    bundle: DocumentBundle,
+    focusItemId: String?,
+    readOnly: Boolean,
+    onOpenPerson: (String) -> Unit,
+    onOpenDocument: (String) -> Unit,
+    onOpenDocumentItem: (documentId: String, itemId: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val doc = bundle.doc
+    val itemized = bundle.itemized
+    if (itemized != null) {
+        ItemizedDocumentBody(
+            itemized = itemized,
+            continuation = doc.continuation,
+            focusItemId = focusItemId,
+            readOnly = readOnly,
+            onOpenPerson = onOpenPerson,
+            onOpenDocument = onOpenDocument,
+            onOpenDocumentItem = onOpenDocumentItem,
+            modifier = modifier,
+        ) {
+            HeaderRow(doc, bundle.sourceDisplay)
+            if (hasAnyFacts(bundle)) QuickFactsRow(bundle)
+        }
+        return
+    }
+    val continuation = doc.continuation
     Column(
         modifier
             .fillMaxSize()
@@ -354,7 +403,9 @@ private fun DocumentBody(bundle: DocumentBundle, modifier: Modifier = Modifier) 
     ) {
         HeaderRow(doc, bundle.sourceDisplay)
         if (hasAnyFacts(bundle)) QuickFactsRow(bundle)
+        if (continuation != null) DocumentPartBar(continuation, readOnly, onOpenDocument)
         if (doc.content.isNotBlank()) ContentSection(doc.content)
+        if (continuation != null) DocumentPartBar(continuation, readOnly, onOpenDocument)
         Spacer(Modifier.height(40.dp))
     }
 }
@@ -460,7 +511,7 @@ private fun QuickFact(icon: ImageVector, count: Int, label: String) {
 private fun ContentSection(content: String) {
     val c = OmTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        FlatSectionHeader(title = "Content")
+        FlatSectionHeader(title = stringResource(R.string.document_content_title))
         SelectionContainer {
             MarkdownText(
                 markdown = content,

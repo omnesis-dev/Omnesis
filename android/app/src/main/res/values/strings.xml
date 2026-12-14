@@ -498,4 +498,27 @@
     <string name="watch_task_request">%1$s wants to send alerts to a Claude task</string>
     <string name="watch_audit">Audit</string>
     <string name="watch_audit_title">Watch audit</string>
+
+    <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="document_content_title">Content</string>
+    <string name="document_item_you">You</string>
+    <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
+    <string name="document_item_automated">Automated</string>
+    <string name="document_item_edited">Edited</string>
+    <string name="document_item_mentions_you">Mentions you</string>
+    <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
+    <string name="document_item_open_person">Open %1$s</string>
+    <!-- %1$s is a person's name. -->
+    <string name="document_item_reply_to">In reply to %1$s</string>
+    <!-- %1$s is a document's title. -->
+    <string name="document_item_reply_to_document">In reply to an entry in %1$s</string>
+    <string name="document_item_reply_to_earlier">In reply to an earlier entry</string>
+    <!-- A label followed by a time: "In reply to Maya · 08:16". -->
+    <string name="document_item_label_with_time">%1$s · %2$s</string>
+    <string name="document_item_reply_show">Show the entry</string>
+    <string name="document_item_reply_open">Open the document</string>
+    <!-- A document too long for one is split into parts; %1$d is this part, %2$d how many there are. -->
+    <string name="document_part_of">Part %1$d of %2$d</string>
+    <string name="document_part_previous">Previous part</string>
+    <string name="document_part_next">Next part</string>
 </resources>

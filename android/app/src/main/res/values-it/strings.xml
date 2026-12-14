@@ -499,4 +499,20 @@
     <string name="watch_task_request">%1$s vuole inviare avvisi a un’attività di Claude</string>
     <string name="watch_audit">Registro</string>
     <string name="watch_audit_title">Registro del watch</string>
+
+    <string name="document_content_title">Contenuto</string>
+    <string name="document_item_you">Tu</string>
+    <string name="document_item_automated">Automatico</string>
+    <string name="document_item_edited">Modificato</string>
+    <string name="document_item_mentions_you">Ti menziona</string>
+    <string name="document_item_open_person">Apri %1$s</string>
+    <string name="document_item_reply_to">In risposta a %1$s</string>
+    <string name="document_item_reply_to_document">In risposta a una voce in %1$s</string>
+    <string name="document_item_reply_to_earlier">In risposta a una voce precedente</string>
+    <string name="document_item_label_with_time">%1$s · %2$s</string>
+    <string name="document_item_reply_show">Mostra la voce</string>
+    <string name="document_item_reply_open">Apri il documento</string>
+    <string name="document_part_of">Parte %1$d di %2$d</string>
+    <string name="document_part_previous">Parte precedente</string>
+    <string name="document_part_next">Parte successiva</string>
 </resources>

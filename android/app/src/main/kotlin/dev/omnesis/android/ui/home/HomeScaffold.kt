@@ -72,7 +72,9 @@ import dev.omnesis.android.ui.devices.DevicesScreen
 import dev.omnesis.android.ui.devices.DeviceApprovalsSheet
 import dev.omnesis.android.ui.devices.TailscaleJoinRequestsViewModel
 import dev.omnesis.android.ui.document.DocumentAccessScreen
+import dev.omnesis.android.ui.document.DOCUMENT_ITEM_ARGUMENT
 import dev.omnesis.android.ui.document.DocumentDetailScreen
+import dev.omnesis.android.ui.document.documentRoute
 import dev.omnesis.android.ui.models.BackendDetailScreen
 import dev.omnesis.android.ui.models.BackendsScreen
 import dev.omnesis.android.ui.models.ModelsScreen
@@ -1166,12 +1168,16 @@ fun HomeScaffold(
                 )
             }
             composable(
-                route = "document/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                route = "document/{id}?$DOCUMENT_ITEM_ARGUMENT={$DOCUMENT_ITEM_ARGUMENT}",
+                arguments = listOf(
+                    navArgument("id") { type = NavType.StringType },
+                    navArgument(DOCUMENT_ITEM_ARGUMENT) { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
             ) {
                 DocumentDetailScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
+                    onOpenDocument = { nav.navigate(documentRoute(it)) },
+                    onOpenDocumentItem = { documentId, itemId -> nav.navigate(documentRoute(documentId, itemId)) },
                     onOpenPerson = { nav.navigate(personRoute(it)) },
                     onOpenSettings = openSettings,
                     onOpenAccess = { nav.navigate("document/${Uri.encode(it)}/access") },
