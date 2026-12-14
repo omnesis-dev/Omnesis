@@ -591,6 +591,16 @@
         }
       }
     },
+    "Agent": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agente"
+          }
+        }
+      }
+    },
     "All %@": {
       "localizations": {
         "it": {
@@ -887,6 +897,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Autorizza connessione MCP"
+          }
+        }
+      }
+    },
+    "Automated": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatico"
           }
         }
       }
@@ -1661,6 +1681,16 @@
         }
       }
     },
+    "Edited": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modificato"
+          }
+        }
+      }
+    },
     "Email address": {
       "localizations": {
         "it": {
@@ -1817,6 +1847,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "INTEGRAZIONE"
+          }
+        }
+      }
+    },
+    "In reply to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a %@"
+          }
+        }
+      }
+    },
+    "In reply to an earlier entry": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una voce precedente"
+          }
+        }
+      }
+    },
+    "In reply to an entry in another document": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una voce in un altro documento"
+          }
+        }
+      }
+    },
+    "In reply to an entry that is not available here": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una voce non disponibile qui"
           }
         }
       }
@@ -2031,6 +2101,16 @@
         }
       }
     },
+    "Mentions you": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ti menziona"
+          }
+        }
+      }
+    },
     "Missing filter details": {
       "localizations": {
         "it": {
@@ -2147,6 +2227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le nuove sorgenti saranno incluse senza un'ulteriore approvazione."
+          }
+        }
+      }
+    },
+    "Next part": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte successiva"
           }
         }
       }
@@ -2501,12 +2591,42 @@
         }
       }
     },
+    "Opens the document that holds the original": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apre il documento che contiene l'originale"
+          }
+        }
+      }
+    },
+    "Opens this person": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apre la scheda di questa persona"
+          }
+        }
+      }
+    },
     "Outdated filter details": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Dati del filtro non aggiornati"
+          }
+        }
+      }
+    },
+    "Part %lld of %lld": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte %lld di %lld"
           }
         }
       }
@@ -2557,6 +2677,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Criteri"
+          }
+        }
+      }
+    },
+    "Previous part": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte precedente"
           }
         }
       }
@@ -3117,6 +3247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Condividi i contenuti corrispondenti"
+          }
+        }
+      }
+    },
+    "Shows the original in this document": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra l'originale in questo documento"
           }
         }
       }
@@ -3967,6 +4107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "In corso…"
+          }
+        }
+      }
+    },
+    "You": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu"
           }
         }
       }

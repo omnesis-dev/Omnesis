@@ -905,6 +905,11 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
     /// The document's preview image, when one was captured. Absent on older
     /// gateways and on documents without one.
     public let preview: DocumentPreview?
+    /// The items the document declares, in body order, with ranges into
+    /// `content`. Nil on older gateways and for a document without items.
+    public let items: [DocumentItem]?
+    /// The document's place among the parts of a split whole, when it is one.
+    public let continuation: DocumentContinuation?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -921,6 +926,8 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         case updatedAt = "updated_at"
         case isInternal = "internal"
         case preview
+        case items
+        case continuation
     }
 
     /// Metadata is a serialized JSON blob OR a parsed object depending on
@@ -957,6 +964,8 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         // (two-button) delete prompt on an internal document.
         self.isInternal = try container.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
         self.preview = container.decodeDocumentPreview(forKey: .preview)
+        self.items = container.decodeDocumentItems(forKey: .items)
+        self.continuation = container.lenient(DocumentContinuation.self, forKey: .continuation)
     }
 
     /// Convenience: pull a string field out of metadata, or nil if absent.
