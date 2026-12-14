@@ -299,8 +299,19 @@ export interface UpsertWithCursorResponse {
    * on the wire while older collectors still add it to their sync counters.
    */
   reconciledDeleted: number;
-  /** Documents actually removed through this page's explicit tombstones. */
+  /**
+   * Documents actually removed through this page's explicit tombstones. A
+   * tombstone naming any part of a split document removes every part, and
+   * each removed part is counted.
+   */
   tombstonedDeleted?: number;
+  /**
+   * Parts of split documents the gateway removed on its own because the page
+   * stored their document with fewer parts. Counted apart from
+   * `tombstonedDeleted`; absent when zero and from a gateway that does not
+   * report it.
+   */
+  stalePartsDeleted?: number;
   /**
    * What the page's snapshot changed about this source's pending absences.
    * Absent when the body carried no `presentExternalIds`, when `hasMore` was

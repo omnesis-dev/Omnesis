@@ -7,6 +7,10 @@
  * page's tombstones, so the rules that guard a tombstone — deletion authority
  * on a replicated source, the snapshot parameters a page was read with — do
  * not apply to them, and nothing is recorded against a replica for them.
+ *
+ * A tombstone is the opposite case: it names a document, the rules of the
+ * named id decide whether it applies, and every part of that document then
+ * goes or stays with it.
  */
 
 import { randomUUID } from "node:crypto";
@@ -289,6 +293,81 @@ describe("a replicated source", () => {
     expect(result).not.toHaveProperty("stalePartsDeleted");
     expect(storedExternalIds()).toHaveLength(4);
     expect(count("document_deletions")).toBe(0);
+  });
+});
+
+describe("a tombstone on a replicated source that names a split document", () => {
+  beforeEach(() => {
+    beginSyncAttempt(db, SOURCE, "member");
+    beginSyncAttempt(db, SOURCE, "owner");
+  });
+
+  test("from the holder, naming the document deletes every part and cleans each one's index", async () => {
+    const svc = service();
+    await page(svc, parts(3, "long day"), HOLDER);
+    const ids = [idOf(1), idOf(2), idOf(3)];
+    for (const id of ids) indexChunks(id);
+    const result = await page(svc, [], HOLDER, { deletedExternalIds: [BASE] });
+    expect(result).toMatchObject({ ingested: 0, tombstonedDeleted: 3, indexCleanedRows: 6 });
+    expect(result).not.toHaveProperty("rejected");
+    expect(storedExternalIds()).toEqual([]);
+    expect(count("document_continuations")).toBe(0);
+    for (const id of ids) expect(chunkCount(id)).toBe(0);
+  });
+
+  test("from the holder, naming one later part deletes the whole document", async () => {
+    const svc = service();
+    await page(svc, parts(3, "long day"), HOLDER);
+    const result = await page(svc, [], HOLDER, {
+      deletedExternalIds: [continuationExternalId(BASE, 3)],
+    });
+    expect(result).toMatchObject({ tombstonedDeleted: 3 });
+    expect(storedExternalIds()).toEqual([]);
+  });
+
+  test("from a member that may not lead it, is refused and keeps every part", async () => {
+    const svc = service();
+    await page(svc, parts(3, "long day"), HOLDER);
+    for (const named of [BASE, continuationExternalId(BASE, 2)]) {
+      const result = await page(svc, [], NON_HOLDER, { deletedExternalIds: [named] });
+      expect(result).toMatchObject({ rejected: true, reason: "lease", deletionDeferred: true });
+    }
+    expect(storedExternalIds()).toHaveLength(3);
+    expect(count("document_deletions")).toBe(0);
+  });
+
+  test("once a member restored the document, the holder's repeat is disputed and keeps every part", async () => {
+    const svc = service();
+    await page(svc, parts(3, "long day"), HOLDER);
+    await page(svc, [], HOLDER, { deletedExternalIds: [BASE] });
+    expect(storedExternalIds()).toEqual([]);
+
+    // The member's replica still holds the day and sends it again.
+    const memberEpoch = beginSyncAttempt(db, SOURCE, "member");
+    const restored = await page(svc, parts(3, "long day"), NON_HOLDER, { wipeEpoch: memberEpoch });
+    expect(restored).toMatchObject({ ingested: 3 });
+    expect(storedExternalIds()).toHaveLength(3);
+
+    // Whichever part the holder names, the dispute is the document's.
+    for (const named of [BASE, continuationExternalId(BASE, 2), continuationExternalId(BASE, 3)]) {
+      const repeat = await page(svc, [], HOLDER, { deletedExternalIds: [named] });
+      expect(repeat).toMatchObject({ tombstonedDeleted: 0, deletionDisputed: 1 });
+      expect(storedExternalIds()).toEqual([BASE, `${BASE}#part-2`, `${BASE}#part-3`]);
+    }
+    expect(
+      db.prepare<[], number>("SELECT DISTINCT parts FROM document_continuations").pluck().all(),
+    ).toEqual([3]);
+    expect(getSyncState(db, SOURCE, "member")?.last_synced_at).not.toBeNull();
+
+    // The restorer agrees, naming a later part: the whole document goes,
+    // without the lease.
+    const settled = await page(svc, [], NON_HOLDER, {
+      deletedExternalIds: [continuationExternalId(BASE, 2)],
+      wipeEpoch: memberEpoch,
+    });
+    expect(settled).toMatchObject({ tombstonedDeleted: 3 });
+    expect(settled).not.toHaveProperty("deletionDeferred");
+    expect(storedExternalIds()).toEqual([]);
   });
 });
 

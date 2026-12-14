@@ -8,6 +8,7 @@ import {
   clampLimit,
   scopeSatisfies,
   SCOPE_WRITE_ALL,
+  sourceTypeOf,
   trySourceId,
   type DocumentInput,
 } from "@omnesis/types";
@@ -42,6 +43,7 @@ import { documentsMetadataCodec, syncStateCursorCodec } from "../../data/json-co
 import { documentIdPrefixFilter, likePrefixSeek } from "../../data/like-prefix-seek.js";
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
 import { documentContinuationView, documentItemViews } from "../../domain/document-item-view.js";
+import { getSourceDocumentProfile } from "../../data/repositories/SourceDocumentProfileRepository.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { filterListDigestsFor, publishFilterLists } from "../../access/filter-lists.js";
 import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
@@ -1054,7 +1056,7 @@ export function mountDocumentRefsRoute(
   /**
    * List the extracted-attachment child documents of a parent doc. Children
    * follow the externalId convention `<parent.externalId>/att/<attachmentId>`
-   * set by `buildAttachmentDocument` in `@omnesis/core/attachments.ts`.
+   * set by `buildAttachmentDocuments` in `@omnesis/core/attachments.ts`.
    * Used by the portal's attachments panel to deep-link the parent's
    * attachment list to each child doc view. A child with a stored preview
    * carries its `preview` reference, as it does on `GET /documents/:id`.
@@ -1200,7 +1202,7 @@ export function mountDocumentByIdRoute(
     // could bring the document back.
     const withInternalFlag = (row: Record<string, unknown>) => {
       const preview = deps.previews?.refFor(row.id as string);
-      // `items` and `continuation` appear only on a document that has them,
+      // `items`, `itemNoun` and `continuation` appear only on a document that has them,
       // so every other document's response keeps the keys it always had. The
       // body is served as stored, which is what the items' offsets point into.
       const items = documentItemViews(db, {
@@ -1212,11 +1214,16 @@ export function mountDocumentByIdRoute(
         contentHash: row.content_hash as string,
       });
       const continuation = documentContinuationView(db, row.id as string, row.source_id as string);
+      // What one item is called, as the source's published profile says it.
+      const itemNoun = items
+        ? getSourceDocumentProfile(db, sourceTypeOf(row.source_id as string))?.items?.noun
+        : undefined;
       return {
         ...row,
         internal: isGatewayInternalSource(typeof row.source_id === "string" ? row.source_id : ""),
         ...(preview ? { preview } : {}),
         ...(items ? { items } : {}),
+        ...(typeof itemNoun === "string" && itemNoun.length > 0 ? { itemNoun } : {}),
         ...(continuation ? { continuation } : {}),
       };
     };

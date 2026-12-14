@@ -253,12 +253,12 @@ describe("declaring items on ingest", () => {
     expect(body).toMatchObject({ ingested: 1, reconciledDeleted: 0, tombstonedDeleted: 0 });
 
     // A page of new documents that names no items neither reads nor writes
-    // anything about items, layouts or split documents.
-    expect(
-      statements.filter((sql) =>
-        /document_items|document_item_layouts|document_continuations/.test(sql),
-      ),
-    ).toEqual([]);
+    // anything about them. The one statement it adds asks whether the source
+    // has ever stored a split document.
+    expect(statements.some((sql) => /document_items|document_item_layouts/.test(sql))).toBe(false);
+    const continuations = statements.filter((sql) => sql.includes("document_continuations"));
+    expect(continuations).toHaveLength(1);
+    expect(continuations[0]!.trimStart().startsWith("SELECT")).toBe(true);
     expect(body).not.toHaveProperty("stalePartsDeleted");
     expect(count("document_items")).toBe(0);
     expect(count("document_item_layouts")).toBe(0);
@@ -321,7 +321,7 @@ describe("declaring items on ingest", () => {
     expect(served).not.toHaveProperty("items");
   });
 
-  describe("a split document that needs fewer parts", () => {
+  describe("a split document", () => {
     const BASE = "team/2026-03-02";
     const parts = (total: number, label: string, base = BASE) =>
       Array.from({ length: total }, (_, index) =>
@@ -534,6 +534,81 @@ describe("declaring items on ingest", () => {
       const again = await push([plain(BASE, "the whole day in one body")]);
       expect(await again.json()).toEqual({ ingested: 1 });
     });
+
+    test("a sync page naming the document deletes every part, counted and cleaned", async () => {
+      await page({ documents: [...parts(3, "long day"), plain("note", "a note")] });
+      const ids = partIds([1, 2, 3]);
+      for (const id of ids) indexChunks(id);
+      const res = await page({ deletedExternalIds: [BASE], cursor: { position: 2 } });
+      expect(await res.json()).toEqual({
+        ingested: 0,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 3,
+        indexCleanedRows: 6,
+      });
+      expect(storedExternalIds()).toEqual(["note"]);
+      expect(deletedDocumentIds()).toEqual([...ids].sort());
+      for (const id of ids) expect(chunkCount(id)).toBe(0);
+      expect(count("document_continuations")).toBe(0);
+    });
+
+    test("a sync page naming only a later part deletes the whole document", async () => {
+      await page({ documents: [...parts(3, "long day"), plain("note", "a note")] });
+      const res = await page({
+        deletedExternalIds: [`${BASE}#part-2`],
+        cursor: { position: 2 },
+      });
+      expect(await res.json()).toMatchObject({ tombstonedDeleted: 3 });
+      expect(storedExternalIds()).toEqual(["note"]);
+    });
+
+    test("the owner's delete of any part deletes the document for good", async () => {
+      await push([...parts(3, "long day"), ...parts(2, "another day", "team/2026-03-03")]);
+      const ids = partIds([1, 2, 3]);
+      for (const id of ids) indexChunks(id);
+
+      const removed = await req(`/documents/${ids[1]}`, { method: "DELETE" });
+      expect(removed.status).toBe(200);
+      expect(await removed.json()).toEqual({ deleted: 3 });
+      expect(storedExternalIds()).toEqual(["team/2026-03-03", "team/2026-03-03#part-2"]);
+      for (const id of ids) {
+        expect(chunkCount(id)).toBe(0);
+        expect((await req(`/documents/${id}`)).status).toBe(404);
+      }
+
+      // The source sends the day again, now longer: every part is refused,
+      // and none is stored as a document on its own.
+      const again = await push(parts(4, "long day"));
+      expect(await again.json()).toEqual({
+        ingested: 0,
+        suppressed: [BASE, `${BASE}#part-2`, `${BASE}#part-3`, `${BASE}#part-4`],
+      });
+      const viaPage = await page({ documents: parts(4, "long day").slice(1) });
+      expect(viaPage.status).toBe(200);
+      expect(storedExternalIds()).toEqual(["team/2026-03-03", "team/2026-03-03#part-2"]);
+    });
+
+    test("the owner's delete of this copy only lets the whole document return", async () => {
+      await push(parts(3, "long day"));
+      const last = partIds([3])[0]!;
+      const removed = await req(`/documents/${last}?tombstone=0`, { method: "DELETE" });
+      expect(await removed.json()).toEqual({ deleted: 3 });
+      expect(count("documents")).toBe(0);
+      expect(count("removed_documents")).toBe(0);
+
+      const again = await push(parts(3, "long day"));
+      expect(await again.json()).toEqual({ ingested: 3 });
+      expect((await read(BASE)).continuation).toMatchObject({ part: 1, parts: 3 });
+    });
+
+    test("a whole pushed without a continuation removes later parts left under its id", async () => {
+      await push(parts(3, "long day"));
+      // Only the first part's row is gone; its later parts are still stored.
+      db.prepare("DELETE FROM documents WHERE external_id = ?").run(BASE);
+      const res = await push([plain(BASE, "the whole day in one body")]);
+      expect(await res.json()).toEqual({ ingested: 1, stalePartsDeleted: 2 });
+      expect(storedExternalIds()).toEqual([BASE]);
+    });
   });
 
   test("a push source's documents declare items too", async () => {
@@ -660,7 +735,7 @@ describe("GET /documents/:id", () => {
         textEnd: served.content.length,
         flags: ["mentionsSelf", "edited"],
         author: { name: "דנה" },
-        parent: { id: "m1", at: "2026-03-02T08:16:00.000Z" },
+        parent: { id: "m1", at: "2026-03-02T08:16:00.000Z", authorName: "山田太郎" },
       },
     ]);
     expect(served.content.slice(served.items![0]!.start, served.items![0]!.end)).toBe(
@@ -867,9 +942,10 @@ describe("GET /documents/:id", () => {
           documentId: idOf("team/2026-03-01"),
           title: "Title of team/2026-03-01",
           at: "2026-03-02T21:40:00.000Z",
+          authorName: MAYA,
         },
-        { id: "r1", at: "2026-03-02T09:00:00.000Z" },
-        { id: "r1", at: "2026-03-02T09:00:00.000Z" },
+        { id: "r1", at: "2026-03-02T09:00:00.000Z", authorName: JAMIE },
+        { id: "r1", at: "2026-03-02T09:00:00.000Z", authorName: JAMIE },
         {
           id: "not-stored",
           documentId: idOf("team/2026-03-01"),
@@ -924,6 +1000,206 @@ describe("GET /documents/:id", () => {
         "UPDATE documents SET source_id = ?, provider_id = ?, stream_id = 'phone-2' WHERE external_id = 'team/2026-03-01'",
       ).run(SOURCE, PROVIDER);
       expect((await read("team/2026-03-02")).items![0]!.parent).toEqual({ id: "old-1" });
+    });
+  });
+
+  describe("parents in a document split into parts", () => {
+    const reply = (id: string, parent: { id: string; externalId?: string }): Message => ({
+      id,
+      time: "09:00",
+      name: JAMIE,
+      words: `Reply ${id}`,
+      facts: { parent },
+    });
+    /** One part of a split day, with its own items. */
+    const part = (base: string, number: number, total: number, messages: readonly Message[]) => ({
+      ...day(continuationExternalId(base, number), messages),
+      continuation: { of: base, part: number, parts: total },
+    });
+    const said = (id: string, name: string, time = "21:40"): Message => ({
+      id,
+      time,
+      name,
+      words: `Said ${id}`,
+    });
+    const YESTERDAY = "team/2026-03-01";
+    const TODAY = "team/2026-03-02";
+
+    test("find the item in whichever part of the named document holds it", async () => {
+      await push([
+        part(YESTERDAY, 1, 3, [said("y-1", MAYA)]),
+        part(YESTERDAY, 2, 3, [said("y-2", JAMIE, "22:10")]),
+        part(YESTERDAY, 3, 3, [said("y-3", MAYA, "23:05")]),
+        day(TODAY, [
+          reply("r1", { id: "y-1", externalId: YESTERDAY }),
+          reply("r2", { id: "y-2", externalId: YESTERDAY }),
+          reply("r3", { id: "y-3", externalId: YESTERDAY }),
+          reply("r4", { id: "y-missing", externalId: YESTERDAY }),
+        ]),
+      ]);
+      const partId = (number: number) => idOf(continuationExternalId(YESTERDAY, number))!;
+      expect((await read(TODAY)).items!.map((item) => item.parent)).toEqual([
+        {
+          id: "y-1",
+          documentId: partId(1),
+          title: `Title of ${YESTERDAY}`,
+          at: "2026-03-02T21:40:00.000Z",
+          authorName: MAYA,
+        },
+        {
+          id: "y-2",
+          documentId: partId(2),
+          title: `Title of ${YESTERDAY}#part-2`,
+          at: "2026-03-02T22:10:00.000Z",
+          authorName: JAMIE,
+        },
+        {
+          id: "y-3",
+          documentId: partId(3),
+          title: `Title of ${YESTERDAY}#part-3`,
+          at: "2026-03-02T23:05:00.000Z",
+          authorName: MAYA,
+        },
+        // No part stores it: the document that carries the named id stands in.
+        { id: "y-missing", documentId: partId(1), title: `Title of ${YESTERDAY}` },
+      ]);
+    });
+
+    test("find a parent in another part of the same split document", async () => {
+      await push([
+        part(TODAY, 1, 2, [said("t-1", MAYA, "08:00"), reply("t-2", { id: "t-1" })]),
+        part(TODAY, 2, 2, [
+          // Named the three ways a source may point back into its own day.
+          reply("t-3", { id: "t-1" }),
+          reply("t-4", { id: "t-1", externalId: TODAY }),
+          reply("t-5", { id: "t-2", externalId: `${TODAY}#part-2` }),
+          reply("t-6", { id: "t-3" }),
+          reply("t-7", { id: "nowhere" }),
+        ]),
+      ]);
+      const first = idOf(TODAY)!;
+      const crossPart = {
+        documentId: first,
+        title: `Title of ${TODAY}`,
+      };
+      expect((await read(`${TODAY}#part-2`)).items!.map((item) => item.parent)).toEqual([
+        { id: "t-1", ...crossPart, at: "2026-03-02T08:00:00.000Z", authorName: MAYA },
+        { id: "t-1", ...crossPart, at: "2026-03-02T08:00:00.000Z", authorName: MAYA },
+        { id: "t-2", ...crossPart, at: "2026-03-02T09:00:00.000Z", authorName: JAMIE },
+        // In this very part: no document is named.
+        { id: "t-3", at: "2026-03-02T09:00:00.000Z", authorName: JAMIE },
+        { id: "nowhere" },
+      ]);
+      // The first part's own reply stays inside it.
+      expect((await read(TODAY)).items![1]!.parent).toEqual({
+        id: "t-1",
+        at: "2026-03-02T08:00:00.000Z",
+        authorName: MAYA,
+      });
+    });
+
+    test("skip a part the caller may not read, and name no document when none is readable", async () => {
+      await push([
+        part(YESTERDAY, 1, 2, [said("y-1", MAYA)]),
+        part(YESTERDAY, 2, 2, [said("y-2", JAMIE)]),
+        day(TODAY, [
+          reply("r1", { id: "y-1", externalId: YESTERDAY }),
+          reply("r2", { id: "y-2", externalId: YESTERDAY }),
+        ]),
+      ]);
+      const hide = (documentId: string) =>
+        db
+          .prepare(
+            "INSERT OR REPLACE INTO knowledge_source_revisions (document_id, content_hash, deleted, updated_at) VALUES (?, 'h', 1, 0)",
+          )
+          .run(documentId);
+      const second = idOf(`${YESTERDAY}#part-2`)!;
+      hide(second);
+      let parents = (await read(TODAY)).items!.map((item) => item.parent);
+      expect(parents[0]).toMatchObject({ id: "y-1", documentId: idOf(YESTERDAY) });
+      // Its item sits in the hidden part: the readable first part stands in,
+      // and nothing of the hidden one is served.
+      expect(parents[1]).toEqual({
+        id: "y-2",
+        documentId: idOf(YESTERDAY),
+        title: `Title of ${YESTERDAY}`,
+      });
+      expect(JSON.stringify(parents)).not.toContain(second);
+
+      hide(idOf(YESTERDAY)!);
+      parents = (await read(TODAY)).items!.map((item) => item.parent);
+      expect(parents).toEqual([{ id: "y-1" }, { id: "y-2" }]);
+    });
+
+    test("do not look in the parts of another source's or another stream's document", async () => {
+      await push([
+        part(YESTERDAY, 1, 2, [said("y-1", MAYA)]),
+        part(YESTERDAY, 2, 2, [said("y-2", JAMIE)]),
+        day(TODAY, [reply("r1", { id: "y-2", externalId: YESTERDAY })]),
+      ]);
+      db.prepare(
+        "UPDATE documents SET stream_id = 'phone-2' WHERE external_id LIKE 'team/2026-03-01%'",
+      ).run();
+      db.prepare("UPDATE document_continuations SET stream_id = 'phone-2'").run();
+      expect((await read(TODAY)).items![0]!.parent).toEqual({ id: "y-2" });
+    });
+
+    test("when two parts store the same item id, the earlier part answers", async () => {
+      await push([
+        part(YESTERDAY, 1, 2, [said("dup", MAYA, "10:00")]),
+        part(YESTERDAY, 2, 2, [said("dup", JAMIE, "11:00")]),
+        day(TODAY, [reply("r1", { id: "dup", externalId: YESTERDAY })]),
+      ]);
+      expect((await read(TODAY)).items![0]!.parent).toMatchObject({
+        documentId: idOf(YESTERDAY),
+        authorName: MAYA,
+      });
+    });
+  });
+
+  describe("what one item is called", () => {
+    const publish = (sourceType: string, profile: Record<string, unknown>) =>
+      db
+        .prepare(
+          "INSERT OR REPLACE INTO source_document_profiles (source_type, profile_json, output_revision, published_at) VALUES (?, ?, 1, 1)",
+        )
+        .run(sourceType, JSON.stringify(profile));
+
+    test("is served from the source's published profile", async () => {
+      publish(SOURCE, {
+        documentTypes: ["chat"],
+        items: { noun: "message", authored: true, threaded: true, flags: [] },
+      });
+      await push([day("team/2026-03-02", THREE)]);
+      expect((await read("team/2026-03-02")).itemNoun).toBe("message");
+    });
+
+    test("is left out when the profile names none, or the document has no items", async () => {
+      await push([day("team/2026-03-02", THREE), plain("plain", "no items here")]);
+      // No profile at all.
+      expect(await read("team/2026-03-02")).not.toHaveProperty("itemNoun");
+      // A profile without items, and one whose noun is not a usable string.
+      for (const profile of [
+        { documentTypes: ["chat"] },
+        { documentTypes: ["chat"], items: { noun: "" } },
+        { documentTypes: ["chat"], items: { noun: 7 } },
+      ]) {
+        publish(SOURCE, profile);
+        expect(await read("team/2026-03-02")).not.toHaveProperty("itemNoun");
+      }
+      publish(SOURCE, { documentTypes: ["chat"], items: { noun: "message" } });
+      expect(await read("plain")).not.toHaveProperty("itemNoun");
+      // Another source type's profile says nothing about this one.
+      publish(SOURCE, { documentTypes: ["chat"] });
+      publish("fixture-notes", { items: { noun: "note" } });
+      expect(await read("team/2026-03-02")).not.toHaveProperty("itemNoun");
+    });
+
+    test("is read by source type for a source with an account", async () => {
+      publish("fixture-chat", { items: { noun: "call" } });
+      const doc = { ...day("team/2026-03-02", THREE), sourceId: "fixture-chat:work" };
+      await push([doc]);
+      expect((await read("team/2026-03-02")).itemNoun).toBe("call");
     });
   });
 

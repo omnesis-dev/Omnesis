@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  deleteDocumentsByIds,
+  deleteWholeDocumentsByIds,
   tombstoneDocuments,
 } from "../data/repositories/DocumentRepository.js";
 import {
@@ -35,7 +35,12 @@ export interface StorageRetentionDeleteResult {
   cascade?: AbsenceCascade;
 }
 
-/** Recheck a bounded page on the writer; whole-cutoff jobs authorize current eligible revisions. */
+/**
+ * Recheck a bounded page on the writer; whole-cutoff jobs authorize current eligible revisions.
+ *
+ * A later part of a split document is never a candidate while the document it
+ * continues is stored: the whole is kept or removed by its first part's date.
+ */
 export function currentStorageRetentionCandidates(
   db: Database.Database,
   sourceId: string,
@@ -45,6 +50,14 @@ export function currentStorageRetentionCandidates(
   const read = db.prepare<[string], CurrentStorageRetentionCandidate>(
     `SELECT id, provider_id, source_id, stream_id, external_id, source_created_at,
        json_extract(metadata, '$.documentType') AS document_type FROM documents WHERE id = ?`,
+  );
+  const continuesStoredDocument = db.prepare<[string], { found: number }>(
+    `SELECT 1 AS found
+       FROM document_continuations c
+       JOIN documents base
+         ON base.source_id = c.source_id AND base.stream_id = c.stream_id
+        AND base.external_id = c.base_external_id
+      WHERE c.document_id = ? AND c.part > 1`,
   );
   const ids = new Set<string>();
   const valid: CurrentStorageRetentionCandidate[] = [];
@@ -56,7 +69,8 @@ export function currentStorageRetentionCandidates(
       current.source_id !== sourceId ||
       current.document_type === "contact" ||
       !isCanonicalRetentionDate(current.source_created_at) ||
-      Date.parse(current.source_created_at) >= Date.parse(before)
+      Date.parse(current.source_created_at) >= Date.parse(before) ||
+      continuesStoredDocument.get(current.id) !== undefined
     )
       continue;
     ids.add(current.id);
@@ -65,13 +79,18 @@ export function currentStorageRetentionCandidates(
   return valid;
 }
 
-/** The shared deletion primitive: exact ids, normal derived bookkeeping, tombstones and durable cascade. */
+/**
+ * The shared deletion primitive: the candidates and every further part of the
+ * split documents among them, normal derived bookkeeping, tombstones and
+ * durable cascade. A tombstone on a split document's own id suppresses its
+ * parts too.
+ */
 export function removeStorageRetentionCandidates(
   db: Database.Database,
   candidates: readonly CurrentStorageRetentionCandidate[],
   tombstone: boolean,
 ): StorageRetentionDeleteResult {
-  const deletedIds = deleteDocumentsByIds(
+  const deletedIds = deleteWholeDocumentsByIds(
     db,
     candidates.map((row) => row.id),
   );

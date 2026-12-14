@@ -426,7 +426,7 @@ import {
   reclaimStaleAbsences,
   acknowledgeAbsenceCascade,
   type AbsenceCascade,
-  deleteDocumentsByIds,
+  deleteWholeDocumentsByIds,
   sweepDueAbsences,
   type SnapshotAbsencePlan,
   type StaleAbsenceCandidate,
@@ -989,7 +989,11 @@ export const writerHandlers = {
     db: Db,
     documentIds: string[],
     opts: { minObservations: number; dueBefore: number; now: number },
-  ) => sweepDueAbsences(db, documentIds, { ...opts, deleteDocumentsByIds }),
+  ) =>
+    sweepDueAbsences(db, documentIds, {
+      ...opts,
+      deleteDocumentsByIds: deleteWholeDocumentsByIds,
+    }),
   "db.acknowledgeAbsenceCascade": (db: Db, id: number, part: "index" | "cognition") =>
     acknowledgeAbsenceCascade(db, id, part),
   "db.deleteAllBySource": (db: Db, sourceId: string) => deleteAllBySource(db, sourceId),

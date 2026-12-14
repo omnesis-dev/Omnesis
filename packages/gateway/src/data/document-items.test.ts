@@ -1014,9 +1014,18 @@ describe("deleting a document", () => {
     expectEmpty();
   });
 
-  it("removes one document's rows and leaves the others", () => {
+  it("removes a split document's rows, part by part, and leaves the others", () => {
     seed();
+    // Naming one part names the whole.
     deleteDocuments(db, PROVIDER, SOURCE, ["big#part-2"]);
+    expect(count("document_items")).toBe(3);
+    expect(count("document_item_layouts")).toBe(1);
+    expect(continuationRows()).toEqual([]);
+  });
+
+  it("removes exactly the rows of a document deleted by id", () => {
+    seed();
+    deleteDocumentsByIds(db, [documentRow("big#part-2")!.id]);
     expect(count("document_items")).toBe(4);
     expect(count("document_item_layouts")).toBe(2);
     expect(continuationRows().map((row) => row.external_id)).toEqual(["big"]);
@@ -1041,7 +1050,7 @@ describe("deleting a document", () => {
 
   it("removes everything on a retention delete", () => {
     seed();
-    for (const externalId of ["team/2026-03-02", "big", "big#part-2"]) {
+    for (const externalId of ["team/2026-03-02", "big"]) {
       expect(deleteDocumentForRetention(db, PROVIDER, SOURCE, externalId)).not.toBeNull();
     }
     expectEmpty();

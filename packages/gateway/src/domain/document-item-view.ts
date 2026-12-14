@@ -44,13 +44,17 @@ export interface DocumentItemParentView {
   id: string;
   /**
    * The document that holds the parent, when it is another one the caller
-   * may read. Absent for a parent in the same document, and for one whose
-   * document is missing or unreadable.
+   * may read: the part of the named whole that stores the item, or the
+   * document carrying the whole's id when no part does. Absent for a parent
+   * in the same document, and for one whose document is missing or
+   * unreadable.
    */
   documentId?: string;
   title?: string;
   /** When the parent was written, where its item is stored and readable. */
   at?: string;
+  /** Who wrote the parent, as its source names them, under the same condition. */
+  authorName?: string;
 }
 
 /** One item as `GET /documents/:id` serves it. Offsets point into the served `content`. */
@@ -146,56 +150,114 @@ function canonicalNames(db: Db, personIds: readonly string[]): Map<string, strin
   );
 }
 
-interface ParentDocument {
+/** One readable document of a whole a parent is looked for in. */
+interface ParentHolder {
   id: string;
   title: string;
+  part: number;
+  /** The document that carries the whole's own id. */
+  isBase: boolean;
 }
 
 /**
- * The readable documents of the subject's source and stream that carry one of
- * `externalIds`, by external id.
+ * The readable documents that make up each whole named by `baseExternalIds`
+ * in the subject's source and stream, first part first. A document that is
+ * not split is a whole of one. A source that replies across documents names
+ * the other whole, not the part that holds the item, so every part is a
+ * candidate.
  */
-function parentDocuments(
+function wholeDocuments(
   db: Db,
   subject: DocumentItemSubject,
-  externalIds: readonly string[],
-): Map<string, ParentDocument> {
-  if (externalIds.length === 0) return new Map();
+  baseExternalIds: readonly string[],
+): Map<string, ParentHolder[]> {
+  const out = new Map<string, ParentHolder[]>();
+  if (baseExternalIds.length === 0) return out;
+  const wanted = JSON.stringify(baseExternalIds);
   const rows = db
-    .prepare<[string, string, string, string], { id: string; external_id: string; title: string }>(
-      `SELECT d.id, d.external_id, d.title FROM json_each(?) AS wanted
+    .prepare<unknown[], { base: string; id: string; title: string; part: number; is_base: number }>(
+      `SELECT wanted.value AS base, d.id, d.title, COALESCE(c.part, 1) AS part, 1 AS is_base
+         FROM json_each(?) AS wanted
          JOIN documents AS d
            ON d.provider_id = ? AND d.source_id = ? AND d.external_id = wanted.value
-          AND d.stream_id = ?`,
+          AND d.stream_id = ?
+         LEFT JOIN document_continuations AS c ON c.document_id = d.id
+       UNION
+       SELECT wanted.value AS base, d.id, d.title, c.part, d.external_id = wanted.value AS is_base
+         FROM json_each(?) AS wanted
+         JOIN document_continuations AS c
+           ON c.source_id = ? AND c.stream_id = ? AND c.base_external_id = wanted.value
+         JOIN documents AS d ON d.id = c.document_id
+        ORDER BY part`,
     )
-    .all(JSON.stringify(externalIds), subject.providerId, subject.sourceId, subject.streamId);
+    .all(
+      wanted,
+      subject.providerId,
+      subject.sourceId,
+      subject.streamId,
+      wanted,
+      subject.sourceId,
+      subject.streamId,
+    );
   const readable = knowledgeDocumentsReadable(
     db,
     rows.map((row) => ({ documentId: row.id, sourceId: subject.sourceId })),
   );
-  return new Map(
-    rows.flatMap((row, index) =>
-      readable[index] ? [[row.external_id, { id: row.id, title: row.title }] as const] : [],
-    ),
-  );
+  rows.forEach((row, index) => {
+    if (!readable[index]) return;
+    const holders = out.get(row.base) ?? [];
+    if (holders.some((holder) => holder.id === row.id)) return;
+    holders.push({ id: row.id, title: row.title, part: row.part, isBase: row.is_base === 1 });
+    out.set(row.base, holders);
+  });
+  return out;
 }
 
-/** When each `[documentId, itemId]` pair was written, keyed by the pair's JSON. */
-function parentItemTimes(
+/** What is stored about a parent item. */
+interface ParentItem {
+  atMs: number;
+  authorName?: string;
+}
+
+function storedAuthorName(raw: string | null): string | undefined {
+  if (raw === null) return undefined;
+  try {
+    const name = (JSON.parse(raw) as { name?: unknown }).name;
+    return typeof name === "string" && name.length > 0 ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The stored items named by `itemIds` in any of `documentIds`, keyed by the
+ * JSON of `[documentId, itemId]`. Looked up by item id, so the cost follows
+ * the parents asked for and not the size of the candidate documents.
+ */
+function parentItems(
   db: Db,
-  pairs: readonly (readonly [string, string])[],
-): Map<string, number> {
-  if (pairs.length === 0) return new Map();
+  documentIds: readonly string[],
+  itemIds: readonly string[],
+): Map<string, ParentItem> {
+  if (documentIds.length === 0 || itemIds.length === 0) return new Map();
   return new Map(
     db
-      .prepare<[string], { document_id: string; item_id: string; at_ms: number }>(
-        `SELECT i.document_id, i.item_id, i.at_ms FROM json_each(?) AS wanted
-           JOIN document_items AS i
-             ON i.document_id = json_extract(wanted.value, '$[0]')
-            AND i.item_id = json_extract(wanted.value, '$[1]')`,
+      .prepare<
+        [string, string],
+        { document_id: string; item_id: string; at_ms: number; author: string | null }
+      >(
+        `SELECT i.document_id, i.item_id, i.at_ms, i.author FROM json_each(?) AS wanted
+           JOIN document_items AS i ON i.item_id = wanted.value
+          WHERE i.document_id IN (SELECT value FROM json_each(?))`,
       )
-      .all(JSON.stringify(pairs))
-      .map((row) => [JSON.stringify([row.document_id, row.item_id]), row.at_ms]),
+      .all(JSON.stringify(itemIds), JSON.stringify(documentIds))
+      .map((row) => {
+        const authorName = storedAuthorName(row.author);
+        return [
+          JSON.stringify([row.document_id, row.item_id]),
+          { atMs: row.at_ms, ...(authorName === undefined ? {} : { authorName }) },
+        ];
+      }),
   );
 }
 
@@ -238,23 +300,46 @@ export function documentItemViews(
   const authors = new Map<DocumentItemAuthor, DocumentItemAuthorView | undefined>();
   for (const [author, personId] of people) authors.set(author, authorView(author, personId, names));
 
-  const elsewhere = (item: StoredDocumentItem): string | null =>
-    item.parent?.externalId != null && item.parent.externalId !== subject.externalId
-      ? item.parent.externalId
-      : null;
-  const documents = parentDocuments(db, subject, [
-    ...new Set(stored.map(elsewhere).filter((id): id is string => id !== null)),
+  // A parent is looked for in this document first, then in the whole the
+  // item names: every part of it, or the other parts of this document's own
+  // whole when it names none.
+  const own = new Map(stored.map((item) => [item.id, item]));
+  const replies = stored.filter((item) => item.parent !== null);
+  const ownWhole =
+    replies.length === 0
+      ? undefined
+      : db
+          .prepare<[string], { base_external_id: string }>(
+            "SELECT base_external_id FROM document_continuations WHERE document_id = ?",
+          )
+          .get(subject.id);
+  const ownBase = ownWhole?.base_external_id ?? subject.externalId;
+  const parentBase = (item: StoredDocumentItem): string | null => {
+    if (!item.parent) return null;
+    const named = item.parent.externalId;
+    const sameWhole = named == null || named === subject.externalId || named === ownBase;
+    if (sameWhole && own.has(item.parent.id)) return null;
+    // Only a split document has other parts to look in.
+    if (sameWhole) return ownWhole ? ownBase : null;
+    return named;
+  };
+  const wholes = wholeDocuments(db, subject, [
+    ...new Set(stored.map(parentBase).filter((base): base is string => base !== null)),
   ]);
-  const pairs = new Map<string, readonly [string, string]>();
+  const wantedItems = new Set<string>();
+  const candidateDocuments = new Set<string>();
   for (const item of stored) {
-    const externalId = elsewhere(item);
-    const document = externalId === null ? undefined : documents.get(externalId);
-    if (!document || !item.parent) continue;
-    const pair = [document.id, item.parent.id] as const;
-    pairs.set(JSON.stringify(pair), pair);
+    const base = parentBase(item);
+    const holders = base === null ? undefined : wholes.get(base);
+    if (!holders || !item.parent) continue;
+    wantedItems.add(item.parent.id);
+    for (const holder of holders) if (holder.id !== subject.id) candidateDocuments.add(holder.id);
   }
-  const times = parentItemTimes(db, [...pairs.values()]);
-  const own = new Map(stored.map((item) => [item.id, item.atMs]));
+  const found = parentItems(db, [...candidateDocuments], [...wantedItems]);
+  const authorName = (author: DocumentItemAuthor | null): string | undefined => {
+    const view = author ? authors.get(author) : undefined;
+    return view?.name ?? view?.personName;
+  };
 
   return stored.map((item) => {
     const view: DocumentItemView = {
@@ -272,19 +357,34 @@ export function documentItemViews(
     if (author) view.author = author;
     if (item.parent) {
       const parent: DocumentItemParentView = { id: item.parent.id };
-      const externalId = elsewhere(item);
-      let atMs: number | undefined;
-      if (externalId === null) {
-        atMs = own.get(item.parent.id);
+      const base = parentBase(item);
+      if (base === null) {
+        const sibling = own.get(item.parent.id);
+        if (sibling) {
+          parent.at = new Date(sibling.atMs).toISOString();
+          const name = authorName(sibling.author);
+          if (name !== undefined) parent.authorName = name;
+        }
       } else {
-        const document = documents.get(externalId);
+        const holders = (wholes.get(base) ?? []).filter((holder) => holder.id !== subject.id);
+        const holder = holders.find((candidate) =>
+          found.has(JSON.stringify([candidate.id, item.parent!.id])),
+        );
+        // A whole that stores no such item is still named as the document
+        // answered, by the document that carries its id.
+        const document = holder ?? (base === ownBase ? undefined : holders.find((h) => h.isBase));
         if (document) {
           parent.documentId = document.id;
           parent.title = document.title;
-          atMs = times.get(JSON.stringify([document.id, item.parent.id]));
+        }
+        const answered = holder
+          ? found.get(JSON.stringify([holder.id, item.parent.id]))
+          : undefined;
+        if (answered) {
+          parent.at = new Date(answered.atMs).toISOString();
+          if (answered.authorName !== undefined) parent.authorName = answered.authorName;
         }
       }
-      if (atMs !== undefined) parent.at = new Date(atMs).toISOString();
       view.parent = parent;
     }
     return view;

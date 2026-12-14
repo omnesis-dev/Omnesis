@@ -310,9 +310,10 @@ export interface ContinuationBase {
  * A part says how many parts there are now, and every stored part of the
  * same whole takes that count. A document that says nothing about
  * continuation is a whole on its own: any record of it as a part goes, and
- * when it was the first part, the parts after it are told there is one. In
- * both cases a stored part numbered past the count is one the source no
- * longer writes; {@link staleContinuationDocumentIds} finds it.
+ * the parts stored under its id are told there is one, whether or not it was
+ * itself recorded as their first. In both cases a stored part numbered past
+ * the count is one the source no longer writes;
+ * {@link staleContinuationDocumentIds} finds it.
  */
 export function writeDocumentContinuation(
   db: Db,
@@ -321,28 +322,33 @@ export function writeDocumentContinuation(
     providerId: string;
     sourceId: string;
     streamId: string;
+    externalId: string;
   },
   continuation: DocumentContinuation | undefined,
 ): ContinuationBase | null {
   if (!continuation) {
     const own = db
-      .prepare<[string], { base_external_id: string; part: number }>(
-        "SELECT base_external_id, part FROM document_continuations WHERE document_id = ?",
+      .prepare<[string], { part: number }>(
+        "SELECT part FROM document_continuations WHERE document_id = ?",
       )
       .get(document.id);
-    if (!own) return null;
-    db.prepare("DELETE FROM document_continuations WHERE document_id = ?").run(document.id);
-    // A later part arriving as a document of its own says nothing about the
-    // parts around it; only the first part stands for the whole.
-    if (own.part !== 1) return null;
-    db.prepare(
-      `UPDATE document_continuations SET parts = 1
-        WHERE source_id = ? AND stream_id = ? AND base_external_id = ?`,
-    ).run(document.sourceId, document.streamId, own.base_external_id);
+    if (own) {
+      db.prepare("DELETE FROM document_continuations WHERE document_id = ?").run(document.id);
+      // A later part arriving as a document of its own says nothing about
+      // the parts around it; only the first part stands for the whole.
+      if (own.part !== 1) return null;
+    }
+    const later = db
+      .prepare(
+        `UPDATE document_continuations SET parts = 1
+          WHERE source_id = ? AND stream_id = ? AND base_external_id = ?`,
+      )
+      .run(document.sourceId, document.streamId, document.externalId);
+    if (later.changes === 0) return null;
     return {
       sourceId: document.sourceId,
       streamId: document.streamId,
-      baseExternalId: own.base_external_id,
+      baseExternalId: document.externalId,
     };
   }
   db.prepare(
@@ -412,6 +418,145 @@ export function staleContinuationDocumentIds(db: Db, bases: Iterable<Continuatio
     }
   }
   return stale;
+}
+
+/** How many ids one whole-expanding `IN (...)` lookup names. */
+const WHOLE_LOOKUP_CHUNK = 500;
+
+/**
+ * The external ids of every stored document that shares a split whole with
+ * one of `externalIds`, the given ids included: naming the first part or any
+ * later one names them all. An id that is no part of a split whole stands
+ * for itself. One indexed lookup for a source that stores no split document.
+ */
+export function wholeExternalIds(
+  db: Db,
+  sourceId: string,
+  streamId: string,
+  externalIds: readonly string[],
+): string[] {
+  if (externalIds.length === 0 || !sourceHasContinuations(db, sourceId, streamId)) {
+    return [...externalIds];
+  }
+  // A named id is a whole's base either because it is stored as a part of
+  // that whole, or because parts are stored under it while it is not.
+  const bases = new Set(externalIds);
+  for (let from = 0; from < externalIds.length; from += WHOLE_LOOKUP_CHUNK) {
+    const chunk = externalIds.slice(from, from + WHOLE_LOOKUP_CHUNK);
+    const rows = db
+      .prepare<unknown[], { base_external_id: string }>(
+        `SELECT DISTINCT c.base_external_id
+           FROM documents d JOIN document_continuations c ON c.document_id = d.id
+          WHERE d.source_id = ? AND d.stream_id = ?
+            AND d.external_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(sourceId, streamId, ...chunk);
+    for (const row of rows) bases.add(row.base_external_id);
+  }
+  const whole = new Set(externalIds);
+  const baseIds = [...bases];
+  for (let from = 0; from < baseIds.length; from += WHOLE_LOOKUP_CHUNK) {
+    const chunk = baseIds.slice(from, from + WHOLE_LOOKUP_CHUNK);
+    const rows = db
+      .prepare<unknown[], { external_id: string }>(
+        `SELECT d.external_id
+           FROM document_continuations c JOIN documents d ON d.id = c.document_id
+          WHERE c.source_id = ? AND c.stream_id = ?
+            AND c.base_external_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(sourceId, streamId, ...chunk);
+    for (const row of rows) whole.add(row.external_id);
+  }
+  return [...whole];
+}
+
+/**
+ * `externalIds` with each id that names a stored later part of a split whole
+ * replaced by the id of that whole, without duplicates. What is recorded
+ * about a document — a replica's verdict on its deletion — is kept under the
+ * whole's id, whichever part a page named. An id that is not stored as a
+ * later part stands for itself.
+ */
+export function baseExternalIds(
+  db: Db,
+  sourceId: string,
+  streamId: string,
+  externalIds: readonly string[],
+): string[] {
+  if (externalIds.length === 0 || !sourceHasContinuations(db, sourceId, streamId)) {
+    return [...externalIds];
+  }
+  const baseOf = new Map<string, string>();
+  for (let from = 0; from < externalIds.length; from += WHOLE_LOOKUP_CHUNK) {
+    const chunk = externalIds.slice(from, from + WHOLE_LOOKUP_CHUNK);
+    const rows = db
+      .prepare<unknown[], { external_id: string; base_external_id: string }>(
+        `SELECT d.external_id, c.base_external_id
+           FROM documents d JOIN document_continuations c ON c.document_id = d.id
+          WHERE d.source_id = ? AND d.stream_id = ? AND c.part > 1
+            AND d.external_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(sourceId, streamId, ...chunk);
+    for (const row of rows) baseOf.set(row.external_id, row.base_external_id);
+  }
+  if (baseOf.size === 0) return [...externalIds];
+  return [...new Set(externalIds.map((id) => baseOf.get(id) ?? id))];
+}
+
+/**
+ * The ids of every stored document that shares a split whole with one of
+ * `documentIds`, the given ids included. The id-addressed form of
+ * {@link wholeExternalIds}.
+ */
+export function wholeDocumentIds(db: Db, documentIds: readonly string[]): string[] {
+  if (
+    documentIds.length === 0 ||
+    db.prepare("SELECT 1 FROM document_continuations LIMIT 1").get() === undefined
+  ) {
+    return [...documentIds];
+  }
+  const whole = new Set(documentIds);
+  for (let from = 0; from < documentIds.length; from += WHOLE_LOOKUP_CHUNK) {
+    const chunk = documentIds.slice(from, from + WHOLE_LOOKUP_CHUNK);
+    const rows = db
+      .prepare<unknown[], { document_id: string }>(
+        `SELECT c.document_id
+           FROM documents d
+           JOIN document_continuations c
+             ON c.source_id = d.source_id AND c.stream_id = d.stream_id
+            AND c.base_external_id = COALESCE(
+                  (SELECT own.base_external_id FROM document_continuations own
+                    WHERE own.document_id = d.id),
+                  d.external_id)
+          WHERE d.id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(...chunk);
+    for (const row of rows) whole.add(row.document_id);
+  }
+  return [...whole];
+}
+
+/**
+ * For each stored later part of a split whole in this source and stream, the
+ * external id of the whole it belongs to, keyed by the part's document id.
+ * The first part is its own base and is left out. Cost follows the number of
+ * stored parts, not the number of documents.
+ */
+export function readLaterPartBases(
+  db: Db,
+  sourceId: string,
+  streamId: string,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const row of db
+    .prepare<[string, string], { document_id: string; base_external_id: string }>(
+      `SELECT document_id, base_external_id FROM document_continuations
+        WHERE source_id = ? AND stream_id = ? AND part > 1`,
+    )
+    .iterate(sourceId, streamId)) {
+    out.set(row.document_id, row.base_external_id);
+  }
+  return out;
 }
 
 /** One stored item, with its position in the body it was declared against. */

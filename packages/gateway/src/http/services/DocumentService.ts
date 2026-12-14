@@ -55,6 +55,7 @@ import {
   invalidateUrlPatternCache,
 } from "../../links.js";
 import { collectPriorContents } from "../../data/document-prior-content.js";
+import { baseExternalIds } from "../../data/document-items.js";
 import { yieldToEventLoop, DEFAULT_INGEST_YIELD_BATCH } from "../../async-yield.js";
 import { resolveRuntimeSettings } from "../../runtime-settings.js";
 import { getNearDupEdges } from "../../near-dupes/index.js";
@@ -1022,7 +1023,14 @@ export class DocumentService {
     // non-holder never forwards a fresh delete, and the writer re-judges the
     // claimed ids inside its own transaction.
     if (deletionDeferred) {
-      const named = args.body.deletedExternalIds ?? [];
+      // A tombstone naming a later part of a split document speaks about the
+      // document, whose history is kept under its own id.
+      const named = baseExternalIds(
+        this.deps.db,
+        args.body.sourceId,
+        args.streamId ?? "",
+        args.body.deletedExternalIds ?? [],
+      );
       const claimed = new Set(
         args.replicaClaimDeviceId === undefined
           ? []

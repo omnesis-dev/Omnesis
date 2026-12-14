@@ -271,7 +271,7 @@ import {
   type AnalyticsSweepVerdict,
   reclaimStaleAbsences,
   acknowledgeAbsenceCascade,
-  deleteDocumentsByIds,
+  deleteWholeDocumentsByIds,
   sweepDueAbsences,
   type SourceStatsAggregation,
   type AbsenceCascade,
@@ -3604,7 +3604,10 @@ export function directWriteGate(db: Db): WriteGate {
     },
     reclaimStaleAbsences: async (candidates) => reclaimStaleAbsences(db, candidates),
     sweepDueAbsences: async (documentIds, opts) =>
-      sweepDueAbsences(db, documentIds, { ...opts, deleteDocumentsByIds }),
+      sweepDueAbsences(db, documentIds, {
+        ...opts,
+        deleteDocumentsByIds: deleteWholeDocumentsByIds,
+      }),
     acknowledgeAbsenceCascade: async (id, part) => acknowledgeAbsenceCascade(db, id, part),
     deleteAllBySource: async (sourceId) => deleteAllBySource(db, sourceId),
     deleteAllByStream: async (sourceId, streamId) => deleteAllByStream(db, sourceId, streamId),

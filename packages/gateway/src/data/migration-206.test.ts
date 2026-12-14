@@ -7,7 +7,7 @@ import {
   createAgentMessagesTables,
   listBucketMessages,
 } from "../sources/agent-conversations/storage.js";
-import { buildDocument } from "../sources/agent-conversations/upsert.js";
+import { buildDocuments } from "../sources/agent-conversations/upsert.js";
 import { addConversationAuthors } from "./migration-206-conversation-authors.js";
 
 it("upgrades old ledger rows without inventing ownership and rerenders them safely", () => {
@@ -38,7 +38,7 @@ it("upgrades old ledger rows without inventing ownership and rerenders them safe
     expect(db.prepare("SELECT author_json FROM agent_messages").get()).toEqual({
       author_json: null,
     });
-    const doc = buildDocument(bucket, { platform: "slack", chatId: "room-1" }, rows);
+    const [doc] = buildDocuments(bucket, { platform: "slack", chatId: "room-1" }, rows);
     expect(doc.content).toContain("Unknown participant");
     expect(doc.content).not.toContain("· You");
   } finally {
