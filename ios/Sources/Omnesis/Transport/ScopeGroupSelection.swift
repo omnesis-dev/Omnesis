@@ -4,7 +4,7 @@
 import Foundation
 
 /// A grouped picker option is an explicit snapshot, never an implicit alias in a saved rule.
-func scopeOptionReferences(_ option: ScopeOption) -> [ScopeRef] {
+public func scopeOptionReferences(_ option: ScopeOption) -> [ScopeRef] {
     let related = option.ref.capability == "membership" ? (option.relatedRefs ?? []).filter {
         $0.capability == option.ref.capability && $0.field == option.ref.field && $0.device == option.ref.device
     } : []
@@ -12,16 +12,16 @@ func scopeOptionReferences(_ option: ScopeOption) -> [ScopeRef] {
     return ([option.ref] + related).filter { seen.insert(.init($0)).inserted }
 }
 
-enum ScopeGroupSelection: Equatable { case none, partial, all }
+public enum ScopeGroupSelection: Equatable { case none, partial, all }
 
-func scopeGroupSelection(_ group: [ScopeRef], selected: [ScopeRef]) -> ScopeGroupSelection {
+public func scopeGroupSelection(_ group: [ScopeRef], selected: [ScopeRef]) -> ScopeGroupSelection {
     let identities = Set(selected.map(ScopePickerItemIdentity.init))
     let count = group.filter { identities.contains(.init($0)) }.count
     return count == 0 ? .none : count == group.count ? .all : .partial
 }
 
 /// One state update adds every missing exact reference, or removes the whole group when all were selected.
-func scopeTogglingGroup(_ group: [ScopeRef], selected: [ScopeRef]) -> [ScopeRef] {
+public func scopeTogglingGroup(_ group: [ScopeRef], selected: [ScopeRef]) -> [ScopeRef] {
     let remove = scopeGroupSelection(group, selected: selected) == .all
     let identities = Set(group.map(ScopePickerItemIdentity.init))
     if remove { return selected.filter { !identities.contains(.init($0)) } }
@@ -37,7 +37,7 @@ public struct ScopeUncheckedRecords: Decodable, Equatable, Sendable {
         public let id: String
         public let title: String
         public let reason: String
-        var reasonLabel: String {
+        public var reasonLabel: String {
             reason == "older" ? String(localized: "Outdated filter details") : String(localized: "Missing filter details")
         }
 
@@ -59,7 +59,7 @@ public struct ScopeUncheckedRecords: Decodable, Equatable, Sendable {
 }
 
 /// A separate path is useful only when the option's own label does not already include its parent.
-func scopeOptionPathHint(_ option: ScopeOption) -> String? {
+public func scopeOptionPathHint(_ option: ScopeOption) -> String? {
     guard let path = option.path, path.count > 1 else { return nil }
     let parents = Array(path.dropLast())
     guard let parent = parents.last,
@@ -70,7 +70,7 @@ func scopeOptionPathHint(_ option: ScopeOption) -> String? {
 }
 
 /// Reject a page from another account and retain one row per document across a changing list.
-func scopeAppendingUnchecked(_ page: ScopeUncheckedRecords, to previous: ScopeUncheckedRecords?) throws -> ScopeUncheckedRecords {
+public func scopeAppendingUnchecked(_ page: ScopeUncheckedRecords, to previous: ScopeUncheckedRecords?) throws -> ScopeUncheckedRecords {
     guard let previous else { return page }
     guard previous.sourceId == page.sourceId else { throw GatewayClient.Error.invalidResponse }
     var seen = Set(previous.items.map(\.id))
@@ -78,7 +78,7 @@ func scopeAppendingUnchecked(_ page: ScopeUncheckedRecords, to previous: ScopeUn
     return .init(sourceId: page.sourceId, items: items, nextCursor: page.nextCursor)
 }
 
-func scopeUncheckedCountText(_ count: Int) -> String {
+public func scopeUncheckedCountText(_ count: Int) -> String {
     count == 1 ? String(localized: "1 item cannot be checked and will be hidden.")
         : String(localized: "\(count.formatted()) items cannot be checked and will be hidden.")
 }

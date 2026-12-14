@@ -5,14 +5,14 @@ import Foundation
 
 /// What makes two filter entries the same entry: the field item and device they name, or the set of identifiers
 /// a person entry matches. A person's display name plays no part.
-struct ScopePickerItemIdentity: Hashable {
+public struct ScopePickerItemIdentity: Hashable, Sendable {
     var capability: String
     var field: String?
     var id: String?
     var device: String?
     var identifiers: [ScopeIdentifier]?
 
-    init(_ ref: ScopeRef) {
+    public init(_ ref: ScopeRef) {
         capability = ref.capability
         field = ref.isPerson ? nil : ref.field
         id = ref.isPerson ? nil : ref.id
@@ -23,6 +23,6 @@ struct ScopePickerItemIdentity: Hashable {
     }
 }
 
-func scopeRefIdentityMatches(_ lhs: ScopeRef, _ rhs: ScopeRef) -> Bool {
+public func scopeRefIdentityMatches(_ lhs: ScopeRef, _ rhs: ScopeRef) -> Bool {
     ScopePickerItemIdentity(lhs) == ScopePickerItemIdentity(rhs)
 }

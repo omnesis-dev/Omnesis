@@ -69,8 +69,7 @@ extension AccessSourceBoundary {
 /// An assistant's permissions while they are being changed: the portal's grant builder state, with
 /// the same rules for what may be saved.
 struct DesktopGrantDraft: Equatable {
-    /// One capability's per-source filters, set in the portal. The app keeps them as they were saved and sends
-    /// back the filters of the accounts the capability still shares, with the revision the save is checked against.
+    /// A deselected account keeps its filter in the editor until the owner saves or cancels.
     struct Filters: Equatable {
         var revision: Int?
         var policies: [ScopePolicy] = []
@@ -79,15 +78,46 @@ struct DesktopGrantDraft: Equatable {
             policies.filter { sources.allows($0.sourceId) }
         }
 
-        /// What the filters do, whichever capability they are written for.
-        var content: [ScopePolicy] {
-            policies.map { policy in
-                var copy = policy
-                copy.audience.accessLevel = ""
-                copy.audience.capability = ""
-                return copy
+        func policy(sourceId: String) -> ScopePolicy? {
+            policies.first { $0.sourceId == sourceId }
+        }
+
+        mutating func setPolicy(_ policy: ScopePolicy?, sourceId: String) {
+            guard let policy else {
+                policies.removeAll { $0.sourceId == sourceId }
+                return
             }
-            .sorted { $0.sourceId < $1.sourceId }
+            guard policy.sourceId == sourceId, policy.editable, policy.withinLimits,
+                  !policy.rules[0].match.isEmpty else { return }
+            if let index = policies.firstIndex(where: { $0.sourceId == sourceId }) {
+                policies[index] = policy
+            } else {
+                policies.append(policy)
+            }
+        }
+
+        func shared(by sources: AccessSourceBoundary, levelId: String, capability: String) -> [ScopePolicy] {
+            shared(by: sources).map { Self.rebound($0, levelId: levelId, capability: capability) }
+        }
+
+        static func rebound(_ policy: ScopePolicy, levelId: String, capability: String) -> ScopePolicy {
+            var copy = policy
+            copy.audience.accessLevel = levelId
+            copy.audience.capability = capability
+            return copy
+        }
+
+        /// Labels and the order the owner picked items in are presentation details.
+        func matches(_ other: Filters) -> Bool {
+            guard policies.count == other.policies.count else { return false }
+            return policies.allSatisfy { policy in
+                guard let candidate = other.policy(sourceId: policy.sourceId),
+                      policy.otherwise == candidate.otherwise, policy.rules.count == candidate.rules.count else { return false }
+                return zip(policy.rules, candidate.rules).allSatisfy { lhs, rhs in
+                    lhs.action == rhs.action
+                        && Set(lhs.match.map(ScopePickerItemIdentity.init)) == Set(rhs.match.map(ScopePickerItemIdentity.init))
+                }
+            }
         }
     }
 
@@ -162,7 +192,7 @@ struct DesktopGrantDraft: Equatable {
     /// Whether asking and reading use one list of sources, edited once.
     var sharesSources: Bool {
         guard let answer, let direct else { return true }
-        return answer.sources == direct && filtersMatch
+        return answer.sources.mode == direct.mode && Set(answer.sources.sourceIds) == Set(direct.sourceIds) && filtersMatch
     }
 
     /// Whether a capability holds a filter for an account it shares.
@@ -174,22 +204,32 @@ struct DesktopGrantDraft: Equatable {
     /// Whether asking and reading filter the same accounts the same way, so one list can stand for both.
     var filtersMatch: Bool {
         guard answer != nil, direct != nil else { return true }
-        return answer?.filters.content == directFilters.content
+        return answer?.filters.matches(directFilters) == true
     }
 
     mutating func setAnswer(_ on: Bool, defaultPolicyFamilyId: String) {
         guard on != (answer != nil) else { return }
         answer = on ? Answer(
-            sources: direct ?? .none,
+            sources: .none,
             reviewed: !defaultPolicyFamilyId.isEmpty,
             policyFamilyId: defaultPolicyFamilyId,
             watches: .off
         ) : nil
     }
 
-    mutating func setDirect(_ on: Bool) {
+    mutating func setDirect(_ on: Bool, levelId: String = "new", authoringEnabled: Bool = true) {
         guard on != (direct != nil) else { return }
-        direct = on ? (answer?.sources ?? .none) : nil
+        direct = on ? AccessSourceBoundary.none : nil
+        directFilters = Filters()
+        if on, authoringEnabled || answer?.filters.policies.isEmpty != false {
+            copyAnswer(levelId: levelId)
+        }
+    }
+
+    mutating func copyAnswer(levelId: String) {
+        guard let answer, direct != nil else { return }
+        direct = answer.sources
+        directFilters.policies = answer.filters.policies.map { Filters.rebound($0, levelId: levelId, capability: "direct") }
     }
 
     /// Changes the sources of asking or of reading, or of both when `together`: one list then
@@ -202,12 +242,6 @@ struct DesktopGrantDraft: Equatable {
             direct = change(current)
             if together, answer != nil { answer?.sources = direct ?? current }
         }
-    }
-
-    /// Keeps one list for both, starting from asking's. Filters that differ between the two are left apart.
-    mutating func shareSources() {
-        guard filtersMatch else { return }
-        if let sources = answer?.sources, direct != nil { direct = sources }
     }
 
     static let noCapabilityMessage = "Select at least one thing this assistant can do."
@@ -223,6 +257,7 @@ struct DesktopGrantDraft: Equatable {
             [answer.map { ("Asking", $0.sources) }, direct.map { ("Reading", $0) }].compactMap { $0 }
         }
         for (scope, sources) in boundaries {
+            if Set(sources.sourceIds).count > 256 { return "\(scope) can record at most 256 source selections." }
             if sources.mode == .allowlist, sources.sourceIds.isEmpty { return "Choose at least one source for \(scope.lowercased())." }
             if !sources.readsAny(of: known) { return "\(scope) would not be able to read any source." }
         }
@@ -235,5 +270,49 @@ struct DesktopGrantDraft: Equatable {
             }
         }
         return nil
+    }
+}
+
+extension DesktopGrantDraft {
+    /// Filter editing can be unavailable while an existing level still has enforced filters.
+    /// Withdrawing a capability is safe, but a remaining capability must retain its filters.
+    func preservesFilters(of saved: Self) -> Bool {
+        if let answer, answer.filters.shared(by: answer.sources) != (saved.answer?.filters.policies ?? []) { return false }
+        if let direct, directFilters.shared(by: direct) != saved.directFilters.policies { return false }
+        return true
+    }
+
+    /// A copy made for a single assistant has its own level id and revisions. Bind every write to
+    /// the target the gateway returned, including the revisions of capabilities removed entirely.
+    func updateBody(levelId: String, revision: Int, saved: Self) throws -> [String: Any] {
+        var edited = self
+        var expected: [String: Int] = [:]
+        if let answer = saved.answer { expected["answer"] = answer.filters.revision ?? 0 }
+        if saved.direct != nil { expected["direct"] = saved.directFilters.revision ?? 0 }
+        if let answer {
+            edited.answer?.filters = Filters(
+                revision: expected["answer"],
+                policies: answer.filters.shared(by: answer.sources, levelId: levelId, capability: "answer")
+            )
+        }
+        if let direct {
+            edited.directFilters = Filters(
+                revision: expected["direct"],
+                policies: directFilters.shared(by: direct, levelId: levelId, capability: "direct")
+            )
+        }
+        let data = try JSONEncoder().encode(edited.rules)
+        guard var encoded = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw DesktopAPIError.message("The access level could not be prepared. Review its permissions.")
+        }
+        if let previous = saved.answer, previous.watches != .off, answer?.watches == .off,
+           let index = encoded.firstIndex(where: { $0["capability"] as? String == "answer" }) {
+            encoded[index]["watches"] = "off"
+        }
+        var body: [String: Any] = ["expectedRevision": revision, "rules": encoded]
+        if edited.hasFilters || expected.values.contains(where: { $0 > 0 }) {
+            body["expectedFilterRevisions"] = expected
+        }
+        return body
     }
 }

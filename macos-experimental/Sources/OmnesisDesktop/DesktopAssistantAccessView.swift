@@ -41,7 +41,9 @@ struct DesktopAssistantAccessView: View {
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
             if let connection = model.connection, model.overview != nil {
-                DesktopAssistantPermissionsEditor(model: model, watchesAvailable: watchesAvailable, noModel: models.hasAnswerModel == false)
+                DesktopAssistantPermissionsEditor(
+                    model: model, watchesAvailable: watchesAvailable, noModel: models.hasAnswerModel == false, context: context
+                )
                 levelScope(connection)
                 saveRow
                 levelSection(connection)
@@ -108,7 +110,7 @@ struct DesktopAssistantAccessView: View {
             }
             Spacer()
             if model.hasChanges {
-                Button("Revert") { model.draft = model.original }.buttonStyle(DesktopButtonStyle())
+                Button("Revert") { model.revert() }.buttonStyle(DesktopButtonStyle())
             }
             DesktopActionButton(title: "Save", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
                 guard let context else { throw DesktopAPIError.message("Your library isn’t connected. Try again.") }
@@ -185,6 +187,7 @@ struct DesktopAssistantPermissionsEditor: View {
     @Bindable var model: DesktopAssistantPermissions
     let watchesAvailable: Bool
     let noModel: Bool
+    var context: DesktopAPIContext?
 
     private var draft: DesktopGrantDraft {
         model.draft
@@ -196,13 +199,13 @@ struct DesktopAssistantPermissionsEditor: View {
             DesktopRowGroup {
                 switchRow("Ask questions", detail: "Omnesis answers from your library", isOn: Binding(
                     get: { draft.answer != nil },
-                    set: { model.draft.setAnswer($0, defaultPolicyFamilyId: model.defaultPolicyFamilyId) }
+                    set: { model.setAnswer($0) }
                 ), identifier: "assistant-access-answer")
                 if let answer = draft.answer { answerOptions(answer) }
                 DesktopRowSeparator()
                 switchRow("Read original documents", detail: "The assistant sees the text itself, unchecked", isOn: Binding(
                     get: { draft.direct != nil },
-                    set: { model.draft.setDirect($0) }
+                    set: { model.setDirect($0) }
                 ), identifier: "assistant-access-direct")
                 DesktopRowSeparator()
                 switchRow("Add notes", detail: "The assistant can save notes to your library, without reading anything", isOn: Binding(
@@ -260,11 +263,11 @@ struct DesktopAssistantPermissionsEditor: View {
                 if both {
                     Toggle("Choose sources separately for asking and reading", isOn: $model.separateSources)
                         .toggleStyle(.checkbox)
-                        .disabled(model.separateSources && !draft.filtersMatch)
+                        .disabled(model.separateSources && !model.canShareSources)
                         .accessibilityIdentifier("assistant-access-separate-sources")
                 }
-                if draft.hasFilters {
-                    Text("Some sources are filtered. Filters are changed in the portal and kept when you save here.")
+                if draft.hasFilters, !model.authoringEnabled {
+                    Text("This library allows you to review saved filters. Editing is unavailable.")
                         .font(DesktopDesignTokens.Typography.secondary)
                         .foregroundStyle(DesktopTheme.secondary)
                         .accessibilityIdentifier("assistant-access-filters-note")
@@ -285,7 +288,7 @@ struct DesktopAssistantPermissionsEditor: View {
         let boundary = (forAnswer ? draft.answer?.sources : draft.direct) ?? .none
         let known = model.knownSourceIds
         let update = { (change: (AccessSourceBoundary) -> AccessSourceBoundary) in
-            model.draft.updateSources(answer: forAnswer, together: !model.separateSources, change)
+            model.updateSources(answer: forAnswer, change)
         }
         return DesktopAccessSourcePicker(
             sources: model.sources,
@@ -295,7 +298,13 @@ struct DesktopAssistantPermissionsEditor: View {
             setFuture: { allowed in update { $0.allowingFutureSources(allowed, known: known) } },
             allowAll: { update { $0.allowingAll(known: known) } },
             blockAll: { update { _ in .blockingAll } },
-            identifier: identifier
+            identifier: identifier,
+            filters: .init(
+                context: context, levelId: model.levelId, capability: forAnswer ? "answer" : "direct",
+                enabled: model.authoringEnabled, policy: { model.policy(sourceId: $0, answer: forAnswer) },
+                change: { model.setPolicy($1, sourceId: $0, answer: forAnswer) }
+            ),
+            canToggle: { model.canSetSource($0, allowed: $1, answer: forAnswer) }
         )
     }
 

@@ -40,22 +40,57 @@ struct DesktopAccessUsage: Decodable {
 /// level's rules, the level it uses, and disconnecting it. Every change is a portal-session request.
 @MainActor @Observable
 final class DesktopAssistantPermissions {
-    let principalId: String
+    let principalId: String?
+    let standaloneLevel: AccessLevelSummary?
     private(set) var usage: DesktopAccessUsage?
     var draft = DesktopGrantDraft()
     private(set) var original = DesktopGrantDraft()
     /// For a level other assistants share: true changes it for all of them, false gives this one
     /// its own level with the new permissions.
     var appliesToLevel = true
-    /// Whether asking and reading each have their own list of sources.
-    var separateSources = false {
-        didSet { if !separateSources { draft.shareSources() } }
+    /// Keep the owner's separate Direct choices while temporarily linking it to Answer.
+    private typealias Reading = (sources: AccessSourceBoundary, filters: DesktopGrantDraft.Filters)
+    private var independentReading: Reading?
+    private var removedReading: Reading?
+    private var removedAnswer: DesktopGrantDraft.Answer?
+    private var separate = false
+
+    var separateSources: Bool {
+        get { separate }
+        set {
+            guard newValue != separate, let direct = draft.direct, draft.answer != nil else { return }
+            if newValue {
+                if let independentReading {
+                    draft.direct = independentReading.sources
+                    draft.directFilters = independentReading.filters
+                    self.independentReading = nil
+                }
+            } else {
+                guard canShareSources else { return }
+                independentReading = (direct, draft.directFilters)
+                draft.copyAnswer(levelId: levelId)
+            }
+            separate = newValue
+        }
     }
 
     private(set) var loadFailure: String?
 
     init(principalId: String) {
         self.principalId = principalId
+        standaloneLevel = nil
+    }
+
+    init(level: AccessLevelSummary?, overview: AccessOverview) {
+        principalId = nil
+        standaloneLevel = level
+        usage = DesktopAccessUsage(overview: overview)
+        if let level {
+            original = DesktopGrantDraft(rules: level.rules, fallbackPolicyFamilyId: defaultPolicyFamilyId)
+        } else {
+            original.setAnswer(true, defaultPolicyFamilyId: defaultPolicyFamilyId)
+        }
+        revert()
     }
 
     struct Connection: Equatable {
@@ -71,7 +106,8 @@ final class DesktopAssistantPermissions {
     }
 
     var connection: Connection? {
-        usage.flatMap { Self.connection(principalId, in: $0.overview) }
+        guard let principalId, let overview else { return nil }
+        return Self.connection(principalId, in: overview)
     }
 
     static func connection(_ principalId: String, in overview: AccessOverview) -> Connection? {
@@ -87,13 +123,96 @@ final class DesktopAssistantPermissions {
         return Connection(principal: principal, grant: grant, level: level, sharers: sharers)
     }
 
-    /// The sources offered for a decision: the ones that can be read now.
+    /// A disconnected account with a saved decision still needs a visible row for inspection.
     var sources: [AccessSourceInstance] {
-        overview?.sources.filter(\.available) ?? []
+        guard let overview else { return [] }
+        var referenced = Set(original.answer?.sources.sourceIds ?? [])
+        referenced.formUnion(original.direct?.sourceIds ?? [])
+        referenced.formUnion(original.answer?.filters.policies.map(\.sourceId) ?? [])
+        referenced.formUnion(original.directFilters.policies.map(\.sourceId))
+        let missing = referenced.subtracting(overview.sources.map(\.id)).sorted()
+        return overview.sources.filter { $0.available || referenced.contains($0.id) } + missing.map {
+            AccessSourceInstance(id: $0, name: $0, available: false)
+        }
     }
 
     var knownSourceIds: [String] {
         sources.map(\.id)
+    }
+
+    var levelId: String {
+        standaloneLevel?.id ?? connection?.level?.id ?? "new"
+    }
+
+    var authoringEnabled: Bool {
+        overview?.sourceFilters?.enabled == true
+    }
+
+    var canShareSources: Bool {
+        authoringEnabled || (draft.answer?.filters.policies.isEmpty != false && draft.directFilters.policies.isEmpty)
+    }
+
+    func setAnswer(_ on: Bool) {
+        guard on != (draft.answer != nil) else { return }
+        if on, let removedAnswer {
+            draft.answer = removedAnswer
+            self.removedAnswer = nil
+        } else {
+            if !on { removedAnswer = draft.answer }
+            draft.setAnswer(on, defaultPolicyFamilyId: defaultPolicyFamilyId)
+        }
+        separate = !draft.sharesSources
+        independentReading = nil
+    }
+
+    func setDirect(_ on: Bool) {
+        guard on != (draft.direct != nil) else { return }
+        if on, let removedReading {
+            draft.direct = removedReading.sources
+            draft.directFilters = removedReading.filters
+            self.removedReading = nil
+        } else {
+            if let direct = draft.direct { removedReading = (direct, draft.directFilters) }
+            draft.setDirect(on, levelId: levelId, authoringEnabled: authoringEnabled)
+        }
+        separate = !draft.sharesSources
+        independentReading = nil
+    }
+
+    func policy(sourceId: String, answer: Bool) -> ScopePolicy? {
+        answer ? draft.answer?.filters.policy(sourceId: sourceId) : draft.directFilters.policy(sourceId: sourceId)
+    }
+
+    func setPolicy(_ policy: ScopePolicy?, sourceId: String, answer: Bool) {
+        guard authoringEnabled, (answer ? draft.answer?.sources : draft.direct)?.allows(sourceId) == true else { return }
+        if let policy {
+            guard policy.audience.accessLevel == levelId, policy.audience.capability == (answer ? "answer" : "direct") else { return }
+        }
+        if answer {
+            draft.answer?.filters.setPolicy(policy, sourceId: sourceId)
+            if !separate { draft.copyAnswer(levelId: levelId) }
+        } else {
+            draft.directFilters.setPolicy(policy, sourceId: sourceId)
+        }
+    }
+
+    func canSetSource(_ id: String, allowed: Bool, answer: Bool) -> Bool {
+        if allowed { return overview?.availableSourceIds.contains(id) == true }
+        return authoringEnabled || policy(sourceId: id, answer: answer) == nil
+    }
+
+    func updateSources(answer: Bool, _ change: (AccessSourceBoundary) -> AccessSourceBoundary) {
+        var next = draft
+        let disconnected = sources.filter { !$0.available }
+        next.updateSources(answer: answer, together: !separate) { boundary in
+            var changed = change(boundary)
+            for source in disconnected where !boundary.allows(source.id) && changed.allows(source.id) {
+                changed = changed.allowing(source.id, false)
+            }
+            return changed
+        }
+        guard authoringEnabled || next.preservesFilters(of: original) else { return }
+        draft = next
     }
 
     var defaultPolicyFamilyId: String {
@@ -101,11 +220,14 @@ final class DesktopAssistantPermissions {
     }
 
     var hasChanges: Bool {
-        draft != original
+        draft.rules != original.rules
     }
 
     var problem: String? {
-        draft.problem(known: knownSourceIds)
+        if !authoringEnabled, !draft.preservesFilters(of: original) {
+            return "This library allows saved filters to be viewed only. Keep the filtered accounts as they were."
+        }
+        return draft.problem(known: knownSourceIds)
     }
 
     /// The other levels this assistant can move to.
@@ -132,8 +254,15 @@ final class DesktopAssistantPermissions {
         guard let connection else { return }
         let rules = connection.level?.rules ?? connection.grant.rules
         original = DesktopGrantDraft(rules: rules, fallbackPolicyFamilyId: defaultPolicyFamilyId)
+        revert()
+    }
+
+    func revert() {
         draft = original
-        separateSources = !original.sharesSources
+        separate = !original.sharesSources
+        removedAnswer = nil
+        removedReading = nil
+        independentReading = nil
         appliesToLevel = true
     }
 
@@ -161,7 +290,8 @@ final class DesktopAssistantPermissions {
     func save(context: DesktopAPIContext) async throws {
         guard let connection, let overview else { throw DesktopAPIError.message("This assistant is no longer connected.") }
         if let problem { throw DesktopAPIError.message(problem) }
-        let rules = try Self.json(draft.rules)
+        let edited = draft
+        let saved = original
         let plan = Self.plan(connection, appliesToLevel: appliesToLevel, levels: overview.levels)
         do {
             try await context.perform { (api: DesktopAPI) async throws in
@@ -169,16 +299,18 @@ final class DesktopAssistantPermissions {
                 case .level(let id, let revision):
                     try await api.ownerMutate(
                         "PATCH", "admin/access/levels/\(pathPart(id))",
-                        body: ["expectedRevision": revision, "rules": rules]
+                        body: try edited.updateBody(levelId: id, revision: revision, saved: saved)
                     )
                 case .ownLevel(let principal, let grantRevision, let name):
                     let moved: Moved = try await api.ownerRequest(
                         "PUT", "admin/access/connections/\(pathPart(principal))/level",
                         body: ["newLevel": ["name": name], "expectedGrantRevision": grantRevision]
                     )
+                    try context.check()
+                    let copied = DesktopGrantDraft(rules: moved.level.rules, fallbackPolicyFamilyId: "")
                     try await api.ownerMutate(
                         "PATCH", "admin/access/levels/\(pathPart(moved.level.id))",
-                        body: ["expectedRevision": moved.level.revision, "rules": rules]
+                        body: try edited.updateBody(levelId: moved.level.id, revision: moved.level.revision, saved: copied)
                     )
                 }
             }
@@ -236,6 +368,7 @@ final class DesktopAssistantPermissions {
     /// level when it was asked to go too, or nil when nothing more needs saying.
     @discardableResult
     func disconnect(deletingLevel: Bool, context: DesktopAPIContext) async throws -> String? {
+        guard let principalId else { throw DesktopAPIError.message("No assistant is selected.") }
         let level = deletingLevel ? levelLeftUnused : nil
         struct Revoked: Decodable { let revoked: Bool }
         let result: Revoked
@@ -264,15 +397,7 @@ final class DesktopAssistantPermissions {
     // MARK: - Helpers
 
     private struct Moved: Decodable {
-        let level: Level
-        struct Level: Decodable {
-            let id: String
-            let revision: Int
-        }
-    }
-
-    static func json(_ rules: [AccessGrantRule]) throws -> Any {
-        try JSONSerialization.jsonObject(with: JSONEncoder().encode(rules))
+        let level: AccessLevelSummary
     }
 
     /// The first name a new level can take: `base`, then `base 2`, `base 3`…, compared without

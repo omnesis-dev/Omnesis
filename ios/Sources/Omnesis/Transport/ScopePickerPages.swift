@@ -3,15 +3,23 @@
 
 import Foundation
 
-struct ScopePickerRequest {
-    var sourceId: String
-    var field: String
-    var query: String
-    var parentId: String?
-    var device: String?
+public struct ScopePickerRequest: Sendable {
+    public var sourceId: String
+    public var field: String
+    public var query: String
+    public var parentId: String?
+    public var device: String?
+
+    public init(sourceId: String, field: String, query: String, parentId: String? = nil, device: String? = nil) {
+        self.sourceId = sourceId
+        self.field = field
+        self.query = query
+        self.parentId = parentId
+        self.device = device
+    }
 }
 
-func appendScopeOptions(_ page: ScopeOptions, to previous: ScopeOptions?) throws -> ScopeOptions {
+public func appendScopeOptions(_ page: ScopeOptions, to previous: ScopeOptions?) throws -> ScopeOptions {
     guard let previous else { return page }
     guard previous.sourceId == page.sourceId, previous.field == page.field else {
         throw GatewayClient.Error.invalidResponse
@@ -28,7 +36,7 @@ func appendScopeOptions(_ page: ScopeOptions, to previous: ScopeOptions?) throws
     return value
 }
 
-func loadScopePickerPages(
+public func loadScopePickerPages(
     client: AccessClient, request: ScopePickerRequest, previous: ScopeOptions?, cursor: String?, restoreCount: Int
 ) async throws
     -> ScopeOptions {

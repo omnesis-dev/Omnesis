@@ -4,6 +4,7 @@
 import DesktopCore
 import Foundation
 import Omnesis
+import SwiftUI
 @testable import OmnesisDesktop
 import XCTest
 
@@ -123,9 +124,64 @@ final class DesktopGrantDraftTests: XCTestCase {
             fallbackPolicyFamilyId: "p0"
         )
         XCTAssertFalse(draft.sharesSources, "One list cannot stand for two different filters")
-        draft.direct = AccessSourceBoundary(mode: .allowlist, sourceIds: ["notes:b"])
-        draft.shareSources()
-        XCTAssertEqual(draft.direct, AccessSourceBoundary(mode: .allowlist, sourceIds: ["notes:b"]), "Nothing is merged")
+        draft.copyAnswer(levelId: "level-1")
+        XCTAssertTrue(draft.sharesSources)
+        XCTAssertEqual(draft.directFilters.policies.first?.audience.capability, "direct")
+    }
+
+    func testEquivalentFiltersLinkDespiteDifferentLabelsAndSelectionOrder() throws {
+        let both = AccessSourceBoundary(mode: .allowlist, sourceIds: ["mail:a", "notes:b"])
+        var answer = try filter("mail:a", capability: "answer")
+        let identifiers = [ScopeIdentifier(type: "email", value: "test@example.org"), .init(type: "domain", value: "example.org")]
+        answer.rules[0].match.append(.person(label: "Maya", identifiers: identifiers))
+        var direct = try filter("mail:a", capability: "direct")
+        direct.rules[0].match.insert(.person(label: "Maya Reeves", identifiers: Array(identifiers.reversed())), at: 0)
+        var draft = DesktopGrantDraft(rules: [
+            .answer(sources: both, release: .unreviewed, scopePolicies: [answer]),
+            .direct(sources: .init(mode: .allowlist, sourceIds: ["notes:b", "mail:a"]), scopePolicies: [direct]),
+        ], fallbackPolicyFamilyId: "")
+        XCTAssertTrue(draft.sharesSources)
+        draft.directFilters.policies[0].rules[0].match.removeFirst()
+        XCTAssertFalse(draft.sharesSources)
+    }
+
+    func testNewAuthoritySendsOnlySharedFiltersAndOwnsTheirAudience() throws {
+        let filters = try DesktopGrantDraft.Filters(revision: 4, policies: [
+            filter("mail:a", capability: "answer"), filter("notes:b", capability: "answer"),
+        ])
+        let sources = AccessSourceBoundary(mode: .denylist, sourceIds: ["notes:b"])
+        let policies = filters.shared(by: sources, levelId: "new", capability: "direct")
+        XCTAssertEqual(policies.map(\.sourceId), ["mail:a"])
+        XCTAssertEqual(policies.first?.audience.accessLevel, "new")
+        XCTAssertEqual(policies.first?.audience.capability, "direct")
+        XCTAssertEqual(filters.policies.first?.audience.accessLevel, "level-1")
+    }
+
+    func testRemovingACapabilityRetainsItsFilterFenceAndLegacyUpdatesOmitFilterFields() throws {
+        let all = AccessSourceBoundary(mode: .all, sourceIds: [])
+        let saved = try DesktopGrantDraft(rules: [
+            .direct(sources: all, filterRevision: 6, scopePolicies: [filter("mail:a", capability: "direct")]), .notes,
+        ], fallbackPolicyFamilyId: "")
+        let notes = DesktopGrantDraft(notes: true)
+        let removal = try notes.updateBody(levelId: "level-1", revision: 7, saved: saved)
+        XCTAssertEqual(removal["expectedFilterRevisions"] as? [String: Int], ["direct": 6])
+        let legacy = try notes.updateBody(levelId: "legacy", revision: 2, saved: DesktopGrantDraft(direct: all))
+        XCTAssertNil(legacy["expectedFilterRevisions"])
+    }
+
+    func testRemovingWatchesIsExplicitWhenAddingAFilter() throws {
+        let all = AccessSourceBoundary(mode: .all, sourceIds: [])
+        let saved = DesktopGrantDraft(rules: [
+            .answer(sources: all, release: .unreviewed, watches: .ask),
+        ], fallbackPolicyFamilyId: "")
+        var draft = saved
+        draft.answer?.watches = .off
+        draft.answer?.filters.policies = try [filter("mail:a", capability: "answer")]
+        let body = try draft.updateBody(levelId: "level-1", revision: 3, saved: saved)
+        XCTAssertEqual(body["expectedFilterRevisions"] as? [String: Int], ["answer": 0])
+        let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rule["watches"] as? String, "off")
+        XCTAssertEqual(rule["filterRevision"] as? Int, 0)
     }
 
     func testValidationMirrorsThePortal() {
@@ -164,7 +220,7 @@ final class DesktopGrantDraftTests: XCTestCase {
         XCTAssertFalse(draft.sharesSources)
         XCTAssertEqual(draft.answer?.sources.sourceIds, ["mail:a", "notes:b"])
         XCTAssertEqual(draft.direct?.sourceIds, ["notes:b"])
-        draft.shareSources()
+        draft.copyAnswer(levelId: "new")
         XCTAssertTrue(draft.sharesSources)
     }
 }
@@ -276,6 +332,151 @@ final class DesktopAssistantAccessTests: XCTestCase {
         model.draft.notes = true
         XCTAssertTrue(model.hasChanges)
         XCTAssertEqual(model.sources.map(\.id), ["mail:a", "notes:b"])
+    }
+
+    private static func filteredOverview(enabled: Bool) -> String {
+        let levels = #"""
+        [{"id":"l1","name":"Research","revision":3,"rules":[
+        {"capability":"answer","sources":{"mode":"allowlist","sourceIds":[]},
+        "scopeSources":{"mode":"allowlist","sourceIds":["mail:a"]},"release":{"mode":"unreviewed"},
+        "filterRevision":4,"scopePolicies":[{"sourceId":"mail:a","audience":{"accessLevel":"l1","capability":"answer"},
+        "rules":[{"action":"hide","match":[{"capability":"membership","field":"group","id":"team"}]}],"otherwise":"share"}]}],
+        "connectionCount":2,"createdAt":1,"updatedAt":1}]
+        """#
+        let overview = overviewJSON(principals: [
+            principal("a1", name: "Maya", level: "l1"), principal("a2", name: "Jamie", level: "l1"),
+        ], levels: levels)
+        return overview.replacingOccurrences(of: #""principals":"#, with: #""sourceFilters":{"enabled":\#(enabled)},"principals":"#)
+    }
+
+    func testLinkedFiltersFollowAnswerAndSeparateDirectChoicesCanBeRestored() throws {
+        let model = DesktopAssistantPermissions(principalId: "a1")
+        model.apply(DesktopAccessUsage(overview: try decode(Self.filteredOverview(enabled: true))))
+        model.setDirect(true)
+        XCTAssertTrue(model.draft.sharesSources)
+        let direct = try XCTUnwrap(model.policy(sourceId: "mail:a", answer: false))
+        XCTAssertEqual(direct.audience.capability, "direct")
+        XCTAssertNil(model.draft.directFilters.revision)
+        model.separateSources = true
+        model.setPolicy(nil, sourceId: "mail:a", answer: false)
+        XCTAssertNotNil(model.policy(sourceId: "mail:a", answer: true))
+        model.separateSources = false
+        XCTAssertEqual(model.policy(sourceId: "mail:a", answer: false), direct)
+        model.separateSources = true
+        XCTAssertNil(model.policy(sourceId: "mail:a", answer: false))
+        model.setAnswer(false)
+        model.setAnswer(true)
+        XCTAssertEqual(model.draft.answer?.filters.revision, 4)
+        model.revert()
+        XCTAssertFalse(model.hasChanges)
+        model.setDirect(true)
+        model.setPolicy(nil, sourceId: "mail:a", answer: true)
+        XCTAssertFalse(model.draft.hasFilters)
+    }
+
+    func testReadOnlySavedFilterCannotBeChangedOrSilentlyCopiedAsFullAccess() throws {
+        let model = DesktopAssistantPermissions(principalId: "a1")
+        model.apply(DesktopAccessUsage(overview: try decode(Self.filteredOverview(enabled: false))))
+        XCTAssertFalse(model.canSetSource("mail:a", allowed: false, answer: true))
+        model.updateSources(answer: true) { _ in .blockingAll }
+        model.setPolicy(nil, sourceId: "mail:a", answer: true)
+        XCTAssertFalse(model.hasChanges)
+        XCTAssertTrue(model.draft.hasFilters)
+        model.setDirect(true)
+        XCTAssertTrue(model.separateSources)
+        XCTAssertFalse(model.canShareSources)
+        XCTAssertEqual(model.draft.direct, AccessSourceBoundary.none)
+        XCTAssertNotNil(model.problem)
+    }
+
+    func testAllowAllNeverRevivesADisconnectedFilteredAccount() throws {
+        let json = Self.filteredOverview(enabled: true).replacingOccurrences(
+            of: #""id":"mail:a","name":"Work mail","available":true"#,
+            with: #""id":"mail:a","name":"Work mail","available":false"#
+        )
+        let model = DesktopAssistantPermissions(principalId: "a1")
+        model.apply(DesktopAccessUsage(overview: try decode(json)))
+        XCTAssertTrue(model.sources.contains { $0.id == "mail:a" && !$0.available })
+        model.updateSources(answer: true) { _ in .blockingAll }
+        model.updateSources(answer: true) { $0.allowingAll(known: model.knownSourceIds) }
+        XCTAssertEqual(model.draft.answer?.sources.sourceIds, ["notes:b"])
+        XCTAssertFalse(model.draft.hasFilters)
+    }
+
+    func testSplitSavesAgainstTheNewLevelsRevisionAndRebindsTheFilter() async throws {
+        let overview = Self.filteredOverview(enabled: true)
+        let fixture = try PortalFixture { request in
+            switch request.url?.path {
+            case "/portal/api/login": .login(cookie: "s1", csrf: "t1")
+            case "/admin/access": .json(overview)
+            case "/admin/access/connections/a1/level": .json(#"""
+            {"level":{"id":"copy","name":"Personal","revision":1,"rules":[
+            {"capability":"answer","sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"},"filterRevision":1}],
+            "connectionCount":1,"createdAt":1,"updatedAt":1}}
+            """#)
+            case "/admin/access/levels/copy": .json("{}")
+            default: .status(404)
+            }
+        }
+        defer { fixture.cleanup() }
+        let context = DesktopAPIContext(api: fixture.api, id: 1)
+        let model = DesktopAssistantPermissions(principalId: "a1")
+        await model.load(context: context)
+        model.appliesToLevel = false
+        var policy = try XCTUnwrap(model.policy(sourceId: "mail:a", answer: true))
+        policy.rules[0].match.append(.membership(field: "group", id: "project"))
+        model.setPolicy(policy, sourceId: "mail:a", answer: true)
+        try await model.save(context: context)
+        let patch = try XCTUnwrap(fixture.requests.first { $0.httpMethod == "PATCH" })
+        XCTAssertEqual(patch.url?.path, "/admin/access/levels/copy")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(PortalFixture.body(patch))) as? [String: Any])
+        XCTAssertEqual(body["expectedRevision"] as? Int, 1)
+        XCTAssertEqual(body["expectedFilterRevisions"] as? [String: Int], ["answer": 1])
+        let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rule["filterRevision"] as? Int, 1)
+        let saved = try XCTUnwrap((rule["scopePolicies"] as? [[String: Any]])?.first)
+        XCTAssertEqual(saved["audience"] as? [String: String], ["accessLevel": "copy", "capability": "answer"])
+        let decoded = try JSONDecoder().decode(ScopePolicy.self, from: JSONSerialization.data(withJSONObject: saved))
+        XCTAssertEqual(decoded.rules, policy.rules)
+    }
+
+    func testCreatingStandaloneLevelSendsSelectedFilterWithoutAnAssistant() async throws {
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
+        let model = DesktopAssistantPermissions(level: nil, overview: overview)
+        model.updateSources(answer: true) { $0.allowing("mail:a", true) }
+        var policy = ScopePolicy.empty(sourceId: "mail:a", levelId: "new", capability: "answer")
+        policy.rules[0].match = [.membership(field: "group", id: "project")]
+        model.setPolicy(policy, sourceId: "mail:a", answer: true)
+        let fixture = try PortalFixture { request in
+            switch request.url?.path {
+            case "/portal/api/login": .login(cookie: "s1", csrf: "t1")
+            case "/admin/access/levels": .json("{}")
+            default: .status(404)
+            }
+        }
+        defer { fixture.cleanup() }
+        try await model.saveLevel(name: " Private projects ", context: DesktopAPIContext(api: fixture.api, id: 1))
+        let post = try XCTUnwrap(fixture.requests.first { $0.url?.path == "/admin/access/levels" })
+        XCTAssertEqual(post.httpMethod, "POST")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(PortalFixture.body(post))) as? [String: Any])
+        XCTAssertEqual(body["name"] as? String, "Private projects")
+        let rule = try XCTUnwrap((body["rules"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rule["filterRevision"] as? Int, 0)
+        let policies = try JSONSerialization.data(withJSONObject: XCTUnwrap(rule["scopePolicies"]))
+        XCTAssertEqual(try JSONDecoder().decode([ScopePolicy].self, from: policies), [policy])
+    }
+
+    func testStandaloneEditorShowsSavedFilterAndAffectedConnections() async throws {
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let selection = DesktopLevelSelection(level: try XCTUnwrap(overview.levels.first), overview: overview)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopLevelEditor(selection: selection, context: nil, reload: {}) }.environment(store),
+            name: "access-level-filters", size: CGSize(width: 900, height: 900)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Hide matching content", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by 2 connections", in: hosting))
+        }
     }
 
     func testFreeLevelNamesIgnoreCase() {

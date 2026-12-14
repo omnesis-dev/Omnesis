@@ -4,6 +4,13 @@ The native macOS app presents your existing Omnesis library through the gateway'
 HTTP API. The desktop runtime owns a separate configuration and data directory;
 it does not adopt, restart, or alter a headless installation.
 
+In **Assistants → Access levels**, create a level or open an existing one.
+Choose a source account and use the filter button beside it to share only
+selected items or hide them. The available choices depend on the source.
+Preview matches and review unchecked records before saving the level.
+Answer and Direct can use the same filters or separate ones. Changes to a
+shared level apply to every connection using it.
+
 The supported full-feature distribution is a Developer ID signed, notarized app
 inside a DMG. Mac App Store distribution additionally requires App Sandbox and a
 separate audit of every provider and embedded executable. This project does not

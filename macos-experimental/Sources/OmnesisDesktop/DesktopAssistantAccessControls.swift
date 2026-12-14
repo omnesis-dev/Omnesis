@@ -16,6 +16,27 @@ struct DesktopAccessSourcePicker: View {
     let allowAll: () -> Void
     let blockAll: () -> Void
     var identifier = "assistant-sources"
+    var filters: FilterActions?
+    var canToggle: (String, Bool) -> Bool = { _, _ in true }
+    @State private var editing: Selection?
+
+    struct FilterActions {
+        let context: DesktopAPIContext?
+        let levelId: String
+        let capability: String
+        let enabled: Bool
+        let policy: (String) -> ScopePolicy?
+        let change: (String, ScopePolicy?) -> Void
+    }
+
+    private struct Selection: Identifiable {
+        let id = UUID()
+        let source: AccessSourceInstance
+        let client: DesktopFilterClient
+        let actions: FilterActions
+        let policy: ScopePolicy?
+    }
+
     @Environment(DesktopStore.self) private var store
 
     private var allowedCount: Int {
@@ -41,7 +62,13 @@ struct DesktopAccessSourcePicker: View {
             DesktopRowGroup {
                 ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
                     if index > 0 { DesktopRowSeparator() }
-                    row(source)
+                    HStack {
+                        row(source)
+                            .disabled(!canToggle(source.id, !isAllowed(source.id)))
+                        if let filters {
+                            filterButton(source, filters)
+                        }
+                    }
                 }
                 if !sources.isEmpty { DesktopRowSeparator() }
                 Toggle(isOn: Binding(get: { allowsFuture }, set: setFuture)) {
@@ -53,6 +80,42 @@ struct DesktopAccessSourcePicker: View {
                 .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
                 .accessibilityIdentifier("\(identifier)-future")
             }
+        }
+        .onChange(of: filters?.context?.id) { editing = nil }
+        .sheet(item: $editing) { selection in
+            let actions = selection.actions
+            let source = selection.source
+            DesktopSourceFilterEditor(
+                source: source, levelId: actions.levelId, capability: actions.capability,
+                initialPolicy: selection.policy, authoringEnabled: actions.enabled && isAllowed(source.id),
+                client: selection.client, resync: { try await selection.client.resync(source.id) }
+            ) { policy in
+                guard selection.client.isCurrent, actions.policy(source.id) == selection.policy else { return }
+                actions.change(source.id, policy)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func filterButton(_ source: AccessSourceInstance, _ actions: FilterActions) -> some View {
+        let saved = actions.policy(source.id)
+        let allowed = isAllowed(source.id)
+        if accessFilterEntryVisible(
+            authoringEnabled: actions.enabled, sourceAllowed: allowed,
+            hasDeclaration: source.filterable == true, hasSavedPolicy: saved != nil
+        ) {
+            let label = allowed ? accessBoundaryStatus(saved) : "Filter excluded on save"
+            Button {
+                guard let context = actions.context, context.isCurrent else { return }
+                editing = Selection(source: source, client: DesktopFilterClient(context: context), actions: actions, policy: saved)
+            } label: {
+                Label(label, systemImage: saved == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            }
+            .buttonStyle(DesktopButtonStyle())
+            .disabled(actions.context == nil)
+            .accessibilityLabel("Filter \(store.sourceIdentity(source.id).name), \(label)")
+            .accessibilityIdentifier("\(identifier)-filter-\(source.id)")
+            .padding(.trailing, DesktopDesignTokens.Space.medium)
         }
     }
 

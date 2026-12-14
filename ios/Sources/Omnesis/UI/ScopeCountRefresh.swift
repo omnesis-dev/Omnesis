@@ -6,14 +6,14 @@ import Foundation
 /// How long to wait before asking the gateway again for something it is still working out: the wait it asks for,
 /// kept between half a second and fifteen seconds, or, when it names none, two seconds at first and longer each
 /// time, fifteen at most.
-func scopeRetryDelay(retryAfterMs: Int?, attempt: Int) -> Duration {
+public func scopeRetryDelay(retryAfterMs: Int?, attempt: Int) -> Duration {
     if let retryAfterMs { return .milliseconds(min(15000, max(500, retryAfterMs))) }
     return .seconds(min(15, 2 * max(1, attempt)))
 }
 
 /// The row that offers typing what the list does not offer, naming only what the source accepts:
 /// "Add an email, domain or phone number".
-func scopeAddIdentifierTitle(_ types: [String]) -> String {
+public func scopeAddIdentifierTitle(_ types: [String]) -> String {
     switch (types.contains("email"), types.contains("domain"), types.contains("phone")) {
     case (true, true, true): String(localized: "Add an email, domain or phone number")
     case (true, true, false): String(localized: "Add an email or domain")
@@ -27,7 +27,7 @@ func scopeAddIdentifierTitle(_ types: [String]) -> String {
 }
 
 /// What an address typed by hand is called, by its type: "Phone number", "Domain" or "Email address".
-func scopeIdentifierTypeName(_ type: String) -> String {
+public func scopeIdentifierTypeName(_ type: String) -> String {
     switch type {
     case "phone": String(localized: "Phone number")
     case "domain": String(localized: "Domain")
@@ -52,4 +52,4 @@ func scopeSettledPreview(_ policy: ScopePolicy, client: AccessClient, attempts: 
 }
 
 /// Said under a filter that names more entries than the gateway holds.
-let scopeFilterLimitMessage = String(localized: "A filter can include at most \(scopeFilterMaxEntries) items.")
+public let scopeFilterLimitMessage = String(localized: "A filter can include at most \(scopeFilterMaxEntries) items.")

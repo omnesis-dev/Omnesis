@@ -6,24 +6,24 @@ import Foundation
 /// What the screens have learnt about one item a filter names: its full name, how many records it matches, the
 /// source's word for its kind, and whether the account's list still holds it. Saved filters hold ids only, so
 /// every list of a filter's items names them from these.
-struct ScopeItemHint: Equatable {
-    var ref: ScopeRef
-    var label: String
-    var count: Int?
+public struct ScopeItemHint: Equatable, Sendable {
+    public var ref: ScopeRef
+    public var label: String
+    public var count: Int?
     /// "chat", "label", "owner", "device": what the source calls the item.
-    var noun: String?
-    var missing = false
+    public var noun: String?
+    public var missing = false
     /// Why a missing item may have no name: "not-in-list" or "list-gone", as the gateway says.
-    var reason: String?
+    public var reason: String?
 }
 
-func scopeLabelHint(for ref: ScopeRef, in hints: [ScopeItemHint]) -> ScopeItemHint? {
+public func scopeLabelHint(for ref: ScopeRef, in hints: [ScopeItemHint]) -> ScopeItemHint? {
     hints.first { scopeRefIdentityMatches($0.ref, ref) }
 }
 
 /// `incoming` over `existing`, item by item. A newer hint that only knows an item is gone keeps the name an
 /// earlier one gave it, and a newer hint without a word for the item's kind keeps the earlier word.
-func mergingScopeLabelHints(_ existing: [ScopeItemHint], _ incoming: [ScopeItemHint], preserveMissing: Bool = false)
+public func mergingScopeLabelHints(_ existing: [ScopeItemHint], _ incoming: [ScopeItemHint], preserveMissing: Bool = false)
     -> [ScopeItemHint] {
     var result: [ScopeItemHint] = []
     var indices: [ScopePickerItemIdentity: Int] = [:]
@@ -48,21 +48,21 @@ func mergingScopeLabelHints(_ existing: [ScopeItemHint], _ incoming: [ScopeItemH
 }
 
 /// What a tree calls an item `depth` levels down: a word per level, the last standing for every deeper level.
-func scopeLevelNoun(_ field: FilterEditorField?, depth: Int?) -> FilterNoun? {
+public func scopeLevelNoun(_ field: FilterEditorField?, depth: Int?) -> FilterNoun? {
     guard let levels = field?.levels, !levels.isEmpty, let depth, depth >= 0 else { return nil }
     return levels[min(depth, levels.count - 1)]
 }
 
 /// The source's word for the item an entry names, from the editor's fields: "device" for a whole device, a tree's
 /// word for the item's level when it names its levels, and the field's word otherwise.
-func scopeFieldNoun(_ ref: ScopeRef, fields: [FilterEditorField], depth: Int? = nil) -> String? {
+public func scopeFieldNoun(_ ref: ScopeRef, fields: [FilterEditorField], depth: Int? = nil) -> String? {
     if ref.isDevice { return String(localized: "device") }
     let field = fields.first { $0.field == ref.editorField }
     return scopeLevelNoun(field, depth: depth)?.one ?? field?.noun.one ?? (ref.isPerson ? String(localized: "person") : nil)
 }
 
 /// The names a filter's counts give its items. A gone account's preview names them but counts nothing.
-func scopeItemHints(_ preview: ScopePreview, fields: [FilterEditorField]) -> [ScopeItemHint] {
+public func scopeItemHints(_ preview: ScopePreview, fields: [FilterEditorField]) -> [ScopeItemHint] {
     preview.items.map {
         ScopeItemHint(
             ref: $0.ref,
@@ -76,7 +76,7 @@ func scopeItemHints(_ preview: ScopePreview, fields: [FilterEditorField]) -> [Sc
 }
 
 /// The names a page of a field's items gives them, in their full form.
-func scopeItemHints(_ options: ScopeOptions, fields: [FilterEditorField]) -> [ScopeItemHint] {
+public func scopeItemHints(_ options: ScopeOptions, fields: [FilterEditorField]) -> [ScopeItemHint] {
     options.items.map {
         ScopeItemHint(ref: $0.ref, label: $0.label, count: $0.count, noun: scopeFieldNoun($0.ref, fields: fields, depth: $0.depth))
     }
@@ -84,7 +84,7 @@ func scopeItemHints(_ options: ScopeOptions, fields: [FilterEditorField]) -> [Sc
 
 /// What an item is called when nothing names it: the source's word for its kind, from what named the item or from
 /// the editor's fields (`noun`).
-func scopeSavedItemNoun(_ ref: ScopeRef, hint: ScopeItemHint?, noun: String? = nil) -> String {
+public func scopeSavedItemNoun(_ ref: ScopeRef, hint: ScopeItemHint?, noun: String? = nil) -> String {
     hint?.noun ?? noun
         ?? (ref.isPerson ? String(localized: "person") : ref.isDevice ? String(localized: "device") : String(localized: "item"))
 }
@@ -97,7 +97,7 @@ func accessScopeKindName(_ ref: ScopeRef, hint: ScopeItemHint?, noun: String? = 
 
 /// Whether nothing names a saved item: it was saved by id alone, and no list or count has named it since.
 /// An account that is no longer connected leaves every such item this way; a person keeps the saved name.
-func scopeNameUnavailable(_ ref: ScopeRef, hint: ScopeItemHint?) -> Bool {
+public func scopeNameUnavailable(_ ref: ScopeRef, hint: ScopeItemHint?) -> Bool {
     guard ref.label == nil, ref.identifiers?.isEmpty != false else { return false }
     guard let hint else { return true }
     return hint.missing && (hint.label.isEmpty || hint.label == ref.id)
@@ -111,12 +111,12 @@ let scopeNoLongerListedNote = String(localized: "No longer in this account")
 
 /// The one line under a saved item that says something is wrong with it, the same on every Omnesis app: that the
 /// account's list no longer holds it, or that its name is unavailable. Nil for an item the list holds.
-func scopeItemNote(_ ref: ScopeRef, hint: ScopeItemHint?) -> String? {
+public func scopeItemNote(_ ref: ScopeRef, hint: ScopeItemHint?) -> String? {
     if let hint, hint.missing { return hint.reason == "not-in-list" ? scopeNoLongerListedNote : scopeNameUnavailableNote }
     return scopeNameUnavailable(ref, hint: hint) ? scopeNameUnavailableNote : nil
 }
 
-func scopeDisplayLabel(_ ref: ScopeRef, hint: ScopeItemHint?) -> String {
+public func scopeDisplayLabel(_ ref: ScopeRef, hint: ScopeItemHint?) -> String {
     let saved = ref.label ?? ref.identifiers?.map(\.value).joined(separator: ", ")
         ?? String(localized: "Saved \(scopeSavedItemNoun(ref, hint: hint)) selection")
     guard let hint else { return saved }
@@ -137,19 +137,19 @@ func scopeCatalogueLabelHints(_ session: ScopePickerSession, sourceId: String, f
 }
 
 /// A field's tab: its word for several items, with a capital: "Labels", "Project folders".
-func scopeFieldTabTitle(_ field: FilterEditorField) -> String {
+public func scopeFieldTabTitle(_ field: FilterEditorField) -> String {
     field.noun.many.prefix(1).uppercased() + field.noun.many.dropFirst()
 }
 
 /// A row's name in the picker: the last part of its name inside a tree, where its parent is already shown, and the
 /// full name in a list and in search results.
-func scopePickerRowTitle(_ item: ScopeOption, inTree: Bool, searching: Bool) -> String {
+public func scopePickerRowTitle(_ item: ScopeOption, inTree: Bool, searching: Bool) -> String {
     inTree && !searching ? item.shortLabel : item.label
 }
 
 /// The addresses a known person is matched by, for the line under their name: the first three, then how many
 /// more. Nil for any other entry, and for an address typed by hand, which is already its own title.
-func scopePickerAddressLine(_ ref: ScopeRef) -> String? {
+public func scopePickerAddressLine(_ ref: ScopeRef) -> String? {
     guard ref.capability == "person", let identifiers = ref.identifiers, !identifiers.isEmpty else { return nil }
     if identifiers.count == 1, identifiers[0].value == ref.label { return nil }
     let shown = identifiers.prefix(3).map(\.value).joined(separator: ", ")
@@ -157,13 +157,13 @@ func scopePickerAddressLine(_ ref: ScopeRef) -> String? {
 }
 
 /// What an empty list of a field's items says: "No labels match this search." or "No folders here."
-func scopePickerEmptyText(_ many: String, searching: Bool) -> String {
+public func scopePickerEmptyText(_ many: String, searching: Bool) -> String {
     searching ? String(localized: "No \(many) match this search.") : String(localized: "No \(many) here.")
 }
 
 /// What a field's search says it looks through: "Search labels", or for a tree whose levels have their own names,
 /// each of them from the deepest up, "Search repositories and owners".
-func scopeSearchPrompt(_ field: FilterEditorField?) -> String {
+public func scopeSearchPrompt(_ field: FilterEditorField?) -> String {
     guard let field else { return String(localized: "Search people") }
     var names: [String] = []
     for level in (field.levels ?? []).reversed() where !names.contains(level.many) {

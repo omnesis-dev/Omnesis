@@ -125,17 +125,21 @@ final class DesktopConnectionsTests: XCTestCase {
                 let boundary = try XCTUnwrap(rules.first?["sources"] as? [String: Any])
                 XCTAssertEqual(boundary["mode"] as? String, "allowlist")
                 XCTAssertEqual(boundary["sourceIds"] as? [String], ["fixture-source"])
+                let filter = try XCTUnwrap((rules.first?["scopePolicies"] as? [[String: Any]])?.first)
+                XCTAssertEqual(filter["audience"] as? [String: String], ["accessLevel": "new", "capability": "direct"])
+                XCTAssertEqual(filter["sourceId"] as? String, "fixture-source")
                 return #"{"request":{"status":"approved"}}"#
             }
             throw URLError(.unsupportedURL)
         }
         let fixture = try makeAPI(script: script)
         defer { fixture.cleanup() }
-        let overview = AccessOverview(
+        var overview = AccessOverview(
             principals: [],
             sources: [AccessSourceInstance(id: "fixture-source", name: "Invented source")],
             policyFamilies: []
         )
+        overview.sourceFilters = try JSONDecoder().decode(AccessOverview.SourceFilters.self, from: Data(#"{"enabled":true}"#.utf8))
         let model = DesktopAgentAuthorization()
         let context = DesktopAPIContext(api: fixture.api, id: 1)
         model.code = "invented-code"
@@ -149,6 +153,9 @@ final class DesktopConnectionsTests: XCTestCase {
         model.allowAnswers = false
         model.allowDirect = true
         model.allowedSources = ["fixture-source"]
+        var policy = ScopePolicy.empty(sourceId: "fixture-source", levelId: "new", capability: "direct")
+        policy.rules[0].match = [.membership(field: "folder", id: "plans")]
+        model.setFilter(policy, sourceId: "fixture-source", direct: true, requestID: try XCTUnwrap(model.requestID))
         try await model.decide(approve: true, requestID: XCTUnwrap(model.requestID), context: context, overview: overview)
         XCTAssertEqual(model.decision, .approved)
         XCTAssertNil(model.failure)

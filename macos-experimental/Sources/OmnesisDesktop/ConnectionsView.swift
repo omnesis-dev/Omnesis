@@ -103,6 +103,7 @@ struct DesktopAssistantsView: View {
     @State private var openedConnection: AccessPendingRequest?
     @State private var openedWatch: DesktopWatchDecision?
     @State private var showingPolicies = false
+    @State private var editingLevel: DesktopLevelSelection?
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
     @State private var editing: DesktopAssistantEditing?
@@ -126,6 +127,9 @@ struct DesktopAssistantsView: View {
             DesktopApprovalsSection(openedAnswer: $openedAnswer, openedConnection: $openedConnection, openedWatch: $openedWatch)
             if let notice { DesktopStatusCard(kind: .ready, title: notice).accessibilityIdentifier("assistant-notice") }
             connected
+            if let overview = connections.overview {
+                DesktopAccessLevels(overview: overview) { editingLevel = DesktopLevelSelection(level: $0, overview: overview) }
+            }
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
                 DesktopTileGrid(minimum: 190) {
                     ForEach(DesktopAssistantKind.allCases.filter(\.isChatApp)) { kind in
@@ -168,6 +172,11 @@ struct DesktopAssistantsView: View {
             case .request(let request): DesktopWatchRequestView(request: request).environment(store)
             case .change(let change): DesktopWatchChangeView(change: change).environment(store)
             }
+        }
+        .desktopPage(item: $editingLevel) { selection in
+            DesktopLevelEditor(selection: selection, context: context) {
+                if let context { await connections.load(context: context) }
+            }.environment(store)
         }
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
         .desktopPage(item: $editing) { target in
@@ -487,6 +496,27 @@ struct DesktopAssistantConsentForm: View {
     @Environment(DesktopStore.self) private var store
     @State private var models = DesktopAnswerModelProbe()
 
+    private func sourcePicker(direct: Bool) -> some View {
+        DesktopAccessSourcePicker(
+            sources: overview.sources.filter(\.available),
+            isAllowed: { authorization.allowedSources.contains($0) },
+            setAllowed: { id, allowed in
+                if allowed { authorization.allowedSources.insert(id) } else { authorization.allowedSources.remove(id) }
+            },
+            allowsFuture: authorization.includeFutureSources,
+            setFuture: { authorization.includeFutureSources = $0 },
+            allowAll: { authorization.allowAllSources(overview) },
+            blockAll: { authorization.blockAllSources() },
+            identifier: direct && authorization.separateFilters ? "assistant-direct-sources" : "assistant-sources",
+            filters: .init(
+                context: context, levelId: "new", capability: direct ? "direct" : "answer",
+                enabled: overview.sourceFilters?.enabled == true,
+                policy: { authorization.selectedFilters(direct: direct).policy(sourceId: $0) },
+                change: { authorization.setFilter($1, sourceId: $0, direct: direct, requestID: requestID) }
+            )
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             DesktopStatusCard(
@@ -528,17 +558,20 @@ struct DesktopAssistantConsentForm: View {
                 }
             }
             DesktopSection(title: "Which sources") {
-                DesktopAccessSourcePicker(
-                    sources: overview.sources.filter(\.available),
-                    isAllowed: { authorization.allowedSources.contains($0) },
-                    setAllowed: { id, allowed in
-                        if allowed { authorization.allowedSources.insert(id) } else { authorization.allowedSources.remove(id) }
-                    },
-                    allowsFuture: authorization.includeFutureSources,
-                    setFuture: { authorization.includeFutureSources = $0 },
-                    allowAll: { authorization.allowAllSources(overview) },
-                    blockAll: { authorization.blockAllSources() }
-                )
+                if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
+                    Toggle("Choose filters separately for asking and reading", isOn: Binding(
+                        get: { authorization.separateFilters }, set: { authorization.setSeparateFilters($0) }
+                    ))
+                    .disabled(authorization.separateFilters && !authorization.filters.matches(authorization.directFilters))
+                }
+                if authorization.allowAnswers && authorization.allowDirect && authorization.separateFilters {
+                    Text("For asking questions")
+                    sourcePicker(direct: false)
+                    Text("For reading documents")
+                    sourcePicker(direct: true)
+                } else {
+                    sourcePicker(direct: !authorization.allowAnswers)
+                }
             }
             HStack(alignment: .top) {
                 Spacer()

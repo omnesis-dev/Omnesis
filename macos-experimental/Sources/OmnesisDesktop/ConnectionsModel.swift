@@ -349,6 +349,9 @@ final class DesktopAgentAuthorization {
 
     private(set) var request: AccessAuthorizationLookupEnvelope?
     private(set) var requestID: UUID?
+    var filters = DesktopGrantDraft.Filters()
+    var directFilters = DesktopGrantDraft.Filters()
+    var separateFilters = false
     var allowedSources: Set<String> = []
     var includeFutureSources = false
     var allowDirect = false
@@ -367,6 +370,9 @@ final class DesktopAgentAuthorization {
         request = nil
         requestID = nil
         requestContext = nil
+        filters = .init()
+        directFilters = .init()
+        separateFilters = false
         allowedSources = []
         includeFutureSources = false
         allowDirect = false
@@ -475,6 +481,28 @@ final class DesktopAgentAuthorization {
         }
     }
 
+    func selectedFilters(direct: Bool) -> DesktopGrantDraft.Filters {
+        direct && separateFilters ? directFilters : filters
+    }
+
+    func setFilter(_ policy: ScopePolicy?, sourceId: String, direct: Bool, requestID identity: UUID) {
+        guard !busy, requestID == identity, allowedSources.contains(sourceId) else { return }
+        if direct && separateFilters {
+            directFilters.setPolicy(policy, sourceId: sourceId)
+        } else {
+            filters.setPolicy(policy, sourceId: sourceId)
+        }
+    }
+
+    func setSeparateFilters(_ separate: Bool) {
+        if separate { directFilters = filters }
+        separateFilters = separate
+    }
+
+    func policies(for capability: String, boundary: AccessSourceBoundary) -> [ScopePolicy] {
+        selectedFilters(direct: capability == "direct").shared(by: boundary, levelId: "new", capability: capability)
+    }
+
     func decide(approve: Bool, requestID identity: UUID, context: DesktopAPIContext, overview: AccessOverview) async {
         guard let request, !busy, requestID == identity, generation == identity,
               requestContext === context, context.isCurrent else { return }
@@ -508,9 +536,16 @@ final class DesktopAgentAuthorization {
                         }
                     }
                     let release: AccessAnswerRelease = reviewedAnswers ? .reviewed(policyFamilyId: policyFamilyId) : .unreviewed
-                    rules.append(.answer(sources: boundary, release: release))
+                    rules.append(.answer(sources: boundary, release: release, scopePolicies: policies(for: "answer", boundary: boundary)))
                 }
-                if allowDirect { rules.append(.direct(sources: boundary)) }
+                if allowDirect {
+                    rules.append(.direct(sources: boundary, scopePolicies: policies(for: "direct", boundary: boundary)))
+                }
+                if overview.sourceFilters?.enabled != true,
+                   (allowAnswers && !policies(for: "answer", boundary: boundary).isEmpty ||
+                    allowDirect && !policies(for: "direct", boundary: boundary).isEmpty) {
+                    throw DesktopAPIError.message("Filter editing is unavailable. Reopen the connection request.")
+                }
                 let label = request.connection?.defaultName ?? request.request.clientName
                 let selection: AccessAuthorizationSelection = if let connection = request.connection {
                     .newConnection(name: label, level: .new(name: connection.defaultLevelName, rules: rules))
