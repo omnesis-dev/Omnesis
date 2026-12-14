@@ -74,6 +74,7 @@ final class ScopeGroupSelectionTests: XCTestCase {
             )
         )
         XCTAssertEqual(page.items.map(\.reason), ["older", "unknown"])
+        XCTAssertEqual(page.items.map(\.reasonLabel), ["Outdated filter details", "Missing filter details"])
         XCTAssertEqual(page.nextCursor, "page-two")
         let next = ScopeUncheckedRecords(
             sourceId: page.sourceId,

@@ -368,7 +368,7 @@ class AccessLevelFlowInteractionTest {
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertTrue(draft.directLinked) }
     }
-    @Test fun aReviewedFiltersCountsCarryTheGatewaysSentencesForRecordsItKeepsHidden() {
+    @Test fun aReviewExplainsTheHiddenCountOnceWithALegacyGateway() {
         val labels = readyField("extra.labelIds", FilterRef.MEMBERSHIP, "label", "labels")
         val filtered = source.copy(filterable = true)
         val ref = FilterRef.item(FilterRef.MEMBERSHIP, "extra.labelIds", "invented-label")
@@ -380,15 +380,18 @@ class AccessLevelFlowInteractionTest {
         val tooOld = "3 older items could not be resynced and stay hidden from agents using this filter."
         val filterGateway = FakeFilterGateway(
             editorFor = { FilterEditor(it, "mail", fields = listOf(labels)) },
-            previewFor = { readyPreview(it.sourceId, 6, 3, tooOldText = tooOld) },
+            previewFor = { readyPreview(it.sourceId, 6, 3, tooOldText = tooOld).copy(tooOld = 3) },
         )
         compose.setContent { CompositionLocalProvider(LocalInspectionMode provides true) { OmnesisTheme {
             AccessHomeContent(AccessManagementState(catalogue, draft), filterGateway, onClose = {})
         } } }
         compose.onNodeWithText("Review changes").performClick()
-        // The After side states its counts, then the gateway's sentence, as the filter editor's result does.
         compose.onNodeWithText("3 shared · 3 hidden").performScrollTo().assertExists()
-        compose.onNodeWithText(tooOld).performScrollTo().assertExists()
+        compose.onNodeWithText("3 records are missing up-to-date details for this filter, so agents can’t see them.").performScrollTo().assertExists()
+        compose.onNodeWithText(tooOld).assertDoesNotExist()
+        compose.onNodeWithText("3 records cannot be checked and stay hidden.").assertDoesNotExist()
+        compose.onNodeWithText("What does this sync cover?").assertDoesNotExist()
+        compose.onNodeWithText("Inspect hidden records").performScrollTo().assertExists()
     }
     @Test fun switchingDirectOnWhileEditingShowsItLinkedToAnswerNext() {
         val answer = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALLOWLIST, listOf(source.id)), AccessAnswerRelease.unreviewed())

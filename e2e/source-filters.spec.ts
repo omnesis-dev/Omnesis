@@ -184,6 +184,7 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
           hidden: 4,
           tooOld: 2,
           unmatched: 1,
+          rereadLimit: "Only active rooms are included.",
           tooOldText:
             "2 older items could not be resynced and stay hidden from agents using this filter.",
           unmatchedText: "1 record can’t be matched to a room and stays hidden.",
@@ -327,17 +328,26 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
     "Fictional root/Fictional leaf",
   );
   await expect(dialog.locator(".source-filter-counts")).toContainText("6 shared");
-  await expect(dialog.locator(".source-filter-unchecked p")).toHaveText([
+  await expect(dialog.locator(".source-filter-unchecked > p")).toHaveText([
     "3 items cannot be checked and will be hidden.",
-    "2 older items could not be resynced and stay hidden from agents using this filter.",
-    "1 record can’t be matched to a room and stays hidden.",
+    "2 records are missing up-to-date details for this filter, so agents can’t see them.",
+    "Omnesis can’t tell whether 1 record matches this filter, so it stays hidden.",
   ]);
   const mode = dialog.locator(".filter-task-context .access-pill");
   await expect(mode).toHaveText("Hide matching content");
   await expect(mode).toHaveAccessibleDescription(
     "All content which does not match the criteria in the table below will be shared.",
   );
-  await expect(dialog.locator("details, .source-filter-samples")).toHaveCount(0);
+  const coverage = dialog.getByText("What does this sync cover?", { exact: true });
+  const limit = dialog.getByText("Only active rooms are included.", { exact: true });
+  await expect(limit).toBeHidden();
+  await coverage.click();
+  await expect(limit).toBeVisible();
+  await coverage.click();
+  await expect(limit).toBeHidden();
+  await expect(
+    dialog.locator("details:not(.filter-sync-coverage), .source-filter-samples"),
+  ).toHaveCount(0);
   await expect(dialog.locator(".compact-filter-table tbody tr")).toHaveCount(3);
   await expect(dialog.getByRole("button", { name: "Apply filter", exact: true })).toBeEnabled();
   await dialog.locator(".modal-body").evaluate((body) => {

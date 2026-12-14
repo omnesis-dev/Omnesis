@@ -109,7 +109,7 @@ final class AccessSourceFilterClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fictional-owner")
     }
 
-    func testPreviewDecodesTheGatewaysSentencesForRecordsItCannotDecide() async throws {
+    func testPreviewExplainsUncheckedRecordsOnOlderGateways() async throws {
         let session = Session()
         session.body = """
         {"status":"ready","sourceId":"gmail:mail@example.org","total":1200,"visible":1061,"hidden":139,"tooOld":0,"unmatched":2,
@@ -125,7 +125,9 @@ final class AccessSourceFilterClientTests: XCTestCase {
         let response = try await client(session).scopePreview(policy)
         let value = try XCTUnwrap(response.ready)
         XCTAssertEqual(value.hidden, 139)
-        XCTAssertEqual(value.undecidedLines, ["2 records can’t be matched to a person and stay hidden."])
+        XCTAssertEqual(value.undecidedLines, ["Omnesis can’t tell whether 2 records match this filter, so they stay hidden."])
+        XCTAssertNil(value.combinedReasonCount)
+        XCTAssertNil(value.syncCoverage)
         XCTAssertTrue(value.connected)
         XCTAssertEqual(value.items.map(\.missing), [nil, true, true])
         XCTAssertEqual(value.items.map(\.reason), [nil, "not-in-list", "list-gone"])
@@ -136,18 +138,20 @@ final class AccessSourceFilterClientTests: XCTestCase {
         let request = try XCTUnwrap(session.requests.first)
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertFalse(try XCTUnwrap(try String(data: XCTUnwrap(request.httpBody), encoding: .utf8)?.contains("personId")))
-        let both = ScopePreview(
+        let older = ScopePreview(
             sourceId: "google-drive:files@example.org",
             total: 120,
             visible: 18,
             hidden: 102,
             tooOld: 6,
             unmatched: 0,
-            tooOldText: "6 older items could not be resynced and stay hidden from agents using this filter.",
+            tooOldText: "6 older items stay hidden. This sync reads current files.",
             unmatchedText: "0 records can’t be matched to a folder and stay hidden.",
             items: []
         )
-        XCTAssertEqual(both.undecidedLines, ["6 older items could not be resynced and stay hidden from agents using this filter."])
+        XCTAssertEqual(older.undecidedLines, ["6 records are missing up-to-date details for this filter, so agents can’t see them."])
+        XCTAssertNil(older.combinedReasonCount)
+        XCTAssertNil(older.syncCoverage)
     }
 
     func testEditorDecodesEveryFieldStateAndCountsStillBeingWorkedOut() async throws {
@@ -637,5 +641,45 @@ extension AccessSourceFilterClientTests {
         XCTAssertEqual(body.policy, policy)
         XCTAssertEqual(body.after, "opaque+cursor")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+    }
+}
+
+extension AccessSourceFilterClientTests {
+    func testPreviewSeparatesSyncCoverageAndOnlyCombinesDistinctReasons() throws {
+        let json = """
+        {"sourceId":"ledger:fictional","total":9,"visible":2,"hidden":7,"tooOld":1,"unmatched":1,
+         "tooOldText":"One older record. The configured period is included.",
+         "rereadLimit":"The configured period is included.","items":[]}
+        """
+        var preview = try JSONDecoder().decode(ScopePreview.self, from: Data(json.utf8))
+        XCTAssertEqual(preview.combinedReasonCount, 2)
+        XCTAssertEqual(preview.undecidedLines, [
+            "1 record is missing up-to-date details for this filter, so agents can’t see it.",
+            "Omnesis can’t tell whether 1 record matches this filter, so it stays hidden.",
+        ])
+        XCTAssertEqual(preview.syncCoverage, "The configured period is included.")
+        preview.tooOld = 0
+        XCTAssertNil(preview.syncCoverage)
+        XCTAssertNil(preview.combinedReasonCount)
+        preview.unmatched = 0
+        XCTAssertTrue(preview.undecidedLines.isEmpty)
+        preview.tooOld = 1
+        preview.rereadLimit = "  "
+        XCTAssertNil(preview.syncCoverage)
+    }
+
+    func testPreviewRetainsLegacyTextWhenCountsAreAbsentAndAvoidsOverflow() throws {
+        let json = """
+        {"sourceId":"ledger:fictional","total":9,"visible":2,"hidden":7,
+         "tooOldText":"Older records stay hidden.","unmatchedText":"  ","items":[]}
+        """
+        var preview = try JSONDecoder().decode(ScopePreview.self, from: Data(json.utf8))
+        XCTAssertEqual(preview.undecidedLines, ["Older records stay hidden."])
+        XCTAssertNil(preview.syncCoverage)
+        preview.tooOld = 0
+        XCTAssertTrue(preview.undecidedLines.isEmpty)
+        preview.tooOld = .max
+        preview.unmatched = 1
+        XCTAssertNil(preview.combinedReasonCount)
     }
 }

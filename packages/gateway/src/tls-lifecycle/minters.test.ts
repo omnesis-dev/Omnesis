@@ -156,10 +156,19 @@ describe("createHostMinter", () => {
       const preload = join(dir, "block.cjs");
       const ready = join(dir, "ready");
       // Block before Node interprets the issuer's argv, so the real executable
-      // exercises runBinary's cancellation on every supported platform.
+      // exercises runBinary's cancellation on every supported platform. The
+      // marker is written beside its final name and renamed into place, so it
+      // never exists without its content.
       writeFileSync(
         preload,
-        `require("node:fs").writeFileSync(${JSON.stringify(ready)}, "ready");Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);\n`,
+        [
+          `const fs = require("node:fs");`,
+          `const staged = ${JSON.stringify(ready)} + "." + process.pid;`,
+          `fs.writeFileSync(staged, "ready");`,
+          `fs.renameSync(staged, ${JSON.stringify(ready)});`,
+          `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);`,
+          ``,
+        ].join("\n"),
       );
       // Cache preparation is a fixture prerequisite, outside the issuer's measured budget.
       if (process.platform === "win32") core.windowsJobInvocation();

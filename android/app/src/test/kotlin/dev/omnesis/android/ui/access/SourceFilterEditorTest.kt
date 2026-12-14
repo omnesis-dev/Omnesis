@@ -75,11 +75,12 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Add item").assertDoesNotExist()
         compose.onNodeWithText("Remove filter").assertDoesNotExist()
     }
-    @Test fun theReviewStatesTheGatewaysSentencesForRecordsKeptHiddenOnlyWhenThereAreAny() {
+    @Test fun theReviewExplainsAnUnmatchedRecordWithoutRepeatingTheTotal() {
         show(true)
         reviewFilter()
-        compose.onNodeWithText("1 record can’t be matched to a person and stay hidden.").performScrollTo().assertExists()
-        compose.onNodeWithText("older items", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Omnesis can’t tell whether 1 record matches this filter, so it stays hidden.").performScrollTo().assertExists()
+        compose.onNodeWithText("1 record cannot be checked and stays hidden.").assertDoesNotExist()
+        compose.onNodeWithText("missing up-to-date details", substring = true).assertDoesNotExist()
         compose.onNodeWithText("still syncing", substring = true).assertDoesNotExist()
         compose.onNodeWithText("couldn", substring = true).assertDoesNotExist()
     }
@@ -338,6 +339,19 @@ class SourceFilterEditorTest {
         compose.onNodeWithText("Change").assertIsEnabled()
     }
 
+    @Test fun syncCoverageIsOptionalAndCanBeOpenedAndClosedWithoutRepeatingTheLegacyExplanation() {
+        val coverage = "Only the active period is included."
+        val result = preview.copy(tooOld = 1, unmatched = 0, unmatchedText = null,
+            tooOldText = "One older record. $coverage", rereadLimit = coverage)
+        compose.setContent { OmnesisTheme { androidx.compose.foundation.layout.Column { HiddenRecordLines(result) } } }
+        compose.onNodeWithText("1 record is missing up-to-date details for this filter, so agents can’t see it.").assertExists()
+        compose.onNodeWithText(coverage, substring = true).assertDoesNotExist()
+        compose.onNodeWithText("What does this sync cover?").performClick()
+        compose.onNodeWithText(coverage).assertIsDisplayed()
+        compose.onNodeWithText("Hide sync details").performClick()
+        compose.onNodeWithText(coverage).assertDoesNotExist()
+    }
+
     @Test fun uncheckedSummaryInspectsRealPagesAndRepairIdentifiersRemainVisible() {
         val asked = mutableListOf<String?>()
         val gateway = FakeFilterGateway(uncheckedFor = { policy, after ->
@@ -349,15 +363,17 @@ class SourceFilterEditorTest {
             items = listOf(FilterPreviewItem(ref, "Saved entry", 0, unreadableIdentifiers = listOf("saved%20@example.org"))))
         compose.setContent { OmnesisTheme { androidx.compose.foundation.layout.Column { HiddenRecordLines(result, remember { gateway.editorSession() }, policy) } } }
         compose.onNodeWithText("3 records cannot be checked and stay hidden.").assertExists()
+        compose.onNodeWithText("2 records are missing up-to-date details for this filter, so agents can’t see them.").assertExists()
+        compose.onNodeWithText("Omnesis can’t tell whether 1 record matches this filter, so it stays hidden.").assertExists()
         compose.onNodeWithText("saved%20@example.org").assertExists()
         compose.onNodeWithText("Inspect hidden records").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Archive one").assertExists()
-        compose.onNodeWithText("Not refreshed by the latest read").assertExists()
+        compose.onNodeWithText("Outdated filter details").assertExists()
         compose.onNodeWithText("Load more").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Archive two").assertExists()
-        compose.onNodeWithText("Filter details cannot be matched").assertExists()
+        compose.onNodeWithText("Missing filter details").assertExists()
         assertEquals(listOf(null, "page-two"), asked)
     }
     @Test fun pickingAnEquivalentRowCompletesTheGroupOnlyAfterExplicitToggle() {

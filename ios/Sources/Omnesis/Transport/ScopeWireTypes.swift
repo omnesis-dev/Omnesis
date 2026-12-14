@@ -513,10 +513,23 @@ public struct ScopePreview: Codable, Equatable, Sendable {
     public var total: Int
     public var visible: Int
     public var hidden: Int
-    public var tooOld: Int
-    public var unmatched: Int
+    // A text-only preview must stay distinguishable from an explicit zero on older gateways.
+    private var olderCount: Int?
+    private var unmatchedCount: Int?
+    public var tooOld: Int {
+        get { olderCount ?? 0 }
+        set { olderCount = newValue }
+    }
+
+    public var unmatched: Int {
+        get { unmatchedCount ?? 0 }
+        set { unmatchedCount = newValue }
+    }
+
     public var tooOldText: String?
     public var unmatchedText: String?
+    /// Provider guidance, available separately from the older gateway's combined explanation.
+    public var rereadLimit: String?
     /// Only saved identifiers unreadable by this gateway require owner repair.
     public var needsRepair: Bool?
     /// False for an account that is gone while a saved filter names it: every count is 0 and is not shown.
@@ -528,10 +541,11 @@ public struct ScopePreview: Codable, Equatable, Sendable {
         total: Int,
         visible: Int,
         hidden: Int,
-        tooOld: Int = 0,
-        unmatched: Int = 0,
+        tooOld: Int? = 0,
+        unmatched: Int? = 0,
         tooOldText: String? = nil,
         unmatchedText: String? = nil,
+        rereadLimit: String? = nil,
         needsRepair: Bool? = nil,
         connected: Bool = true,
         items: [Item]
@@ -540,17 +554,20 @@ public struct ScopePreview: Codable, Equatable, Sendable {
         self.total = total
         self.visible = visible
         self.hidden = hidden
-        self.tooOld = tooOld
-        self.unmatched = unmatched
+        olderCount = tooOld
+        unmatchedCount = unmatched
         self.tooOldText = tooOldText
         self.unmatchedText = unmatchedText
+        self.rereadLimit = rereadLimit
         self.needsRepair = needsRepair
         self.connected = connected
         self.items = items
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sourceId, total, visible, hidden, tooOld, unmatched, tooOldText, unmatchedText, needsRepair, connected, items
+        case sourceId, total, visible, hidden, tooOldText, unmatchedText, rereadLimit, needsRepair, connected, items
+        case olderCount = "tooOld"
+        case unmatchedCount = "unmatched"
     }
 
     public init(from decoder: Decoder) throws {
@@ -560,19 +577,48 @@ public struct ScopePreview: Codable, Equatable, Sendable {
             total: values.decode(Int.self, forKey: .total),
             visible: values.decode(Int.self, forKey: .visible),
             hidden: values.decode(Int.self, forKey: .hidden),
-            tooOld: values.decodeIfPresent(Int.self, forKey: .tooOld) ?? 0,
-            unmatched: values.decodeIfPresent(Int.self, forKey: .unmatched) ?? 0,
+            tooOld: values.decodeIfPresent(Int.self, forKey: .olderCount),
+            unmatched: values.decodeIfPresent(Int.self, forKey: .unmatchedCount),
             tooOldText: values.decodeIfPresent(String.self, forKey: .tooOldText),
             unmatchedText: values.decodeIfPresent(String.self, forKey: .unmatchedText),
+            rereadLimit: values.decodeIfPresent(String.self, forKey: .rereadLimit),
             needsRepair: values.decodeIfPresent(Bool.self, forKey: .needsRepair),
             connected: values.decodeIfPresent(Bool.self, forKey: .connected) ?? true,
             items: values.decode([Item].self, forKey: .items)
         )
     }
 
-    /// The gateway's sentences for records the filter cannot decide, each present only when its count is not zero.
+    /// Older gateways sent the reason and coverage together. Use the counts so neither is repeated.
     public var undecidedLines: [String] {
-        [tooOld > 0 ? tooOldText : nil, unmatched > 0 ? unmatchedText : nil].compactMap { $0 }
+        var lines: [String] = []
+        if tooOld > 0 {
+            let count = tooOld.formatted()
+            lines.append(tooOld == 1
+                ? String(localized: "1 record is missing up-to-date details for this filter, so agents can’t see it.")
+                : String(localized: "\(count) records are missing up-to-date details for this filter, so agents can’t see them."))
+        } else if olderCount == nil, let tooOldText, !tooOldText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append(tooOldText)
+        }
+        if unmatched > 0 {
+            let count = unmatched.formatted()
+            lines.append(unmatched == 1
+                ? String(localized: "Omnesis can’t tell whether 1 record matches this filter, so it stays hidden.")
+                : String(localized: "Omnesis can’t tell whether \(count) records match this filter, so they stay hidden."))
+        } else if unmatchedCount == nil, let unmatchedText, !unmatchedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append(unmatchedText)
+        }
+        return lines
+    }
+
+    var combinedReasonCount: Int? {
+        guard tooOld > 0, unmatched > 0 else { return nil }
+        let (total, overflow) = tooOld.addingReportingOverflow(unmatched)
+        return overflow ? nil : total
+    }
+
+    var syncCoverage: String? {
+        guard tooOld > 0, let text = rereadLimit?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
 }
 

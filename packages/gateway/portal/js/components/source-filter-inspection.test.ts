@@ -38,3 +38,20 @@ test("refreshing an unchanged saved policy does not reappend the inspector's cur
   expect(api.getUncheckedFilterRecords).toHaveBeenCalledTimes(2);
   expect(host.querySelectorAll("li")).toHaveLength(2);
 });
+
+test("one reason stands alone, with optional sync coverage and no assumed sync error", () => {
+  const counts = { ...data, tooOld: 1, rereadLimit: "Only the configured period is included." };
+  act(() => render(h(HiddenRecordLines, { data: counts, policy }), host));
+  expect(host.querySelector("strong")).toBeNull();
+  expect(host.querySelector("p")?.textContent).toBe(
+    "1 record is missing up-to-date details for this filter, so agents can’t see it.",
+  );
+  const details = host.querySelector("details")!;
+  expect(details.hasAttribute("open")).toBe(false);
+  expect(details.querySelector("summary")?.textContent).toBe("What does this sync cover?");
+  expect(details.querySelector("p")?.textContent).toBe(counts.rereadLimit);
+  expect(host.querySelector("button")?.textContent).toBe("Inspect hidden items");
+  act(() => render(h(HiddenRecordLines, { data, policy }), host));
+  expect(host.querySelector("details")).toBeNull();
+  expect(host.textContent).toContain("2 records are missing up-to-date details");
+});

@@ -25,12 +25,21 @@ struct SourceFilterUncheckedSummary: View {
                 )
                 .accessText(.rowSecondary, color: Theme.danger)
             }
-            if preview.tooOld + preview.unmatched > 0 {
-                Text(scopeUncheckedCountText(preview.tooOld + preview.unmatched))
+            if let count = preview.combinedReasonCount {
+                Text(scopeUncheckedCountText(count))
                     .accessText(.rowTitle).fontWeight(.semibold)
             }
             AccessUndecidedLines(lines: preview.undecidedLines)
-            if preview.tooOld + preview.unmatched > 0 {
+            if let coverage = preview.syncCoverage {
+                DisclosureGroup {
+                    Text(coverage)
+                        .accessText(.rowSecondary, color: AccessUI.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text(String(localized: "What does this sync cover?")).accessText(.rowSecondary)
+                }
+            }
+            if preview.tooOld > 0 || preview.unmatched > 0 {
                 Button(String(localized: "Inspect hidden items")) { inspecting = true }
                     .buttonStyle(AccessSecondaryButtonStyle())
             }
@@ -67,7 +76,7 @@ struct SourceFilterUncheckedView: View {
 
     var body: some View {
         AccessFrame {
-            AccessTopBar(title: String(localized: "Items that cannot be checked")) {
+            AccessTopBar(title: String(localized: "Hidden items")) {
                 AccessBarButton(String(localized: "Close")) { dismiss() }
             }
         } content: {
@@ -99,10 +108,7 @@ struct SourceFilterUncheckedView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title.isEmpty ? String(localized: "Untitled item") : item.title).accessText(.rowTitle)
-                    Text(item.reason == "older"
-                        ? String(localized: "Not refreshed by the latest read")
-                        : String(localized: "Required filter details are unavailable"))
-                        .accessText(.rowSecondary, color: AccessUI.secondary)
+                    Text(item.reasonLabel).accessText(.rowSecondary, color: AccessUI.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
@@ -172,6 +178,11 @@ struct SourceFilterUncheckedDocument: View {
 }
 
 #if DEBUG
+#Preview("Sync coverage") {
+    SourceFilterUncheckedSummary(policy: PreviewMocks.accessDrivePolicy, preview: PreviewMocks.accessDrivePreview)
+        .padding(24).environment(AppStore.preview())
+}
+
 #Preview("Saved filter repair") {
     SourceFilterUncheckedSummary(
         policy: .empty(sourceId: "ledger:fictional", levelId: "new", capability: "direct"),

@@ -330,6 +330,8 @@ export function readSourceFilterEntryCounts(
 export type SourceFilterPreview = FilterPreview & {
   /** False for an account that is gone; every count is then 0. */
   connected: boolean;
+  /** Provider guidance for clients that disclose sync coverage separately. */
+  rereadLimit?: string;
   tooOldText: string | null;
   unmatchedText: string | null;
 };
@@ -367,6 +369,7 @@ export function readSourceFilterPreview(
   }
   const preview = readFilterPreview(db, sourceId, filter);
   if (!preview.ok) return preview;
+  const rereadLimit = preview.value.tooOld > 0 ? filterRereadLimit(db, sourceId) : null;
   const nouns = new Set(
     filter.rules[0].match.map((ref) =>
       ref.capability === "person" ? FILTER_PEOPLE_FIELD : ref.field,
@@ -381,12 +384,11 @@ export function readSourceFilterPreview(
     ok: true,
     value: {
       ...preview.value,
+      ...(rereadLimit ? { rereadLimit } : {}),
       connected: true,
       tooOldText:
         preview.value.tooOld > 0
-          ? [tooOldCountText(preview.value.tooOld), filterRereadLimit(db, sourceId)]
-              .filter(Boolean)
-              .join(" ")
+          ? [tooOldCountText(preview.value.tooOld), rereadLimit].filter(Boolean).join(" ")
           : null,
       unmatchedText:
         preview.value.unmatched > 0 ? unmatchedCountText(preview.value.unmatched, noun) : null,

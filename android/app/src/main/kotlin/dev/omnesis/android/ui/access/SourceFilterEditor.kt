@@ -206,10 +206,7 @@ internal fun SourceFilterEditor(
     }
 }
 
-/**
- * The result of a filter: how many records it shares and hides, then, only when there are any, the gateway's
- * sentences for records too old for the filter and records it cannot match.
- */
+/** How many records the filter shares and hides, with reasons and optional sync coverage. */
 @Composable
 private fun FilterResult(result: FilterPreview, session: FilterEditorSession, policy: SourceFilter) {
     AccessStatPair(result.visible, result.hidden)

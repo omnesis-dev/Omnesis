@@ -74,6 +74,7 @@ describe("provider reread explanations", () => {
     );
     const preview = readSourceFilterPreview(db, LEDGER, shareOnly(LEDGER, [label("L-finance")]));
     if (!preview.ok) throw new Error("expected preview");
+    expect(preview.value.rereadLimit).toBe(rereadLimit);
     expect(preview.value.tooOldText).toContain(rereadLimit);
   });
 });

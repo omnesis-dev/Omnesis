@@ -173,8 +173,8 @@ function overviewHint(data) {
   if (!data) return "";
   const message = (key, count) => count > 0 ? t(key, { count, n: formatNumber(count) }) : "";
   return [
-    message("filters.overview.older", data.tooOld),
-    message("filters.overview.unmatched", data.unmatched),
+    message("filters.preview.older", data.tooOld),
+    message("filters.preview.unmatched", data.unmatched),
   ].filter(Boolean).join(" ");
 }
 
