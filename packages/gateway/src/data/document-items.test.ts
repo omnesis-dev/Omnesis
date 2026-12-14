@@ -21,7 +21,6 @@ import {
   readDocumentItems,
   readDocumentParts,
   sourceHasContinuations,
-  staleContinuationExternalIds,
   writeDocumentItems,
 } from "./document-items.js";
 import {
@@ -630,6 +629,15 @@ function split(base: string, parts: number, only?: readonly number[]): DocumentI
     );
 }
 
+function storedExternalIds(): string[] {
+  return db
+    .prepare<[], { external_id: string }>(
+      "SELECT external_id FROM documents WHERE stream_id = '' ORDER BY external_id",
+    )
+    .all()
+    .map((row) => row.external_id);
+}
+
 function continuationRows() {
   return db
     .prepare<[], { external_id: string; base_external_id: string; part: number; parts: number }>(
@@ -687,22 +695,16 @@ describe("the parts of a split document", () => {
     expect(readDocumentParts(db, documentRow("day-a", "phone-2")!.id)).toHaveLength(5);
   });
 
-  it("forgets that a document was a part once it arrives as a whole, changed or not", () => {
-    upsertDocuments(db, split("day", 2));
-    // Changed body, no continuation.
-    upsertDocuments(db, [plain("day", "the whole day in one body")]);
-    expect(continuationRows().map((row) => row.external_id)).toEqual(["day#part-2"]);
-
-    upsertDocuments(db, split("other", 2));
-    const first = split("other", 2)[0]!;
-    // The very same first part, re-sent without a continuation: the document
-    // row is left as it was, and its place among the parts still goes.
-    upsertDocuments(db, [{ ...first, continuation: undefined }]);
-    expect(continuationRows().map((row) => row.external_id)).toEqual([
-      "day#part-2",
-      "other#part-2",
+  it("forgets that a later part was a part once it arrives as a document of its own", () => {
+    upsertDocuments(db, split("day", 3));
+    upsertDocuments(db, [plain("day#part-3", "a document that happens to carry that name")]);
+    expect(continuationRows().map((row) => [row.external_id, row.parts])).toEqual([
+      ["day", 3],
+      ["day#part-2", 3],
     ]);
-    expect(readDocumentParts(db, documentRow("other")!.id)).toEqual([]);
+    expect(readDocumentParts(db, documentRow("day#part-3")!.id)).toEqual([]);
+    expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3"]);
+    expect(count("snapshot_absence_cascade_outbox")).toBe(0);
   });
 
   it("does not look up an unchanged document of a source that never split one", () => {
@@ -714,81 +716,265 @@ describe("the parts of a split document", () => {
     expect(statements.filter((sql) => sql.includes("document_continuations"))).toHaveLength(1);
   });
 
-  describe("staleContinuationExternalIds", () => {
-    const stale = (documents: readonly { externalId: string; continuation?: unknown }[]) =>
-      staleContinuationExternalIds(db, SOURCE, "", documents).sort();
+  describe("a whole that needs fewer parts", () => {
+    function cascades() {
+      return db
+        .prepare<[], { id: number; document_ids: string }>(
+          "SELECT id, document_ids FROM snapshot_absence_cascade_outbox ORDER BY id",
+        )
+        .all()
+        .map((row) => ({ id: row.id, documentIds: JSON.parse(row.document_ids) as string[] }));
+    }
 
-    it("names the parts past a smaller count", () => {
-      upsertDocuments(db, split("day", 4));
-      expect(stale(split("day", 2))).toEqual(["day#part-3", "day#part-4"]);
-      expect(stale(split("day", 2, [1]))).toEqual(["day#part-3", "day#part-4"]);
-      expect(stale(split("day", 2, [2]))).toEqual(["day#part-3", "day#part-4"]);
+    function idsOf(...externalIds: string[]): string[] {
+      return externalIds.map((externalId) => documentRow(externalId)!.id);
+    }
+
+    it("removes the parts past a smaller count, whichever part says so", () => {
+      for (const only of [undefined, [1], [2]] as const) {
+        const base = `day-${only?.[0] ?? "all"}`;
+        upsertDocuments(db, split(base, 4));
+        const gone = idsOf(`${base}#part-3`, `${base}#part-4`);
+        const result = upsertDocuments(db, split(base, 2, only));
+        expect(result.stalePartCascades?.map((cascade) => cascade.documentIds.sort())).toEqual([
+          [...gone].sort(),
+        ]);
+        expect(readDocumentParts(db, documentRow(base)!.id).map((p) => [p.part, p.parts])).toEqual([
+          [1, 2],
+          [2, 2],
+        ]);
+        expect(documentRow(`${base}#part-3`)).toBeUndefined();
+        expect(documentRow(`${base}#part-4`)).toBeUndefined();
+      }
     });
 
-    it("names every later part when the whole shrinks to one document", () => {
+    it("removes them the way any deletion does: recorded, queued for cleanup, counted", () => {
       upsertDocuments(db, split("day", 4));
-      expect(stale([plain("day", "the whole day")])).toEqual([
-        "day#part-2",
-        "day#part-3",
-        "day#part-4",
-      ]);
+      const gone = idsOf("day#part-3", "day#part-4").sort();
+      const deletionsBefore = count("document_deletions");
+      const result = upsertDocuments(db, split("day", 2));
+      expect(count("document_deletions") - deletionsBefore).toBe(2);
       expect(
-        stale([{ externalId: "day", continuation: { of: "day", part: 1, parts: 1 } }]),
-      ).toEqual(["day#part-2", "day#part-3", "day#part-4"]);
-    });
-
-    it("names nothing when the count is the same or larger", () => {
-      upsertDocuments(db, split("day", 3));
-      expect(stale(split("day", 3))).toEqual([]);
-      expect(stale(split("day", 5))).toEqual([]);
-    });
-
-    it("names nothing for a source that stores no split document, or for an empty page", () => {
-      expect(stale([plain("day", "body")])).toEqual([]);
-      upsertDocuments(db, [plain("day", "body")]);
-      expect(stale([plain("day", "body")])).toEqual([]);
-      upsertDocuments(db, split("other", 3));
-      expect(stale([])).toEqual([]);
-      expect(staleContinuationExternalIds(db, SOURCE, "another-stream", split("other", 1))).toEqual(
-        [],
+        db
+          .prepare<[], { document_id: string }>(
+            "SELECT document_id FROM document_deletions ORDER BY document_id",
+          )
+          .all()
+          .map((row) => row.document_id)
+          .filter((id) => gone.includes(id)),
+      ).toEqual(gone);
+      // The queued entry is the one handed back, so a caller that drops the
+      // result still leaves the index and cognition cleanup to the sweep.
+      expect(
+        cascades().map((entry) => ({ ...entry, documentIds: entry.documentIds.sort() })),
+      ).toEqual(
+        result.stalePartCascades!.map((cascade) => ({
+          id: cascade.id,
+          documentIds: [...cascade.documentIds].sort(),
+        })),
       );
+      expect(result.stalePartCascades![0]).toMatchObject({
+        indexDone: false,
+        cognitionDone: false,
+      });
+      expect(count("document_continuations")).toBe(2);
+      expect(
+        db
+          .prepare<[string], { total_documents: number }>(
+            "SELECT COUNT(*) AS total_documents FROM documents WHERE source_id = ?",
+          )
+          .get(SOURCE)!.total_documents,
+      ).toBe(2);
+      // No tombstone stops a later, larger whole from bringing the names back.
+      expect(count("removed_documents")).toBe(0);
+      upsertDocuments(db, split("day", 3));
+      expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3"]);
+    });
+
+    it("removes every later part when the first part arrives as the whole document", () => {
+      upsertDocuments(db, split("day", 4));
+      const gone = idsOf("day#part-2", "day#part-3", "day#part-4").sort();
+      const result = upsertDocuments(db, [plain("day", "the whole day in one body")]);
+      expect(result.stalePartCascades?.flatMap((cascade) => cascade.documentIds).sort()).toEqual(
+        gone,
+      );
+      expect(storedExternalIds()).toEqual(["day"]);
+      expect(count("document_continuations")).toBe(0);
+      expect(readDocumentParts(db, documentRow("day")!.id)).toEqual([]);
+    });
+
+    it("removes every later part when the unchanged first part is re-sent as a whole", () => {
+      upsertDocuments(db, split("day", 3));
+      const first = split("day", 3)[0]!;
+      // Same body and hash: the document row is left as it was, and the
+      // declaration that it is no longer split still takes effect.
+      const result = upsertDocuments(db, [{ ...first, continuation: undefined }]);
+      expect(result.stalePartCascades?.[0]?.documentIds).toHaveLength(2);
+      expect(storedExternalIds()).toEqual(["day"]);
+      expect(count("document_continuations")).toBe(0);
+    });
+
+    it("treats a first part declared as one of one like a whole", () => {
+      upsertDocuments(db, split("day", 3));
+      upsertDocuments(db, [
+        plain("day", "the whole day", { continuation: { of: "day", part: 1, parts: 1 } }),
+      ]);
+      expect(storedExternalIds()).toEqual(["day"]);
+    });
+
+    it("removes nothing when the count is the same or larger, or nothing is split", () => {
+      upsertDocuments(db, [...split("day", 3), plain("note", "a note")]);
+      for (const documents of [
+        split("day", 3),
+        split("day", 5),
+        split("day", 5, [2]),
+        [plain("note", "a note, edited")],
+        [],
+      ]) {
+        expect(upsertDocuments(db, documents).stalePartCascades).toBeUndefined();
+      }
+      expect(count("snapshot_absence_cascade_outbox")).toBe(0);
+      expect(count("document_deletions")).toBe(0);
     });
 
     it("leaves other wholes and unrelated documents alone", () => {
       upsertDocuments(db, [...split("day-a", 3), ...split("day-b", 3), plain("note", "a note")]);
-      expect(stale([...split("day-a", 2), plain("note", "a note, edited")])).toEqual([
-        "day-a#part-3",
+      upsertDocuments(db, [...split("day-a", 2), plain("note", "a note, edited")]);
+      expect(storedExternalIds()).toEqual([
+        "day-a",
+        "day-a#part-2",
+        "day-b",
+        "day-b#part-2",
+        "day-b#part-3",
+        "note",
       ]);
     });
 
-    it("does not call a part stale when the same page carries it", () => {
+    it("keeps a later part the same call stores as a document of its own", () => {
       upsertDocuments(db, split("day", 4));
-      // A page that still declares two parts, yet also sends part 3 as a
-      // document of its own: what arrives is never deleted by the same page.
-      expect(stale([...split("day", 2), plain("day#part-3", "kept on purpose")])).toEqual([
-        "day#part-4",
-      ]);
+      // The whole now has two parts, and the name of its old third part
+      // arrives as a document in its own right: only the fourth is stale.
+      upsertDocuments(db, [...split("day", 2), plain("day#part-3", "kept on purpose")]);
+      expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3"]);
+      expect(documentRow("day#part-3")!.content).toBe("kept on purpose");
     });
 
-    it("takes the largest count a page declares for one whole", () => {
+    it("goes by the count stored last when one call declares two for a whole", () => {
       upsertDocuments(db, split("day", 5));
-      expect(stale([...split("day", 2, [1]), ...split("day", 4, [2])])).toEqual(["day#part-5"]);
+      upsertDocuments(db, [...split("day", 2, [1]), ...split("day", 4, [2])]);
+      expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3", "day#part-4"]);
+      expect(continuationRows().map((row) => row.parts)).toEqual([4, 4, 4, 4]);
     });
 
-    it("reads an unsound continuation as none, so the document counts as a whole", () => {
+    it("reads an unsound continuation on the first part as none, so the whole is one document", () => {
       upsertDocuments(db, split("day", 3));
-      expect(
-        stale([{ externalId: "day", continuation: { of: "elsewhere", part: 1, parts: 9 } }]),
-      ).toEqual(["day#part-2", "day#part-3"]);
+      upsertDocuments(db, [
+        plain("day", "the day, declared badly", {
+          continuation: { of: "elsewhere", part: 1, parts: 9 },
+        }),
+      ]);
+      expect(storedExternalIds()).toEqual(["day"]);
     });
 
-    it("is scoped to the stream it is asked about", () => {
+    it("is scoped to the stream that stored the smaller whole", () => {
       upsertDocuments(db, split("day", 4), { streams: { [SOURCE]: "phone-1" } });
       upsertDocuments(db, split("day", 4), { streams: { [SOURCE]: "phone-2" } });
-      expect(staleContinuationExternalIds(db, SOURCE, "phone-1", split("day", 3))).toEqual([
-        "day#part-4",
+      upsertDocuments(db, split("day", 4));
+      upsertDocuments(db, split("day", 3), { streams: { [SOURCE]: "phone-1" } });
+      const perStream = db
+        .prepare<[], { stream_id: string; n: number }>(
+          "SELECT stream_id, COUNT(*) AS n FROM documents GROUP BY stream_id ORDER BY stream_id",
+        )
+        .all();
+      expect(perStream).toEqual([
+        { stream_id: "", n: 4 },
+        { stream_id: "phone-1", n: 3 },
+        { stream_id: "phone-2", n: 4 },
       ]);
-      expect(staleContinuationExternalIds(db, SOURCE, "", split("day", 1))).toEqual([]);
+    });
+
+    it("removes nothing when a replicated source ignores the copy that declares fewer", () => {
+      const policy = { replicaVersionPolicies: { [SOURCE]: "source-updated-at" as const } };
+      const newer = split("day", 4).map((part) => ({
+        ...part,
+        sourceUpdatedAt: "2026-03-02T09:00:00.000Z",
+      }));
+      upsertDocuments(db, newer, policy);
+      const older = split("day", 2).map((part) => ({
+        ...part,
+        sourceUpdatedAt: "2026-03-02T08:30:00.000Z",
+      }));
+      const result = upsertDocuments(db, older, policy);
+      expect(result.ignoredReplicaDocuments).toHaveLength(2);
+      expect(result.stalePartCascades).toBeUndefined();
+      expect(continuationRows().map((row) => [row.part, row.parts])).toEqual([
+        [1, 4],
+        [2, 4],
+        [3, 4],
+        [4, 4],
+      ]);
+      // The ignored copy of the first part arriving as a whole changes
+      // nothing either.
+      const whole = plain("day", "an older whole day", {
+        sourceUpdatedAt: "2026-03-02T08:00:00.000Z",
+      });
+      expect(upsertDocuments(db, [whole], policy).stalePartCascades).toBeUndefined();
+      expect(storedExternalIds()).toHaveLength(4);
+      expect(count("snapshot_absence_cascade_outbox")).toBe(0);
+    });
+
+    it("removes the stale parts of the newer copy a replicated source accepts", () => {
+      const policy = { replicaVersionPolicies: { [SOURCE]: "source-updated-at" as const } };
+      upsertDocuments(db, split("day", 4), policy);
+      const newer = split("day", 2).map((part) => ({
+        ...part,
+        sourceUpdatedAt: "2026-03-02T09:00:00.000Z",
+      }));
+      expect(upsertDocuments(db, newer, policy).stalePartCascades).toHaveLength(1);
+      expect(storedExternalIds()).toEqual(["day", "day#part-2"]);
+    });
+
+    it("removes nothing when the write is refused for a stale epoch", () => {
+      upsertDocuments(db, split("day", 4));
+      const result = upsertDocuments(db, split("day", 2), { writeEpochs: { [SOURCE]: 7 } });
+      expect(result.rejectedSourceIds).toEqual([SOURCE]);
+      expect(result.stalePartCascades).toBeUndefined();
+      expect(storedExternalIds()).toHaveLength(4);
+    });
+
+    it("removes the stale parts in the transaction of the chunk that stored the smaller whole", () => {
+      upsertDocuments(db, [...split("day-a", 3), ...split("day-b", 3)]);
+      const result = upsertDocuments(
+        db,
+        [...split("day-a", 2), plain("filler", "between the two"), ...split("day-b", 1)],
+        { token: { requested: () => false }, chunkSize: 2 },
+      );
+      expect(result.remaining).toEqual([]);
+      // One entry per chunk that removed anything.
+      expect(result.stalePartCascades).toHaveLength(2);
+      expect(cascades()).toHaveLength(2);
+      expect(storedExternalIds()).toEqual(["day-a", "day-a#part-2", "day-b", "filler"]);
+    });
+
+    it("hands back what it removed before yielding, and the rest when resumed", () => {
+      upsertDocuments(db, [...split("day-a", 3), ...split("day-b", 3)]);
+      let polls = 0;
+      const first = upsertDocuments(db, [...split("day-a", 2), ...split("day-b", 2)], {
+        token: { requested: () => ++polls >= 1 },
+        chunkSize: 2,
+      });
+      expect(first.remaining).toHaveLength(2);
+      expect(first.stalePartCascades).toHaveLength(1);
+      expect(storedExternalIds()).toEqual([
+        "day-a",
+        "day-a#part-2",
+        "day-b",
+        "day-b#part-2",
+        "day-b#part-3",
+      ]);
+      const second = upsertDocuments(db, first.remaining);
+      expect(second.stalePartCascades).toHaveLength(1);
+      expect(storedExternalIds()).toEqual(["day-a", "day-a#part-2", "day-b", "day-b#part-2"]);
     });
   });
 });

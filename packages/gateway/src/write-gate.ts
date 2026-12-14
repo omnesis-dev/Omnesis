@@ -274,6 +274,7 @@ import {
   deleteDocumentsByIds,
   sweepDueAbsences,
   type SourceStatsAggregation,
+  type AbsenceCascade,
   type AbsenceSweepBatch,
   type SnapshotAbsenceApplied,
   type SnapshotAbsencePlan,
@@ -922,6 +923,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }>;
     /** Rows refused because the user deleted them for good. */
     suppressedDocuments: Array<{ sourceId: string; externalId: string }>;
+    /**
+     * Cleanup owed outside the main database for parts of split documents the
+     * write removed because their whole now needs fewer. Each entry is queued
+     * durably; finishing it here only does sooner what the absence sweep would.
+     */
+    stalePartCascades?: AbsenceCascade[];
   }>;
   /**
    * Returns the document_ids that were deleted so the caller can cascade
@@ -3539,6 +3546,7 @@ export function directWriteGate(db: Db): WriteGate {
         rejectedSourceIds: result.rejectedSourceIds,
         ignoredReplicaDocuments: result.ignoredReplicaDocuments,
         suppressedDocuments: result.suppressedDocuments,
+        ...(result.stalePartCascades ? { stalePartCascades: result.stalePartCascades } : {}),
       };
     },
     deleteDocuments: async (

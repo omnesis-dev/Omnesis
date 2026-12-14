@@ -425,6 +425,7 @@ import {
   type AnalyticsSweepVerdict,
   reclaimStaleAbsences,
   acknowledgeAbsenceCascade,
+  type AbsenceCascade,
   deleteDocumentsByIds,
   sweepDueAbsences,
   type SnapshotAbsencePlan,
@@ -2492,6 +2493,7 @@ export const writerYieldableHandlers = {
     replicaVersionPolicies?: Readonly<Record<string, "source-updated-at">>,
     priorIgnoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [],
     priorSuppressedDocuments: Array<{ sourceId: string; externalId: string }> = [],
+    priorStalePartCascades: AbsenceCascade[] = [],
   ) => {
     const result = upsertDocuments(db, docs, {
       token,
@@ -2500,6 +2502,7 @@ export const writerYieldableHandlers = {
       streams,
       replicaVersionPolicies,
     });
+    const stalePartCascades = [...priorStalePartCascades, ...(result.stalePartCascades ?? [])];
     if (result.remaining.length > 0) {
       // Carry the specs into the continuation so yielded chunks
       // still canonicalize.
@@ -2513,6 +2516,7 @@ export const writerYieldableHandlers = {
           replicaVersionPolicies,
           [...priorIgnoredReplicaDocuments, ...result.ignoredReplicaDocuments],
           [...priorSuppressedDocuments, ...result.suppressedDocuments],
+          stalePartCascades,
         ],
       };
     }
@@ -2520,6 +2524,7 @@ export const writerYieldableHandlers = {
       rejectedSourceIds: result.rejectedSourceIds,
       ignoredReplicaDocuments: [...priorIgnoredReplicaDocuments, ...result.ignoredReplicaDocuments],
       suppressedDocuments: [...priorSuppressedDocuments, ...result.suppressedDocuments],
+      ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
     };
   },
 

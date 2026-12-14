@@ -23,7 +23,7 @@ import {
 } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
-import { createIndexDatabase } from "../../indexer/db.js";
+import { createIndexDatabase, EMBEDDING_DIM, upsertChunks } from "../../indexer/db.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { documentItemViews } from "../../domain/document-item-view.js";
@@ -253,12 +253,13 @@ describe("declaring items on ingest", () => {
     expect(body).toMatchObject({ ingested: 1, reconciledDeleted: 0, tombstonedDeleted: 0 });
 
     // A page of new documents that names no items neither reads nor writes
-    // anything about them. The one statement it adds asks whether the source
-    // has ever stored a split document.
-    expect(statements.some((sql) => /document_items|document_item_layouts/.test(sql))).toBe(false);
-    const continuations = statements.filter((sql) => sql.includes("document_continuations"));
-    expect(continuations).toHaveLength(1);
-    expect(continuations[0]!.trimStart().startsWith("SELECT")).toBe(true);
+    // anything about items, layouts or split documents.
+    expect(
+      statements.filter((sql) =>
+        /document_items|document_item_layouts|document_continuations/.test(sql),
+      ),
+    ).toEqual([]);
+    expect(body).not.toHaveProperty("stalePartsDeleted");
     expect(count("document_items")).toBe(0);
     expect(count("document_item_layouts")).toBe(0);
     expect(count("document_continuations")).toBe(0);
@@ -320,59 +321,219 @@ describe("declaring items on ingest", () => {
     expect(served).not.toHaveProperty("items");
   });
 
-  test("a split document that shrinks deletes its stale parts through the delete path", async () => {
-    const parts = (total: number, label: string) =>
+  describe("a split document that needs fewer parts", () => {
+    const BASE = "team/2026-03-02";
+    const parts = (total: number, label: string, base = BASE) =>
       Array.from({ length: total }, (_, index) =>
-        plain(continuationExternalId("team/2026-03-02", index + 1), `${label} part ${index + 1}`, {
-          continuation: { of: "team/2026-03-02", part: index + 1, parts: total },
+        plain(continuationExternalId(base, index + 1), `${label} part ${index + 1}`, {
+          continuation: { of: base, part: index + 1, parts: total },
         }),
       );
-    const first = await page({ documents: parts(4, "long day") });
-    expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ ingested: 4, tombstonedDeleted: 0 });
-    const staleIds = [3, 4].map((part) => idOf(continuationExternalId("team/2026-03-02", part))!);
-    const keptIds = [1, 2].map((part) => idOf(continuationExternalId("team/2026-03-02", part))!);
-    expect((await read("team/2026-03-02")).continuation).toEqual({
-      part: 1,
-      parts: 4,
-      documents: [...keptIds, ...staleIds].map((id, index) => ({ id, part: index + 1 })),
-    });
-
-    const second = await page({ documents: parts(2, "shorter day"), cursor: { position: 2 } });
-    expect(second.status).toBe(200);
-    expect(await second.json()).toMatchObject({ ingested: 2, tombstonedDeleted: 2 });
-
-    expect(
+    const partIds = (numbers: readonly number[], base = BASE) =>
+      numbers.map((part) => idOf(continuationExternalId(base, part))!);
+    const storedExternalIds = () =>
       db
         .prepare<[], string>("SELECT external_id FROM documents ORDER BY external_id")
         .pluck()
-        .all(),
-    ).toEqual(["team/2026-03-02", "team/2026-03-02#part-2"]);
-    expect(
+        .all();
+    const deletedDocumentIds = () =>
       db
         .prepare<[], string>("SELECT document_id FROM document_deletions ORDER BY seq")
         .pluck()
         .all()
-        .sort(),
-    ).toEqual([...staleIds].sort());
-    expect(count("document_continuations")).toBe(2);
-    for (const id of staleIds) expect((await req(`/documents/${id}`)).status).toBe(404);
-    expect((await read("team/2026-03-02#part-2")).continuation).toEqual({
-      part: 2,
-      parts: 2,
-      documents: keptIds.map((id, index) => ({ id, part: index + 1 })),
+        .sort();
+
+    /** Index a stored document the way the indexer would, as `chunks` chunks. */
+    function indexChunks(documentId: string, chunks = 2): void {
+      upsertChunks(
+        indexDb,
+        Array.from({ length: chunks }, (_, index) => ({
+          id: `${documentId}-chunk-${index}`,
+          documentId,
+          chunkIndex: index,
+          content: `chunk ${index}`,
+          embedding: new Float32Array(EMBEDDING_DIM).fill(0.01),
+          sourceId: SOURCE,
+          documentType: "chat" as const,
+          title: "Team chat",
+          sourceCreatedAt: "2026-03-02T08:00:00.000Z",
+        })),
+      );
+    }
+    const chunkCount = (documentId: string) =>
+      indexDb
+        .prepare<[string], { n: number }>("SELECT COUNT(*) AS n FROM chunks WHERE document_id = ?")
+        .get(documentId)!.n;
+
+    test("a sync page removes the stale parts as deletions, counted apart from its tombstones", async () => {
+      const first = await page({ documents: parts(4, "long day") });
+      expect(first.status).toBe(200);
+      const firstBody = (await first.json()) as Record<string, unknown>;
+      expect(firstBody).toMatchObject({ ingested: 4, tombstonedDeleted: 0 });
+      expect(firstBody).not.toHaveProperty("stalePartsDeleted");
+      const staleIds = partIds([3, 4]);
+      const keptIds = partIds([1, 2]);
+      for (const id of [...keptIds, ...staleIds]) indexChunks(id);
+      expect((await read(BASE)).continuation).toEqual({
+        part: 1,
+        parts: 4,
+        documents: [...keptIds, ...staleIds].map((id, index) => ({ id, part: index + 1 })),
+      });
+
+      const second = await page({ documents: parts(2, "shorter day"), cursor: { position: 2 } });
+      expect(second.status).toBe(200);
+      // The page named no deletion, so its tombstone and reconcile counters
+      // stay at zero; the index rows cleaned for the stale parts are counted.
+      expect(await second.json()).toEqual({
+        ingested: 2,
+        reconciledDeleted: 0,
+        tombstonedDeleted: 0,
+        stalePartsDeleted: 2,
+        indexCleanedRows: 4,
+      });
+
+      expect(storedExternalIds()).toEqual([BASE, `${BASE}#part-2`]);
+      expect(deletedDocumentIds()).toEqual([...staleIds].sort());
+      expect(count("document_continuations")).toBe(2);
+      for (const id of staleIds) {
+        expect((await req(`/documents/${id}`)).status).toBe(404);
+        expect(chunkCount(id)).toBe(0);
+      }
+      for (const id of keptIds) expect(chunkCount(id)).toBe(2);
+      // Both halves of the queued cleanup were finished by the request.
+      expect(count("snapshot_absence_cascade_outbox")).toBe(0);
+      // A stale part is not a deletion the source asserted: nothing stops a
+      // later, larger whole from storing the same names again.
+      expect(count("removed_documents")).toBe(0);
+      expect(count("document_absences")).toBe(0);
+      expect((await read(`${BASE}#part-2`)).continuation).toEqual({
+        part: 2,
+        parts: 2,
+        documents: keptIds.map((id, index) => ({ id, part: index + 1 })),
+      });
+
+      // Back to one document sent without a continuation: the remaining later
+      // part goes the same way, and the first part stops being a part.
+      const third = await page({
+        documents: [plain(BASE, "a quiet day after all")],
+        cursor: { position: 3 },
+      });
+      expect(await third.json()).toMatchObject({
+        ingested: 1,
+        tombstonedDeleted: 0,
+        stalePartsDeleted: 1,
+        indexCleanedRows: 2,
+      });
+      expect(count("documents")).toBe(1);
+      expect(count("document_continuations")).toBe(0);
+      expect(await read(BASE)).not.toHaveProperty("continuation");
+
+      // And it can grow again into the names that were removed.
+      const fourth = await page({ documents: parts(3, "busy again"), cursor: { position: 4 } });
+      const fourthBody = (await fourth.json()) as Record<string, unknown>;
+      expect(fourthBody).toMatchObject({ ingested: 3, tombstonedDeleted: 0 });
+      expect(fourthBody).not.toHaveProperty("stalePartsDeleted");
+      expect((await read(BASE)).continuation).toMatchObject({ part: 1, parts: 3 });
     });
 
-    // Back to one document: the remaining later part goes the same way, and
-    // the first part stops being a part.
-    const third = await page({
-      documents: [plain("team/2026-03-02", "a quiet day after all")],
-      cursor: { position: 3 },
+    test("a page's own tombstones and its stale parts are counted separately", async () => {
+      await page({ documents: [...parts(3, "long day"), plain("note", "a note")] });
+      const noteId = idOf("note")!;
+      const staleId = partIds([3])[0]!;
+      indexChunks(noteId, 1);
+      indexChunks(staleId, 3);
+      const res = await page({
+        documents: parts(2, "shorter day"),
+        deletedExternalIds: ["note"],
+        cursor: { position: 2 },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        ingested: 2,
+        tombstonedDeleted: 1,
+        stalePartsDeleted: 1,
+        indexCleanedRows: 4,
+      });
+      expect(storedExternalIds()).toEqual([BASE, `${BASE}#part-2`]);
+      expect(deletedDocumentIds()).toEqual([noteId, staleId].sort());
+      expect(count("snapshot_absence_cascade_outbox")).toBe(0);
     });
-    expect(await third.json()).toMatchObject({ ingested: 1, tombstonedDeleted: 1 });
-    expect(count("documents")).toBe(1);
-    expect(count("document_continuations")).toBe(0);
-    expect(await read("team/2026-03-02")).not.toHaveProperty("continuation");
+
+    test("a page that names a stale part as deleted itself removes it once, as a tombstone", async () => {
+      await page({ documents: parts(3, "long day") });
+      const res = await page({
+        documents: parts(2, "shorter day"),
+        deletedExternalIds: [`${BASE}#part-3`],
+        cursor: { position: 2 },
+      });
+      const body = (await res.json()) as Record<string, unknown>;
+      // The documents are stored first, so the stale part is already gone
+      // when the tombstone is applied; either way it is deleted exactly once.
+      expect(
+        (body.tombstonedDeleted as number) + ((body.stalePartsDeleted as number | undefined) ?? 0),
+      ).toBe(1);
+      expect(storedExternalIds()).toEqual([BASE, `${BASE}#part-2`]);
+      expect(deletedDocumentIds()).toHaveLength(1);
+    });
+
+    test("an unchanged page removes nothing, and neither does one that grows the whole", async () => {
+      await page({ documents: parts(3, "long day") });
+      for (const [position, documents] of [
+        [2, parts(3, "long day")],
+        [3, parts(5, "longer day")],
+        [4, parts(5, "longer day").slice(1, 2)],
+      ] as const) {
+        const res = await page({ documents, cursor: { position } });
+        expect(await res.json()).not.toHaveProperty("stalePartsDeleted");
+      }
+      expect(count("documents")).toBe(5);
+      expect(count("document_deletions")).toBe(0);
+    });
+
+    test("a rejected page removes nothing", async () => {
+      await page({ documents: parts(4, "long day") });
+      const res = await page({
+        documents: parts(2, "shorter day"),
+        wipeEpoch: 99,
+        cursor: { position: 2 },
+      });
+      expect(await res.json()).toMatchObject({ rejected: true, ingested: 0 });
+      expect(count("documents")).toBe(4);
+      expect(count("document_deletions")).toBe(0);
+      expect(count("snapshot_absence_cascade_outbox")).toBe(0);
+    });
+
+    test("a push removes the stale parts of a document it shrinks", async () => {
+      await push(parts(4, "long day"));
+      const staleIds = partIds([3, 4]);
+      const keptIds = partIds([1, 2]);
+      for (const id of [...keptIds, ...staleIds]) indexChunks(id);
+
+      const res = await push(parts(2, "shorter day"));
+      expect(await res.json()).toEqual({ ingested: 2, stalePartsDeleted: 2 });
+      expect(storedExternalIds()).toEqual([BASE, `${BASE}#part-2`]);
+      expect(deletedDocumentIds()).toEqual([...staleIds].sort());
+      for (const id of staleIds) expect(chunkCount(id)).toBe(0);
+      for (const id of keptIds) expect(chunkCount(id)).toBe(2);
+      expect(count("snapshot_absence_cascade_outbox")).toBe(0);
+      expect((await read(BASE)).continuation).toMatchObject({ part: 1, parts: 2 });
+    });
+
+    test("a push of the whole day as one document removes every later part", async () => {
+      await push([...parts(3, "long day"), ...parts(2, "another day", "team/2026-03-03")]);
+      const staleIds = partIds([2, 3]);
+      for (const id of staleIds) indexChunks(id, 1);
+      const res = await push([plain(BASE, "the whole day in one body")]);
+      expect(await res.json()).toEqual({ ingested: 1, stalePartsDeleted: 2 });
+      expect(storedExternalIds()).toEqual([BASE, "team/2026-03-03", "team/2026-03-03#part-2"]);
+      for (const id of staleIds) expect(chunkCount(id)).toBe(0);
+      expect(await read(BASE)).not.toHaveProperty("continuation");
+      expect((await read("team/2026-03-03")).continuation).toMatchObject({ part: 1, parts: 2 });
+
+      // Pushing the same whole again removes nothing more.
+      const again = await push([plain(BASE, "the whole day in one body")]);
+      expect(await again.json()).toEqual({ ingested: 1 });
+    });
   });
 
   test("a push source's documents declare items too", async () => {

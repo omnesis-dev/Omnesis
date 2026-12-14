@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 type Db = Database.Database;
 import type { DocumentTemporalProjectionSpec } from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
+import type { AbsenceCascade } from "./repositories/AbsenceRepository.js";
 
 export type { Db };
 
@@ -214,6 +215,13 @@ export interface UpsertDocumentsResult {
   suppressedDocuments: Array<{ sourceId: string; externalId: string }>;
   /** Rows accepted by the storage contract, including ordinary idempotent upserts. */
   acceptedDocumentCount: number;
+  /**
+   * Cleanup owed outside this database for the parts of split documents this
+   * call removed because their whole now needs fewer. One entry per
+   * transaction that removed any; each is already queued durably, so a caller
+   * that finishes it only does sooner what the absence sweep would.
+   */
+  stalePartCascades?: AbsenceCascade[];
   /** Same plan scope advanced only by this upsert's own arrival evidence. */
   absencePlanScope?: NonNullable<UpsertDocumentsOptions["absencePlanScope"]>;
   /** Another writer changed the scope, so the caller's pre-read plan is stale. */

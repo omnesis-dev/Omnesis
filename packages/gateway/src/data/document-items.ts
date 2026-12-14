@@ -295,10 +295,24 @@ export function writeDocumentItems(
   return "written";
 }
 
+/** A split whole, named by where its parts are stored. */
+export interface ContinuationBase {
+  sourceId: string;
+  streamId: string;
+  baseExternalId: string;
+}
+
 /**
- * Record a document's place among the parts of a split whole. A document that
- * says nothing about continuation is a whole on its own, so any record of it
- * as a part goes. Runs on the writer, with the document.
+ * Record a document's place among the parts of a split whole, and return the
+ * whole whose stored parts this may have left behind (`null` when none can
+ * be). Runs on the writer, with the document.
+ *
+ * A part says how many parts there are now, and every stored part of the
+ * same whole takes that count. A document that says nothing about
+ * continuation is a whole on its own: any record of it as a part goes, and
+ * when it was the first part, the parts after it are told there is one. In
+ * both cases a stored part numbered past the count is one the source no
+ * longer writes; {@link staleContinuationDocumentIds} finds it.
  */
 export function writeDocumentContinuation(
   db: Db,
@@ -309,10 +323,27 @@ export function writeDocumentContinuation(
     streamId: string;
   },
   continuation: DocumentContinuation | undefined,
-): void {
+): ContinuationBase | null {
   if (!continuation) {
+    const own = db
+      .prepare<[string], { base_external_id: string; part: number }>(
+        "SELECT base_external_id, part FROM document_continuations WHERE document_id = ?",
+      )
+      .get(document.id);
+    if (!own) return null;
     db.prepare("DELETE FROM document_continuations WHERE document_id = ?").run(document.id);
-    return;
+    // A later part arriving as a document of its own says nothing about the
+    // parts around it; only the first part stands for the whole.
+    if (own.part !== 1) return null;
+    db.prepare(
+      `UPDATE document_continuations SET parts = 1
+        WHERE source_id = ? AND stream_id = ? AND base_external_id = ?`,
+    ).run(document.sourceId, document.streamId, own.base_external_id);
+    return {
+      sourceId: document.sourceId,
+      streamId: document.streamId,
+      baseExternalId: own.base_external_id,
+    };
   }
   db.prepare(
     `INSERT INTO document_continuations
@@ -341,6 +372,11 @@ export function writeDocumentContinuation(
     continuation.of,
     continuation.parts,
   );
+  return {
+    sourceId: document.sourceId,
+    streamId: document.streamId,
+    baseExternalId: continuation.of,
+  };
 }
 
 /** Whether a source holds any part of a split document in this stream. */
@@ -355,46 +391,24 @@ export function sourceHasContinuations(db: Db, sourceId: string, streamId: strin
 }
 
 /**
- * The parts a page of documents leaves behind: stored parts numbered past the
- * count the page now declares for their whole.
+ * The stored parts the source no longer writes: those numbered past the count
+ * their whole now has, for each of `bases`.
  *
  * A source that splits a large body sends every current part and says how
- * many there are; it keeps no memory of how many there were. So the gateway
- * works out which stored parts are no longer among them and the caller
- * deletes those exactly as it deletes anything the source names as gone. A
- * document arriving with no continuation is a whole of one part.
- *
- * Read-only, and one indexed lookup per document only for a source that has
- * ever stored a split document.
+ * many there are; it keeps no memory of how many there were. Staleness is
+ * therefore read from what the writer stored, after it stored it, so a
+ * document the writer declined (an older replica's copy) decides nothing.
+ * One indexed lookup per whole.
  */
-export function staleContinuationExternalIds(
-  db: Db,
-  sourceId: string,
-  streamId: string,
-  documents: readonly { externalId: string; continuation?: unknown }[],
-): string[] {
-  if (documents.length === 0) return [];
-  if (!sourceHasContinuations(db, sourceId, streamId)) return [];
-  const declared = new Map<string, number>();
-  for (const document of documents) {
-    const continuation =
-      document.continuation !== undefined &&
-      documentContinuationProblem(document.externalId, document.continuation) === null
-        ? (document.continuation as DocumentContinuation)
-        : undefined;
-    const base = continuation?.of ?? document.externalId;
-    declared.set(base, Math.max(declared.get(base) ?? 0, continuation?.parts ?? 1));
-  }
-  const arriving = new Set(documents.map((document) => document.externalId));
-  const read = db.prepare<[string, string, string, number], { external_id: string }>(
-    `SELECT d.external_id FROM document_continuations c
-       JOIN documents d ON d.id = c.document_id
-      WHERE c.source_id = ? AND c.stream_id = ? AND c.base_external_id = ? AND c.part > ?`,
+export function staleContinuationDocumentIds(db: Db, bases: Iterable<ContinuationBase>): string[] {
+  const read = db.prepare<[string, string, string], { document_id: string }>(
+    `SELECT document_id FROM document_continuations
+      WHERE source_id = ? AND stream_id = ? AND base_external_id = ? AND part > parts`,
   );
   const stale: string[] = [];
-  for (const [base, parts] of declared) {
-    for (const row of read.all(sourceId, streamId, base, parts)) {
-      if (!arriving.has(row.external_id)) stale.push(row.external_id);
+  for (const base of bases) {
+    for (const row of read.all(base.sourceId, base.streamId, base.baseExternalId)) {
+      stale.push(row.document_id);
     }
   }
   return stale;

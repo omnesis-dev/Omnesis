@@ -88,8 +88,10 @@ import {
   checkedItemDeclarations,
   prepareDocumentItems,
   sourceHasContinuations,
+  staleContinuationDocumentIds,
   writeDocumentContinuation,
   writeDocumentItems,
+  type ContinuationBase,
   type PreparedDocumentItems,
 } from "../document-items.js";
 import type { DocumentContinuation, DocumentInput } from "@omnesis/types";
@@ -600,6 +602,7 @@ export function upsertDocuments(
   let absencePlanInvalidated = false;
   const ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [];
   let acceptedDocumentCount = 0;
+  const stalePartCascades: AbsenceCascade[] = [];
   const insertMany = db.transaction((docs: PreparedDocumentInput[]) => {
     // A yielded page commits in several transactions. Stamp each transaction
     // separately so its later chunks cannot land behind an indexer checkpoint
@@ -617,6 +620,8 @@ export function upsertDocuments(
     const filterIndexing = sourceFilterIndexingActive(db);
     // Whether a source holds any part of a split document, read once per
     // source in this transaction.
+    // The split wholes this transaction wrote a part of, or took a part from.
+    const touchedWholes = new Map<string, ContinuationBase>();
     const storedContinuations = new Map<string, boolean>();
     const hasStoredContinuations = (sourceId: string, streamId: string): boolean => {
       const key = `${sourceId}\u0000${streamId}`;
@@ -747,11 +752,17 @@ export function upsertDocuments(
           declarations.continuation ||
           (!inserted && hasStoredContinuations(doc.sourceId, streamId))
         ) {
-          writeDocumentContinuation(
+          const base = writeDocumentContinuation(
             db,
             { id: documentId, providerId: doc.providerId, sourceId: doc.sourceId, streamId },
             declarations.continuation,
           );
+          if (base) {
+            touchedWholes.set(
+              `${base.sourceId}\u0000${base.streamId}\u0000${base.baseExternalId}`,
+              base,
+            );
+          }
         }
       }
       if (stored !== undefined) {
@@ -831,6 +842,21 @@ export function upsertDocuments(
         );
       }
     }
+    // A split document that needs fewer parts than it did leaves its later
+    // parts stored. They go in the transaction that stored the smaller whole,
+    // as a consequence of a write this caller was allowed to make: no
+    // tombstone was sent for them, so none is recorded against a replica, and
+    // a crash cannot leave them behind. The cleanup owed outside this
+    // database is queued with them; a caller that does not finish it leaves
+    // it to the absence sweep.
+    if (touchedWholes.size > 0) {
+      const removed = deleteDocumentsByIds(
+        db,
+        staleContinuationDocumentIds(db, touchedWholes.values()),
+      );
+      const cascade = enqueueDocumentCascade(db, removed);
+      if (cascade) stalePartCascades.push(cascade);
+    }
     const recovery = clearDocumentAbsencesForArrivals(db, docs, options.streams, absencePlanScope);
     if (recovery.expectedScopeInvalidated) {
       absencePlanScope = undefined;
@@ -864,6 +890,7 @@ export function upsertDocuments(
       ignoredReplicaDocuments,
       suppressedDocuments,
       acceptedDocumentCount,
+      ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
       ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
       ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
     };
@@ -893,6 +920,7 @@ export function upsertDocuments(
         ignoredReplicaDocuments,
         suppressedDocuments,
         acceptedDocumentCount,
+        ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
         ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
         ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
       };
@@ -904,6 +932,7 @@ export function upsertDocuments(
     ignoredReplicaDocuments,
     suppressedDocuments,
     acceptedDocumentCount,
+    ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
     ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
     ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
   };
@@ -2346,6 +2375,8 @@ export interface UpsertWithCursorArgs {
   ignoredReplicaDocuments?: Array<{ sourceId: string; externalId: string }>;
   /** Internal continuation state for accepted rows written before a cooperative yield. */
   acceptedDocumentsBeforeResume?: number;
+  /** Internal continuation state for stale-part cleanup queued before a cooperative yield. */
+  stalePartCascades?: AbsenceCascade[];
   /** Documents to upsert. Empty / omitted is fine. */
   documents?: DocumentInput[];
   /**
@@ -2451,6 +2482,12 @@ export interface UpsertWithCursorResult {
   tombstoneDeletedDocumentIds: string[];
   /** Durable cross-store cleanup committed with the tombstones and cursor. */
   tombstoneCascade?: AbsenceCascade;
+  /**
+   * Durable cross-store cleanup for the parts of split documents the page
+   * removed by storing a whole that needs fewer. These are not tombstones:
+   * the page never named them, and no replica verdict is recorded for them.
+   */
+  stalePartCascades?: AbsenceCascade[];
   /**
    * Tombstones the page carried for items another replica member still
    * holds. Those items were kept and the page advanced without them.
@@ -2620,6 +2657,7 @@ export function upsertWithCursor(
     const streamId = a.streamId ?? "";
     const ignoredReplicaDocuments = [...(a.ignoredReplicaDocuments ?? [])];
     let acceptedDocumentCount = a.acceptedDocumentsBeforeResume ?? 0;
+    const stalePartCascades = [...(a.stalePartCascades ?? [])];
     // A replicated member without deletion authority may only add its voice
     // to an item that already has a deletion history. A tombstone for an
     // existing item with no history is refused before anything is written, so
@@ -2686,6 +2724,7 @@ export function upsertWithCursor(
       }
       ignoredReplicaDocuments.push(...upserted.ignoredReplicaDocuments);
       acceptedDocumentCount += upserted.acceptedDocumentCount;
+      stalePartCascades.push(...(upserted.stalePartCascades ?? []));
       restorerSnapshot = rebaseRestorerSnapshot(
         restorerSnapshot,
         expectedScope,
@@ -2839,6 +2878,7 @@ export function upsertWithCursor(
       ...(snapshotDeferred ? { snapshotDeferred: true as const } : {}),
       tombstoneDeletedDocumentIds: tombstoneDeletedIds,
       ...(tombstoneCascade === undefined ? {} : { tombstoneCascade }),
+      ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
       ignoredReplicaDocuments,
       absence,
       ...(disputedDeletions === undefined
@@ -3004,6 +3044,7 @@ export function upsertWithCursorYieldable(
     rejectedSourceIds,
     ignoredReplicaDocuments,
     acceptedDocumentCount,
+    stalePartCascades: removedStaleParts,
     absencePlanScope,
     absencePlanInvalidated,
   } = upsertDocuments(
@@ -3052,6 +3093,7 @@ export function upsertWithCursorYieldable(
       },
     };
   }
+  const stalePartCascades = [...(args.stalePartCascades ?? []), ...(removedStaleParts ?? [])];
   const rebasedPlan =
     args.absencePlan === undefined ||
     !sameSnapshotScope(args.absencePlan, expectedScope) ||
@@ -3088,6 +3130,7 @@ export function upsertWithCursorYieldable(
         ],
         acceptedDocumentsBeforeResume:
           (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,
+        stalePartCascades,
       },
     };
   }
@@ -3113,6 +3156,7 @@ export function upsertWithCursorYieldable(
     ignoredReplicaDocuments: [...(args.ignoredReplicaDocuments ?? []), ...ignoredReplicaDocuments],
     acceptedDocumentsBeforeResume:
       (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,
+    stalePartCascades,
   };
   return { kind: "done", value: upsertWithCursor(db, finalArgs, canonicalizers) };
 }
