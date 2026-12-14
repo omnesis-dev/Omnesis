@@ -91,9 +91,10 @@ describe("local-files, a text longer than one document carries", () => {
 
     expect(result.documents).toHaveLength(1);
     const doc = result.documents[0]!;
-    expect(doc.content.endsWith(`**Location:** ${join(root, "log.txt")}\n\n---\n\n${text}`)).toBe(
-      true,
-    );
+    // The location line is the platform's spelling of the path; the text after
+    // the rule is the file, whole.
+    expect(doc.content).toMatch(/\*\*Location:\*\* .*log\.txt\n\n---\n\n/);
+    expect(doc.content.endsWith(`\n\n---\n\n${text}`)).toBe(true);
     expect(doc.continuation).toBeUndefined();
     expect(stateAt(result, "log.txt")?.parts).toBeUndefined();
     expect(result.presentExternalIds).toEqual([doc.externalId]);
