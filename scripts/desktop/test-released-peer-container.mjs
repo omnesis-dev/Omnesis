@@ -418,18 +418,23 @@ function ownedContainer(value, id, nonce, pin) {
 }
 
 /**
- * Pulling unpacks the image's layers into the page cache, leaving about a gigabyte of
+ * Pulling unpacks the image's layers into the page cache, leaving 1.2-1.4 GiB of
  * unwritten data on a hosted runner. The first `docker create` afterwards prepares the
  * container's filesystem from the image, which waits until the backing filesystem's
- * pending writes, the image's and any other process's, reach the disk: 2-8 s on an idle runner, more than the create
- * limit on one whose disk is still busy after a long E2E shard. A create cut off there
- * leaves an ambiguous container, so the flush runs first as its own step: failing or
- * timing out before the create leaves nothing behind. Measured on hosted runners: the
- * explicit flush took 2.7-7.4 s and the create after it 38-57 ms, which the create's
- * 30 s limit covers. The flush's own limit only stops a disk that has stopped writing
- * from holding the job until its timeout.
+ * pending writes, the image's and any other process's, reach the disk. A create cut off
+ * there leaves an ambiguous container, so the flush runs first as its own step: failing
+ * or timing out before the create leaves nothing behind.
+ *
+ * Measured on hosted runners, with nothing else writing: the flush takes 2.7-7.9 s and
+ * the create after it 31-62 ms; without the flush the create takes 2-8 s. With another
+ * process writing continuously, the flush takes 16-63 s and the create still waits for
+ * what was written meanwhile: 4-30 s. The create limit leaves six times that worst case,
+ * so a busy disk is not mistaken for a stuck daemon; it still ends the wait for a daemon
+ * that never answers. The flush limit only stops a disk that has stopped writing from
+ * holding the job until its timeout.
  */
 const flushMilliseconds = 300000;
+const createMilliseconds = 180000;
 async function pendingWritesMiB() {
   try {
     const meminfo = await readFile("/proc/meminfo", "utf8");
@@ -634,7 +639,7 @@ export async function runReleasedPeerContainer({
     }
     signal?.throwIfAborted();
     createAttempted = true;
-    id = await execute(createArgs);
+    id = await execute(createArgs, true, createMilliseconds);
     if (!/^[a-f0-9]{64}$/.test(id)) throw Error("Released container create receipt missing");
     await inspect();
     verified = true;

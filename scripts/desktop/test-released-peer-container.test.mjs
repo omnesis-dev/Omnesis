@@ -689,6 +689,13 @@ describe.skipIf(process.platform !== "linux")("owned real fake-Docker control fl
     expect(
       JSON.parse(await readFile(join(result.error.evidenceDirectory, "runner.json"), "utf8")),
     ).toMatchObject({ createAttempted: true, verified: false, retired: false });
+    const phases = JSON.parse(
+      await readFile(join(result.error.evidenceDirectory, "phase-evidence.json"), "utf8"),
+    ).phases;
+    expect(phases.find((phase) => phase.stage === "create")).toMatchObject({
+      limitMs: 180000,
+      stopped: false,
+    });
   });
   // A daemon's first create after a pull blocks until the pulled layers reach the disk,
   // longer than the create limit on a busy runner. The flush absorbs that wait first.
