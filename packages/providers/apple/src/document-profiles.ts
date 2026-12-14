@@ -130,6 +130,15 @@ export const appleIMessageDocumentProfile: DocumentEventProfile = {
     identifiers: ["phone", "email"],
     membersOf: IMESSAGE_CHAT_FIELD,
   },
+  // Each message of the day is an item named by Messages' own guid for it.
+  // An inline reply names the message it answers; mentions are not read, so
+  // no item says it mentions the owner.
+  items: {
+    noun: "message",
+    authored: true,
+    threaded: true,
+    flags: ["fromSelf", "repliesToSelf", "edited", "system"],
+  },
   metadataFields: [
     {
       path: "tags",
@@ -352,6 +361,9 @@ export const appleCalendarDocumentProfile: DocumentEventProfile = {
 export const appleCallLogDocumentProfile: DocumentEventProfile = {
   documentTypes: ["call-log"],
   personRoles: ["participant"],
+  // Each call is an item: the owner's when they placed it, the peer's when
+  // they received it.
+  items: { noun: "call", authored: true, threaded: false, flags: ["fromSelf"] },
   metadataFields: [
     {
       path: "extra.callCount",
@@ -370,6 +382,9 @@ export const appleCallLogDocumentProfile: DocumentEventProfile = {
 export const appleVoicemailDocumentProfile: DocumentEventProfile = {
   documentTypes: ["voicemail"],
   personRoles: ["participant"],
+  // Each voicemail is an item whose author is its caller and whose words are
+  // its transcript.
+  items: { noun: "voicemail", authored: true, threaded: false, flags: [] },
   metadataFields: [
     {
       path: "extra.voicemailCount",

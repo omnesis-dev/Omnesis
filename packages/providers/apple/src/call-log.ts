@@ -14,7 +14,13 @@ import {
   normalizeEmail,
   normalizePhone,
 } from "@omnesis/core";
-import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
+import {
+  DOCUMENT_ITEM_LIMITS,
+  ItemizedText,
+  SourceId,
+  ProviderId,
+  parseSourceId,
+} from "@omnesis/types";
 import { APPLE_CALL_LOG_TABLE, appleCallLogSchema } from "./call-log-schema.js";
 import { validateAppleCallLogSyncCursor } from "./types.js";
 import { coreDataToISO, isoToCoreData, APPLE_EPOCH_OFFSET_SECONDS } from "./epoch.js";
@@ -31,7 +37,14 @@ import type {
   SyncProgress,
   StructuredSyncResult,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, PersonMention, SyncIssue } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  PersonIdentifier,
+  PersonMention,
+  SyncIssue,
+} from "@omnesis/types";
 
 const log = createLogger("source:apple-call-log");
 
@@ -141,6 +154,23 @@ function peerMention(row: RawCallRecord, deviceRegion?: string): PersonMention |
   );
   if (!phone) return undefined;
   return { role: "participant", name, phones: [phone] };
+}
+
+/**
+ * The peer as the author of an incoming call: the identifiers their
+ * participant entry carries and the name Apple cached for them.
+ */
+function peerAuthor(
+  row: RawCallRecord,
+  mention: PersonMention | undefined,
+): DocumentItemAuthor | undefined {
+  const identifiers: PersonIdentifier[] = [
+    ...(mention?.emails ?? []).map((value) => ({ kind: "email" as const, value })),
+    ...(mention?.phones ?? []).map((value) => ({ kind: "phone" as const, value })),
+  ];
+  const name = row.name && row.name.length <= DOCUMENT_ITEM_LIMITS.nameChars ? row.name : undefined;
+  if (!name && identifiers.length === 0) return undefined;
+  return { ...(name ? { name } : {}), ...(identifiers.length > 0 ? { identifiers } : {}) };
 }
 
 /** Peer display label for the content line — name if known, else the raw address. */
@@ -425,9 +455,12 @@ export class AppleCallLogSource {
     const cutoff = this.dataCutoff ? isoToCoreData(this.dataCutoff) : null;
     const hash = createHash("sha256");
     // Rendering context can change even when the underlying store does not.
+    // "items" stands for what a day document declares beside its body, so a
+    // day stored without its items is written again.
     hash.update(
       JSON.stringify([
         "all-history-membership",
+        "items",
         this.selfEmail,
         this.opts.phoneRegion,
         this.dataCutoff,
@@ -552,16 +585,21 @@ export class AppleCallLogSource {
       )
       .all(lowerBound, dayEnd) as RawCallRecord[];
 
-    const lines: string[] = [`# Calls — ${date}`, ""];
     let totalDuration = 0;
     const calls: Record<string, unknown>[] = [];
     const people: PersonMention[] = [];
     if (this.selfEmail) {
       people.push({ role: "participant", emails: [this.selfEmail] });
     }
+    const selfAuthor: DocumentItemAuthor = {
+      isSelf: true,
+      ...(this.selfEmail ? { identifiers: [{ kind: "email", value: this.selfEmail }] } : {}),
+    };
     const seenPeers = new Set<string>();
 
-    for (const row of rows) {
+    // The total is written above the calls, so every call is worked out
+    // before any of the body is.
+    const entries = rows.map((row) => {
       // See #406 — planned: write clock times with a zone.
       const time = coreDataToISO(row.date).slice(11, 16);
       const outgoing = row.originated === 1;
@@ -573,6 +611,7 @@ export class AppleCallLogSource {
       const direction = outgoing ? "Outgoing" : "Incoming";
 
       let qualifier: string;
+      let outcome: string;
       if (answeredElsewhere) {
         // A handoff race can leave a few seconds of local audio on the
         // row — show them rather than silently dropping them, but only
@@ -582,14 +621,16 @@ export class AppleCallLogSource {
           localSeconds > 0
             ? ` (answered on another device, ${formatDuration(row.duration)})`
             : " (answered on another device)";
+        outcome = "answered-elsewhere";
         totalDuration += row.duration;
       } else if (connected) {
         qualifier = `, ${formatDuration(row.duration)}`;
+        outcome = "connected";
         totalDuration += row.duration;
       } else {
         qualifier = outgoing ? " (no answer)" : ", missed";
+        outcome = outgoing ? "no-answer" : "missed";
       }
-      lines.push(`- ${time} ${direction} ${medium} ${arrow} ${label}${qualifier}`);
 
       const mention = peerMention(row, this.opts.phoneRegion);
       if (mention) {
@@ -609,15 +650,40 @@ export class AppleCallLogSource {
         answeredElsewhere,
         peer: mention?.emails?.[0] ?? mention?.phones?.[0] ?? row.address ?? null,
       });
-    }
 
-    lines.splice(
-      2,
-      0,
-      `**Total:** ${rows.length} call${rows.length === 1 ? "" : "s"}, ${formatDuration(totalDuration)}`,
-      "",
+      const author = outgoing ? selfAuthor : peerAuthor(row, mention);
+      const facts: DocumentItemFacts = {
+        id: row.uniqueId,
+        at: coreDataToISO(row.date),
+        ...(author ? { author } : {}),
+        ...(outgoing ? { flags: ["fromSelf"] as const } : {}),
+        // A call has no words: it changes when its direction, length or
+        // outcome does.
+        fingerprintOf: [outgoing ? "outgoing" : "incoming", row.duration, outcome].join("|"),
+      };
+      return { facts, line: `- ${time} ${direction} ${medium} ${arrow} ${label}${qualifier}` };
+    });
+
+    const out = new ItemizedText();
+    out.append(
+      `# Calls — ${date}\n\n**Total:** ${rows.length} call${rows.length === 1 ? "" : "s"}, ${formatDuration(totalDuration)}\n`,
     );
-    const content = lines.join("\n");
+    const declaresItems = entries.length <= DOCUMENT_ITEM_LIMITS.items;
+    const declared = new Set<string>();
+    for (const { facts, line } of entries) {
+      out.append("\n");
+      // Every call read has an identifier. One too long to be an item's id,
+      // or already seen this day, is written without being declared.
+      const declarable =
+        declaresItems && facts.id.length <= DOCUMENT_ITEM_LIMITS.idChars && !declared.has(facts.id);
+      if (!declarable) {
+        out.append(line);
+        continue;
+      }
+      declared.add(facts.id);
+      out.item(facts, (writer) => writer.append(line));
+    }
+    const { content, items } = out.finish();
 
     return {
       providerId: this.providerId,
@@ -626,6 +692,7 @@ export class AppleCallLogSource {
       title: `Calls — ${date}`,
       content,
       contentHash: computeContentHash(content),
+      ...(declaresItems ? { items } : {}),
       metadata: {
         documentType: "call-log",
         // Rewritten every time a call lands on this date — route to the

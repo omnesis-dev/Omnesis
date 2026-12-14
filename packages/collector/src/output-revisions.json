@@ -10,7 +10,7 @@
     "filters": {}
   },
   "apple-call-log": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "apple-contacts": {
@@ -18,7 +18,7 @@
     "filters": {}
   },
   "apple-imessage": {
-    "revision": 1,
+    "revision": 2,
     "filters": {
       "extra.chatIdentifier": 0,
       "people": 0
@@ -33,7 +33,7 @@
     "filters": {}
   },
   "apple-voicemail": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "beeper": {

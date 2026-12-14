@@ -46,6 +46,7 @@ import {
   buildIMessageSourceUrl,
   describeMediaAttachment,
   mediaAttachmentNoun,
+  replyTargetGuid,
 } from "./imessage-normalizer.js";
 import { validateAppleIMessageSyncCursor } from "./imessage-types.js";
 import { listIMessageChats } from "./imessage-chat-list.js";
@@ -89,6 +90,7 @@ import { throwOnOpenFailure } from "./db-helpers/internal.js";
 import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import { IMessagePreviewLedger, type PreviewLedgerEntry } from "./imessage-preview-ledger.js";
 import { renderIMessageThumbnail } from "./imessage-thumbnails.js";
+import type { IMessageReplyTarget } from "./imessage-normalizer.js";
 import type {
   AttachmentInfo,
   AttachmentExtractionConfig,
@@ -1052,9 +1054,46 @@ export class AppleIMessageSource {
       this.providerId,
       this.id,
       this.isTranscriptionVocabularyEnabled?.() === true,
+      this.fetchReplyTargets(db, chatIdentifier, dayParsed, cutoffNs),
     );
     const attachmentDocs = await this.extractAttachments(doc, dayParsed, attMap, info);
     return [doc, ...attachmentDocs];
+  }
+
+  /**
+   * The messages of other days that this day's replies answer, by guid: when
+   * each was written and by whom. A target that is gone, in another
+   * conversation or older than the cutoff is left out, since no document
+   * holds it.
+   */
+  private fetchReplyTargets(
+    db: Db,
+    chatIdentifier: string,
+    dayMessages: readonly ParsedIMessage[],
+    cutoffNs: number | null,
+  ): Map<string, IMessageReplyTarget> {
+    const onDay = new Set(dayMessages.map((msg) => msg.guid));
+    const wanted = new Set<string>();
+    for (const msg of dayMessages) {
+      const guid = msg.tapback ? undefined : replyTargetGuid(msg);
+      if (guid && !onDay.has(guid)) wanted.add(guid);
+    }
+    const targets = new Map<string, IMessageReplyTarget>();
+    const guids = [...wanted];
+    for (let offset = 0; offset < guids.length; offset += PAGE_SIZE) {
+      const batch = guids.slice(offset, offset + PAGE_SIZE);
+      const rows = this.fetchMessageRows(
+        db,
+        `WHERE c.chat_identifier = ? AND m.guid IN (${batch.map(() => "?").join(",")})`,
+        [chatIdentifier, ...batch],
+      );
+      for (const row of rows) {
+        if (!isRenderableMessageRow(row)) continue;
+        if (cutoffNs !== null && !messageAtOrAfterCutoff(row.date, cutoffNs)) continue;
+        targets.set(row.guid, { date: imessageDateToDate(row.date), isFromMe: !!row.isFromMe });
+      }
+    }
+    return targets;
   }
 
   private fetchRenderableRowsForDay(

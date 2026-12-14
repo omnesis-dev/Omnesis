@@ -413,7 +413,7 @@ export default defineProvider<AppleContext>({
       // source's `documentPreviews` setting switches them off.
       documentPreviews: true,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: appleImessageStateSpec,
         requires: ["state-envelope"],
       },
@@ -577,7 +577,7 @@ export default defineProvider<AppleContext>({
       description: "Phone and FaceTime calls (macOS iCloud call-history sync)",
       unitName: "calls",
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: appleCallLogStateSpec,
         requires: ["state-envelope"],
       },
@@ -624,7 +624,7 @@ export default defineProvider<AppleContext>({
       description: "Carrier voicemail transcripts synchronized by macOS Phone",
       unitName: "voicemails",
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: appleVoicemailStateSpec,
         requires: ["state-envelope"],
       },

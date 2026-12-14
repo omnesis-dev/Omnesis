@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { boundedSelfAuthoredText } from "@omnesis/types";
+import { boundedSelfAuthoredText, DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
 
 import {
   computeContentHash,
@@ -19,6 +19,10 @@ import type {
   ProviderId,
   PersonMention,
   PersonIdentifier,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  DocumentItemFlag,
+  ItemWriter,
 } from "@omnesis/types";
 import type { ParsedIMessage, IMessageChatInfo, IMessageAttachmentInfo } from "./imessage-types.js";
 
@@ -229,7 +233,138 @@ export function describeMediaAttachment(
 }
 
 /**
+ * The id a day document declares for one of its messages: Messages' guid for
+ * it, which every Mac holding the conversation agrees on, behind the chat's
+ * identifier. chat.db can link one message to two conversations, each of
+ * which renders it, so the guid alone would name two items.
+ */
+export function imessageItemId(chatIdentifier: string, guid: string): string {
+  return `${chatIdentifier}:${guid}`;
+}
+
+/** A message someone replied to, for a reply written on another day. */
+export interface IMessageReplyTarget {
+  date: Date;
+  isFromMe: boolean;
+}
+
+/**
+ * The guid of the message `msg` answers. `thread_originator_guid` is set only
+ * on an inline reply and names the message replied to. `reply_to_guid` is not
+ * read: Messages fills it on ordinary messages with the message before them.
+ */
+export function replyTargetGuid(msg: ParsedIMessage): string | undefined {
+  const guid = msg.threadOriginatorGuid;
+  return guid && guid !== msg.guid ? guid : undefined;
+}
+
+/**
+ * Where the message `msg` answers lives and who wrote it: on this day, or on
+ * another day of the chat that `others` knows. `undefined` for a message that
+ * answers nothing, or whose target is not known.
+ */
+function replyTarget(
+  msg: ParsedIMessage,
+  date: string,
+  chat: IMessageChatInfo,
+  sameDay: ReadonlyMap<string, ParsedIMessage>,
+  others: ReadonlyMap<string, IMessageReplyTarget> | undefined,
+): { id: string; externalId?: string; fromSelf: boolean } | undefined {
+  const guid = replyTargetGuid(msg);
+  if (!guid) return undefined;
+  const id = imessageItemId(chat.chatIdentifier, guid);
+  if (id.length > DOCUMENT_ITEM_LIMITS.idChars) return undefined;
+  const here = sameDay.get(guid);
+  if (here) return { id, fromSelf: here.isFromMe };
+  const other = others?.get(guid);
+  if (!other) return undefined;
+  const day = formatDateKey(other.date);
+  // A target dated this day that the day does not render has no item.
+  if (day === date) return undefined;
+  return { id, externalId: `${chat.chatIdentifier}:${day}`, fromSelf: other.isFromMe };
+}
+
+/** Whether a string can stand as a person's name: not a placeholder, a phone number or an address. */
+function isDisplayName(value: string | undefined): value is string {
+  return (
+    !!value &&
+    value !== "Unknown" &&
+    value.length <= DOCUMENT_ITEM_LIMITS.nameChars &&
+    !looksLikePhone(value) &&
+    !value.includes("@")
+  );
+}
+
+/**
+ * The other party who wrote a message: the identifiers their participant
+ * entry carries, and their contact name. A sender known only by a string
+ * that is neither a phone number nor an address is named by it.
+ */
+function handleAuthor(msg: ParsedIMessage): DocumentItemAuthor | undefined {
+  const handle = msg.contactId || msg.sender;
+  const identifiers = handle && handle !== "Unknown" ? imessagePersonIdentifiers(handle) : [];
+  const author: DocumentItemAuthor = {};
+  if (isDisplayName(msg.senderName)) author.name = msg.senderName;
+  else if (identifiers.length === 0 && isDisplayName(handle)) author.name = handle;
+  if (identifiers.length > 0) author.identifiers = identifiers;
+  return author.name || author.identifiers ? author : undefined;
+}
+
+/** What a day document declares about one of its messages. */
+function messageItemFacts(
+  id: string,
+  msg: ParsedIMessage,
+  selfAuthor: DocumentItemAuthor,
+  reply: { id: string; externalId?: string; fromSelf: boolean } | undefined,
+): DocumentItemFacts {
+  const facts: DocumentItemFacts = { id, at: msg.date.toISOString() };
+  if (msg.isSystemMessage) return { ...facts, flags: ["system"] };
+  const flags: DocumentItemFlag[] = [];
+  if (msg.isFromMe) flags.push("fromSelf");
+  if (msg.dateEdited) flags.push("edited");
+  if (reply?.fromSelf) flags.push("repliesToSelf");
+  const author = msg.isFromMe ? selfAuthor : handleAuthor(msg);
+  return {
+    ...facts,
+    ...(author ? { author } : {}),
+    flags,
+    ...(reply
+      ? {
+          parent: { id: reply.id, ...(reply.externalId ? { externalId: reply.externalId } : {}) },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Write what a message says after its speaker: its text, then one line per
+ * attachment. The message's words are its text; a voice clip sent without
+ * text has its first transcript for words. Everything else — file markers, a
+ * transcript beside written text — is part of the message, not of its words.
+ */
+function writeMessageWords(writer: ItemWriter, msg: ParsedIMessage): void {
+  let wordsWritten = msg.text.length > 0;
+  let first = true;
+  if (msg.text) {
+    writer.text(msg.text);
+    first = false;
+  }
+  for (const att of msg.attachments) {
+    if (!first) writer.append("\n");
+    first = false;
+    const { marker, transcript } = renderAttachment(att);
+    writer.append(marker);
+    if (transcript === undefined) continue;
+    if (wordsWritten) writer.append(transcript);
+    else writer.text(transcript);
+    wordsWritten = true;
+  }
+}
+
+/**
  * Normalize a set of messages for one chat on one day into a DocumentInput.
+ * `replyTargets` holds the messages of other days that this day's replies
+ * answer, by guid.
  */
 export function normalizeDayChat(
   date: string,
@@ -238,6 +373,7 @@ export function normalizeDayChat(
   providerId: ProviderId,
   sourceId: SourceId,
   transcriptionVocabularyEnabled = false,
+  replyTargets?: ReadonlyMap<string, IMessageReplyTarget>,
 ): DocumentInput {
   const chatTitle = buildChatTitle(chat);
   const title = `${chatTitle} — ${date}`;
@@ -257,17 +393,7 @@ export function normalizeDayChat(
   // Sort by date
   regularMessages.sort((a, b) => a.date.getTime() - b.date.getTime());
 
-  // Render message lines
-  const lines: string[] = [];
-  lines.push(`# ${title}`);
-  lines.push("");
-
-  if (chat.isGroup && chat.displayName) {
-    lines.push(`**Group:** ${chat.displayName}`);
-    lines.push("");
-  }
-
-  // Build a guid→message map for tapback references
+  // Build a guid→message map for tapback and reply references
   const guidToMsg = new Map<string, ParsedIMessage>();
   for (const msg of regularMessages) {
     guidToMsg.set(msg.guid, msg);
@@ -300,37 +426,76 @@ export function normalizeDayChat(
     if (reactions.length > 0) tapbackMap.set(targetGuid, reactions);
   }
 
-  for (const msg of regularMessages) {
-    const time = formatTime(msg.date);
-    let line: string;
+  const { accountId } = parseSourceKey(String(sourceId));
+  const me: PersonMention = { role: "participant", name: "You", isSelf: true };
+  if (accountId.includes("@")) {
+    me.emails = [normalizeEmail(accountId)];
+  } else if (accountId) {
+    const phone = normalizePhone(accountId);
+    if (phone) me.phones = [phone];
+  }
+  const selfAuthor: DocumentItemAuthor = { name: "You", isSelf: true };
+  const selfIdentifiers: PersonIdentifier[] = [
+    ...(me.emails ?? []).map((value) => ({ kind: "email" as const, value })),
+    ...(me.phones ?? []).map((value) => ({ kind: "phone" as const, value })),
+  ];
+  if (selfIdentifiers.length > 0) selfAuthor.identifiers = selfIdentifiers;
 
-    if (msg.isSystemMessage) {
-      line = `**${time}** _${msg.text}_`;
-    } else {
-      const parts: string[] = [];
-
-      if (msg.text) {
-        parts.push(msg.text);
-      }
-
-      for (const att of msg.attachments) {
-        parts.push(renderAttachment(att));
-      }
-
-      const content = parts.join("\n");
-      line = `**${time}** ${speakerLabel(msg)}: ${content}`;
-    }
-
-    lines.push(line);
-
-    // Append tapback reactions inline
-    const reactions = tapbackMap.get(msg.guid);
-    if (reactions) {
-      lines.push(`  → ${reactions.join(", ")}`);
-    }
+  // Render the body and declare each message as an item of it. A day with
+  // more messages than one document may declare renders the same body and
+  // declares nothing.
+  const declaresItems = regularMessages.length <= DOCUMENT_ITEM_LIMITS.items;
+  const out = new ItemizedText();
+  const outside: ItemWriter = {
+    append: (text) => {
+      out.append(text);
+      return outside;
+    },
+    text: (text) => {
+      out.append(text);
+      return outside;
+    },
+  };
+  const declared = new Set<string>();
+  out.append(`# ${title}\n`);
+  if (chat.isGroup && chat.displayName) {
+    out.append(`\n**Group:** ${chat.displayName}\n`);
   }
 
-  const content = lines.join("\n");
+  for (const msg of regularMessages) {
+    out.append("\n");
+    const time = formatTime(msg.date);
+    const reactions = tapbackMap.get(msg.guid);
+    const write = (writer: ItemWriter): void => {
+      if (msg.isSystemMessage) {
+        writer.append(`**${time}** _${msg.text}_`);
+      } else {
+        writer.append(`**${time}** ${speakerLabel(msg)}: `);
+        writeMessageWords(writer, msg);
+      }
+      // Reactions follow the message on a line of their own.
+      if (reactions) writer.append(`\n  → ${reactions.join(", ")}`);
+    };
+    // Messages gives every message a guid of its own; one without, or one
+    // already seen on this day, is rendered without being declared.
+    const id = imessageItemId(chat.chatIdentifier, msg.guid);
+    const declarable =
+      declaresItems &&
+      msg.guid.length > 0 &&
+      id.length <= DOCUMENT_ITEM_LIMITS.idChars &&
+      !declared.has(id);
+    if (!declarable) {
+      write(outside);
+      continue;
+    }
+    declared.add(id);
+    out.item(
+      messageItemFacts(id, msg, selfAuthor, replyTarget(msg, date, chat, guidToMsg, replyTargets)),
+      write,
+    );
+  }
+
+  const { content, items } = out.finish();
 
   // Collect unique participants
   const participants = new Set<string>();
@@ -348,14 +513,6 @@ export function normalizeDayChat(
   const seenIds = new Set<string>();
 
   // Always add self as participant
-  const { accountId } = parseSourceKey(String(sourceId));
-  const me: PersonMention = { role: "participant", name: "You", isSelf: true };
-  if (accountId.includes("@")) {
-    me.emails = [normalizeEmail(accountId)];
-  } else if (accountId) {
-    const phone = normalizePhone(accountId);
-    if (phone) me.phones = [phone];
-  }
   people.push(me);
   seenIds.add("You");
   if (me.emails?.[0]) seenIds.add(me.emails[0]);
@@ -467,6 +624,7 @@ export function normalizeDayChat(
     title,
     content,
     contentHash: computeContentHash(content),
+    ...(declaresItems ? { items } : {}),
     metadata: {
       ...(transcriptionVocabularyEnabled
         ? {
@@ -534,7 +692,8 @@ function formatDuration(durationSec: number): string {
 }
 
 /**
- * Render one attachment as an inline conversation marker.
+ * Render one attachment as an inline conversation marker, with a voice
+ * clip's spoken text apart from the marker that introduces it.
  *
  * Audio is special-cased so a transcribed voice clip weaves its spoken text
  * into the conversation, making it searchable. A transcript with a known
@@ -546,17 +705,20 @@ function formatDuration(durationSec: number): string {
  * transcriber wired at all it keeps the plain `[Audio: filename]`. Non-audio
  * attachments render `[<Label>: filename]`.
  */
-function renderAttachment(att: IMessageAttachmentInfo): string {
+function renderAttachment(att: IMessageAttachmentInfo): {
+  marker: string;
+  transcript?: string;
+} {
   const isAudio = att.mimeType?.startsWith("audio/") ?? false;
   if (isAudio && att.transcript) {
-    return `[${audioLabel(att)}]: ${att.transcript}`;
+    return { marker: `[${audioLabel(att)}]: `, transcript: att.transcript };
   }
   if (isAudio && att.transcription) {
     const head = att.transcript === "" ? audioLabel(att) : `Audio: ${att.filename}`;
-    return `[${head} — ${transcriptionPlaceholderNote(att.transcription)}]`;
+    return { marker: `[${head} — ${transcriptionPlaceholderNote(att.transcription)}]` };
   }
   const label = getAttachmentLabel(att.mimeType);
-  return `[${label}: ${att.filename}]`;
+  return { marker: `[${label}: ${att.filename}]` };
 }
 
 function audioLabel(att: IMessageAttachmentInfo): string {

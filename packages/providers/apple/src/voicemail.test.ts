@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { documentItemsProblem } from "@omnesis/types";
 import { AppleProvider } from "./provider.js";
 import { AppleVoicemailSource } from "./voicemail.js";
 import { appleVoicemailDocumentProfile } from "./document-profiles.js";
 import { isoToCoreData } from "./epoch.js";
+import type { DocumentInput, DocumentItem } from "@omnesis/types";
 
 type Db = Database.Database;
 
@@ -390,5 +392,247 @@ describe("AppleVoicemailSource", () => {
       badSource.sync({ daySignatures: { "voicemail:2026-07-04": "previous" } }),
     ).rejects.toThrow(/unsupported schema/);
     await badProvider.disconnect();
+  });
+
+  describe("items", () => {
+    function itemsOf(doc: DocumentInput): DocumentItem[] {
+      expect(doc.items).toBeDefined();
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      return doc.items!.items;
+    }
+    const shown = (doc: DocumentInput, item: DocumentItem) =>
+      doc.content.slice(item.start, item.end);
+    const words = (doc: DocumentInput, item: DocumentItem) =>
+      item.textStart === undefined ? undefined : doc.content.slice(item.textStart, item.textEnd);
+    const stable = ({
+      start: _start,
+      end: _end,
+      textStart: _textStart,
+      textEnd: _textEnd,
+      ...facts
+    }: DocumentItem) => facts;
+    const uuid = (id: number) => `00000000-0000-0000-0000-${id.toString(16).padStart(12, "0")}`;
+    async function dayDocument(): Promise<DocumentInput> {
+      const { documents } = await source.sync(null);
+      expect(documents).toHaveLength(1);
+      return documents[0]!;
+    }
+
+    test("each voicemail is an item whose words are its transcript, below a total that belongs to none", async () => {
+      insertVoicemail(db, {
+        pk: 1,
+        caller: "+1 (202) 555-0142",
+        created: MORNING,
+        duration: 24,
+        text: "The project review moved to Tuesday.",
+      });
+      insertVoicemail(db, {
+        pk: 2,
+        caller: "maya.reeves@example.com",
+        created: AFTERNOON,
+        duration: 75,
+        text: null,
+      });
+      const doc = await dayDocument();
+      expect(doc.content).toBe(
+        [
+          "# Voicemail — 2026-07-04",
+          "",
+          "**Total:** 2 voicemails, 1m 39s",
+          "",
+          "## 09:12 — +12025550142 (24s)",
+          "The project review moved to Tuesday.",
+          "",
+          "## 14:03 — maya.reeves@example.com (1m 15s)",
+          "_Transcript not available._",
+        ].join("\n"),
+      );
+      const [first, second] = itemsOf(doc);
+      expect(first!.id).toBe(uuid(1));
+      expect(second!.id).toBe(uuid(2));
+      expect(shown(doc, first!)).toBe(
+        "## 09:12 — +12025550142 (24s)\nThe project review moved to Tuesday.",
+      );
+      expect(words(doc, first!)).toBe("The project review moved to Tuesday.");
+      expect(shown(doc, second!)).toBe(
+        "## 14:03 — maya.reeves@example.com (1m 15s)\n_Transcript not available._",
+      );
+      expect(second!.textStart).toBeUndefined();
+      expect(second!.textEnd).toBeUndefined();
+      expect(first!.at).toBe("2026-07-04T09:12:00.000Z");
+      expect(first!.author).toEqual({ identifiers: [{ kind: "phone", value: "+12025550142" }] });
+      expect(second!.author).toEqual({
+        identifiers: [{ kind: "email", value: "maya.reeves@example.com" }],
+      });
+      for (const item of [first, second]) {
+        expect(item!.flags).toBeUndefined();
+        expect(item!.parent).toBeUndefined();
+      }
+      expect(second!.end).toBe(doc.content.length);
+      expect(doc.content.slice(0, first!.start)).toBe(
+        "# Voicemail — 2026-07-04\n\n**Total:** 2 voicemails, 1m 39s\n\n",
+      );
+      const known = new Set(
+        (doc.metadata.people ?? []).flatMap((person) => [
+          ...(person.emails ?? []),
+          ...(person.phones ?? []),
+        ]),
+      );
+      for (const item of [first, second]) {
+        for (const identifier of item!.author?.identifiers ?? []) {
+          expect(known.has(identifier.value)).toBe(true);
+        }
+      }
+    });
+
+    test("a caller Apple could not identify is no author", async () => {
+      insertVoicemail(db, { pk: 1, caller: null });
+      insertVoicemail(db, { pk: 2, caller: "Private", created: AFTERNOON });
+      const doc = await dayDocument();
+      const [unknown, word] = itemsOf(doc);
+      expect(unknown!.author).toBeUndefined();
+      expect(shown(doc, unknown!)).toContain("— Unknown caller (20s)");
+      expect(word!.author).toBeUndefined();
+      expect(shown(doc, word!)).toContain("— Private (20s)");
+      expect(words(doc, word!)).toBe("Please send the revised notes.");
+    });
+
+    test("a voicemail added to the day rewrites the total and moves the others without changing them", async () => {
+      insertVoicemail(db, { pk: 5, created: AFTERNOON, duration: 59, text: "Second of the day." });
+      const alone = await dayDocument();
+      expect(alone.content).toContain("**Total:** 1 voicemail, 59s\n");
+      const [before] = itemsOf(alone);
+
+      insertVoicemail(db, { pk: 6, created: MORNING, duration: 601, text: "First of the day." });
+      const both = await dayDocument();
+      expect(both.content).toContain("**Total:** 2 voicemails, 11m\n");
+      const [earlier, after] = itemsOf(both);
+      expect(earlier!.id).toBe(uuid(6));
+      expect(stable(after!)).toEqual(stable(before!));
+      expect(after!.start).toBeGreaterThan(before!.start);
+      expect(words(both, after!)).toBe("Second of the day.");
+      expect(shown(both, after!)).toBe(shown(alone, before!));
+    });
+
+    test("a transcript arriving keeps the id and changes the fingerprint; a longer recording does not", async () => {
+      insertVoicemail(db, { pk: 1, text: null });
+      const [bare] = itemsOf(await dayDocument());
+
+      db.prepare("UPDATE ZSTOREDMESSAGE SET ZTRANSCRIPTDATA = ? WHERE Z_PK = 1").run(
+        transcript("Call me back about the key."),
+      );
+      const heardDoc = await dayDocument();
+      const [heard] = itemsOf(heardDoc);
+      expect(heard!.id).toBe(bare!.id);
+      expect(heard!.fingerprint).not.toBe(bare!.fingerprint);
+      expect(words(heardDoc, heard!)).toBe("Call me back about the key.");
+
+      db.prepare("UPDATE ZSTOREDMESSAGE SET ZDURATION = 99, ZISREAD = 1 WHERE Z_PK = 1").run();
+      const [longer] = itemsOf(await dayDocument());
+      expect(longer!.fingerprint).toBe(heard!.fingerprint);
+
+      db.prepare("UPDATE ZSTOREDMESSAGE SET ZTRANSCRIPTDATA = ? WHERE Z_PK = 1").run(
+        transcript("Call me back about the keys."),
+      );
+      expect(itemsOf(await dayDocument())[0]!.fingerprint).not.toBe(heard!.fingerprint);
+    });
+
+    test("a transcript that cannot be decoded renders the placeholder and has no words", async () => {
+      insertVoicemail(db, { pk: 1 });
+      db.prepare("UPDATE ZSTOREDMESSAGE SET ZTRANSCRIPTDATA = ? WHERE Z_PK = 1").run(
+        Buffer.from([0x0a, 0xff]),
+      );
+      const doc = await dayDocument();
+      const [item] = itemsOf(doc);
+      expect(shown(doc, item!)).toMatch(/\n_Transcript not available\._$/);
+      expect(item!.textStart).toBeUndefined();
+    });
+
+    test("a record identifier that is unreadable, or repeated, is written and not declared", async () => {
+      insertVoicemail(db, { pk: 1, created: MORNING, text: "First." });
+      insertVoicemail(db, {
+        pk: 2,
+        created: MORNING + 60,
+        text: "Short identifier.",
+        recordUuid: Buffer.from([1, 2, 3]),
+      });
+      insertVoicemail(db, {
+        pk: 3,
+        created: MORNING + 120,
+        text: "Repeated identifier.",
+        recordUuid: uuidBytes(1),
+      });
+      insertVoicemail(db, { pk: 4, created: AFTERNOON, text: "Last." });
+      const doc = await dayDocument();
+      const items = itemsOf(doc);
+      expect(items.map((item) => item.id)).toEqual([uuid(1), uuid(4)]);
+      expect(items.map((item) => words(doc, item))).toEqual(["First.", "Last."]);
+      expect(doc.content).toContain("Short identifier.");
+      expect(doc.content).toContain("Repeated identifier.");
+      expect(doc.content.match(/^## /gm)).toHaveLength(4);
+      expect(doc.metadata.extra?.voicemailCount).toBe(4);
+    });
+
+    test.each([
+      "折り返しお電話ください。",
+      "اتصل بي عندما تصل",
+      "שלום, תתקשר אליי",
+      "Bring the 🎂 and the 🕯️ — 👨‍👩‍👧 are coming",
+      "𝒻𝒶𝓃𝒸𝓎 letters and é",
+    ])("the words of %j are found exactly", async (text) => {
+      insertVoicemail(db, { pk: 1, created: MORNING, text: "Before 🙂" });
+      insertVoicemail(db, { pk: 2, created: MORNING + 60, text });
+      insertVoicemail(db, { pk: 3, created: AFTERNOON, text: "After" });
+      const doc = await dayDocument();
+      const [, item, after] = itemsOf(doc);
+      expect(words(doc, item!)).toBe(text);
+      expect(words(doc, after!)).toBe("After");
+    });
+
+    test("a transcript's surrounding whitespace is not part of the body or of the words", async () => {
+      insertVoicemail(db, { pk: 1, text: "  padded on both sides \n" });
+      const doc = await dayDocument();
+      const [item] = itemsOf(doc);
+      expect(words(doc, item!)).toBe("padded on both sides");
+      expect(doc.content.endsWith("padded on both sides")).toBe(true);
+      expect(item!.end).toBe(doc.content.length);
+    });
+
+    test("ids stay unique across days and the same store read twice declares the same items", async () => {
+      insertVoicemail(db, { pk: 1 });
+      insertVoicemail(db, { pk: 2, created: NEXT_DAY });
+      const first = (await source.sync(null)).documents;
+      const second = (await source.sync(null)).documents;
+      expect(first).toHaveLength(2);
+      expect(first.flatMap((doc) => itemsOf(doc).map((item) => item.id))).toEqual([
+        uuid(1),
+        uuid(2),
+      ]);
+      expect(second.map((doc) => doc.items)).toEqual(first.map((doc) => doc.items));
+      expect(second.map((doc) => doc.content)).toEqual(first.map((doc) => doc.content));
+    });
+
+    test("a day whose items changed and whose body did not is written again", async () => {
+      insertVoicemail(db, { pk: 1 });
+      const first = await source.sync(null);
+      expect((await source.sync(first.cursor)).documents).toEqual([]);
+      db.prepare("UPDATE ZSTOREDMESSAGE SET ZRECORDUUID = ? WHERE Z_PK = 1").run(uuidBytes(77));
+      const next = await source.sync(first.cursor);
+      expect(next.documents).toHaveLength(1);
+      expect(next.documents[0]!.contentHash).toBe(first.documents[0]!.contentHash);
+      expect(itemsOf(next.documents[0]!)[0]!.id).toBe(uuid(77));
+    });
+
+    test("the profile declares voicemails as items that carry no flag", async () => {
+      insertVoicemail(db, { pk: 1 });
+      const used = itemsOf(await dayDocument()).flatMap((item) => item.flags ?? []);
+      expect(appleVoicemailDocumentProfile.items).toEqual({
+        noun: "voicemail",
+        authored: true,
+        threaded: false,
+        flags: [],
+      });
+      expect(used).toEqual([]);
+    });
   });
 });
