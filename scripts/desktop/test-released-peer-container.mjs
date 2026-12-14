@@ -419,9 +419,9 @@ function ownedContainer(value, id, nonce, pin) {
 
 /**
  * Pulling unpacks the image's layers into the page cache, leaving about a gigabyte of
- * unwritten data on a hosted runner. The first `docker create` afterwards mounts the
- * image, and that blocks until the backing filesystem's pending writes, the image's and
- * any other process's, reach the disk: 2-8 s on an idle runner, more than the create
+ * unwritten data on a hosted runner. The first `docker create` afterwards prepares the
+ * container's filesystem from the image, which waits until the backing filesystem's
+ * pending writes, the image's and any other process's, reach the disk: 2-8 s on an idle runner, more than the create
  * limit on one whose disk is still busy after a long E2E shard. A create cut off there
  * leaves an ambiguous container, so the flush runs first as its own step: failing or
  * timing out before the create leaves nothing behind. Measured on hosted runners: the
