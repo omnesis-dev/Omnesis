@@ -55,6 +55,7 @@ import {
   invalidateUrlPatternCache,
 } from "../../links.js";
 import { collectPriorContents } from "../../data/document-prior-content.js";
+import { staleContinuationExternalIds } from "../../data/document-items.js";
 import { yieldToEventLoop, DEFAULT_INGEST_YIELD_BATCH } from "../../async-yield.js";
 import { resolveRuntimeSettings } from "../../runtime-settings.js";
 import { getNearDupEdges } from "../../near-dupes/index.js";
@@ -864,6 +865,26 @@ export class DocumentService {
       };
     }
     args = { ...args, ...args.pageWriteAuthority?.() };
+
+    // A split document that now needs fewer parts leaves its later parts
+    // behind; the page deletes them as it deletes anything the source names.
+    const staleParts = staleContinuationExternalIds(
+      this.deps.db,
+      args.body.sourceId,
+      args.streamId ?? "",
+      (args.body.documents ?? []) as DocumentInput[],
+    );
+    if (staleParts.length > 0) {
+      args = {
+        ...args,
+        body: {
+          ...args.body,
+          deletedExternalIds: [
+            ...new Set([...(args.body.deletedExternalIds ?? []), ...staleParts]),
+          ],
+        },
+      };
+    }
 
     // The two spellings of a snapshot — a whole-source enumeration and a set
     // of per-partition claims — collapse once, here, so every decision below

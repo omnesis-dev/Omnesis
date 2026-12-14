@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Where a document's items are kept.
+ *
+ * Two tables, because an item has two kinds of facts that change at different
+ * rates. What an item *is* — its id, time, author, parent, the fingerprint of
+ * its words — changes only when the item does, and lives in one row per item
+ * in `document_items`. Where an item *sits* in the body changes whenever
+ * anything earlier in the body does (a message arrives out of order, a name is
+ * relabelled), so the positions of every item of a document are one value in
+ * `document_item_layouts`, replaced whole. A new message in a day of two
+ * thousand is then one inserted row and one rewritten layout, not two
+ * thousand shifted rows.
+ *
+ * A layout names the body it describes by content hash. A reader checks that
+ * against the document before trusting an offset, so a body rewritten by a
+ * path that says nothing about items leaves the items unreadable rather than
+ * pointing into the wrong text.
+ *
+ * `document_continuations` records that a document is one part of something
+ * split across several, so the parts can find each other and a part that no
+ * longer exists can be removed.
+ */
+
+import {
+  DOCUMENT_ITEM_FLAGS,
+  documentContinuationProblem,
+  documentItemsProblem,
+  itemFingerprint,
+  type DocumentContinuation,
+  type DocumentItem,
+  type DocumentItemAuthor,
+  type DocumentItemFlag,
+  type DocumentItems,
+} from "@omnesis/types";
+import type { Db } from "./types.js";
+
+export function createDocumentItemTables(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_items (
+      document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      item_id TEXT NOT NULL,
+      at_ms INTEGER NOT NULL,
+      author TEXT,
+      flags INTEGER NOT NULL DEFAULT 0,
+      parent_item_id TEXT,
+      parent_external_id TEXT,
+      fingerprint TEXT NOT NULL,
+      row_hash TEXT NOT NULL,
+      PRIMARY KEY (document_id, item_id)
+    ) WITHOUT ROWID
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_document_items_item ON document_items(item_id)");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_document_items_parent
+      ON document_items(parent_item_id) WHERE parent_item_id IS NOT NULL
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_item_layouts (
+      document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+      content_hash TEXT NOT NULL,
+      items_hash TEXT NOT NULL,
+      item_count INTEGER NOT NULL,
+      layout TEXT NOT NULL,
+      changed_at INTEGER NOT NULL
+    ) WITHOUT ROWID
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS document_continuations (
+      document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+      provider_id TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      stream_id TEXT NOT NULL,
+      base_external_id TEXT NOT NULL,
+      part INTEGER NOT NULL,
+      parts INTEGER NOT NULL
+    ) WITHOUT ROWID
+  `);
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_document_continuations_base
+      ON document_continuations(source_id, stream_id, base_external_id, part)
+  `);
+}
+
+const FLAG_BITS = new Map<DocumentItemFlag, number>(
+  DOCUMENT_ITEM_FLAGS.map((flag, index) => [flag, 1 << index]),
+);
+
+export function encodeItemFlags(flags: readonly DocumentItemFlag[] | undefined): number {
+  let mask = 0;
+  for (const flag of flags ?? []) mask |= FLAG_BITS.get(flag) ?? 0;
+  return mask;
+}
+
+export function decodeItemFlags(mask: number): DocumentItemFlag[] {
+  return DOCUMENT_ITEM_FLAGS.filter((flag) => (mask & (FLAG_BITS.get(flag) ?? 0)) !== 0);
+}
+
+/** One item's stable facts, in the shape its row takes. */
+export interface PreparedItemRow {
+  itemId: string;
+  atMs: number;
+  author: string | null;
+  flags: number;
+  parentItemId: string | null;
+  parentExternalId: string | null;
+  fingerprint: string;
+  /** Changes when any other column of the row would. */
+  rowHash: string;
+}
+
+/**
+ * A document's item declaration, worked out before the document reaches the
+ * writer: the rows as they will be stored, the layout already serialised, and
+ * one hash over both so an unchanged declaration costs the writer one read.
+ */
+export interface PreparedDocumentItems {
+  rows: PreparedItemRow[];
+  layout: string;
+  itemsHash: string;
+}
+
+/** `[itemId, start, end, textStart, textEnd]`, the text range `null` when absent. */
+type LayoutEntry = [string, number, number, number | null, number | null];
+
+function canonicalAuthor(author: DocumentItemAuthor | undefined): string | null {
+  if (!author) return null;
+  const out: DocumentItemAuthor = {};
+  if (author.name !== undefined) out.name = author.name;
+  if (author.identifiers && author.identifiers.length > 0) {
+    out.identifiers = author.identifiers.map(({ kind, value }) => ({ kind, value }));
+  }
+  if (author.isSelf) out.isSelf = true;
+  if (author.kind === "agent") out.kind = "agent";
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
+/** Turn a checked declaration into what the writer stores. */
+export function prepareDocumentItems(items: DocumentItems): PreparedDocumentItems {
+  const rows: PreparedItemRow[] = [];
+  const layout: LayoutEntry[] = [];
+  for (const item of items.items) {
+    const author = canonicalAuthor(item.author);
+    const flags = encodeItemFlags(item.flags);
+    const atMs = Date.parse(item.at);
+    const parentItemId = item.parent?.id ?? null;
+    const parentExternalId = item.parent?.externalId ?? null;
+    rows.push({
+      itemId: item.id,
+      atMs,
+      author,
+      flags,
+      parentItemId,
+      parentExternalId,
+      fingerprint: item.fingerprint,
+      rowHash: itemFingerprint(
+        JSON.stringify([atMs, author, flags, parentItemId, parentExternalId, item.fingerprint]),
+      ),
+    });
+    layout.push([item.id, item.start, item.end, item.textStart ?? null, item.textEnd ?? null]);
+  }
+  const serialised = JSON.stringify(layout);
+  return {
+    rows,
+    layout: serialised,
+    itemsHash: itemFingerprint(`${serialised}\n${rows.map((row) => row.rowHash).join(",")}`),
+  };
+}
+
+/**
+ * What a document arriving from outside says about items and continuation,
+ * with anything unsound removed.
+ *
+ * A declaration that does not describe the body it came with is dropped and
+ * the document is stored without it: refusing the document would stall the
+ * source's cursor on one bad page for good, and a document with no items is
+ * exactly what every reader already handles.
+ */
+export function checkedItemDeclarations(document: {
+  externalId: string;
+  content: string;
+  items?: unknown;
+  continuation?: unknown;
+}): {
+  items?: DocumentItems;
+  continuation?: DocumentContinuation;
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const out: { items?: DocumentItems; continuation?: DocumentContinuation; problems: string[] } = {
+    problems,
+  };
+  if (document.items !== undefined && document.items !== null) {
+    const problem = documentItemsProblem(document.content, document.items);
+    if (problem) problems.push(problem);
+    else out.items = document.items as DocumentItems;
+  }
+  if (document.continuation !== undefined && document.continuation !== null) {
+    const problem = documentContinuationProblem(document.externalId, document.continuation);
+    if (problem) problems.push(problem);
+    else out.continuation = document.continuation as DocumentContinuation;
+  }
+  return out;
+}
+
+/** What {@link writeDocumentItems} did. */
+export type DocumentItemsWrite = "unchanged" | "written" | "cleared";
+
+/**
+ * Store what a document says about its items. Runs on the writer, inside the
+ * transaction that stored the document.
+ *
+ * With a declaration: replace the layout and write only the rows that differ.
+ * Without one: the source said nothing, so what is stored stays while it
+ * still describes this body, and goes once the body has moved on.
+ */
+export function writeDocumentItems(
+  db: Db,
+  documentId: string,
+  contentHash: string,
+  prepared: PreparedDocumentItems | undefined,
+  now: number,
+): DocumentItemsWrite {
+  const current = db
+    .prepare<[string], { content_hash: string; items_hash: string }>(
+      "SELECT content_hash, items_hash FROM document_item_layouts WHERE document_id = ?",
+    )
+    .get(documentId);
+  if (!prepared) {
+    if (!current || current.content_hash === contentHash) return "unchanged";
+    db.prepare("DELETE FROM document_items WHERE document_id = ?").run(documentId);
+    db.prepare("DELETE FROM document_item_layouts WHERE document_id = ?").run(documentId);
+    return "cleared";
+  }
+  if (
+    current &&
+    current.items_hash === prepared.itemsHash &&
+    current.content_hash === contentHash
+  ) {
+    return "unchanged";
+  }
+  const stored = new Map(
+    db
+      .prepare<[string], { item_id: string; row_hash: string }>(
+        "SELECT item_id, row_hash FROM document_items WHERE document_id = ?",
+      )
+      .all(documentId)
+      .map((row) => [row.item_id, row.row_hash]),
+  );
+  const upsert = db.prepare(`
+    INSERT INTO document_items
+      (document_id, item_id, at_ms, author, flags, parent_item_id, parent_external_id, fingerprint, row_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(document_id, item_id) DO UPDATE SET
+      at_ms = excluded.at_ms,
+      author = excluded.author,
+      flags = excluded.flags,
+      parent_item_id = excluded.parent_item_id,
+      parent_external_id = excluded.parent_external_id,
+      fingerprint = excluded.fingerprint,
+      row_hash = excluded.row_hash
+  `);
+  for (const row of prepared.rows) {
+    const had = stored.get(row.itemId);
+    stored.delete(row.itemId);
+    if (had === row.rowHash) continue;
+    upsert.run(
+      documentId,
+      row.itemId,
+      row.atMs,
+      row.author,
+      row.flags,
+      row.parentItemId,
+      row.parentExternalId,
+      row.fingerprint,
+      row.rowHash,
+    );
+  }
+  if (stored.size > 0) {
+    const remove = db.prepare("DELETE FROM document_items WHERE document_id = ? AND item_id = ?");
+    for (const itemId of stored.keys()) remove.run(documentId, itemId);
+  }
+  db.prepare(
+    `INSERT INTO document_item_layouts
+       (document_id, content_hash, items_hash, item_count, layout, changed_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(document_id) DO UPDATE SET
+       content_hash = excluded.content_hash,
+       items_hash = excluded.items_hash,
+       item_count = excluded.item_count,
+       layout = excluded.layout,
+       changed_at = excluded.changed_at`,
+  ).run(documentId, contentHash, prepared.itemsHash, prepared.rows.length, prepared.layout, now);
+  return "written";
+}
+
+/**
+ * Record a document's place among the parts of a split whole. A document that
+ * says nothing about continuation is a whole on its own, so any record of it
+ * as a part goes. Runs on the writer, with the document.
+ */
+export function writeDocumentContinuation(
+  db: Db,
+  document: {
+    id: string;
+    providerId: string;
+    sourceId: string;
+    streamId: string;
+  },
+  continuation: DocumentContinuation | undefined,
+): void {
+  if (!continuation) {
+    db.prepare("DELETE FROM document_continuations WHERE document_id = ?").run(document.id);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO document_continuations
+       (document_id, provider_id, source_id, stream_id, base_external_id, part, parts)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(document_id) DO UPDATE SET
+       base_external_id = excluded.base_external_id,
+       part = excluded.part,
+       parts = excluded.parts`,
+  ).run(
+    document.id,
+    document.providerId,
+    document.sourceId,
+    document.streamId,
+    continuation.of,
+    continuation.part,
+    continuation.parts,
+  );
+  db.prepare(
+    `UPDATE document_continuations SET parts = ?
+      WHERE source_id = ? AND stream_id = ? AND base_external_id = ? AND parts != ?`,
+  ).run(
+    continuation.parts,
+    document.sourceId,
+    document.streamId,
+    continuation.of,
+    continuation.parts,
+  );
+}
+
+/**
+ * The parts a page of documents leaves behind: stored parts numbered past the
+ * count the page now declares for their whole.
+ *
+ * A source that splits a large body sends every current part and says how
+ * many there are; it keeps no memory of how many there were. So the gateway
+ * works out which stored parts are no longer among them and the caller
+ * deletes those exactly as it deletes anything the source names as gone. A
+ * document arriving with no continuation is a whole of one part.
+ *
+ * Read-only, and one indexed lookup per document only for a source that has
+ * ever stored a split document.
+ */
+export function staleContinuationExternalIds(
+  db: Db,
+  sourceId: string,
+  streamId: string,
+  documents: readonly { externalId: string; continuation?: unknown }[],
+): string[] {
+  if (documents.length === 0) return [];
+  const any = db
+    .prepare<[string, string], { found: number }>(
+      "SELECT 1 AS found FROM document_continuations WHERE source_id = ? AND stream_id = ? LIMIT 1",
+    )
+    .get(sourceId, streamId);
+  if (!any) return [];
+  const declared = new Map<string, number>();
+  for (const document of documents) {
+    const continuation =
+      document.continuation !== undefined &&
+      documentContinuationProblem(document.externalId, document.continuation) === null
+        ? (document.continuation as DocumentContinuation)
+        : undefined;
+    const base = continuation?.of ?? document.externalId;
+    declared.set(base, Math.max(declared.get(base) ?? 0, continuation?.parts ?? 1));
+  }
+  const arriving = new Set(documents.map((document) => document.externalId));
+  const read = db.prepare<[string, string, string, number], { external_id: string }>(
+    `SELECT d.external_id FROM document_continuations c
+       JOIN documents d ON d.id = c.document_id
+      WHERE c.source_id = ? AND c.stream_id = ? AND c.base_external_id = ? AND c.part > ?`,
+  );
+  const stale: string[] = [];
+  for (const [base, parts] of declared) {
+    for (const row of read.all(sourceId, streamId, base, parts)) {
+      if (!arriving.has(row.external_id)) stale.push(row.external_id);
+    }
+  }
+  return stale;
+}
+
+/** One stored item, with its position in the body it was declared against. */
+export interface StoredDocumentItem {
+  id: string;
+  atMs: number;
+  author: DocumentItemAuthor | null;
+  flags: DocumentItemFlag[];
+  parent: { id: string; externalId: string | null } | null;
+  start: number;
+  end: number;
+  textStart: number | null;
+  textEnd: number | null;
+  fingerprint: string;
+}
+
+function parseAuthor(raw: string | null): DocumentItemAuthor | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as DocumentItemAuthor;
+  } catch {
+    return null;
+  }
+}
+
+interface ItemRow {
+  item_id: string;
+  at_ms: number;
+  author: string | null;
+  flags: number;
+  parent_item_id: string | null;
+  parent_external_id: string | null;
+  fingerprint: string;
+}
+
+/**
+ * A document's items in body order, or `null` when it has none that describe
+ * `contentHash`: it never declared any, or its body has changed since.
+ */
+export function readDocumentItems(
+  db: Db,
+  documentId: string,
+  contentHash: string,
+): StoredDocumentItem[] | null {
+  const layoutRow = db
+    .prepare<[string], { content_hash: string; layout: string }>(
+      "SELECT content_hash, layout FROM document_item_layouts WHERE document_id = ?",
+    )
+    .get(documentId);
+  if (!layoutRow || layoutRow.content_hash !== contentHash) return null;
+  let layout: LayoutEntry[];
+  try {
+    layout = JSON.parse(layoutRow.layout) as LayoutEntry[];
+  } catch {
+    return null;
+  }
+  const rows = new Map(
+    db
+      .prepare<[string], ItemRow>(
+        `SELECT item_id, at_ms, author, flags, parent_item_id, parent_external_id, fingerprint
+           FROM document_items WHERE document_id = ?`,
+      )
+      .all(documentId)
+      .map((row) => [row.item_id, row]),
+  );
+  const out: StoredDocumentItem[] = [];
+  for (const [id, start, end, textStart, textEnd] of layout) {
+    const row = rows.get(id);
+    if (!row) continue;
+    out.push({
+      id,
+      atMs: row.at_ms,
+      author: parseAuthor(row.author),
+      flags: decodeItemFlags(row.flags),
+      parent: row.parent_item_id
+        ? { id: row.parent_item_id, externalId: row.parent_external_id }
+        : null,
+      start,
+      end,
+      textStart,
+      textEnd,
+      fingerprint: row.fingerprint,
+    });
+  }
+  return out;
+}
+
+/** The parts of the whole a document belongs to, in order; empty when it is not split. */
+export function readDocumentParts(
+  db: Db,
+  documentId: string,
+): { documentId: string; part: number; parts: number }[] {
+  const own = db
+    .prepare<[string], { source_id: string; stream_id: string; base_external_id: string }>(
+      "SELECT source_id, stream_id, base_external_id FROM document_continuations WHERE document_id = ?",
+    )
+    .get(documentId);
+  if (!own) return [];
+  return db
+    .prepare<[string, string, string], { document_id: string; part: number; parts: number }>(
+      `SELECT document_id, part, parts FROM document_continuations
+        WHERE source_id = ? AND stream_id = ? AND base_external_id = ?
+        ORDER BY part`,
+    )
+    .all(own.source_id, own.stream_id, own.base_external_id)
+    .map((row) => ({ documentId: row.document_id, part: row.part, parts: row.parts }));
+}

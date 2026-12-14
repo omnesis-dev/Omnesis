@@ -70,6 +70,15 @@ const documentInputShape = z
      * layer cannot classify it.
      */
     partitionKey: z.string().max(256).optional(),
+    /**
+     * What the document declares about its items and about being one part of
+     * a split whole. Deliberately unchecked here: a declaration that does not
+     * describe the body is dropped when the document is prepared for writing
+     * and the document is stored without it, where a schema failure would
+     * refuse the whole page and stall the source's cursor on it.
+     */
+    items: z.unknown().optional(),
+    continuation: z.unknown().optional(),
   })
   .passthrough(); // tolerate extra fields the collector might add ahead of a schema bump.
 

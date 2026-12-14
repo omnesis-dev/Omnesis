@@ -84,7 +84,14 @@ import type Database from "better-sqlite3";
 import type { UrlCanonicalizerSpec, EdgeDeclaration } from "@omnesis/core";
 
 const log = createLogger("gateway:documents");
-import type { DocumentInput } from "@omnesis/types";
+import {
+  checkedItemDeclarations,
+  prepareDocumentItems,
+  writeDocumentContinuation,
+  writeDocumentItems,
+  type PreparedDocumentItems,
+} from "../document-items.js";
+import type { DocumentContinuation, DocumentInput } from "@omnesis/types";
 import type {
   ListDocumentsOptions,
   ListedDocumentRow,
@@ -109,7 +116,37 @@ const HUGE_DOC_CONTENT_BYTES = 1_000_000;
  * before the document crosses into the single writer worker: source rules use
  * RE2 and neither regex compilation nor matching belongs on that thread.
  */
-export type PreparedDocumentInput = DocumentInput & { preparedSourceUrl?: string | null };
+export type PreparedDocumentInput = DocumentInput & {
+  preparedSourceUrl?: string | null;
+  /** Set once {@link prepareItemDeclarations} has run for this document. */
+  preparedItemDeclarations?: PreparedItemDeclarations;
+};
+
+/** A document's item and continuation declarations, checked and writer-ready. */
+export interface PreparedItemDeclarations {
+  items?: PreparedDocumentItems;
+  continuation?: DocumentContinuation;
+}
+
+/**
+ * Check what a document declares about its items and continuation, and turn
+ * the item declaration into its stored form. Off the writer where the caller
+ * prepares its documents; the writer falls back to it for the few that reach
+ * it unprepared.
+ */
+export function prepareItemDeclarations(document: DocumentInput): PreparedItemDeclarations {
+  if (document.items === undefined && document.continuation === undefined) return {};
+  const checked = checkedItemDeclarations(document);
+  for (const problem of checked.problems) {
+    log.warn(
+      `Stored ${document.sourceId} ${document.externalId} without what it declared: ${problem}`,
+    );
+  }
+  return {
+    ...(checked.items ? { items: prepareDocumentItems(checked.items) } : {}),
+    ...(checked.continuation ? { continuation: checked.continuation } : {}),
+  };
+}
 
 export function prepareDocumentsForWrite(
   documents: readonly PreparedDocumentInput[],
@@ -123,6 +160,9 @@ export function prepareDocumentsForWrite(
     preparedSourceUrl: document.metadata.sourceUrl
       ? normalizeUrl(document.metadata.sourceUrl, canonicalizers)
       : null,
+    // Overwritten for the same reason: the stored form of a declaration is
+    // only ever what this function derived from the checked one.
+    preparedItemDeclarations: prepareItemDeclarations(document),
   }));
 }
 
@@ -478,6 +518,10 @@ export function upsertDocuments(
        AND source_version < ?
     RETURNING id
   `);
+  const documentIdStmt = db.prepare<[string, string, string, string], { id: string }>(
+    `SELECT id FROM documents
+      WHERE provider_id = ? AND source_id = ? AND external_id = ? AND stream_id = ?`,
+  );
   const queueVersionChangeStmt = db.prepare<[string]>(
     "INSERT OR IGNORE INTO document_filter_index_queue (document_id) VALUES (?)",
   );
@@ -664,6 +708,23 @@ export function upsertDocuments(
             metadata,
           });
         }
+      }
+      const declarations = doc.preparedItemDeclarations ?? prepareItemDeclarations(doc);
+      // An unchanged document stored nothing, yet what it declares about its
+      // items may be new: a source that starts declaring them re-sends bodies
+      // the gateway already holds. Only such a document pays for the lookup.
+      const documentId =
+        stored?.id ??
+        (declarations.items || declarations.continuation
+          ? documentIdStmt.get(doc.providerId, doc.sourceId, doc.externalId, streamId)?.id
+          : undefined);
+      if (documentId !== undefined) {
+        writeDocumentItems(db, documentId, doc.contentHash, declarations.items, Date.now());
+        writeDocumentContinuation(
+          db,
+          { id: documentId, providerId: doc.providerId, sourceId: doc.sourceId, streamId },
+          declarations.continuation,
+        );
       }
       if (stored !== undefined) {
         filterRecords.push({
