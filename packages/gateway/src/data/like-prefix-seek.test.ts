@@ -55,10 +55,8 @@ describe("document id prefixes", () => {
   let db: Db;
 
   beforeEach(() => {
-    const t0 = performance.now();
     dir = mkdtempSync(join(tmpdir(), "omnesis-like-prefix-seek-"));
     db = createFreshTestDatabase(join(dir, "omnesis.db"));
-    process.stderr.write(`[timing] like-prefix setup ${Math.round(performance.now() - t0)}ms\n`);
   });
 
   afterEach(() => {
@@ -100,11 +98,7 @@ describe("document id prefixes", () => {
 
   test("match exactly what the LIKE prefix matched", () => {
     const ids = Array.from({ length: 400 }, () => randomUUID());
-    const t1 = performance.now();
     db.transaction(() => ids.forEach((id, index) => insert(id, `note-${index}`)))();
-    process.stderr.write(
-      `[timing] like-prefix insert-400 ${Math.round(performance.now() - t1)}ms\n`,
-    );
     const inputs = new Set<string>(["", "%", "_", "%%", "_-", "-", "é", "\u{10FFFF}", "\uD800"]);
     for (const id of ids.slice(0, 40)) {
       for (const length of [1, 2, 3, 8, 9, 13, 36]) {

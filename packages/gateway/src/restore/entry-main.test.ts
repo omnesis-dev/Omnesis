@@ -20,9 +20,9 @@ import {
 import type { SealedRestoreEntry } from "./entry-stream.js";
 import type { Db } from "../data/types.js";
 
-// Each test starts its own owned restore worker process, and the reconcile
-// test also builds a durable destination database inside it. The inputs are
-// built once for the file, so a test's budget covers only its own worker runs.
+// Each test runs the owned restore worker process once, and the reconcile test
+// also builds a durable destination database inside it. The inputs are built
+// once for the file, so a test's budget covers only its own worker run.
 let dir: string;
 const sourceKey = randomBytes(32),
   targetKey = randomBytes(32),
@@ -126,15 +126,18 @@ function reconcileInput(entry: SealedRestoreEntry, label: string): RestoredMainE
   };
 }
 
-test("owned worker verifies nested artifact before preserving current authority", async () => {
-  const entry = await wrap(await readFile(sourcePath), "valid");
+test("owned worker verifies a nested encrypted artifact while inspecting it", async () => {
+  const entry = await wrap(await readFile(sourcePath), "inspect");
   const inspected = await inspectDesktopMainEntry(
     { entry, sourceKey, sourceCipherPath },
     new AbortController().signal,
   );
   expect(inspected).toMatchObject({ sources: 1, devices: 1, legacy: false });
   await expect(stat(sourceCipherPath)).rejects.toMatchObject({ code: "ENOENT" });
-  const input = reconcileInput(entry, "valid");
+});
+
+test("owned worker verifies nested artifact before preserving current authority", async () => {
+  const input = reconcileInput(await wrap(await readFile(sourcePath), "valid"), "valid");
   const result = await reconcileDesktopMainEntry(input, new AbortController().signal);
   expect(result.sourcesPaused).toBe(1);
   expect(sqliteFileLooksPlaintext(input.destinationPath)).toBe(false);

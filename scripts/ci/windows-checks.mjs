@@ -34,7 +34,6 @@ export const INSTALLER_TEST_EXCLUSIONS = [
 // PRs keep native boundaries and runtime integration coverage. Expensive CLI
 // and service decision matrices run in the complete daily/manual unit lane.
 export const FOCUSED_UNIT_FILES = [
-  "packages/gateway/src/testing/tmp-windows-probe.test.ts",
   "packages/gateway/src/data/like-prefix-seek.test.ts",
   "packages/gateway/src/restore/entry-main.test.ts",
   "scripts/instance-token.test.mjs",
