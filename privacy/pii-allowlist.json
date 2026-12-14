@@ -13527,6 +13527,7 @@
         "evals/universes/agent-turns/cast.json",
         "evals/universes/agent-turns/sources/hermes/conversations.json",
         "evals/universes/agent-turns/sources/openclaw/conversations.json",
+        "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/gateway/portal/js/views/document-items.test.ts",
         "packages/gateway/portal/js/views/recordings.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",

@@ -4,6 +4,7 @@
 // The document page's body: item by item when the gateway serves items that
 // describe it, one markdown body otherwise.
 
+import { readFileSync } from "node:fs";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
@@ -194,19 +195,19 @@ describe("a document with items", () => {
       .outside("\n")
       .item({ id: "chat:3", author: { name: "Reminder Bot", kind: "agent" }, flags: ["automated", "mentionsSelf"], at: "2026-03-02T08:18:00.000Z" }, "[08:18] Reminder Bot: ", "Rehearsal at seven, @Jamie")
       .outside("\n")
-      .item({ id: "chat:4", flags: ["system"], author: { name: "David Lin" }, at: "2026-03-02T08:19:00.000Z" }, "**08:19** _David Lin joined_")
+      .item({ id: "chat:4", flags: ["system"], at: "2026-03-02T08:19:00.000Z" }, "**08:19** _David Lin joined_")
       .outside("\n")
-      .item({ id: "chat:5", author: { name: "David Lin" }, flags: ["edited"], at: "2026-03-02T08:20:00.000Z" }, "[08:20] David Lin: ", "Hello all", " _(edited)_")
+      .item({ id: "chat:5", author: { name: "David Lin" }, flags: ["edited"], at: "2026-03-02T08:20:00.000Z" }, "[08:20] David Lin: ", "Hello all", " _(edited)_ ")
       .outside("\n\n**Total:** 5 messages\n")
       .done();
 
   test("renders text outside items as markdown and each item as a list entry", async () => {
-    await show(chat());
+    await show({ ...chat(), itemNoun: "message" });
     const main = host.querySelector(".doc-main")!;
     const outside = [...main.querySelectorAll(".doc-itemized > .doc-content")].map((el) => el.textContent);
     expect(outside).toEqual(["# Choir — 2026-03-02\n\n", "\n\n**Total:** 5 messages\n"]);
     const list = main.querySelector("ol.doc-items")!;
-    expect(list.getAttribute("aria-label")).toBe("Items in this document");
+    expect(list.getAttribute("aria-label")).toBe("Messages in this document");
     expect([...list.children].map((li) => li.tagName)).toEqual(["LI", "LI", "LI", "LI", "LI"]);
     expect(blocks().map((li) => li.id)).toEqual([
       "doc-item-chat%3A1",
@@ -217,15 +218,30 @@ describe("a document with items", () => {
     ]);
   });
 
-  test("shows author and time once: the source's own heading is taken out, its words kept", async () => {
+  test("names the author and the time itself, and leaves the source's label out", async () => {
     await show(chat());
     const first = block("chat:1");
     expect(first.querySelector(".doc-item-body")!.textContent).toBe("Who has the keys?");
     expect(first.textContent!.match(/Maya Reeves/g)).toHaveLength(1);
+    expect(first.textContent).not.toContain("[08:16]");
     const time = first.querySelector("a.doc-item-time time")!;
     expect(time.getAttribute("datetime")).toBe("2026-03-02T08:16:00.000Z");
     expect(time.textContent).toMatch(/\d{1,2}:16/);
     expect(first.querySelector("a.doc-item-time")!.getAttribute("title")).toMatch(/2026/);
+  });
+
+  test.each([
+    ["a handle and a time", "**@maya-reeves** (2026-03-02T11:00Z)\n"],
+    ["a heading", "## 07:42 · Phone\n\n"],
+    ["a label naming somebody else at another time", "[23:59] David Lin: "],
+    ["a media marker", "**08:16** Maya Reeves: [voice note 0:06] "],
+  ])("whatever the label says, it is left out whole: %s", async (_label, lead) => {
+    await show(body().item({ id: "m", author: maya }, lead, "Agreed.").done());
+    const item = block("m");
+    expect(item.querySelector(".doc-item-author")!.textContent).toBe("Maya Reeves");
+    expect(item.querySelector(".doc-item-time")).not.toBeNull();
+    expect(item.querySelector(".doc-item-body")!.textContent).toBe("Agreed.");
+    expect(item.textContent).not.toContain(lead.trim());
   });
 
   test("links an author to their person page and styles the owner as You", async () => {
@@ -245,19 +261,18 @@ describe("a document with items", () => {
     expect(you.getAttribute("title")).toBe("Jamie Lopez");
   });
 
+  test("the owner is You even when the source gave no name", async () => {
+    await show(body().item({ id: "n", author: { isSelf: true }, flags: ["fromSelf"] }, "## 07:42 · Phone\n\n", "Buy stamps").done());
+    expect(block("n").querySelector(".doc-item-author")!.textContent).toBe("You");
+    expect(block("n").querySelector(".doc-item-body")!.textContent).toBe("Buy stamps");
+  });
+
   test("marks automated authors, mentions and edits quietly", async () => {
     await show(chat());
     const bot = block("chat:3");
     expect(bot.querySelector(".doc-item-tag")!.textContent).toBe("bot");
     expect([...bot.querySelectorAll(".doc-item-marker")].map((el) => el.textContent)).toEqual(["mentions you"]);
     expect([...block("chat:2").querySelectorAll(".doc-item-marker")].map((el) => el.textContent)).toEqual(["edited"]);
-  });
-
-  test("does not repeat an edit marker the source already wrote", async () => {
-    await show(chat());
-    const edited = block("chat:5");
-    expect(edited.querySelector(".doc-item-body")!.textContent).toBe("Hello all _(edited)_");
-    expect(edited.querySelector(".doc-item-marker")).toBeNull();
   });
 
   test("an agent that is not flagged automated is tagged agent", async () => {
@@ -267,81 +282,87 @@ describe("a document with items", () => {
     expect(block("t1").querySelector(".doc-item-tag")!.textContent).toBe("agent");
   });
 
-  test("a source line the page cannot take apart stays whole, and the block adds only what it lacks", async () => {
-    await show(
-      body()
-        .outside("# Calls — 2026-03-02\n\n**Total:** 2 calls\n")
-        .outside("\n")
-        .item({ id: "call-1", at: "2026-03-02T09:14:00.000Z", author: maya }, "- 09:14 Incoming Phone ← Maya Reeves (4m 02s)")
-        .outside("\n")
-        .item({ id: "turn-1", at: "2026-03-02T10:00:00.000Z", author: { name: "Assistant", kind: "agent" } }, "**Assistant**:\n", "Here is a summary.")
-        .outside("\n")
-        .item({ id: "gh-1", at: "2026-03-02T11:00:00.000Z", author: maya, flags: ["edited"] }, "**@maya-reeves** (2026-03-02T11:00Z)\n", "Agreed.")
-        .done(),
-    );
-    // The call's line names its time and party: nothing is said twice, and
-    // the link control takes no line of its own.
-    const call = block("call-1");
-    expect(call.querySelector(".doc-item-body")!.textContent).toBe("- 09:14 Incoming Phone ← Maya Reeves (4m 02s)");
-    expect(call.querySelector(".doc-item-author")).toBeNull();
-    expect(call.querySelector(".doc-item-time")).toBeNull();
-    expect(call.querySelector(".doc-item-head")!.classList.contains("is-bare")).toBe(true);
-    expect(call.querySelector("button.doc-item-copy")).not.toBeNull();
-    // The turn's line names its author but no time.
-    const turn = block("turn-1");
-    expect(turn.querySelector(".doc-item-body")!.textContent).toBe("**Assistant**:\nHere is a summary.");
-    expect(turn.querySelector(".doc-item-author")).toBeNull();
-    expect(turn.querySelector(".doc-item-time time")!.getAttribute("datetime")).toBe("2026-03-02T10:00:00.000Z");
-    expect(turn.querySelector(".doc-item-head")!.classList.contains("is-bare")).toBe(false);
-    // The comment's line gives a handle and the time: the person it resolved to is added.
-    const comment = block("gh-1");
-    expect(comment.querySelector("a.doc-item-author")!.textContent).toBe("Maya Reeves");
-    expect(comment.querySelector(".doc-item-time")).toBeNull();
-    expect([...comment.querySelectorAll(".doc-item-marker")].map((el) => el.textContent)).toEqual(["edited"]);
+  test("what the source wrote after the words follows them, muted and trimmed", async () => {
+    await show(chat());
+    const edited = block("chat:5");
+    expect(edited.querySelector(".doc-item-body")!.textContent).toBe("Hello all");
+    expect(edited.querySelector(".doc-item-trail")!.textContent).toBe("_(edited)_");
+    // The source's own marker stands; the block does not add a second one.
+    expect(edited.querySelector(".doc-item-marker")).toBeNull();
+    expect(block("chat:1").querySelector(".doc-item-trail")).toBeNull();
   });
 
-  test("the owner's own entries kept whole carry no You above them", async () => {
-    await show(
-      body()
-        .item({ id: "note-1", at: "2026-03-02T07:42:00.000Z", author: self, flags: ["fromSelf"] }, "## 07:42 · Phone\n\n", "Buy stamps")
-        .outside("\n\n")
-        .item({ id: "note-2", at: "2026-03-02T09:00:00.000Z", author: self, flags: ["fromSelf"] }, "", "No heading at all")
-        .done(),
-    );
-    expect(block("note-1").querySelector(".doc-item-author")).toBeNull();
-    expect(block("note-1").querySelector(".doc-item-head")!.classList.contains("is-bare")).toBe(true);
-    expect(block("note-1").classList.contains("doc-item-self")).toBe(true);
-    // No heading of its own: the time is what the block adds.
-    expect(block("note-2").querySelector(".doc-item-author")).toBeNull();
-    expect(block("note-2").querySelector(".doc-item-time")).not.toBeNull();
+  test("a trail of nothing but whitespace renders nothing", async () => {
+    await show(body().item({ id: "m", author: maya }, "[08:16] Maya Reeves: ", "Hello", " \n ").done());
+    expect(block("m").querySelector(".doc-item-trail")).toBeNull();
   });
 
-  test("a system line is a muted line of its own with no author heading", async () => {
+  test("an item with no author is its whole block, muted, with its time beside it", async () => {
     await show(chat());
     const system = block("chat:4");
-    expect(system.classList.contains("doc-item-system")).toBe(true);
+    expect(system.classList.contains("doc-item-whole")).toBe(true);
     expect(system.querySelector(".doc-item-head")).toBeNull();
-    expect(system.textContent).toBe("**08:19** _David Lin joined_");
+    expect(system.querySelector(".doc-item-author")).toBeNull();
+    expect(system.querySelector(".doc-item-body")!.textContent).toBe("**08:19** _David Lin joined_");
+    expect(system.querySelector("a.doc-item-time time")!.getAttribute("datetime")).toBe("2026-03-02T08:19:00.000Z");
+    expect(system.querySelector("button.doc-item-copy")).not.toBeNull();
   });
 
-  test("keeps the quote line a reply opens with, apart from the words", async () => {
-    await show(chat());
-    const reply = block("chat:2");
-    expect(reply.querySelector(".doc-item-quote")!.textContent).toBe("> _Maya Reeves: Who has the keys?_\n");
-    expect(reply.querySelector(".doc-item-body")!.textContent).toBe("I do");
+  test("an item with an author but no words is its whole block too, with no byline", async () => {
+    await show({
+      ...body()
+        .outside("# Calls — 2026-03-02\n\n**Total:** 2 calls\n\n")
+        .item({ id: "call-1", at: "2026-03-02T09:14:00.000Z", author: maya }, "- 09:14 Incoming Phone ← Maya Reeves (4m 02s)")
+        .outside("\n")
+        .item({ id: "file-1", at: "2026-03-02T09:20:00.000Z", author: maya }, "**09:20** Maya Reeves:  [File: chart.pdf]", "")
+        .outside("\n")
+        .item({ id: "vm-1", at: "2026-03-02T09:30:00.000Z" }, "## 09:30 — Unknown caller (12s)\n\n", "The library closes early today.")
+        .done(),
+      itemNoun: "call",
+    });
+    const call = block("call-1");
+    expect(call.classList.contains("doc-item-whole")).toBe(true);
+    expect(call.querySelector(".doc-item-body")!.textContent).toBe("- 09:14 Incoming Phone ← Maya Reeves (4m 02s)");
+    expect(call.querySelector(".doc-item-author")).toBeNull();
+    expect(call.textContent!.match(/Maya Reeves/g)).toHaveLength(1);
+    expect(call.querySelector("a.doc-item-time time")!.getAttribute("datetime")).toBe("2026-03-02T09:14:00.000Z");
+    expect(block("file-1").querySelector(".doc-item-body")!.textContent).toBe("**09:20** Maya Reeves:  [File: chart.pdf]");
+    expect(block("file-1").querySelector(".doc-item-author")).toBeNull();
+    // Words with nobody to name: the source's heading stays with them.
+    expect(block("vm-1").querySelector(".doc-item-body")!.textContent).toBe(
+      "## 09:30 — Unknown caller (12s)\n\nThe library closes early today.",
+    );
+    expect(host.querySelector("ol.doc-items")!.getAttribute("aria-label")).toBe("Calls in this document");
   });
 
-  test("an item with neither words nor placeholder says so", async () => {
-    await show(body().item({ id: "e", author: maya }, "[08:16] Maya Reeves: ").done());
+  test("an item with no text at all says so", async () => {
+    await show(body().outside("# Day\n\n").item({ id: "e", author: maya }, "").outside("\nEnd").done());
     expect(block("e").querySelector(".doc-item-empty")!.textContent).toBe("No text");
   });
 
-  test("an item without author or readable time still shows its text", async () => {
-    await show(body().item({ id: "n", at: "garbage" }, "", "A note to self").done());
+  test("an item with an unreadable time still shows its text", async () => {
+    await show(body().item({ id: "n", at: "garbage", author: maya }, "", "A note").done());
     const note = block("n");
-    expect(note.querySelector(".doc-item-author")).toBeNull();
     expect(note.querySelector(".doc-item-time")).toBeNull();
-    expect(note.querySelector(".doc-item-body")!.textContent).toBe("A note to self");
+    expect(note.querySelector(".doc-item-body")!.textContent).toBe("A note");
+  });
+
+  test("words inside the source's code fence are shown as typed, not as markdown or markup", async () => {
+    const typed = '# Plan\n<img src=x onerror="alert(1)"> *go*';
+    await show({
+      ...body()
+        .item({ id: "t1", author: { name: "Assistant", kind: "agent" } }, "**08:16 · Assistant**\n\n```text\n", typed, "\n```")
+        .done(),
+      itemNoun: "turn",
+    });
+    const turn = block("t1");
+    const words = turn.querySelector(".doc-item-literal")!;
+    expect(words.textContent).toBe(typed);
+    expect(words.querySelector("p.md")).toBeNull();
+    expect(host.querySelector("img")).toBeNull();
+    expect(turn.querySelector(".doc-item-trail")).toBeNull();
+    expect(turn.textContent).not.toContain("```");
+    expect(turn.querySelector("button.doc-item-copy")!.getAttribute("aria-label")).toBe("Copy link to this turn");
   });
 
   test("shows the date with the time when items span several days", async () => {
@@ -359,27 +380,42 @@ describe("a document with items", () => {
     const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
     await show(
       body()
-        .item({ id: "root", author: { name: hostile, personId: hostile } }, "", "Hi")
+        .item({ id: "root", author: { name: hostile, personId: hostile } }, "", hostile)
         .outside("\n")
         .item({ id: "x", author: { name: "Maya Reeves" }, parent: { id: "root" } }, "", "Reply")
         .outside("\n")
-        .item({ id: "y", parent: { id: "p", documentId: "doc-0", title: hostile } }, "", "Other")
+        .item({ id: "y", author: maya, parent: { id: "p", documentId: "doc-0", title: hostile, authorName: hostile } }, "", "Other")
         .done(),
     );
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector("script")).toBeNull();
     expect(block("root").querySelector(".doc-item-author")!.textContent).toBe(hostile);
+    expect(block("root").getAttribute("aria-label")).toContain(hostile);
     expect(block("x").querySelector(".doc-item-reply a")!.textContent).toBe(`In reply to ${hostile}`);
-    expect(block("y").querySelector(".doc-item-reply a")!.textContent).toBe(`In reply to a message in ${hostile}`);
+    expect(block("x").querySelector(".doc-item-reply-excerpt")!.textContent).toBe(hostile);
+    expect(block("y").querySelector(".doc-item-reply a")!.textContent).toBe(`In reply to ${hostile} in ${hostile}`);
     expect(block("root").querySelector("a.doc-item-author")!.getAttribute("href")).toBe(
       `/portal/people/${encodeURIComponent(hostile)}`,
     );
   });
 
+  test.each([
+    ["message", "Copy link to this message", "Messages in this document"],
+    ["call", "Copy link to this call", "Calls in this document"],
+    ["voicemail", "Copy link to this voicemail", "Voicemails in this document"],
+    ["turn", "Copy link to this turn", "Turns in this document"],
+    ["comment", "Copy link to this comment", "Comments in this document"],
+    [undefined, "Copy link to this entry", "Entries in this document"],
+    ["a word no catalog has", "Copy link to this entry", "Entries in this document"],
+  ])("calls an item what its source does: %s", async (itemNoun, copyLabel, listLabel) => {
+    await show({ ...chat(), itemNoun });
+    expect(block("chat:1").querySelector("button.doc-item-copy")!.getAttribute("aria-label")).toBe(copyLabel);
+    expect(host.querySelector("ol.doc-items")!.getAttribute("aria-label")).toBe(listLabel);
+  });
+
   test("copies an absolute link to the item", async () => {
     await show(chat());
     const copy = block("chat:1").querySelector("button.doc-item-copy")!;
-    expect(copy.getAttribute("aria-label")).toBe("Copy link to this item");
     await click(copy);
     await settle();
     expect(clipboard).toEqual(["https://gateway.example/portal/doc/doc-1?item=chat%3A1"]);
@@ -398,58 +434,91 @@ describe("a document with items", () => {
 describe("replies", () => {
   const thread = () =>
     body()
-      .item({ id: "root", author: maya }, "", "Root")
+      .item({ id: "root", author: maya }, "", "Root   of the\nthread 🎶")
       .outside("\n")
-      .item({ id: "local", author: self, parent: { id: "root", at: "2026-03-02T08:16:00.000Z" } }, "", "Local reply")
+      .item({ id: "local", author: self, parent: { id: "root", at: "2026-03-02T08:16:00.000Z", authorName: "Maya Reeves" } }, "> _Maya Reeves: Root of the thread_\n[08:16] Jamie Lopez: ", "Local reply")
       .outside("\n")
       .item({ id: "to-self", author: maya, flags: ["repliesToSelf"], parent: { id: "local" } }, "", "Back to you")
       .outside("\n")
-      .item({ id: "cross", author: maya, parent: { id: "old/1#a", documentId: "doc 0/x", title: "Choir — 2026-03-01", at: "2026-03-01T19:00:00.000Z" } }, "", "From yesterday")
+      .item({ id: "cross", author: maya, parent: { id: "old/1#a", documentId: "doc 0/x", title: "Choir — 2026-03-01", at: "2026-03-01T19:00:00.000Z", authorName: "David Lin" } }, "> _David Lin: See you there_\n", "From yesterday")
       .outside("\n")
-      .item({ id: "cross-self", author: maya, flags: ["repliesToSelf"], parent: { id: "old:2", documentId: "doc-0" } }, "", "Yours from yesterday")
+      .item({ id: "cross-anon", author: maya, parent: { id: "old:3", documentId: "doc-0", title: "Choir — 2026-03-01" } }, "", "To somebody yesterday")
+      .outside("\n")
+      .item({ id: "cross-self", author: maya, flags: ["repliesToSelf"], parent: { id: "old:2", documentId: "doc-0", authorName: "Jamie Lopez" } }, "", "Yours from yesterday")
       .outside("\n")
       .item({ id: "lost", author: maya, parent: { id: "gone" } }, "", "To something older")
       .outside("\n")
       .item({ id: "lost-self", author: maya, flags: ["repliesToSelf"], parent: { id: "gone-2" } }, "", "To something of yours")
       .outside("\n")
-      .item({ id: "anon-root" }, "", "No author")
+      .item({ id: "anon-root" }, "- 09:14 A line with nobody to name")
       .outside("\n")
-      .item({ id: "to-anon", parent: { id: "anon-root" } }, "", "Reply to nobody in particular")
+      .item({ id: "to-anon", author: maya, parent: { id: "anon-root" } }, "", "Reply to nobody in particular")
       .done();
   const reply = (id: string) => block(id).querySelector(".doc-item-reply")!;
 
-  test("a parent in this document is a link that opens it here", async () => {
-    await show(thread());
+  test("a parent in this document is a link that opens it here, with how it starts", async () => {
+    await show({ ...thread(), itemNoun: "message" });
     const link = reply("local").querySelector("a")!;
     expect(link.textContent).toBe("In reply to Maya Reeves");
     expect(link.getAttribute("href")).toBe("/portal/doc/doc-1?item=root");
     expect(reply("local").querySelector("time")!.getAttribute("datetime")).toBe("2026-03-02T08:16:00.000Z");
+    expect(reply("local").querySelector(".doc-item-reply-excerpt")!.textContent).toBe("Root of the thread 🎶");
     const event = await click(link);
     expect(event.defaultPrevented).toBe(true);
     expect(router.navigate).toHaveBeenCalledWith("/portal/doc/doc-1?item=root");
     expect(reply("to-self").querySelector("a")!.textContent).toBe("In reply to you");
-    expect(reply("to-anon").querySelector("a")!.textContent).toBe("In reply to an earlier item");
+    expect(reply("to-self").querySelector(".doc-item-reply-excerpt")!.textContent).toBe("Local reply");
     expect(block("root").querySelector(".doc-item-reply")).toBeNull();
   });
 
-  test("a parent in another document links to that document at the item", async () => {
+  test("the source's quote line is not shown beside the reply link", async () => {
     await show(thread());
+    for (const id of ["local", "cross"]) {
+      expect(block(id).textContent).not.toContain("> _");
+      expect(block(id).querySelector("blockquote")).toBeNull();
+    }
+    expect(block("local").querySelector(".doc-item-body")!.textContent).toBe("Local reply");
+    expect(block("local").textContent!.match(/Root of the thread/g)).toHaveLength(1);
+  });
+
+  test.each([
+    ["message", "In reply to an earlier message"],
+    ["comment", "In reply to an earlier comment"],
+    [undefined, "In reply to an earlier entry"],
+  ])("a parent with nobody to name is an earlier %s, with no excerpt of a line that has no words", async (itemNoun, label) => {
+    await show({ ...thread(), itemNoun });
+    expect(reply("to-anon").querySelector("a")!.textContent).toBe(label);
+    expect(reply("to-anon").querySelector(".doc-item-reply-excerpt")).toBeNull();
+  });
+
+  test("a parent in another document names its author and that document, and links to the item there", async () => {
+    await show({ ...thread(), itemNoun: "message" });
     const link = reply("cross").querySelector("a")!;
-    expect(link.textContent).toBe("In reply to a message in Choir — 2026-03-01");
+    expect(link.textContent).toBe("In reply to David Lin in Choir — 2026-03-01");
     expect(link.getAttribute("href")).toBe("/portal/doc/doc%200%2Fx?item=old%2F1%23a");
     expect(reply("cross").querySelector("time")!.textContent).toMatch(/Mar\s1/);
+    expect(reply("cross").querySelector(".doc-item-reply-excerpt")).toBeNull();
     await click(link);
     expect(router.navigate).toHaveBeenCalledWith("/portal/doc/doc%200%2Fx?item=old%2F1%23a");
+    expect(reply("cross-anon").querySelector("a")!.textContent).toBe(
+      "In reply to an earlier message in Choir — 2026-03-01",
+    );
     const untitled = reply("cross-self");
     expect(untitled.querySelector("a")!.textContent).toBe("In reply to you in Untitled");
     expect(untitled.querySelector("time")).toBeNull();
   });
 
-  test("a parent nobody can place is plain text", async () => {
-    await show(thread());
+  test("a parent nobody can place is plain text that says it is not available here", async () => {
+    await show({ ...thread(), itemNoun: "message" });
     expect(reply("lost").querySelector("a")).toBeNull();
-    expect(reply("lost").textContent).toBe("In reply to an earlier message");
-    expect(reply("lost-self").textContent).toBe("In reply to an earlier message of yours");
+    expect([...reply("lost").querySelectorAll("span")].map((el) => el.textContent)).toEqual([
+      "In reply to an earlier message",
+      "Not available here",
+    ]);
+    expect([...reply("lost-self").querySelectorAll("span")].map((el) => el.textContent)).toEqual([
+      "In reply to you",
+      "Not available here",
+    ]);
   });
 
   test("a modified click is left to the browser", async () => {
@@ -486,6 +555,55 @@ describe("opening at an item", () => {
     expect(focused).toEqual([target.id]);
     expect(host.querySelectorAll(".is-target")).toHaveLength(1);
     expect(target.id).not.toMatch(/\s/);
+  });
+
+  test("an item says who, when and what when focus lands on it", async () => {
+    await show(
+      body()
+        .item({ id: "a", author: maya }, "[08:16] Maya Reeves: ", "Who has\nthe keys? 🎶", " _(edited)_")
+        .outside("\n")
+        .item({ id: "b", author: self, at: "2026-03-02T08:17:00.000Z" }, "[08:17] Jamie Lopez: ", "I do")
+        .outside("\n")
+        .item({ id: "c", at: "2026-03-02T08:19:00.000Z" }, "_David Lin joined_")
+        .outside("\n")
+        .item({ id: "d", at: "garbage", author: maya }, "", "x".repeat(400))
+        .done(),
+      "a",
+    );
+    expect(block("a").getAttribute("aria-label")).toMatch(/^Maya Reeves, \d{1,2}:16(\s?[AP]M)?, Who has the keys\? 🎶$/);
+    expect(block("b").getAttribute("aria-label")).toMatch(/^You, \d{1,2}:17(\s?[AP]M)?, I do$/);
+    expect(block("c").getAttribute("aria-label")).toMatch(/^\d{1,2}:19(\s?[AP]M)?, _David Lin joined_$/);
+    expect(block("d").getAttribute("aria-label")).toBe(`Maya Reeves, ${"x".repeat(280)}…`);
+  });
+
+  test("an item already in view is marked and focused without moving the page", async () => {
+    const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
+    proto.getBoundingClientRect = () => ({ top: 200, bottom: 260, height: 60 });
+    (window as unknown as { innerHeight: number }).innerHeight = 800;
+    await show(day(20), "m3");
+    expect(block("m3").classList.contains("is-target")).toBe(true);
+    expect(scrolled).toEqual([]);
+    expect(focused).toEqual(["doc-item-m3"]);
+    // Under the page chrome, or past the fold, it is brought to the middle.
+    proto.getBoundingClientRect = () => ({ top: 40, bottom: 100, height: 60 });
+    await act(async () => {
+      render(h(DocumentView, { id: "doc-1", itemId: "m4" }), host);
+    });
+    await settle();
+    proto.getBoundingClientRect = () => ({ top: 780, bottom: 840, height: 60 });
+    await act(async () => {
+      render(h(DocumentView, { id: "doc-1", itemId: "m5" }), host);
+    });
+    await settle();
+    expect(scrolled).toEqual(["doc-item-m4", "doc-item-m5"]);
+  });
+
+  test("the marked item is told apart by a bar on its edge, not by colour alone", () => {
+    const css = readFileSync(new URL("../../css/document-items.css", import.meta.url), "utf8");
+    expect(/\.doc-item \{[^}]*border-left: 3px solid transparent/.test(css)).toBe(true);
+    expect(/\.doc-item\.is-target \{[^}]*border-left-color: var\(--accent\)/.test(css)).toBe(true);
+    // Where the system paints every border, the bar is wider instead.
+    expect(/forced-colors: active[^}]*\{\s*\.doc-item\.is-target \{[^}]*border-left-width/.test(css)).toBe(true);
   });
 
   test("moves the mark when the address names another item, and reveals once per address", async () => {

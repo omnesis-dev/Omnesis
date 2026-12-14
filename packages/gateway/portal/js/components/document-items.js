@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // A document's body shown item by item: each message, note, turn or call the
-// document declares is its own block with its author, time, flags and what it
-// answers, around the text the source wrote for it. Text outside every item
-// renders as the markdown it is.
+// document declares is its own block. An item with an author and words shows
+// the author, the time and what it answers itself, then the words, then what
+// the source wrote after them; any other item shows its text as the source
+// wrote it, as a quiet row with its time. Text outside every item renders as
+// the markdown it is.
 
 import { html } from "htm/preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -15,17 +17,21 @@ import { navigate } from "../lib/router.js";
 import {
   continuationNeighbours,
   documentPath,
+  excerptOf,
   itemAnchorId,
-  itemBody,
+  itemNounKey,
+  itemParts,
   itemsShareOneDay,
+  itemWords,
   resolveParent,
-  textAroundWords,
 } from "../lib/document-items.js";
 
 /** Items per chunk. A chunk whose inputs are unchanged is not rendered again. */
 const CHUNK_SIZE = 100;
 /** Chunks on the first paint, and added on each later pass until all are in. */
 const CHUNKS_PER_PASS = 2;
+/** The room the stylesheet keeps above an item for the sticky page chrome. */
+const SCROLL_MARGIN = 96;
 
 const FULL_TIMESTAMP = {
   weekday: "long",
@@ -50,37 +56,27 @@ function followInPortal(path) {
   };
 }
 
+const itemTimeText = (at, sameDay) => (sameDay ? formatTime(at) : formatDate(at, DAY_AND_TIME));
+
 function ItemTime({ at, sameDay, href, onOpen }) {
   return html`<a class="doc-item-time" href=${href} title=${formatDate(at, FULL_TIMESTAMP)} onClick=${onOpen}>
-    <time datetime=${at}>${sameDay ? formatTime(at) : formatDate(at, DAY_AND_TIME)}</time>
+    <time datetime=${at}>${itemTimeText(at, sameDay)}</time>
   </a>`;
 }
 
-/**
- * The name an item's block shows for its author, and the tag beside it. A
- * name the item's own text already states (`named`) is not shown again.
- */
-function authorLabel(author, automated, named) {
-  if (!author) return { name: "", tag: null };
-  const name = author.isSelf ? t("content.document.item.you") : author.name || author.personName || "";
-  return {
-    name: named ? "" : name,
-    tag: automated
-      ? t("content.document.item.bot")
-      : author.kind === "agent"
-        ? t("content.document.item.agent")
-        : null,
-  };
+/** The name an item's block shows for its author: "You" for the owner. */
+function authorName(author) {
+  if (!author) return "";
+  return author.isSelf ? t("content.document.item.you") : author.name || author.personName || "";
 }
 
-const hasAuthorLabel = (author, automated, named) => {
-  const { name, tag } = authorLabel(author, automated, named);
-  return name !== "" || tag !== null;
-};
-
-function ItemAuthor({ author, automated, named }) {
-  const { name, tag } = authorLabel(author, automated, named);
-  if (name === "" && tag === null) return null;
+function ItemAuthor({ author, automated }) {
+  const name = authorName(author);
+  const tag = automated
+    ? t("content.document.item.bot")
+    : author.kind === "agent"
+      ? t("content.document.item.agent")
+      : null;
   const sourceName = author.isSelf && author.name ? author.name : undefined;
   const personPath = author.personId
     ? `/portal/people/${encodeURIComponent(author.personId)}`
@@ -94,9 +90,9 @@ function ItemAuthor({ author, automated, named }) {
   `;
 }
 
-function CopyItemLink({ path }) {
+function CopyItemLink({ path, nounKey }) {
   const [copied, setCopied] = useState(false);
-  const label = copied ? t("content.document.item.linkCopied") : t("content.document.item.copyLink");
+  const label = copied ? t("content.document.item.linkCopied") : t(`content.document.item.copyLink.${nounKey}`);
   const onClick = async () => {
     try {
       await navigator.clipboard.writeText(new URL(path, location.origin).href);
@@ -113,36 +109,36 @@ function CopyItemLink({ path }) {
   </button>`;
 }
 
-function replyLabel(item, parent) {
+/** Whom an item answers, as a sentence: a name, "you", or "an earlier <noun>". */
+function replyLabel(item, parent, nounKey) {
   const toSelf = (item.flags ?? []).includes("repliesToSelf");
-  if (parent.kind === "local") {
-    const author = parent.item.author;
-    if (author?.isSelf || toSelf) return t("content.document.item.replyToYou");
-    const name = author?.name || author?.personName;
-    return name
-      ? t("content.document.item.replyToName", { name })
-      : t("content.document.item.replyToMessage");
-  }
   if (parent.kind === "document") {
     const title = parent.title || t("content.document.untitled");
-    return toSelf
-      ? t("content.document.item.replyToYouInDocument", { title })
-      : t("content.document.item.replyInDocument", { title });
+    if (toSelf) return t("content.document.item.replyToYouInDocument", { title });
+    return parent.authorName
+      ? t("content.document.item.replyToNameInDocument", { name: parent.authorName, title })
+      : t(`content.document.item.replyToEarlierInDocument.${nounKey}`, { title });
   }
-  return toSelf
-    ? t("content.document.item.replyToYouEarlier")
-    : t("content.document.item.replyEarlier");
+  const author = parent.kind === "local" ? parent.item.author : null;
+  if (author?.isSelf || toSelf) return t("content.document.item.replyToYou");
+  const name = author?.name || author?.personName || item.parent?.authorName;
+  return name
+    ? t("content.document.item.replyToName", { name })
+    : t(`content.document.item.replyToEarlier.${nounKey}`);
 }
 
 function ItemReply({ item, context }) {
   const parent = resolveParent(item, context.itemsById, context.documentId);
   if (!parent) return null;
-  const label = replyLabel(item, parent);
+  const label = replyLabel(item, parent, context.nounKey);
   const arrow = html`<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 4L2.5 7.5 6 11" /><path d="M2.5 7.5H9a4.5 4.5 0 0 1 4.5 4.5v.5" />
   </svg>`;
   if (parent.kind === "unknown") {
-    return html`<div class="doc-item-reply">${arrow}<span>${label}</span></div>`;
+    return html`<div class="doc-item-reply">
+      ${arrow}<span>${label}</span>
+      <span class="doc-item-reply-missing">${t("content.document.item.replyNotAvailable")}</span>
+    </div>`;
   }
   const local = parent.kind === "local";
   const at = local ? parent.item.at : parent.at;
@@ -150,6 +146,7 @@ function ItemReply({ item, context }) {
     ? documentPath(context.documentId, parent.item.id)
     : documentPath(parent.documentId, parent.itemId);
   const onClick = local ? context.openItem(parent.item.id) : followInPortal(path);
+  const excerpt = local ? excerptOf(itemWords(context.content, parent.item)) : "";
   return html`<div class="doc-item-reply">
     ${arrow}
     <a href=${path} onClick=${onClick}>${label}</a>
@@ -157,50 +154,58 @@ function ItemReply({ item, context }) {
     html`<time datetime=${at} title=${formatDate(at, FULL_TIMESTAMP)}>
       ${local && context.sameDay ? formatTime(at) : formatDate(at, DAY_AND_TIME)}
     </time>`}
+    ${excerpt !== "" && html`<span class="doc-item-reply-excerpt">${excerpt}</span>`}
   </div>`;
+}
+
+/** What a screen reader says when focus lands on an item: author, time, words. */
+function itemLabel(name, time, text) {
+  return [name, time, excerptOf(text, 280)].filter((part) => part !== "").join(", ");
 }
 
 function DocumentItem({ item, context, active }) {
   const flags = item.flags ?? [];
-  const { quote, body, attributed, namesTime, ...stated } = itemBody(context.content, item);
-  // A line kept whole is the source's own account of the item. The owner's
-  // name is not set above it: a day of their notes or calls would repeat "You"
-  // on every entry.
-  const namesAuthor = stated.namesAuthor || (!attributed && item.author?.isSelf === true);
+  const parts = itemParts(context.content, item);
   const anchor = itemAnchorId(item.id);
   const path = documentPath(context.documentId, item.id);
+  const timed = isValidTime(item.at);
+  const spoken = (name, text) => itemLabel(name, timed ? itemTimeText(item.at, context.sameDay) : "", text);
+  const time = timed && html`<${ItemTime} at=${item.at} sameDay=${context.sameDay} href=${path} onOpen=${context.openItem(item.id)} />`;
+  const copy = html`<${CopyItemLink} path=${path} nounKey=${context.nounKey} />`;
   const classes = ["doc-item"];
   if (active) classes.push("is-target");
 
-  if (flags.includes("system")) {
-    classes.push("doc-item-system");
-    return html`<li id=${anchor} class=${classes.join(" ")} tabindex="-1" aria-current=${active ? "true" : undefined}>
-      <div class="doc-item-body doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(quote + body) }}></div>
+  // No author to name, or no words of theirs: the source's own line, whole.
+  if (parts.kind === "whole") {
+    classes.push("doc-item-whole");
+    return html`<li id=${anchor} class=${classes.join(" ")} tabindex="-1" aria-current=${active ? "true" : undefined} aria-label=${spoken("", parts.text)}>
+      <${ItemReply} item=${item} context=${context} />
+      <div class="doc-item-row">
+        ${parts.text.trim() !== ""
+          ? html`<div class="doc-item-body doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(parts.text) }}></div>`
+          : html`<div class="doc-item-body doc-item-empty">${t("content.document.item.noText")}</div>`}
+        <div class="doc-item-aside">${time}${copy}</div>
+      </div>
     </li>`;
   }
 
-  if (item.author?.isSelf) classes.push("doc-item-self");
-  // The block says only what the text below it does not: a source line kept
-  // whole already names its author and time, and may carry its own edit marker.
-  const showsTime = !namesTime && isValidTime(item.at);
-  const showsEdited = flags.includes("edited") && !/\bedited\b/i.test(textAroundWords(context.content, item));
-  const mentionsSelf = flags.includes("mentionsSelf");
-  const automated = flags.includes("automated");
-  const bare = !showsTime && !showsEdited && !mentionsSelf && !hasAuthorLabel(item.author, automated, namesAuthor);
-  const hasBody = body.trim() !== "";
-  return html`<li id=${anchor} class=${classes.join(" ")} tabindex="-1" aria-current=${active ? "true" : undefined}>
-    <div class=${bare ? "doc-item-head is-bare" : "doc-item-head"}>
-      <${ItemAuthor} author=${item.author} automated=${automated} named=${namesAuthor} />
-      ${showsTime && html`<${ItemTime} at=${item.at} sameDay=${context.sameDay} href=${path} onOpen=${context.openItem(item.id)} />`}
+  if (item.author.isSelf) classes.push("doc-item-self");
+  // The trail is where a source writes its own edit marker; the block adds
+  // one only when the source wrote nothing after the words.
+  const showsEdited = flags.includes("edited") && parts.trail === "";
+  return html`<li id=${anchor} class=${classes.join(" ")} tabindex="-1" aria-current=${active ? "true" : undefined} aria-label=${spoken(authorName(item.author), itemWords(context.content, item))}>
+    <div class="doc-item-head">
+      <${ItemAuthor} author=${item.author} automated=${flags.includes("automated")} />
+      ${time}
       ${showsEdited && html`<span class="doc-item-marker">${t("content.document.item.edited")}</span>`}
-      ${mentionsSelf && html`<span class="doc-item-marker doc-item-mention">${t("content.document.item.mentionsYou")}</span>`}
-      <${CopyItemLink} path=${path} />
+      ${flags.includes("mentionsSelf") && html`<span class="doc-item-marker doc-item-mention">${t("content.document.item.mentionsYou")}</span>`}
+      ${copy}
     </div>
     <${ItemReply} item=${item} context=${context} />
-    ${quote !== "" && html`<div class="doc-item-quote doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(quote) }}></div>`}
-    ${hasBody
-      ? html`<div class="doc-item-body doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(body) }}></div>`
-      : attributed && html`<div class="doc-item-body doc-item-empty">${t("content.document.item.noText")}</div>`}
+    ${parts.literal
+      ? html`<div class="doc-item-body doc-item-literal">${parts.words}</div>`
+      : html`<div class="doc-item-body doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(parts.words) }}></div>`}
+    ${parts.trail !== "" && html`<div class="doc-item-trail doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(parts.trail) }}></div>`}
   </li>`;
 }
 
@@ -234,14 +239,16 @@ export function ContinuationNav({ continuation }) {
 /**
  * The body of a document whose items describe it, from the `segments` of
  * `segmentDocument`. `itemId` names the item the address points at: its block
- * is scrolled into view, marked and given keyboard focus.
+ * is scrolled into view, marked and given keyboard focus. `itemNoun` is what
+ * the document's source calls one item, when the gateway says.
  *
  * Long bodies come in over several passes, a few chunks each, so a day of
  * thousands of messages paints its start at once and stays responsive while
  * the rest arrives. An item far down such a day is revealed when the pass
  * that holds it lands, so no single pass has to render everything above it.
  */
-export function DocumentItems({ documentId, content, segments, itemId }) {
+export function DocumentItems({ documentId, content, segments, itemId, itemNoun }) {
+  const nounKey = itemNounKey(itemNoun);
   const { chunks, itemsById, sameDay } = useMemo(() => {
     const all = segments.flatMap((segment) => (segment.kind === "items" ? segment.items : []));
     const chunked = [];
@@ -288,7 +295,11 @@ export function DocumentItems({ documentId, content, segments, itemId }) {
     revealed.current = key;
     const block = document.getElementById(itemAnchorId(itemId));
     if (!block) return;
-    block.scrollIntoView?.({ block: "center" });
+    // An item already in view stays where it is: centring it would shift a
+    // page that has nothing more to scroll.
+    const box = block.getBoundingClientRect?.();
+    const inView = box && box.height > 0 && box.top >= SCROLL_MARGIN && box.bottom <= window.innerHeight;
+    if (!inView) block.scrollIntoView?.({ block: "center" });
     block.focus?.({ preventScroll: true });
   }, [documentId, itemId, targetChunk, shown, revealRequests]);
 
@@ -298,6 +309,7 @@ export function DocumentItems({ documentId, content, segments, itemId }) {
       documentId,
       itemsById,
       sameDay,
+      nounKey,
       openItem: (id) => (event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
         event.preventDefault();
@@ -305,7 +317,7 @@ export function DocumentItems({ documentId, content, segments, itemId }) {
         else navigate(documentPath(documentId, id));
       },
     }),
-    [content, documentId, itemsById, sameDay],
+    [content, documentId, itemsById, sameDay, nounKey],
   );
 
   const activeId = targetChunk === -1 ? null : itemId;
@@ -313,7 +325,7 @@ export function DocumentItems({ documentId, content, segments, itemId }) {
     ${segments.map((segment, segmentIndex) =>
       segment.kind === "text"
         ? html`<div key=${segmentIndex} class="doc-content" dangerouslySetInnerHTML=${{ __html: textHtml[segmentIndex] }}></div>`
-        : html`<ol key=${segmentIndex} class="doc-items" aria-label=${t("content.document.item.listLabel")}>
+        : html`<ol key=${segmentIndex} class="doc-items" aria-label=${t(`content.document.item.listLabel.${nounKey}`)}>
             ${chunks.map((chunk, chunkIndex) =>
               chunk.segmentIndex === segmentIndex && chunkIndex < shown
                 ? html`<${ItemChunk}

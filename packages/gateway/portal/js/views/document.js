@@ -101,7 +101,7 @@ function DocumentBody({ doc, itemId }) {
   if (!segments) {
     return html`<div class="doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(content) }}></div>`;
   }
-  return html`<${DocumentItems} documentId=${doc.id} content=${content} segments=${segments} itemId=${itemId} />`;
+  return html`<${DocumentItems} documentId=${doc.id} content=${content} segments=${segments} itemId=${itemId} itemNoun=${doc.itemNoun} />`;
 }
 
 export function DocumentView({ id, itemId = null }) {

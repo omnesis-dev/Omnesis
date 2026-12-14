@@ -101,67 +101,23 @@ export function segmentDocument(content, items) {
   return segments;
 }
 
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const CLOCK = String.raw`\d{1,2}:\d{2}(?::\d{2})?(?:[  ]?[AaPp][Mm])?`;
-const INSTANT = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?`;
-const TIME = `(?:${INSTANT}|${CLOCK})`;
-
-const attributionPatterns = new Map();
+/** The words a known item noun has catalog sentences for; `entry` is the generic one. */
+const ITEM_NOUNS = new Set(["message", "call", "voicemail", "turn", "comment", "entry"]);
 
 /**
- * Matches a line that opens with a time and then `name` and a colon, the way
- * chat sources head a message: `[07:10] Maya: `, `**07:10** Maya: `,
- * `**2026-05-21T08:00:00.000Z** Maya: `, each optionally indented and, for a
- * threaded reply, led by `↳`. Groups: 1 the reply arrow, 2–4 the time.
+ * The catalog suffix for what the document's source calls one item
+ * (`itemNoun` on the document): the noun itself when the catalogs have
+ * sentences for it, `entry` when the server sent none or one they lack.
  */
-function attributionPattern(name) {
-  let pattern = attributionPatterns.get(name);
-  if (!pattern) {
-    pattern = new RegExp(
-      `^[ \\t]*(↳[ \\t]*)?(?:\\*\\*(${TIME})\\*\\*|\\[(${TIME})\\]|(${TIME}))[ \\t]+${escapeRegExp(name)}:[ \\t]?`,
-    );
-    attributionPatterns.set(name, pattern);
-  }
-  return pattern;
-}
-
-/**
- * True when the time a source wrote can be the instant `atMs`. A full
- * timestamp with its zone must name the same minute. A wall-clock time
- * carries no zone, and zones sit a multiple of fifteen minutes from UTC, so
- * it must agree with the instant's minutes to that multiple.
- */
-function timeDenotesInstant(token, atMs) {
-  if (!Number.isFinite(atMs)) return false;
-  const zoned = /T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(token);
-  if (zoned) {
-    const written = Date.parse(token);
-    return Number.isFinite(written) && Math.floor(written / 60_000) === Math.floor(atMs / 60_000);
-  }
-  const clock = /(\d{1,2}):(\d{2})(?!\d)/.exec(token.includes("T") ? token.split("T")[1] : token);
-  if (!clock) return false;
-  const minutes = Number(clock[2]);
-  if (minutes > 59) return false;
-  return (minutes - new Date(atMs).getUTCMinutes()) % 15 === 0;
-}
-
-/** The length of the quote lines (`> …`) that open `raw` and end before `limit`. */
-function leadingQuoteLength(raw, limit) {
-  let length = 0;
-  while (raw.startsWith(">", length)) {
-    const lineEnd = raw.indexOf("\n", length);
-    if (lineEnd === -1 || lineEnd + 1 > limit) break;
-    length = lineEnd + 1;
-  }
-  return length;
+export function itemNounKey(noun) {
+  return typeof noun === "string" && ITEM_NOUNS.has(noun) ? noun : "entry";
 }
 
 /**
  * Keeps the first line of `text` a paragraph when markdown would read its
  * opening characters as a heading, a quote, a list or an indented code block.
- * Used for words a source wrote after a name on the same line, where they
- * were inline text.
+ * Used for words that start partway through a line of the body, where they
+ * are inline text.
  */
 function asInlineStart(text) {
   const unindented = text.replace(/^[ \t]+/, "");
@@ -171,72 +127,84 @@ function asInlineStart(text) {
   return unindented;
 }
 
-/** The text a source wrote around an item's words: its heading, markers, placeholders. */
-export function textAroundWords(content, item) {
-  if (item.textStart == null || item.textEnd == null) return content.slice(item.start, item.end);
-  return content.slice(item.start, item.textStart) + content.slice(item.textEnd, item.end);
-}
-
-const FIRST_TIME = new RegExp(TIME);
+const OPENING_FENCE = /(?:^|\n) {0,3}(`{3,}|~{3,})[^\n`]*\n$/;
 
 /**
- * What an item's block shows of the body, as markdown source, and what that
- * text already says about the item:
- *
- * - `quote`: the quote lines the source put first (the message a reply
- *   answers), or `""`.
- * - `body`: the rest of the item's range, exactly as the source wrote it,
- *   media placeholders, reactions and edit markers included.
- * - `attributed`: true when the source's own "time name:" heading was taken
- *   out of `body`, because it restates the item's author and time and the
- *   block shows those itself. It is taken out only when it names the author
- *   verbatim and a time that can be the item's; otherwise `body` keeps the
- *   source's line whole.
- * - `namesAuthor`, `namesTime`: whether `body` still states the author's name
- *   and the item's time, so the block need not say them again.
+ * When the text before the words ends by opening a markdown code fence and
+ * the text after them starts by closing it, the length of that closing line
+ * in `after`; otherwise `null`. Words inside a fence are literal text.
  */
-export function itemBody(content, item) {
-  const raw = content.slice(item.start, item.end);
-  const prefixLength = (item.textStart ?? item.end) - item.start;
-  const quoteLength = leadingQuoteLength(raw, prefixLength);
-  const quote = raw.slice(0, quoteLength);
-  const rest = raw.slice(quoteLength);
-  const name = typeof item.author?.name === "string" ? item.author.name : "";
-  const atMs = Date.parse(item.at);
-  if (name !== "" && !(item.flags ?? []).includes("system")) {
-    const match = attributionPattern(name).exec(rest);
-    if (
-      match &&
-      match[0].length <= prefixLength - quoteLength &&
-      (match[1] === undefined || item.parent != null) &&
-      timeDenotesInstant(match[2] ?? match[3] ?? match[4], atMs)
-    ) {
-      return {
-        quote,
-        body: asInlineStart(rest.slice(match[0].length)),
-        attributed: true,
-        namesAuthor: false,
-        namesTime: false,
-      };
-    }
+function closingFenceLength(before, after) {
+  const opening = OPENING_FENCE.exec(before);
+  if (!opening) return null;
+  const mark = opening[1];
+  const closing = new RegExp(`^\\n {0,3}${mark[0]}{${mark.length},}[ \\t]*(?:\\n|$)`).exec(after);
+  return closing ? closing[0].length : null;
+}
+
+/** True when the item has words of its author's own. */
+function hasWords(item) {
+  return item.textStart != null && item.textEnd != null && item.textEnd > item.textStart;
+}
+
+/**
+ * What an item's block shows of the body. The item's range holds, in order,
+ * the lead (the source's own label and quote lines), the author's words, and
+ * the trail (an edit marker, reactions, attachment markers).
+ *
+ * - `{ kind: "authored", words, literal, trail }` for an item with an author
+ *   and words. The block names the author and time itself, so the lead, which
+ *   restates them, is left out whole. `words` is markdown source, or literal
+ *   text when `literal` (the source set them inside a code fence, whose
+ *   closing line is not part of `trail`). `trail` is trimmed markdown source,
+ *   `""` when the source wrote nothing after the words.
+ * - `{ kind: "whole", text }` for an item with no author or no words (a
+ *   system line, an attachment on its own, a call): its whole range as the
+ *   source wrote it.
+ *
+ * The lead and trail are never read for what they say, only kept or left out.
+ */
+export function itemParts(content, item) {
+  if (item.author == null || !hasWords(item)) {
+    return { kind: "whole", text: content.slice(item.start, item.end) };
   }
-  const around = textAroundWords(content, item).slice(quoteLength);
-  const written = FIRST_TIME.exec(around);
+  const words = content.slice(item.textStart, item.textEnd);
+  const after = content.slice(item.textEnd, item.end);
+  const closing = closingFenceLength(content.slice(item.start, item.textStart), after);
+  if (closing !== null) {
+    return { kind: "authored", words, literal: true, trail: after.slice(closing).trim() };
+  }
+  const startsLine = item.textStart === 0 || content[item.textStart - 1] === "\n";
   return {
-    quote,
-    body: rest,
-    attributed: false,
-    namesAuthor: name !== "" && around.includes(name),
-    namesTime: written !== null && timeDenotesInstant(written[0], atMs),
+    kind: "authored",
+    words: startsLine ? words : asInlineStart(words),
+    literal: false,
+    trail: after.trim(),
   };
+}
+
+/** `text` on one line, cut to `maxChars` characters. Never cuts inside a character. */
+export function excerptOf(text, maxChars = 140) {
+  // Enough UTF-16 units to hold `maxChars` characters and show one was left out.
+  let window = text.slice(0, maxChars * 8);
+  const last = window.charCodeAt(window.length - 1);
+  if (window.length < text.length && last >= 0xd800 && last <= 0xdbff) window = window.slice(0, -1);
+  const points = Array.from(window.replace(/\s+/g, " ").trim());
+  if (points.length <= maxChars && window.length === text.length) return points.join("");
+  return `${points.slice(0, maxChars).join("").trimEnd()}…`;
+}
+
+/** The author's own words in an item, or `""` when it has none. */
+export function itemWords(content, item) {
+  return hasWords(item) ? content.slice(item.textStart, item.textEnd) : "";
 }
 
 /**
  * Where an item's parent is, given the document's items by id:
  *
  * - `{ kind: "local", item }`: an item of this document.
- * - `{ kind: "document", documentId, itemId, title, at }`: an item of
- *   another document the reader may open.
+ * - `{ kind: "document", documentId, itemId, title, at, authorName }`: an
+ *   item of another document the reader may open.
  * - `{ kind: "unknown" }`: the gateway names no document for it and this one
  *   does not hold it.
  * - `null`: the item answers nothing.
@@ -255,6 +223,7 @@ export function resolveParent(item, itemsById, documentId) {
       itemId: parent.id,
       title: typeof parent.title === "string" ? parent.title : "",
       at: typeof parent.at === "string" ? parent.at : null,
+      authorName: typeof parent.authorName === "string" ? parent.authorName : "",
     };
   }
   const local = itemsById.get(parent.id);

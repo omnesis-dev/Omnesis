@@ -48,6 +48,10 @@
 @media (prefers-reduced-motion: reduce) {
   .doc-item.is-target { animation: none; }
 }
+/* Where the system paints every border, the bar is told apart by its width. */
+@media (forced-colors: active) {
+  .doc-item.is-target { border-left-width: 6px; padding-left: 8px; }
+}
 
 .doc-item-head {
   display: flex;
@@ -56,13 +60,6 @@
   column-gap: 8px;
   font-size: 13px;
   line-height: 1.5;
-}
-/* Nothing to say above the text but the link control: it floats at the
-   block's corner and takes no line of its own. */
-.doc-item-head.is-bare {
-  position: absolute;
-  top: 6px;
-  right: 10px;
 }
 .doc-item-author {
   font-weight: 600;
@@ -163,34 +160,51 @@ a.doc-item-author:hover {
 .doc-item-reply time {
   font-variant-numeric: tabular-nums;
 }
+.doc-item-reply-missing::before {
+  content: "·";
+  margin-right: 6px;
+}
+/* The start of the item answered, on one line under the link to it. */
+.doc-item-reply-excerpt {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 2px 0 2px 5px;
+  padding-left: 9px;
+  border-left: 2px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.doc-item-quote,
-.doc-item-body {
+.doc-item-body,
+.doc-item .doc-item-trail {
   line-height: 1.55;
-}
-.doc-item-quote {
-  margin-top: 4px;
-  font-size: 13px;
-}
-.doc-item-quote blockquote {
-  margin-bottom: 0;
-  padding-left: 10px;
-  border-left-width: 2px;
 }
 .doc-item-body {
   margin-top: 2px;
 }
-.doc-item-quote p,
-.doc-item-body p {
+.doc-item-body p,
+.doc-item-trail p {
   margin-bottom: 6px;
 }
-.doc-item-quote > :last-child,
-.doc-item-quote blockquote > :last-child,
-.doc-item-body > :last-child {
+.doc-item-body > :last-child,
+.doc-item-trail > :last-child {
   margin-bottom: 0;
 }
 .doc-item-body > :first-child {
   margin-top: 0;
+}
+/* Words the source set inside a code fence: shown as typed, in the reading face. */
+.doc-item-literal {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* What the source wrote after the words: an edit marker, reactions, an attachment. */
+.doc-item .doc-item-trail {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 .doc-item-empty {
   color: var(--text-muted);
@@ -198,15 +212,39 @@ a.doc-item-author:hover {
   font-style: italic;
 }
 
-/* A line the platform wrote, not a person: someone joined, a call was missed. */
-.doc-item-system {
-  padding-top: 3px;
-  padding-bottom: 3px;
+/* An item with no author to name or no words of theirs (someone joined, a
+   call, an attachment on its own): the source's line, quietly, with its time. */
+.doc-item-whole {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
-.doc-item-system .doc-item-body {
+.doc-item-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.doc-item.doc-item-whole .doc-item-body {
+  flex: 1;
+  min-width: 0;
   margin-top: 0;
-  color: var(--text-muted);
-  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.doc-item-whole .doc-item-body :is(ul, ol) {
+  margin: 0;
+  padding-left: 18px;
+}
+.doc-item-whole .doc-item-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.doc-item-aside {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .doc-items-pending {

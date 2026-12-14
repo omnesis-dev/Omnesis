@@ -5,13 +5,15 @@ import { describe, expect, test } from "vitest";
 import {
   continuationNeighbours,
   documentPath,
+  excerptOf,
   itemAnchorId,
-  itemBody,
   itemIdFromSearch,
+  itemNounKey,
+  itemParts,
   itemsShareOneDay,
+  itemWords,
   resolveParent,
   segmentDocument,
-  textAroundWords,
   // @ts-expect-error — portal modules are plain JavaScript.
 } from "./document-items.js";
 
@@ -24,7 +26,7 @@ interface Item {
   textEnd?: number;
   flags: string[];
   author?: { name?: string; isSelf?: true; kind?: "agent"; personId?: string };
-  parent?: { id: string; documentId?: string; title?: string; at?: string };
+  parent?: { id: string; documentId?: string; title?: string; at?: string; authorName?: string };
 }
 
 /**
@@ -190,213 +192,138 @@ describe("segmentDocument", () => {
   });
 });
 
-describe("itemBody", () => {
-  const at = "2026-03-02T08:16:00.000Z";
-  const one = (facts: Partial<Item>, before: string, words?: string, after = "") => {
-    const { content, items } = body().outside("# Day\n\n").item({ id: "a", at, ...facts }, before, words, after).done();
-    return itemBody(content, items[0]);
-  };
+describe("itemParts", () => {
   const maya = { name: "Maya Reeves" };
+  const one = (facts: Partial<Item>, before: string, words?: string, after = "") => {
+    const { content, items } = body()
+      .outside("# Choir\n\n")
+      .item({ id: "m", ...facts }, before, words, after)
+      .outside("\n")
+      .done();
+    return { content, item: items[0]!, parts: itemParts(content, items[0]) };
+  };
 
   test.each([
-    ["bracketed clock", "[08:16] Maya Reeves: "],
-    ["bold clock", "**08:16** Maya Reeves: "],
-    ["bare clock", "08:16 Maya Reeves: "],
-    ["clock in another zone", "[17:16] Maya Reeves: "],
-    ["clock in a quarter-hour zone", "[14:01] Maya Reeves: "],
-    ["clock with seconds", "[08:16:42] Maya Reeves: "],
-    ["twelve-hour clock", "[8:16 AM] Maya Reeves: "],
-    ["full timestamp", "**2026-03-02T08:16:00.000Z** Maya Reeves: "],
-    ["timestamp with an offset", "**2026-03-02T10:16:30+02:00** Maya Reeves: "],
-    ["timestamp without a zone", "**2026-03-02T09:16** Maya Reeves: "],
-    ["indented", "  [08:16] Maya Reeves: "],
-  ])("takes out a %s heading that restates author and time", (_label, before) => {
-    expect(one({ author: maya }, before, "On my way")).toMatchObject({
-      quote: "",
-      body: "On my way",
-      attributed: true,
+    ["a bracketed time and name", "[08:16] Maya Reeves: "],
+    ["a bold instant and name", "**2026-03-02T08:16:00.000Z** Maya Reeves: "],
+    ["a handle and a time on a line of its own", "**@maya-reeves** (2026-03-02T08:16Z)\n"],
+    ["a heading", "## 08:16 · Phone\n\n"],
+    ["a quote line and a threaded heading", "> _Jamie Lopez: Who has the keys?_\n  ↳ **08:16** Maya Reeves: "],
+    ["a media marker", "**08:16** Maya Reeves: [voice note 0:06] "],
+    ["a label that names somebody else", "[23:59] David Lin: "],
+    ["nothing", ""],
+  ])("an authored item with words leaves the lead out whole: %s", (_label, lead) => {
+    expect(one({ author: maya }, lead, "I do").parts).toEqual({
+      kind: "authored",
+      words: "I do",
+      literal: false,
+      trail: "",
     });
   });
 
-  test("keeps what the source wrote around the words", () => {
-    expect(one({ author: maya }, "**08:16** Maya Reeves: [voice note 0:06] ", "Running late", " _(edited)_ _(reactions: 👍×2)_")).toMatchObject({
-      quote: "",
-      body: "[voice note 0:06] Running late _(edited)_ _(reactions: 👍×2)_",
-      attributed: true,
-    });
-    expect(one({ author: maya }, "[08:16] Maya Reeves: [Audio, 0:14]: ", "I will print it")).toMatchObject({
-      body: "[Audio, 0:14]: I will print it",
-      attributed: true,
-    });
+  test("the owner's item counts as authored with no name at all", () => {
+    expect(one({ author: { isSelf: true } }, "[08:16] You: ", "On my way").parts.kind).toBe("authored");
   });
 
-  test("an item with no words keeps its placeholder, or nothing", () => {
-    expect(one({ author: maya }, "[08:16] Maya Reeves: [Document: form.pdf]")).toMatchObject({
-      quote: "",
-      body: "[Document: form.pdf]",
-      attributed: true,
-    });
-    expect(one({ author: maya }, "[08:16] Maya Reeves: ")).toMatchObject({ quote: "", body: "", attributed: true });
-  });
-
-  test("quote lines before the heading are split off", () => {
+  test("the trail is what follows the words, trimmed, or nothing", () => {
+    expect(one({ author: maya }, "[08:16] Maya Reeves: ", "Hello", " _(edited)_").parts.trail).toBe("_(edited)_");
     expect(
-      one({ author: maya }, "> _Jamie Lopez: Who has the keys?_\n> _second line_\n[08:16] Maya Reeves: ", "I do"),
-    ).toMatchObject({
-      quote: "> _Jamie Lopez: Who has the keys?_\n> _second line_\n",
-      body: "I do",
-      attributed: true,
-    });
-  });
-
-  test("a quote the author typed is words, not the source's quote line", () => {
-    expect(one({}, "", "> quoted by hand\nand my answer")).toMatchObject({
-      quote: "",
-      body: "> quoted by hand\nand my answer",
-      attributed: false,
-    });
-  });
-
-  test("the reply arrow goes only with an item that answers something", () => {
-    const before = "  ↳ **2026-03-02T08:16:00.000Z** Maya Reeves: ";
-    expect(one({ author: maya, parent: { id: "root" } }, before, "Agreed")).toMatchObject({
-      body: "Agreed",
-      attributed: true,
-    });
-    expect(one({ author: maya }, before, "Agreed")).toMatchObject({
-      quote: "",
-      body: `${before}Agreed`,
-      attributed: false,
-    });
+      one({ author: maya }, "[08:16] Maya Reeves: ", "The map", " [image: map.png] _(reactions: 👍×2 ❤️)_\n").parts.trail,
+    ).toBe("[image: map.png] _(reactions: 👍×2 ❤️)_");
+    expect(one({ author: maya }, "[08:16] Maya Reeves: ", "Hello", " \n\t ").parts.trail).toBe("");
   });
 
   test.each([
-    ["another name", "[08:16] Maya R.: ", maya],
-    ["a name that only starts the same", "[08:16] Maya Reeves-Lin: ", maya],
-    ["a handle", "**@maya-reeves** (2026-03-02T08:16Z)\n", maya],
-    ["a time that cannot be the item's", "[08:20] Maya Reeves: ", maya],
-    ["a timestamp of another minute", "**2026-03-02T08:17:00.000Z** Maya Reeves: ", maya],
-    ["a timestamp of another day", "**2026-03-03T08:16:00.000Z** Maya Reeves: ", maya],
-    ["an impossible clock", "[08:76] Maya Reeves: ", maya],
-    ["no time", "Maya Reeves: ", maya],
-    ["no colon", "[08:16] Maya Reeves ", maya],
-    ["a topic between time and name", "**08:16** [#plans] Maya Reeves: ", maya],
-    ["a note heading", "## 08:16 · Phone · Riverside Estate\n\n", { name: "You" }],
-    ["no author", "[08:16] Maya Reeves: ", undefined],
-    ["an author without a name", "[08:16] Maya Reeves: ", {}],
-    ["an empty name", "[08:16] : ", { name: "" }],
-  ])("leaves the source's line whole when it has %s", (_label, before, author) => {
-    expect(one({ author }, before, "On my way")).toMatchObject({
-      quote: "",
-      body: `${before}On my way`,
-      attributed: false,
-    });
+    ["no author", {}, "## 13:22 — Unknown caller (12s)\n\n", "The library closes early today."],
+    ["no words range", { author: maya }, "- 09:14 Incoming Phone ← Maya Reeves, missed", undefined],
+    ["an empty words range", { author: maya }, "**08:16** Maya Reeves:  [File: chart.pdf]", ""],
+    ["neither", { flags: ["system"] }, "**08:19** _David Lin joined_", undefined],
+  ])("an item with %s is its whole block as the source wrote it", (_label, facts, before, words) => {
+    const { content, item, parts } = one(facts, before, words, words === "" ? " tail" : "");
+    expect(parts).toEqual({ kind: "whole", text: content.slice(item.start, item.end) });
+    expect(parts.text.startsWith(before)).toBe(true);
   });
 
-  test("an item with an unreadable time keeps its line", () => {
-    expect(one({ author: maya, at: "not a time" }, "[08:16] Maya Reeves: ", "Hi")).toMatchObject({
-      attributed: false,
-    });
+  test("words that start partway through a line stay a paragraph", () => {
+    const inline = (words: string) => one({ author: maya }, "[08:16] Maya Reeves: ", words).parts.words;
+    expect(inline("# not a heading")).toBe("\\# not a heading");
+    expect(inline("> not a quote")).toBe("\\> not a quote");
+    expect(inline("- not a list")).toBe("\\- not a list");
+    expect(inline("1. not a list")).toBe("1\\. not a list");
+    expect(inline("#hashtag stays")).toBe("#hashtag stays");
+    expect(inline("plain *words*")).toBe("plain *words*");
   });
 
-  test("a heading the author typed inside the words is not taken out", () => {
-    expect(one({ author: maya }, "", "[08:16] Maya Reeves: said this earlier")).toMatchObject({
-      quote: "",
-      body: "[08:16] Maya Reeves: said this earlier",
-      attributed: false,
-    });
+  test("words that start a line are markdown as written", () => {
+    const block = (words: string) => one({ author: maya }, "**@maya-reeves** (2026-03-02T08:16Z)\n", words).parts.words;
+    expect(block("# A heading")).toBe("# A heading");
+    expect(block("- one\n- two")).toBe("- one\n- two");
+    expect(one({ author: maya }, "", "> quoted", "").parts.words).toBe("> quoted");
   });
 
-  test("a system line keeps its text whole", () => {
-    expect(one({ author: maya, flags: ["system"] }, "[08:16] Maya Reeves: joined")).toMatchObject({
-      body: "[08:16] Maya Reeves: joined",
-      attributed: false,
-    });
+  test("words the source set inside a code fence are literal, and the fence is not the trail", () => {
+    const turn = one({ author: { name: "Assistant", kind: "agent" } }, "**08:16 · Assistant**\n\n```text\n", "# Plan\n<b>1.</b> go", "\n```");
+    expect(turn.parts).toEqual({ kind: "authored", words: "# Plan\n<b>1.</b> go", literal: true, trail: "" });
+    const longer = one({ author: maya }, "**08:16 · Maya**\n\n`````text\n", "```js\ncode\n```", "\n`````\n_(edited)_");
+    expect(longer.parts).toEqual({ kind: "authored", words: "```js\ncode\n```", literal: true, trail: "_(edited)_" });
+    const tildes = one({ author: maya }, "~~~\n", "as typed", "\n~~~");
+    expect(tildes.parts.literal).toBe(true);
   });
 
-  test("names are matched as text, whatever characters they hold", () => {
-    for (const name of ["A.B (C) [D]* +1 555 010-0142", "山田 太郎", "נועה 🦊", "$&^|\\"]) {
-      expect(one({ author: { name } }, `[08:16] ${name}: `, "Hi")).toMatchObject({
-        quote: "",
-        body: "Hi",
-        attributed: true,
-      });
+  test("a fence that is not closed after the words, or closed by a shorter one, is not a fence", () => {
+    expect(one({ author: maya }, "```text\n", "words", "").parts.literal).toBe(false);
+    expect(one({ author: maya }, "````text\n", "words", "\n```").parts.literal).toBe(false);
+    expect(one({ author: maya }, "[08:16] Maya Reeves: ", "words", "\n```").parts.literal).toBe(false);
+  });
+
+  test("emoji, CJK, right-to-left and combining text come through whole", () => {
+    for (const words of ["🎶✨ ready!! 👨‍👩‍👧‍👦", "明日は晴れるといいね", "שכחתי את המפה בבית", "مرحبا بالجميع", "été 🏳️‍🌈"]) {
+      const { parts } = one({ author: { name: "田中 たくみ 🍵" } }, "**08:16** 田中 たくみ 🍵: ", words, " _(👍🏽)_");
+      expect(parts).toEqual({ kind: "authored", words, literal: false, trail: "_(👍🏽)_" });
     }
-    // "." in a name is a dot, not any character.
-    expect(one({ author: { name: "A.B" } }, "[08:16] AxB: ", "Hi")).toMatchObject({ attributed: false });
-  });
-
-  test.each([
-    ["# not a heading", "\\# not a heading"],
-    ["#standup at ten", "#standup at ten"],
-    ["> not a quote", "\\> not a quote"],
-    ["- not a list", "\\- not a list"],
-    ["* not a list", "\\* not a list"],
-    ["+ not a list", "\\+ not a list"],
-    ["1. not a list", "1\\. not a list"],
-    ["2) not a list", "2\\) not a list"],
-    ["1.5 litres", "1.5 litres"],
-    ["    not code", "not code"],
-    ["*emphasis* stays", "*emphasis* stays"],
-    ["-5 degrees", "-5 degrees"],
-  ])("words that followed a name on its line stay inline: %s", (words, expected) => {
-    expect(one({ author: maya }, "[08:16] Maya Reeves: ", words).body).toBe(expected);
-  });
-
-  test("says what a line kept whole already states, so the block does not repeat it", () => {
-    // A call: the line holds its own time and the other party's name.
-    expect(one({ author: maya, at: "2026-03-02T09:14:00.000Z" }, "- 09:14 Incoming Phone ← Maya Reeves (4m 02s)")).toMatchObject({
-      attributed: false,
-      namesAuthor: true,
-      namesTime: true,
-    });
-    // A thread comment: a handle, not the name, and a timestamp.
-    expect(one({ author: maya }, "**@maya-reeves** (2026-03-02T08:16Z)\n", "Agreed")).toMatchObject({
-      namesAuthor: false,
-      namesTime: true,
-    });
-    // A conversation turn: the name and no time.
-    expect(one({ author: { name: "Assistant" } }, "**Assistant**:\n", "Here it is")).toMatchObject({
-      namesAuthor: true,
-      namesTime: false,
-    });
-    // A note: its time, and nobody's name.
-    expect(one({ author: { name: "Maya Reeves" } }, "## 08:16 · Phone\n\n", "Buy stamps")).toMatchObject({
-      namesAuthor: false,
-      namesTime: true,
-    });
-  });
-
-  test("a name or time inside the words, or a time that is another moment, states nothing", () => {
-    expect(one({ author: maya }, "", "Maya Reeves said 08:16 works")).toMatchObject({
-      namesAuthor: false,
-      namesTime: false,
-    });
-    expect(one({ author: maya }, "- 11:40 Incoming Phone ← ", "x")).toMatchObject({ namesTime: false });
-    // Only the first time in the line is read: a duration after it is not the item's time.
-    expect(one({ author: maya, at: "2026-03-02T09:30:00.000Z" }, "- 09:14 call (0:30)")).toMatchObject({ namesTime: false });
-    expect(one({}, "", "words")).toMatchObject({ namesAuthor: false, namesTime: false });
-  });
-
-  test("a heading taken out states nothing more", () => {
-    expect(one({ author: maya }, "[08:16] Maya Reeves: ", "Hi")).toMatchObject({
-      attributed: true,
-      namesAuthor: false,
-      namesTime: false,
-    });
   });
 });
 
-describe("textAroundWords", () => {
-  test("is what the source wrote before and after the words, or the whole item without words", () => {
+describe("itemWords and excerptOf", () => {
+  test("an item's words are its words range, or nothing", () => {
     const { content, items } = body()
-      .outside("# Day\n\n")
-      .item({ id: "a" }, "[08:16] Maya 🦊: ", "שלום 🎶", " _(edited)_")
-      .outside("\n")
-      .item({ id: "b" }, "[08:17] _Maya left_")
+      .item({ id: "a" }, "[08:16] Maya: ", "Hello 👋", " _(edited)_")
+      .item({ id: "b" }, "- 09:14 Incoming")
+      .item({ id: "c" }, "x", "")
       .done();
-    expect(textAroundWords(content, items[0])).toBe("[08:16] Maya 🦊:  _(edited)_");
-    expect(textAroundWords(content, items[1])).toBe("[08:17] _Maya left_");
+    expect(items.map((item) => itemWords(content, item))).toEqual(["Hello 👋", "", ""]);
+  });
+
+  test("an excerpt is one line, cut on a character", () => {
+    expect(excerptOf("  Two\n\nlines\tof   text ")).toBe("Two lines of text");
+    expect(excerptOf("")).toBe("");
+    expect(excerptOf("abcdef", 6)).toBe("abcdef");
+    expect(excerptOf("abcdefg", 6)).toBe("abcdef…");
+    expect(excerptOf("ab cdefg", 3)).toBe("ab…");
+    expect(excerptOf("🎶🎶🎶🎶", 4)).toBe("🎶🎶🎶🎶");
+    expect(excerptOf("🎶🎶🎶🎶🎶", 4)).toBe("🎶🎶🎶🎶…");
+    expect(excerptOf("明日は晴れるといいね", 3)).toBe("明日は…");
+    expect(excerptOf("שכחתי את המפה", 5)).toBe("שכחתי…");
+  });
+
+  test("a very long text is cut without a lone half of a pair", () => {
+    for (const lead of ["", "a"]) {
+      const cut = excerptOf(lead + "🎶".repeat(5000), 2000);
+      expect(cut.endsWith("…")).toBe(true);
+      expect(cut.isWellFormed()).toBe(true);
+      expect(Array.from(cut).length).toBeLessThanOrEqual(2001);
+    }
+  });
+});
+
+describe("itemNounKey", () => {
+  test("a noun the catalogs know is itself; none, or another, is the generic entry", () => {
+    for (const noun of ["message", "call", "voicemail", "turn", "comment", "entry"]) {
+      expect(itemNounKey(noun)).toBe(noun);
+    }
+    for (const noun of [undefined, null, "", "note", "Message", 7, "constructor"]) {
+      expect(itemNounKey(noun)).toBe("entry");
+    }
   });
 });
 
@@ -478,10 +405,13 @@ describe("resolveParent", () => {
         byId,
         "doc-1",
       ),
-    ).toEqual({ kind: "document", documentId: "doc-0", itemId: "root", title: "Choir — 2026-03-01", at: root.at });
+    ).toEqual({ kind: "document", documentId: "doc-0", itemId: "root", title: "Choir — 2026-03-01", at: root.at, authorName: "" });
+    expect(
+      resolveParent({ id: "a", parent: { id: "root", documentId: "doc-0", authorName: "Maya Reeves" } }, byId, "doc-1"),
+    ).toMatchObject({ kind: "document", authorName: "Maya Reeves" });
     expect(
       resolveParent({ id: "a", parent: { id: "x", documentId: "doc-0", title: 4, at: 5 } }, byId, "doc-1"),
-    ).toEqual({ kind: "document", documentId: "doc-0", itemId: "x", title: "", at: null });
+    ).toEqual({ kind: "document", documentId: "doc-0", itemId: "x", title: "", at: null, authorName: "" });
   });
 
   test("a parent nobody can place is unknown", () => {
