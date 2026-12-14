@@ -11,6 +11,6 @@
  * contract in CI. A suite gated on `desktopRuntimeHost` is reported as skipped
  * anywhere else, never silently passed.
  */
-export const DESKTOP_RUNTIME_PLATFORMS: readonly NodeJS.Platform[] = ["darwin", "linux"];
+const DESKTOP_RUNTIME_PLATFORMS: readonly NodeJS.Platform[] = ["darwin", "linux"];
 
 export const desktopRuntimeHost = DESKTOP_RUNTIME_PLATFORMS.includes(process.platform);
