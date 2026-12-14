@@ -10,6 +10,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP_DIRECTORIES = new Set(["node_modules", "dist", ".git"]);
+/**
+ * Heap for one compiler process. The largest suite programs include the whole
+ * gateway and need more than Node's default limit.
+ */
+const COMPILER_HEAP_MB = 8192;
 
 /** Discover suite configs in workspace packages, including nested provider groups. */
 export function suiteTypecheckConfigs(root = ROOT) {
@@ -38,7 +43,14 @@ export function runSuiteTypechecks({ root = ROOT, compilerPath, run = spawnSync 
     createRequire(pathToFileURL(join(root, "package.json"))).resolve("typescript/bin/tsc");
   const commands = [["--build"], ...suiteTypecheckConfigs(root).map((config) => ["-p", config])];
   for (const args of commands) {
-    const result = run(process.execPath, [compiler, ...args], { cwd: root, stdio: "inherit" });
+    const result = run(
+      process.execPath,
+      [`--max-old-space-size=${COMPILER_HEAP_MB}`, compiler, ...args],
+      {
+        cwd: root,
+        stdio: "inherit",
+      },
+    );
     if (result.error) throw result.error;
     if (result.signal) return 128 + (constants.signals[result.signal] ?? 0);
     if (result.status !== 0) return result.status ?? 1;
