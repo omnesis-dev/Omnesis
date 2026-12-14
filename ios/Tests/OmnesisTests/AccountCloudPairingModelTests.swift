@@ -36,37 +36,6 @@ import AuthenticationServices
         )
     }
 
-    func testAppleRequiresTheRelayToAdvertiseIt() async throws {
-        for body in ["{}", #"{"appleAvailable":"true"}"#, #"{"appleAvailable":true}"#] {
-            let model = AccountCloudPairingCoordinator(
-                googleBrowser: AccountModelGoogle(),
-                passkeyProvider: AccountModelPasskey(),
-                makeTransport: { AccountCapabilitiesTransport(reply: Data(body.utf8)) }
-            )
-            let enabled = try await model.appleAvailable(configuration: configuration())
-            XCTAssertEqual(enabled, body == #"{"appleAvailable":true}"#)
-        }
-    }
-
-    func testAppleUsesEnrollmentNonceWithoutRequestingPersonalDetails() async throws {
-        let fixture = try fixture()
-        let session = AccountModelSession(binding: fixture.gateway, clock: fixture.clock, gate: AccountApprovalGate())
-        let model = AccountCloudPairingCoordinator(
-            googleBrowser: AccountModelGoogle(),
-            passkeyProvider: AccountModelPasskey(),
-            appleToken: { nonce in
-                let request = AppleAccountAuthorization.request(nonce: nonce)
-                XCTAssertEqual(request.nonce, String(repeating: "n", count: 43))
-                XCTAssertTrue(request.requestedScopes?.isEmpty ?? true)
-                return "fictional-native-apple-token"
-            },
-            makeClient: { _ in session }
-        )
-        _ = try await model.start(configuration: configuration(), method: .apple)?.value
-        XCTAssertEqual(model.phase, .choosing)
-        XCTAssertEqual(model.gateways.count, 2)
-    }
-
     func testSeveralGatewaysOfferAChoiceAndAHeldRequestWaitsForApprovalAndOneComparisonAction() async throws {
         let fixture = try fixture(), gate = AccountApprovalGate(), browser = AccountModelGoogle(), provider = AccountModelPasskey()
         let session = AccountModelSession(binding: fixture.gateway, clock: fixture.clock, gate: gate)
@@ -442,6 +411,39 @@ import AuthenticationServices
 
 @MainActor private final class AccountRecorded {
     var values: [String] = []
+}
+
+extension AccountCloudPairingModelTests {
+    func testAppleRequiresTheRelayToAdvertiseIt() async throws {
+        for body in ["{}", #"{"appleAvailable":"true"}"#, #"{"appleAvailable":true}"#] {
+            let model = AccountCloudPairingCoordinator(
+                googleBrowser: AccountModelGoogle(),
+                passkeyProvider: AccountModelPasskey(),
+                makeTransport: { AccountCapabilitiesTransport(reply: Data(body.utf8)) }
+            )
+            let enabled = try await model.appleAvailable(configuration: configuration())
+            XCTAssertEqual(enabled, body == #"{"appleAvailable":true}"#)
+        }
+    }
+
+    func testAppleUsesEnrollmentNonceWithoutRequestingPersonalDetails() async throws {
+        let fixture = try fixture()
+        let session = AccountModelSession(binding: fixture.gateway, clock: fixture.clock, gate: AccountApprovalGate())
+        let model = AccountCloudPairingCoordinator(
+            googleBrowser: AccountModelGoogle(),
+            passkeyProvider: AccountModelPasskey(),
+            appleToken: { nonce in
+                let request = AppleAccountAuthorization.request(nonce: nonce)
+                XCTAssertEqual(request.nonce, String(repeating: "n", count: 43))
+                XCTAssertTrue(request.requestedScopes?.isEmpty ?? true)
+                return "fictional-native-apple-token"
+            },
+            makeClient: { _ in session }
+        )
+        _ = try await model.start(configuration: configuration(), method: .apple)?.value
+        XCTAssertEqual(model.phase, .choosing)
+        XCTAssertEqual(model.gateways.count, 2)
+    }
 }
 
 extension AccountCloudPairingModelTests {
