@@ -16,7 +16,7 @@
  * the same bytes.
  *
  * Re-run:
- *   node evals/universes/default/sources/whatsapp-messages/_build/item-days.mjs
+ *   node evals/universes/default/_build/whatsapp-item-days.mjs
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import * as prettier from "prettier";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const UNIVERSES = join(HERE, "..", "..", "..", "..");
+const UNIVERSES = join(HERE, "..", "..");
 const TARGETS = ["default", "e2e-minimal"].map((universe) =>
   join(UNIVERSES, universe, "sources", "whatsapp-messages", "messages.json"),
 );
