@@ -12,11 +12,11 @@
 import { describe, test, expect } from "vitest";
 import { buildAttachmentDocument } from "@omnesis/core";
 import { validateDocumentEventProfile } from "@omnesis/source-sdk";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { documentItemsProblem, ProviderId, SourceId } from "@omnesis/types";
 import { normalizeDayChat } from "./normalizer.js";
 import whatsappSource from "./index.js";
 import type { DocumentMetadataFieldSpec } from "@omnesis/source-sdk";
-import type { DocumentInput, PersonRole } from "@omnesis/types";
+import type { DocumentInput, DocumentItemFlag, PersonRole } from "@omnesis/types";
 import type { StoredChat, StoredContact, StoredMessage } from "./types.js";
 
 const profile = whatsappSource.documentEventProfile!;
@@ -204,5 +204,91 @@ describe("whatsapp documentEventProfile", () => {
     const doc = groupDoc();
     expect(readPath(doc, "extra.messageCount")).toBe(3);
     expect(readPath(doc, "extra.mediaCount")).toBe(1);
+  });
+});
+
+/**
+ * A group day whose messages between them set every flag the source can set:
+ * the owner's own message, a reply to it that mentions them, an edited
+ * message, a system line, and a reaction.
+ */
+function flaggedDoc(): DocumentInput {
+  const self = `${"12025550101"}@s.whatsapp.net`;
+  const messages = [
+    makeMsg({ id: "own", fromMe: true, senderJid: self, text: "who is driving?" }),
+    makeMsg({
+      id: "reply",
+      timestamp: 1_709_900_060,
+      text: "@12025550101 I am",
+      quotedId: "own",
+      quotedText: "who is driving?",
+      quotedSender: self,
+      mentionedJids: [self],
+    }),
+    makeMsg({ id: "edited", timestamp: 1_709_900_120, text: "leaving at 8", edited: true }),
+    makeMsg({ id: "joined", timestamp: 1_709_900_180, type: "system", text: "Jamie joined" }),
+    makeMsg({
+      id: "thumb",
+      timestamp: 1_709_900_240,
+      type: "reaction",
+      text: "👍",
+      reactionEmoji: "👍",
+      reactionTargetId: "own",
+    }),
+  ];
+  return normalizeDayChat(
+    "120000000000000001@g.us",
+    "2024-03-08",
+    messages,
+    { jid: "120000000000000001@g.us", name: "Studio Northstar crew", isGroup: true },
+    contacts,
+    ProviderId("whatsapp:+12025550101"),
+    SourceId("whatsapp-messages:+12025550101"),
+  );
+}
+
+describe("whatsapp documentEventProfile: items", () => {
+  const items = profile.items!;
+
+  test("an item is a message, with an author and a parent", () => {
+    expect(items).toMatchObject({ noun: "message", authored: true, threaded: true });
+    const doc = flaggedDoc();
+    const reply = doc.items!.items.find((item) => item.id.endsWith(":reply"))!;
+    expect(reply.author?.name).toBe("Maya Reeves");
+    expect(reply.parent).toEqual({ id: "120000000000000001@g.us:own" });
+  });
+
+  test("declares exactly the flags a day's items carry", () => {
+    const doc = flaggedDoc();
+    expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+    const set = new Set<DocumentItemFlag>(doc.items!.items.flatMap((item) => item.flags ?? []));
+    expect(new Set(items.flags)).toEqual(set);
+    // WhatsApp does not say which accounts are bots, so nothing is `automated`.
+    expect(items.flags).not.toContain("automated");
+  });
+
+  test("every conversation document declares items", () => {
+    for (const doc of [groupDoc(), oneToOneDoc(), flaggedDoc()]) {
+      expect(doc.metadata.documentType).toBe("conversation");
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(doc.items!.items.length).toBe(doc.metadata.extra?.messageCount);
+    }
+  });
+
+  test("a reaction is not an item: it is a mark on a message, not something to watch for", () => {
+    const doc = flaggedDoc();
+    expect(doc.content).toMatch(/Maya Reeves: 👍 _\(reaction\)_$/);
+    expect(doc.items!.items.map((item) => item.id.split(":").pop())).toEqual([
+      "own",
+      "reply",
+      "edited",
+      "joined",
+    ]);
+    const last = doc.items!.items.at(-1)!;
+    expect(doc.content.slice(last.end)).toContain("_(reaction)_");
+  });
+
+  test("an attachment child document holds one extracted file and declares no items", () => {
+    expect(attachmentDoc().items).toBeUndefined();
   });
 });

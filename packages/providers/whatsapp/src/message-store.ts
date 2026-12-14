@@ -163,6 +163,27 @@ function messageDate(timestamp: number): string {
   return new Date(timestamp * 1000).toISOString().split("T")[0];
 }
 
+/** Ids looked up per statement by `locateMessages`, under SQLite's bound-parameter limit. */
+const LOCATE_CHUNK = 500;
+
+/** Where one message sits in the archive. See `MessageStore.locateMessages`. */
+export interface MessageLocation {
+  /** UTC `YYYY-MM-DD` of the day document that renders the message. */
+  date: string;
+  /** Unix seconds. */
+  timestamp: number;
+  fromMe: boolean;
+}
+
+/** Parse a stored JID list, treating a torn or foreign value as no list. */
+function storedJidList(json: string | null): string[] | undefined {
+  if (!json) return undefined;
+  const parsed = safeJsonParse<unknown>(json, undefined);
+  if (!Array.isArray(parsed)) return undefined;
+  const jids = parsed.filter((jid): jid is string => typeof jid === "string");
+  return jids.length > 0 ? jids : undefined;
+}
+
 /** Half-open unix-seconds range [start, end) covering a UTC `YYYY-MM-DD`. */
 function dayRange(date: string): [number, number] {
   const start = Math.floor(Date.parse(`${date}T00:00:00.000Z`) / 1000);
@@ -478,6 +499,9 @@ interface MessageRow {
   reaction_target_id: string | null;
   quoted_text: string | null;
   quoted_sender: string | null;
+  quoted_id: string | null;
+  mentioned_json: string | null;
+  edited: number;
   deleted: number;
   transcript: string | null;
   media_state: string | null;
@@ -548,6 +572,7 @@ export class MessageStore {
     insertMessageIfAbsent: Database.Statement;
     markDeleted: Database.Statement;
     updateText: Database.Statement;
+    quotingDays: Database.Statement;
     upsertDirty: Database.Statement;
     markChatDaysDirty: Database.Statement;
     upsertChat: Database.Statement;
@@ -680,6 +705,9 @@ export class MessageStore {
         reaction_target_id TEXT,
         quoted_text TEXT,
         quoted_sender TEXT,
+        quoted_id TEXT,
+        mentioned_json TEXT,
+        edited INTEGER NOT NULL DEFAULT 0,
         deleted INTEGER NOT NULL DEFAULT 0,
         transcript TEXT,
         media_state TEXT,
@@ -777,6 +805,18 @@ export class MessageStore {
       `);
     }
 
+    // What an item declaration needs beyond the rendered text: the quoted
+    // message's id, the mentioned JIDs and whether the text was edited. Rows
+    // stored before these columns existed carry none of them.
+    const itemCols: [string, string][] = [
+      ["quoted_id", "TEXT"],
+      ["mentioned_json", "TEXT"],
+      ["edited", "INTEGER NOT NULL DEFAULT 0"],
+    ];
+    for (const [name, decl] of itemCols) {
+      if (!cols.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${decl}`);
+    }
+
     const chatCols = new Set(
       (db.prepare(`PRAGMA table_info(chats)`).all() as { name: string }[]).map((c) => c.name),
     );
@@ -792,6 +832,12 @@ export class MessageStore {
     db.exec(
       `CREATE INDEX IF NOT EXISTS messages_media_retry ON messages(media_state, media_next_attempt)`,
     );
+    // Finds the replies to a message, so their days re-render when the quoted
+    // message arrives or is deleted.
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS messages_by_quoted ON messages(chat_jid, quoted_id)
+         WHERE quoted_id IS NOT NULL`,
+    );
   }
 
   private prepare(): void {
@@ -803,31 +849,39 @@ export class MessageStore {
       // `recordMediaOutcome` / `resetMediaForResync`).
       insertMessage: this.db.prepare(`
         INSERT INTO messages (chat_jid, id, sender_jid, sender_name, from_me, ts, type, text,
-          media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, deleted,
-          media_state, media_next_attempt)
+          media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, quoted_id,
+          mentioned_json, edited, deleted, media_state, media_next_attempt)
         VALUES (@chat_jid, @id, @sender_jid, @sender_name, @from_me, @ts, @type, @text,
-          @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @deleted,
-          @media_state, @media_next_attempt)
+          @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @quoted_id,
+          @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt)
         ON CONFLICT(chat_jid, id) DO UPDATE SET
           sender_jid = excluded.sender_jid, sender_name = excluded.sender_name,
           from_me = excluded.from_me, ts = excluded.ts, type = excluded.type, text = excluded.text,
           media_json = excluded.media_json, reaction_emoji = excluded.reaction_emoji,
           reaction_target_id = excluded.reaction_target_id, quoted_text = excluded.quoted_text,
-          quoted_sender = excluded.quoted_sender, deleted = excluded.deleted
+          quoted_sender = excluded.quoted_sender, quoted_id = excluded.quoted_id,
+          mentioned_json = excluded.mentioned_json,
+          edited = MAX(messages.edited, excluded.edited), deleted = excluded.deleted
       `),
       // Insert-if-absent for the backup import: a colliding id is left
       // untouched so a sparse imported row never clobbers a richer live row.
       insertMessageIfAbsent: this.db.prepare(`
         INSERT INTO messages (chat_jid, id, sender_jid, sender_name, from_me, ts, type, text,
-          media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, deleted,
-          media_state, media_next_attempt)
+          media_json, reaction_emoji, reaction_target_id, quoted_text, quoted_sender, quoted_id,
+          mentioned_json, edited, deleted, media_state, media_next_attempt)
         VALUES (@chat_jid, @id, @sender_jid, @sender_name, @from_me, @ts, @type, @text,
-          @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @deleted,
-          @media_state, @media_next_attempt)
+          @media_json, @reaction_emoji, @reaction_target_id, @quoted_text, @quoted_sender, @quoted_id,
+          @mentioned_json, @edited, @deleted, @media_state, @media_next_attempt)
         ON CONFLICT(chat_jid, id) DO NOTHING
       `),
       markDeleted: this.db.prepare(`UPDATE messages SET deleted = 1 WHERE chat_jid = ? AND id = ?`),
-      updateText: this.db.prepare(`UPDATE messages SET text = ? WHERE chat_jid = ? AND id = ?`),
+      updateText: this.db.prepare(
+        `UPDATE messages SET text = ?, edited = 1 WHERE chat_jid = ? AND id = ?`,
+      ),
+      quotingDays: this.db.prepare(`
+        SELECT DISTINCT strftime('%Y-%m-%d', ts, 'unixepoch') AS date
+        FROM messages WHERE chat_jid = ? AND quoted_id = ? AND deleted = 0
+      `),
       upsertDirty: this.db.prepare(`
         INSERT INTO dirty_days (chat_jid, date, emit_seq) VALUES (?, ?, NULL)
         ON CONFLICT(chat_jid, date) DO UPDATE SET emit_seq = NULL
@@ -1101,10 +1155,25 @@ export class MessageStore {
       reaction_target_id: m.reactionTargetId ?? null,
       quoted_text: m.quotedText ?? null,
       quoted_sender: m.quotedSender ?? null,
+      quoted_id: m.quotedId ?? null,
+      mentioned_json:
+        m.mentionedJids && m.mentionedJids.length > 0 ? JSON.stringify(m.mentionedJids) : null,
+      edited: m.edited ? 1 : 0,
       deleted: m.deleted ? 1 : 0,
       media_state: downloadable ? "pending" : null,
       media_next_attempt: downloadable ? 0 : null,
     };
+  }
+
+  /**
+   * Mark the days of the messages that quote `messageId` dirty. A reply names
+   * its parent only while the parent is a message of the archive, so a parent
+   * that arrives after its replies, or is deleted, changes what their days
+   * declare. Caller owns the transaction.
+   */
+  private markQuotingDaysDirty(chatJid: string, messageId: string): void {
+    const rows = this.stmts.quotingDays.all(chatJid, messageId) as { date: string }[];
+    for (const { date } of rows) this.markDirtyRow(chatJid, date);
   }
 
   /** Upsert one message row and mark its day dirty. Caller owns the transaction. */
@@ -1112,6 +1181,7 @@ export class MessageStore {
     this.ensureChat(m.chatJid);
     this.stmts.insertMessage.run(this.messageParams(m));
     this.markDirtyRow(m.chatJid, messageDate(m.timestamp));
+    this.markQuotingDaysDirty(m.chatJid, m.id);
   }
 
   addMessages(msgs: StoredMessage[]): void {
@@ -1147,6 +1217,7 @@ export class MessageStore {
         if (info.changes > 0) {
           imported++;
           this.markDirtyRow(m.chatJid, messageDate(m.timestamp));
+          this.markQuotingDaysDirty(m.chatJid, m.id);
         } else {
           merged++;
         }
@@ -1410,6 +1481,7 @@ export class MessageStore {
         .get(chatJid, messageId) as { ts: number } | undefined;
       this.stmts.markDeleted.run(chatJid, messageId);
       if (row) this.markDirtyRow(chatJid, messageDate(row.ts));
+      this.markQuotingDaysDirty(chatJid, messageId);
       // Mark the day implied by the event timestamp too, in case the message
       // itself never arrived (belt-and-suspenders for clock skew).
       this.markDirtyRow(chatJid, messageDate(timestamp));
@@ -1429,6 +1501,34 @@ export class MessageStore {
     });
     tx();
     this.changeHandler?.();
+  }
+
+  /**
+   * Where messages of a chat sit in the archive: the UTC day each was written
+   * and whether the account wrote it. An id the archive does not hold, a
+   * deleted message and a reaction are absent from the result, because none of
+   * them is rendered as a message of a day.
+   */
+  locateMessages(chatJid: string, ids: readonly string[]): Map<string, MessageLocation> {
+    const found = new Map<string, MessageLocation>();
+    for (let offset = 0; offset < ids.length; offset += LOCATE_CHUNK) {
+      const chunk = ids.slice(offset, offset + LOCATE_CHUNK);
+      const rows = this.db
+        .prepare(
+          `SELECT id, ts, from_me FROM messages
+           WHERE chat_jid = ? AND id IN (${chunk.map(() => "?").join(", ")})
+             AND deleted = 0 AND type != 'reaction'`,
+        )
+        .all(chatJid, ...chunk) as { id: string; ts: number; from_me: number }[];
+      for (const row of rows) {
+        found.set(row.id, {
+          date: messageDate(row.ts),
+          timestamp: row.ts,
+          fromMe: !!row.from_me,
+        });
+      }
+    }
+    return found;
   }
 
   // ────────────────────────────────── drain ─────────────────────────────────
@@ -1530,6 +1630,9 @@ export class MessageStore {
       reactionTargetId: r.reaction_target_id ?? undefined,
       quotedText: r.quoted_text ?? undefined,
       quotedSender: r.quoted_sender ?? undefined,
+      quotedId: r.quoted_id ?? undefined,
+      mentionedJids: storedJidList(r.mentioned_json),
+      edited: r.edited ? true : undefined,
       deleted: !!r.deleted,
       transcript: r.transcript ?? undefined,
       mediaState: (r.media_state as StoredMessage["mediaState"]) ?? undefined,

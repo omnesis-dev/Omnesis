@@ -43,7 +43,7 @@ export function extractMessage(msg: proto.IWebMessageInfo): StoredMessage | null
     };
   }
 
-  // Extract context info (quotes/replies) from any message type
+  // Extract context info (quotes/replies, mentions) from any message type
   const contextInfo = getContextInfo(message);
   const quoteInfo = contextInfo
     ? {
@@ -52,6 +52,11 @@ export function extractMessage(msg: proto.IWebMessageInfo): StoredMessage | null
           contextInfo.quotedMessage?.extendedTextMessage?.text ??
           undefined,
         quotedSender: contextInfo.participant ?? undefined,
+        quotedId: contextInfo.stanzaId ?? undefined,
+        mentionedJids:
+          contextInfo.mentionedJid && contextInfo.mentionedJid.length > 0
+            ? [...contextInfo.mentionedJid]
+            : undefined,
       }
     : {};
 

@@ -65,9 +65,14 @@ export default defineSource<SynthCursor>({
     return withFilterLists(
       {
         async sync(cursor) {
-          return syncFromFixture(entries, cursor, (e) => mapChat(e, { sourceId, providerId }), {
-            sourceId,
-          });
+          return syncFromFixture(
+            entries,
+            cursor,
+            (e) => mapChat(e, { sourceId, providerId }, entries),
+            {
+              sourceId,
+            },
+          );
         },
         dispose: async () => unregisterChatRoster(String(sourceId)),
       },

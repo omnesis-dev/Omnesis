@@ -143,6 +143,16 @@ export interface StoredMessage {
   /** Quoted/replied message info */
   quotedText?: string;
   quotedSender?: string;
+  /**
+   * Id of the quoted message (`contextInfo.stanzaId`), in this message's chat.
+   * `undefined` when the message quotes nothing, and for rows stored by a
+   * build that did not keep it.
+   */
+  quotedId?: string;
+  /** JIDs the message addresses by a platform mention (`contextInfo.mentionedJid`). */
+  mentionedJids?: string[];
+  /** Whether an edit event rewrote the message's text after it was sent. */
+  edited?: boolean;
   /** Whether this message was deleted */
   deleted?: boolean;
   /**

@@ -36,9 +36,24 @@ export interface FakeMsgSpec {
   /** Sender JID for group messages (defaults to the chat JID for 1:1). */
   senderJid?: string;
   pushName?: string;
-  /** Raw proto override (for media / reactions / edits). */
+  /**
+   * The message this one quotes. Delivered as the `contextInfo` a reply
+   * carries: the quoted id, its author's JID and a preview of its text.
+   */
+  replyTo?: { id: string; participant?: string; text?: string };
+  /** JIDs the text addresses by a platform mention. */
+  mentions?: string[];
+  /** Makes this a reaction to another message instead of a text. */
+  reaction?: { targetId: string; emoji: string };
+  /** Raw proto override (for media). Wins over every field above that shapes the content. */
   message?: proto.IMessage;
 }
+
+/** Something that happens on a linked account after its history arrived. */
+export type FakeLiveEvent =
+  | { kind: "message"; chatJid: string; message: FakeMsgSpec }
+  | { kind: "edit"; chatJid: string; id: string; text: string }
+  | { kind: "delete"; chatJid: string; id: string };
 
 export interface FakeChatSpec {
   jid: string;
@@ -308,6 +323,60 @@ export class FakeWhatsAppServer {
     // quiet-gap / settle timer to resolve to `interrupted`.
   }
 
+  // ───────────────────────────── live events ────────────────────────────────
+
+  /**
+   * Deliver a message in real time (`messages.upsert`, `notify`). The message
+   * joins the corpus, so a later history push carries it too.
+   */
+  deliver(chatJid: string, message: FakeMsgSpec): void {
+    const chat = this.chatFor(chatJid);
+    chat.messages = [...chat.messages.filter((m) => m.id !== message.id), message].sort(
+      (a, b) => a.ts - b.ts,
+    );
+    this.emitter.emit("messages.upsert", {
+      messages: [this.toWAMessage(chat, message)],
+      type: "notify",
+    });
+  }
+
+  /** Rewrite a message's text the way the sender's edit reaches a companion (`messages.update`). */
+  edit(chatJid: string, id: string, text: string): void {
+    const chat = this.chatFor(chatJid);
+    chat.messages = chat.messages.map((m) => (m.id === id ? { ...m, text } : m));
+    this.emitter.emit("messages.update", [
+      {
+        key: { remoteJid: chatJid, id },
+        update: { message: { editedMessage: { message: { conversation: text } } } },
+      },
+    ]);
+  }
+
+  /** Delete a message for everyone (`messages.update` with the revoke stub). */
+  delete(chatJid: string, id: string): void {
+    const chat = this.chatFor(chatJid);
+    chat.messages = chat.messages.filter((m) => m.id !== id);
+    this.emitter.emit("messages.update", [
+      { key: { remoteJid: chatJid, id }, update: { messageStubType: 1 } },
+    ]);
+  }
+
+  /** Apply one scripted live event. */
+  applyLive(event: FakeLiveEvent): void {
+    if (event.kind === "message") this.deliver(event.chatJid, event.message);
+    else if (event.kind === "edit") this.edit(event.chatJid, event.id, event.text);
+    else this.delete(event.chatJid, event.id);
+  }
+
+  private chatFor(jid: string): FakeChatSpec {
+    let chat = this.chats.get(jid);
+    if (!chat) {
+      chat = { jid, isGroup: jid.endsWith("@g.us"), messages: [] };
+      this.chats.set(jid, chat);
+    }
+    return chat;
+  }
+
   // ───────────────────────── group / community APIs ─────────────────────────
 
   private groupMetadata(jid: string): {
@@ -386,7 +455,35 @@ export class FakeWhatsAppServer {
       timestamp: m.ts,
       pushName: m.pushName,
       text: m.text,
-      message: m.message,
+      message: m.message ?? shapedContent(m),
     });
   }
+}
+
+/**
+ * The proto content of a reaction, a reply or a message with mentions.
+ * `undefined` for a plain text, which `makeWAMessage` builds itself.
+ */
+function shapedContent(m: FakeMsgSpec): proto.IMessage | undefined {
+  if (m.reaction) {
+    return { reactionMessage: { text: m.reaction.emoji, key: { id: m.reaction.targetId } } };
+  }
+  if (!m.replyTo && !m.mentions) return undefined;
+  return {
+    extendedTextMessage: {
+      text: m.text ?? "",
+      contextInfo: {
+        ...(m.replyTo
+          ? {
+              stanzaId: m.replyTo.id,
+              ...(m.replyTo.participant ? { participant: m.replyTo.participant } : {}),
+              ...(m.replyTo.text !== undefined
+                ? { quotedMessage: { conversation: m.replyTo.text } }
+                : {}),
+            }
+          : {}),
+        ...(m.mentions ? { mentionedJid: m.mentions } : {}),
+      },
+    },
+  };
 }

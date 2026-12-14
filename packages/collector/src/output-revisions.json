@@ -246,7 +246,7 @@
     "filters": {}
   },
   "whatsapp-messages": {
-    "revision": 1,
+    "revision": 2,
     "filters": {
       "extra.chatJid": 0,
       "people": 0

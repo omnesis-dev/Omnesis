@@ -315,6 +315,23 @@ export class WhatsAppMessagesSource {
         contactIndex,
       );
 
+      // Quoted messages that are not among the day's own are looked up in
+      // the archive, so a reply can name the day its parent sits in. A parent
+      // older than the cutoff has no document to point at.
+      const dayIds = new Set(filtered.map((message) => message.id));
+      const quotedIds = [
+        ...new Set(
+          filtered.flatMap((message) =>
+            message.quotedId && !dayIds.has(message.quotedId) ? [message.quotedId] : [],
+          ),
+        ),
+      ];
+      const quotedElsewhere = new Map(
+        [...this.store.locateMessages(chatJid, quotedIds)].filter(
+          ([, location]) => !cutoffTimestamp || location.timestamp >= cutoffTimestamp,
+        ),
+      );
+
       const doc = normalizeDayChat(
         chatJid,
         date,
@@ -326,6 +343,7 @@ export class WhatsAppMessagesSource {
         lidPhoneMap,
         contactIndex,
         vocabularyEnabled,
+        quotedElsewhere,
       );
 
       // Post-filter safety: skip documents whose sourceCreatedAt is before the cutoff
