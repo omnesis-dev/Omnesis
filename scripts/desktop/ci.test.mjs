@@ -462,7 +462,7 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
   expect(diagnostic.steps.find((step) => step.name === "Verify runner architecture").env).toEqual({
     EXPECTED_NODE_ARCH: "${{ matrix.arch }}",
   });
-  expect(diagnostic["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 40 || 20 }}");
+  expect(diagnostic["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 150 || 20 }}");
   expect(diagnostic).not.toHaveProperty("needs");
   expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
   expect(diagnostic).not.toHaveProperty("env");
@@ -592,6 +592,15 @@ node() { printf '{}\n'; }
     }
   },
 );
+
+test("an Intel external AX overrun fails a step instead of cancelling the desktop lane", () => {
+  const diagnostic = workflow.jobs["external-ax-control"];
+  const caps = diagnostic.steps.map((step) => step["timeout-minutes"]);
+  for (const cap of caps) expect(Number.isInteger(cap) && cap > 0).toBe(true);
+  const intelCap = Number(/x64' && (\d+) \|\|/u.exec(diagnostic["timeout-minutes"])?.[1]);
+  // Job setup and post-steps run outside every step cap; keep room for them.
+  expect(caps.reduce((sum, cap) => sum + cap, 0) + 15).toBeLessThanOrEqual(intelCap);
+});
 
 test("external AX result observation is always nonfatal and uses the retained result", () => {
   const steps = workflow.jobs["external-ax-control"].steps;
