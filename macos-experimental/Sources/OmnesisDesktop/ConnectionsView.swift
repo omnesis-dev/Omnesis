@@ -499,19 +499,17 @@ struct DesktopAssistantConsentForm: View {
     private func sourcePicker(direct: Bool) -> some View {
         DesktopAccessSourcePicker(
             sources: overview.sources.filter(\.available),
-            isAllowed: { authorization.allowedSources.contains($0) },
-            setAllowed: { id, allowed in
-                if allowed { authorization.allowedSources.insert(id) } else { authorization.allowedSources.remove(id) }
-            },
-            allowsFuture: authorization.includeFutureSources,
-            setFuture: { authorization.includeFutureSources = $0 },
-            allowAll: { authorization.allowAllSources(overview) },
-            blockAll: { authorization.blockAllSources() },
-            identifier: direct && authorization.separateFilters ? "assistant-direct-sources" : "assistant-sources",
+            isAllowed: { authorization[direct: direct].allowed.contains($0) },
+            setAllowed: { authorization[direct: direct].setAllowed($0, $1) },
+            allowsFuture: authorization[direct: direct].includeFuture,
+            setFuture: { authorization[direct: direct].includeFuture = $0 },
+            allowAll: { authorization[direct: direct].allowed = overview.availableSourceIds },
+            blockAll: { authorization[direct: direct].blockAll() },
+            identifier: direct && authorization.separateSources ? "assistant-direct-sources" : "assistant-sources",
             filters: .init(
                 context: context, levelId: "new", capability: direct ? "direct" : "answer",
                 enabled: overview.sourceFilters?.enabled == true,
-                policy: { authorization.selectedFilters(direct: direct).policy(sourceId: $0) },
+                policy: { authorization[direct: direct].filters.policy(sourceId: $0) },
                 change: { authorization.setFilter($1, sourceId: $0, direct: direct, requestID: requestID) }
             )
         )
@@ -559,12 +557,13 @@ struct DesktopAssistantConsentForm: View {
             }
             DesktopSection(title: "Which sources") {
                 if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
-                    Toggle("Choose filters separately for asking and reading", isOn: Binding(
-                        get: { authorization.separateFilters }, set: { authorization.setSeparateFilters($0) }
-                    ))
-                    .disabled(authorization.separateFilters && !authorization.filters.matches(authorization.directFilters))
+                    Toggle("Choose sources and filters separately for asking and reading", isOn: $authorization.separateSources)
+                    if authorization.separateSources {
+                        Text("Turn this off to apply the same sources and filters to reading as to asking.")
+                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    }
                 }
-                if authorization.allowAnswers && authorization.allowDirect && authorization.separateFilters {
+                if authorization.allowAnswers && authorization.allowDirect && authorization.separateSources {
                     Text("For asking questions")
                     sourcePicker(direct: false)
                     Text("For reading documents")
@@ -581,7 +580,7 @@ struct DesktopAssistantConsentForm: View {
                 DesktopActionButton(title: "Allow", workingTitle: "Allowing…", doneTitle: "Allowed", primary: true, showsFailure: false) {
                     try await decide(true)
                 }
-                .disabled(authorization.allowedSources.isEmpty || (!authorization.allowAnswers && !authorization.allowDirect))
+                .disabled(!authorization.hasSelectedSources)
                 .accessibilityIdentifier("assistant-allow")
             }
         }

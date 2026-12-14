@@ -270,6 +270,36 @@ final class DesktopAssistantAccessTests: XCTestCase {
         XCTAssertEqual(usage.levelDevices["l1"], 1)
     }
 
+    func testADeviceSharingTheLevelAlsoOffersAnAssistantOnlyChange() throws {
+        let overview = try decode(Self.overviewJSON(
+            principals: [Self.principal("a1", name: "Maya", level: "l1")],
+            levels: #"""
+            [{"id":"l1","name":"Research","revision":3,"rules":[{"capability":"answer",
+            "sources":{"mode":"all","sourceIds":[]},"release":{"mode":"unreviewed"}}],
+            "connectionCount":1,"createdAt":1,"updatedAt":1,"devices":[{"id":"d1","name":"Test integration","kind":"agent"}]}]
+            """#
+        ))
+        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
+        XCTAssertEqual(connection.sharers, ["Test integration"])
+        XCTAssertEqual(
+            DesktopAssistantPermissions.plan(connection, appliesToLevel: false, levels: overview.levels),
+            .ownLevel(principalId: "a1", expectedGrantRevision: 4, name: "Maya")
+        )
+        XCTAssertEqual(
+            DesktopAssistantPermissions.plan(connection, appliesToLevel: true, levels: overview.levels),
+            .level(id: "l1", expectedRevision: 3)
+        )
+    }
+
+    func testAnUnlistedLiveGrantStillMakesTheLevelShared() throws {
+        let overview = try decode(Self.overviewJSON(
+            principals: [Self.principal("a1", name: "Maya", level: "l1")],
+            levels: Self.soloLevels.replacingOccurrences(of: #""connectionCount":1"#, with: #""connectionCount":2"#)
+        ))
+        let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))
+        XCTAssertEqual(connection.sharers, ["one other connection"])
+    }
+
     func testSavingChangesTheLevelWhenNoOtherAssistantSharesIt() throws {
         let overview = try decode(Self.overviewJSON(principals: [Self.principal("a1", name: "Maya", level: "l1")], levels: Self.soloLevels))
         let connection = try XCTUnwrap(DesktopAssistantPermissions.connection("a1", in: overview))

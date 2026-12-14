@@ -97,7 +97,7 @@ final class DesktopAssistantPermissions {
         let principal: AccessPrincipalSummary
         let grant: AccessGrantSummary
         let level: AccessLevelSummary?
-        /// The other live assistants on the same level.
+        /// Other assistants and paired integrations affected by editing this level.
         let sharers: [String]
     }
 
@@ -114,11 +114,16 @@ final class DesktopAssistantPermissions {
         guard let principal = overview.principals.first(where: { $0.id == principalId && $0.revokedAt == nil }),
               let grant = principal.grants.first(where: { $0.revokedAt == nil }) else { return nil }
         let level = grant.levelId.flatMap { id in overview.levels.first { $0.id == id } }
-        let sharers = level.map { level in
-            overview.principals.filter { other in
+        let sharers: [String] = level.map { level in
+            var names = overview.principals.filter { other in
                 other.id != principalId && other.revokedAt == nil
                     && other.grants.contains { $0.revokedAt == nil && $0.levelId == level.id }
-            }.map(\.name).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            }.map(\.name)
+            // The gateway counts live interactive grants separately from device bindings.
+            let unnamed = level.connectionCount - names.count - 1
+            if unnamed > 0 { names.append(unnamed == 1 ? "one other connection" : "\(unnamed) other connections") }
+            names += level.devices?.map(\.name) ?? []
+            return names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         } ?? []
         return Connection(principal: principal, grant: grant, level: level, sharers: sharers)
     }

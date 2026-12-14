@@ -152,11 +152,69 @@ final class DesktopConnectionsTests: XCTestCase {
         XCTAssertNil(model.decision)
         model.allowAnswers = false
         model.allowDirect = true
-        model.allowedSources = ["fixture-source"]
+        model[direct: true].allowed = ["fixture-source"]
         var policy = ScopePolicy.empty(sourceId: "fixture-source", levelId: "new", capability: "direct")
         policy.rules[0].match = [.membership(field: "folder", id: "plans")]
         model.setFilter(policy, sourceId: "fixture-source", direct: true, requestID: try XCTUnwrap(model.requestID))
         try await model.decide(approve: true, requestID: XCTUnwrap(model.requestID), context: context, overview: overview)
+        XCTAssertEqual(model.decision, .approved)
+        XCTAssertNil(model.failure)
+    }
+
+    func testApprovalSeparatesSourcesFutureAccessAndFiltersForAnswerAndDirect() async throws {
+        let script = ScriptedDesktopHTTP { request in
+            if request.url?.path == "/admin/access/authorizations/lookup" { return Self.authorizationJSON() }
+            XCTAssertEqual(request.url?.path, "/admin/access/authorizations/approval-1/decision")
+            let selection = try XCTUnwrap(Self.body(request)["selection"] as? [String: Any])
+            let rules = try XCTUnwrap(selection["rules"] as? [[String: Any]])
+            XCTAssertEqual(rules.count, 2)
+            for (capability, mode, sourceId) in [("answer", "allowlist", "archive"), ("direct", "denylist", "library")] {
+                let rule = try XCTUnwrap(rules.first { $0["capability"] as? String == capability })
+                let boundary = try XCTUnwrap(rule["sources"] as? [String: Any])
+                XCTAssertEqual(boundary["mode"] as? String, mode)
+                // Answer allows just the archive. Direct excludes the archive and includes future accounts.
+                XCTAssertEqual(boundary["sourceIds"] as? [String], ["archive"])
+                let policies = try XCTUnwrap(rule["scopePolicies"] as? [[String: Any]])
+                XCTAssertEqual(policies.count, 1)
+                XCTAssertEqual(policies.first?["sourceId"] as? String, sourceId)
+                XCTAssertEqual(policies.first?["audience"] as? [String: String], ["accessLevel": "new", "capability": capability])
+            }
+            return #"{"request":{"status":"approved"}}"#
+        }
+        let fixture = try makeAPI(script: script)
+        defer { fixture.cleanup() }
+        var overview = AccessOverview(
+            principals: [], sources: [.init(id: "archive", name: "Archive"), .init(id: "library", name: "Library")], policyFamilies: []
+        )
+        overview.sourceFilters = try JSONDecoder().decode(AccessOverview.SourceFilters.self, from: Data(#"{"enabled":true}"#.utf8))
+        let model = DesktopAgentAuthorization(), context = DesktopAPIContext(api: fixture.api, id: 1)
+        model.code = "invented-code"
+        await model.requestLookup(context: context, overview: overview, expectedResource: Self.resource)?.value
+        let id = try XCTUnwrap(model.requestID)
+        model.allowDirect = true
+        model[direct: false].setAllowed("archive", true)
+        var answer = ScopePolicy.empty(sourceId: "archive", levelId: "new", capability: "answer")
+        answer.rules[0].match = [.membership(field: "labels", id: "reading")]
+        model.setFilter(answer, sourceId: "archive", direct: false, requestID: id)
+        model.separateSources = true
+        XCTAssertEqual(model[direct: true].filters.policies, [answer])
+        model[direct: true].blockAll()
+        XCTAssertFalse(model.hasSelectedSources)
+        await model.decide(approve: true, requestID: id, context: context, overview: overview)
+        XCTAssertEqual(script.requests.count, 1)
+        XCTAssertNil(model.decision)
+        model[direct: true].setAllowed("library", true)
+        model[direct: true].includeFuture = true
+        var direct = ScopePolicy.empty(sourceId: "library", levelId: "new", capability: "direct")
+        direct.rules[0].match = [.membership(field: "labels", id: "projects")]
+        model.setFilter(direct, sourceId: "library", direct: true, requestID: id)
+        model.separateSources = false
+        XCTAssertEqual(model[direct: true].allowed, ["archive"])
+        XCTAssertFalse(model[direct: true].includeFuture)
+        model.separateSources = true
+        XCTAssertEqual(model[direct: true].allowed, ["library"])
+        XCTAssertTrue(model.hasSelectedSources)
+        await model.decide(approve: true, requestID: id, context: context, overview: overview)
         XCTAssertEqual(model.decision, .approved)
         XCTAssertNil(model.failure)
     }
@@ -213,11 +271,19 @@ final class DesktopConnectionsTests: XCTestCase {
         await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
         let oldID = try XCTUnwrap(model.requestID)
         consent(model)
-        model.includeFutureSources = true
+        model[direct: false].includeFuture = true
+        model.separateSources = true
+        var policy = ScopePolicy.empty(sourceId: "fixture-source", levelId: "new", capability: "direct")
+        policy.rules[0].match = [.membership(field: "folder", id: "reports")]
+        model.setFilter(policy, sourceId: "fixture-source", direct: true, requestID: oldID)
         model.reviewedAnswers = false
         model.policyFamilyId = "invented-policy"
         model.code = "invented-code-b"
         assertNoConsent(model)
+        model.separateSources = true
+        XCTAssertTrue(model[direct: true].allowed.isEmpty)
+        XCTAssertFalse(model[direct: true].includeFuture)
+        XCTAssertTrue(model[direct: true].filters.policies.isEmpty)
         await model.requestLookup(context: context, overview: Self.authorizationOverview, expectedResource: Self.resource)?.value
         XCTAssertNotNil(model.failure)
         await model.decide(approve: true, requestID: oldID, context: context, overview: Self.authorizationOverview)
@@ -578,14 +644,16 @@ final class DesktopConnectionsTests: XCTestCase {
     private func consent(_ model: DesktopAgentAuthorization) {
         model.allowAnswers = false
         model.allowDirect = true
-        model.allowedSources = ["fixture-source"]
+        model[direct: true].allowed = ["fixture-source"]
     }
 
     private func assertNoConsent(_ model: DesktopAgentAuthorization, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertNil(model.request, file: file, line: line)
         XCTAssertNil(model.requestID, file: file, line: line)
-        XCTAssertTrue(model.allowedSources.isEmpty, file: file, line: line)
-        XCTAssertFalse(model.includeFutureSources, file: file, line: line)
+        XCTAssertFalse(model.separateSources, file: file, line: line)
+        XCTAssertTrue(model[direct: false].allowed.isEmpty, file: file, line: line)
+        XCTAssertFalse(model[direct: false].includeFuture, file: file, line: line)
+        XCTAssertTrue(model[direct: false].filters.policies.isEmpty, file: file, line: line)
         XCTAssertFalse(model.allowDirect, file: file, line: line)
         XCTAssertTrue(model.allowAnswers, file: file, line: line)
         XCTAssertTrue(model.reviewedAnswers, file: file, line: line)

@@ -113,10 +113,16 @@ struct DesktopAccessSourcePicker: View {
             }
             .buttonStyle(DesktopButtonStyle())
             .disabled(actions.context == nil)
-            .accessibilityLabel("Filter \(store.sourceIdentity(source.id).name), \(label)")
+            .accessibilityLabel("Filter \(accountLabel(source)), \(label)")
             .accessibilityIdentifier("\(identifier)-filter-\(source.id)")
             .padding(.trailing, DesktopDesignTokens.Space.medium)
         }
+    }
+
+    private func accountLabel(_ source: AccessSourceInstance) -> String {
+        let duplicate = sources.contains { $0.id != source.id && $0.name == source.name }
+        let name = duplicate ? "\(source.name) · \(source.id)" : source.name
+        return source.available ? name : "\(name) · Disconnected"
     }
 
     private func row(_ source: AccessSourceInstance) -> some View {
@@ -124,7 +130,7 @@ struct DesktopAccessSourcePicker: View {
         return Toggle(isOn: Binding(get: { isAllowed(source.id) }, set: { setAllowed(source.id, $0) })) {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 DesktopIdentityIcon(art: identity.art, size: 22)
-                Text(identity.name).font(DesktopDesignTokens.Typography.body).lineLimit(1)
+                Text(accountLabel(source)).font(DesktopDesignTokens.Typography.body).lineLimit(2).help(accountLabel(source))
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
