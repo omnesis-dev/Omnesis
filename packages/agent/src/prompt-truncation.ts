@@ -47,7 +47,7 @@ export function promptTokenFloor(text: string): number {
 }
 /** A chat-completions message as far as its prompt text is concerned. */
 export interface PromptMessageText {
-  content: string | null;
+  content: string | ReadonlyArray<{ type: string; text?: string }> | null;
   tool_calls?: ReadonlyArray<{ function: { name: string; arguments: string } }>;
   reasoning_content?: string;
 }
@@ -66,7 +66,13 @@ export interface PromptMessageText {
 export function promptText(messages: ReadonlyArray<PromptMessageText>): string {
   const parts: string[] = [];
   for (const m of messages) {
-    if (m.content) parts.push(m.content);
+    if (typeof m.content === "string") {
+      if (m.content) parts.push(m.content);
+    } else if (Array.isArray(m.content)) {
+      for (const item of m.content) {
+        if (item.type === "text" && item.text) parts.push(item.text);
+      }
+    }
     if (m.reasoning_content) parts.push(m.reasoning_content);
     for (const call of m.tool_calls ?? []) parts.push(call.function.name, call.function.arguments);
   }

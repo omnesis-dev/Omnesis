@@ -1649,13 +1649,10 @@ export function convertToolsToMcp(
 
 /** The turn's user message: the replayed transcript, plus inline images. */
 export function claudeCodeUserContent(input: TurnInput): Array<Record<string, unknown>> {
-  return [
-    {
-      type: "text",
-      text: renderTranscriptUserInput(input.history, input.userMessage, {
-        timeZone: input.timeZone,
-      }),
-    },
+  const renderedText = renderTranscriptUserInput(input.history, input.userMessage, {
+    timeZone: input.timeZone,
+  });
+  const mediaBlocks: Array<Record<string, unknown>> = [
     ...(input.images ?? []).flatMap(({ url }): Array<Record<string, unknown>> => {
       const match = /^data:([^;,]+);base64,(.*)$/s.exec(url);
       if (match) {
@@ -1665,7 +1662,21 @@ export function claudeCodeUserContent(input: TurnInput): Array<Record<string, un
       }
       return /^https?:\/\//.test(url) ? [{ type: "image", source: { type: "url", url } }] : [];
     }),
+    ...(input.attachments ?? [])
+      .filter((att) => att.modality === "image")
+      .map((att): Record<string, unknown> => ({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: att.mimeType,
+          data: Buffer.from(att.bytes).toString("base64"),
+        },
+      })),
   ];
+  if (renderedText.length === 0 && mediaBlocks.length > 0) {
+    return mediaBlocks;
+  }
+  return [{ type: "text", text: renderedText }, ...mediaBlocks];
 }
 
 /** The text a tool result reaches the model as, within the CLI's tool-output limits. */

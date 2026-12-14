@@ -28,6 +28,7 @@
  */
 
 import type { z } from "zod";
+import type { AskAttachmentModality } from "@omnesis/core/models";
 
 import type { AgentEvent, DocRef, RateLimitPatience, ToolResult } from "@omnesis/core";
 
@@ -162,8 +163,29 @@ export type ChatMessage =
   | { role: "user"; parts: ReadonlyArray<UserPart> }
   | { role: "assistant"; parts: ReadonlyArray<AssistantPart> };
 
+/** Lightweight attachment metadata persisted in conversation history and sent over SSE. */
+export interface UserAttachmentPart {
+  kind: "attachment";
+  attachmentId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  modality: AskAttachmentModality;
+}
+
+/** Hydrated attachment bytes passed to a backend for wire serialization. */
+export interface ResolvedTurnAttachment {
+  attachmentId: string;
+  filename: string;
+  mimeType: string;
+  modality: AskAttachmentModality;
+  bytes: Uint8Array;
+}
+
 export type UserPart =
-  { kind: "text"; text: string } | { kind: "tool_result"; toolCallId: string; result: ToolResult };
+  | { kind: "text"; text: string }
+  | UserAttachmentPart
+  | { kind: "tool_result"; toolCallId: string; result: ToolResult };
 
 export type AssistantPart =
   | { kind: "text"; text: string }
@@ -362,6 +384,10 @@ export interface TurnInput {
   modelNote?: string;
   /** Inline image inputs for vision-capable backends; callers check model support. */
   images?: ReadonlyArray<{ url: string }>;
+  /** Hydrated user attachments for the current turn; callers check model + backend support. */
+  attachments?: ReadonlyArray<ResolvedTurnAttachment>;
+  /** Optional resolver to hydrate historical `UserAttachmentPart` entries when replaying history. */
+  resolveAttachment?: (attachmentId: string) => ResolvedTurnAttachment | null;
   /** Tool handles the model may invoke. */
   tools: ReadonlyArray<ToolHandle>;
   /** Single-shot callers need the completed answer, excluding progress commentary. */

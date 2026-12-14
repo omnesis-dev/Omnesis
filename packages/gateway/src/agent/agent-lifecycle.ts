@@ -34,6 +34,10 @@ import {
   type ResolvedAssignment,
   type Logger,
 } from "@omnesis/core";
+import {
+  DISABLED_ASK_ATTACHMENT_CAPABILITIES,
+  resolveAskAttachmentCapabilities,
+} from "@omnesis/core/models";
 import { CONFIG_DEFAULTS, type AgentKnowledgeMode } from "@omnesis/config";
 import { SCOPE_ADMIN } from "@omnesis/types";
 import { labFeatureEnabled } from "../lab/store.js";
@@ -72,6 +76,7 @@ import {
   renderSourceRestrictedAnswerSection,
   rendersTimeline,
 } from "./system-prompt.js";
+import type { AskAttachmentStore } from "./attachment-store.js";
 import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
 import type { AnswerHistoryReads } from "../privacy/context-reads.js";
 import type {
@@ -84,7 +89,11 @@ import type { ConversationNotification } from "./conversation-notifier.js";
 import type { WatchDefinition } from "@omnesis/watch";
 import type { PreflightOutcome } from "../watch/preflight.js";
 import type { AuthorWatchDeps } from "../watch/authoring.js";
-import type { AnthropicCatalogEntry, ModelTokenLimits } from "@omnesis/core/models";
+import type {
+  AnthropicCatalogEntry,
+  ModelTokenLimits,
+  AskAttachmentCapabilities,
+} from "@omnesis/core/models";
 import type { FsConversationStore } from "./conversation-store.js";
 import type { DeviceWsServer } from "../ws.js";
 import type { SyncStatusRegistry } from "../sync-status.js";
@@ -118,6 +127,10 @@ export interface AgentServiceDeps {
   writeGate: WriteGate;
   wsServer: DeviceWsServer;
   conversationStore: FsConversationStore;
+  /** Encrypted store for Ask conversation attachments. Optional. */
+  attachmentStore?: AskAttachmentStore;
+  /** Effective Ask attachment capabilities for the active model/backend. */
+  attachmentCapabilities?: AskAttachmentCapabilities;
   /** Read handle on index.db, where chunk embeddings live. Optional. */
   indexDb?: Database.Database;
   /** Whether a watch that notifies the operator's phones can currently reach one. */
@@ -401,6 +414,31 @@ export interface SubagentCaps {
   treeTokenBudget?: number;
 }
 
+export function computeAskAttachmentCapabilities(
+  resolved: ResolvedAssignment,
+  hasStore: boolean,
+): AskAttachmentCapabilities {
+  if (!hasStore) return DISABLED_ASK_ATTACHMENT_CAPABILITIES;
+  switch (resolved.kind) {
+    case "anthropic":
+      return resolveAskAttachmentCapabilities(["text", "image", "pdf"], "anthropic");
+    case "http": {
+      const inputModalities =
+        resolved.modelModalities?.input ?? resolved.modelControls?.modalities?.input;
+      const backendKind = resolved.protocol === "responses" ? "http-responses" : "http-chat";
+      return resolveAskAttachmentCapabilities(inputModalities, backendKind);
+    }
+    case "codex":
+      return resolveAskAttachmentCapabilities(["text", "image"], "codex");
+    case "claude-code":
+      return resolveAskAttachmentCapabilities(["text", "image"], "claude-code");
+    case "replay":
+      return resolveAskAttachmentCapabilities(["text", "image", "pdf", "audio", "video"], "replay");
+    default:
+      return DISABLED_ASK_ATTACHMENT_CAPABILITIES;
+  }
+}
+
 export function createAgentService(
   deps: AgentServiceDeps,
   backendFactory: (role: CapabilityRole) => ChatBackend | null,
@@ -479,6 +517,8 @@ export function createAgentService(
     labEnabled: (id) => labFeatureEnabled(db, id),
     backendFactory,
     useBrainKnowledgeMode,
+    attachmentStore: deps.attachmentStore,
+    attachmentCapabilities: deps.attachmentCapabilities,
     namedPagesNote: knowledgeReads ? (message) => namedPagesNote(db, message) : undefined,
     ports: createGatewayAgentPorts(deps),
     // Function form so today's date, the live analytics catalog, and the
@@ -618,6 +658,8 @@ export interface AgentLifecycleDeps {
   writeGate: WriteGate;
   wsServer: DeviceWsServer;
   conversationStore: FsConversationStore;
+  /** Encrypted store for Ask conversation attachments. Optional. */
+  attachmentStore?: AskAttachmentStore;
   /** Shared policy authority used by every release path in this gateway process. */
   privacyPolicyStore?: PrivacyPolicyStore;
   /** Forwarded to the watch port — whether a push can currently be delivered. */
@@ -838,7 +880,10 @@ export class AgentLifecycle {
       const removed = store.deleteForRetention
         ? await store.deleteForRetention(candidate.id)
         : await store.delete(candidate.id);
-      if (removed) await this.conversationReadState.forget([candidate.id]);
+      if (removed) {
+        this.deps.attachmentStore?.deleteForConversation(candidate.id);
+        await this.conversationReadState.forget([candidate.id]);
+      }
       return removed
         ? { state: "removed", bytesEstimate: candidate.bytesEstimate }
         : { state: "protected", reason: "already-removed" };
@@ -888,6 +933,7 @@ export class AgentLifecycle {
             break;
           }
           if (await store.deleteForRetention(candidate.id)) {
+            this.deps.attachmentStore?.deleteForConversation(candidate.id);
             deleted += 1;
             forgotten.push(candidate.id);
           }
@@ -942,6 +988,7 @@ export class AgentLifecycle {
    */
   private agentServiceStabilityTail: Promise<void> = Promise.resolve();
   private privacySweepTimer: ReturnType<typeof setInterval> | null = null;
+  private attachmentSweepTimer: ReturnType<typeof setInterval> | null = null;
   private privacyStateRecovered = false;
 
   constructor(private readonly deps: AgentLifecycleDeps) {
@@ -985,10 +1032,12 @@ export class AgentLifecycle {
         exchangeReads: deps.privacyExchangeReads,
       }),
       disabledReason: undefined,
+      attachmentStore: deps.attachmentStore,
       agentConfig: {
         backend: deps.inferenceRegistry.resolve("agent").kind,
         enabled: false,
         disabledReason: undefined,
+        attachments: DISABLED_ASK_ATTACHMENT_CAPABILITIES,
       },
       // Re-resolve the agent assignment on every call so the chat-header
       // model name tracks live config (e.g. after a model swap) without
@@ -1044,6 +1093,11 @@ export class AgentLifecycle {
         writeGate: this.deps.writeGate,
         wsServer: this.deps.wsServer,
         conversationStore: this.deps.conversationStore,
+        attachmentStore: this.deps.attachmentStore,
+        attachmentCapabilities: computeAskAttachmentCapabilities(
+          this.deps.inferenceRegistry.resolve("agent"),
+          Boolean(this.deps.attachmentStore),
+        ),
         indexDb: this.deps.indexDb,
         isApnsConfigured: this.deps.isApnsConfigured,
         getWatchAuthoring: this.deps.getWatchAuthoring,
@@ -1361,7 +1415,28 @@ export class AgentLifecycle {
       enabled: !!agentService,
       disabledReason: agentDisabledReason,
       disabledCode: this.routeDeps.disabledCode,
+      attachments: agentService
+        ? computeAskAttachmentCapabilities(
+            inferenceRegistry.resolve("agent"),
+            Boolean(this.deps.attachmentStore),
+          )
+        : DISABLED_ASK_ATTACHMENT_CAPABILITIES,
     };
+    if (this.deps.attachmentStore && !this.attachmentSweepTimer) {
+      this.attachmentSweepTimer = setInterval(
+        () => {
+          try {
+            this.deps.attachmentStore?.pruneStaleStaged(60 * 60 * 1000);
+          } catch (err) {
+            this.deps.log.warn(
+              `Ask attachment sweep failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        15 * 60 * 1000,
+      );
+      this.attachmentSweepTimer.unref();
+    }
   }
 
   /** Serialise swaps so two overlapping assignment changes can't interleave. */
@@ -1613,6 +1688,9 @@ export class AgentLifecycle {
       enabled: !!newService,
       disabledReason: newReason,
       disabledCode: this.routeDeps.disabledCode,
+      attachments: newService
+        ? computeAskAttachmentCapabilities(resolved, Boolean(this.deps.attachmentStore))
+        : DISABLED_ASK_ATTACHMENT_CAPABILITIES,
     };
 
     this.deps.wsEventHandler.attachAgentService(newService);
@@ -1625,6 +1703,10 @@ export class AgentLifecycle {
     if (this.privacySweepTimer) {
       clearInterval(this.privacySweepTimer);
       this.privacySweepTimer = null;
+    }
+    if (this.attachmentSweepTimer) {
+      clearInterval(this.attachmentSweepTimer);
+      this.attachmentSweepTimer = null;
     }
     // Tear down the agent harness — clears idle-eviction timers and aborts
     // in-flight turns so shutdown doesn't wait on a long model call.

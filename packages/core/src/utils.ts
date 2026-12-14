@@ -121,6 +121,12 @@ export const GATEWAY_PREVIEW_STORE_FILE = "previews.db";
  */
 export const PREVIEW_STORE_SCHEMA_VERSION = 1;
 
+/** Filename for the encrypted Ask attachment store beside `omnesis.db`. */
+export const GATEWAY_ASK_ATTACHMENTS_STORE_FILE = "ask-attachments.db";
+
+/** Schema generation for `ask-attachments.db`, stamped in its `user_version`. */
+export const ASK_ATTACHMENTS_STORE_SCHEMA_VERSION = 1;
+
 /** The operator's standing instructions to the agent, in the config directory. */
 export const OPERATOR_INSTRUCTIONS_FILENAME = "OMNESIS.md";
 

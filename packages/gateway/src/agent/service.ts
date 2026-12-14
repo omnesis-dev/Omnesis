@@ -22,6 +22,11 @@
  */
 
 import {
+  AskAttachmentNotFoundError,
+  AskAttachmentOwnershipError,
+  type AskAttachmentStore,
+} from "./attachment-store.js";
+import {
   clipTitle,
   deriveTitle,
   originAnchor,
@@ -67,6 +72,18 @@ import {
   buildEvidencePacket,
   type DeepResearchResult,
 } from "./deep-research.js";
+import type { AskAttachmentCapabilities } from "@omnesis/core/models";
+import type {
+  ResolvedTurnAttachment,
+  UserAttachmentPart,
+  ChatBackend,
+  ChatMessage,
+  DocumentPort,
+  SubagentPort,
+  ToolCaller,
+  ToolHandle,
+  ToolPorts,
+} from "@omnesis/agent";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 import type { ConversationRetentionCandidate } from "./conversation-retention.js";
 import type { HistoryCleanupOutcome } from "../storage/history-cleanup-types.js";
@@ -107,13 +124,6 @@ import {
   PlanStore,
   SubagentPortError,
   UnknownSpecialistError,
-  type ChatBackend,
-  type ChatMessage,
-  type DocumentPort,
-  type SubagentPort,
-  type ToolCaller,
-  type ToolHandle,
-  type ToolPorts,
 } from "@omnesis/agent";
 import { observeSessionForAnswerProfile, type AnswerProfiler } from "../privacy/answer-profile.js";
 import { AnswerCitationCollector } from "../privacy/answer-citations.js";
@@ -234,6 +244,10 @@ export interface AgentServiceDeps {
   ports: ToolPorts;
   /** Fixed for this service; changing the config requires a restart. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
+  /** Encrypted attachment store for Ask media uploads. */
+  attachmentStore?: AskAttachmentStore;
+  /** Effective Ask attachment capabilities for the active `agent` model/backend. */
+  attachmentCapabilities?: AskAttachmentCapabilities;
   /**
    * A model-only note for a conversation turn whose message names maintained
    * pages, telling the agent to open them first; empty when none is named.
@@ -943,6 +957,8 @@ export class AgentService {
   private readonly maxListenersPerCaller: number;
   private readonly maxBufferedEvents: number;
   private readonly store: ConversationStore | undefined;
+  private readonly attachmentStore: AskAttachmentStore | undefined;
+  private readonly attachmentCapabilities: AskAttachmentCapabilities | undefined;
   private readonly recordSpend: AgentSpendRecorder | undefined;
   private readonly ensureConversationEvidence: AgentServiceDeps["ensureConversationEvidence"];
   private readonly onTurnComplete: ((sessionId: string) => void) | undefined;
@@ -1100,6 +1116,8 @@ export class AgentService {
   }
 
   constructor(deps: AgentServiceDeps) {
+    this.attachmentStore = deps.attachmentStore;
+    this.attachmentCapabilities = deps.attachmentCapabilities;
     this.labEnabled = deps.labEnabled ?? ((id) => id === "tasks" || experimentalVisible());
     this.controls = new ConversationControls({
       state: (id) => {
@@ -2132,6 +2150,7 @@ export class AgentService {
         await this.onConversationDeleted(id);
       }
       deleted = (await this.store.delete(id)) || existedLive;
+      this.attachmentStore?.deleteForConversation(id);
       if (deleted) await this.forgetReadState([id]);
       return deleted;
     } finally {
@@ -2186,7 +2205,10 @@ export class AgentService {
     const removed = this.store.deleteForRetention
       ? await this.store.deleteForRetention(id)
       : await this.store.delete(id);
-    if (removed) await this.forgetReadState([id]);
+    if (removed) {
+      this.attachmentStore?.deleteForConversation(id);
+      await this.forgetReadState([id]);
+    }
     return removed
       ? { state: "removed", bytesEstimate }
       : { state: "protected", reason: "already-removed" };
@@ -2249,6 +2271,7 @@ export class AgentService {
           ? await this.store.deleteForRetention(summary.id)
           : await this.store.delete(summary.id);
         if (removed) {
+          this.attachmentStore?.deleteForConversation(summary.id);
           deleted += 1;
           forgotten.push(summary.id);
         }
@@ -2816,6 +2839,7 @@ export class AgentService {
       acceptedSubmission?: boolean;
       spokenContext?: string;
       submissionIds?: string[];
+      attachmentIds?: string[];
     } = {},
   ): { messageId: string; userMessageId: string } {
     this.assertConversationAdmission();
@@ -2884,12 +2908,14 @@ export class AgentService {
         text,
         opts.notifyAfterMs,
         opts.submissionIds,
+        opts.attachmentIds,
       );
       this.clearAnsweredClarification(entry, answeredClarificationId);
       return result;
     }
     const { messageId, userMessageId, completion } = this.startMessage(callerId, sessionId, text, {
       submissionIds: opts.submissionIds,
+      ...(opts.attachmentIds?.length ? { attachmentIds: opts.attachmentIds } : {}),
       ...(opts.spokenContext ? { modelNote: voiceTranscriptModelNote(opts.spokenContext) } : {}),
     });
     // The streaming command returns immediately; event subscribers receive the
@@ -2934,6 +2960,7 @@ export class AgentService {
     text: string,
     notifyAfterMs: number,
     submissionIds?: string[],
+    attachmentIds?: string[],
   ): { messageId: string; userMessageId: string } {
     const entry = this.requireSession(sessionId);
     const acceptedAt = Date.now();
@@ -2965,7 +2992,10 @@ export class AgentService {
     const entryForBudget = this.sessions.get(sessionId);
     if (entryForBudget) entryForBudget.meta.notificationSatisfied = true;
     try {
-      started = this.startMessage(callerId, sessionId, text, { submissionIds });
+      started = this.startMessage(callerId, sessionId, text, {
+        submissionIds,
+        ...(attachmentIds?.length ? { attachmentIds } : {}),
+      });
     } catch (err) {
       unsubscribe();
       if (entryForBudget) delete entryForBudget.meta.notificationSatisfied;
@@ -3352,9 +3382,73 @@ export class AgentService {
       spendMechanism?: string;
       modelNote?: string;
       submissionIds?: string[];
+      attachmentIds?: string[];
     } = {},
   ): { messageId: string; userMessageId: string; completion: Promise<void> } {
     return this.startSessionTurn(callerId, sessionId, text, opts);
+  }
+
+  private resolveTurnAttachments(
+    sessionId: string,
+    attachmentIds?: readonly string[],
+  ): { parts: UserAttachmentPart[]; resolved: ResolvedTurnAttachment[] } {
+    if (!attachmentIds || attachmentIds.length === 0) return { parts: [], resolved: [] };
+    if (!this.attachmentStore || !this.attachmentCapabilities?.enabled) {
+      throw new AgentError(
+        "attachments_unsupported",
+        "The active agent model does not support file attachments.",
+      );
+    }
+    if (attachmentIds.length > this.attachmentCapabilities.maxFiles) {
+      throw new AgentError(
+        "invalid_attachment",
+        `At most ${this.attachmentCapabilities.maxFiles} attachments can be sent per message.`,
+      );
+    }
+    let claimed;
+    try {
+      claimed = this.attachmentStore.claimForConversation(attachmentIds, sessionId);
+    } catch (err) {
+      if (err instanceof AskAttachmentNotFoundError || err instanceof AskAttachmentOwnershipError) {
+        throw new AgentError("invalid_attachment", err.message);
+      }
+      throw err;
+    }
+    const allowed = new Set<string>(this.attachmentCapabilities.modalities);
+    for (const meta of claimed) {
+      if (!allowed.has(meta.modality)) {
+        throw new AgentError(
+          "attachments_unsupported",
+          `The active agent model does not support ${meta.modality} attachments.`,
+        );
+      }
+    }
+    const hydrated = this.attachmentStore.getManyForConversation(
+      sessionId,
+      claimed.map((m) => m.id),
+    );
+    const parts: UserAttachmentPart[] = [];
+    const resolved: ResolvedTurnAttachment[] = [];
+    for (const meta of claimed) {
+      const full = hydrated.get(meta.id);
+      if (!full) throw new AgentError("invalid_attachment", `Attachment not found: ${meta.id}`);
+      parts.push({
+        kind: "attachment",
+        attachmentId: meta.id,
+        filename: meta.filename,
+        mimeType: meta.mimeType,
+        sizeBytes: meta.byteLength,
+        modality: meta.modality,
+      });
+      resolved.push({
+        attachmentId: meta.id,
+        filename: meta.filename,
+        mimeType: meta.mimeType,
+        modality: meta.modality,
+        bytes: full.bytes,
+      });
+    }
+    return { parts, resolved };
   }
 
   private startSessionTurn(
@@ -3369,6 +3463,7 @@ export class AgentService {
       backend?: ChatBackend;
       owner?: symbol;
       submissionIds?: string[];
+      attachmentIds?: string[];
     } = {},
   ): { messageId: string; userMessageId: string; completion: Promise<void> } {
     this.assertConversationAdmission();
@@ -3436,10 +3531,32 @@ export class AgentService {
           `named pages note failed for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      const turnAttachments = this.resolveTurnAttachments(sessionId, opts.attachmentIds);
+      const attachmentStore = this.attachmentStore;
+      const resolveAttachment = attachmentStore
+        ? (attachmentId: string): ResolvedTurnAttachment | null => {
+            const loaded = attachmentStore.getForConversation(sessionId, attachmentId);
+            if (!loaded) return null;
+            return {
+              attachmentId: loaded.id,
+              filename: loaded.filename,
+              mimeType: loaded.mimeType,
+              modality: loaded.modality,
+              bytes: loaded.bytes,
+            };
+          }
+        : undefined;
       started = entry.session.send(text, {
         signal: opts.signal,
         ...(opts.backend ? { backend: opts.backend } : {}),
         submissionIds: opts.submissionIds,
+        ...(turnAttachments.parts.length > 0
+          ? {
+              attachments: turnAttachments.parts,
+              resolvedAttachments: turnAttachments.resolved,
+            }
+          : {}),
+        ...(resolveAttachment ? { resolveAttachment } : {}),
         ...(modelNote ? { modelNote } : {}),
       });
     } catch (err) {
@@ -4022,6 +4139,7 @@ export class AgentService {
         spokenContext: submission.spokenContext,
         acceptedSubmission: true,
         submissionIds,
+        ...(submission.attachmentIds?.length ? { attachmentIds: submission.attachmentIds } : {}),
       });
       messageId = started.messageId;
       if (mutationBatch) mutationBatch.messageId = messageId;
@@ -4863,7 +4981,10 @@ export function paginateVisibleConversationMessages(
 }
 
 function startsConversationTurn(message: ChatMessage): boolean {
-  return message.role === "user" && message.parts.some((part) => part.kind === "text");
+  return (
+    message.role === "user" &&
+    message.parts.some((part) => part.kind === "text" || part.kind === "attachment")
+  );
 }
 
 export interface ConversationListSnapshot {

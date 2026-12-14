@@ -653,19 +653,27 @@ export class CodexAppServerRuntime {
       if (signal?.aborted) abort();
 
       if (!state.completed) {
+        const renderedText = renderTranscriptUserInput(input.history, input.userMessage, {
+          timeZone: input.timeZone,
+        });
+        const imageItems = [
+          ...(input.images ?? []).map(({ url }) => ({ type: "image", url })),
+          ...(input.attachments ?? [])
+            .filter((att) => att.modality === "image")
+            .map((att) => ({
+              type: "image",
+              url: `data:${att.mimeType};base64,${Buffer.from(att.bytes).toString("base64")}`,
+            })),
+        ];
+        const turnInputItems =
+          renderedText.length === 0 && imageItems.length > 0
+            ? imageItems
+            : [{ type: "text", text: renderedText }, ...imageItems];
         const turnResult = await client.request(
           "turn/start",
           {
             threadId,
-            input: [
-              {
-                type: "text",
-                text: renderTranscriptUserInput(input.history, input.userMessage, {
-                  timeZone: input.timeZone,
-                }),
-              },
-              ...(input.images ?? []).map(({ url }) => ({ type: "image", url })),
-            ],
+            input: turnInputItems,
             approvalPolicy: "never",
             approvalsReviewer: "user",
             sandboxPolicy: { type: "readOnly", networkAccess: false },

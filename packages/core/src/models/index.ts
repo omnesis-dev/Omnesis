@@ -44,6 +44,29 @@ export type {
 } from "./model-behavior.js";
 
 export type {
+  AskAttachmentModality,
+  ModelInputModality,
+  ModelModalityOverride,
+  AskAttachmentCapabilities,
+  AskAttachmentBackendKind,
+} from "./ask-attachments.js";
+
+export {
+  ASK_ATTACHMENT_MODALITIES,
+  ASK_ATTACHMENT_MAX_FILES,
+  ASK_ATTACHMENT_MAX_BYTES_PER_FILE,
+  ASK_ATTACHMENT_MIME_BY_MODALITY,
+  DISABLED_ASK_ATTACHMENT_CAPABILITIES,
+  normalizeAttachmentMimeType,
+  modalityForMimeType,
+  mimeTypesForModalities,
+  backendSupportedAttachmentModalities,
+  resolveAskAttachmentCapabilities,
+  verifyAttachmentMagicBytes,
+  openAiAudioFormatForMimeType,
+} from "./ask-attachments.js";
+
+export type {
   EmbedCapability,
   CompleteCapability,
   TranscribeCapability,

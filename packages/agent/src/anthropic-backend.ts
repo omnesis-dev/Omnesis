@@ -81,6 +81,7 @@ import type {
   ChatBackend,
   ChatMessage,
   ReasoningBound,
+  ResolvedTurnAttachment,
   ToolHandle,
   TurnInput,
   UserPart,
@@ -279,8 +280,23 @@ export class AnthropicBackend implements ChatBackend {
     }));
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
 
-    const messages: MessageParam[] = convertHistoryToAnthropic(input.history, { timeZone });
-    messages.push({ role: "user", content: input.userMessage });
+    const messages: MessageParam[] = convertHistoryToAnthropic(
+      input.history,
+      { timeZone },
+      input.resolveAttachment,
+    );
+    if (input.attachments?.length) {
+      const currentBlocks: ContentBlockParam[] = [];
+      if (input.userMessage.length > 0) {
+        currentBlocks.push({ type: "text", text: input.userMessage });
+      }
+      for (const att of input.attachments) {
+        currentBlocks.push(attachmentToAnthropicBlock(att));
+      }
+      messages.push({ role: "user", content: currentBlocks });
+    } else {
+      messages.push({ role: "user", content: input.userMessage });
+    }
 
     // Start pessimistic: a stream that never emits `message_delta` (e.g. the
     // SDK throws before any output) maps to stopReason "error" rather than
@@ -1073,11 +1089,14 @@ export function supportsAdaptiveThinking(model: string): boolean {
 export function convertHistoryToAnthropic(
   history: ReadonlyArray<ChatMessage>,
   serialization: ToolResultSerializationOptions = {},
+  resolveAttachment?: (attachmentId: string) => ResolvedTurnAttachment | null,
 ): MessageParam[] {
   const out: MessageParam[] = [];
   for (const msg of history) {
     if (msg.role === "user") {
-      const content: ContentBlockParam[] = msg.parts.map((p) => convertUserPart(p, serialization));
+      const content: ContentBlockParam[] = msg.parts.map((p) =>
+        convertUserPart(p, serialization, resolveAttachment),
+      );
       out.push({ role: "user", content });
     } else {
       const content: ContentBlockParam[] = [];
@@ -1095,11 +1114,55 @@ export function convertHistoryToAnthropic(
   return out;
 }
 
+function attachmentToAnthropicBlock(att: ResolvedTurnAttachment): ContentBlockParam {
+  const data = Buffer.from(att.bytes).toString("base64");
+  if (
+    att.modality === "image" &&
+    (att.mimeType === "image/png" ||
+      att.mimeType === "image/jpeg" ||
+      att.mimeType === "image/webp" ||
+      att.mimeType === "image/gif")
+  ) {
+    return {
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: att.mimeType,
+        data,
+      },
+    };
+  }
+  if (att.modality === "pdf" && att.mimeType === "application/pdf") {
+    return {
+      type: "document",
+      source: {
+        type: "base64",
+        media_type: "application/pdf",
+        data,
+      },
+      title: att.filename,
+    };
+  }
+  return {
+    type: "text",
+    text: `[Attached ${att.modality}: ${att.filename} (${att.mimeType})]`,
+  };
+}
+
 function convertUserPart(
   part: UserPart,
   serialization: ToolResultSerializationOptions,
+  resolveAttachment?: (attachmentId: string) => ResolvedTurnAttachment | null,
 ): ContentBlockParam {
   if (part.kind === "text") return { type: "text", text: part.text };
+  if (part.kind === "attachment") {
+    const resolved = resolveAttachment?.(part.attachmentId);
+    if (resolved) return attachmentToAnthropicBlock(resolved);
+    return {
+      type: "text",
+      text: `[Attachment unavailable: ${part.filename} (${part.mimeType})]`,
+    };
+  }
   return {
     type: "tool_result",
     tool_use_id: part.toolCallId,

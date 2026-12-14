@@ -80,15 +80,27 @@ import {
   retryHttpOutputBudget,
 } from "./http-output-budget.js";
 import type { ModelTokenLimits, ModelControls, ModelBehaviorValues } from "@omnesis/core/models";
-import type { ChatBackend, ChatMessage, ToolHandle, TurnInput } from "./backend.js";
+import type {
+  ChatBackend,
+  ChatMessage,
+  ResolvedTurnAttachment,
+  ToolHandle,
+  TurnInput,
+} from "./backend.js";
 
 const log = createLogger("agent:http-responses");
 
 // ─── Responses wire types (subset we build / consume) ────────────────────
 
+type ResponsesUserContentPart =
+  | { type: "input_text"; text: string }
+  | { type: "input_image"; image_url: string }
+  | { type: "input_file"; filename: string; file_data: string };
+
 /** An input item sent to the Responses API. */
 type ResponsesInputItem =
-  | { role: "user" | "assistant"; content: string }
+  | { role: "user"; content: string | ResponsesUserContentPart[] }
+  | { role: "assistant"; content: string }
   | { type: "function_call"; call_id: string; name: string; arguments: string }
   | { type: "function_call_output"; call_id: string; output: string };
 
@@ -209,6 +221,8 @@ export class OpenAIResponsesBackend implements ChatBackend {
       input.userMessage,
       input.systemPrompt,
       { timeZone },
+      input.attachments,
+      input.resolveAttachment,
     );
 
     const totalUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
@@ -1041,20 +1055,45 @@ function exceedsResponsesContext(
  * `function_call` items and the matching user `tool_result` parts become
  * `function_call_output` items, keyed by the shared call id.
  */
+function attachmentToResponsesPart(att: ResolvedTurnAttachment): ResponsesUserContentPart {
+  const b64 = Buffer.from(att.bytes).toString("base64");
+  const dataUrl = `data:${att.mimeType};base64,${b64}`;
+  if (att.modality === "image") {
+    return { type: "input_image", image_url: dataUrl };
+  }
+  if (att.modality === "pdf") {
+    return { type: "input_file", filename: att.filename, file_data: dataUrl };
+  }
+  return {
+    type: "input_text",
+    text: `[Attached ${att.modality}: ${att.filename} (${att.mimeType})]`,
+  };
+}
+
 export function convertHistoryToResponsesInput(
   history: ReadonlyArray<ChatMessage>,
   userMessage: string,
   systemPrompt: string,
   serialization: ToolResultSerializationOptions = {},
+  currentAttachments?: ReadonlyArray<ResolvedTurnAttachment>,
+  resolveAttachment?: (attachmentId: string) => ResolvedTurnAttachment | null,
 ): { instructions: string; input: ResponsesInputItem[] } {
   const items: ResponsesInputItem[] = [];
 
   for (const msg of history) {
     if (msg.role === "user") {
       const textParts: string[] = [];
+      const attachmentParts: ResponsesUserContentPart[] = [];
       for (const part of msg.parts) {
         if (part.kind === "text") {
           textParts.push(part.text);
+        } else if (part.kind === "attachment") {
+          const resolved = resolveAttachment?.(part.attachmentId);
+          if (resolved) {
+            attachmentParts.push(attachmentToResponsesPart(resolved));
+          } else {
+            textParts.push(`[Attachment unavailable: ${part.filename} (${part.mimeType})]`);
+          }
         } else if (part.kind === "tool_result") {
           items.push({
             type: "function_call_output",
@@ -1063,7 +1102,14 @@ export function convertHistoryToResponsesInput(
           });
         }
       }
-      if (textParts.length > 0) items.push({ role: "user", content: textParts.join("\n") });
+      if (attachmentParts.length > 0) {
+        const content: ResponsesUserContentPart[] = [];
+        if (textParts.length > 0) content.push({ type: "input_text", text: textParts.join("\n") });
+        content.push(...attachmentParts);
+        items.push({ role: "user", content });
+      } else if (textParts.length > 0) {
+        items.push({ role: "user", content: textParts.join("\n") });
+      }
     } else {
       // Emit the assistant's spoken text before its tool calls, preserving the
       // turn's natural order (the model spoke, then called tools).
@@ -1087,7 +1133,16 @@ export function convertHistoryToResponsesInput(
     }
   }
 
-  items.push({ role: "user", content: userMessage });
+  if (currentAttachments?.length) {
+    const content: ResponsesUserContentPart[] = [];
+    if (userMessage.length > 0) content.push({ type: "input_text", text: userMessage });
+    for (const att of currentAttachments) {
+      content.push(attachmentToResponsesPart(att));
+    }
+    items.push({ role: "user", content });
+  } else {
+    items.push({ role: "user", content: userMessage });
+  }
   return { instructions: systemPrompt, input: items };
 }
 

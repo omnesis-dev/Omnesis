@@ -147,6 +147,7 @@ export function BriefThread({ conversationId, turns, citations, dispatch, onEdit
   const bubble = (turn, extra = {}) => html`<${MessageBubble}
     key=${turn.id}
     turn=${turn}
+    conversationId=${conversationId}
     citations=${citations}
     dispatch=${dispatch}
     onEdit=${onEdit}

@@ -1196,6 +1196,11 @@ export function deriveTitle(messages: ReadonlyArray<ChatMessage>): string {
         return clipTitle(oneLine);
       }
     }
+    for (const part of msg.parts) {
+      if (part.kind === "attachment" && part.filename.trim().length > 0) {
+        return clipTitle(part.filename.trim());
+      }
+    }
   }
   return "";
 }

@@ -67,11 +67,23 @@ export function readPendingSubmission(sessionId) {
   }
 }
 
+function sameAttachmentIds(a, b) {
+  const left = Array.isArray(a) ? a : [];
+  const right = Array.isArray(b) ? b : [];
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
 export function submissionForRetry(sessionId, text, options) {
   const key = prefix + "pending:" + sessionId;
   const saved = readPendingSubmission(sessionId);
   if (saved) {
-    if (saved.text === text) return saved;
+    if (saved.text === text && sameAttachmentIds(saved.attachmentIds, options?.attachmentIds)) {
+      return saved;
+    }
     throw new Error("Confirm the unacknowledged message before sending another one.");
   }
   const submission = { clientMessageId: crypto.randomUUID(), text, ...options };

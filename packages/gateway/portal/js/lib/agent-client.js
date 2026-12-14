@@ -339,13 +339,23 @@ export function createAgentClient() {
         pageInfo: data.pageInfo ?? data.messagePageInfo ?? {},
       };
     },
+    async uploadAttachment(file) {
+      const form = new FormData();
+      form.append("file", file);
+      return api("/agent/attachments", {
+        method: "POST",
+        body: form,
+      });
+    },
     // `options` carries per-message slash-command flags folded into the POST
     // body — today just `{ deepResearch: true }` from an armed Deep Research
-    // pill. With no options this is an ordinary turn. Only known string keys
-    // are forwarded so a stray option never bloats the request.
+    // pill, plus optional `attachmentIds`. Only known keys are forwarded.
     async sendMessage(sessionId, text, options = {}) {
       const body = { text };
       if (options && options.deepResearch === true) body.deepResearch = true;
+      if (Array.isArray(options?.attachmentIds) && options.attachmentIds.length > 0) {
+        body.attachmentIds = options.attachmentIds;
+      }
       return api(`/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
         method: "POST",
         body: JSON.stringify(body),

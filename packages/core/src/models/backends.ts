@@ -24,6 +24,7 @@
 import type { GgufCatalogEntry, AnthropicCatalogEntry } from "./types.js";
 import type { CapabilityRole } from "./capabilities.js";
 import type { ModelSettingsByRole, ModelControls, ModelBehaviorValues } from "./model-behavior.js";
+import type { ModelModalityOverride } from "./ask-attachments.js";
 import type {
   DecisionAuth,
   DecisionInputFormat,
@@ -109,6 +110,12 @@ export interface HttpBackendConfig {
    * compatible endpoints must never inherit facts guessed from a model name.
    */
   modelLimits?: Record<string, ModelTokenLimits>;
+  /**
+   * Operator-declared input modalities keyed by the exact served model id.
+   * Useful for local or custom OpenAI-compatible servers that are absent from
+   * Models.dev and whose `/models` response does not advertise modalities.
+   */
+  modelModalities?: Record<string, ModelModalityOverride>;
   /** Per-request agent generation timeout. */
   agentTimeoutMs?: number;
   /** How the transcriber role talks to this backend, when the probe's own finding is not wanted. */
@@ -274,6 +281,8 @@ export interface ResolvedHttp extends ResolvedBase {
   modelBehavior?: ModelBehaviorValues;
   /** Limits explicitly configured for this exact model, when present. */
   modelLimits?: ModelTokenLimits;
+  /** Input modalities explicitly configured for this exact model, when present. */
+  modelModalities?: ModelModalityOverride;
   /** Configured per-request agent generation timeout, when present. */
   agentTimeoutMs?: number;
   /** Configured agent wire protocol; `undefined` means auto-detect. See {@link AgentProtocol}. */
