@@ -48,6 +48,21 @@ const JANE_CHAT = "!linkedin-example-jane:beeper.example";
 const GROUP_CHAT = "!whatsapp-example-climbing:beeper.example";
 const ALEX_DAY = "!instagram-example-alex:beeper.example:2026-11-15";
 const GROUP_DAY = `${GROUP_CHAT}:2026-11-10`;
+const HIKE_CHAT = "!whatsapp-example-hike:beeper.example";
+const INVENTORY_DAY = "!whatsapp-example-inventory:beeper.example:2026-11-08";
+/**
+ * What the WhatsApp source holds: one chat on one day, one on three, and one
+ * whose single day is long enough to continue in two further parts.
+ */
+const WHATSAPP_FIRST_SYNC = [
+  GROUP_DAY,
+  `${HIKE_CHAT}:2026-11-12`,
+  `${HIKE_CHAT}:2026-11-13`,
+  `${HIKE_CHAT}:2026-11-14`,
+  INVENTORY_DAY,
+  `${INVENTORY_DAY}#part-2`,
+  `${INVENTORY_DAY}#part-3`,
+];
 /** What the LinkedIn source holds after its first sync. */
 const FIRST_SYNC = [
   "!linkedin-example-carol:beeper.example:2026-10-02",
@@ -176,7 +191,7 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
   test("each network is its own source, holding one document per chat per day", () => {
     expect(docs().map((d) => d.external_id)).toEqual([...FIRST_SYNC].sort());
     expect(docs(INSTAGRAM_ID).map((d) => d.external_id)).toEqual([ALEX_DAY]);
-    expect(docs(WHATSAPP_ID).map((d) => d.external_id)).toEqual([GROUP_DAY]);
+    expect(docs(WHATSAPP_ID).map((d) => d.external_id)).toEqual([...WHATSAPP_FIRST_SYNC].sort());
     expect(doc(`${JANE_CHAT}:2026-11-18`).title).toBe(
       `LinkedIn chat with ${JANE.name} — 2026-11-18`,
     );

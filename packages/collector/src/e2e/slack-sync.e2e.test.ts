@@ -20,7 +20,7 @@ describe("Slack synthetic collector ingestion", () => {
     await harness?.destroy();
   });
 
-  test("stores the daily document, people and exact outgoing permalink", () => {
+  test("stores the daily documents, people and exact outgoing permalink", () => {
     const db = new Database(harness.getDbPath(), { readonly: true });
     try {
       const rows = db
@@ -30,10 +30,21 @@ describe("Slack synthetic collector ingestion", () => {
         content: string;
         metadata: string;
       }[];
-      expect(rows).toHaveLength(1);
-      expect(rows[0].external_id).toBe("CEXAMPLE:2026-05-19");
-      expect(rows[0].content).toContain("fictional workshop checklist");
-      const metadata = JSON.parse(rows[0].metadata);
+      // One document per conversation per day: a channel, a private channel,
+      // a direct message and a group direct message.
+      expect(rows.map((row) => row.external_id).sort()).toEqual([
+        "CEXAMPLE:2026-05-19",
+        "CEXAMPLE:2026-05-20",
+        "CEXAMPLE:2026-05-21",
+        "CKILN00:2026-05-19",
+        "CKILN00:2026-05-21",
+        "DRIVER0:2026-05-20",
+        "DRIVER0:2026-05-21",
+        "GGLAZE0:2026-05-21",
+      ]);
+      const checklist = rows.find((row) => row.external_id === "CEXAMPLE:2026-05-19")!;
+      expect(checklist.content).toContain("fictional workshop checklist");
+      const metadata = JSON.parse(checklist.metadata);
       expect(metadata.sourceUrl).toBe(
         "https://example-workshop.slack.com/archives/CEXAMPLE/p1779184800000000",
       );
