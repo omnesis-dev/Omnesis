@@ -8,7 +8,7 @@ public enum DesktopBackgroundLaunchProtocol {
     public static let frameLimit = 4096
     public enum Failure: Error { case invalidFrame }
     public enum Action: String, Codable,
-        Sendable { case hello, ensureDaemon, verifyDaemon, verifyRetirement, releaseOwner, adoptOrigin, recoverOrigin, nearbySnapshot }
+        Sendable { case hello, ensureDaemon, verifyDaemon, verifyRetirement, releaseIdle, releaseOwner, adoptOrigin, recoverOrigin, nearbySnapshot }
     public enum State: String, Codable, Sendable {
         case helperIdle, daemonOwned, lifecycleBlocked, epochMismatch, scopeMismatch, ownerUnavailable, ownerVerified, ownerReleased,
              originRequired, originAttached, nearbySnapshot
@@ -175,7 +175,7 @@ public enum DesktopBackgroundLaunchProtocol {
               reply.state != .nearbySnapshot || request.action == .nearbySnapshot,
               !([State.epochMismatch, .scopeMismatch].contains(reply.state) && request.action != .hello),
               reply.state != .ownerVerified || request.action == .verifyDaemon || request.action == .verifyRetirement,
-              reply.state != .ownerReleased || request.action == .releaseOwner || request.action == .recoverOrigin,
+              reply.state != .ownerReleased || request.action == .releaseIdle || request.action == .releaseOwner || request.action == .recoverOrigin,
               reply.origin == nil || ([Action.releaseOwner, .recoverOrigin].contains(request.action) && reply.state == .ownerReleased),
               reply.applicationOwnership == nil || reply.applicationOwnership?.codeEpoch == reply.epoch,
               reply.applicationOwnership?.installationId == nil || reply.applicationOwnership?.installationId == reply.binding.instance,

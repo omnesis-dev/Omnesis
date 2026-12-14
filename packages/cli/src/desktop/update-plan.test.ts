@@ -58,6 +58,25 @@ test("forward migrations require a backup and reserve download, immutable stagin
     recovery: "resume-before-start-or-restore-backup-after-start",
   });
 });
+test("separate volumes must each fit their own update files and reserve", () => {
+  const options = fixture();
+  const reserve = 512 * 1024 ** 2;
+  const freeBytes = options.release.bytes + options.backupBytes + reserve;
+  const separateCodeFreeBytes =
+    options.payloadBytes + options.applicationBytes + options.oldApplicationBytes + reserve;
+  const split = { ...options, freeBytes, separateCodeFreeBytes };
+  expect(planDesktopUpdate(split).requiredFreeBytes).toBe(freeBytes);
+  for (const changed of [
+    { freeBytes: freeBytes - 1 },
+    { separateCodeFreeBytes: separateCodeFreeBytes - 1 },
+    { separateCodeFreeBytes: undefined },
+  ]) {
+    expect(() => planDesktopUpdate({ ...split, ...changed })).toThrow(
+      expect.objectContaining({ code: "UPDATE_DISK_SPACE" }),
+    );
+  }
+});
+
 test("no-migration updates still protect provider state through mandatory recovery backup", () => {
   const options = fixture();
   options.candidate = metadata("1.2.3");

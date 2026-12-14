@@ -34,6 +34,7 @@ const ACCOUNTING_FRESH_MS = 30_000;
 export const STARTUP_CAPACITY_WAIT_MS = 10_000;
 export interface StorageRuntimeDeps {
   layout: DiskUsageLayout;
+  verifyStorageRoot: () => Promise<void>;
   configStore: ConfigStore;
   scheduler: Scheduler;
   reads: StorageAccountingReads;
@@ -116,8 +117,10 @@ export class StorageRuntime {
       getPolicy: () =>
         resolveStoragePolicy(deps.configStore.get().gateway?.storage, deps.getMinFreeDiskMb()),
       measure: async () => {
+        await deps.verifyStorageRoot();
         const footprint = await measureDiskUsage(deps.layout, () => new Date(), { strict: true });
         const volumes = await measureStorageVolumes(Object.values(deps.layout));
+        await deps.verifyStorageRoot();
         this.physical = footprint;
         return {
           usageBytes: footprint.totalBytes,

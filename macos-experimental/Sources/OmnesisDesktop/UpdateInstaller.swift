@@ -354,11 +354,9 @@ actor DesktopUpdateInstaller {
         )
     }
 
-    private var updatesRoot: URL {
-        home.appendingPathComponent(
-            "Library/Application Support/Omnesis Desktop.bootstrap/updates",
-            isDirectory: true
-        )
+    private func updatesDirectory() throws -> URL {
+        let profile = try DesktopBackgroundManagedProfile.current(home: home)
+        return URL(fileURLWithPath: profile.configDir + ".bootstrap/updates", isDirectory: true)
     }
 
     private func checkedReceipt(_ id: String, artifactHash: String, oldEpoch: String, candidateEpoch: String) throws -> Receipt {
@@ -371,6 +369,7 @@ actor DesktopUpdateInstaller {
     }
 
     private func artifactURL(_ path: String, hash: String) throws -> URL {
+        let updatesRoot = try updatesDirectory()
         let expected = updatesRoot.appendingPathComponent(hash + ".dmg")
         guard URL(fileURLWithPath: path).standardizedFileURL == expected,
               expected.resolvingSymlinksInPath() == expected else { throw Failure.untrusted }
@@ -443,11 +442,13 @@ actor DesktopUpdateInstaller {
     }
 
     private func mount(_ artifact: URL) throws -> Mount {
+        let updatesRoot = try updatesDirectory()
+        guard artifact.deletingLastPathComponent().path == updatesRoot.path else { throw Failure.untrusted }
         let root = updatesRoot.appendingPathComponent("mounts", isDirectory: true)
         try privateDirectory(root, create: true)
         let point = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try privateDirectory(point, create: true)
-        try writeMountIntent(point: point, artifact: artifact)
+        try writeMountIntent(point: point, artifact: artifact, updatesRoot: updatesRoot)
         let data = try run(
             "/usr/bin/hdiutil",
             [
@@ -485,11 +486,8 @@ actor DesktopUpdateInstaller {
         try removeMountIntent(point: mount.point)
     }
 
-    private var mountIntentRoot: URL {
-        updatesRoot.appendingPathComponent("mount-intents", isDirectory: true)
-    }
-
-    private func writeMountIntent(point: URL, artifact: URL) throws {
+    private func writeMountIntent(point: URL, artifact: URL, updatesRoot: URL) throws {
+        let mountIntentRoot = updatesRoot.appendingPathComponent("mount-intents", isDirectory: true)
         try privateDirectory(mountIntentRoot, create: true)
         let hash = artifact.deletingPathExtension().lastPathComponent
         guard validDigest(hash), UUID(uuidString: point.lastPathComponent) != nil else { throw Failure.untrusted }
@@ -513,6 +511,8 @@ actor DesktopUpdateInstaller {
 
     /// A restart recovers only our durable intents and exact hdiutil image/mount pairs.
     private func recoverMountIntents() throws {
+        let updatesRoot = try updatesDirectory()
+        let mountIntentRoot = updatesRoot.appendingPathComponent("mount-intents", isDirectory: true)
         guard FileManager.default.fileExists(atPath: mountIntentRoot.path) else { return }
         try privateDirectory(mountIntentRoot, create: false)
         let paths = try FileManager.default.contentsOfDirectory(at: mountIntentRoot, includingPropertiesForKeys: nil)
@@ -555,6 +555,9 @@ actor DesktopUpdateInstaller {
     }
 
     private func removeMountIntent(point: URL) throws {
+        let updatesRoot = try updatesDirectory()
+        guard point.deletingLastPathComponent().path == updatesRoot.appendingPathComponent("mounts").path else { throw Failure.cleanupPending }
+        let mountIntentRoot = updatesRoot.appendingPathComponent("mount-intents", isDirectory: true)
         if FileManager.default.fileExists(atPath: point.path) {
             try privateDirectory(point, create: false)
             guard try FileManager.default.contentsOfDirectory(atPath: point.path).isEmpty else { throw Failure.cleanupPending }

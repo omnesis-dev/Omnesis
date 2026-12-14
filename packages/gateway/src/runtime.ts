@@ -3,7 +3,7 @@
 
 // Load $OMNESIS_CONFIG_DIR/.env into process.env before any env reads.
 import { X509Certificate } from "node:crypto";
-import { existsSync, statfsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostname as osHostname, totalmem } from "node:os";
@@ -248,7 +248,7 @@ import { transcriptCleanupAdapter } from "./storage/history-cleanup-transcripts.
 import { conversationCleanupAdapter } from "./storage/history-cleanup-conversations.js";
 import { measureIndexStorageAccounting } from "./storage/index-accounting.js";
 import { StorageAllocationReader } from "./storage/allocation-reader.js";
-import { assertStorageVolumeGrowth } from "./storage/volumes.js";
+import { assertStorageVolumeGrowth, pinStorageRoot } from "./storage/volumes.js";
 import { InsufficientStorageError } from "./http/errors.js";
 import {
   analyticsPortFor,
@@ -439,6 +439,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   let advertiser: MdnsAdvertiser | undefined;
 
   const configDir = boot.configDir;
+  const storageRoot = pinStorageRoot(configDir);
   const DB_PATH = process.env.OMNESIS_DB_PATH ?? join(configDir, "omnesis.db");
   const indexDbPath = process.env.OMNESIS_INDEX_DB_PATH ?? join(configDir, "index.db");
   const PORT = boot.port;
@@ -2094,7 +2095,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           "Storage measurement is still starting. Open Settings → Storage.",
         );
       const policy = storagePressureHandle.snapshot().policy;
-      assertStorageVolumeGrowth(MODELS_DIR, policy, additionalBytes);
+      assertStorageVolumeGrowth(MODELS_DIR, policy, additionalBytes, storageRoot.probeModelVolume);
       storagePressureHandle.assertCanGrow(additionalBytes);
     },
     modelsDir: MODELS_DIR,
@@ -2165,7 +2166,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           return res.ok && saved;
         },
         resources: () => {
-          const disk = statfsSync(MODELS_DIR);
+          const disk = storageRoot.probeModelVolume(MODELS_DIR);
           return {
             totalMemoryBytes: totalmem(),
             freeDiskBytes: Number(disk.bavail) * Number(disk.bsize),
@@ -3084,6 +3085,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     onProgress: (store, snapshot) => storageRuntime.observeAllocation(store, snapshot),
   });
   const storageRuntime: StorageRuntime = new StorageRuntime({
+    verifyStorageRoot: storageRoot.verify,
     layout: {
       configDir,
       dbPath: DB_PATH,

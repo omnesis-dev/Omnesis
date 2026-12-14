@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { withDesktopInstallLease } from "./bootstrap.js";
 import {
   desktopComponentLog,
   desktopEnvironment,
@@ -73,5 +83,40 @@ describe("desktop child environment", () => {
     expect(env.OMNESIS_DESKTOP_LAN).toBeUndefined();
     expect(env.OMNESIS_BIND).toBe("127.0.0.1");
     expect(env.OMNESIS_MDNS_DISABLE).toBe("1");
+  });
+});
+
+describe("desktop library location", () => {
+  it("routes every child to the selected profile and refuses a missing or substituted disk", async () => {
+    const user = realpathSync(home());
+    const local = desktopProfile(user);
+    const path = join(user, "Test Volume", "Omnesis Library");
+    const record = { version: 1, path, id: randomUUID() };
+    mkdirSync(local.configDir, { recursive: true, mode: 0o700 });
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    for (const file of [
+      join(local.configDir, "library-location.json"),
+      join(path, "identity.json"),
+    ]) {
+      writeFileSync(file, JSON.stringify(record), { mode: 0o600 });
+    }
+    const profile = initializeDesktopEnvironment({}, user);
+    expect(profile.configDir).toBe(join(path, "Data"));
+    expect(profile.instance).not.toBe(local.instance);
+    expect(Object.keys(profile).sort()).toEqual(["configDir", "instance", "secretService"]);
+    expect(desktopEnvironment(profile).OMNESIS_CONFIG_DIR).toBe(profile.configDir);
+    renameSync(path, join(user, "Detached"));
+    expect(() => desktopProfile(user)).toThrow();
+    await expect(
+      withDesktopInstallLease(profile, new AbortController().signal, () => Promise.resolve(true)),
+    ).rejects.toThrow();
+    expect(existsSync(path)).toBe(false);
+    mkdirSync(path, { mode: 0o700 });
+    writeFileSync(join(path, "identity.json"), JSON.stringify({ ...record, id: randomUUID() }), {
+      mode: 0o600,
+    });
+    expect(() => desktopProfile(user)).toThrow();
+    writeFileSync(join(local.configDir, "library-location.json"), "null");
+    expect(() => desktopProfile(user)).toThrow();
   });
 });

@@ -28,6 +28,15 @@ lease, and requires encryption before writing a working configuration.
 Interrupted setup resumes the same identity. An existing setup cannot silently
 change its library-hosting role.
 
+For a new home on a selected local APFS volume, the app releases the idle
+helper, publishes a private location record in the default profile and
+reopens the bridge and helper with the new identity. Both runtimes check the
+record against a matching identity inside the chosen folder. The profile and
+its sibling bootstrap directory share that folder so restore swaps and
+snapshots stay on the library volume. The code cache, application archives
+and logs stay on the Mac. Losing the volume blocks startup until the original
+folder returns at the same path.
+
 `protocol.ts` implements bounded JSON-line framing and serializes lifecycle
 commands. Interactive responses and cancellation bypass that queue so a prompt
 cannot deadlock the operation waiting for it. Requests and interaction

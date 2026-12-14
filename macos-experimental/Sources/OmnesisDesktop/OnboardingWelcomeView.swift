@@ -60,6 +60,10 @@ struct DesktopHomeChoiceStep: View {
     @Binding var choice: Home
     var back: () -> Void
     var signIn: () -> Void
+    @State private var parent: URL?
+    @State private var pinned = false
+    @State private var unavailable = false
+    @State private var invalidFolder = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
@@ -78,7 +82,6 @@ struct DesktopHomeChoiceStep: View {
                     symbol: "desktopcomputer",
                     title: "This Mac",
                     detail: "Choose a Mac that stays awake and online. When it sleeps, your other devices can’t reach the library.",
-                    footnote: availableStorage.map { "\($0) free" },
                     selected: choice == .thisMac
                 ) { choice = .thisMac }
                     .accessibilityIdentifier("home-this-mac")
@@ -91,6 +94,7 @@ struct DesktopHomeChoiceStep: View {
                     .accessibilityIdentifier("home-elsewhere")
             }
             .fixedSize(horizontal: false, vertical: true)
+            if choice == .thisMac { libraryLocation }
             if choice == .elsewhere {
                 Text("On the Mac you leave on, install Omnesis and create your library. You can close this window until then.")
                     .font(DesktopDesignTokens.Typography.body)
@@ -113,7 +117,7 @@ struct DesktopHomeChoiceStep: View {
                         .accessibilityIdentifier("home-elsewhere-sign-in")
                 } else {
                     Button {
-                        store.command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
+                        store.prepareHome(in: pinned ? nil : parent)
                     } label: {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
                             if store.busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
@@ -121,17 +125,85 @@ struct DesktopHomeChoiceStep: View {
                         }
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .disabled(unavailable)
                     .accessibilityIdentifier("use-this-mac")
                 }
             }
         }
+        .onAppear(perform: loadLocation)
+        .alert("Choose another folder", isPresented: $invalidFolder) {
+            Button("OK") {}
+        } message: {
+            Text("Choose a writable folder on a local APFS disk. Your library location hasn’t changed.")
+        }
     }
 
-    private var availableStorage: String? {
-        guard let values = try? FileManager.default.homeDirectoryForCurrentUser
-            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-            let bytes = values.volumeAvailableCapacityForImportantUsage else { return nil }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    @ViewBuilder private var libraryLocation: some View {
+        if unavailable {
+            DesktopStatusStrip(
+                kind: .attention, text: "Reconnect the disk where you set up your library.",
+                actionTitle: "Try Again", action: loadLocation
+            )
+        } else {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
+                    Text("Library location").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                    Text(parent?.path ?? "Application Support on this Mac")
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(parent?.path ?? "Application Support on this Mac")
+                        .accessibilityIdentifier("library-location")
+                    Text(availableStorage).foregroundStyle(DesktopTheme.secondary)
+                        .accessibilityIdentifier("library-capacity")
+                }
+                Spacer()
+                if !pinned {
+                    if parent != nil {
+                        Button("Use Default") { parent = nil }
+                            .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                            .accessibilityIdentifier("library-default")
+                    }
+                    Button("Choose Folder…", action: chooseFolder)
+                        .buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("library-choose-folder")
+                }
+            }
+            .font(DesktopDesignTokens.Typography.secondary)
+        }
+    }
+
+    private func loadLocation() {
+        do {
+            let saved = try DesktopLibraryLocation.selectedParent()
+            if let saved { parent = saved }
+            pinned = saved != nil
+            unavailable = false
+        } catch {
+            unavailable = true
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a folder on a local APFS disk. Keep the disk connected while Omnesis is running."
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = parent
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        do {
+            try DesktopLibraryLocation.validateParent(folder)
+            parent = folder
+        } catch {
+            invalidFolder = true
+        }
+    }
+
+    private var availableStorage: String {
+        let folder = parent ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+        guard let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
+              let bytes = values.volumeAvailableCapacity else { return "Free space unavailable" }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + " free"
     }
 }
 

@@ -135,6 +135,22 @@ final class UpdateInstallerTests: XCTestCase {
         )
     }
 
+    func testMountRecoveryChecksTheSelectedLibrary() async throws {
+        let home = try ownedHome()
+        let parent = try ownedHome()
+        try DesktopLibraryLocation.select(parent: parent, home: home)
+        let profile = try DesktopBackgroundManagedProfile.current(home: home)
+        let intents = URL(fileURLWithPath: profile.configDir + ".bootstrap/updates/mount-intents")
+        try FileManager.default.createDirectory(
+            at: intents.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        try Data().write(to: intents)
+        do {
+            try await installer(home: home).cleanup()
+            XCTFail("A file in place of the selected library's mount journal must block the update")
+        } catch DesktopUpdateInstaller.Failure.untrusted {}
+    }
+
     func testActiveRuntimeAcceptsOriginalInstallationNamespace() async throws {
         let home = try ownedHome()
         let profile = try DesktopBackgroundManagedProfile.current(home: home)

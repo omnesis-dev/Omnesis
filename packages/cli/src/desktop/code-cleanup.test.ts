@@ -17,14 +17,23 @@ const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
-async function fixture() {
+async function fixture(external = false) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-code-retention-")));
   roots.push(home);
+  const local = desktopProfile(home);
+  if (external) {
+    const path = join(home, "External", "Omnesis Library");
+    await mkdir(path, { recursive: true, mode: 0o700 });
+    await mkdir(local.configDir, { recursive: true, mode: 0o700 });
+    const record = JSON.stringify({ version: 1, path, id: randomUUID() });
+    await writeFile(join(path, "identity.json"), record, { mode: 0o600 });
+    await writeFile(join(local.configDir, "library-location.json"), record, { mode: 0o600 });
+  }
   const profile = desktopProfile(home);
   await mkdir(profile.configDir, { recursive: true, mode: 0o700 });
   await mkdir(`${profile.configDir}.bootstrap`, { mode: 0o700 });
   const cache = join(
-    dirname(profile.configDir),
+    dirname(local.configDir),
     ["Omnesis", "Desktop", "Runtime"].join(" "),
     "runtime",
   );
@@ -122,6 +131,25 @@ test("explicit cleanup retains current and one previous verified app while repor
     expect.any(AbortSignal),
   );
   expect(f.dependencies.verifySnapshot).toHaveBeenCalledTimes(2);
+});
+
+test("an external library still cleans up the local runtime cache", async () => {
+  const f = await fixture(true);
+  expect(dirname(f.cache).startsWith(dirname(f.profile.configDir))).toBe(false);
+  const cleanup = new DesktopCodeCleanup(f.profile, f.dependencies);
+  const preview = await cleanup.handle("updateCleanupPreview", {}, signal());
+  await cleanup.handle(
+    "updateCleanup",
+    { confirmationId: preview.codeCleanup!.confirmationId },
+    signal(),
+  );
+  expect(f.dependencies.remove).toHaveBeenCalledWith(
+    f.profile,
+    f.cache,
+    f.current,
+    f.older,
+    expect.any(AbortSignal),
+  );
 });
 
 test("changed plans and unverified retained app ownership never authorize removal", async () => {

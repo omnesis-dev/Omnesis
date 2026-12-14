@@ -1,11 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { statfsSync } from "node:fs";
+import { statfsSync, statSync, type BigIntStats } from "node:fs";
 import { stat, statfs } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { InsufficientStorageError } from "../http/errors.js";
 import type { StoragePolicy, StorageVolume } from "./pressure.js";
+
+/** A running gateway must never switch to the device underneath an ejected library. */
+export function pinStorageRoot(configDir: string) {
+  const root = statSync(configDir, { bigint: true });
+  function verify(current: BigIntStats | undefined): void {
+    if (!current?.isDirectory() || current.dev !== root.dev || current.ino !== root.ino)
+      throw new Error("The library directory is unavailable or has changed");
+  }
+  return {
+    async verify(): Promise<void> {
+      verify(await stat(configDir, { bigint: true }));
+    },
+    probeModelVolume(path: string) {
+      // Missing stores may inherit a parent's capacity only while the library is present.
+      verify(statSync(configDir, { bigint: true, throwIfNoEntry: false }));
+      return statfsSync(path);
+    },
+  };
+}
 
 /**
  * Resolve each configured store's existing ancestor and measure every volume.

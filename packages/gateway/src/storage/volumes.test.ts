@@ -5,7 +5,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertStorageVolumeGrowth, measureStorageVolumes } from "./volumes.js";
+import { assertStorageVolumeGrowth, measureStorageVolumes, pinStorageRoot } from "./volumes.js";
 
 describe("volume measurements", () => {
   it("deduplicates stores and resolves missing stores and symlinked locations", async () => {
@@ -68,6 +68,24 @@ describe("live model volume admission", () => {
         bsize: 1,
       })),
     ).toThrow(/cannot be verified/);
+  });
+
+  it("does not accept the boot disk when the library disappears during a download", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "storage-download-"));
+    const root = pinStorageRoot(dir);
+    const check = () =>
+      assertStorageVolumeGrowth(
+        join(dir, "models"),
+        { minFreeBytes: 0, maxDiskUsedPercent: 100 },
+        0,
+        root.probeModelVolume,
+      );
+    try {
+      expect(check).not.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect(check).toThrow(/cannot be verified/);
   });
 
   it("measures a missing model directory at its existing ancestor", () => {

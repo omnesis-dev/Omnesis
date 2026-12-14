@@ -147,7 +147,9 @@ final class BackgroundControlTests: XCTestCase {
                 try? cleanup(selected)
             }
             let socket = try connected(selected)
-            let request = DesktopBackgroundLaunchProtocol.Request(action: .releaseOwner, binding: selected, expectedEpoch: epoch)
+            let request = DesktopBackgroundLaunchProtocol.Request(
+                action: stopServer ? .releaseOwner : .releaseIdle, binding: selected, expectedEpoch: epoch
+            )
             try DesktopBackgroundSocket.send(
                 DesktopBackgroundLaunchProtocol.encode(request),
                 to: socket,

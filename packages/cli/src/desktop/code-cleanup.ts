@@ -160,7 +160,8 @@ export class DesktopCodeCleanup {
         state.candidateEpoch,
         restore?.activation?.epoch,
       ]);
-      const cache = join(dirname(this.profile.configDir), "Omnesis Desktop Runtime", "runtime");
+      const support = this.profile.localSupportDir ?? dirname(this.profile.configDir);
+      const cache = join(support, "Omnesis Desktop Runtime", "runtime");
       await privateDirectory(cache);
       const epochs = await inspectDesktopCodeEpochs(cache, protectedEpochs, signal);
       const root = await desktopRootIdentity(this.profile);

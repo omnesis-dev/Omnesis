@@ -22,18 +22,15 @@ import { freeDiskBytes } from "./system-info.js";
 export interface DiskSpaceCheck {
   /** True when free disk meets or exceeds the configured minimum. */
   ok: boolean;
-  /** Bytes free on the filesystem containing the checked path. */
+  /** Bytes available for growth, conservatively zero if the probe failed. */
   freeBytes: number;
 }
 
 /**
- * Check whether the filesystem containing `path` has at least `minFreeBytes`
- * free for a non-root process. A `statfs` failure surfaces as `freeBytes:
- * Infinity` (see `freeDiskBytes`), so a transient probe error reads as `ok`
- * — better to risk one write under a flaky syscall than to wedge ingestion
- * on a false low-disk reading.
+ * A detached library may have a still-valid cached measurement. A failed
+ * live check must pause the write even during that window.
  */
 export function hasFreeDiskSpace(path: string, minFreeBytes: number): DiskSpaceCheck {
   const freeBytes = freeDiskBytes(path);
-  return { ok: freeBytes >= minFreeBytes, freeBytes };
+  return { ok: freeBytes !== null && freeBytes >= minFreeBytes, freeBytes: freeBytes ?? 0 };
 }

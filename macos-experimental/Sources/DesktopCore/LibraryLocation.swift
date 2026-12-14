@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Darwin
+import Foundation
+
+/// The anchor stays on the Mac. The matching identity sits outside both trees
+/// that restore, retirement and generation changes can replace.
+public enum DesktopLibraryLocation {
+    public enum Failure: LocalizedError {
+        case unavailable
+        public var errorDescription: String? {
+            "Omnesis can’t open the library folder. Reconnect the original disk and check folder permissions, then retry."
+        }
+    }
+
+    private static func anchor(_ home: URL) -> URL {
+        home.appendingPathComponent("Library/Application Support/Omnesis Desktop", isDirectory: true)
+    }
+
+    public static func validateParent(_ parent: URL) throws {
+        var fs = statfs()
+        var info = stat()
+        guard parent.isFileURL, lstat(parent.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              access(parent.path, W_OK | X_OK) == 0 else { throw Failure.unavailable }
+        guard statfs(parent.path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { throw Failure.unavailable }
+        let format = withUnsafeBytes(of: fs.f_fstypename) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        guard format == "apfs" else { throw Failure.unavailable }
+        guard try DesktopCanonicalPath.resolve(parent.path) == parent.path else { throw Failure.unavailable }
+    }
+
+    public static func selectedParent(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> URL? {
+        do {
+            let pointer = anchor(home).appendingPathComponent("library-location.json")
+            guard let value = try DesktopBackgroundManagedProfile.record(pointer) else { return nil }
+            guard value["version"] as? Int == 1, value.count == 3,
+                  let path = value["path"] as? String, let id = value["id"] as? String,
+                  UUID(uuidString: id)?.uuidString.lowercased() == id else { throw Failure.unavailable }
+            let wrapper = URL(fileURLWithPath: path, isDirectory: true)
+            guard wrapper.lastPathComponent == "Omnesis Library", wrapper.path == path,
+                  let marker = try DesktopBackgroundManagedProfile.record(wrapper.appendingPathComponent("identity.json")),
+                  NSDictionary(dictionary: marker).isEqual(to: value) else { throw Failure.unavailable }
+            return wrapper.deletingLastPathComponent()
+        } catch { throw Failure.unavailable }
+    }
+
+    static func configPath(home: URL) throws -> String {
+        if let parent = try selectedParent(home: home) {
+            return parent.appendingPathComponent("Omnesis Library/Data").path
+        }
+        return try DesktopCanonicalPath.resolve(anchor(home).path, allowMissing: true)
+    }
+
+    /// Publish an entire nonempty directory exclusively. A concurrent default
+    /// install either creates its directory first or sees an occupied profile.
+    public static func select(parent: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        try validateParent(parent)
+        let local = anchor(home)
+        let support = local.deletingLastPathComponent()
+        let wrapper = parent.appendingPathComponent("Omnesis Library", isDirectory: true)
+        let id = UUID().uuidString.lowercased()
+        let staging = support.appendingPathComponent(".library-" + id, isDirectory: true)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        var info = stat()
+        guard lstat(local.path, &info) != 0, errno == ENOENT,
+              lstat(local.path + ".bootstrap/generation.json", &info) != 0, errno == ENOENT,
+              mkdir(staging.path, 0o700) == 0 else { throw Failure.unavailable }
+        let pointer = staging.appendingPathComponent("library-location.json")
+        defer { unlink(pointer.path)
+            rmdir(staging.path)
+        }
+        let bytes = try JSONSerialization.data(withJSONObject: ["version": 1, "path": wrapper.path, "id": id])
+        guard bytes.count <= 4096, mkdir(wrapper.path, 0o700) == 0 else { throw Failure.unavailable }
+        let marker = wrapper.appendingPathComponent("identity.json")
+        do {
+            for url in [marker, pointer] {
+                let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                guard fd >= 0 else { throw Failure.unavailable }
+                let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                try file.write(contentsOf: bytes)
+                try file.synchronize()
+                try file.close()
+                guard try DesktopBackgroundManagedProfile.record(url)?["id"] as? String == id else { throw Failure.unavailable }
+            }
+            guard renamex_np(staging.path, local.path, UInt32(RENAME_EXCL)) == 0 else { throw Failure.unavailable }
+        } catch {
+            unlink(marker.path)
+            rmdir(wrapper.path)
+            throw error
+        }
+    }
+}

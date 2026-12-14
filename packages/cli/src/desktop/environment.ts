@@ -4,7 +4,11 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
-import { desktopProfileForGeneration, readDesktopGeneration } from "./generation.js";
+import {
+  desktopProfileForGeneration,
+  readDesktopGeneration,
+  selectedDesktopDirectory,
+} from "./generation.js";
 
 const inheritedCredentialKeys = new Set([
   "NODE_OPTIONS",
@@ -34,14 +38,23 @@ const inheritedCredentialKeys = new Set([
 
 export interface DesktopProfile {
   configDir: string;
+  /** Local code cache parent, excluded from serialized authority scopes. */
+  readonly localSupportDir?: string;
   instance: string;
   secretService: string;
 }
 
 /** The native application never adopts the ordinary CLI's mutable state. */
 export function desktopProfile(home: string = homedir()): DesktopProfile {
-  const configDir = resolve(home, "Library", "Application Support", "Omnesis Desktop");
-  return desktopProfileForGeneration(configDir, readDesktopGeneration(configDir)?.generation);
+  const anchor = resolve(home, "Library", "Application Support", "Omnesis Desktop");
+  const configDir = selectedDesktopDirectory(anchor);
+  const profile = desktopProfileForGeneration(
+    configDir,
+    readDesktopGeneration(configDir)?.generation,
+  );
+  if (configDir !== anchor)
+    Object.defineProperty(profile, "localSupportDir", { value: dirname(anchor) });
+  return profile;
 }
 
 /** Guarded env-node/npm shims precede the raw Node binary in complete packaged runtimes. */

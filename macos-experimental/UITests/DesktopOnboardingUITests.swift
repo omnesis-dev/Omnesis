@@ -203,7 +203,9 @@ final class DesktopOnboardingUITests: XCTestCase {
         create.click()
         let elsewhere = app.descendants(matching: .any)["home-elsewhere"]
         XCTAssertTrue(elsewhere.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["library-choose-folder"].exists)
         elsewhere.click()
+        XCTAssertFalse(app.buttons["library-choose-folder"].exists)
         XCTAssertTrue(app.staticTexts["home-elsewhere-guide"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["use-this-mac"].exists)
         app.buttons["home-elsewhere-sign-in"].click()

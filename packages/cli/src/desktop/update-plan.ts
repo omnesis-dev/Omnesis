@@ -61,6 +61,7 @@ interface DesktopUpdateInputs {
   oldApplicationBytes: number;
   backupBytes: number;
   freeBytes: number;
+  separateCodeFreeBytes?: number;
 }
 
 export function planDesktopUpdate(
@@ -137,6 +138,7 @@ function buildDesktopUpdatePlan(
     options.oldApplicationBytes,
     options.backupBytes,
     options.freeBytes,
+    ...(options.separateCodeFreeBytes === undefined ? [] : [options.separateCodeFreeBytes]),
   ];
   if (
     quantities.some((value) => !Number.isSafeInteger(value) || value < 0) ||
@@ -146,15 +148,21 @@ function buildDesktopUpdatePlan(
     options.oldApplicationBytes === 0
   )
     throw new DesktopUpdateFailure("UPDATE_LIBRARY_UNMEASURABLE");
-  // Download, immutable staging and the retained recovery snapshot coexist. Existing payloads stay live.
+  // Downloads and recovery snapshots live beside the library. Application archives
+  // and the immutable runtime cache stay on the Mac, sometimes on the same volume.
+  const codeBytes = options.payloadBytes + options.applicationBytes + options.oldApplicationBytes;
+  const reserve = 512 * 1024 ** 2;
   const requiredFreeBytes =
     artifact.bytes +
-    options.payloadBytes +
-    options.applicationBytes +
-    options.oldApplicationBytes +
     options.backupBytes +
-    512 * 1024 ** 2;
-  if (!Number.isSafeInteger(requiredFreeBytes) || options.freeBytes < requiredFreeBytes)
+    reserve +
+    (options.separateCodeFreeBytes === undefined ? codeBytes : 0);
+  if (
+    !Number.isSafeInteger(requiredFreeBytes) ||
+    options.freeBytes < requiredFreeBytes ||
+    (options.separateCodeFreeBytes !== undefined &&
+      options.separateCodeFreeBytes < codeBytes + reserve)
+  )
     throw new DesktopUpdateFailure("UPDATE_DISK_SPACE");
   return {
     source,

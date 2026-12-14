@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { ConfigStore } from "../config-store.js";
 import { InsufficientStorageError } from "../http/errors.js";
+import { pinStorageRoot } from "./volumes.js";
 import { StorageRuntime } from "./runtime.js";
 import type { PeriodicTask } from "../scheduler/types.js";
 import type { Scheduler } from "../scheduler/scheduler.js";
@@ -65,7 +66,9 @@ async function fixture(
     upperRowid: 0,
     database: { allocatedBytes: 0, reusableBytes: 0, tables: null },
   }));
+  const root = pinStorageRoot(dir);
   const runtime = new StorageRuntime({
+    verifyStorageRoot: root.verify,
     layout: {
       configDir: dir,
       dbPath: join(dir, "documents.db"),
@@ -95,6 +98,30 @@ async function fixture(
 async function tick(task: PeriodicTask<undefined, void>) {
   return task.run(undefined, {} as never);
 }
+
+test("capacity cannot follow a missing or replaced library to a different directory", async () => {
+  const f = await fixture();
+  await f.runtime.start();
+  const inventory = f.runtime.physical;
+  expect(inventory).not.toBeNull();
+  const parked = f.dir + "-parked";
+  await rename(f.dir, parked);
+  try {
+    await f.runtime.refresh();
+    expect(f.runtime.pressure.snapshot().state).toBe("unknown");
+    expect(() => f.runtime.pressure.assertCanGrow()).toThrow(InsufficientStorageError);
+    await mkdir(f.dir);
+    await f.runtime.refresh();
+    expect(f.runtime.pressure.snapshot().state).toBe("unknown");
+    expect(f.runtime.physical).toBe(inventory);
+    expect(f.indexer.setStoragePressure.mock.lastCall?.[0]).toBe(true);
+  } finally {
+    await rm(f.dir, { recursive: true, force: true });
+    await rename(parked, f.dir);
+  }
+  await f.runtime.refresh();
+  expect(f.runtime.pressure.snapshot().state).not.toBe("unknown");
+});
 
 test("periodic capacity publishes quota blocking and automatic recovery while accounting is unavailable", async () => {
   const f = await fixture();
