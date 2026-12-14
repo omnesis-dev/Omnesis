@@ -412,7 +412,7 @@ describe("approval hook domain adapters", () => {
       watchId: "wat_fictional",
       perDay: 0,
       basis: "firings",
-      samples: [],
+      samples: [{ seq: 4, docId: "doc-one", sourceId: "example:depot", title: "Dispatch" }],
       unavailableRevisions: 2,
       autoApprovedPerDay: 10,
       requiresOwnerApproval: true,
@@ -423,6 +423,8 @@ describe("approval hook domain adapters", () => {
     expect(pending.disclosure).toMatchObject({
       firingEstimate: { perDay: 0, unavailableRevisions: 2, requiresOwnerApproval: true },
     });
+    expect(pending.disclosure).not.toHaveProperty("firingEstimate.samples");
+    expect(JSON.stringify(pending)).not.toContain("example:depot");
     expect(pending.review?.text).toContain(
       "Expected activity: Rarely: it would not have fired in recent history. Some older documents could not be read, so this is a rough guess. Needs your approval: how often it would fire is unknown, because 2 older document revisions could not be read",
     );

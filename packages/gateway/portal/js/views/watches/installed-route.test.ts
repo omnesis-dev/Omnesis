@@ -66,6 +66,8 @@ import { InstalledWatchRoute } from "./installed.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { navigate } from "../../lib/router.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
+import { setSourceMeta } from "../../lib/format.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
 import { formatPrivacyTimeOfDay } from "../shared/privacy-vocabulary.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -167,6 +169,25 @@ describe("one watch's screen, mounted", () => {
   async function openDeliverySettings(watch: unknown = WATCH) {
     await mount(watch, "delivery");
   }
+
+  test("recent examples use the account icon and tolerate samples from older gateways", async () => {
+    setSourceMeta({ "example:team": { icon: "/team.png", label: "Team" } });
+    try {
+      const samples = [
+        { seq: 1, docId: "one", title: "Dispatch", sourceId: "example:team" },
+        { seq: 2, docId: "two", title: "Earlier dispatch" },
+      ];
+      const firingEstimate = { perDay: 14, basis: "firings", samples };
+      await mount({ ...WATCH, delivery: { route: { kind: "stream", open: true }, firings: [], firingEstimate } }, "instructions");
+      const links = host.querySelectorAll(".watch-replay-samples .doc-chip");
+      expect(links[0]?.querySelector("img")?.getAttribute("src")).toBe("/team.png");
+      expect(links[0]?.getAttribute("title")).toBe("Dispatch · Team");
+      expect(links[1]?.getAttribute("href")).toBe("/portal/doc/two");
+      expect(links[1]?.querySelector("img")).toBeNull();
+    } finally {
+      setSourceMeta({});
+    }
+  });
 
   /**
    * The two reads start together on mount. Each has to be able to settle

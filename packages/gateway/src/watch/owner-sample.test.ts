@@ -34,6 +34,7 @@ it("reads one exact sequence and resolves indexed samples at their historical bo
   const journal = { read, documentAt } satisfies Pick<WatchJournalStore, "read" | "documentAt">;
   expect(readWatchOwnerSample(journal, 4)).toEqual({
     docId: DOC,
+    sourceId: "example",
     title: "Fictional delivery memo",
   });
   expect(read).toHaveBeenLastCalledWith(3, 1);
@@ -48,6 +49,7 @@ it("reads one exact sequence and resolves indexed samples at their historical bo
   ]);
   expect(readWatchOwnerSample(journal, 5)).toEqual({
     docId: DOC,
+    sourceId: "example",
     title: "Fictional delivery memo",
   });
   expect(documentAt).toHaveBeenCalledWith(DOC, 5);

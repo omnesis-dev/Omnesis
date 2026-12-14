@@ -363,7 +363,7 @@ export interface SubscriptionApprovalDetail extends SubscriptionApprovalSummary 
     watchId: string;
     perDay: number | null;
     basis: "firings" | "nominations";
-    samples: readonly { seq: number; docId?: string; title?: string }[];
+    samples: readonly { seq: number; docId?: string; title?: string; sourceId?: string }[];
     unavailableRevisions?: number;
     /**
      * The rate had every unreadable revision matched. Absent with

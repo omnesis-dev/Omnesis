@@ -5,6 +5,7 @@ import type { WatchJournalStore } from "./store.js";
 
 export interface WatchOwnerSample {
   readonly docId: string;
+  readonly sourceId: string;
   readonly title: string;
 }
 
@@ -22,5 +23,7 @@ export function readWatchOwnerSample(
       : event.kind === "doc.indexed"
         ? journal.documentAt(event.payload.docId, seq)?.event
         : null;
-  return document ? { docId: document.docId, title: document.title } : null;
+  return document
+    ? { docId: document.docId, sourceId: document.sourceId, title: document.title }
+    : null;
 }

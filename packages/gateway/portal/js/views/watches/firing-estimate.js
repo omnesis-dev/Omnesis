@@ -41,7 +41,7 @@ export function WatchFiringEstimateBody({ estimate, watchId }) {
     ${samples.length > 0 && watchId ? html`<div class="watch-replay-samples">
       <p>${t("watches.estimate.samples", { count: samples.length })}</p>
       <ul>${samples.map((sample) => html`<li key=${sample.seq}>
-        ${sample.docId ? html`<${DocChip} documentId=${sample.docId} title=${sample.title} />`
+        ${sample.docId ? html`<${DocChip} documentId=${sample.docId} sourceId=${sample.sourceId} title=${sample.title} />`
           : html`<span>${t("watches.estimate.missingSample")}</span>`}
       </li>`)}</ul>
     </div>` : null}
