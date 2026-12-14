@@ -121,6 +121,19 @@ final class BackgroundService {
             let verified = request.owner.map { selected?.matchesOwner($0, retirement: retiring) == true } ?? false
             return .init(request: request, epoch: actualEpoch, state: verified ? .ownerVerified : .ownerUnavailable)
         }
+        if request.action == .releaseIdle {
+            // Only the verified foreground app can retire an unused setup helper.
+            // A configured or partially claimed profile requires normal lifecycle authority.
+            var info = stat()
+            guard peer.kind == .observer, evidence.state == .verified, !closing,
+                  child == nil, starting == nil, retirementChild == nil, originHandoff == nil,
+                  !adoptingOrigin, !desired, lstat(profile.configDir, &info) != 0, errno == ENOENT else {
+                return .init(request: request, epoch: actualEpoch, state: .lifecycleBlocked)
+            }
+            shutdownRequested = true
+            freezeStarts(permanently: true)
+            return .init(request: request, epoch: actualEpoch, state: .ownerReleased)
+        }
         if request.action == .releaseOwner || request.action == .recoverOrigin {
             if request.action == .recoverOrigin {
                 let status = currentOriginStatus(evidence)

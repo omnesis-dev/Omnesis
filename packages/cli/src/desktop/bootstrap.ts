@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { lstat, mkdir, readFile, realpath, readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { omnesisConfigSchema } from "@omnesis/config";
 import {
@@ -15,6 +15,7 @@ import {
   secretFileEncryptionRequired,
   storageEncryptionRequired,
 } from "@omnesis/core";
+import { selectedDesktopDirectory } from "./generation.js";
 import { desktopJournalPath, recommendDesktopResources, type DesktopProfile } from "./profile.js";
 import {
   assertDesktopProcessAuthority,
@@ -72,6 +73,26 @@ export async function prepareDesktopInstall(
   );
 }
 
+async function ensureInstallDirectory(profile: DesktopProfile, path: string): Promise<void> {
+  if (!profile.localSupportDir && basename(dirname(profile.configDir)) !== "Omnesis Library") {
+    await mkdir(path, { recursive: true, mode: 0o700 });
+  } else {
+    if (
+      profile.localSupportDir &&
+      selectedDesktopDirectory(join(profile.localSupportDir, "Omnesis Desktop")) !==
+        profile.configDir
+    )
+      throw new Error("The selected library location changed");
+    // Never recreate missing mount ancestors on the boot volume.
+    try {
+      await mkdir(path, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  await assertOwnedDirectory(path);
+}
+
 export async function withDesktopInstallLease<T>(
   profile: DesktopProfile,
   signal: AbortSignal,
@@ -81,8 +102,7 @@ export async function withDesktopInstallLease<T>(
   // records must not make an otherwise fresh data directory look occupied.
   const lockDir = `${profile.configDir}.bootstrap`;
   signal.throwIfAborted();
-  await mkdir(lockDir, { recursive: true, mode: 0o700 });
-  await assertOwnedDirectory(lockDir);
+  await ensureInstallDirectory(profile, lockDir);
   const lease = await acquireGatewayLock(lockDir, { signal });
   try {
     return await work();
@@ -99,8 +119,7 @@ async function prepareLockedInstall(
   const { signal } = options;
   signal.throwIfAborted();
   await assertDesktopMutationAllowed(profile);
-  await mkdir(profile.configDir, { recursive: true, mode: 0o700 });
-  await assertOwnedDirectory(profile.configDir);
+  await ensureInstallDirectory(profile, profile.configDir);
   const journalPath = desktopJournalPath(profile);
   const resources = recommendDesktopResources(options.totalMemoryBytes);
   let journal = await readDesktopInstall(profile);

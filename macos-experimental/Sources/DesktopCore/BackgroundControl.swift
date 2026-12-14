@@ -13,7 +13,7 @@ public enum DesktopBackgroundControlClient {
     ) throws
         -> DesktopBackgroundLaunchProtocol.Reply {
         let timeout: Duration = switch request.action {
-        case .ensureDaemon, .releaseOwner, .recoverOrigin: .seconds(85)
+        case .ensureDaemon, .releaseIdle, .releaseOwner, .recoverOrigin: .seconds(85)
         case .verifyDaemon, .verifyRetirement, .nearbySnapshot: .seconds(5)
         case .adoptOrigin: .seconds(30)
         // A helper this app just opened verifies the whole runtime and app archive before it
@@ -123,7 +123,7 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
         try self.init(binding: binding, verify: { descriptor, action in
             do { return try DesktopBackgroundPeerTrust.peer(socket: descriptor, kind: .client) }
             catch {
-                guard action == nil || action == .hello else { throw error }
+                guard action == nil || action == .hello || action == .releaseIdle else { throw error }
                 return try DesktopBackgroundPeerTrust.peer(socket: descriptor, kind: .observer)
             }
         }, released: released, handler: handler)
@@ -236,7 +236,7 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
                 // A release is committed only after the handler has joined its owned child.
                 // Delivery failure cannot strand that committed owner in its frozen state.
                 defer {
-                    if [.releaseOwner, .recoverOrigin].contains(request.action), reply.state == .ownerReleased {
+                    if [.releaseIdle, .releaseOwner, .recoverOrigin].contains(request.action), reply.state == .ownerReleased {
                         self.completeRelease()
                     }
                 }

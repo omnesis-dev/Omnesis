@@ -132,13 +132,7 @@ public enum DesktopBackgroundRebind {
             try DesktopBackgroundControlClient.exchange(request, expectedPID: expected.pid, expectedIdentity: identity)
         }.value
         guard released.state == .ownerReleased else { throw DesktopDataUsageLease.Failure.blocked }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(85))
-        while ContinuousClock.now < deadline {
-            try Task.checkCancellation()
-            if !sameLiveProcess(identity) { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        guard !sameLiveProcess(identity) else { throw DesktopDataUsageLease.Failure.blocked }
+        try await waitForExit(identity)
         guard let origin = installed ?? released.origin else { throw DesktopBackgroundApplicationOrigin.Failure.unavailable }
         let application: URL
         if let installed {
@@ -171,6 +165,35 @@ public enum DesktopBackgroundRebind {
         guard adopted.state == .originAttached,
               adopted.applicationOwnership?.state == .verified else { throw DesktopBackgroundApplicationOrigin.Failure.unavailable }
         try await DesktopBackgroundObserver.ensureRunning(appBundle: application, runtime: runtime)
+    }
+
+    /// A fresh profile has no daemon or data to transfer. Only release
+    /// the authenticated idle helper for this exact installation and epoch.
+    public static func releaseForLocationChange(epoch: String) async throws {
+        let profile = try DesktopBackgroundManagedProfile.current()
+        let observed = try DesktopBackgroundControlClient.observation(.init(
+            action: .hello, binding: profile.binding, expectedEpoch: epoch
+        ))
+        guard observed.reply.state == .helperIdle, observed.reply.originStatus?.state == .verified,
+              try !profile.configured(), try DesktopLibraryLocation.selectedParent() == nil else {
+            throw DesktopDataUsageLease.Failure.blocked
+        }
+        let reply = try DesktopBackgroundControlClient.exchange(
+            .init(action: .releaseIdle, binding: profile.binding, expectedEpoch: epoch),
+            expectedPID: observed.pid, expectedIdentity: observed.identity
+        )
+        guard reply.state == .ownerReleased else { throw DesktopDataUsageLease.Failure.blocked }
+        try await waitForExit(observed.identity)
+    }
+
+    private static func waitForExit(_ identity: DesktopBackgroundProcessIdentity) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(85))
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            if !sameLiveProcess(identity) { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard !sameLiveProcess(identity) else { throw DesktopDataUsageLease.Failure.blocked }
     }
 
     private static func sameLiveProcess(_ expected: DesktopBackgroundProcessIdentity) -> Bool {

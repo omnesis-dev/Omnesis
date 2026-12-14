@@ -479,7 +479,22 @@ final class DesktopStore {
         }
     }
 
-    func start() {
+    func prepareHome(in parent: URL?) {
+        guard !busy, state.phase == .welcome || state.phase == .chooseHome else { return }
+        guard let parent else { createHome()
+            return
+        }
+        guard let epoch = runtime.runtimeEpoch else { return }
+        start(selecting: parent, epoch: epoch)
+    }
+
+    private func createHome() {
+        command("prepare", params: ["mode": .string("home"), "name": .string(Host.current().localizedName ?? "My Mac")])
+    }
+
+    func start() { start(selecting: nil, epoch: nil) }
+
+    private func start(selecting parent: URL?, epoch: String?) {
         if let blocked = runtimeCleanupFailure { failure = blocked
             return
         }
@@ -497,10 +512,31 @@ final class DesktopStore {
                 }
             }
             do {
+                var selectionFailed = false
+                if let parent, let epoch {
+                    statusTask?.cancel()
+                    statusTask = nil
+                    try await runtime.disconnectAndJoin()
+                    try Task.checkCancellation()
+                    requests = BridgeCommandTracker()
+                    do {
+                        try await DesktopBackgroundRebind.releaseForLocationChange(epoch: epoch)
+                        try Task.checkCancellation()
+                        try DesktopLibraryLocation.select(parent: parent)
+                    } catch {
+                        try Task.checkCancellation()
+                        selectionFailed = true
+                    }
+                }
+                _ = try DesktopLibraryLocation.selectedParent()
                 try await runtime.start()
                 try Task.checkCancellation()
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
-                command("status")
+                if parent != nil, !selectionFailed { createHome() }
+                else { command("status") }
+                if selectionFailed {
+                    failure = "Choose a writable folder without an existing Omnesis Library, then try again."
+                }
                 startStatusUpdates()
             } catch is CancellationError {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }

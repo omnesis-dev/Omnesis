@@ -12,7 +12,7 @@ import {
   readSync,
   realpathSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
 import type { DesktopProfile } from "./environment.js";
 
@@ -50,9 +50,8 @@ export function desktopProfileForGeneration(
     secretService: `dev.omnesis.desktop.${identity}`,
   };
 }
-export function readDesktopGeneration(configDir: string): DesktopGeneration | null {
-  const path = desktopGenerationPath(configDir),
-    parent = `${configDir}.bootstrap`;
+function readPrivateMetadata(path: string): unknown {
+  const parent = dirname(path);
   let file: number | undefined;
   try {
     const directory = lstatSync(parent);
@@ -90,45 +89,86 @@ export function readDesktopGeneration(configDir: string): DesktopGeneration | nu
       realpathSync(path) !== resolve(path)
     )
       throw new Error("The desktop generation record changed");
-    const value: unknown = JSON.parse(body.subarray(0, bytes).toString("utf8"));
-    if (
-      !object(value) ||
-      Object.keys(value).sort().join() !== "configIdentity,generation,owner,previous,version" ||
-      value.version !== 1 ||
-      value.owner !== "omnesis-desktop" ||
-      value.configIdentity !== desktopConfigIdentity(configDir) ||
-      typeof value.generation !== "string" ||
-      !uuid.test(value.generation) ||
-      !object(value.previous) ||
-      Object.keys(value.previous).sort().join() !== "instance,retirementId,secretService" ||
-      typeof value.previous.instance !== "string" ||
-      !/^desktop-[a-f0-9]{16}$/u.test(value.previous.instance) ||
-      typeof value.previous.secretService !== "string" ||
-      !/^dev\.omnesis\.desktop\.[a-f0-9]{64}$/u.test(value.previous.secretService) ||
-      typeof value.previous.retirementId !== "string" ||
-      !uuid.test(value.previous.retirementId)
-    )
-      throw new Error("The desktop generation record is invalid");
-    return {
-      version: 1,
-      owner: "omnesis-desktop",
-      configIdentity: desktopConfigIdentity(configDir),
-      generation: value.generation,
-      previous: {
-        instance: value.previous.instance,
-        secretService: value.previous.secretService,
-        retirementId: value.previous.retirementId,
-      },
-    };
+    return JSON.parse(body.subarray(0, bytes).toString("utf8")) as unknown;
   } catch (error) {
     if (file === undefined && error instanceof Error && "code" in error && error.code === "ENOENT")
-      return null;
+      return undefined;
     throw error;
   } finally {
     if (file !== undefined) closeSync(file);
   }
 }
+
+/** Matches DesktopLibraryLocation. A missing target never means a fresh installation. */
+export function selectedDesktopDirectory(anchor: string): string {
+  const pointer = join(anchor, "library-location.json");
+  // Legacy installations are validated by the install journal reader.
+  if (!lstatSync(pointer, { throwIfNoEntry: false })) return anchor;
+  const value = readPrivateMetadata(pointer);
+  const invalid = () =>
+    new Error("Reconnect the original library disk and check its folder permissions");
+  if (
+    !object(value) ||
+    Object.keys(value).sort().join() !== "id,path,version" ||
+    value.version !== 1 ||
+    typeof value.id !== "string" ||
+    !uuid.test(value.id) ||
+    typeof value.path !== "string" ||
+    resolve(value.path) !== value.path ||
+    basename(value.path) !== "Omnesis Library"
+  )
+    throw invalid();
+  const marker = readPrivateMetadata(join(value.path, "identity.json"));
+  if (
+    !object(marker) ||
+    Object.keys(marker).length !== 3 ||
+    marker.id !== value.id ||
+    marker.version !== 1 ||
+    marker.path !== value.path
+  )
+    throw invalid();
+  return join(value.path, "Data");
+}
+
+export function readDesktopGeneration(configDir: string): DesktopGeneration | null {
+  const value = readPrivateMetadata(desktopGenerationPath(configDir));
+  if (value === undefined) return null;
+  if (
+    !object(value) ||
+    Object.keys(value).sort().join() !== "configIdentity,generation,owner,previous,version" ||
+    value.version !== 1 ||
+    value.owner !== "omnesis-desktop" ||
+    value.configIdentity !== desktopConfigIdentity(configDir) ||
+    typeof value.generation !== "string" ||
+    !uuid.test(value.generation) ||
+    !object(value.previous) ||
+    Object.keys(value.previous).sort().join() !== "instance,retirementId,secretService" ||
+    typeof value.previous.instance !== "string" ||
+    !/^desktop-[a-f0-9]{16}$/u.test(value.previous.instance) ||
+    typeof value.previous.secretService !== "string" ||
+    !/^dev\.omnesis\.desktop\.[a-f0-9]{64}$/u.test(value.previous.secretService) ||
+    typeof value.previous.retirementId !== "string" ||
+    !uuid.test(value.previous.retirementId)
+  )
+    throw new Error("The desktop generation record is invalid");
+  return {
+    version: 1,
+    owner: "omnesis-desktop",
+    configIdentity: desktopConfigIdentity(configDir),
+    generation: value.generation,
+    previous: {
+      instance: value.previous.instance,
+      secretService: value.previous.secretService,
+      retirementId: value.previous.retirementId,
+    },
+  };
+}
 export function assertDesktopProfileGeneration(profile: DesktopProfile): void {
+  if (
+    profile.localSupportDir &&
+    selectedDesktopDirectory(join(profile.localSupportDir, "Omnesis Desktop")) !== profile.configDir
+  )
+    throw new DesktopFreshInstallFailure("FRESH_INSTALL_RECONNECT_REQUIRED");
   const generation = readDesktopGeneration(profile.configDir);
   if (!generation) return;
   const current = desktopProfileForGeneration(profile.configDir, generation.generation);

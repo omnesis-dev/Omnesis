@@ -19,10 +19,7 @@ public struct DesktopBackgroundManagedProfile: Equatable, Sendable {
     }
 
     public static func current(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Self {
-        let path = try DesktopCanonicalPath.resolve(
-            home.appendingPathComponent("Library/Application Support/Omnesis Desktop").path,
-            allowMissing: true
-        )
+        let path = try DesktopLibraryLocation.configPath(home: home)
         let parent = URL(fileURLWithPath: path + ".bootstrap", isDirectory: true)
         var info = stat()
         var generation: String?
@@ -81,7 +78,7 @@ public struct DesktopBackgroundManagedProfile: Equatable, Sendable {
               try DesktopCanonicalPath.resolve(url.path) == url.path else { throw DesktopDataUsageLease.Failure.unsafeRecord }
     }
 
-    private static func record(_ url: URL) throws -> [String: Any]? {
+    static func record(_ url: URL) throws -> [String: Any]? {
         // An absent fresh profile stays idle. Existing parents must be private and canonical.
         var parent = stat()
         guard lstat(url.deletingLastPathComponent().path, &parent) == 0 else {

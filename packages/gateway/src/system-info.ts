@@ -66,7 +66,7 @@ export function ensureModelsDir(modelsDir: string): void {
   try {
     mkdirSync(modelsDir, { recursive: true });
   } catch {
-    /* best-effort — getSystemInfo's free-bytes probe falls back to 0 */
+    /* best-effort — getSystemInfo displays 0 if the probe fails */
   }
 }
 
@@ -97,7 +97,7 @@ export function getSystemInfo(modelsDir: string): SystemInfo {
     // env. This avoids false positives on linux laptops with integrated GPUs.
     cudaSupported: platform === "linux" && process.env.OMNESIS_GPU === "cuda",
     modelsDir,
-    modelsDirFreeGb: round(probeFreeBytes(modelsDir) / GB, 2),
+    modelsDirFreeGb: round((freeDiskBytes(modelsDir) ?? 0) / GB, 2),
   };
   cached = { info, ts: now, modelsDir };
   return info;
@@ -106,33 +106,17 @@ export function getSystemInfo(modelsDir: string): SystemInfo {
 /**
  * Bytes free for a non-root process on the filesystem containing `path`.
  *
- * On `statfs` failure (path removed mid-run, permission glitch, exotic FS)
- * returns `Infinity` and logs a warning — the caller treats a transient
- * probe failure as "plenty of space" so a flaky syscall never wedges a
- * write path. Callers that want a pessimistic display number (e.g. the
- * system-info snapshot, which shows free GB and gates downloads) should
- * clamp `Infinity` to a sentinel themselves.
+ * Missing and inaccessible volumes have unknown capacity.
  */
-export function freeDiskBytes(path: string): number {
+export function freeDiskBytes(path: string): number | null {
   try {
     const stat = statfsSync(path);
     // bsize is the fragment size; bavail is the count available to non-root.
     return Number(stat.bsize) * Number(stat.bavail);
-  } catch (err) {
-    log.warn(
-      `statfs(${path}) failed: ${err instanceof Error ? err.message : String(err)} — treating disk as not-full`,
-    );
-    return Infinity;
+  } catch {
+    log.warn("Cannot measure free disk space. Storage growth is paused.");
+    return null;
   }
-}
-
-function probeFreeBytes(dir: string): number {
-  // The display snapshot wants a concrete number even when statfs fails
-  // (it renders free GB and gates model downloads). `freeDiskBytes`
-  // returns Infinity on error for the write-guard callers; clamp that to
-  // 0 here so the snapshot stays pessimistic.
-  const bytes = freeDiskBytes(dir);
-  return Number.isFinite(bytes) ? bytes : 0;
 }
 
 function round(n: number, decimals: number): number {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { statfs } from "node:fs/promises";
+import { stat, statfs } from "node:fs/promises";
 import { secretFileEncryptionRequired, storageEncryptionRequired } from "@omnesis/core";
 import { z } from "zod";
 import { readDesktopInstall } from "./bootstrap.js";
@@ -23,6 +23,7 @@ export interface DesktopUpdateObservation {
   observed: { mainDbVersion: number; configVersion: number; remoteWsVersion?: number };
   backupBytes: number;
   freeBytes: number;
+  separateCodeFreeBytes?: number;
 }
 
 /**
@@ -66,10 +67,14 @@ export async function observeDesktopUpdate(
     remoteWsVersion = live.data.compat.ws;
   }
   const { bytes: backupBytes } = await measureDesktopUpdateSnapshot(profile, signal);
-  const filesystem = await statfs(profile.configDir, { bigint: true });
-  const available = filesystem.bavail * filesystem.bsize;
-  if (available < 0n || available > BigInt(Number.MAX_SAFE_INTEGER))
-    throw new DesktopUpdateFailure("UPDATE_LIBRARY_UNMEASURABLE");
+  const freeBytes = await volumeFreeBytes(profile.configDir);
+  let separateCodeFreeBytes: number | undefined;
+  if (profile.localSupportDir) {
+    const library = await stat(profile.configDir, { bigint: true });
+    const support = await stat(profile.localSupportDir, { bigint: true });
+    if (library.dev !== support.dev)
+      separateCodeFreeBytes = await volumeFreeBytes(profile.localSupportDir);
+  }
   return {
     mode: install.mode,
     observed: {
@@ -78,6 +83,15 @@ export async function observeDesktopUpdate(
       ...(remoteWsVersion === undefined ? {} : { remoteWsVersion }),
     },
     backupBytes,
-    freeBytes: Number(available),
+    freeBytes,
+    ...(separateCodeFreeBytes === undefined ? {} : { separateCodeFreeBytes }),
   };
+}
+
+async function volumeFreeBytes(path: string): Promise<number> {
+  const filesystem = await statfs(path, { bigint: true });
+  const available = filesystem.bavail * filesystem.bsize;
+  if (filesystem.bsize <= 0n || available < 0n || available > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new DesktopUpdateFailure("UPDATE_LIBRARY_UNMEASURABLE");
+  return Number(available);
 }
