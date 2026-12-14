@@ -106,6 +106,58 @@ final class SourceStateWireTests: XCTestCase {
         XCTAssertEqual(event.payload["issues"]?.arrayValue?.first?["code"], .string("snapshot-withheld"))
     }
 
+    private struct SyncStatusSession: URLSessionLike {
+        let body: Data
+
+        func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(url.path, "/admin/sync/status")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (body, response)
+        }
+    }
+
+    func testGatewaySyncStatusPageKeepsNoticesOnTheReportingDevice() async throws {
+        let data = try fixture("sync-status-page")
+        let client = try AdminClient(
+            baseURL: XCTUnwrap(URL(string: "https://gateway.example.test")),
+            token: "fixture-token",
+            session: SyncStatusSession(body: data)
+        )
+        let rows = try await client.listSyncStatuses()
+        let page = try JSONDecoder().decode(Page<SourceSyncStatus>.self, from: data)
+        XCTAssertEqual(page.items, rows)
+        XCTAssertEqual(page.pageInfo, PageInfo(hasMore: false, limit: 1))
+        XCTAssertEqual(rows.count, 1)
+        let status = try XCTUnwrap(rows.first)
+        XCTAssertEqual(status.sourceId, "fixture:demo")
+        XCTAssertEqual(status.state, "error")
+        XCTAssertNil(status.notices)
+        XCTAssertEqual(status.members?.count, 2)
+
+        let failed = try XCTUnwrap(status.status(forDeviceId: "11111111-1111-4111-8111-111111111111"))
+        XCTAssertEqual(failed.state, "error")
+        XCTAssertEqual(failed.errorMessage, "store locked")
+        XCTAssertEqual(failed.displayNotices.map(\.kind), ["error"])
+        let failure = try XCTUnwrap(failed.notices?.first)
+        XCTAssertEqual(failure.severity, .error)
+        XCTAssertEqual(failure.title, "The last sync failed")
+        XCTAssertEqual(failure.detail, "store locked")
+        XCTAssertEqual(failure.steps, ["It is retried on the next sync."])
+        XCTAssertEqual(failure.since, "2023-11-14T22:13:20.000Z")
+
+        let idle = try XCTUnwrap(status.status(forDeviceId: "22222222-2222-4222-8222-222222222222"))
+        XCTAssertEqual(idle.state, "idle")
+        XCTAssertEqual(idle.unitName, "notes")
+        XCTAssertEqual(idle.displayNotices.map(\.kind), ["coverage-unknown"])
+        let coverage = try XCTUnwrap(idle.notices?.first)
+        XCTAssertEqual(coverage.severity, .info)
+        XCTAssertEqual(coverage.title, "Older history may be incomplete")
+        XCTAssertEqual(coverage.detail, "The app deletes old notes on its own. Nothing needs doing.")
+    }
+
     func testNoticesDecodePerMemberWithUnknownValuesKept() throws {
         let status = try JSONDecoder().decode(SourceSyncStatus.self, from: fixture("sync-status-notices-members"))
         // The aggregate of a multi-device source carries none; each member its own.

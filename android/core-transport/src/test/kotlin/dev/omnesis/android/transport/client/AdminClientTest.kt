@@ -22,7 +22,10 @@ import dev.omnesis.android.transport.dto.AccessSourceMode
 import dev.omnesis.android.transport.dto.InternalSource
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
+import dev.omnesis.android.transport.dto.Page
+import dev.omnesis.android.transport.dto.PageInfo
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.http.GatewayHttp
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -108,6 +111,46 @@ class AdminClientTest {
     @After fun tearDown() { server.shutdown() }
 
     private fun client() = AdminClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
+
+    @Test fun gateway_sync_status_page_keeps_notices_on_the_reporting_device() = runTest {
+        val body = checkNotNull(AdminClientTest::class.java.getResourceAsStream("/wire-fixtures/sync-status-page.json"))
+            .bufferedReader().use { it.readText() }
+        server.enqueue(MockResponse().setBody(body))
+        val rows = client().syncStatus()
+        server.takeRequest().also {
+            assertEquals("GET", it.method)
+            assertEquals("/admin/sync/status", it.path)
+            assertEquals("Bearer tok", it.getHeader("Authorization"))
+        }
+        val page = OmnesisJson.decodeFromString<Page<SourceSyncStatus>>(body)
+        assertEquals(page.items, rows)
+        assertEquals(PageInfo(hasMore = false, limit = 1), page.pageInfo)
+        val status = rows.single()
+        assertEquals("fixture:demo", status.sourceId)
+        assertEquals("error", status.state)
+        assertNull(status.notices)
+        assertEquals(2, status.members?.size)
+
+        val failed = checkNotNull(status.forDevice("11111111-1111-4111-8111-111111111111"))
+        assertEquals("error", failed.state)
+        assertEquals("store locked", failed.errorMessage)
+        val failure = failed.displayNotices.single()
+        assertEquals("error", failure.kind)
+        assertEquals("error", failure.severity)
+        assertEquals("The last sync failed", failure.title)
+        assertEquals("store locked", failure.detail)
+        assertEquals(listOf("It is retried on the next sync."), failure.steps)
+        assertEquals("2023-11-14T22:13:20.000Z", failure.since)
+
+        val idle = checkNotNull(status.forDevice("22222222-2222-4222-8222-222222222222"))
+        assertEquals("idle", idle.state)
+        assertEquals("notes", idle.unitName)
+        val coverage = idle.displayNotices.single()
+        assertEquals("coverage-unknown", coverage.kind)
+        assertEquals("info", coverage.severity)
+        assertEquals("Older history may be incomplete", coverage.title)
+        assertEquals("The app deletes old notes on its own. Nothing needs doing.", coverage.detail)
+    }
 
     @Test fun legacy_gateways_cannot_grant_watches_even_when_lab_watches_are_on() = runTest {
         val gateway = GatewayClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))

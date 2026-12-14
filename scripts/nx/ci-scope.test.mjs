@@ -95,11 +95,22 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     expect(JSON.parse(scope.e2e_matrix).length).toBeLessThan(E2E_SHARDS);
   });
 
-  test("a gateway wire change runs the native lanes its iOS and Android bundles select", async () => {
+  test("a shared HTTP change runs wire fixtures, portal, and all three native clients", async () => {
     const file = "packages/gateway/src/http/routes/agent.ts";
     const plan = await buildPlan({ base: "HEAD", files: [file] });
     expect(plan.bundles).toEqual(expect.arrayContaining(["ios-logic", "ios-e2e", "android-e2e"]));
-    const scope = await scopeOf([file]);
+    expect(plan.tasks).toEqual(
+      expect.arrayContaining([
+        "@omnesis/core:nx-unit",
+        "@omnesis/gateway:nx-unit",
+        "omnesis-workspace:nx-bundle-macos-test",
+      ]),
+    );
+    const scope = pullRequestScope([file], plan, (name) => bundleTestArgs(name), projectCount);
+    expect(scope.scope).toBe("affected");
+    expect(scope.desktop).toBe("true");
+    expect(scope.portal).toBe("true");
+    expect(shardFiles(scope)).toContain("packages/collector/src/e2e/portal.e2e.test.ts");
     expect(scope.apple).toBe("true");
     expect(scope.android).toBe("true");
     // With no app source changed, the linters and screenshot goldens give main's verdict.
@@ -118,6 +129,14 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     expect(scope.apple).toBe("false");
     expect(scope.swift_lint).toBe("false");
     expect(scope.android).toBe("false");
+  });
+
+  test("changing one native fixture copy still runs the TypeScript parity check", async () => {
+    const plan = await buildPlan({
+      base: "HEAD",
+      files: ["ios/Tests/OmnesisTests/wire-fixtures/coverage-complete.json"],
+    });
+    expect(plan.tasks).toContain("@omnesis/core:nx-unit");
   });
 
   test("the device WebSocket selects both native lanes", async () => {
@@ -181,10 +200,16 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     expect(lanesOf(scope)).toEqual([...linuxLanes, "apple"].sort());
   });
 
-  test("a plan that falls back selects every bundle, so iOS stays path-ruled", async () => {
-    const scope = await scopeOf([".github/workflows/ci.yml", "packages/gateway/src/ws.ts"]);
-    expect(scope.scope).toBe("full");
-    expect(lanesOf(scope)).toEqual(linuxLanes);
+  test("a global input keeps the native lanes selected by a concurrent wire edit", async () => {
+    const shared = ".github/workflows/ci.yml";
+    const ws = await scopeOf([shared, "packages/gateway/src/ws.ts"]);
+    expect(ws.scope).toBe("full");
+    expect(lanesOf(ws)).toEqual([...linuxLanes, "apple"].sort());
+    const files = [shared, "packages/gateway/src/http/routes/agent.ts"];
+    for (const scope of [await scopeOf(files), pullRequestFullScope("planner failure", files)]) {
+      expect(scope.scope).toBe("full");
+      expect(lanesOf(scope)).toEqual([...linuxLanes, "apple", "desktop"].sort());
+    }
   });
 
   test("the macOS lanes are exactly the lanes that take a macOS runner", () => {

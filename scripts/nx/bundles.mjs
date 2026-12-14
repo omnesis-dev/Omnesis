@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isDesktopNativeContract } from "./desktop-native-inputs.mjs";
+import { isDesktopNativeContract, isGatewayHttpContract } from "./desktop-native-inputs.mjs";
 
 const e2eRoot = "packages/collector/src/e2e";
 import { execFileSync } from "node:child_process";
@@ -277,6 +277,7 @@ const nativeWireFiles =
  * native client, and a test-only change cannot break a client's decoding.
  */
 function isNativeWire(path) {
+  if (isGatewayHttpContract(path)) return true;
   if (!/^packages\/(?:core|types|gateway-client|gateway)\//.test(path)) return false;
   if (path.startsWith("packages/gateway/portal/") || /\.test\.[cm]?[jt]sx?$/.test(path))
     return false;
@@ -410,7 +411,10 @@ const areas = [
     bundles: ["android-build", "android-e2e"],
   },
   { test: (p) => p.startsWith("extension/"), bundles: ["browser-capture"] },
-  { test: (p) => p.startsWith("packages/gateway/portal/"), bundles: ["portal"] },
+  {
+    test: (p) => p.startsWith("packages/gateway/portal/") || isGatewayHttpContract(p),
+    bundles: ["portal"],
+  },
   {
     test: isNativeWire,
     bundles: ["ios-logic", "android-logic", "ios-e2e", "android-e2e"],

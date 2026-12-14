@@ -65,7 +65,7 @@ describe("unit config reach", () => {
     expect(reach.some((glob) => glob.startsWith("packages/cloud-relay/"))).toBe(false);
   });
 
-  test("the cloud relay's unit target hashes the files its config reaches", async () => {
+  test("unit caches include the wire fixtures and cross-project test targets", async () => {
     process.env.NX_DAEMON = "false";
     const require = createRequire(join(process.cwd(), "package.json"));
     const nxRoot = join(process.cwd(), "node_modules/nx/dist/src");
@@ -77,14 +77,21 @@ describe("unit config reach", () => {
     const taskGraph = createTaskGraph(
       graph,
       {},
-      ["@omnesis/cloud-relay"],
+      ["@omnesis/cloud-relay", "@omnesis/core", "@omnesis/gateway"],
       ["nx-unit"],
       undefined,
       {},
     );
     const hasher = createTaskHasher(graph, readNxJson());
-    const [task] = Object.values(taskGraph.tasks);
-    const result = await hasher.hashTask(task, taskGraph, process.env, process.cwd(), true);
+    const hash = (name) =>
+      hasher.hashTask(
+        taskGraph.tasks[`${name}:nx-unit`],
+        taskGraph,
+        process.env,
+        process.cwd(),
+        true,
+      );
+    const result = await hash("@omnesis/cloud-relay");
     expect(result.inputs.files).toEqual(
       expect.arrayContaining([
         "packages/gateway/src/http/step-up.ts",
@@ -92,5 +99,15 @@ describe("unit config reach", () => {
       ]),
     );
     expect(result.inputs.files).not.toContain("packages/gateway/src/runtime.ts");
+    expect((await hash("@omnesis/core")).inputs.files).toEqual(
+      expect.arrayContaining([
+        "wire-fixtures/coverage-complete.json",
+        "ios/Tests/OmnesisTests/wire-fixtures/coverage-complete.json",
+        "android/core-transport/src/test/resources/wire-fixtures/coverage-complete.json",
+      ]),
+    );
+    expect((await hash("@omnesis/gateway")).inputs.files).toContain(
+      "wire-fixtures/source-account-family.json",
+    );
   });
 });

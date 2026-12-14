@@ -36,11 +36,15 @@ private final class SourceHealthFixtureProtocol: URLProtocol, @unchecked Sendabl
     }
 
     func reply(state: String, status: Int = 200) {
+        reply(data: Data(#"{"items":[{"sourceId":"invented:example","state":"\#(state)"}]}"#.utf8), status: status)
+    }
+
+    func reply(data: Data, status: Int = 200) {
         client?.urlProtocol(self, didReceive: HTTPURLResponse(
             url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": "application/json"]
         )!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"items":[{"sourceId":"invented:example","state":"\#(state)"}]}"#.utf8))
+        client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }
 }
@@ -73,6 +77,47 @@ final class DesktopSourceHealthMonitorTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(condition())
+    }
+
+    func testGatewaySyncStatusPageKeepsNoticesOnTheReportingDevice() async throws {
+        // The Mac test lane carries the shared Swift client and its fixtures in ios/.
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../ios/Tests/OmnesisTests/wire-fixtures/sync-status-page.json")
+            .standardizedFileURL
+        let data = try Data(contentsOf: file)
+        let api = try api()
+        let load = Task { try await api.sourceHealth() }
+        defer { load.cancel() }
+        let read = try await request()
+        XCTAssertEqual(read.request.httpMethod, "GET")
+        read.reply(data: data)
+        let rows = try await load.value
+        // The desktop client reads only the items in the page.
+        XCTAssertEqual(rows.count, 1)
+        let status = try XCTUnwrap(rows.first)
+        XCTAssertEqual(status.sourceId, "fixture:demo")
+        XCTAssertEqual(status.state, "error")
+        XCTAssertNil(status.notices)
+        XCTAssertEqual(status.members?.count, 2)
+
+        let failed = try XCTUnwrap(status.members?.first { $0.deviceId == "11111111-1111-4111-8111-111111111111" })
+        XCTAssertEqual(failed.state, "error")
+        XCTAssertEqual(failed.errorMessage, "store locked")
+        XCTAssertEqual(failed.displayNotices.map(\.kind), ["error"])
+        let failure = try XCTUnwrap(failed.notices?.first)
+        XCTAssertEqual(failure.severity, "error")
+        XCTAssertEqual(failure.title, "The last sync failed")
+        XCTAssertEqual(failure.detail, "store locked")
+        XCTAssertEqual(failure.steps, ["It is retried on the next sync."])
+
+        let idle = try XCTUnwrap(status.members?.first { $0.deviceId == "22222222-2222-4222-8222-222222222222" })
+        XCTAssertEqual(idle.state, "idle")
+        XCTAssertEqual(idle.unitName, "notes")
+        XCTAssertEqual(idle.displayNotices.map(\.kind), ["coverage-unknown"])
+        let coverage = try XCTUnwrap(idle.notices?.first)
+        XCTAssertEqual(coverage.severity, "info")
+        XCTAssertEqual(coverage.title, "Older history may be incomplete")
+        XCTAssertEqual(coverage.detail, "The app deletes old notes on its own. Nothing needs doing.")
     }
 
     func testFailedRefreshNeverPresentsRetainedSuccessAsCurrent() async throws {

@@ -22,6 +22,13 @@ const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..")
  */
 function checkReleaseRecords(root, tag) {
   checkProductVersion(root, tag);
+  const http = spawnSync(
+    process.execPath,
+    [resolve(root, "scripts/release/released-http.mjs"), "check", tag.replace(/^v/u, "")],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (http.status !== 0)
+    throw new Error(http.stderr?.trim() || "Could not check HTTP contracts for " + tag);
   const migrations = spawnSync(
     process.execPath,
     [resolve(root, "scripts/release/released-migrations.mjs"), "check", tag.replace(/^v/u, "")],

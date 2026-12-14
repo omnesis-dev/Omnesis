@@ -277,6 +277,17 @@ them read-only. They are distribution artifacts, not backups: specs must contain
 only intentionally distributable fictional data. Never use the backup service
 or a whole Omnesis config directory as seed input.
 
+## Recording the HTTP contract
+
+The version command records the candidate's HTTP declarations together with its migrations.
+Tag preflight checks the recorded declarations against the actual source. Keep existing
+snapshots immutable. If an untagged preparation becomes stale after a rebase, restore the
+ledger from the preparation branch's base and rerun the version command before merging.
+When carrying a patch to main, sync-main uses the patch's own HTTP record, or extracts it
+from tagged sources for a branch predating the ledger. Maintenance branches check only
+versions up to the candidate. See [HTTP compatibility](upgrade-compatibility.md#http-compatibility-on-a-pull-request)
+for the comparison rules and limitations.
+
 ## The release conductor
 
 ```
@@ -705,6 +716,7 @@ git checkout origin/main -- .github/workflows/release.yml \
   scripts/release/telemetry-build.mjs scripts/release/telemetry-build.test.mjs \
   scripts/release/check-product-version.mjs scripts/release/check-product-version.test.mjs \
   scripts/release/released-migrations.mjs scripts/release/released-migrations.test.mjs \
+  scripts/release/http-{surface,history}.mjs scripts/release/released-http.{mjs,json} \
   scripts/release/released-migrations.json
 ```
 

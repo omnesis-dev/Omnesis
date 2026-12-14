@@ -316,7 +316,6 @@ export const CONTRACT_MESSAGE_FIXTURES: readonly WireFixture[] = [
   },
 ];
 
-/** Every fixture, in the order they are written to disk. */
 /**
  * How each agent tool call reads in a transcript. Not a message on the wire,
  * but the same problem: three renderers that must agree, each in its own
@@ -330,6 +329,65 @@ export const AGENT_TOOL_CARD_FIXTURES: readonly WireFixture[] = [
   },
 ];
 
+// Also served by the mounted gateway in sync-status-contract.test.ts.
+// Unlike the forward-compatibility samples, this page contains only current values.
+const failedSync = {
+  sourceId: "fixture:demo",
+  deviceId: "11111111-1111-4111-8111-111111111111",
+  state: "error",
+  lastSyncAt: null,
+  lastUpdated: 1700000000000,
+  errorMessage: "store locked",
+  erroredAt: "2023-11-14T22:13:20.000Z",
+};
+
+const SYNC_STATUS_PAGE: WireFixture = {
+  name: "sync-status-page",
+  note: "GET /admin/sync/status reports the latest member's failure and keeps each notice with its own device.",
+  value: {
+    items: [
+      {
+        ...failedSync,
+        members: [
+          {
+            ...failedSync,
+            notices: [
+              {
+                kind: "error",
+                severity: "error",
+                title: "The last sync failed",
+                detail: "store locked",
+                steps: ["It is retried on the next sync."],
+                since: "2023-11-14T22:13:20.000Z",
+              },
+            ],
+          },
+          {
+            sourceId: "fixture:demo",
+            deviceId: "22222222-2222-4222-8222-222222222222",
+            state: "idle",
+            lastSyncAt: null,
+            lastUpdated: 1699999999000,
+            unitName: "notes",
+            coverage: "unknown",
+            coverageDetail: "The app deletes old notes on its own",
+            notices: [
+              {
+                kind: "coverage-unknown",
+                severity: "info",
+                title: "Older history may be incomplete",
+                detail: "The app deletes old notes on its own. Nothing needs doing.",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    pageInfo: { hasMore: false, limit: 1 },
+  },
+};
+
+/** Every fixture, in the order they are written to disk. */
 export const WIRE_FIXTURES: readonly WireFixture[] = [
   ...STATE_FIXTURES,
   ...FAILURE_FIXTURES,
@@ -337,6 +395,7 @@ export const WIRE_FIXTURES: readonly WireFixture[] = [
   ...AUTH_CHALLENGE_FIXTURES,
   ...CONTRACT_MESSAGE_FIXTURES,
   ...AGENT_TOOL_CARD_FIXTURES,
+  SYNC_STATUS_PAGE,
 ];
 
 /** The bytes a fixture becomes on disk — stable ordering, trailing newline. */

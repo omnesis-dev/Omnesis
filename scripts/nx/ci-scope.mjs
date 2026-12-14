@@ -25,7 +25,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, lstatSync } from "node:fs";
-import { isDesktopNativeContract } from "./desktop-native-inputs.mjs";
+import { isDesktopNativeContract, isGatewayHttpContract } from "./desktop-native-inputs.mjs";
 
 export const E2E_SHARDS = 8;
 /**
@@ -107,7 +107,7 @@ export function pullRequestFullScope(reason, files, bundles = []) {
 /**
  * Whether the plan selected an iOS bundle — an `ios/` change or a gateway wire
  * path the app decodes — so the iOS lane runs despite its macOS runner. A plan
- * that fell back selects every bundle and so says nothing about iOS.
+ * that fell back still selects native bundles by changed path.
  */
 function iosSelected(bundles) {
   return bundles.some((name) => name.startsWith("ios-"));
@@ -156,7 +156,7 @@ export function pathLanes(files) {
         files,
         /^(?:macos-experimental\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|scripts\/(?:desktop\/|macos-|tailnet-helper\/)|\.github\/workflows\/macos-desktop\.yml$)/,
       ),
-    apple: any(files, appleOnly),
+    apple: any(files, appleOnly) || files.some(isGatewayHttpContract),
     swift_lint: any(files, appleOnly),
     android_render: any(files, /^android\//),
     docker_image: deploys || any(files, /^(?:scripts\/docker\/|compose(?:\.[^/]+)?\.yaml$)/),
@@ -202,6 +202,7 @@ export function pullRequestScope(files, plan, bundleFiles, projectCount) {
     return pullRequestFullScope(
       `${plan.fallback.reason}: ${plan.fallback.paths.slice(0, 5).join(", ")}`,
       files,
+      plan.bundles,
     );
   const shared = files.filter((file) => sharedInputs.test(file));
   if (shared.length)
@@ -218,9 +219,10 @@ export function pullRequestScope(files, plan, bundleFiles, projectCount) {
     ),
   ];
   const sharded = e2eFiles.filter((file) => !EMBEDDER_E2E.includes(file));
+  const paths = pathLanes(files);
   const lanes = {
-    ...pathLanes(files),
-    apple: any(files, appleOnly) || iosSelected(plan.bundles),
+    ...paths,
+    apple: paths.apple || iosSelected(plan.bundles),
     unit: projects.length > 0,
     portal:
       projects.includes("@omnesis/gateway") ||
