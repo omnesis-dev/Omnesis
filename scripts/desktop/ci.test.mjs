@@ -871,3 +871,48 @@ test.skipIf(process.platform === "win32").each([0, 23])(
     }
   },
 );
+
+test("both desktop jobs use the release XcodeGen archive and reject a damaged download", async () => {
+  const release = await readFile(
+    new URL("../../.github/workflows/release.yml", import.meta.url),
+    "utf8",
+  );
+  const command = "bash scripts/desktop/install-xcodegen.sh";
+  for (const lane of [job, workflow.jobs["external-ax-control"]]) {
+    expect(lane.steps.find((step) => step.name === "Install XcodeGen")).toMatchObject({
+      run: command,
+      "timeout-minutes": 5,
+    });
+  }
+  const script = fileURLToPath(new URL("./install-xcodegen.sh", import.meta.url));
+  const source = await readFile(script, "utf8");
+  for (const key of ["XCODEGEN_VERSION", "XCODEGEN_SHA256"]) {
+    const pin = release.match(new RegExp(key + ": ([a-f0-9.]+)"))?.[1];
+    expect(pin).toBeTruthy();
+    expect(source).toContain(key + "=" + pin);
+  }
+  const root = await mkdtemp(join(tmpdir(), "desktop-xcodegen-"));
+  try {
+    await writeFile(
+      join(root, "curl"),
+      '#!/bin/sh\nprintf damaged > "$RUNNER_TEMP/xcodegen.zip"\n',
+      { mode: 0o755 },
+    );
+    const path = join(root, "path");
+    await writeFile(path, "");
+    const result = spawnSync("bash", [script], {
+      env: {
+        ...process.env,
+        PATH: root + ":" + process.env.PATH,
+        RUNNER_TEMP: root,
+        GITHUB_PATH: path,
+      },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("FAILED");
+    expect(await readFile(path, "utf8")).toBe("");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
