@@ -19,9 +19,11 @@ source "$(dirname "$0")/../lib.sh"
 echo "== 02 collector pairing =="
 
 # Mint a pairing code on the gateway and print it. The code is the only thing
-# that crosses between the hosts, and it crosses out of band.
+# that crosses between the hosts, and it crosses out of band. The code outlives
+# the default ten minutes because the collector's source install redeems it only
+# at its end, and that install can take longer than ten minutes on a CI runner.
 mint_pairing_code() {
-  on gateway '~/.local/bin/omnesis devices pair --kind collector --json' | node -e '
+  on gateway '~/.local/bin/omnesis devices pair --kind collector --ttl 2h --json' | node -e '
   let s = "";
   process.stdin.on("data", (d) => (s += d)).on("end", () => {
     const match = s.match(/"pairingCode"\s*:\s*"([A-F0-9]+)"/i) ?? s.match(/\b([A-F0-9]{10})\b/);
