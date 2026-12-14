@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { constants, closeSync, lstatSync, openSync, realpathSync, rmSync, appendFileSync } from "node:fs";
+import {
+  constants,
+  closeSync,
+  lstatSync,
+  openSync,
+  realpathSync,
+  rmSync,
+  appendFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 const TMP_T0 = performance.now();
 function tmpLap(label: string): void {
