@@ -7,81 +7,117 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // Baileys runs libsignal inside the collector process, so anything libsignal
-// writes to the console lands in the collector's service log. Unpatched, it
-// prints whole session records (ratchet private keys, root keys, chain keys)
-// whenever a session is opened, closed or pruned. `patches/libsignal+6.0.0.patch`
-// removes every console call; these tests load libsignal the way Baileys
-// resolves it and fail if a console write is reachable again, including after
-// a version bump the patch no longer applies to.
+// writes to the console lands in the collector's service log. libsignal-node
+// 6.x printed whole session records (ratchet private keys, root keys, chain
+// keys) whenever a session was opened, closed or pruned. libsignal 7 runs the
+// protocol in the Baileys WebAssembly core and reports only through the
+// pino logger Baileys hands it, which the provider keeps silent. These tests
+// load libsignal the way Baileys resolves it and fail if a console write is
+// reachable again, including after a version bump.
 
-interface IndexInfo {
-  baseKey: Buffer;
-  baseKeyType: number;
-  closed: number;
-  remoteIdentityKey: Buffer;
+interface KeyPair {
+  public: Uint8Array;
+  private: Uint8Array;
 }
 
-interface SessionEntry {
-  registrationId: number;
-  indexInfo: IndexInfo;
-  currentRatchet: {
-    ephemeralKeyPair: { pubKey: Buffer; privKey: Buffer };
-    lastRemoteEphemeralKey: Buffer;
-    previousCounter: number;
-    rootKey: Buffer;
-  };
+interface SignalAddress {
+  readonly name: string;
+  readonly deviceId: number;
 }
 
-interface SessionRecord {
-  sessions: Record<string, SessionEntry>;
-  setSession(session: SessionEntry): void;
-  openSession(session: SessionEntry): void;
-  closeSession(session: SessionEntry): void;
-  removeOldSessions(): void;
+interface EncryptedMessage {
+  type: "pkmsg" | "msg";
+  ciphertext: Uint8Array;
 }
 
-interface SessionRecordClass {
-  new (): SessionRecord;
-  createEntry(): SessionEntry;
-  migrate(data: { _sessions: Record<string, { indexInfo: { closed: number } }> }): void;
+interface SignalWrites {
+  sessions?: Record<string, unknown>;
+  identities?: Record<string, Uint8Array>;
+  preKeys?: Record<string, null>;
 }
 
-interface Curve {
-  generateKeyPair(): { pubKey: Buffer; privKey: Buffer };
-  calculateAgreement(pubKey: Buffer, privKey: Buffer): Buffer;
+interface SessionStore {
+  getLocalIdentity(): { identityKeyPair: KeyPair; registrationId: number };
+  loadSession(address: string): unknown;
+  loadIdentity(address: string): Uint8Array | undefined;
+  loadPreKey(id: number): KeyPair | undefined;
+  loadSignedPreKey(id: number): { keyPair: KeyPair; signature: Uint8Array } | undefined;
+  commit(writes: SignalWrites): void;
 }
 
-type QueueJob = (bucket: unknown, awaitable: () => Promise<void>) => Promise<void>;
+interface Libsignal {
+  createAddress(name: string, deviceId: number): SignalAddress;
+  generateIdentityKeyPair(): KeyPair;
+  generateRegistrationId(): number;
+  generatePreKey(keyId: number): { keyId: number; keyPair: KeyPair };
+  generateSignedPreKey(
+    identity: KeyPair,
+    keyId: number,
+  ): { keyId: number; keyPair: KeyPair; signature: Uint8Array };
+  processPreKeyBundle(store: SessionStore, address: SignalAddress, bundle: unknown): Promise<void>;
+  encrypt(
+    store: SessionStore,
+    address: SignalAddress,
+    plaintext: Uint8Array,
+  ): Promise<EncryptedMessage>;
+  decrypt(
+    store: SessionStore,
+    address: SignalAddress,
+    message: EncryptedMessage,
+  ): Promise<Uint8Array>;
+}
 
 const baileysManifest = createRequire(import.meta.url).resolve(
   "@whiskeysockets/baileys/package.json",
 );
 const requireLibsignal = createRequire(baileysManifest);
 const libsignalRoot = dirname(requireLibsignal.resolve("libsignal/package.json"));
-const SessionRecord = requireLibsignal("libsignal/src/session_record.js") as SessionRecordClass;
-const curve = requireLibsignal("libsignal/src/curve.js") as Curve;
-const queueJob = requireLibsignal("libsignal/src/queue_job.js") as QueueJob;
+const signal = requireLibsignal("libsignal") as Libsignal;
 
 const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug", "trace", "dir"] as const;
 
-/** A session entry whose key fields are distinct invented byte patterns. */
-function inventedEntry(seed: number): SessionEntry {
-  const bytes = (offset: number) => Buffer.alloc(32, (seed * 7 + offset) % 256);
-  return Object.assign(SessionRecord.createEntry(), {
-    registrationId: 1000 + seed,
-    indexInfo: {
-      baseKey: Buffer.concat([Buffer.from([5]), bytes(1)]),
-      baseKeyType: 2,
-      closed: -1,
-      remoteIdentityKey: Buffer.concat([Buffer.from([5]), bytes(2)]),
+/** An in-memory device: identity, one signed pre-key, a pool of one-time pre-keys. */
+function inventedDevice(preKeyCount: number) {
+  const identityKeyPair = signal.generateIdentityKeyPair();
+  const registrationId = signal.generateRegistrationId();
+  const signedPreKey = signal.generateSignedPreKey(identityKeyPair, 1);
+  const preKeys = new Map(
+    Array.from({ length: preKeyCount }, (_, i) => {
+      const preKey = signal.generatePreKey(i + 1);
+      return [preKey.keyId, preKey.keyPair] as const;
+    }),
+  );
+  const sessions = new Map<string, unknown>();
+  const identities = new Map<string, Uint8Array>();
+  const store: SessionStore = {
+    getLocalIdentity: () => ({ identityKeyPair, registrationId }),
+    loadSession: (address) => sessions.get(address),
+    loadIdentity: (address) => identities.get(address),
+    loadPreKey: (id) => preKeys.get(id),
+    loadSignedPreKey: (id) =>
+      id === signedPreKey.keyId
+        ? { keyPair: signedPreKey.keyPair, signature: signedPreKey.signature }
+        : undefined,
+    commit: (writes) => {
+      for (const [id, row] of Object.entries(writes.sessions ?? {})) {
+        if (row === null) sessions.delete(id);
+        else sessions.set(id, row);
+      }
+      for (const [id, key] of Object.entries(writes.identities ?? {})) identities.set(id, key);
+      for (const id of Object.keys(writes.preKeys ?? {})) preKeys.delete(Number(id));
     },
-    currentRatchet: {
-      ephemeralKeyPair: { pubKey: bytes(3), privKey: bytes(4) },
-      lastRemoteEphemeralKey: bytes(5),
-      previousCounter: 0,
-      rootKey: bytes(6),
+  };
+  const bundle = (preKeyId: number) => ({
+    registrationId,
+    identityKey: identityKeyPair.public,
+    signedPreKey: {
+      keyId: signedPreKey.keyId,
+      publicKey: signedPreKey.keyPair.public,
+      signature: signedPreKey.signature,
     },
+    preKey: { keyId: preKeyId, publicKey: preKeys.get(preKeyId)!.public },
   });
+  return { store, bundle };
 }
 
 describe("libsignal console output", () => {
@@ -99,40 +135,45 @@ describe("libsignal console output", () => {
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   };
 
-  test("opening, closing and pruning sessions writes nothing to the console", () => {
-    const record = new SessionRecord();
-    const entries = Array.from({ length: 42 }, (_, i) => inventedEntry(i));
-    for (const entry of entries) {
-      record.setSession(entry);
-      record.openSession(entry);
-      record.openSession(entry);
-      record.closeSession(entry);
-      record.closeSession(entry);
+  test("opening, replacing and pruning sessions, and failed decrypts, write nothing", async () => {
+    const text = new TextEncoder();
+    const alice = inventedDevice(0);
+    const bob = inventedDevice(45);
+    const toBob = signal.createAddress("15550100002", 1);
+    const toAlice = signal.createAddress("15550100001", 1);
+
+    // Each new bundle replaces the open session and keeps the old one as a
+    // previous state; enough of them exceed the retained-session limit.
+    let last: EncryptedMessage | undefined;
+    for (let preKeyId = 1; preKeyId <= 45; preKeyId++) {
+      await signal.processPreKeyBundle(alice.store, toBob, bob.bundle(preKeyId));
+      last = await signal.encrypt(alice.store, toBob, text.encode(`invented ${preKeyId}`));
+      expect(last.type).toBe("pkmsg");
     }
-    record.removeOldSessions();
+    expect(new TextDecoder().decode(await signal.decrypt(bob.store, toAlice, last!))).toBe(
+      "invented 45",
+    );
 
-    expect(Object.keys(record.sessions)).toHaveLength(40);
+    const reply = await signal.encrypt(bob.store, toAlice, text.encode("invented reply"));
+    await signal.decrypt(alice.store, toBob, reply);
+
+    // A replay and a corrupted message fail without a console report.
+    await expect(signal.decrypt(alice.store, toBob, reply)).rejects.toThrow();
+    const corrupted = { ...reply, ciphertext: reply.ciphertext.map((b, i) => (i > 4 ? b ^ 1 : b)) };
+    await expect(signal.decrypt(alice.store, toBob, corrupted)).rejects.toThrow();
+
     expectSilentConsole();
   });
 
-  test("migrating an unversioned record writes nothing to the console", () => {
-    SessionRecord.migrate({ _sessions: { invented: { indexInfo: { closed: -1 } } } });
-    expectSilentConsole();
-  });
-
-  test("an unprefixed public key and an unnamed queue bucket write nothing", async () => {
-    const ours = curve.generateKeyPair();
-    const theirs = curve.generateKeyPair();
-    curve.calculateAgreement(theirs.pubKey.subarray(1), ours.privKey);
-    await queueJob({ invented: true }, async () => {});
-    expectSilentConsole();
-  });
-
-  test("no libsignal source file references the console", () => {
-    const srcDir = join(libsignalRoot, "src");
-    const offenders = readdirSync(srcDir)
-      .filter((name) => name.endsWith(".js"))
-      .filter((name) => /\bconsole\b/.test(readFileSync(join(srcDir, name), "utf8")));
+  test("no libsignal build file references the console", () => {
+    const distDir = join(libsignalRoot, "dist");
+    const files = readdirSync(distDir, { recursive: true, encoding: "utf8" }).filter((name) =>
+      name.endsWith(".js"),
+    );
+    expect(files.length).toBeGreaterThan(0);
+    const offenders = files.filter((name) =>
+      /\bconsole\b/.test(readFileSync(join(distDir, name), "utf8")),
+    );
     expect(offenders).toEqual([]);
   });
 });

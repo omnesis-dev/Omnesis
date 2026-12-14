@@ -543,12 +543,15 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
 
-The WhatsApp provider installs `@whiskeysockets/baileys@7.0.0-rc14`
+The WhatsApp provider installs `@whiskeysockets/baileys@7.1.1`
 (MIT, Rajeh Taher) modified by
-`patches/@whiskeysockets+baileys+7.0.0-rc14.patch`, applied by `patch-package`
+`patches/@whiskeysockets+baileys+7.1.1.patch`, applied by `patch-package`
 on install. The patch advertises the native macOS platform for full-history
-desktop pairing and the Windows hybrid web sub-platform. The package retains
-its upstream MIT license notice.
+desktop pairing. The package retains its upstream MIT license notice. Its
+Signal-protocol dependency `libsignal@7` (MIT) and the WebAssembly core it
+runs on, `baileys-core` / `@whiskeysockets/baileys-core` (MIT, with the
+notices of its compiled Rust crates in `THIRD_PARTY_LICENSES.md`), are
+installed unmodified.
 
 ### Copyleft and weak-copyleft dependencies (individual callout)
 
@@ -564,12 +567,6 @@ own source-availability / notice obligations.
   media/audio handling). Distributed as a standalone native binary; corresponding
   source is available from the FFmpeg project. GPL-3.0 is compatible with
   AGPL-3.0-or-later.
-- **`libsignal@6.0.0`** — **GPL-3.0**. Production dependency of
-  `@omnesis/provider-whatsapp` (Signal-protocol implementation used by the
-  WhatsApp integration). Strong copyleft; compatible with AGPL-3.0-or-later.
-  Omnesis installs it modified by `patches/libsignal+6.0.0.patch` (applied by
-  `patch-package` on install), which removes the library's console diagnostics
-  so session state and key material never reach a service log.
 - **`jszip@3.10.1`** — dual-licensed **MIT OR GPL-3.0-or-later**. Production
   dependency of `@omnesis/collector`. A redistributor may elect the MIT terms.
 

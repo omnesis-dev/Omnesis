@@ -3096,8 +3096,8 @@ describe("full-validation workflow topology", () => {
 
   it("applies patches/ in every image stage that installs dependencies", () => {
     // A stage without the root postinstall must run patch-package itself, or
-    // its tree ships upstream behavior the patches remove — libsignal's
-    // session-record console dumps among it.
+    // its tree ships upstream behavior the patches remove — Baileys'
+    // full-history pairing platform among it.
     const dockerfile = readFileSync(join(repoRoot, "Dockerfile"), "utf8");
     const stages = dockerfile.split(/^FROM /mu).slice(1);
     const installing = stages.filter((stage) => /sh scripts\/ci\/npm-ci\.sh/u.test(stage));
@@ -3116,7 +3116,9 @@ describe("full-validation workflow topology", () => {
     const files = patchedFiles(repoRoot);
     const patches = readdirSync(join(repoRoot, "patches")).filter((n) => n.endsWith(".patch"));
     expect(new Set(files.map((f) => f.patch))).toEqual(new Set(patches));
-    expect(files.map((f) => f.path)).toContain("node_modules/libsignal/src/session_record.js");
+    expect(files.map((f) => f.path)).toContain(
+      "node_modules/@whiskeysockets/baileys/lib/Utils/validate-connection.js",
+    );
 
     // An unpatched copy is refused rather than taken as the reference.
     const root = tmpDir("omnesis-patched-files-");
