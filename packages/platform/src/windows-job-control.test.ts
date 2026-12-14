@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { connect, type Socket } from "node:net";
 import { afterEach, expect, it, vi } from "vitest";
-import { WindowsJobControl } from "./windows-job-control.js";
+import { WINDOWS_JOB_CANCEL_TIMEOUT_MS, WindowsJobControl } from "./windows-job-control.js";
 
 const helperSource = String.raw`
 import {readFileSync} from 'node:fs';
@@ -23,7 +23,8 @@ s.on('data',bytes=>{
    if(c.mode==='normal')s.write(Buffer.from([2]),()=>s.end());
    if(c.mode==='crash')process.exit(19);
   });
- }else if(c.mode==='cancel'&&bytes.length===1&&bytes[0]===1){
+ }else if((c.mode==='cancel'||c.mode==='slow-drain')&&bytes.length===1&&bytes[0]===1){
+  if(c.mode==='slow-drain')Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1500);
   process.exitCode=7;s.write(Buffer.from([2]),error=>{
    if(error)process.exit(21);
    process.stdout.write('joined:'+Date.now()+'\n');s.end();
@@ -144,6 +145,15 @@ it("cancels cooperatively once and preserves the helper's drained exit status", 
   await value.closed;
   expect(await helper.exit).toEqual({ code: 7, signal: null });
 });
+it("allows native drain and receipt delivery to take longer together than one cleanup step", async () => {
+  const value = control(),
+    helper = await launch(value, "slow-drain");
+  await helper.ready;
+  helper.child.kill("SIGKILL");
+  await value.closed;
+  expect(await helper.exit).toEqual({ code: 7, signal: null });
+  expect(helper.output()).toContain("joined:");
+});
 it("observes a helper's completed join before fallback after a blocked check phase", async () => {
   const value = control(),
     helper = await launch(value, "cancel");
@@ -154,7 +164,12 @@ it("observes a helper's completed join before fallback after a blocked check pha
       cancelledAt = Date.now();
       helper.child.kill("SIGKILL");
       // The helper remains runnable while this owner cannot dispatch pipe I/O.
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
+      Atomics.wait(
+        new Int32Array(new SharedArrayBuffer(4)),
+        0,
+        0,
+        WINDOWS_JOB_CANCEL_TIMEOUT_MS + 500,
+      );
       resolve();
     }),
   );

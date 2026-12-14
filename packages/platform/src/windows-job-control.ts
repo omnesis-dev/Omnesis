@@ -6,12 +6,17 @@ import { mkdtempSync, rmdirSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
+import { WINDOWS_JOB_DRAIN_MS, WINDOWS_JOB_CONTROL_IO_MS } from "./native/windows-job-source.js";
 import type { ChildProcess } from "node:child_process";
 
 const MAX_FRAME_BYTES = 512;
 const MAX_CONNECTIONS = 16;
 const CLIENT_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 1_000;
+// The native helper drains members, retires its pending cancel read, then writes
+// JOINED. Killing it on a single step's deadline can interrupt a healthy join.
+// Keep the separate post-close listener/input cleanup deadline unchanged.
+export const WINDOWS_JOB_CANCEL_TIMEOUT_MS = WINDOWS_JOB_DRAIN_MS + 2 * WINDOWS_JOB_CONTROL_IO_MS;
 
 export interface WindowsJobControlConfiguration {
   pipe: string;
@@ -178,7 +183,7 @@ export class WindowsJobControl {
         this.failure ??= controlError("unjoined-fallback");
         this.rawKill?.("SIGKILL");
       });
-    }, CLEANUP_TIMEOUT_MS);
+    }, WINDOWS_JOB_CANCEL_TIMEOUT_MS);
     this.forceTimer.unref();
     return true;
   }
