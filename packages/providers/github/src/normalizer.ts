@@ -2,8 +2,18 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash, formatLid } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
 import { commitExternalId, threadExternalId } from "./types.js";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  DocumentItemFlag,
+  DocumentItems,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import type {
   GqlActor,
   GqlComment,
@@ -19,12 +29,13 @@ import type {
  * Version of the rendered thread-document format. Folded into the cursor: a
  * bump forces a full re-walk so every document re-renders (and unchanged
  * output still upserts as a no-op). Bump whenever the markdown layout,
- * external-id scheme, or people extraction changes shape — and also when a
+ * external-id scheme, people extraction, or what a document declares about
+ * its items changes shape — and also when a
  * discovery change means the source can now see threads it could not before,
  * since only a full re-walk re-materializes what an existing cursor already
  * considers older than its watermark.
  */
-export const THREADS_RENDER_VERSION = 5;
+export const THREADS_RENDER_VERSION = 6;
 
 /**
  * Commit documents version independently — a thread-render change must not
@@ -244,14 +255,139 @@ function commentNodes(page: GqlComment["replies"] | GqlThread["comments"]): GqlC
   return (page?.nodes ?? []).filter((n): n is GqlComment => n !== null && n !== undefined);
 }
 
-interface RenderedBlock {
-  at: string;
-  text: string;
+/** What GitHub says about one post of a thread, for the item that stands for it. */
+interface PostFacts {
+  /** GraphQL global node id. */
+  id?: string;
+  author?: GqlActor | null;
+  lastEditedAt?: string | null;
+  /**
+   * Node ids of what this post answers, most specific first. The first one
+   * the document also renders becomes the item's parent.
+   */
+  parents?: ReadonlyArray<string | null | undefined>;
 }
 
-function block(header: string, at: string, body: string | null | undefined): RenderedBlock {
-  const text = `**${header}** (${ts(at)})\n${(body ?? "").trim() || "_(no text)_"}`;
-  return { at, text };
+/** One post of a thread as it is rendered: its opening line, its words, and what it is. */
+interface RenderedBlock {
+  at: string;
+  /** The line naming who wrote the post and when, with its line break. */
+  heading: string;
+  /** The post's own text, trimmed. Empty when it has none. */
+  words: string;
+  post: PostFacts;
+}
+
+/** What a post with no text shows in place of it. */
+const NO_TEXT = "_(no text)_";
+
+function block(
+  header: string,
+  at: string,
+  body: string | null | undefined,
+  post: PostFacts,
+): RenderedBlock {
+  return { at, heading: `**${header}** (${ts(at)})\n`, words: (body ?? "").trim(), post };
+}
+
+function blockText(b: RenderedBlock): string {
+  return `${b.heading}${b.words || NO_TEXT}`;
+}
+
+/**
+ * Who wrote a post, as its item names them: the login's alias a person's
+ * mention carries, and their display name or, without one, their login. A
+ * bot is software and carries no alias; a deleted account is nobody.
+ */
+function postAuthor(
+  actor: GqlActor | null | undefined,
+  selfLogin: string | undefined,
+): DocumentItemAuthor | undefined {
+  if (!actor?.login) return undefined;
+  const name = actor.name || actor.login;
+  const named = name.length <= DOCUMENT_ITEM_LIMITS.nameChars ? { name } : {};
+  if (isBot(actor)) return { ...named, kind: "agent" };
+  return {
+    ...named,
+    identifiers: [{ kind: "lid", value: githubLid(actor.login) }],
+    ...(isSelf(actor.login, selfLogin) ? { isSelf: true } : {}),
+  };
+}
+
+/** Whether a post can be declared as an item: it has a usable id and a readable time. */
+function declarable(b: RenderedBlock): b is RenderedBlock & { post: { id: string } } {
+  const id = b.post.id;
+  return (
+    typeof id === "string" &&
+    id.length > 0 &&
+    id.length <= DOCUMENT_ITEM_LIMITS.idChars &&
+    !Number.isNaN(Date.parse(b.at))
+  );
+}
+
+/**
+ * Write the posts of a thread after `lead`, a blank line between them, and
+ * declare each as an item of the body.
+ *
+ * A post GitHub gave no id, or one whose id an earlier post of the document
+ * already carries, is written without being declared. A thread with more
+ * posts than one document may declare renders the same body and declares
+ * nothing.
+ */
+function renderPosts(
+  lead: string,
+  blocks: readonly RenderedBlock[],
+  selfLogin: string | undefined,
+): { content: string; items?: DocumentItems } {
+  const declaresItems = blocks.length <= DOCUMENT_ITEM_LIMITS.items;
+  // Which posts are items, and whether the owner wrote each, known before any
+  // is written: a reply can come before the post it answers.
+  const declared = new Map<string, { index: number; fromSelf: boolean }>();
+  if (declaresItems) {
+    blocks.forEach((b, index) => {
+      if (!declarable(b) || declared.has(b.post.id)) return;
+      declared.set(b.post.id, { index, fromSelf: isSelf(b.post.author?.login, selfLogin) });
+    });
+  }
+  const out = new ItemizedText();
+  out.append(lead);
+  blocks.forEach((b, index) => {
+    if (index > 0) out.append("\n\n");
+    const id = b.post.id;
+    if (id === undefined || declared.get(id)?.index !== index) {
+      out.append(blockText(b));
+      return;
+    }
+    const parentId = (b.post.parents ?? []).find(
+      (candidate): candidate is string =>
+        typeof candidate === "string" && candidate !== id && declared.has(candidate),
+    );
+    const bot = !!b.post.author?.login && isBot(b.post.author);
+    const flags: DocumentItemFlag[] = [];
+    if (declared.get(id)?.fromSelf) flags.push("fromSelf");
+    if (selfLogin && extractMentions(b.words).includes(selfLogin.toLowerCase())) {
+      flags.push("mentionsSelf");
+    }
+    if (parentId !== undefined && declared.get(parentId)?.fromSelf) flags.push("repliesToSelf");
+    if (bot) flags.push("automated");
+    if (b.post.lastEditedAt) flags.push("edited");
+    const author = postAuthor(b.post.author, selfLogin);
+    const facts: DocumentItemFacts = {
+      id,
+      at: b.at,
+      ...(author ? { author } : {}),
+      flags,
+      ...(parentId !== undefined ? { parent: { id: parentId } } : {}),
+    };
+    out.item(facts, (writer) => {
+      writer.append(b.heading);
+      if (b.words) writer.text(b.words);
+      else writer.append(NO_TEXT);
+    });
+  });
+  out.append("\n");
+  const { content, items } = out.finish();
+  return declaresItems ? { content, items } : { content };
 }
 
 function threadStatus(t: GqlThread): string {
@@ -352,7 +488,13 @@ export function threadToDocument(
 
   // Opening post.
   if (thread.body?.trim() || !isBot(thread.author)) {
-    blocks.push(block(actorHandle(thread.author), thread.createdAt, thread.body));
+    blocks.push(
+      block(actorHandle(thread.author), thread.createdAt, thread.body, {
+        id: thread.id,
+        author: thread.author,
+        lastEditedAt: thread.lastEditedAt,
+      }),
+    );
   }
   if (thread.body) mentionSources.push(thread.body);
 
@@ -360,7 +502,7 @@ export function threadToDocument(
   for (const c of commentNodes(thread.comments)) {
     if (isBot(c.author)) continue;
     people.add(c.author ?? null, "participant");
-    blocks.push(block(actorHandle(c.author), c.createdAt, c.body));
+    blocks.push(block(actorHandle(c.author), c.createdAt, c.body, c));
     mentionSources.push(c.body);
   }
 
@@ -384,6 +526,7 @@ export function threadToDocument(
               `Review · ${actorHandle(reviewer)} · ${review.state}`,
               review.submittedAt ?? thread.updatedAt,
               review.body,
+              review,
             ),
           );
           if (review.body) mentionSources.push(review.body);
@@ -396,6 +539,9 @@ export function threadToDocument(
             `${actorHandle(c!.author)} · review comment${c!.path ? ` on ${c!.path}` : ""}`,
             c!.createdAt,
             c!.body,
+            // A review comment answers the comment it replies to; one that
+            // opens its own line of comments belongs under its review.
+            { ...c!, parents: [c!.replyTo?.id, review.id] },
           ),
         );
         mentionSources.push(c!.body);
@@ -416,7 +562,11 @@ export function threadToDocument(
       : "";
 
   const title = `${thread.title} · ${repo}#${thread.number}`;
-  const content = `# ${title}\n\n${headerParts.join(" · ")}\n\n${filesLine}${blocks.map((b) => b.text).join("\n\n")}\n`;
+  const { content, items } = renderPosts(
+    `# ${title}\n\n${headerParts.join(" · ")}\n\n${filesLine}`,
+    blocks,
+    self.selfLogin,
+  );
 
   for (const source of mentionSources)
     for (const login of extractMentions(source)) people.mention(login);
@@ -449,6 +599,7 @@ export function threadToDocument(
     title,
     content,
     contentHash: computeContentHash(content),
+    ...(items ? { items } : {}),
     metadata: {
       documentType: "conversation",
       sourceUrl: thread.url,
@@ -518,6 +669,7 @@ export function discussionToDocument(
   sourceId: SourceId,
   /** Kinds of same-repo `#N` shorthand refs, resolved (and existence-checked) upstream. */
   refKinds?: ReadonlyMap<number, ThreadKind>,
+  self: NormalizeSelf = {},
 ): DocumentInput {
   const externalId = threadExternalId(repo, "discussions", discussion.number);
   const people = new PeopleCollector();
@@ -534,7 +686,13 @@ export function discussionToDocument(
   // Opening post — a body-less bot opener renders nothing (same gate as
   // threadToDocument).
   if (discussion.body?.trim() || !isBot(discussion.author)) {
-    blocks.push(block(actorHandle(discussion.author), discussion.createdAt, discussion.body));
+    blocks.push(
+      block(actorHandle(discussion.author), discussion.createdAt, discussion.body, {
+        id: discussion.id,
+        author: discussion.author,
+        lastEditedAt: discussion.lastEditedAt,
+      }),
+    );
   }
   if (discussion.body) mentionSources.push(discussion.body);
 
@@ -546,6 +704,7 @@ export function discussionToDocument(
           `${actorHandle(c.author)}${c.isAnswer ? " · accepted answer" : ""}`,
           c.createdAt,
           c.body,
+          c,
         ),
       );
       mentionSources.push(c.body);
@@ -553,7 +712,12 @@ export function discussionToDocument(
     for (const reply of commentNodes(c.replies)) {
       if (isBot(reply.author)) continue;
       people.add(reply.author ?? null, "participant");
-      blocks.push(block(`${actorHandle(reply.author)} · reply`, reply.createdAt, reply.body));
+      blocks.push(
+        block(`${actorHandle(reply.author)} · reply`, reply.createdAt, reply.body, {
+          ...reply,
+          parents: [c.id],
+        }),
+      );
       mentionSources.push(reply.body);
     }
   }
@@ -563,7 +727,11 @@ export function discussionToDocument(
     for (const login of extractMentions(source)) people.mention(login);
 
   const title = `${discussion.title} · ${repo} discussion #${discussion.number}`;
-  const content = `# ${title}\n\n${headerParts.join(" · ")}\n\n${blocks.map((b) => b.text).join("\n\n")}\n`;
+  const { content, items } = renderPosts(
+    `# ${title}\n\n${headerParts.join(" · ")}\n\n`,
+    blocks,
+    self.selfLogin,
+  );
   return {
     providerId,
     sourceId,
@@ -575,6 +743,7 @@ export function discussionToDocument(
     title,
     content,
     contentHash: computeContentHash(content),
+    ...(items ? { items } : {}),
     metadata: {
       documentType: "conversation",
       sourceUrl: discussion.url,

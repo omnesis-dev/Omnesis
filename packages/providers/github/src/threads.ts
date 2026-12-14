@@ -784,6 +784,7 @@ export class GithubThreadsSource {
               this.opts.providerId,
               this.opts.sourceId,
               refKinds,
+              { selfLogin: this.opts.selfLogin },
             ),
             repositoryId,
           ),

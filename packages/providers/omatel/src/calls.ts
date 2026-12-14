@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash, countryNameToISO2, createLogger, normalizePhone } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
 import {
   cutoffMs,
   fingerprint,
@@ -15,13 +16,22 @@ import {
 import { OMATEL_CALL_LOG_TABLE } from "./schemas.js";
 import { historyCoverage } from "./coverage.js";
 import { CALLS_STORE, openStore } from "./store.js";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemFacts,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 
 const log = createLogger("source:omatel-calls");
 
-/** Bump when a day document's rendering changes, so every day renders again. */
-export const CALLS_RENDER_VERSION = 1;
+/**
+ * Bump when what a day document carries changes — its rendering, or what it
+ * declares beside the body — so every day renders again.
+ */
+export const CALLS_RENDER_VERSION = 2;
 
 const PAGE_DAYS = 100;
 
@@ -112,19 +122,17 @@ export function buildCallDay(
 ): DocumentInput {
   const people: PersonMention[] = [{ role: "participant", name: "You", isSelf: true }];
   const seen = new Set<string>();
-  const lines: string[] = [];
   const calls: Record<string, unknown>[] = [];
   let talked = 0;
-  for (const row of rows) {
+  // The total is written above the calls, so every call is worked out before
+  // any of the body is.
+  const entries = rows.map((row) => {
     const outgoing = row.direction === "out";
     const { label, connected } = outcomeOf(row);
     const phone = peerPhone(row, opts.phoneRegion);
     const peer = phone ?? (row.raw_number || row.number || "Unknown");
     const qualifier = connected ? `, ${formatDuration(row.duration)}` : ` (${label})`;
     if (connected) talked += row.duration;
-    lines.push(
-      `- ${utcTime(row.started_at)} ${outgoing ? "Outgoing" : "Incoming"} call ${outgoing ? "→" : "←"} ${peer}${qualifier}`,
-    );
     if (phone && !seen.has(phone)) {
       seen.add(phone);
       people.push({ role: "participant", phones: [phone] });
@@ -137,14 +145,36 @@ export function buildCallDay(
       connected,
       peer: phone ?? null,
     });
+    const facts: DocumentItemFacts = {
+      id: String(row.id),
+      at: row.started_at,
+      ...(outgoing
+        ? { author: { isSelf: true }, flags: ["fromSelf"] as const }
+        : phone
+          ? { author: { identifiers: [{ kind: "phone", value: phone }] } }
+          : {}),
+      // A call has no words: it changes when its direction, length or
+      // outcome does.
+      fingerprintOf: [outgoing ? "outgoing" : "incoming", row.duration, row.outcome].join("|"),
+    };
+    return {
+      facts,
+      line: `- ${utcTime(row.started_at)} ${outgoing ? "Outgoing" : "Incoming"} call ${outgoing ? "→" : "←"} ${peer}${qualifier}`,
+    };
+  });
+  // A day with more calls than one document may declare renders the same
+  // body and declares nothing.
+  const declaresItems = entries.length <= DOCUMENT_ITEM_LIMITS.items;
+  const out = new ItemizedText();
+  out.append(
+    `# Calls — ${day}\n\n**Total:** ${rows.length} call${rows.length === 1 ? "" : "s"}, ${formatDuration(talked)}\n`,
+  );
+  for (const { facts, line } of entries) {
+    out.append("\n");
+    if (declaresItems) out.item(facts, (writer) => writer.append(line));
+    else out.append(line);
   }
-  const content = [
-    `# Calls — ${day}`,
-    "",
-    `**Total:** ${rows.length} call${rows.length === 1 ? "" : "s"}, ${formatDuration(talked)}`,
-    "",
-    ...lines,
-  ].join("\n");
+  const { content, items } = out.finish();
   return {
     providerId: opts.providerId,
     sourceId: opts.sourceId,
@@ -152,6 +182,7 @@ export function buildCallDay(
     title: `Calls — ${day}`,
     content,
     contentHash: computeContentHash(content),
+    ...(declaresItems ? { items } : {}),
     metadata: {
       documentType: "call-log",
       // Rewritten whenever a call lands on this day: batch it with the day's

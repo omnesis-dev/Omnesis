@@ -16,11 +16,11 @@ const COMMENTS_SELECTION = (first: number) =>
   `comments(first: ${first}) {
     totalCount
     pageInfo { hasNextPage endCursor }
-    nodes { id author { ...A } body createdAt updatedAt }
+    nodes { id author { ...A } body createdAt updatedAt lastEditedAt }
   }`;
 
 const ISSUE_FIELDS = `
-  __typename id number title body state stateReason createdAt updatedAt closedAt url
+  __typename id number title body state stateReason createdAt updatedAt lastEditedAt closedAt url
   author { ...A }
   labels(first: 15) { nodes { name } }
   assignees(first: 10) { nodes { login name } }
@@ -29,7 +29,7 @@ const ISSUE_FIELDS = `
 `;
 
 const PR_FIELDS = `
-  __typename id number title body state createdAt updatedAt closedAt url
+  __typename id number title body state createdAt updatedAt lastEditedAt closedAt url
   author { ...A }
   labels(first: 15) { nodes { name } }
   assignees(first: 10) { nodes { login name } }
@@ -44,8 +44,8 @@ const PR_FIELDS = `
   reviews(first: 25) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id author { ...A } state body submittedAt
-      comments(first: 15) { pageInfo { hasNextPage } nodes { id author { ...A } body path createdAt updatedAt } }
+      id author { ...A } state body submittedAt lastEditedAt
+      comments(first: 15) { pageInfo { hasNextPage } nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } } }
     }
   }
   closingIssuesReferences(first: 10) { nodes { number repository { nameWithOwner } } }
@@ -83,7 +83,7 @@ export function buildDiscussionBatchQuery(count: number): string {
 }
 ${ACTOR_FRAGMENT}
 fragment DiscussionF on Discussion {
-  number title body createdAt updatedAt url
+  id number title body createdAt updatedAt lastEditedAt url
   author { ...A }
   category { name }
   answer { id }
@@ -91,8 +91,8 @@ fragment DiscussionF on Discussion {
     totalCount
     pageInfo { hasNextPage endCursor }
     nodes {
-      author { ...A } body createdAt updatedAt isAnswer
-      replies(first: 10) { nodes { author { ...A } body createdAt updatedAt } }
+      id author { ...A } body createdAt updatedAt lastEditedAt isAnswer
+      replies(first: 10) { nodes { id author { ...A } body createdAt updatedAt lastEditedAt } }
     }
   }
 }`;
@@ -102,8 +102,8 @@ fragment DiscussionF on Discussion {
 export const THREAD_COMMENTS_PAGE_QUERY = `query ThreadComments($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) {
-      ... on Issue { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body createdAt updatedAt } } }
-      ... on PullRequest { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body createdAt updatedAt } } }
+      ... on Issue { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body createdAt updatedAt lastEditedAt } } }
+      ... on PullRequest { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body createdAt updatedAt lastEditedAt } } }
     }
   }
 }
@@ -116,8 +116,8 @@ export const PR_REVIEWS_PAGE_QUERY = `query PrReviews($owner: String!, $name: St
       reviews(first: 50, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id author { ...A } state body submittedAt
-          comments(first: 15) { pageInfo { hasNextPage } nodes { id author { ...A } body path createdAt updatedAt } }
+          id author { ...A } state body submittedAt lastEditedAt
+          comments(first: 15) { pageInfo { hasNextPage } nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } } }
         }
       }
     }
@@ -132,8 +132,8 @@ export const DISCUSSION_COMMENTS_PAGE_QUERY = `query DiscussionComments($owner: 
       comments(first: 50, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          author { ...A } body createdAt updatedAt isAnswer
-          replies(first: 10) { nodes { author { ...A } body createdAt updatedAt } }
+          id author { ...A } body createdAt updatedAt lastEditedAt isAnswer
+          replies(first: 10) { nodes { id author { ...A } body createdAt updatedAt lastEditedAt } }
         }
       }
     }

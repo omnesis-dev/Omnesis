@@ -382,11 +382,14 @@ export interface GqlActor {
 }
 
 export interface GqlComment {
+  /** GraphQL global node id. */
   id?: string;
   author?: GqlActor | null;
   body: string;
   createdAt: string;
   updatedAt?: string;
+  /** When the text was last changed after it was posted; null for text never edited. */
+  lastEditedAt?: string | null;
   url?: string;
   isAnswer?: boolean;
   replies?: { nodes?: Array<GqlComment | null> | null } | null;
@@ -404,6 +407,7 @@ export interface GqlReview {
   state: string;
   body?: string;
   submittedAt?: string | null;
+  lastEditedAt?: string | null;
   comments?: {
     pageInfo?: { hasNextPage: boolean };
     nodes?: Array<{
@@ -413,6 +417,9 @@ export interface GqlReview {
       path?: string | null;
       createdAt: string;
       updatedAt?: string;
+      lastEditedAt?: string | null;
+      /** The review comment this one replies to; null for one that opens its own line. */
+      replyTo?: { id?: string } | null;
     } | null> | null;
   } | null;
 }
@@ -428,6 +435,8 @@ export interface GqlThreadBase {
   createdAt: string;
   updatedAt: string;
   closedAt?: string | null;
+  /** When the opening post was last changed; null for one never edited. */
+  lastEditedAt?: string | null;
   url: string;
   author?: GqlActor | null;
   labels?: { nodes?: Array<{ name: string } | null> | null } | null;
@@ -477,11 +486,15 @@ export interface GqlPullRequest extends GqlThreadBase {
 }
 
 export interface GqlDiscussion {
+  /** GraphQL global node id. */
+  id?: string;
   number: number;
   title: string;
   body?: string | null;
   createdAt: string;
   updatedAt: string;
+  /** When the opening post was last changed; null for one never edited. */
+  lastEditedAt?: string | null;
   url: string;
   author?: GqlActor | null;
   category?: { name: string } | null;

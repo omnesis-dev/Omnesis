@@ -9,6 +9,7 @@ import {
   createLogger,
   normalizePhone,
 } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
 import { historyCoverage } from "./coverage.js";
 import {
   cutoffMs,
@@ -22,13 +23,23 @@ import {
 } from "./group-sync.js";
 import { OMATEL_MESSAGES_TABLE } from "./schemas.js";
 import { MESSAGES_STORE, openStore } from "./store.js";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 
 const log = createLogger("source:omatel-messages");
 
-/** Bump when a conversation-day document's rendering changes. */
-export const MESSAGES_RENDER_VERSION = 1;
+/**
+ * Bump when what a conversation-day document carries changes: its rendering,
+ * or what it declares beside the body.
+ */
+export const MESSAGES_RENDER_VERSION = 2;
 
 const PAGE_GROUPS = 100;
 
@@ -134,10 +145,39 @@ const OUTGOING_STATE_NOTES: Record<string, string> = {
   failed: " _(not sent)_",
 };
 
+/**
+ * The id a message's item carries. omatel numbers messages in one sequence
+ * for the whole store and reuses the number of a deleted last message, so the
+ * conversation is part of the id: a number that moves to another conversation
+ * is another item.
+ */
+export function messageItemId(row: Pick<MessageRow, "address" | "id">): string {
+  return `${row.address}:${row.id}`;
+}
+
 /** Members of a conversation: its participants, or its address when none are listed. */
 function membersOf(first: MessageRow, snapshot: MessagesSnapshot): string[] {
   const listed = snapshot.participants.get(first.conversation_id);
   return listed && listed.length > 0 ? listed : [first.address];
+}
+
+/**
+ * Who wrote an incoming message: the number their participant entry carries,
+ * and the conversation's name when it is theirs. A group's title names the
+ * group, so a group member is known by number alone.
+ */
+function incomingAuthor(
+  row: MessageRow,
+  first: MessageRow,
+  isGroup: boolean,
+  name: string | undefined,
+  opts: Pick<MessagesSyncOptions, "phoneRegion">,
+): DocumentItemAuthor | undefined {
+  const phone = phoneOf(row.sender || (isGroup ? "" : first.address), opts.phoneRegion);
+  const author: DocumentItemAuthor = {};
+  if (!isGroup && name && name.length <= DOCUMENT_ITEM_LIMITS.nameChars) author.name = name;
+  if (phone) author.identifiers = [{ kind: "phone", value: phone }];
+  return author.name || author.identifiers ? author : undefined;
 }
 
 export function buildConversationDay(
@@ -168,24 +208,44 @@ export function buildConversationDay(
   for (const member of members) addPerson(member, isGroup ? undefined : name);
   for (const row of rows) if (row.direction === "in" && row.sender) addPerson(row.sender);
 
-  const lines: string[] = [];
-  for (const row of rows) {
-    const sender =
-      row.direction === "out"
-        ? "You"
-        : isGroup
-          ? row.sender || "Unknown"
-          : (name ?? phoneOf(first.address, opts.phoneRegion) ?? first.address);
-    const pieces = [
-      row.body,
-      ...(snapshot.parts.get(row.id) ?? []).map(
-        (part) => `[${attachmentLabel(part.mime)}: ${basename(part.file)}]`,
-      ),
-    ].filter((piece) => piece.length > 0);
-    const note = row.direction === "out" ? (OUTGOING_STATE_NOTES[row.state] ?? "") : "";
-    lines.push(`**${utcTime(row.at)}** ${sender}: ${pieces.join("\n")}${note}`);
-  }
-  const content = lines.join("\n");
+  const selfAuthor: DocumentItemAuthor = { name: "You", isSelf: true };
+  // A day with more messages than one document may declare renders the same
+  // body and declares nothing.
+  const declaresItems = rows.length <= DOCUMENT_ITEM_LIMITS.items;
+  const declared = new Set<string>();
+  const out = new ItemizedText();
+  rows.forEach((row, index) => {
+    if (index > 0) out.append("\n");
+    const outgoing = row.direction === "out";
+    const sender = outgoing
+      ? "You"
+      : isGroup
+        ? row.sender || "Unknown"
+        : (name ?? phoneOf(first.address, opts.phoneRegion) ?? first.address);
+    const markers = (snapshot.parts.get(row.id) ?? []).map(
+      (part) => `[${attachmentLabel(part.mime)}: ${basename(part.file)}]`,
+    );
+    const note = outgoing ? (OUTGOING_STATE_NOTES[row.state] ?? "") : "";
+    const heading = `**${utcTime(row.at)}** ${sender}: `;
+    const afterBody = `${row.body.length > 0 && markers.length > 0 ? "\n" : ""}${markers.join("\n")}${note}`;
+    const id = messageItemId(row);
+    const declarable =
+      declaresItems && id.length <= DOCUMENT_ITEM_LIMITS.idChars && !declared.has(id);
+    if (!declarable) {
+      out.append(`${heading}${row.body}${afterBody}`);
+      return;
+    }
+    declared.add(id);
+    const author = outgoing ? selfAuthor : incomingAuthor(row, first, isGroup, name, opts);
+    const facts: DocumentItemFacts = {
+      id,
+      at: row.at,
+      ...(author ? { author } : {}),
+      ...(outgoing ? { flags: ["fromSelf"] as const } : {}),
+    };
+    out.item(facts, (writer) => writer.append(heading).text(row.body).append(afterBody));
+  });
+  const { content, items } = out.finish();
   const last = rows[rows.length - 1]!;
   return {
     providerId: opts.providerId,
@@ -194,6 +254,7 @@ export function buildConversationDay(
     title: `SMS with ${label} — ${day}`,
     content,
     contentHash: computeContentHash(content),
+    ...(declaresItems ? { items } : {}),
     metadata: {
       documentType: "conversation",
       tags: ["SMS"],

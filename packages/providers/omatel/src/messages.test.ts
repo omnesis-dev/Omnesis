@@ -4,7 +4,15 @@
 import { chmodSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tableWrites } from "@omnesis/source-sdk";
-import { syncMessages } from "./messages.js";
+import { documentItemsProblem, DOCUMENT_ITEM_LIMITS, itemFingerprint } from "@omnesis/types";
+import {
+  buildConversationDay,
+  messageItemId,
+  MESSAGES_RENDER_VERSION,
+  syncMessages,
+  type MessageRow,
+  type MessagesSnapshot,
+} from "./messages.js";
 import {
   addConversation,
   addMessage,
@@ -15,6 +23,7 @@ import {
   type OmatelFixture,
 } from "./testing/fixtures.js";
 import type { OmatelCursor } from "./group-sync.js";
+import type { DocumentInput } from "@omnesis/types";
 
 const PEER = "+12025550141";
 const OTHER = "+12025550142";
@@ -319,5 +328,284 @@ describe("omatel messages", () => {
     fx.messages().pragma("user_version = 2");
 
     expect(() => cycle(null)).toThrow(/schema 2, newer than the 1/);
+  });
+
+  describe("items", () => {
+    const row = (over: Partial<MessageRow> & Pick<MessageRow, "id" | "body">): MessageRow => ({
+      conversation_id: 1,
+      address: PEER,
+      title: "",
+      direction: "in",
+      transport: "sms",
+      sender: "",
+      at: at("2026-03-04T09:00") + over.id * 60_000,
+      state: "received",
+      ...over,
+    });
+    const snapshotOf = (
+      over: { participants?: [number, string[]][]; parts?: MessagesSnapshot["parts"] } = {},
+    ): MessagesSnapshot => ({
+      messages: [],
+      participants: new Map(over.participants ?? []),
+      parts: over.parts ?? new Map(),
+    });
+    const build = (
+      rows: MessageRow[],
+      snapshot = snapshotOf(),
+      phoneRegion?: string,
+    ): DocumentInput =>
+      buildConversationDay("2026-03-04", rows, snapshot, { sourceId, providerId, phoneRegion });
+    /** The words each item points at, after checking the declaration is sound. */
+    const words = (doc: DocumentInput): (string | undefined)[] => {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      return doc.items!.items.map((item) =>
+        item.textStart === undefined ? undefined : doc.content.slice(item.textStart, item.textEnd),
+      );
+    };
+    const shown = (doc: DocumentInput): string[] =>
+      doc.items!.items.map((item) => doc.content.slice(item.start, item.end));
+
+    it("declares each message of a one-to-one day with its author, time and words", () => {
+      const db = fx.messages();
+      const c = addConversation(db, PEER, "maya");
+      addMessage(db, c, { direction: "in", body: "are we on?", at: at("2026-03-04T07:50") });
+      addMessage(db, c, { direction: "out", body: "yes", at: at("2026-03-04T07:52") });
+      addMessage(db, c, { direction: "in", body: "see you", at: at("2026-03-05T06:00") });
+
+      const docs = cycle(null).last.documents!;
+
+      expect(docs[0]!.content).toBe("**07:50** maya: are we on?\n**07:52** You: yes");
+      expect(docs[0]!.items).toEqual({
+        version: 1,
+        items: [
+          {
+            id: `${PEER}:1`,
+            at: "2026-03-04T07:50:00.000Z",
+            author: { name: "maya", identifiers: [{ kind: "phone", value: PEER }] },
+            start: 0,
+            end: 26,
+            textStart: 16,
+            textEnd: 26,
+            fingerprint: itemFingerprint("are we on?"),
+          },
+          {
+            id: `${PEER}:2`,
+            at: "2026-03-04T07:52:00.000Z",
+            author: { name: "You", isSelf: true },
+            flags: ["fromSelf"],
+            start: 27,
+            end: 45,
+            textStart: 42,
+            textEnd: 45,
+            fingerprint: itemFingerprint("yes"),
+          },
+        ],
+      });
+      expect(words(docs[0]!)).toEqual(["are we on?", "yes"]);
+      expect(words(docs[1]!)).toEqual(["see you"]);
+      // No id repeats across the source's documents.
+      const ids = docs.flatMap((d) => d.items!.items.map((item) => item.id));
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it("names an incoming author by the phone their participant entry carries", () => {
+      const doc = build(
+        [row({ id: 1, body: "hi", address: "(202) 555-0141" })],
+        snapshotOf(),
+        "US",
+      );
+
+      const phones = (doc.metadata.people ?? []).flatMap((person) => person.phones ?? []);
+      expect(phones).toEqual([PEER]);
+      expect(doc.items!.items[0]!.author).toEqual({
+        identifiers: [{ kind: "phone", value: PEER }],
+      });
+    });
+
+    it("names a group's authors by their own numbers, never by the group's title", () => {
+      const address = `${OTHER},${THIRD}`;
+      const doc = build(
+        [
+          row({ id: 1, body: "saturday?", address, title: "trail crew", sender: OTHER }),
+          row({ id: 2, body: "works", address, title: "trail crew", sender: THIRD }),
+          row({ id: 3, body: "in", address, title: "trail crew", direction: "out" }),
+          row({ id: 4, body: "who is this", address, title: "trail crew", sender: "" }),
+        ],
+        snapshotOf({ participants: [[1, [OTHER, THIRD]]] }),
+      );
+
+      expect(doc.content).toBe(
+        [
+          `**09:01** ${OTHER}: saturday?`,
+          `**09:02** ${THIRD}: works`,
+          "**09:03** You: in",
+          "**09:04** Unknown: who is this",
+        ].join("\n"),
+      );
+      expect(doc.items!.items.map((item) => item.author)).toEqual([
+        { identifiers: [{ kind: "phone", value: OTHER }] },
+        { identifiers: [{ kind: "phone", value: THIRD }] },
+        { name: "You", isSelf: true },
+        undefined,
+      ]);
+      expect(doc.items!.items.map((item) => item.flags)).toEqual([
+        undefined,
+        undefined,
+        ["fromSelf"],
+        undefined,
+      ]);
+      expect(words(doc)).toEqual(["saturday?", "works", "in", "who is this"]);
+    });
+
+    it("leaves a sender with no readable number without identifiers", () => {
+      const doc = build([row({ id: 1, body: "promo", address: "INFO" })]);
+
+      expect(doc.content).toBe("**09:01** INFO: promo");
+      expect(doc.items!.items[0]!.author).toBeUndefined();
+      expect(words(doc)).toEqual(["promo"]);
+    });
+
+    it("keeps attachment markers and send-state notes inside the item, outside its words", () => {
+      const parts = new Map([
+        [1, [{ message_id: 1, mime: "image/jpeg", file: "parts/1/sunset.jpg" }]],
+        [
+          2,
+          [
+            { message_id: 2, mime: "video/mp4", file: "parts/2/clip.mp4" },
+            { message_id: 2, mime: "text/vcard", file: "parts/2/riley.vcf" },
+          ],
+        ],
+        [4, [{ message_id: 4, mime: "application/pdf", file: "parts/4/map.pdf" }]],
+      ]);
+      const doc = build(
+        [
+          row({ id: 1, body: "", transport: "mms" }),
+          row({ id: 2, body: "look", transport: "mms" }),
+          row({ id: 3, body: "on my way", direction: "out", state: "sending" }),
+          row({ id: 4, body: "the route", direction: "out", state: "failed" }),
+          row({ id: 5, body: "", direction: "out", state: "failed" }),
+        ],
+        snapshotOf({ parts }),
+      );
+
+      expect(doc.content).toBe(
+        [
+          `**09:01** ${PEER}: [Image: sunset.jpg]`,
+          `**09:02** ${PEER}: look\n[Video: clip.mp4]\n[Contact: riley.vcf]`,
+          "**09:03** You: on my way _(sending)_",
+          "**09:04** You: the route\n[Attachment: map.pdf] _(not sent)_",
+          "**09:05** You:  _(not sent)_",
+        ].join("\n"),
+      );
+      expect(shown(doc)).toEqual(doc.content.split(/\n(?=\*\*)/));
+      expect(words(doc)).toEqual([undefined, "look", "on my way", "the route", undefined]);
+      // A message without words still has a fingerprint, the one of no words.
+      expect(doc.items!.items[0]!.fingerprint).toBe(itemFingerprint(""));
+    });
+
+    it("points at the exact words through emoji, CJK, right-to-left text and line breaks", () => {
+      const bodies = [
+        "👩‍👩‍👧‍👦 family 🎉",
+        "明天见，带上地图",
+        "مرحبا، أراك غدا",
+        "line one\nline two\n**09:99** You: not a message",
+        "\u{1F600}",
+        " padded ",
+      ];
+      const doc = build(
+        bodies.map((body, index) =>
+          row({ id: index + 1, body, title: "ミラ 🌸", direction: index % 2 ? "out" : "in" }),
+        ),
+      );
+
+      expect(doc.title).toBe("SMS with ミラ 🌸 — 2026-03-04");
+      expect(words(doc)).toEqual(bodies);
+      expect(doc.items!.items.map((item) => item.fingerprint)).toEqual(
+        bodies.map((body) => itemFingerprint(body)),
+      );
+      expect(doc.items!.items[0]!.author?.name).toBe("ミラ 🌸");
+    });
+
+    it("keeps every other item's facts when a name change shifts the offsets", () => {
+      const rows = [row({ id: 1, body: "first" }), row({ id: 2, body: "second" })];
+      const before = build(rows);
+      const after = build(rows.map((r) => ({ ...r, title: "maya 🌙" })));
+
+      expect(after.content).not.toBe(before.content);
+      expect(words(after)).toEqual(words(before));
+      const stable = (doc: DocumentInput) =>
+        doc.items!.items.map(({ id, at: time, fingerprint }) => ({ id, time, fingerprint }));
+      expect(stable(after)).toEqual(stable(before));
+      expect(after.items!.items[1]!.start).not.toBe(before.items!.items[1]!.start);
+    });
+
+    it("changes a fingerprint only when the words change", () => {
+      const sent = build([row({ id: 1, body: "hello", direction: "out", state: "sending" })]);
+      const delivered = build([row({ id: 1, body: "hello", direction: "out", state: "sent" })]);
+      const edited = build([row({ id: 1, body: "hello!", direction: "out", state: "sent" })]);
+
+      expect(delivered.items!.items[0]!.fingerprint).toBe(sent.items!.items[0]!.fingerprint);
+      expect(edited.items!.items[0]!.fingerprint).not.toBe(sent.items!.items[0]!.fingerprint);
+    });
+
+    it("keeps the ids of the messages left when one is deleted, in body order", () => {
+      const rows = [1, 2, 3].map((id) => row({ id, body: `m${id}` }));
+      const without = build(rows.filter((r) => r.id !== 2));
+
+      expect(without.items!.items.map((item) => item.id)).toEqual([`${PEER}:1`, `${PEER}:3`]);
+      expect(words(without)).toEqual(["m1", "m3"]);
+    });
+
+    it("scopes an id by its conversation, so a reused number is another item", () => {
+      expect(messageItemId({ address: PEER, id: 7 })).toBe(`${PEER}:7`);
+      expect(messageItemId({ address: OTHER, id: 7 })).not.toBe(
+        messageItemId({ address: PEER, id: 7 }),
+      );
+    });
+
+    it("writes a repeated message once as an item and keeps the body whole", () => {
+      const doc = build([row({ id: 1, body: "one" }), { ...row({ id: 1, body: "again" }) }]);
+
+      expect(doc.content).toBe(`**09:01** ${PEER}: one\n**09:01** ${PEER}: again`);
+      expect(words(doc)).toEqual(["one"]);
+    });
+
+    it("writes a message whose id would be too long without declaring it", () => {
+      const address = "9".repeat(DOCUMENT_ITEM_LIMITS.idChars);
+      const doc = build([row({ id: 1, body: "long", address })]);
+
+      expect(doc.content).toBe(`**09:01** ${address}: long`);
+      expect(doc.items).toEqual({ version: 1, items: [] });
+    });
+
+    it("declares a very long day in full, and nothing past the limit one document allows", () => {
+      const many = (count: number) =>
+        Array.from({ length: count }, (_, index) => row({ id: index + 1, body: `n${index}` }));
+      const full = build(many(DOCUMENT_ITEM_LIMITS.items));
+      expect(full.items!.items).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+      expect(documentItemsProblem(full.content, full.items)).toBeNull();
+
+      const over = build(many(DOCUMENT_ITEM_LIMITS.items + 1));
+      expect(over.items).toBeUndefined();
+      expect(over.content.split("\n")).toHaveLength(DOCUMENT_ITEM_LIMITS.items + 1);
+    });
+
+    it("renders every day again for a cursor written before documents declared items", () => {
+      expect(MESSAGES_RENDER_VERSION).toBe(2);
+      const db = fx.messages();
+      addMessage(db, addConversation(db, PEER), {
+        direction: "in",
+        body: "hi",
+        at: at("2026-03-04T10:00"),
+      });
+      const first = cycle(null);
+      expect(cycle(first.cursor).last.documents).toEqual([]);
+
+      const again = cycle({ ...first.cursor!, render: 1 });
+
+      expect(again.last.documents?.map((d) => d.externalId)).toEqual([`sms:${PEER}:2026-03-04`]);
+      expect(again.last.deletedExternalIds).toEqual([]);
+      expect(again.last.documents![0]!.items!.items).toHaveLength(1);
+    });
   });
 });

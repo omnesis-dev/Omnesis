@@ -2900,6 +2900,7 @@
         "packages/gateway/src/data/document-items.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/indexer/chunker.test.ts",
+        "packages/providers/github/src/items.test.ts",
         "packages/source-sdk/src/filter-lists.test.ts",
         "packages/types/src/document-items.test.ts"
       ],
@@ -13345,7 +13346,8 @@
       "paths": [
         "packages/collector/src/e2e/source-resync.e2e.test.ts",
         "packages/gateway/src/data/document-items.test.ts",
-        "packages/gateway/src/http/routes/documents.items.test.ts"
+        "packages/gateway/src/http/routes/documents.items.test.ts",
+        "packages/providers/github/src/items.test.ts"
       ],
       "reason": "Invented correspondent in a fictional Maildir fixture for the resync suite."
     },
@@ -14422,6 +14424,31 @@
         "evals/universes/default/sources/slack/messages.json",
         "evals/universes/e2e-minimal/sources/slack/messages.json"
       ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Daniel Harper",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Emma Park",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Incoming Phone",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Incoming Video",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Outgoing Phone",
+      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
       "reason": "Invented fixture value for document item tests."
     }
   ],

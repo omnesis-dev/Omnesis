@@ -4,7 +4,8 @@
 import { chmodSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tableWrites } from "@omnesis/source-sdk";
-import { buildCallDay, syncCalls, type CallRow } from "./calls.js";
+import { documentItemsProblem, DOCUMENT_ITEM_LIMITS, itemFingerprint } from "@omnesis/types";
+import { buildCallDay, CALLS_RENDER_VERSION, syncCalls, type CallRow } from "./calls.js";
 import {
   addCall,
   at,
@@ -370,5 +371,202 @@ describe("omatel call log", () => {
     expect(doc.metadata.people).toContainEqual({ role: "participant", phones: ["+447700000000"] });
     expect(doc.content).toContain("- 10:00 Incoming call ← BANK (missed)");
     expect(doc.metadata.people).toHaveLength(2);
+  });
+
+  describe("items", () => {
+    const call = (over: Partial<CallRow> & Pick<CallRow, "id">): CallRow => ({
+      number: PEER,
+      raw_number: PEER,
+      direction: "in",
+      outcome: "answered",
+      started_at: at("2026-03-04T09:00") + over.id * 60_000,
+      duration: 0,
+      ...over,
+    });
+    const build = (rows: CallRow[], phoneRegion?: string) =>
+      buildCallDay("2026-03-04", rows, { sourceId: callsSourceId, providerId, phoneRegion });
+
+    it("declares each call with its line, time and party, and no words", () => {
+      const db = fx.calls();
+      addCall(db, {
+        number: PEER,
+        direction: "in",
+        outcome: "answered",
+        startedAt: at("2026-03-04T09:15"),
+        duration: 185,
+      });
+      addCall(db, {
+        number: OTHER,
+        direction: "out",
+        outcome: "unanswered",
+        startedAt: at("2026-03-04T18:02"),
+      });
+      addCall(db, {
+        number: PEER,
+        direction: "in",
+        outcome: "missed",
+        startedAt: at("2026-03-05T07:30"),
+      });
+
+      const docs = cycle(null).last.documents!;
+      const day = docs[0]!;
+
+      expect(documentItemsProblem(day.content, day.items)).toBeNull();
+      const header = "# Calls — 2026-03-04\n\n**Total:** 2 calls, 3m 5s\n\n";
+      const first = `- 09:15 Incoming call ← ${PEER}, 3m 5s`;
+      const second = `- 18:02 Outgoing call → ${OTHER} (no answer)`;
+      expect(day.items).toEqual({
+        version: 1,
+        items: [
+          {
+            id: "1",
+            at: "2026-03-04T09:15:00.000Z",
+            author: { identifiers: [{ kind: "phone", value: PEER }] },
+            start: header.length,
+            end: header.length + first.length,
+            fingerprint: itemFingerprint("incoming|185|answered"),
+          },
+          {
+            id: "2",
+            at: "2026-03-04T18:02:00.000Z",
+            author: { isSelf: true },
+            flags: ["fromSelf"],
+            start: header.length + first.length + 1,
+            end: header.length + first.length + 1 + second.length,
+            fingerprint: itemFingerprint("outgoing|0|unanswered"),
+          },
+        ],
+      });
+      expect(day.items!.items.map((item) => day.content.slice(item.start, item.end))).toEqual([
+        first,
+        second,
+      ]);
+      expect(documentItemsProblem(docs[1]!.content, docs[1]!.items)).toBeNull();
+      expect(docs[1]!.items!.items.map((item) => item.id)).toEqual(["3"]);
+    });
+
+    it("declares every outcome, the same number called repeatedly, and a peer with no number", () => {
+      const rows = [
+        call({ id: 1, duration: 59 }),
+        call({ id: 2, outcome: "missed" }),
+        call({ id: 3, outcome: "rejected" }),
+        call({ id: 4, outcome: "blocked" }),
+        call({ id: 5, direction: "out", outcome: "unanswered" }),
+        call({ id: 6, direction: "out", outcome: "failed" }),
+        call({ id: 7, direction: "out", duration: 3600 }),
+        call({ id: 8, outcome: "voicemail" }),
+        call({ id: 9, number: "", raw_number: "" }),
+        call({ id: 10, number: "", raw_number: "Müller 📞 局" }),
+      ];
+      const day = build(rows);
+
+      expect(day.content).toBe(
+        [
+          "# Calls — 2026-03-04",
+          "",
+          "**Total:** 10 calls, 60m 59s",
+          "",
+          `- 09:01 Incoming call ← ${PEER}, 59s`,
+          `- 09:02 Incoming call ← ${PEER} (missed)`,
+          `- 09:03 Incoming call ← ${PEER} (declined)`,
+          `- 09:04 Incoming call ← ${PEER} (blocked)`,
+          `- 09:05 Outgoing call → ${PEER} (no answer)`,
+          `- 09:06 Outgoing call → ${PEER} (failed)`,
+          `- 09:07 Outgoing call → ${PEER}, 60m`,
+          `- 09:08 Incoming call ← ${PEER} (voicemail)`,
+          "- 09:09 Incoming call ← Unknown, 0s",
+          "- 09:10 Incoming call ← Müller 📞 局, 0s",
+        ].join("\n"),
+      );
+      expect(documentItemsProblem(day.content, day.items)).toBeNull();
+      const items = day.items!.items;
+      expect(items.map((item) => day.content.slice(item.start, item.end))).toEqual(
+        day.content.split("\n").slice(4),
+      );
+      expect(items.map((item) => item.id)).toEqual(rows.map((row) => String(row.id)));
+      expect(
+        items.every((item) => item.textStart === undefined && item.textEnd === undefined),
+      ).toBe(true);
+      expect(items.map((item) => item.flags)).toEqual(
+        rows.map((row) => (row.direction === "out" ? ["fromSelf"] : undefined)),
+      );
+      expect(items[4]!.author).toEqual({ isSelf: true });
+      expect(items[8]!.author).toBeUndefined();
+      expect(items[9]!.author).toBeUndefined();
+      expect(new Set(items.map((item) => item.fingerprint)).size).toBe(9);
+    });
+
+    it("names an incoming caller by the phone their participant entry carries", () => {
+      const day = build([call({ id: 1, number: "", raw_number: "(202) 555-0141" })], "US");
+
+      expect(day.metadata.people).toContainEqual({ role: "participant", phones: [PEER] });
+      expect(day.items!.items[0]!.author).toEqual({
+        identifiers: [{ kind: "phone", value: PEER }],
+      });
+    });
+
+    it("changes a call's fingerprint with its direction, length or outcome, and with nothing else", () => {
+      const print = (over: Partial<CallRow>) =>
+        build([call({ id: 1, ...over })]).items!.items[0]!.fingerprint;
+      const base = print({});
+
+      expect(print({ number: OTHER, raw_number: OTHER })).toBe(base);
+      expect(print({ started_at: at("2026-03-04T23:00") })).toBe(base);
+      expect(print({ direction: "out" })).not.toBe(base);
+      expect(print({ duration: 1 })).not.toBe(base);
+      expect(print({ outcome: "missed" })).not.toBe(base);
+    });
+
+    it("keeps each call's range right when the total above it grows", () => {
+      const one = build([call({ id: 1, duration: 5 })]);
+      const eleven = build(
+        Array.from({ length: 11 }, (_, index) => call({ id: index + 1, duration: 600 })),
+      );
+
+      expect(eleven.content.split("\n")[2]).toBe("**Total:** 11 calls, 110m");
+      for (const day of [one, eleven]) {
+        expect(documentItemsProblem(day.content, day.items)).toBeNull();
+        for (const item of day.items!.items) {
+          expect(day.content.slice(item.start, item.end)).toMatch(/^- \d\d:\d\d Incoming call ← /);
+          expect(day.content[item.end] ?? "\n").toBe("\n");
+        }
+      }
+    });
+
+    it("declares an empty list for a day with no calls", () => {
+      const day = build([]);
+
+      expect(day.content).toBe("# Calls — 2026-03-04\n\n**Total:** 0 calls, 0s\n");
+      expect(day.items).toEqual({ version: 1, items: [] });
+      expect(documentItemsProblem(day.content, day.items)).toBeNull();
+    });
+
+    it("declares a very long day in full, and nothing past the limit one document allows", () => {
+      const many = (count: number) =>
+        Array.from({ length: count }, (_, index) => call({ id: index + 1 }));
+      const full = build(many(DOCUMENT_ITEM_LIMITS.items));
+      expect(full.items!.items).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+      expect(documentItemsProblem(full.content, full.items)).toBeNull();
+
+      const over = build(many(DOCUMENT_ITEM_LIMITS.items + 1));
+      expect(over.items).toBeUndefined();
+      expect(over.content.split("\n")).toHaveLength(DOCUMENT_ITEM_LIMITS.items + 5);
+    });
+
+    it("renders every day again for a cursor written before documents declared items", () => {
+      expect(CALLS_RENDER_VERSION).toBe(2);
+      addCall(fx.calls(), {
+        number: PEER,
+        direction: "in",
+        outcome: "answered",
+        startedAt: at("2026-03-04T09:15"),
+      });
+      const first = cycle(null);
+
+      const again = cycle({ ...first.cursor!, render: 1 });
+
+      expect(again.last.documents?.map((d) => d.externalId)).toEqual(["call-log:2026-03-04"]);
+      expect(again.last.documents![0]!.items!.items).toHaveLength(1);
+    });
   });
 });

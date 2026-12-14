@@ -143,7 +143,6 @@ describe("the GitHub twin", () => {
     for (const real of realGithub.sources) {
       const twin = provider.sources.find((source) => source.id === real.id)!;
       expect(twin.contract).toEqual({ outputRevision: real.contract?.outputRevision });
-      expect(twin.contract?.outputRevision).toBe(2);
       expect(twin.documentEventProfile).toBe(real.documentEventProfile);
       expect(twin.resyncCost).toBe(real.resyncCost);
     }
