@@ -77,8 +77,8 @@ beforeAll(async () => {
   await chmod(sourcePath, 0o600);
   await chmod(targetPath, 0o600);
   scope = `backup:${randomUUID()}:omnesis.db`;
-  // Building two encrypted databases and two root keys takes several seconds
-  // on a slow disk, more than the default hook budget.
+  // Two root keys and two encrypted databases take several seconds on a slow
+  // disk, which under load can exceed the default hook budget.
 }, 60_000);
 
 afterAll(async () => {
@@ -153,6 +153,7 @@ test("owned worker verifies nested artifact before preserving current authority"
 
 test("owned worker inspects a nested legacy plaintext artifact without a source key", async () => {
   const legacy = await wrap(legacyImage, "legacy");
+  legacyImage.fill(0);
   expect(
     await inspectDesktopMainEntry(
       { entry: legacy, sourceKey: null, sourceCipherPath },
