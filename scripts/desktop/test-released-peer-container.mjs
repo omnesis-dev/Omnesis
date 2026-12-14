@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { lstat, mkdir, mkdtemp, open, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -320,7 +320,8 @@ export function releasedContainerArguments({
 
 async function command(executable, args, { signal, env, cwd, milliseconds = 30000, onClosed }) {
   signal?.throwIfAborted();
-  const deadline = performance.now() + milliseconds;
+  const started = performance.now();
+  const deadline = started + milliseconds;
   const child = spawn(executable, args, {
     env,
     cwd,
@@ -367,8 +368,18 @@ async function command(executable, args, { signal, env, cwd, milliseconds = 3000
   clearTimeout(timer);
   signal?.removeEventListener("abort", stop);
   await closed;
-  onClosed?.({ tail, seenBytes: bytes, stdoutBytes, stderrBytes, rootClosed: true });
-  forced ||= performance.now() >= deadline;
+  const finished = performance.now();
+  forced ||= finished >= deadline;
+  onClosed?.({
+    tail,
+    seenBytes: bytes,
+    stdoutBytes,
+    stderrBytes,
+    rootClosed: true,
+    elapsedMs: Math.round(finished - started),
+    limitMs: milliseconds,
+    forced,
+  });
   if (failure) throw failure;
   if (forced || code !== 0) throw Error("Released fixture command failed");
   return stdout.trim();
@@ -406,6 +417,39 @@ function ownedContainer(value, id, nonce, pin) {
   return state;
 }
 
+/**
+ * Pulling unpacks the image's layers into the page cache, leaving 1.2-1.4 GiB of
+ * unwritten data on a hosted runner. The first `docker create` afterwards prepares the
+ * container's filesystem from the image, which waits until the backing filesystem's
+ * pending writes, the image's and any other process's, reach the disk. A create cut off
+ * there leaves an ambiguous container, so the flush runs first as its own step: failing
+ * or timing out before the create leaves nothing behind.
+ *
+ * Measured on hosted runners, with nothing else writing: the flush takes 2.7-7.9 s and
+ * the create after it 31-62 ms; without the flush the create takes 2-8 s. With another
+ * process writing continuously, the flush takes 15-73 s and the create still waits for
+ * what was written meanwhile: up to 30 s. The create limit leaves six times that worst case,
+ * so a busy disk is not mistaken for a stuck daemon; it still ends the wait for a daemon
+ * that never answers. The flush limit only stops a disk that has stopped writing from
+ * holding the job until its timeout.
+ */
+const flushMilliseconds = 300000;
+const createMilliseconds = 180000;
+async function pendingWritesMiB() {
+  try {
+    const meminfo = await readFile("/proc/meminfo", "utf8");
+    let kib = 0;
+    for (const pattern of [/^Dirty:\s+(\d+) kB$/mu, /^Writeback:\s+(\d+) kB$/mu]) {
+      const match = pattern.exec(meminfo);
+      if (!match) return null;
+      kib += Number(match[1]);
+    }
+    return Math.round(kib / 1024);
+  } catch {
+    return null;
+  }
+}
+
 async function receipt(path) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -437,7 +481,10 @@ async function receipt(path) {
   }
 }
 
-/** Docker executable is injectable only by unit callers, never via the runtime environment. */
+/**
+ * Docker and sync executables are injectable only by unit callers, never via the runtime
+ * environment.
+ */
 export async function runReleasedPeerContainer({
   root,
   modules,
@@ -445,6 +492,7 @@ export async function runReleasedPeerContainer({
   direction = "released-collector",
   signal,
   docker = "docker",
+  sync = "sync",
   env = process.env,
 }) {
   direction = releasedDirection(direction);
@@ -492,6 +540,7 @@ export async function runReleasedPeerContainer({
         "pull",
         "image",
         "source-list",
+        "flush",
         "create",
         "container",
         "start",
@@ -502,7 +551,12 @@ export async function runReleasedPeerContainer({
     )
       throw Error("Released command stage refused");
     const number = ++phaseNumber;
-    return (closed) => phases.push({ ...closed, number, stage });
+    return (closed) => {
+      process.stdout.write(
+        `Released peer ${stage} step: ${closed.elapsedMs} ms${closed.forced ? ` (stopped; limit ${closed.limitMs} ms)` : ""}\n`,
+      );
+      phases.push({ ...closed, number, stage });
+    };
   };
   const execute = (args, cancellable = true, milliseconds = 30000) =>
     command(docker, args, {
@@ -566,9 +620,26 @@ export async function runReleasedPeerContainer({
       uid: process.getuid(),
       gid: process.getgid(),
     });
+    const pending = await pendingWritesMiB();
+    process.stdout.write(
+      `Flushing pending writes${pending === null ? "" : ` (${pending} MiB)`} before creating the container.\n`,
+    );
+    try {
+      await command(sync, [], {
+        signal,
+        env,
+        cwd: root,
+        milliseconds: flushMilliseconds,
+        onClosed: capture("flush"),
+      });
+    } catch (error) {
+      throw Error("Flushing pending writes before the released container create failed", {
+        cause: error,
+      });
+    }
     signal?.throwIfAborted();
     createAttempted = true;
-    id = await execute(createArgs);
+    id = await execute(createArgs, true, createMilliseconds);
     if (!/^[a-f0-9]{64}$/.test(id)) throw Error("Released container create receipt missing");
     await inspect();
     verified = true;
@@ -662,6 +733,9 @@ export async function runReleasedPeerContainer({
         metadata.push({
           stage: phase.stage,
           leaf,
+          elapsedMs: phase.elapsedMs,
+          limitMs: phase.limitMs,
+          stopped: phase.forced,
           seenBytes: phase.seenBytes,
           stdoutBytes: phase.stdoutBytes,
           stderrBytes: phase.stderrBytes,

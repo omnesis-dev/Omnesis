@@ -81,7 +81,7 @@ state.configObservations.push({directory:process.env.DOCKER_CONFIG,changed:exist
 const save=()=>{writeFileSync(path+'.next',JSON.stringify(state),{mode:0o600});renameSync(path+'.next',path)};
 let output='',code=0,hold=false;
 if(args[0]==='info'){output='linux/'+(state.image[0].Architecture==='arm64'?'aarch64':'x86_64');if(state.mode==='wrong-daemon')output='linux/'+(state.image[0].Architecture==='arm64'?'x86_64':'aarch64')}
-else if(args[0]==='pull'){if(state.mode==='private-stderr'){process.stderr.write('discarded prefix '+ 'x'.repeat(100000)+'fictional private stderr marker');code=1}}
+else if(args[0]==='pull'){state.flushed=false;if(state.mode==='private-stderr'){process.stderr.write('discarded prefix '+ 'x'.repeat(100000)+'fictional private stderr marker');code=1}}
 else if(args[0]==='image'){output=JSON.stringify(state.image)}
 else if(args[0]==='create'){
  const nonce=args[args.indexOf('--label')+1].split('=')[1];
@@ -100,11 +100,13 @@ else if(args[0]==='create'){
  if(state.containerFault==='descriptor-platform')state.container.ImageManifestDescriptor={...state.container.ImageManifestDescriptor,platform:{os:'windows',architecture:state.image[0].Architecture}};
  if(state.mode==='foreign'){state.container.Config.Labels['dev.omnesis.test.released-peer']='foreign'}
  if(state.mode==='ambiguous'){code=1}else{output=id}
+ // A real daemon's first create after a pull waits for the pulled layers to reach the disk.
+ if(state.mode==='unflushed-pull'&&!state.flushed){save();Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,35000)}
 }else if(args[0]==='container'){output=JSON.stringify([state.container])}
 else if(args[0]==='start'){
  state.container.State={...state.container.State,StartedAt:'2020-01-01T00:00:00Z',Status:'exited',ExitCode:['cohort-failure','compound-failure'].includes(state.mode)?23:0};
  if(state.mode==='hold'||state.mode==='stop-failure'||state.mode==='compound-failure'){state.container.State.Status='running';state.container.State.Running=true;hold=state.mode==='hold';code=['stop-failure','compound-failure'].includes(state.mode)?1:0}
- if(state.mode==='success'||state.mode==='control-boundary'){
+ if(['success','control-boundary','unflushed-pull'].includes(state.mode)){
   writeFileSync(join(state.results,'runtime.json'),JSON.stringify({format:1,direction:state.direction,node:'v24.22.3',releasedVersion:'0.8.1',currentProductResolutionOwned:true,releasedProductResolutionOwned:true,currentPackagedNodeQualified:false}),{mode:0o600});
   writeFileSync(join(state.results,'cohort.json'),JSON.stringify({format:1,initialSyncSettled:true,independentDeviceIds:true,realPublishedCollector:true,realPublishedGateway:true,desktopProtectionUnavailable:true,independentDesktopGrants:true,pauseConsumedBeforeNewFile:true,currentProgressWhilePaused:true,releasedSiblingProgressWhileCurrentPaused:true,resumedFileIngested:true,stableDocumentIds:true,operatingSystems:1}),{mode:0o600});
   if(state.receiptFault==='missing-protection'){
@@ -127,7 +129,29 @@ save();if(output)process.stdout.write(output);if(hold)setInterval(()=>{},1000);e
     { mode: 0o700 },
   );
   await chmod(docker, 0o700);
-  return { directory, state, docker, read: async () => JSON.parse(await readFile(state, "utf8")) };
+  const sync = join(directory, "sync.mjs");
+  await writeFile(
+    sync,
+    `#!${process.execPath}
+import {readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const path=join(dirname(fileURLToPath(import.meta.url)),'state.json');
+const state=JSON.parse(readFileSync(path,'utf8'));
+state.calls.push(['sync',...process.argv.slice(2)]);
+if(state.mode!=='flush-failure')state.flushed=true;
+writeFileSync(path+'.next',JSON.stringify(state),{mode:0o600});renameSync(path+'.next',path);
+process.exitCode=state.mode==='flush-failure'?1:0;
+`,
+    { mode: 0o700 },
+  );
+  return {
+    directory,
+    state,
+    docker,
+    sync,
+    read: async () => JSON.parse(await readFile(state, "utf8")),
+  };
 }
 function options(fake, signal) {
   return {
@@ -135,6 +159,7 @@ function options(fake, signal) {
     modules: resolve("node_modules"),
     architecture: process.arch,
     docker: fake.docker,
+    sync: fake.sync,
     signal,
     env: {
       ...process.env,
@@ -617,6 +642,7 @@ describe.skipIf(process.platform !== "linux")("owned real fake-Docker control fl
       "info",
       "pull",
       "image",
+      "sync",
       "create",
       "container",
       "start",
@@ -657,11 +683,54 @@ describe.skipIf(process.platform !== "linux")("owned real fake-Docker control fl
       "info",
       "pull",
       "image",
+      "sync",
       "create",
     ]);
     expect(
       JSON.parse(await readFile(join(result.error.evidenceDirectory, "runner.json"), "utf8")),
     ).toMatchObject({ createAttempted: true, verified: false, retired: false });
+    const phases = JSON.parse(
+      await readFile(join(result.error.evidenceDirectory, "phase-evidence.json"), "utf8"),
+    ).phases;
+    expect(phases.find((phase) => phase.stage === "create")).toMatchObject({
+      limitMs: 180000,
+      stopped: false,
+    });
+  });
+  // A daemon's first create after a pull blocks until the pulled layers reach the disk,
+  // longer than the create limit on a busy runner. The flush absorbs that wait first.
+  it("flushes pulled layers before a create that would otherwise exceed its limit", async () => {
+    const fixture = await fake("unflushed-pull"),
+      result = await resultOf(runReleasedPeerContainer(options(fixture)));
+    expect(result.error).toBeUndefined();
+    const calls = (await fixture.read()).calls.map((args) => args[0]);
+    expect(calls.indexOf("sync")).toBeGreaterThan(calls.indexOf("pull"));
+    expect(calls.indexOf("sync")).toBe(calls.indexOf("create") - 1);
+  }, 60000);
+  it("stops before creating anything when the flush fails, naming the flush", async () => {
+    const fixture = await fake("flush-failure"),
+      result = await resultOf(runReleasedPeerContainer(options(fixture)));
+    expect(result.error.message).toMatch(/^Flushing pending writes/u);
+    expect(result.error.cleanupFailure).toBeUndefined();
+    expect((await fixture.read()).calls.map((args) => args[0])).toEqual([
+      "info",
+      "pull",
+      "image",
+      "sync",
+    ]);
+    const directory = result.error.evidenceDirectory;
+    expect(JSON.parse(await readFile(join(directory, "runner.json"), "utf8"))).toMatchObject({
+      createAttempted: false,
+      containerId: null,
+    });
+    const phases = JSON.parse(
+      await readFile(join(directory, "phase-evidence.json"), "utf8"),
+    ).phases;
+    expect(phases.find((phase) => phase.stage === "flush")).toMatchObject({
+      limitMs: 300000,
+      stopped: false,
+    });
+    expect(phases.every((phase) => Number.isInteger(phase.elapsedMs))).toBe(true);
   });
   it("refuses foreign ownership rather than stopping the returned but unverified ID", async () => {
     const fixture = await fake("foreign"),
