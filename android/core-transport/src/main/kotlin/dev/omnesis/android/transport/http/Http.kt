@@ -90,13 +90,15 @@ class GatewayHttp(
      * Executes a request, returning the body string on 2xx or throwing a typed error.
      * [callClient] defaults to this engine's client; a caller that needs different
      * timeouts passes one derived from it with `client.newBuilder()`, which keeps the
-     * pinning and the connection pool.
+     * pinning and the connection pool. [readOnly] explicitly permits connection
+     * recovery for a POST endpoint that only reads. Recovery stays inside the
+     * existing OkHttp call budget and cancellation, with no application retry loop.
      */
-    suspend fun execute(request: Request, callClient: OkHttpClient = client): String {
+    suspend fun execute(request: Request, callClient: OkHttpClient = client, readOnly: Boolean = false): String {
         // A gateway may close an idle pooled connection before our next read.
         // Let OkHttp recover safe reads within the same call budget and cancellation;
-        // keep the caller's retry policy for writes, whose effects cannot be replayed.
-        val requestClient = if (!callClient.retryOnConnectionFailure && request.method in setOf("GET", "HEAD")) {
+        // POST reads opt in explicitly; keep the caller's policy for mutations.
+        val requestClient = if (!callClient.retryOnConnectionFailure && (readOnly || request.method in setOf("GET", "HEAD"))) {
             callClient.newBuilder().retryOnConnectionFailure(true).build()
         } else callClient
         val response = try {
@@ -233,6 +235,15 @@ suspend inline fun <reified B, reified T> GatewayHttp.postJsonSegments(
 ): T {
     val payload = OmnesisJson.encodeToString(body).toRequestBody(JSON_MEDIA)
     return decodeBody(execute(newRequest(urlForSegments(segments)).post(payload).build()))
+}
+
+/** Read-only JSON POST; callers must verify the endpoint cannot change saved state. */
+suspend inline fun <reified B, reified T> GatewayHttp.postReadJsonSegments(
+    segments: List<String>,
+    body: B,
+): T {
+    val payload = OmnesisJson.encodeToString(body).toRequestBody(JSON_MEDIA)
+    return decodeBody(execute(newRequest(urlForSegments(segments)).post(payload).build(), readOnly = true))
 }
 
 /** POST with an empty `{}` body (matches the iOS source-action calls); discards the response. */

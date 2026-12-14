@@ -4,6 +4,8 @@
 package dev.omnesis.android.transport.routing
 
 import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.client.AdminClient
+import dev.omnesis.android.transport.dto.SourceFilter
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.tls.LeafCertPinner
 import dev.omnesis.android.transport.tls.PinnedOkHttp
@@ -62,6 +64,53 @@ class DirectGatewayReadRecoveryTest {
             assertEquals(0, server.takeRequest(1, TimeUnit.SECONDS)!!.sequenceNumber)
             assertEquals(1, server.takeRequest(1, TimeUnit.SECONDS)!!.sequenceNumber)
             assertEquals(0, server.takeRequest(1, TimeUnit.SECONDS)!!.sequenceNumber)
+        }
+    }
+
+    @Test
+    fun `read-only filter POSTs recover a stale connection without changing their policy body`() = runTest {
+        fixture { server, _, http, origin ->
+            warm(server, http, origin)
+            server.takeRequest(1, TimeUnit.SECONDS)!!
+            val admin = AdminClient(http)
+            val policy = SourceFilter.empty("chat:fictional/account", "draft", "answer")
+            val reads: List<Pair<String, suspend () -> Unit>> = listOf(
+                "preview" to { admin.filterPreview(policy); Unit },
+                "unchecked" to { admin.filterUnchecked(policy, "next-page"); Unit },
+                "identifiers" to { admin.checkFilterIdentifier("email", "maya@example.com"); Unit },
+            )
+            for ((endpoint, read) in reads) {
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                server.enqueue(MockResponse().setBody(when (endpoint) {
+                    "preview" -> """{"status":"ready","sourceId":"chat:fictional/account"}"""
+                    "unchecked" -> """{"sourceId":"chat:fictional/account","items":[],"nextCursor":null}"""
+                    else -> """{"identifier":{"type":"email","value":"maya@example.com"}}"""
+                }))
+                read()
+                val first = server.takeRequest(1, TimeUnit.SECONDS)!!
+                val replay = server.takeRequest(1, TimeUnit.SECONDS)!!
+                assertEquals("POST", first.method)
+                assertTrue(first.path!!.endsWith("/$endpoint"))
+                assertEquals(first.path, replay.path)
+                assertEquals(first.body.readUtf8(), replay.body.readUtf8())
+                assertEquals("Bearer fictional-token", replay.getHeader("Authorization"))
+                assertEquals(0, replay.sequenceNumber)
+            }
+            assertEquals(7, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `cancelling a read-only filter POST does not create a replacement call`() = runTest {
+        fixture { server, _, http, origin ->
+            warm(server, http, origin)
+            server.takeRequest(1, TimeUnit.SECONDS)!!
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val reading = launch { AdminClient(http).filterUnchecked(SourceFilter.empty("chat:fictional", "draft", "answer")) }
+            withContext(Dispatchers.IO) { assertEquals("POST", server.takeRequest(2, TimeUnit.SECONDS)!!.method) }
+            reading.cancelAndJoin()
+            assertTrue(reading.isCancelled)
+            assertNull(withContext(Dispatchers.IO) { server.takeRequest(100, TimeUnit.MILLISECONDS) })
         }
     }
 
