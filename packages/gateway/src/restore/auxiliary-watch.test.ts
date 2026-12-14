@@ -167,6 +167,7 @@ test("a backup written before items existed restores, with the item tables left 
   for (const table of [
     "item_ledger",
     "item_ledger_documents",
+    "item_ledger_wholes",
     "item_looks",
     "pending_item_nominations",
     "watch_definition_revisions",

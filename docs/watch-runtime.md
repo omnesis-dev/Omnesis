@@ -95,10 +95,32 @@ the same id.
 - An item the ledger has never held was **added**.
 - An item whose fingerprint differs was **edited**. A change to anything else
   about it — a reaction, its position — is recorded and announces nothing.
-- An item its document no longer holds, and no other document of the same
-  source and stream holds either, was **removed**. One that another document
-  holds has **moved** and announces nothing: a source that splits a long day
-  into parts moves items between them as the day grows.
+- An item its document's declaration no longer lists, and no other document of
+  the same source and stream holds either, was **removed**. One that another
+  document holds has **moved** and announces nothing: a source that splits a
+  long day into parts moves items between them as the day grows.
+
+A body that arrives with no item declaration is no statement about items. A
+source hosted by two devices can have one that declares items and one that
+does not, and the second re-sends the same days with newer bodies. Storage
+drops the declaration it held, because its positions describe a body the
+document no longer has; until one returns the document is served without
+items, and an item's words cannot be read, so a nomination waiting on a judge
+is not judged at stale positions. The ledger keeps its rows for the document
+and journals nothing. When a declaration returns it is compared against those
+rows: an item with the fingerprint the ledger holds announces nothing, one
+whose words changed is `edited`, one the ledger never held follows the rules
+for a new item, and one the declaration leaves out is `removed` then. So a
+message is announced once however the two devices take turns.
+
+The same holds for a split day. A device that does not split sends the whole
+as one document, and the later parts are deleted as parts the source no longer
+writes. The ledger remembers which document is the first part of each later
+part (`item_ledger_wholes`), and the items of a later part deleted while the
+first part stands without a declaration are kept, placed in the first part.
+They are `removed` when a declaration that does not list them arrives, or when
+the first part is deleted: a removal is journaled for a declaration that drops
+the item or for the deletion of the whole, never for a missing declaration.
 
 The ledger and the events are committed together with the drain's cursors, so
 a crash repeats or loses neither. Item events are written directly after their
@@ -169,8 +191,10 @@ A judge asked about an item is shown the item's own words, and separately the
 items around it — the one it answers, wherever in the source that is stored,
 then the items just before it — marked as context that may explain the words
 and may not decide the answer. The words are read at judging time and only if
-the stored item still has the fingerprint the event announced; an item edited
-or removed since is not judged on words nobody announced. Item and context
+the stored item still has the fingerprint the event announced and its document
+has a declaration describing the body it holds; an item edited or removed
+since, or one whose document is waiting for its declaration to return, is not
+judged on words nobody announced. Item and context
 together are capped at 8,000 characters, the same as a document's excerpt.
 
 A recall on an item node embeds the item's own words and compares them with

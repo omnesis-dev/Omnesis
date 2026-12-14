@@ -348,6 +348,52 @@ describe("a fleet where one collector declares items and one does not", () => {
     );
   }, 180_000);
 
+  test("a day both members deliver in turn announces each message once and removes none", async () => {
+    const day = utcDay(live);
+    const choir = newChat("Example Choir", true, [MAYA, DAVID]);
+    const prefix = `${SLACK.chatId(choir)}:`;
+    const journaled = (): string[] =>
+      changes(itemEvents(watchDb, slack).filter((event) => event.item.id.startsWith(prefix)));
+    const watch = await addWatch(
+      json,
+      itemWatch("fleet-choir", SLACK.sourceType, {
+        metadata: [{ path: SLACK.chatNameField, op: "eq", value: choir.name }],
+      }),
+    );
+
+    // The member that declares items delivers the day's first message.
+    const first = say(choir, MAYA, live + 25 * MINUTE_MS, "Rehearsal moved to the hall");
+    await push(newBox, renderDay(SLACK, choir, day));
+    await awaitFiredItems(json, watch, [SLACK.itemId(choir, first)], "the first message");
+    const id = stored(slack, SLACK, choir, day);
+    const bodiesJournaled = (): number =>
+      docEvents(watchDb, slack).filter((event) => event.docId === id).length;
+    const before = bodiesJournaled();
+
+    // The member that does not is first with the second: a grown body and no
+    // declaration, which the journal reads in a drain of its own.
+    const second = say(choir, DAVID, live + 26 * MINUTE_MS, "Hall is fine, same time");
+    await push(oldBox, renderDay(SLACK, choir, day, { items: false }));
+    await until("the grown body to be journaled", bodiesJournaled, (count) => count > before);
+    expect(await read(id)).not.toHaveProperty("items");
+    expect(journaled(), "a body with no declaration was read as a statement about items").toEqual([
+      `added:${SLACK.itemId(choir, first)}`,
+    ]);
+
+    // The declaring member sends the same day: the second message is news,
+    // the first is the one the ledger already knew.
+    await push(newBox, renderDay(SLACK, choir, day));
+    const both = [SLACK.itemId(choir, first), SLACK.itemId(choir, second)];
+    await awaitFiredItems(json, watch, both, "both messages, once each");
+    await barrier();
+    await awaitEvaluated(json, watch);
+    expect(await firedItemIds(json, watch)).toEqual([...both].sort());
+    expect(journaled(), "a message was removed and added again across the gap").toEqual(
+      both.map((itemId) => `added:${itemId}`),
+    );
+    expect(ledgerSize(watchDb, slack, prefix)).toBe(2);
+  }, 180_000);
+
   test("a declaration that does not describe the body is dropped and the document kept", async () => {
     const day = utcDay(live);
     const club = newChat("Clay Club", true, [MAYA, DAVID]);

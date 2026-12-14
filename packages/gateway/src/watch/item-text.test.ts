@@ -165,6 +165,25 @@ describe("an item's own words", () => {
     expect(read(announced), "offsets were read against a body they do not describe").toBeNull();
   });
 
+  it("are refused while the document has no declaration, and read again once it returns", () => {
+    const invoice = message("m-2", "08:16", "Maya Reeves", "The invoice is attached.");
+    const later = message("m-3", "08:20", "Jamie Lopez", "Thanks, got it");
+    send([invoice]);
+    const announced = eventFor("m-2");
+    // A member that declares no items re-sends the day with one message more.
+    const { items: _items, ...undeclared } = chatDay({
+      sourceId: SOURCE,
+      externalId: DAY,
+      messages: [invoice, later],
+    });
+    upsertDocuments(db, [undeclared]);
+
+    expect(read(announced), "words were read at positions nothing vouches for").toBeNull();
+
+    send([invoice, later]);
+    expect(read(announced)?.text).toBe("The invoice is attached.");
+  });
+
   it("are found in the document the item moved to", () => {
     send([message("m-2", "08:16", "Maya Reeves", "The invoice is attached.")]);
     const announced = eventFor("m-2");

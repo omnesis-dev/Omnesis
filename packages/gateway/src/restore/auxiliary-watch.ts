@@ -37,6 +37,7 @@ const preserve = new Set([
   "documents_seen",
   "item_ledger",
   "item_ledger_documents",
+  "item_ledger_wholes",
   "watch_firings",
   "watch_deliveries",
   "consumer_cursor",
@@ -62,6 +63,7 @@ const preserve = new Set([
 const absentInOlderBackups = new Set([
   "item_ledger",
   "item_ledger_documents",
+  "item_ledger_wholes",
   "item_looks",
   "pending_item_nominations",
   "watch_definition_revisions",

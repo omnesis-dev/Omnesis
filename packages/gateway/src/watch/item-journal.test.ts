@@ -408,6 +408,73 @@ describe("an item that moves between the parts of a split day", () => {
     expect(read(LIVE, DAY).changes).toEqual([]);
   });
 
+  it("is kept by the first part when a member that neither splits nor declares re-sends the whole", () => {
+    split([MORNING, INVOICE], [THANKS]);
+    read(CREATED, DAY);
+    read(CREATED, PART_2);
+    // The whole arrives as one document with no declaration, which deletes part 2.
+    const second = ghost(PART_2);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    expect(
+      db.prepare("SELECT 1 FROM documents WHERE id = ?").get(second.docId),
+      "the write left the later part stored",
+    ).toBeUndefined();
+
+    const merged = pass((batch) => [
+      batch.readDocument(facts(DAY), LIVE),
+      batch.removeDocument(second),
+    ]);
+    expect(merged.changes, "an item the whole still holds was reported removed").toEqual([]);
+    expect(ledgerDocOf("m-3")).toBe(facts(DAY).docId);
+
+    // The splitting member declares again, with one message more.
+    const LATER = message("m-4", "08:40", "Maya Reeves", "Second copy sent.");
+    split([MORNING, INVOICE], [THANKS, LATER]);
+    const declared = pass((batch) => [
+      batch.readDocument(facts(DAY), LIVE),
+      batch.readDocument(facts(PART_2), CREATED),
+    ]);
+    expect(declared.changes).toEqual(["added:m-4"]);
+    expect(ledgerDocOf("m-3")).toBe(facts(PART_2).docId);
+  });
+
+  it("is removed with the first part when the undeclared whole is deleted", () => {
+    split([MORNING, INVOICE], [THANKS]);
+    read(CREATED, DAY);
+    read(CREATED, PART_2);
+    const second = ghost(PART_2);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    pass((batch) => [batch.removeDocument(second)]);
+
+    const first = ghost(DAY);
+    deleteDocumentsByIds(db, [first.docId]);
+    const gone = pass((batch) => [batch.removeDocument(first)]);
+    expect(gone.changes.sort()).toEqual(["removed:m-1", "removed:m-2", "removed:m-3"]);
+  });
+
+  it("is removed when the declaration that returns to the whole leaves it out", () => {
+    split([MORNING, INVOICE], [THANKS]);
+    read(CREATED, DAY);
+    read(CREATED, PART_2);
+    const second = ghost(PART_2);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    pass((batch) => [batch.removeDocument(second)]);
+
+    send([MORNING, INVOICE]);
+    expect(read(LIVE, DAY).changes).toEqual(["removed:m-3"]);
+  });
+
+  it("goes with a later part deleted while the first part still declares its own items", () => {
+    split([MORNING, INVOICE], [THANKS]);
+    read(CREATED, DAY);
+    read(CREATED, PART_2);
+    const second = ghost(PART_2);
+    send([MORNING, INVOICE], { part: { part: 1, parts: 1 } });
+
+    const gone = pass((batch) => [batch.removeDocument(second)]);
+    expect(gone.changes).toEqual(["removed:m-3"]);
+  });
+
   /** A document's facts captured before it is deleted, as a deletion record keeps them. */
   function ghost(externalId: string): ItemJournalDocument {
     return { ...facts(externalId), streamId: "" };
@@ -436,6 +503,108 @@ describe("a document that is deleted", () => {
     const batch = new ItemJournalBatch(db, store, () => NOW);
     expect(batch.removeDocument(document).events).toEqual([]);
     expect(batch.dirty).toBe(false);
+  });
+});
+
+describe("a body that arrives with no item declaration", () => {
+  const LATER = message("m-4", "08:40", "Maya Reeves", "Second copy sent.");
+
+  function layoutOf(docId: string): unknown {
+    return db.prepare("SELECT 1 FROM document_item_layouts WHERE document_id = ?").get(docId);
+  }
+
+  it("is no statement: the ledger keeps its items and journals nothing", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    expect(layoutOf(facts().docId), "storage kept positions for a body it no longer has").toBe(
+      undefined,
+    );
+
+    const batch = new ItemJournalBatch(db, store, () => NOW);
+    expect(batch.cost(facts().docId), "an undeclared body was priced as work").toBe(0);
+    expect(batch.readDocument(facts(), LIVE)).toEqual({ events: [], silent: 0 });
+    expect(batch.dirty, "the ledger was written for a body that said nothing").toBe(false);
+    expect(store.ledgerItemsOfDocument(facts().docId).map((row) => row.itemId)).toEqual([
+      "m-1",
+      "m-2",
+    ]);
+  });
+
+  it("announces each message once when the declaration returns", () => {
+    send([MORNING, INVOICE]);
+    expect(read(CREATED).changes).toEqual(["added:m-1", "added:m-2"]);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    expect(read().changes).toEqual([]);
+
+    send([MORNING, INVOICE, THANKS]);
+    expect(read().changes, "only the message the gap hid is news").toEqual(["added:m-3"]);
+
+    send([MORNING, INVOICE, THANKS, LATER], { undeclared: true });
+    expect(read().changes).toEqual([]);
+    send([MORNING, INVOICE, THANKS, LATER]);
+    expect(read().changes).toEqual(["added:m-4"]);
+  });
+
+  it("says nothing when the declaration returns unchanged", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    read();
+    send([MORNING, INVOICE]);
+
+    expect(read()).toEqual({ events: [], silent: 0, changes: [] });
+  });
+
+  it("announces an edit made while there was no declaration, once it returns", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    const corrected = { ...INVOICE, words: "The corrected invoice is attached." };
+    send([MORNING, corrected], { undeclared: true });
+    expect(read().changes).toEqual([]);
+
+    send([MORNING, corrected]);
+    expect(read().changes).toEqual(["edited:m-2"]);
+  });
+
+  it("removes an item only when the declaration that returns leaves it out", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    send([MORNING], { undeclared: true });
+    expect(read().changes, "a body with no declaration was read as a removal").toEqual([]);
+
+    send([MORNING]);
+    expect(read().changes).toEqual(["removed:m-2"]);
+  });
+
+  it("removes every item when an empty declaration arrives", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    send([]);
+
+    expect(read().changes.sort()).toEqual(["removed:m-1", "removed:m-2"]);
+  });
+
+  it("removes the items of an undeclared document when it is deleted", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    read();
+    const document = facts();
+    deleteDocumentsByIds(db, [document.docId]);
+
+    const gone = pass((batch) => [batch.removeDocument(document)]);
+    expect(gone.changes.sort()).toEqual(["removed:m-1", "removed:m-2"]);
+  });
+
+  it("keeps replay and the news horizon when the declaration returns", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    read();
+    send([MORNING, INVOICE, THANKS]);
+
+    expect(read({ ...LIVE, replaying: true })).toMatchObject({ changes: [], silent: 1 });
   });
 });
 
@@ -804,16 +973,15 @@ describe("how much a drain examines", () => {
     expect(batch.placedCount(facts().docId)).toBe(3);
   });
 
-  it("prices a day that lost its declaration at what the ledger must forget", () => {
+  it("prices the deletion of a day at what the ledger must forget", () => {
     send([MORNING, INVOICE]);
     read(CREATED);
-    db.prepare("DELETE FROM document_item_layouts WHERE document_id = ?").run(facts().docId);
-    db.prepare("DELETE FROM document_items WHERE document_id = ?").run(facts().docId);
+    const document = facts();
+    deleteDocumentsByIds(db, [document.docId]);
 
     const batch = new ItemJournalBatch(db, store, () => NOW);
-    expect(batch.cost(facts().docId)).toBe(2);
-    const cleared = batch.readDocument(facts(), LIVE);
-    expect(cleared.events.map((event) => event.kind)).toEqual(["doc.item", "doc.item"]);
-    expect(batch.writes().ledgerDocuments.get(facts().docId)).toBe("");
+    expect(batch.placedCount(document.docId)).toBe(2);
+    batch.removeDocument(document);
+    expect(batch.spent).toBe(2);
   });
 });

@@ -17,10 +17,29 @@
  * - An item whose fingerprint differs from the ledger's was **edited**. Any
  *   other change to it — its position, its flags, the document it sits in — is
  *   recorded and announced by nothing, because nobody's words changed.
- * - An item the ledger places in a document that no longer holds it, and that
- *   no other document of the same source and stream holds either, was
- *   **removed**. One that another document holds has moved: a source that
+ * - An item the ledger places in a document whose declaration no longer lists
+ *   it, and that no other document of the same source and stream holds either,
+ *   was **removed**. One that another document holds has moved: a source that
  *   splits a long day into parts moves items between them as the day grows.
+ *
+ * ## A body that says nothing about items
+ *
+ * A source hosted by several devices can have one that declares items and one
+ * that does not, and the one that does not re-sends the same documents with a
+ * newer body. Storage drops the declaration it held, because its positions
+ * describe a body the document no longer has. To the ledger that body is no
+ * statement at all: the rows it holds for the document stay, and nothing is
+ * journaled. When a declaration returns it is compared against those rows, so
+ * a message announced before the gap is not announced again after it, one
+ * edited during the gap is announced edited, and one the returning declaration
+ * leaves out is announced removed then.
+ *
+ * The same holds across the parts of a split whole. A device that does not
+ * split sends the whole as one document, and the later parts are deleted as
+ * no longer written. Their items are kept, placed in the first part, for as
+ * long as that part stands without a declaration; they are removed when a
+ * declaration that does not list them arrives, or when the first part is
+ * itself deleted.
  *
  * The key includes the stream because a partitioned source keeps one stream of
  * documents per device, and two phones may each hold an item with the same id.
@@ -85,10 +104,13 @@ export const ITEM_NEWS_HORIZON_MS = 7 * 24 * 60 * 60_000;
 const ANNOUNCEMENT_COST = 20;
 
 /**
- * What an empty item declaration is recorded as: a document the ledger has
- * read and found no items in. Distinct from a document it has never read.
+ * What the ledger records for a document it has read and holds no declaration
+ * of to compare the next one against: a new document of a source that declares
+ * items, arriving without one, and a first part that was handed the items of
+ * a deleted later part. Distinct from a document it has never read, and equal
+ * to no declaration's hash, so the next declaration is always read.
  */
-const NO_ITEMS = "";
+const NO_DECLARATION = "";
 
 /** The document facts every `doc.item` event of that document carries. */
 export interface ItemJournalDocument {
@@ -156,6 +178,8 @@ export class ItemJournalBatch {
   private readonly forgottenKeys = new Map<string, LedgerItemKey>();
   /** Item declarations this drain recorded per document; `null` forgets one. */
   private readonly documents = new Map<string, string | null>();
+  /** The first part of the whole a later part belongs to; `null` forgets it. */
+  private readonly wholes = new Map<string, string | null>();
   /** Documents already read in this drain: a second event about one finds nothing new. */
   private readonly read = new Set<string>();
   private readonly authors: ItemAuthorResolver;
@@ -176,7 +200,7 @@ export class ItemJournalBatch {
 
   /** Whether anything is waiting to be committed. */
   get dirty(): boolean {
-    return this.rows.size > 0 || this.documents.size > 0;
+    return this.rows.size > 0 || this.documents.size > 0 || this.wholes.size > 0;
   }
 
   /** What to hand `WatchJournalStore.commit`. */
@@ -184,6 +208,7 @@ export class ItemJournalBatch {
     ledgerItems: LedgerItem[];
     forgottenLedgerItems: LedgerItemKey[];
     ledgerDocuments: Map<string, string | null>;
+    ledgerWholes: Map<string, string | null>;
   } {
     const ledgerItems: LedgerItem[] = [];
     const forgottenLedgerItems: LedgerItemKey[] = [];
@@ -191,7 +216,12 @@ export class ItemJournalBatch {
       if (row !== null) ledgerItems.push(row);
       else forgottenLedgerItems.push(this.forgottenKeys.get(key)!);
     }
-    return { ledgerItems, forgottenLedgerItems, ledgerDocuments: this.documents };
+    return {
+      ledgerItems,
+      forgottenLedgerItems,
+      ledgerDocuments: this.documents,
+      ledgerWholes: this.wholes,
+    };
   }
 
   /**
@@ -201,9 +231,8 @@ export class ItemJournalBatch {
   cost(docId: string): number {
     if (this.read.has(docId)) return 0;
     const head = this.head(docId);
-    const known = this.known(docId);
-    if (!head) return known === undefined || known === NO_ITEMS ? 0 : this.placedIn(docId).size;
-    return head.items_hash === known ? 0 : head.item_count;
+    if (!head) return 0;
+    return head.items_hash === this.known(docId) ? 0 : head.item_count;
   }
 
   /** Read a stored document's items against the ledger. */
@@ -215,28 +244,26 @@ export class ItemJournalBatch {
     const head = this.head(docId);
     const known = this.known(docId);
     if (!head) {
-      if (known === undefined) {
-        // A new document of a source that declares items, holding none yet:
-        // remembered as read, so the items it gains later are news rather than
-        // a first reading of something that was always there.
-        if (mode.created && mode.declaresItems) this.documents.set(docId, NO_ITEMS);
-        return { events, silent };
+      // No declaration is no statement: what the ledger holds for the document
+      // stays as it is until one arrives. A new document of a source that
+      // declares items is remembered as read, so the items it gains later are
+      // news rather than a first reading of something that was always there.
+      if (known === undefined && mode.created && mode.declaresItems) {
+        this.documents.set(docId, NO_DECLARATION);
       }
-      if (known === NO_ITEMS) return { events, silent };
-    } else if (head.items_hash === known) {
       return { events, silent };
     }
+    if (head.items_hash === known) return { events, silent };
     this.read.add(docId);
+    this.rememberWhole(docId);
 
-    const current = head
-      ? this.db
-          .prepare<[string], CurrentItem>(
-            // Oldest first, so a drain's events about one document are in the
-            // order their items were written.
-            "SELECT item_id, fingerprint, at_ms FROM document_items WHERE document_id = ? ORDER BY at_ms, item_id",
-          )
-          .all(docId)
-      : [];
+    const current = this.db
+      .prepare<[string], CurrentItem>(
+        // Oldest first, so a drain's events about one document are in the
+        // order their items were written.
+        "SELECT item_id, fingerprint, at_ms FROM document_items WHERE document_id = ? ORDER BY at_ms, item_id",
+      )
+      .all(docId);
     const placed = this.placedIn(docId);
     this.examined += Math.max(current.length, placed.size);
 
@@ -300,23 +327,30 @@ export class ItemJournalBatch {
       const removal = this.leave(document, held);
       if (removal) events.push(removal);
     }
-    this.documents.set(docId, head ? head.items_hash : NO_ITEMS);
+    this.documents.set(docId, head.items_hash);
     return { events, silent };
   }
 
   /**
    * Account for a deleted document: every item the ledger placed in it has
-   * either moved to another document or is gone with it.
+   * moved to another document, is kept by the undeclared first part of its
+   * whole, or is gone with it.
    */
   removeDocument(document: ItemJournalDocument): ItemJournalOutcome {
     const events: NewJournalEvent[] = [];
     const placed = this.placedIn(document.docId);
     this.examined += placed.size;
+    const whole = this.wholeOf(document.docId);
+    const keeper = placed.size > 0 && whole !== undefined && this.undeclared(whole) ? whole : null;
     for (const held of placed.values()) {
-      const removal = this.leave({ ...document, streamId: held.streamId }, held);
+      const removal = this.leave({ ...document, streamId: held.streamId }, held, keeper);
       if (removal) events.push(removal);
     }
+    // The first part now holds items its last declaration never listed, so
+    // whatever it declares next has to be compared, even a repeat of that one.
+    if (keeper !== null) this.documents.set(keeper, NO_DECLARATION);
     if (this.known(document.docId) !== undefined) this.documents.set(document.docId, null);
+    if (whole !== undefined) this.wholes.set(document.docId, null);
     return { events, silent: 0 };
   }
 
@@ -327,19 +361,25 @@ export class ItemJournalBatch {
 
   /**
    * An item its document no longer holds: re-pointed at the document of the
-   * same source and stream that holds it now, or forgotten and reported
-   * removed when none does.
+   * same source and stream that holds it now, or at `keeper` when no document
+   * declares it, or forgotten and reported removed when there is neither.
    *
+   * `keeper` is a document with no declaration that the item may still be in.
    * A moved item keeps the fingerprint the ledger had, so the reading of the
    * document it moved to is what announces an edit made on the way.
    */
-  private leave(document: ItemJournalDocument, held: LedgerItem): NewJournalEvent | null {
+  private leave(
+    document: ItemJournalDocument,
+    held: LedgerItem,
+    keeper: string | null = null,
+  ): NewJournalEvent | null {
     const key = ledgerKey(held);
-    const holder = itemRowsInSource(this.db, held.sourceId, held.streamId, held.itemId).find(
-      (row) => row.documentId !== document.docId,
-    );
-    if (holder) {
-      this.rows.set(key, { ...held, docId: holder.documentId });
+    const holder =
+      itemRowsInSource(this.db, held.sourceId, held.streamId, held.itemId).find(
+        (row) => row.documentId !== document.docId,
+      )?.documentId ?? keeper;
+    if (holder !== null && holder !== undefined) {
+      this.rows.set(key, { ...held, docId: holder });
       return null;
     }
     this.rows.set(key, null);
@@ -453,6 +493,42 @@ export class ItemJournalBatch {
         "SELECT items_hash, item_count FROM document_item_layouts WHERE document_id = ?",
       )
       .get(docId);
+  }
+
+  /**
+   * Record which document is the first part of the whole this one is a later
+   * part of, when that is not what the ledger already holds.
+   */
+  private rememberWhole(docId: string): void {
+    const first = this.db
+      .prepare<[string], { id: string }>(
+        `SELECT b.id FROM document_continuations AS c
+           JOIN documents AS b
+             ON b.provider_id = c.provider_id AND b.source_id = c.source_id
+            AND b.external_id = c.base_external_id AND b.stream_id = c.stream_id
+          WHERE c.document_id = ? AND c.part > 1`,
+      )
+      .get(docId)?.id;
+    if (first === this.wholeOf(docId)) return;
+    this.wholes.set(docId, first ?? null);
+  }
+
+  /** The first part of the whole a document was last read as a later part of. */
+  private wholeOf(docId: string): string | undefined {
+    if (this.wholes.has(docId)) return this.wholes.get(docId) ?? undefined;
+    return this.store.ledgerWhole(docId);
+  }
+
+  /** Whether a document is stored and says nothing about its items. */
+  private undeclared(docId: string): boolean {
+    return (
+      this.db
+        .prepare<[string], { declared: number }>(
+          `SELECT EXISTS (SELECT 1 FROM document_item_layouts WHERE document_id = d.id) AS declared
+             FROM documents AS d WHERE d.id = ?`,
+        )
+        .get(docId)?.declared === 0
+    );
   }
 
   /** The declaration the ledger last read for a document, this drain included. */

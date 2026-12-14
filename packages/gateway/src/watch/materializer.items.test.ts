@@ -472,6 +472,47 @@ describe("a declaration that arrives after its body, for a day the ledger knows"
   });
 });
 
+describe("a day one member declares items for and another does not", () => {
+  it("journals each message once across a body re-sent without its declaration", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING, INVOICE]));
+    await materializer.drain();
+    const head = store.head();
+
+    // The member without items re-sends the day, grown by one message.
+    enqueue(send([MORNING, INVOICE, THANKS], { undeclared: true }));
+    const undeclared = await materializer.drain();
+    expect(undeclared.items).toBe(0);
+    expect(journal(head)).toEqual(["doc.event:updated"]);
+
+    // The member with items declares the same body.
+    const afterBody = store.head();
+    enqueueDeclaration(send([MORNING, INVOICE, THANKS]));
+    const declared = await materializer.drain();
+    expect(declared.documents).toBe(0);
+    expect(journal(afterBody)).toEqual(["doc.item:added:m-3"]);
+    expect(
+      journal().filter((entry) => entry.startsWith("doc.item:")),
+      "a message was announced twice, or removed in between",
+    ).toEqual(["doc.item:added:m-1", "doc.item:added:m-2", "doc.item:added:m-3"]);
+  });
+
+  it("journals only the new message when the undeclared body and the returning declaration drain together", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING, INVOICE]));
+    await materializer.drain();
+    const head = store.head();
+
+    enqueue(send([MORNING, INVOICE, THANKS], { undeclared: true }));
+    enqueueDeclaration(send([MORNING, INVOICE, THANKS]));
+    await materializer.drain();
+
+    expect(journal(head).filter((entry) => entry.startsWith("doc.item:"))).toEqual([
+      "doc.item:added:m-3",
+    ]);
+  });
+});
+
 describe("the item budget of one drain", () => {
   it("holds a whole document back rather than journal part of its items", async () => {
     const materializer = await settled({ itemsPerDrain: 4 });

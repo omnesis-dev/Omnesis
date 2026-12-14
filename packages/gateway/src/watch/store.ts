@@ -39,7 +39,8 @@
  *   than one per message, and an item a source moved between documents is
  *   recognised as the same item. `item_ledger_documents` remembers the item
  *   declaration last read for a document, so an unchanged one costs one
- *   comparison. Like `analytics_seen` they outlive a removed source on
+ *   comparison, and `item_ledger_wholes` which document is the first part of
+ *   the split whole a later part belongs to. Like `analytics_seen` they outlive a removed source on
  *   purpose: the items a re-added source replays are silent because the
  *   ledger still knows them.
  *
@@ -175,6 +176,12 @@ export class WatchJournalStore {
         doc_id TEXT PRIMARY KEY,
         items_hash TEXT NOT NULL
       ) WITHOUT ROWID;
+      -- For a later part of a split whole: the document that is its first
+      -- part, which is where its items are looked for once it is deleted.
+      CREATE TABLE IF NOT EXISTS item_ledger_wholes (
+        doc_id TEXT PRIMARY KEY,
+        whole_doc_id TEXT NOT NULL
+      ) WITHOUT ROWID;
     `);
     return new WatchJournalStore(db);
   }
@@ -199,6 +206,8 @@ export class WatchJournalStore {
     forgottenLedgerItems?: readonly LedgerItemKey[];
     /** The item declaration read for a document; `null` forgets the document. */
     ledgerDocuments?: ReadonlyMap<string, string | null>;
+    /** The first part of the whole a later part belongs to; `null` forgets it. */
+    ledgerWholes?: ReadonlyMap<string, string | null>;
   }): void {
     const insertEvent = this.db.prepare<[string, string, string, string]>(
       `INSERT INTO watch_events (kind, occurred_at, observed_at, payload) VALUES (?, ?, ?, ?)`,
@@ -231,6 +240,13 @@ export class WatchJournalStore {
     const forgetLedgerDocument = this.db.prepare<[string]>(
       "DELETE FROM item_ledger_documents WHERE doc_id = ?",
     );
+    const putLedgerWhole = this.db.prepare<[string, string]>(
+      `INSERT INTO item_ledger_wholes (doc_id, whole_doc_id) VALUES (?, ?)
+         ON CONFLICT(doc_id) DO UPDATE SET whole_doc_id = excluded.whole_doc_id`,
+    );
+    const forgetLedgerWhole = this.db.prepare<[string]>(
+      "DELETE FROM item_ledger_wholes WHERE doc_id = ?",
+    );
 
     this.db.transaction(() => {
       for (const event of batch.events) {
@@ -260,6 +276,10 @@ export class WatchJournalStore {
       for (const [docId, itemsHash] of batch.ledgerDocuments ?? []) {
         if (itemsHash === null) forgetLedgerDocument.run(docId);
         else putLedgerDocument.run(docId, itemsHash);
+      }
+      for (const [docId, wholeDocId] of batch.ledgerWholes ?? []) {
+        if (wholeDocId === null) forgetLedgerWhole.run(docId);
+        else putLedgerWhole.run(docId, wholeDocId);
       }
     })();
   }
@@ -445,6 +465,18 @@ export class WatchJournalStore {
         "SELECT items_hash FROM item_ledger_documents WHERE doc_id = ?",
       )
       .get(docId)?.items_hash;
+  }
+
+  /**
+   * The first part of the split whole a document was last read as a later part
+   * of, or `undefined` when it was read as a document of its own.
+   */
+  ledgerWhole(docId: string): string | undefined {
+    return this.db
+      .prepare<[string], { whole_doc_id: string }>(
+        "SELECT whole_doc_id FROM item_ledger_wholes WHERE doc_id = ?",
+      )
+      .get(docId)?.whole_doc_id;
   }
 
   /**
