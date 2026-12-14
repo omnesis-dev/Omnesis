@@ -5,50 +5,14 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { runSchemaSetup } from "./schema.js";
-import { runMigrations } from "./migrations.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import {
   documentIdPrefixFilter,
   likePrefixSeek,
   matchDocumentIdPrefix,
 } from "./like-prefix-seek.js";
 import type { Db } from "./types.js";
-
-let dir: string;
-let db: Db;
-
-beforeEach(() => {
-  const t0 = performance.now();
-  dir = mkdtempSync(join(tmpdir(), "omnesis-like-prefix-seek-"));
-  db = new Database(join(dir, "omnesis.db")) as unknown as Db;
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
-  runSchemaSetup(db);
-  runMigrations(db);
-  process.stderr.write(`[timing] like-prefix setup ${Math.round(performance.now() - t0)}ms\n`);
-});
-
-afterEach(() => {
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-function insert(id: string, externalId: string, sourceId = "notes-a", streamId = ""): void {
-  db.prepare(
-    `INSERT INTO documents (id, provider_id, source_id, external_id, stream_id, title, content,
-       content_hash, source_created_at, source_updated_at, ingested_at, updated_at)
-     VALUES (?, 'notes', ?, ?, ?, 'Title', 'Body', 'hash', '2025-01-01', '2025-01-01',
-       '2025-01-01', '2025-01-01')`,
-  ).run(id, sourceId, externalId, streamId);
-}
-
-function plan(sql: string, params: unknown[]): string[] {
-  return db
-    .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
-    .all(...params)
-    .map((row) => row.detail);
-}
 
 describe("likePrefixSeek", () => {
   test("seeks on the literal head before the first wildcard, ASCII-lowercased", () => {
@@ -87,6 +51,37 @@ describe("likePrefixSeek", () => {
 });
 
 describe("document id prefixes", () => {
+  let dir: string;
+  let db: Db;
+
+  beforeEach(() => {
+    const t0 = performance.now();
+    dir = mkdtempSync(join(tmpdir(), "omnesis-like-prefix-seek-"));
+    db = createFreshTestDatabase(join(dir, "omnesis.db"));
+    process.stderr.write(`[timing] like-prefix setup ${Math.round(performance.now() - t0)}ms\n`);
+  });
+
+  afterEach(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function insert(id: string, externalId: string, sourceId = "notes-a", streamId = ""): void {
+    db.prepare(
+      `INSERT INTO documents (id, provider_id, source_id, external_id, stream_id, title, content,
+         content_hash, source_created_at, source_updated_at, ingested_at, updated_at)
+       VALUES (?, 'notes', ?, ?, ?, 'Title', 'Body', 'hash', '2025-01-01', '2025-01-01',
+         '2025-01-01', '2025-01-01')`,
+    ).run(id, sourceId, externalId, streamId);
+  }
+
+  function plan(sql: string, params: unknown[]): string[] {
+    return db
+      .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+      .all(...params)
+      .map((row) => row.detail);
+  }
+
   /** The prefix lookup the gateway used before it could seek. */
   function referenceMatches(input: string): string[] {
     return db
@@ -106,7 +101,7 @@ describe("document id prefixes", () => {
   test("match exactly what the LIKE prefix matched", () => {
     const ids = Array.from({ length: 400 }, () => randomUUID());
     const t1 = performance.now();
-    ids.forEach((id, index) => insert(id, `note-${index}`));
+    db.transaction(() => ids.forEach((id, index) => insert(id, `note-${index}`)))();
     process.stderr.write(
       `[timing] like-prefix insert-400 ${Math.round(performance.now() - t1)}ms\n`,
     );

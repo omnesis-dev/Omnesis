@@ -36,7 +36,11 @@ function migratedSchemaImage(): Buffer {
  * the connection settings (WAL, foreign keys, busy timeout, no mmap) and finds
  * every migration already applied. Each call gets its own independent file.
  *
- * Use `createDatabase` itself for tests about migrations, encryption or
+ * With `encryptionKey`, the copy is encrypted the way `createDatabase` encrypts
+ * an existing plaintext store before opening it, so the test gets an encrypted
+ * database with the same schema and settings.
+ *
+ * Use `createDatabase` itself for tests about migrations, encrypting a store or
  * reopening an existing file. The path must not exist yet.
  */
 export function createFreshTestDatabase(
