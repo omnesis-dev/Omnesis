@@ -586,6 +586,7 @@ mtcute does **not** report `updates.differenceTooLong`: it sets `pts` and logs a
 
 - Day document `externalId = \`${chatId}:${YYYY-MM-DD}\``, using the marked chat id. Examples: `123456789:2026-03-10`, `-4001234567:2026-03-10`, `-1001234567890:2026-03-10`.
 - The date is UTC, like WhatsApp's `messageDate()`.
+- A day is one document unless it is longer than `MAX_PART_CHARS` (2,000,000 characters) or holds more messages than one document may declare as items. It then continues in further documents, `${dayId}#part-N` from part 2 on, each carrying `continuation: { of, part, parts }`; part 1 keeps the day id. No message is cut or left out, and each part's metadata (`messageCount`, `mediaCount`, people) describes the messages in that part. Parts are titled `… (part N of M)`.
 - Attachment documents come from `buildAttachmentDocument(parent, …, { seq, occurredAt })`, which gives `${dayId}/att/${stableId}` (`packages/core/src/attachments.ts:561`). `seq` is assigned per `(filename, size, mime)` in message-id order.
 - `contentHash` uses `computeContentHash`. `sourceCreatedAt` is the first message `ts`; `sourceUpdatedAt` is `max(ts, edit_ts)` over the day, so edits re-emit.
 
@@ -645,6 +646,20 @@ Mirrors WhatsApp's field-for-field, with these differences:
 - phase 4 adds `extra.topics`.
 
 `extra.chatKind` and `extra.chatId` keep it distinguishable from WhatsApp.
+
+The profile's `items` section is `{ noun: "message", authored: true, threaded: true, flags: ["fromSelf", "repliesToSelf", "automated", "edited", "system"] }`. Telegram's mentions are not archived, so no item claims `mentionsSelf`.
+
+### 8.6 Items
+
+Every conversation document declares one item per message (`DocumentInput.items`), rendered through `renderItemizedParts` so offsets and parts come from one pass:
+
+- `id` is `telegramItemId(chatId, msgId)`: a Telegram message id is unique only within its chat.
+- `at` is the message's own `ts`.
+- `author` carries the name the line shows and the sender's `telegram-user:<id>` identifier (plus the phone when visible), the same identifiers the day's people carry. The owner's messages are `isSelf` with the `fromSelf` flag; a bot or Telegram's notification account is `kind: "agent"` with `automated`.
+- `parent` is the message a reply answers. When that message was written on another day, `parent.externalId` is that day's document id.
+- `edited` when `edit_ts` is set; `repliesToSelf` when the answered message is the owner's.
+- A service line is an item with the `system` flag, no author and no text range; its fingerprint is taken over the action.
+- The text range covers the message's own words, a voice note's transcript included. The time, the sender, the reply prefix line, the `(edited)` and `(forwarded from X)` markers and media placeholders are inside the item and outside the text range.
 
 ---
 

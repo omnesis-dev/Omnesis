@@ -83,8 +83,10 @@ never a retention policy. A data cutoff applies from the start of its UTC day.
 Every conversation retains its newest Slack timestamp. Conversations come from
 `users.conversations`, so only the user's own are listed; archived ones are
 skipped. File names and links are indexed; file contents are not
-downloaded. Daily document previews are capped at 200,000 characters with an
-explicit truncation notice; full messages remain in analytics. Threads are attached to their root's UTC day.
+downloaded. A conversation's day longer than 200,000 characters continues in
+further documents (`<id>#part-N`) instead of being cut. Every message is
+declared as an item of its day's document; a thread reply is filed under the
+UTC day it was written, with its root as its parent wherever that root lives.
 
 Between daily reconciliations, each cycle first reads the last 14 days of
 root messages in one paged history call and compares them with the indexed

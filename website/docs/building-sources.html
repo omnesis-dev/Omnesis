@@ -924,6 +924,171 @@ export default defineSource({
           fine. Both are optional; omit them when no reliable destination exists.
         </p>
 
+        <h3 id="document-items">Items inside a document</h3>
+        <p>
+          Some documents hold many separately written things: a day of a chat holds every message of
+          that day, a call log's day every call, a session every turn. Such a source can declare the
+          document's <strong>items</strong> in <code>DocumentInput.items</code>: where each one sits
+          in the body, when it was written, who wrote it and what it answers. The body stays the
+          only copy of the words; an item is a pointer into it. The gateway uses the declaration to
+          cut search chunks between items instead of through them, the portal and the phone apps use
+          it to show the document item by item, and a <a href="experimental#watch">watch</a> can
+          then react to one message instead of to the whole day.
+        </p>
+        <p>
+          Declaring items is optional, per document, and adds to the contract without changing it: a
+          document without items is stored and shown as plain text, and a gateway from before items
+          existed ignores the field. A declaration is
+          <code>{ version: 1, items: [...] }</code>, in body order, and each item carries:
+        </p>
+        <ul>
+          <li>
+            <code>id</code>: the platform's own id for the item, stable for as long as the item
+            exists and unique among every item the source produces, across all of its documents.
+            Scope an id that is only unique within a chat
+            (<code>&lt;chatId&gt;:&lt;msgId&gt;</code>). Never use the item's position in the
+            document: a message arriving out of order would rename every item after it.
+          </li>
+          <li><code>at</code>: when the item was written, as an ISO 8601 time.</li>
+          <li>
+            <code>author</code>: who wrote it, as the source knows them: the <code>name</code> the
+            body shows, <code>identifiers</code> of the same kinds a document's people carry,
+            <code>isSelf</code> for the account's owner, and <code>kind: "agent"</code> for
+            software. Use the identifiers the document's own <code>PersonMention</code> for that
+            person carries, so both resolve to the same person. A source never names an Omnesis
+            person; the gateway resolves the author when the item is read.
+          </li>
+          <li>
+            <code>flags</code>: facts the platform states and the text does not:
+            <code>fromSelf</code>, <code>mentionsSelf</code> (a platform mention of the owner),
+            <code>repliesToSelf</code> (its parent was written by the owner),
+            <code>automated</code> (a bot, an integration or an agent wrote it),
+            <code>edited</code>, and <code>system</code> (the platform wrote it: someone joined, a
+            call was missed). Set a flag only when the platform says so; never infer one from the
+            words.
+          </li>
+          <li>
+            <code>parent</code>: the item this one answers or belongs under, as <code>{ id }</code>.
+            When the parent sits in another document, such as a reply written the day after the
+            message it answers, add that document's <code>externalId</code>; for a document that
+            continues in parts, that is the id of its first part. A reply is filed under the day it
+            was written, not under its parent's day.
+          </li>
+          <li>
+            <code>start</code> and <code>end</code>: the range of everything the body shows for the
+            item (its time, name, words and markers), in UTF-16 code units of the literal
+            <code>content</code>, which is what a JavaScript string index counts. Items do not
+            overlap and no range may split a surrogate pair.
+          </li>
+          <li>
+            <code>textStart</code> and <code>textEnd</code>: inside that range, only the author's
+            own words. The time, the name, reaction and edit markers, quote prefixes and media
+            placeholders stay outside it. Omit both when the item has no words, as for a system line
+            or a call.
+          </li>
+          <li>
+            <code>fingerprint</code>: an opaque value that changes exactly when the item's words
+            change. It is what tells an edited message from one that only gained a reaction.
+          </li>
+        </ul>
+        <p>
+          Do not compute offsets by hand. <code>ItemizedText</code> from
+          <code>@omnesis/types</code> builds the body and the declaration together, so the two
+          cannot drift apart:
+        </p>
+        <div class="term">
+          <div class="term-bar">
+            <span></span><span></span><span></span>
+            <span class="term-title">packages/providers/fieldnotes/src/normalizer.ts</span>
+          </div>
+          <div class="term-body">
+            <pre data-lang="ts">
+import { ItemizedText } from "@omnesis/types";
+
+const out = new ItemizedText();
+out.append("# Trail crew, 4 March\n\n");
+out.item(
+  {
+    id: "crew-17:m-2041",
+    at: "2026-03-04T08:16:00Z",
+    author: { name: "Maya Reeves", identifiers: [{ kind: "email", value: "maya@example.com" }] },
+    flags: ["edited"],
+    parent: { id: "crew-17:m-2038", externalId: "crew-17:2026-03-03" },
+  },
+  (w) => {
+    w.append("**08:16** Maya Reeves: ");
+    w.text("The bridge is open again");
+    w.append(" _(edited)_");
+  },
+);
+const { content, items } = out.finish();</pre>
+          </div>
+        </div>
+        <p>
+          <code>append</code> on the builder writes text that belongs to no item, such as a title or
+          a separator. Inside an item, <code>w.append</code> writes what surrounds the words and
+          <code>w.text</code> writes the words, which must be one unbroken run. The builder derives
+          the ranges and the fingerprint (pass <code>fingerprintOf</code> when it should be taken
+          over something other than the words, such as a call's duration and outcome), refuses an id
+          written twice, and leaves out an item whose rendering is empty.
+        </p>
+        <p>
+          One document declares at most 20,000 items, and an id or a shown name is at most 256
+          characters. The gateway checks every declaration against the body it arrived with, using
+          the same <code>documentItemsProblem</code> a source's tests can call. A declaration that
+          fails is dropped and the document is stored without items, so one bad page never stalls a
+          sync. A document sent again without items keeps the items it had while its body is
+          unchanged, and loses them when the body differs.
+        </p>
+        <p>
+          Declaring items changes what the source's output means, so raise its
+          <code>outputRevision</code> when it starts. A day already stored gains its items the next
+          time the source sends it, or on a resync.
+        </p>
+
+        <h3 id="document-parts">Content longer than one document</h3>
+        <p>
+          A source never cuts content to fit a size limit, and never drops what does not fit. When a
+          day, a file or a message is longer than the source wants one document to be, it
+          <strong>continues</strong> in further documents, called parts. Part 1 keeps the
+          <code>externalId</code> the whole would have had; part <code>N</code> takes
+          <code>&lt;id&gt;#part-N</code> (<code>continuationExternalId</code>). Every part carries
+          <code>continuation: { of, part, parts }</code>: the id of part 1, its own position from 1,
+          and how many parts there are now. A whole may have at most 1,000 parts.
+        </p>
+        <p>Two builders produce the parts, and a source uses them instead of slicing text:</p>
+        <ul>
+          <li>
+            <code>renderItemizedParts</code> for a body made of items. It takes the blocks of the
+            body (an item's facts and writer, or text that belongs to no item), a
+            <code>maxChars</code>, a <code>separator</code> and a <code>header</code> for each part,
+            and ends a part before the block that would take it past the limit or past the number of
+            items one document may declare. A block is never cut: one larger than the limit gets a
+            part to itself.
+          </li>
+          <li>
+            <code>renderTextParts</code> for one long text, such as an email body or an extracted
+            file. It cuts after a paragraph break where it can, then a line break, then a space, and
+            only then at the limit, never between the two halves of a character.
+          </li>
+        </ul>
+        <p>
+          Both return one part with no <code>continuation</code> when everything fits, so a document
+          within the limit is exactly what the source would have written without them.
+        </p>
+        <p>
+          The gateway treats the parts as one document with one fate. When the source sends a whole
+          that has shrunk, the write that stores it removes the parts numbered past the new count; a
+          document sent with no <code>continuation</code> under an id that used to have parts is a
+          whole of one, and its former parts go the same way. A tombstone that names any part
+          removes every part. In a snapshot, a later part is present exactly when the id of part 1
+          is, so a snapshot lists the base id and need not list <code>#part-N</code> ids. A deletion
+          by the owner or by retention removes every part too. What the gateway cannot learn from a
+          write is a whole that no longer renders anything, such as a day whose every message was
+          deleted: the source reports that as a deletion of the base id, like any other document it
+          stops producing.
+        </p>
+
         <h3 id="document-previews">Preview images</h3>
         <p>
           A source that can show what a document looks like — a thumbnail of a photo, the first
@@ -967,6 +1132,18 @@ export default defineSource({
           Declare only what the source really writes. The collector publishes the description with
           the source's <code>outputRevision</code>, and the gateway keeps the one with the highest
           revision, so a collector on an older build cannot replace a newer description.
+        </p>
+        <p>
+          A source whose every document declares <a href="#document-items">items</a> says so in the
+          profile's <code>items</code> section: a <code>noun</code> for one item, singular and lower
+          case (<code>message</code>, <code>call</code>, <code>turn</code>),
+          <code>authored</code> when items name their author, <code>threaded</code> when they name
+          the item they answer, and the <code>flags</code> its items can carry. This is what lets a
+          watch ask a condition of one item, and a watch is checked against it: an author condition
+          on a source that is not <code>authored</code>, a reply condition on one that is not
+          <code>threaded</code>, or a flag the source does not list is refused. Claim exactly what
+          is delivered. A flag the source never sets makes conditions that can never match, and a
+          source that declares items on only some of its documents leaves the section out.
         </p>
         <p>
           A field that holds the source's own ID for something a record belongs to (a label, a
@@ -1264,6 +1441,16 @@ src/
             <code>volatileColumns</code> callback the columns your schema declares
             <code>volatile</code>, derived from the schema rather than restated, so a fetch stamp
             moving is not a failure.
+          </li>
+          <li>
+            <strong>Items and parts</strong> — for a source that declares
+            <a href="#document-items">items</a>:
+            <code>documentItemsProblem(content, items)</code> returns <code>null</code> for every
+            document the source produces, and <code>content.slice(textStart, textEnd)</code> equals
+            the words the platform gave, including with emoji and other characters outside the basic
+            plane in names and text. Cover an edit, a deletion, a reply into another day, and a day
+            long enough to <a href="#document-parts">continue in parts</a>, checked for nothing lost
+            between the parts.
           </li>
         </ul>
         <p>
