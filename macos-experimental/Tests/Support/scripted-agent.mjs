@@ -100,6 +100,15 @@ const emit = (type, payload) => {
 // The rest of the first answer, streamed when the test completes it and saved exactly as shown.
 const completion =
   " This is the saved answer.\n\n## What matters\n\n- The **fictional project** is ready for review.\n- Its next step is a short planning session.\n\n[Read the source](https://example.com/fictional-evidence)\n\n## A practical next step\n\nThe outline separates the decisions that are ready from the questions that still need a conversation. Start by reviewing the proposed schedule, then agree who will write the first draft. The notes do not record a final deadline, so it would be better to confirm one than assume it is fixed.\n\nThe [planning note](https://example.org/fictional-plan) also suggests keeping the initial review small. A short session can settle the remaining choices before the wider group sees the draft.\n\n```text\nExample reference: PROJECT-42\n```";
+function completeAnswer() {
+  partial += completion;
+  emit("agent.text.delta", {
+    sessionId: "fixture-session",
+    messageId: `assistant-${sends}`,
+    delta: completion,
+  });
+  finish("end_turn");
+}
 function finish(reason) {
   if (!busy) return;
   busy = false;
@@ -415,13 +424,7 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === "/fixture-complete" && request.method === "POST") {
-    partial += completion;
-    emit("agent.text.delta", {
-      sessionId: "fixture-session",
-      messageId: `assistant-${sends}`,
-      delta: completion,
-    });
-    finish("end_turn");
+    completeAnswer();
     return json({ completed: true });
   }
   if (path === "/agent/events" && !agentEnabled) {
@@ -530,6 +533,7 @@ const server = createServer(async (request, response) => {
         messageId: `assistant-${sends}`,
         delta: partial,
       });
+      if (process.argv.includes("--complete-answer")) completeAnswer();
     }, 20);
     return;
   }
