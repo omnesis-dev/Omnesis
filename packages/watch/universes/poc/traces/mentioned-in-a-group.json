@@ -1,0 +1,95 @@
+{
+  "trace": {
+    "watch": "mentioned-in-a-group",
+    "records": [
+      {
+        "seq": 1212,
+        "nodeId": "mention",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1219,
+        "nodeId": "mention",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1220,
+        "nodeId": "mention",
+        "key": "singleton",
+        "transition": "fired"
+      }
+    ],
+    "firings": [
+      {
+        "seq": 1212,
+        "nodeId": "mention",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-05-29T23:10:00.000Z",
+        "payload": {
+          "chat": "Allotment committee — 29 May",
+          "sender": "b3f2a9d4-0000-4000-8000-000000000002",
+          "sent_at": "2026-05-29T23:10:00.000Z"
+        },
+        "documentIds": ["d0c00002-0000-4000-8000-000000000002"],
+        "items": [
+          {
+            "id": "wamid-9101",
+            "docId": "d0c00002-0000-4000-8000-000000000002",
+            "at": "2026-05-29T23:10:00.000Z"
+          }
+        ]
+      },
+      {
+        "seq": 1219,
+        "nodeId": "mention",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-05-29T23:40:00.000Z",
+        "payload": {
+          "chat": "Allotment committee — 29 May",
+          "sender": "7b2c9f45-0000-4000-8000-000000000007",
+          "sent_at": "2026-05-29T23:40:00.000Z"
+        },
+        "documentIds": ["d0c00002-0000-4000-8000-000000000002"],
+        "items": [
+          {
+            "id": "wamid-9105",
+            "docId": "d0c00002-0000-4000-8000-000000000002",
+            "at": "2026-05-29T23:40:00.000Z"
+          }
+        ]
+      },
+      {
+        "seq": 1220,
+        "nodeId": "mention",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-05-29T23:45:00.000Z",
+        "payload": {
+          "chat": "Allotment committee — 29 May",
+          "sender": "b3f2a9d4-0000-4000-8000-000000000002",
+          "sent_at": "2026-05-29T23:45:00.000Z"
+        },
+        "documentIds": ["d0c00002-0000-4000-8000-000000000002"],
+        "items": [
+          {
+            "id": "wamid-9106",
+            "docId": "d0c00002-0000-4000-8000-000000000002",
+            "at": "2026-05-29T23:45:00.000Z"
+          }
+        ]
+      }
+    ]
+  },
+  "backtest": {
+    "events": 1220,
+    "days": 90,
+    "firings": 3,
+    "reachByNode": {},
+    "totalReaches": 0,
+    "unboundedNodes": []
+  }
+}

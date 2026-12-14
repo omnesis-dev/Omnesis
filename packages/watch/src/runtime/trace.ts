@@ -135,6 +135,16 @@ export interface TraceRecord {
   readonly failure?: FailureClass;
 }
 
+/**
+ * One item a firing was reached through: which item, the document it sits in,
+ * and when it was written.
+ */
+export interface FiringItem {
+  readonly id: string;
+  readonly docId: string;
+  readonly at: string;
+}
+
 export interface WatchFiring {
   readonly seq: number;
   /**
@@ -172,6 +182,12 @@ export interface WatchFiring {
    * firing with no document behind it has none to offer.
    */
   readonly documentIds: readonly string[];
+  /**
+   * The items that made this firing true, oldest link first: which item, the
+   * document it sits in, and when it was written. Absent for a firing reached
+   * through no item.
+   */
+  readonly items?: readonly FiringItem[];
 }
 
 export interface WatchTrace {
@@ -361,8 +377,18 @@ export class TraceRecorder {
     firedAt: string,
     payload: Readonly<Record<string, unknown>>,
     documentIds: readonly string[] = [],
+    items: readonly FiringItem[] = [],
   ): void {
-    this.firings.push({ seq, nodeId, keyHash, key, firedAt, payload, documentIds });
+    this.firings.push({
+      seq,
+      nodeId,
+      keyHash,
+      key,
+      firedAt,
+      payload,
+      documentIds,
+      ...(items.length === 0 ? {} : { items }),
+    });
   }
 
   finish(): WatchTrace {

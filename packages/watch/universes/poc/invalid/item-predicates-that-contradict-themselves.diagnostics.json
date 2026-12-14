@@ -1,0 +1,40 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "ITEM_AUTHOR_UNBOUND",
+      "severity": "error",
+      "path": "/watch/nodes/0/filter/author",
+      "message": "An author predicate must name a person or an isSelf stance; an empty one says nothing."
+    },
+    {
+      "code": "ITEM_PREDICATE_CONTRADICTION",
+      "severity": "error",
+      "path": "/watch/nodes/1/filter/author/person",
+      "message": "Person '5e7a1c88-0000-4000-8000-000000000004' is not the owner, so an author who is that person and has isSelf true cannot exist.",
+      "details": {
+        "personId": "5e7a1c88-0000-4000-8000-000000000004",
+        "isSelf": true
+      }
+    },
+    {
+      "code": "ITEM_PREDICATE_CONTRADICTION",
+      "severity": "error",
+      "path": "/watch/nodes/2/filter/flags/required/0",
+      "message": "Flag 'edited' is both required and forbidden, so no item can match.",
+      "details": {
+        "flag": "edited"
+      }
+    },
+    {
+      "code": "ITEM_PREDICATE_CONTRADICTION",
+      "severity": "error",
+      "path": "/watch/nodes/3/filter/flags/required/0",
+      "message": "The author predicate says the owner did not write the item and the flags say the opposite, so no item can match.",
+      "details": {
+        "flag": "fromSelf",
+        "isSelf": false
+      }
+    }
+  ]
+}

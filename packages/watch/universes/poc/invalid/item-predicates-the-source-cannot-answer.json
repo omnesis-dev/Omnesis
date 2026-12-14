@@ -1,0 +1,64 @@
+{
+  "watch": {
+    "name": "item-predicates-the-source-cannot-answer",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "who",
+        "type": "source.document_item",
+        "filter": {
+          "source": "apple-imessage",
+          "author": {
+            "person": "5e7a1c88-0000-4000-8000-000000000004"
+          }
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "reply",
+        "type": "source.document_item",
+        "filter": {
+          "source": "apple-imessage",
+          "replyTo": "self"
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "bot",
+        "type": "source.document_item",
+        "filter": {
+          "source": "whatsapp-messages",
+          "flags": {
+            "required": ["automated"]
+          }
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "either",
+        "type": "stateless.or",
+        "inputs": {
+          "who": {
+            "role": "arm"
+          },
+          "reply": {
+            "role": "arm"
+          },
+          "bot": {
+            "role": "arm"
+          }
+        }
+      }
+    ],
+    "sink": {
+      "input": "either"
+    }
+  }
+}

@@ -57,31 +57,57 @@ import { sourceIdAddresses } from "@omnesis/types";
 import { nodeInputs } from "../dsl/schema.js";
 import { durationMs, parseDuration, type Duration } from "../time/duration.js";
 import { nextCronOccurrence, parseCron } from "../time/cron.js";
-import { isKind, type DocEvent, type JournalEvent } from "../journal/event.js";
+import {
+  isKind,
+  parseDocItemEvent,
+  type DocEvent,
+  type DocItemEvent,
+  type JournalEvent,
+} from "../journal/event.js";
 import { isAnalyticsColumnType } from "../ontology/snapshot.js";
 import { VirtualClock } from "./clock.js";
 import { evaluateMap, evaluatePredicate, type EvaluationScope } from "./evaluate.js";
-import { hashKey, WatchStateStore, type NodeCell, type WatchFailure } from "./state.js";
+import {
+  hashKey,
+  WatchStateStore,
+  type NodeCell,
+  type PendingItemNomination,
+  type PendingNomination,
+  type WatchFailure,
+} from "./state.js";
 import {
   renderKey,
   SINGLETON_KEY,
   TraceRecorder,
   type FailureClass,
+  type FiringItem,
   type TraceMark,
   type WatchTrace,
 } from "./trace.js";
 import { lexicalHitOffset, scanLexical, type LexicalMatch, type LexicalScan } from "./lexical.js";
+import {
+  ITEM_CONTEXT_NOTE,
+} from "./providers.js";
 import type { WatchValueTypes } from "../validator/diagnostics.js";
 import type { ValueType } from "../dsl/value-type.js";
 import type { QueryResult, SqlParameter } from "../universe/analytics.js";
 import type { AnalyticsTableSnapshot, Ontology } from "../ontology/snapshot.js";
-import type { WatchDefinition, WatchNode } from "../dsl/schema.js";
+import type {
+  DocumentEventNode,
+  DocumentItemNode,
+  DocumentSourceNode,
+  WatchDefinition,
+  WatchNode,
+} from "../dsl/schema.js";
 import type {
   JudgeProvider,
   JudgeRequest,
   JudgeVerdict,
   RecallRequest,
   RecallScorer,
+  ItemContextEntry,
+  ItemJudgeEvidence,
+  ItemRecallRequest
 } from "./providers.js";
 
 /**
@@ -126,6 +152,47 @@ export type DocumentTextReader = (
   terms: readonly string[],
   match?: LexicalMatch,
 ) => Promise<string | DocumentTextEvidence | null>;
+
+/** Which item's words a host is asked to read. */
+export interface ItemTextRequest {
+  /** The item's event: the document it sits in and the item's own facts. */
+  readonly event: DocItemEvent;
+  /**
+   * How many characters of context are worth returning. A reader may return
+   * less; whatever it returns past this is not shown to a judge.
+   */
+  readonly contextChars: number;
+}
+
+/**
+ * One item's own words, and what surrounds them.
+ *
+ * `text` is the author's words and nothing else — no time, no name, no
+ * reaction or edit marker — and complete, because a literal term is matched
+ * against all of it. `context` is the item it answers and the items just
+ * before it, oldest first, for a judge to read the words against.
+ */
+export interface ItemTextEvidence {
+  readonly text: string;
+  readonly context: readonly ItemContextEntry[];
+}
+
+/**
+ * Reads one item's words outside any write transaction.
+ *
+ * Null says the item, or the words the event's `fingerprint` names, are no
+ * longer there: the item was removed, or edited since. A node treats that as
+ * an item that does not match; an edit that follows arrives as its own event.
+ */
+export type ItemTextReader = (
+  request: ItemTextRequest,
+) => ItemTextEvidence | null | Promise<ItemTextEvidence | null>;
+
+/**
+ * How much of an item and its context a judge is shown when a host does not
+ * say: the same budget a document's body excerpt is given.
+ */
+export const DEFAULT_ITEM_EVIDENCE_CHARS = 8000;
 
 export interface EngineOptions {
   readonly watch: WatchDefinition;
@@ -197,6 +264,16 @@ export interface EngineOptions {
   readonly lookupDocument?: (docId: string, atSeq: number) => JournalDocument | null;
   /** Read exact-revision document text outside any write transaction. */
   readonly documentText?: DocumentTextReader;
+  /**
+   * Read one item's words and context, for an item node's lexical arm and
+   * judge. Absent, no item's words can be read and such a node matches nothing.
+   */
+  readonly itemText?: ItemTextReader;
+  /**
+   * The most characters of one item — its words, then its context — a judge
+   * request may carry. Defaults to {@link DEFAULT_ITEM_EVIDENCE_CHARS}.
+   */
+  readonly itemEvidenceChars?: number;
   readonly judge: JudgeProvider;
   readonly recall: RecallScorer;
   readonly store?: WatchStateStore;
@@ -274,6 +351,8 @@ interface Provenance {
    * include the document at all.
    */
   readonly documentId?: string;
+  /** The item this link of the chain fired on, when it fired on one. */
+  readonly item?: FiringItem;
 }
 
 interface Signal {
@@ -319,7 +398,22 @@ type OffHostNeed =
         terms: readonly string[];
         match: LexicalMatch;
       };
+    }
+  | {
+      readonly kind: "item-text";
+      readonly cacheKey: string;
+      readonly request: { nodeId: string } & ItemTextRequest;
+    }
+  | {
+      readonly kind: "item-recall";
+      readonly cacheKey: string;
+      readonly request: ItemRecallRequest;
     };
+
+/** A parked nomination of either kind, in the one queue they drain from. */
+type ParkedNomination =
+  | { readonly kind: "document"; readonly row: PendingNomination }
+  | { readonly kind: "item"; readonly row: PendingItemNomination };
 
 const DAY_MS = 86_400_000;
 
@@ -390,13 +484,15 @@ export class WatchEngine {
    * whose document had not landed yet, including the ones that never score an
    * embedding.
    */
-  private readonly waitingNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  private readonly waitingNodes: readonly DocumentEventNode[];
   /**
    * The nominating nodes a `doc.event` reaches directly, and whether any node
    * reads analytics rows or loop events — what {@link canPassOver} asks to
    * decide that an event concerns nothing in this watch.
    */
-  private readonly docEventNodes: readonly Extract<WatchNode, { type: "source.document_event" }>[];
+  private readonly docEventNodes: readonly DocumentEventNode[];
+  /** The nodes a `doc.item` event reaches. */
+  private readonly itemNodes: readonly DocumentItemNode[];
   private readonly hasAnalyticsNodes: boolean;
   private readonly hasLoopNodes: boolean;
   private readonly edges: readonly Edge[];
@@ -425,7 +521,7 @@ export class WatchEngine {
    */
   private readonly offHost = new Map<
     string,
-    JudgeVerdict | number | string | DocumentTextEvidence | null
+    JudgeVerdict | number | string | DocumentTextEvidence | ItemTextEvidence | null
   >();
   /**
    * What the pass currently being applied asked for and did not have.
@@ -483,12 +579,15 @@ export class WatchEngine {
     this.watchId = options.watchId ?? options.watch.name;
     this.nodes = new Map(options.watch.nodes.map((node) => [node.id, node]));
     this.waitingNodes = options.watch.nodes.filter(
-      (node): node is Extract<WatchNode, { type: "source.document_event" }> =>
+      (node): node is DocumentEventNode =>
         node.type === "source.document_event" && waitsForTheIndex(node),
     );
     this.docEventNodes = options.watch.nodes.filter(
-      (node): node is Extract<WatchNode, { type: "source.document_event" }> =>
+      (node): node is DocumentEventNode =>
         node.type === "source.document_event" && !waitsForTheIndex(node),
+    );
+    this.itemNodes = options.watch.nodes.filter(
+      (node): node is DocumentItemNode => node.type === "source.document_item",
     );
     this.hasAnalyticsNodes = options.watch.nodes.some(
       (node) => node.type === "source.analytics_row",
@@ -774,8 +873,9 @@ export class WatchEngine {
       return;
     }
     // A consumed index needs nothing rebuilt: the look it represents is in the
-    // store, written in the same transaction as the decision it made.
-    if (isKind(event, "doc.indexed")) return;
+    // store, written in the same transaction as the decision it made. The same
+    // holds for a consumed item.
+    if (isKind(event, "doc.indexed") || isKind(event, "doc.item")) return;
     if (!isKind(event, "analytics.row")) return;
     const apply = this.options.analytics.applyRow?.bind(this.options.analytics);
     const table = apply ? this.options.ontology.table(event.payload.table) : null;
@@ -988,17 +1088,7 @@ export class WatchEngine {
   /** Fetch one answer and hold it, with no transaction open. */
   private async resolve(need: OffHostNeed): Promise<void> {
     try {
-      const answer =
-        need.kind === "judge"
-          ? await this.options.judge.judge(need.request)
-          : need.kind === "recall"
-            ? await this.options.recall.score(need.request)
-            : await this.options.documentText!(
-                need.request.document,
-                need.request.terms,
-                need.request.match,
-              );
-      this.offHost.set(need.cacheKey, answer);
+      this.offHost.set(need.cacheKey, await this.ask(need));
     } catch (error) {
       // Attributed to the node that asked. A provider outage recorded against
       // the watch as a whole reads like a defect in the definition, and the
@@ -1010,6 +1100,33 @@ export class WatchEngine {
         error,
         "provider",
       );
+    }
+  }
+
+  /** Ask the provider a need names. */
+  private async ask(
+    need: OffHostNeed,
+  ): Promise<JudgeVerdict | number | string | DocumentTextEvidence | ItemTextEvidence | null> {
+    switch (need.kind) {
+      case "judge":
+        return this.options.judge.judge(need.request);
+      case "recall":
+        return this.options.recall.score(need.request);
+      case "text":
+        return this.options.documentText!(
+          need.request.document,
+          need.request.terms,
+          need.request.match,
+        );
+      case "item-text":
+        return this.options.itemText!({
+          event: need.request.event,
+          contextChars: need.request.contextChars,
+        });
+      case "item-recall":
+        return this.options.recall.scoreItem!(need.request);
+      default:
+        return assertNever(need);
     }
   }
 
@@ -1030,9 +1147,42 @@ export class WatchEngine {
     return SPECULATIVE_VERDICT;
   }
 
+  /**
+   * One item's words and context, or null when they cannot be had: the host
+   * reads none, or says the item or those words are gone. Null is also what a
+   * pass that is still finding out what to fetch is given.
+   */
+  private itemText(node: DocumentItemNode, event: DocItemEvent): ItemTextEvidence | null {
+    if (!this.options.itemText) return null;
+    const cacheKey = `item-text:${event.sourceId}:${event.docId}:${event.item.id}:${event.item.fingerprint}`;
+    if (this.offHost.has(cacheKey)) return this.offHost.get(cacheKey) as ItemTextEvidence | null;
+    this.needed.set(cacheKey, {
+      kind: "item-text",
+      cacheKey,
+      request: { nodeId: node.id, event, contextChars: this.itemEvidenceChars },
+    });
+    return null;
+  }
+
+  /** How close an item's words are to a query, or null when they cannot be scored. */
+  private itemRecallScore(request: ItemRecallRequest): number | null {
+    if (!this.options.recall.scoreItem) return null;
+    const cacheKey = `item-recall:${JSON.stringify(request)}`;
+    if (this.offHost.has(cacheKey)) return this.offHost.get(cacheKey) as number | null;
+    this.needed.set(cacheKey, { kind: "item-recall", cacheKey, request });
+    return SPECULATIVE_SCORE;
+  }
+
+  private get itemEvidenceChars(): number {
+    const configured = this.options.itemEvidenceChars;
+    return configured !== undefined && Number.isSafeInteger(configured) && configured > 0
+      ? configured
+      : DEFAULT_ITEM_EVIDENCE_CHARS;
+  }
+
   /** The host reads text after the speculative transaction has rolled back. */
   private documentText(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
+    node: DocumentEventNode,
     document: DocEvent,
   ): string | DocumentTextEvidence | null {
     if (!this.options.documentText) return null;
@@ -1067,9 +1217,19 @@ export class WatchEngine {
    * Returns whether the run should continue.
    */
   private async drainParked(): Promise<boolean> {
-    for (const parked of this.store.pendingNominations(this.watchId, PENDING_DRAIN_LIMIT)) {
+    for (const entry of this.parkedQueue()) {
       if (this.paused || !this.store.isActive(this.watchId)) return false;
       const reached = this.options.timeReachedMs ?? this.clock.nowMs;
+      if (entry.kind === "item") {
+        const drained = await this.drainParkedItem(entry.row, reached);
+        if (drained === "wait") return true;
+        if (drained === "stop") {
+          this.currentObservedAt = null;
+          return !this.paused;
+        }
+        continue;
+      }
+      const parked = entry.row;
       const node = this.nodes.get(parked.nodeId);
       const held = this.documentFor(parked.docId, parked.seq);
       // The node was edited out of the watch, or the document is out of the
@@ -1125,6 +1285,99 @@ export class WatchEngine {
     // none: neither may inherit a drained nomination's.
     this.currentObservedAt = null;
     return true;
+  }
+
+  /**
+   * Parked nominations of both kinds, oldest first, as one queue.
+   *
+   * A document's and an item's share the judge that could not answer them, so
+   * they share the order they are asked again in: whichever was parked
+   * earlier in the journal goes first, whatever it is about.
+   */
+  private parkedQueue(): ParkedNomination[] {
+    const queue: ParkedNomination[] = [
+      ...this.store
+        .pendingNominations(this.watchId, PENDING_DRAIN_LIMIT)
+        .map((row) => ({ kind: "document" as const, row })),
+      ...this.store
+        .pendingItemNominations(this.watchId, PENDING_DRAIN_LIMIT)
+        .map((row) => ({ kind: "item" as const, row })),
+    ];
+    return queue
+      .sort(
+        (a, b) =>
+          a.row.seq - b.row.seq ||
+          (a.row.nodeId < b.row.nodeId ? -1 : a.row.nodeId > b.row.nodeId ? 1 : 0),
+      )
+      .slice(0, PENDING_DRAIN_LIMIT);
+  }
+
+  /**
+   * Ask the judge again about one parked item.
+   *
+   * `wait` says the queue's head is not due yet, so the drain ends and the run
+   * goes on; `stop` says the judge still cannot answer, or the watch paused.
+   */
+  private async drainParkedItem(
+    parked: PendingItemNomination,
+    reached: number,
+  ): Promise<"next" | "wait" | "stop"> {
+    const node = this.nodes.get(parked.nodeId);
+    const event = parseDocItemEvent(parked.event);
+    const clear = (): void =>
+      this.store.clearItemNomination(this.watchId, parked.nodeId, parked.sourceId, parked.itemId);
+    // The node was edited out of the watch, or the row is one this build
+    // cannot read. Neither is a nomination any more.
+    if (
+      !node ||
+      node.type !== "source.document_item" ||
+      node.recall === undefined ||
+      node.judge === undefined ||
+      event === null
+    ) {
+      await this.transact(() => {
+        clear();
+        return Promise.resolve("continue");
+      });
+      return "next";
+    }
+    if (parked.retryAtMs > reached) return "wait";
+
+    this.currentSeq = parked.seq;
+    this.currentObservedAt = parked.observedAt;
+    const outcome = await this.transact(async () => {
+      const evidence = this.itemText(node, event);
+      // The words the nomination was about are gone: the item was removed or
+      // edited while it waited. An edit arrives as its own event and is looked
+      // at then, so this one settles as an item that did not match.
+      if (evidence === null) {
+        clear();
+        this.noteItemLook(node, event, parked.seq, false);
+        this.trace.record(
+          parked.seq,
+          node.id,
+          SINGLETON_KEY,
+          "ignored",
+          "the item's words are no longer available",
+        );
+        return "continue";
+      }
+      const verdict = this.judgeVerdict(this.itemJudgeRequest(node, event, evidence));
+      if (verdict.unanswered) {
+        this.store.rescheduleItemNomination(
+          this.watchId,
+          parked.nodeId,
+          parked.sourceId,
+          parked.itemId,
+          normalizedRetryAt(verdict.unanswered.retryAtMs, reached),
+        );
+        return "stop";
+      }
+      clear();
+      await this.guarded(() => this.settleItem(node, event, verdict, parked.seq, parked.atMs));
+      return this.paused ? "stop" : "continue";
+    });
+    return outcome === "stop" ? "stop" : "next";
   }
 
   // -------------------------------------------------------------------------
@@ -1236,7 +1489,7 @@ export class WatchEngine {
    * the same episode.
    */
   private revisionOwed(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
+    node: DocumentEventNode,
     held: JournalDocument,
     seq: number,
   ): JournalDocument | null {
@@ -1299,6 +1552,13 @@ export class WatchEngine {
           event.seq,
           Date.parse(event.occurredAt),
         );
+      }
+      return;
+    }
+
+    if (isKind(event, "doc.item")) {
+      for (const node of this.itemNodes) {
+        await this.considerItem(node, event.payload, event.seq);
       }
       return;
     }
@@ -1401,10 +1661,7 @@ export class WatchEngine {
    * storm is locally correct, and only a person noticing the repetition can
    * tell the watch has stopped saying anything new.
    */
-  private looksNew(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
-    held: JournalDocument,
-  ): boolean {
+  private looksNew(node: DocumentEventNode, held: JournalDocument): boolean {
     if (node.recall?.lexical && this.store.hasMatched(this.watchId, node.id, held.event.docId))
       return false;
     const last = this.store.lookedOn(this.watchId, node.id, held.event.docId);
@@ -1430,10 +1687,7 @@ export class WatchEngine {
    * is parked — and recording a look for it would be the runtime forgetting a
    * question it never asked.
    */
-  private noteLook(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
-    held: JournalDocument,
-  ): void {
+  private noteLook(node: DocumentEventNode, held: JournalDocument): void {
     if (this.store.lookedOn(this.watchId, node.id, held.event.docId) === held.seq) return;
     this.store.recordLook(this.watchId, node.id, held.event.docId, held.seq);
   }
@@ -1449,7 +1703,10 @@ export class WatchEngine {
    * and a live host answers document lookups, because otherwise dispatching it
    * feeds the in-run document memo or settles an index event parked for it.
    * An `analytics.row` is passed over only when nothing applies rows, because
-   * a replay's store is built from them. Any other kind is dispatched.
+   * a replay's store is built from them. A `doc.item` is passed over when no
+   * item node would consider it: for a removal, none listening to its source,
+   * since any of those may hold state about the item. Any other kind is
+   * dispatched.
    */
   private canPassOver(
     event: JournalEvent,
@@ -1464,6 +1721,14 @@ export class WatchEngine {
       return !this.hasAnalyticsNodes && this.options.analytics.applyRow === undefined;
     }
     if (isKind(event, "loop.event")) return !this.hasLoopNodes;
+    if (isKind(event, "doc.item")) {
+      const removed = event.payload.item.change === "removed";
+      return !this.itemNodes.some((node) =>
+        removed
+          ? listensToSource(node, event.payload.sourceId)
+          : this.itemMatches(node, event.payload),
+      );
+    }
     if (isKind(event, "doc.event")) {
       if (!this.options.lookupDocument || this.waitingNodes.length > 0) return false;
       return !this.docEventNodes.some((node) => this.documentMatches(node, event.payload));
@@ -1484,14 +1749,21 @@ export class WatchEngine {
   }
 
   /** Whether a document event satisfies a source node's structural filter. */
-  private documentMatches(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
-    document: DocEvent,
-  ): boolean {
-    const sources =
-      typeof node.filter.source === "string" ? [node.filter.source] : node.filter.source;
-    if (!sources.some((named) => sourceMatches(named, document.sourceId))) return false;
+  private documentMatches(node: DocumentEventNode, document: DocEvent): boolean {
     if (!(node.filter.event as readonly string[]).includes(document.op)) return false;
+    return this.documentFilterMatches(node, document);
+  }
+
+  /**
+   * Whether a document satisfies the document-level half of a filter: its
+   * source, its type, the people on it and its metadata. Shared by the node
+   * that fires on the document and the node that fires on one of its items.
+   */
+  private documentFilterMatches(
+    node: DocumentSourceNode,
+    document: Pick<DocEvent, "sourceId" | "documentType" | "people" | "metadata">,
+  ): boolean {
+    if (!listensToSource(node, document.sourceId)) return false;
 
     if (node.filter.documentType !== undefined) {
       const types =
@@ -1512,12 +1784,8 @@ export class WatchEngine {
         if (predicate.person !== undefined) {
           // Re-canonicalize: a person merged after this watch was compiled is
           // still the same human, and a watch keyed on them must not split.
-          const wanted =
-            this.options.ontology.canonicalPersonId(predicate.person) ?? predicate.person;
-          const actual =
-            mention.personId === null
-              ? null
-              : (this.options.ontology.canonicalPersonId(mention.personId) ?? mention.personId);
+          const wanted = this.canonicalPerson(predicate.person);
+          const actual = mention.personId === null ? null : this.canonicalPerson(mention.personId);
           if (actual !== wanted) return false;
         }
         return true;
@@ -1530,6 +1798,342 @@ export class WatchEngine {
     }
 
     return true;
+  }
+
+  /**
+   * The surviving id of a person, so one merged after a watch was compiled is
+   * still the same human on both sides of a comparison.
+   */
+  private canonicalPerson(personId: string): string {
+    return this.options.ontology.canonicalPersonId(personId) ?? personId;
+  }
+
+  // -------------------------------------------------------------------------
+  // Items
+  // -------------------------------------------------------------------------
+
+  /**
+   * Whether an item satisfies an item node's structural filter: the document
+   * it sits in, then who wrote it, what the source says about it, and what it
+   * answers.
+   */
+  private itemMatches(node: DocumentItemNode, event: DocItemEvent): boolean {
+    if (!this.documentFilterMatches(node, event)) return false;
+    const item = event.item;
+    const filter = node.filter;
+
+    if (filter.author !== undefined) {
+      // An author condition needs an author: a line the platform wrote, which
+      // nobody did, is neither the owner's nor anyone else's.
+      const author = item.author;
+      if (author === null) return false;
+      if (filter.author.isSelf !== undefined && author.isSelf !== filter.author.isSelf) {
+        return false;
+      }
+      if (filter.author.person !== undefined) {
+        // An author who resolved to nobody is not any named person.
+        if (author.personId === null) return false;
+        const actual = this.canonicalPerson(author.personId);
+        const wanted = [filter.author.person].flat();
+        if (!wanted.some((personId) => this.canonicalPerson(personId) === actual)) return false;
+      }
+    }
+
+    for (const flag of filter.flags?.required ?? []) {
+      if (!item.flags.includes(flag)) return false;
+    }
+    for (const flag of filter.flags?.forbidden ?? []) {
+      if (item.flags.includes(flag)) return false;
+    }
+
+    if (filter.replyTo === "any" && item.parent === undefined) return false;
+    if (
+      filter.replyTo === "self" &&
+      item.parent?.authorIsSelf !== true &&
+      !item.flags.includes("repliesToSelf")
+    ) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Let one item node consider one item change.
+   *
+   * One item fires a node at most once. An added item is looked at once; the
+   * same item delivered again, unchanged, is not looked at again. An edited
+   * item is looked at again when the node did not fire on it before — or, for
+   * an item the node never saw added, when the node lists `edited`. A removed
+   * item only has what the node holds about it dropped.
+   */
+  private async considerItem(
+    node: DocumentItemNode,
+    event: DocItemEvent,
+    seq: number,
+  ): Promise<void> {
+    const item = event.item;
+    if (item.change === "removed") {
+      if (listensToSource(node, event.sourceId)) {
+        this.store.forgetItem(this.watchId, node.id, event.sourceId, item.id);
+      }
+      return;
+    }
+    if (!this.itemMatches(node, event)) return;
+
+    const look = this.store.itemLook(this.watchId, node.id, event.sourceId, item.id);
+    if (look?.matched === true) return;
+    if (look !== null && look.revision === itemRevision(event)) return;
+
+    const changes = itemChangesOf(node);
+    if (item.change === "added" && !changes.includes("added")) return;
+    if (
+      item.change === "edited" &&
+      !changes.includes("edited") &&
+      look === null &&
+      !this.store.itemNominationParked(this.watchId, node.id, event.sourceId, item.id)
+    ) {
+      return;
+    }
+
+    // The item's own time, not the moment the journal saw it change: a firing
+    // about a message is dated when the message was written.
+    const atMs = Date.parse(item.at);
+    if (node.recall === undefined) {
+      await this.settleItem(node, event, { fired: true, output: {} }, seq, atMs);
+      return;
+    }
+    await this.runItemRecall(node, event, seq, atMs);
+  }
+
+  /** Record that this node has considered this item as it now stands. */
+  private noteItemLook(
+    node: DocumentItemNode,
+    event: DocItemEvent,
+    seq: number,
+    matched: boolean,
+  ): void {
+    this.store.recordItemLook({
+      watchId: this.watchId,
+      nodeId: node.id,
+      sourceId: event.sourceId,
+      itemId: event.item.id,
+      docId: event.docId,
+      revision: itemRevision(event),
+      seq,
+      matched,
+    });
+  }
+
+  /**
+   * Nominate an item on its own words, and judge it where the node asks.
+   *
+   * The arms and their composition are the document node's; what they read is
+   * the item's words rather than a body. Nothing waits for an index: the words
+   * exist as soon as the item is journalled, so a semantic arm is answered on
+   * the item's own event, in journal order.
+   */
+  private async runItemRecall(
+    node: DocumentItemNode,
+    event: DocItemEvent,
+    seq: number,
+    atMs: number,
+  ): Promise<void> {
+    const item = event.item;
+    const recall = node.recall!;
+    const decline = (detail: string): void => {
+      this.noteItemLook(node, event, seq, false);
+      this.store.clearItemNomination(this.watchId, node.id, event.sourceId, item.id);
+      this.trace.record(seq, node.id, SINGLETON_KEY, "ignored", detail);
+    };
+
+    // An item with no words of its own — a line the platform wrote, a bare
+    // attachment — has nothing for a condition about what it says to read.
+    if (!item.hasText) {
+      decline("the item has no words of its own");
+      return;
+    }
+
+    const reasons: string[] = [];
+    let nominated = false;
+    let literalMatch = false;
+
+    if (recall.semantic) {
+      const score = this.itemRecallScore({
+        nodeId: node.id,
+        sourceId: event.sourceId,
+        documentId: event.docId,
+        itemId: item.id,
+        fingerprint: item.fingerprint,
+        query: recall.semantic.query,
+      });
+      if (score === null) reasons.push("the item's words could not be scored");
+      else if (score >= recall.semantic.threshold) nominated = true;
+      else reasons.push(`semantic ${score.toFixed(2)} below ${recall.semantic.threshold}`);
+    }
+
+    const needsWords =
+      (recall.lexical !== undefined && (!nominated || recall.lexical.exact === true)) ||
+      (nominated && node.judge !== undefined);
+    const evidence = needsWords ? this.itemText(node, event) : null;
+
+    if (recall.lexical && (!nominated || recall.lexical.exact)) {
+      if (evidence === null) {
+        reasons.push("the item's words are no longer available");
+      } else {
+        const scan = scanLexical(recall.lexical, evidence.text);
+        if (scan.terms.length > 0) {
+          nominated = true;
+          literalMatch = true;
+        } else {
+          reasons.push(`no lexical term of ${recall.lexical.terms.length} matched`);
+          if (scan.exhausted.length > 0) {
+            reasons.push(
+              `${scan.exhausted.length} pattern(s) stopped at their step limit before the end of the text`,
+            );
+          }
+        }
+      }
+    }
+
+    if (!nominated) {
+      decline(reasons.join("; "));
+      return;
+    }
+
+    if (recall.lexical?.exact && literalMatch) {
+      this.store.clearItemNomination(this.watchId, node.id, event.sourceId, item.id);
+      await this.settleItem(node, event, { fired: true, output: {} }, seq, atMs);
+      return;
+    }
+
+    // Nominated on a score alone, and the words a judge would read are gone.
+    if (evidence === null) {
+      decline("the item's words are no longer available");
+      return;
+    }
+
+    const verdict = this.judgeVerdict(this.itemJudgeRequest(node, event, evidence));
+    // Not answered: parked with the look unrecorded, exactly as a document's
+    // nomination is, so an outage never retires an item nobody judged.
+    if (verdict.unanswered) {
+      this.store.parkItemNomination({
+        watchId: this.watchId,
+        nodeId: node.id,
+        sourceId: event.sourceId,
+        itemId: item.id,
+        seq,
+        atMs,
+        observedAt: this.currentObservedAt,
+        retryAtMs: normalizedRetryAt(
+          verdict.unanswered.retryAtMs,
+          this.options.timeReachedMs ?? this.clock.nowMs,
+        ),
+        event,
+      });
+      this.trace.unanswered(
+        seq,
+        node.id,
+        SINGLETON_KEY,
+        verdict.unanswered.failure,
+        `${verdict.unanswered.reason}; parked`,
+      );
+      return;
+    }
+
+    this.store.clearItemNomination(this.watchId, node.id, event.sourceId, item.id);
+    await this.settleItem(node, event, verdict, seq, atMs);
+  }
+
+  /**
+   * What the judge is asked about a nominated item.
+   *
+   * The item's words are the thing judged and take the evidence budget first;
+   * context gets what is left, the item it answers before the items that
+   * merely came before it, and of those the nearest first.
+   */
+  private itemJudgeRequest(
+    node: DocumentItemNode,
+    event: DocItemEvent,
+    evidence: ItemTextEvidence,
+  ): JudgeRequest {
+    const item = event.item;
+    const budget = this.itemEvidenceChars;
+    const words = evidence.text.normalize("NFC");
+    const arm = node.recall?.lexical;
+    const position = arm ? (lexicalHitOffset(arm, words) ?? 0) : 0;
+    const start = Math.max(0, Math.min(position - Math.floor(budget / 4), words.length - budget));
+    const text = sliceWhole(words, start, start + budget);
+    const context = boundedItemContext(evidence.context, budget - text.length);
+
+    const itemEvidence: ItemJudgeEvidence = {
+      judged: "item",
+      docId: event.docId,
+      documentType: event.documentType,
+      title: event.title,
+      item: {
+        id: item.id,
+        at: item.at,
+        author:
+          item.author === null
+            ? null
+            : {
+                name: item.author.name ?? null,
+                isSelf: item.author.isSelf,
+                kind: item.author.kind,
+              },
+        flags: item.flags,
+        isReply: item.parent !== undefined,
+        text,
+        textIsExcerpt: text.length < words.length,
+      },
+      contextOnly: {
+        note: ITEM_CONTEXT_NOTE,
+        entries: context.entries,
+        truncated: context.truncated,
+      },
+      people: boundedPersonRoles(event.people),
+    };
+
+    return {
+      watch: this.watchId,
+      nodeId: node.id,
+      key: SINGLETON_KEY,
+      proposition: node.judge!.proposition,
+      documentIds: [event.docId],
+      ...(event.contentHash ? { documentRevision: event.contentHash } : {}),
+      item: { id: item.id, fingerprint: item.fingerprint },
+      evidence: { ...itemEvidence },
+      outputSchema: node.judge!.output_schema,
+    };
+  }
+
+  /**
+   * Act on what was decided about an item: record the look, and fire once.
+   *
+   * The look and the firing are written together, so an item is never marked
+   * as having fired without the firing, nor fired without the mark that stops
+   * it firing again.
+   */
+  private async settleItem(
+    node: DocumentItemNode,
+    event: DocItemEvent,
+    verdict: JudgeVerdict,
+    seq: number,
+    atMs: number,
+  ): Promise<void> {
+    this.noteItemLook(node, event, seq, verdict.fired);
+    if (!verdict.fired) {
+      this.trace.record(seq, node.id, SINGLETON_KEY, "held", declineDetail(verdict));
+      return;
+    }
+    await this.fireSource(
+      node,
+      seq,
+      atMs,
+      { event, judge: verdict.output },
+      { id: event.item.id, docId: event.docId, at: event.item.at },
+    );
   }
 
   private async rowMatches(
@@ -1599,7 +2203,7 @@ export class WatchEngine {
   }
 
   private async runRecall(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
+    node: DocumentEventNode,
     held: JournalDocument,
     seq: number,
     atMs: number,
@@ -1709,10 +2313,7 @@ export class WatchEngine {
   }
 
   /** What the judge is asked about a nominated document. */
-  private judgeRequestFor(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
-    document: DocEvent,
-  ): JudgeRequest {
+  private judgeRequestFor(node: DocumentEventNode, document: DocEvent): JudgeRequest {
     const text = this.documentText(node, document);
     // Composed, as a reader's excerpt is, so a pattern's offset into the
     // composed text points at the same place in the body it slices.
@@ -1751,7 +2352,7 @@ export class WatchEngine {
 
   /** Act on a settled verdict — the one path a nomination and a parked one share. */
   private async settleNomination(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
+    node: DocumentEventNode,
     document: DocEvent,
     verdict: JudgeVerdict,
     seq: number,
@@ -1770,6 +2371,8 @@ export class WatchEngine {
     seq: number,
     atMs: number,
     scope: Pick<EvaluationScope, "event" | "judge">,
+    /** The item fired on, for a node that fires on one. */
+    item?: FiringItem,
   ): Promise<void> {
     const payload = evaluateMap(node.output_map, {
       ...scope,
@@ -1801,6 +2404,7 @@ export class WatchEngine {
             payload,
             key: {},
             ...(typeof documentId === "string" ? { documentId } : {}),
+            ...(item === undefined ? {} : { item }),
           },
         ],
       ]),
@@ -1955,6 +2559,19 @@ export class WatchEngine {
       ),
     ];
 
+    // Every item, on the same terms: "three messages within ten minutes" was
+    // reached through three of them, and each is part of the answer.
+    const seenItems = new Set<string>();
+    const items: FiringItem[] = [];
+    for (const entry of signal.provenance.values()) {
+      const item = entry.item;
+      if (item === undefined) continue;
+      const identity = `${item.docId}\u0000${item.id}`;
+      if (seenItems.has(identity)) continue;
+      seenItems.add(identity);
+      items.push(item);
+    }
+
     // A replayed event re-attempts the same firing; the store discards it.
     const keyHash = `${hashKey(signal.key)}:${signal.instance ?? 0}`;
     const isNew = this.store.recordFiring(
@@ -1966,6 +2583,8 @@ export class WatchEngine {
       payload,
       this.currentObservedAt,
       documentIds,
+      false,
+      items,
     );
     if (!isNew) return;
 
@@ -1977,6 +2596,7 @@ export class WatchEngine {
       firedAt,
       payload,
       documentIds,
+      items,
     );
     if (this.options.watch.firing_policy === "once_ever") {
       this.store.setActive(this.watchId, false);
@@ -2044,6 +2664,7 @@ export class WatchEngine {
 
     switch (node.type) {
       case "source.document_event":
+      case "source.document_item":
       case "source.analytics_row":
       case "source.open_loop":
       case "source.time":
@@ -3088,6 +3709,98 @@ function sourceMatches(named: string, documentSourceId: string): boolean {
   return sourceIdAddresses(named, documentSourceId);
 }
 
+/** Whether any source a node's filter names covers the source an event came from. */
+function listensToSource(node: DocumentSourceNode, sourceId: string): boolean {
+  const sources =
+    typeof node.filter.source === "string" ? [node.filter.source] : node.filter.source;
+  return sources.some((named) => sourceMatches(named, sourceId));
+}
+
+/** The item changes a node considers; an item node listens to additions unless it says otherwise. */
+function itemChangesOf(node: DocumentItemNode): readonly ("added" | "edited")[] {
+  return (node.filter as { changes?: readonly ("added" | "edited")[] }).changes ?? ["added"];
+}
+
+/**
+ * An item as a node last saw it, digested: its words and every fact a filter
+ * reads. Two events with the same digest are the same item delivered twice.
+ */
+function itemRevision(event: DocItemEvent): string {
+  const item = event.item;
+  return hashKey({
+    fingerprint: item.fingerprint,
+    hasText: item.hasText,
+    flags: [...item.flags].sort(),
+    author:
+      item.author === null ? null : [item.author.personId, item.author.isSelf, item.author.kind],
+    parent: item.parent === undefined ? null : [item.parent.itemId, item.parent.authorIsSelf],
+  });
+}
+
+/**
+ * A slice that never ends or begins inside a surrogate pair: half an emoji is
+ * not a character, and a lone surrogate does not survive being written as JSON.
+ */
+function sliceWhole(text: string, start: number, end: number): string {
+  let from = Math.max(0, start);
+  let to = Math.min(text.length, end);
+  if (from > 0 && isLowSurrogate(text.charCodeAt(from))) from += 1;
+  if (to < text.length && to > from && isHighSurrogate(text.charCodeAt(to - 1))) to -= 1;
+  return text.slice(from, to);
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * The context a judge is shown beside an item, within what is left of the
+ * evidence budget.
+ *
+ * The item answered comes first in priority, then the items before it from
+ * the nearest back. An entry that does not fit whole is cut to what fits and
+ * anything after it is left out, so the context shown is always a contiguous
+ * run ending at the item — a gap in the middle would read as a conversation
+ * that never happened. Returned oldest first, the parent ahead of the rest.
+ */
+function boundedItemContext(
+  context: readonly ItemContextEntry[],
+  budget: number,
+): { entries: ItemContextEntry[]; truncated: boolean } {
+  let remaining = Math.max(0, budget);
+  let truncated = false;
+  const take = (entry: ItemContextEntry): ItemContextEntry | null => {
+    const text = entry.text.normalize("NFC");
+    if (remaining === 0) {
+      truncated = true;
+      return null;
+    }
+    const kept = sliceWhole(text, 0, remaining);
+    if (kept.length < text.length) truncated = true;
+    remaining -= kept.length;
+    return { relation: entry.relation, author: entry.author, at: entry.at, text: kept };
+  };
+
+  const parents: ItemContextEntry[] = [];
+  for (const entry of context) {
+    if (entry.relation !== "parent") continue;
+    const kept = take(entry);
+    if (kept !== null) parents.push(kept);
+  }
+  const before: ItemContextEntry[] = [];
+  const earlier = context.filter((entry) => entry.relation === "before");
+  for (let index = earlier.length - 1; index >= 0; index -= 1) {
+    const kept = take(earlier[index]!);
+    if (kept === null) break;
+    before.unshift(kept);
+  }
+  return { entries: [...parents, ...before], truncated };
+}
+
 /**
  * Whether a nominating source has to wait for the document to be indexed.
  *
@@ -3105,8 +3818,17 @@ function sourceMatches(named: string, documentSourceId: string): boolean {
  * faithfully reported that. Evaluated on `doc.event`, the journal's order is
  * the order, which is the only order that means anything.
  */
-function waitsForTheIndex(node: Extract<WatchNode, { type: "source.document_event" }>): boolean {
+function waitsForTheIndex(node: DocumentEventNode): boolean {
   return node.recall?.semantic !== undefined;
+}
+
+/**
+ * Whether any node of this watch fires on items — the only nodes a `doc.item`
+ * event reaches. A host can skip offering item events, and the ports that read
+ * an item's words, to a watch this returns false for.
+ */
+export function watchReadsItems(watch: WatchDefinition): boolean {
+  return watch.nodes.some((node) => node.type === "source.document_item");
 }
 
 /**

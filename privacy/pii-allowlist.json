@@ -2907,7 +2907,10 @@
         "packages/providers/kondo/src/normalizer-items.test.ts",
         "packages/providers/maildir/src/normalizer.test.ts",
         "packages/source-sdk/src/filter-lists.test.ts",
-        "packages/types/src/document-items.test.ts"
+        "packages/types/src/document-items.test.ts",
+        "packages/watch/src/journal/item-event.test.ts",
+        "packages/watch/src/runtime/items.test.ts",
+        "packages/watch/src/validator/document-item.test.ts"
       ],
       "reason": "Invented identifier equivalence fixture."
     },
@@ -13361,7 +13364,8 @@
         "packages/providers/kondo/src/descriptor.test.ts",
         "packages/providers/kondo/src/normalizer-items.test.ts",
         "packages/providers/maildir/src/normalizer.test.ts",
-        "packages/providers/telegram/src/normalizer-items.test.ts"
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/watch/src/runtime/items.test.ts"
       ],
       "reason": "Invented correspondent in a fictional Maildir fixture for the resync suite."
     },
@@ -13483,7 +13487,8 @@
         "packages/providers-synth/hermes/src/items.test.ts",
         "packages/providers-synth/openclaw/src/items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
-        "packages/providers/telegram/src/normalizer-items.test.ts"
+        "packages/providers/telegram/src/normalizer-items.test.ts",
+        "packages/watch/src/runtime/items.test.ts"
       ],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
     },
@@ -14548,6 +14553,14 @@
     {
       "value": "One Paperless",
       "paths": ["packages/providers/paperless/src/normalizer.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Jordan Avery",
+      "paths": [
+        "packages/watch/src/runtime/items.test.ts",
+        "packages/watch/src/validator/document-item.test.ts"
+      ],
       "reason": "Invented fixture value for document item tests."
     }
   ],

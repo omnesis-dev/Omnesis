@@ -1,0 +1,33 @@
+{
+  "watch": {
+    "name": "maya-messages-me",
+    "nl_query": "Tell me every time Maya sends me a WhatsApp message.",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "maya_message",
+        "type": "source.document_item",
+        "comment": "One event per message rather than one per day of the chat, so her second and third messages of an evening each arrive on their own. The author is the direction: a message the owner wrote in the same chat has a different author and never matches.",
+        "filter": {
+          "source": "whatsapp-messages",
+          "changes": ["added"],
+          "author": {
+            "person": "5e7a1c88-0000-4000-8000-000000000004"
+          }
+        },
+        "output_map": {
+          "message": "$e.item.id",
+          "sent_at": "$e.item.at"
+        }
+      }
+    ],
+    "sink": {
+      "input": "maya_message",
+      "output_map": {
+        "message": "$n.maya_message.message",
+        "sent_at": "$n.maya_message.sent_at"
+      }
+    }
+  }
+}

@@ -35,7 +35,13 @@ import {
   type ValueType,
 } from "../dsl/value-type.js";
 import { lookup } from "../internal/lookup.js";
-import { LOOP_SNAPSHOT_FIELDS, PERSON_MENTION_FIELDS } from "./node-output.js";
+import {
+  ITEM_AUTHOR_FIELDS,
+  ITEM_FIELDS,
+  ITEM_PARENT_FIELDS,
+  LOOP_SNAPSHOT_FIELDS,
+  PERSON_MENTION_FIELDS,
+} from "./node-output.js";
 import {
   analyticsColumnType,
   metadataFieldType,
@@ -44,6 +50,7 @@ import {
   type Scope,
   type ValidationContext,
 } from "./context.js";
+import type { DocumentSourceNode, WatchNode } from "../dsl/schema.js";
 
 /** The value-type kinds `date_trunc` can read an instant out of. */
 const DATE_TRUNC_VALUE_TYPES = new Set(["date", "timestamp", "string", "number", "unknown"]);
@@ -224,7 +231,10 @@ export class ReferenceResolver {
 
   private resolveJudgeRef(field: string, scope: Scope): ResolvedExpression | null {
     const node = scope.node;
-    if (node.type !== "source.document_event" || node.judge === undefined) {
+    if (
+      (node.type !== "source.document_event" && node.type !== "source.document_item") ||
+      node.judge === undefined
+    ) {
       this.ctx.diag.error(
         "REF_JUDGE_WITHOUT_SEMANTIC_MATCH",
         scope.path,
@@ -452,6 +462,8 @@ export class ReferenceResolver {
         return this.resolveMetadataPath(path.slice(1), scope);
       case "people":
         return this.resolvePeoplePath(path.slice(1), scope);
+      case "item":
+        return this.resolveItemPath(path.slice(1), scope);
       case "row":
       case "pk":
         return this.resolveAnalyticsRowPath(head.name, path.slice(1), scope);
@@ -473,7 +485,7 @@ export class ReferenceResolver {
     rest: readonly PathSegment[],
     scope: Scope,
   ): ResolvedExpression | null {
-    if (scope.node.type !== "source.document_event") return null;
+    if (!isDocumentSource(scope.node)) return null;
     if (rest.some((segment) => segment.kind !== "field")) {
       this.ctx.diag.error(
         "REF_EVENT_FIELD_UNKNOWN",
@@ -531,7 +543,7 @@ export class ReferenceResolver {
       return null;
     }
 
-    if (scope.node.type === "source.document_event") {
+    if (isDocumentSource(scope.node)) {
       for (const sourceId of sourceIdsOf(scope.node)) {
         const roles = this.ctx.ontology.source(sourceId)?.profile.personRoles ?? [];
         if (roles.length === 0 || (roles as readonly string[]).includes(filter.value)) continue;
@@ -558,9 +570,88 @@ export class ReferenceResolver {
     // node's own filter already demands one, in which case every event that
     // arms this node carries it.
     const required =
-      scope.node.type === "source.document_event" &&
+      isDocumentSource(scope.node) &&
       (scope.node.filter.people ?? []).some((p) => p.role === filter.value);
     return { type, nullable: !required };
+  }
+
+  /**
+   * `$e.item.<field>`, `$e.item.author.<field>` and `$e.item.parent.<field>`.
+   *
+   * Nullability follows what the node's own filter guarantees. An item need
+   * not have an author or a parent, so either is nullable — unless the filter
+   * demands one, in which case every item that arms the node carries it.
+   */
+  private resolveItemPath(rest: readonly PathSegment[], scope: Scope): ResolvedExpression | null {
+    if (scope.node.type !== "source.document_item") return null;
+    const names: string[] = [];
+    for (const segment of rest) {
+      if (segment.kind !== "field") {
+        this.ctx.diag.error(
+          "REF_EVENT_FIELD_UNKNOWN",
+          scope.path,
+          `An item is addressed by field name: '$e.item.<field>', '$e.item.author.<field>' or '$e.item.parent.<field>'.`,
+          { available: Object.keys(ITEM_FIELDS) },
+        );
+        return null;
+      }
+      names.push(segment.name);
+    }
+
+    const [head, leaf, ...extra] = names;
+    const type = head === undefined ? undefined : lookup(ITEM_FIELDS, head);
+    if (head === undefined || type === undefined) {
+      this.ctx.diag.error(
+        "REF_EVENT_FIELD_UNKNOWN",
+        scope.path,
+        `'${head ?? ""}' is not a field of an item.`,
+        { field: head ?? "", available: Object.keys(ITEM_FIELDS) },
+      );
+      return null;
+    }
+
+    const filter = scope.node.filter;
+    const authorGuaranteed = filter.author !== undefined;
+    const parentGuaranteed = filter.replyTo !== undefined;
+
+    if (head !== "author" && head !== "parent") {
+      if (leaf !== undefined) {
+        this.ctx.diag.error(
+          "REF_EVENT_FIELD_UNKNOWN",
+          scope.path,
+          `'$e.item.${head}' is a scalar; it has no sub-fields.`,
+          { field: head },
+        );
+        return null;
+      }
+      return { type, nullable: false };
+    }
+
+    const guaranteed = head === "author" ? authorGuaranteed : parentGuaranteed;
+    if (leaf === undefined) return { type, nullable: !guaranteed };
+
+    const fields = head === "author" ? ITEM_AUTHOR_FIELDS : ITEM_PARENT_FIELDS;
+    const leafType = lookup(fields, leaf);
+    if (leafType === undefined || extra.length > 0) {
+      this.ctx.diag.error(
+        "REF_EVENT_FIELD_UNKNOWN",
+        scope.path,
+        `'${[leaf, ...extra].join(".")}' is not a field of an item's ${head}.`,
+        { field: leaf, available: Object.keys(fields) },
+      );
+      return null;
+    }
+
+    // Within a guaranteed author or parent, some leaves are still optional: an
+    // author need not resolve to a person or carry a name, and a parent's
+    // document and author are known only when the producer could say.
+    const always =
+      head === "author"
+        ? leaf === "isSelf" ||
+          leaf === "kind" ||
+          (leaf === "personId" && filter.author?.person !== undefined)
+        : leaf === "itemId";
+    return { type: leafType, nullable: !(guaranteed && always) };
   }
 
   private resolveAnalyticsRowPath(
@@ -637,4 +728,8 @@ export class ReferenceResolver {
       scope.node.op.includes("created");
     return { type, nullable };
   }
+}
+
+function isDocumentSource(node: WatchNode): node is DocumentSourceNode {
+  return node.type === "source.document_event" || node.type === "source.document_item";
 }

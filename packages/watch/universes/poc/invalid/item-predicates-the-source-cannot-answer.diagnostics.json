@@ -1,0 +1,36 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "ITEM_AUTHOR_UNDECLARED",
+      "severity": "error",
+      "path": "/watch/nodes/0/filter/author",
+      "message": "'apple-imessage' does not say who wrote each message, so an author condition can never match.",
+      "details": {
+        "sourceId": "apple-imessage",
+        "noun": "message"
+      }
+    },
+    {
+      "code": "ITEM_REPLY_UNDECLARED",
+      "severity": "error",
+      "path": "/watch/nodes/1/filter/replyTo",
+      "message": "'apple-imessage' does not say which message a message answers, so a replyTo condition can never match.",
+      "details": {
+        "sourceId": "apple-imessage",
+        "noun": "message"
+      }
+    },
+    {
+      "code": "ITEM_FLAG_UNDECLARED",
+      "severity": "error",
+      "path": "/watch/nodes/2/filter/flags/required/0",
+      "message": "'whatsapp-messages' never sets the 'automated' flag on a message, so this condition can never match.",
+      "details": {
+        "sourceId": "whatsapp-messages",
+        "flag": "automated",
+        "declared": ["fromSelf", "mentionsSelf", "repliesToSelf", "edited", "system"]
+      }
+    }
+  ]
+}

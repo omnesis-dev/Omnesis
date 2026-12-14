@@ -1,0 +1,85 @@
+{
+  "watch": {
+    "name": "item-predicates-that-contradict-themselves",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "nobody",
+        "type": "source.document_item",
+        "filter": {
+          "source": "whatsapp-messages",
+          "author": {}
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "both",
+        "type": "source.document_item",
+        "filter": {
+          "source": "whatsapp-messages",
+          "author": {
+            "person": "5e7a1c88-0000-4000-8000-000000000004",
+            "isSelf": true
+          }
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "flagged",
+        "type": "source.document_item",
+        "filter": {
+          "source": "whatsapp-messages",
+          "flags": {
+            "required": ["edited"],
+            "forbidden": ["edited"]
+          }
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "mine",
+        "type": "source.document_item",
+        "filter": {
+          "source": "whatsapp-messages",
+          "author": {
+            "isSelf": false
+          },
+          "flags": {
+            "required": ["fromSelf"]
+          }
+        },
+        "output_map": {
+          "item_id": "$e.item.id"
+        }
+      },
+      {
+        "id": "either",
+        "type": "stateless.or",
+        "inputs": {
+          "nobody": {
+            "role": "arm"
+          },
+          "both": {
+            "role": "arm"
+          },
+          "flagged": {
+            "role": "arm"
+          },
+          "mine": {
+            "role": "arm"
+          }
+        }
+      }
+    ],
+    "sink": {
+      "input": "either"
+    }
+  }
+}

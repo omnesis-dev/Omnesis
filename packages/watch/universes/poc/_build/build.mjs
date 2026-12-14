@@ -1587,6 +1587,146 @@ for (const row of analytics.apple_call_log) {
 }
 
 // ---------------------------------------------------------------------------
+// Items: one evening of WhatsApp, message by message
+// ---------------------------------------------------------------------------
+
+/**
+ * The messages of two WhatsApp chats on the season's last evening, each as its
+ * own `doc.item` event beside the day-aggregate it sits in.
+ *
+ * They are observed after everything else, so every earlier `seq` stays where
+ * it is: the scripted fixtures and the frozen traces name events by position.
+ * Their documents take ids from a block of their own for the same reason —
+ * `docId()` hands ids out in generation order, and a call here would be safe
+ * only for as long as this section stayed last.
+ *
+ * What the evening contains, on purpose: the owner's own message between two
+ * of Maya's, a reply to the owner, a platform mention in a group, a line the
+ * platform wrote that has no author and no words, an author the directory
+ * could not resolve, an edit, and a removal.
+ */
+const ITEM_DOCS = {
+  "chat-maya": "d0c00002-0000-4000-8000-000000000001",
+  "chat-allotment": "d0c00002-0000-4000-8000-000000000002",
+};
+const ITEM_CHATS = {
+  "chat-maya": { title: "Maya — 29 May", participants: [SELF, MAYA] },
+  "chat-allotment": {
+    title: "Allotment committee — 29 May",
+    participants: [SELF, ALICE, PRIYA, DAVID],
+  },
+};
+const ITEM_NAMES = {
+  [SELF]: "Jordan Avery",
+  [MAYA]: "Maya Reeves",
+  [ALICE]: "Alice Nakamura",
+  [PRIYA]: "Priya Raman",
+};
+
+function chatItem({
+  minute,
+  chat: chatJid,
+  id,
+  change = "added",
+  from,
+  unresolvedName,
+  flags = [],
+  replyTo,
+  revision = 1,
+  system = false,
+}) {
+  const when = at(SEASON, 23, minute);
+  const { title, participants } = ITEM_CHATS[chatJid];
+  const author = system
+    ? null
+    : from === undefined
+      ? { personId: null, isSelf: false, name: unresolvedName, kind: "person" }
+      : { personId: from, isSelf: from === SELF, name: ITEM_NAMES[from], kind: "person" };
+  emit("doc.item", when, when, {
+    docId: ITEM_DOCS[chatJid],
+    sourceId: "whatsapp-messages",
+    providerId: "whatsapp",
+    documentType: "chat",
+    title,
+    metadata: { extra: { chatJid, isGroup: participants.length > 2 } },
+    people: participants.map((p) => ({ personId: p, role: "participant", isSelf: p === SELF })),
+    item: {
+      id,
+      at: when,
+      change,
+      author,
+      flags: [
+        ...(from === SELF ? ["fromSelf"] : []),
+        ...(system ? ["system"] : []),
+        ...(change === "edited" ? ["edited"] : []),
+        ...flags,
+      ],
+      ...(replyTo ? { parent: { itemId: replyTo.id, authorIsSelf: replyTo.from === SELF } } : {}),
+      fingerprint: `${id}-r${revision}`,
+      hasText: !system,
+    },
+  });
+  return { id, from };
+}
+
+const mayaAsks = chatItem({ minute: 5, chat: "chat-maya", id: "wamid-9001", from: MAYA });
+const selfAnswers = chatItem({
+  minute: 6,
+  chat: "chat-maya",
+  id: "wamid-9002",
+  from: SELF,
+  replyTo: mayaAsks,
+});
+chatItem({
+  minute: 8,
+  chat: "chat-maya",
+  id: "wamid-9003",
+  from: MAYA,
+  replyTo: selfAnswers,
+  flags: ["repliesToSelf"],
+});
+chatItem({
+  minute: 10,
+  chat: "chat-allotment",
+  id: "wamid-9101",
+  from: ALICE,
+  flags: ["mentionsSelf"],
+});
+chatItem({ minute: 12, chat: "chat-allotment", id: "wamid-9102", from: PRIYA });
+chatItem({ minute: 14, chat: "chat-allotment", id: "wamid-9103", system: true });
+chatItem({
+  minute: 16,
+  chat: "chat-allotment",
+  id: "wamid-9104",
+  unresolvedName: "Plot 14",
+});
+chatItem({ minute: 20, chat: "chat-maya", id: "wamid-9004", from: MAYA });
+// Maya rewords her first message. The words moved, so the fingerprint did.
+chatItem({
+  minute: 25,
+  chat: "chat-maya",
+  id: "wamid-9001",
+  from: MAYA,
+  change: "edited",
+  revision: 2,
+});
+chatItem({ minute: 30, chat: "chat-allotment", id: "wamid-9102", from: PRIYA, change: "removed" });
+chatItem({
+  minute: 40,
+  chat: "chat-allotment",
+  id: "wamid-9105",
+  from: PRIYA,
+  flags: ["mentionsSelf"],
+});
+chatItem({
+  minute: 45,
+  chat: "chat-allotment",
+  id: "wamid-9106",
+  from: ALICE,
+  flags: ["mentionsSelf"],
+});
+
+// ---------------------------------------------------------------------------
 // Order, downtime, and output
 // ---------------------------------------------------------------------------
 

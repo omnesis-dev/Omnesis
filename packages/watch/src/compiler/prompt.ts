@@ -200,15 +200,20 @@ is silence about the right one. Refuse with \`unsupported_condition\`.
     source." Say that only of a source the install genuinely does not have; one
     it has and cannot watch takes the wording further down, under the same code.
 
-**4. The request turns on a direction the documents cannot carry.** "When they
-write to me, not when I write to them" needs a per-message sender. A source
-whose profile declares no role that distinguishes the two cannot express it,
-and a watch that drops the direction fires on both halves of every
-conversation. Refuse with \`unsupported_condition\` rather than compiling the
-weaker thing.
+**4. The request turns on a direction the source cannot carry.** "When they
+write to me, not when I write to them" needs a per-message sender. Two things
+supply one: a \`sender\` role on the source's documents, or items whose author
+the source knows — its entry below then reads \`author known\`, and a
+\`source.document_item\` node says who wrote each one with \`filter.author\`. A
+source with neither cannot express the direction, and a watch that drops it
+fires on both halves of every conversation. Refuse with
+\`unsupported_condition\` rather than compiling the weaker thing. This refusal
+is for that case alone: where the source's items carry an author the direction
+IS expressible, and refusing it costs the asker a watch they could have had.
 
     Asked: "tell me when <a person> contacts me — inbound only, not the ones I
-    send", on <a source whose profile declares no role saying who sent what>.
+    send", on <a source whose profile declares no role saying who sent what and
+    lists no items with a known author>.
     Wrong: compile a filter on the role it does declare and lose the direction.
     Right: refuse — \`unsupported_condition\` — "that source's documents do not
     say who sent which message, so 'they wrote' and 'I wrote' are the same
@@ -285,14 +290,17 @@ against" below; where a source does not declare \`sender\`, "who sent this" cann
 in those words, and the nearest role it does declare is the honest substitute **for saying
 who is involved**. It is not a substitute for direction: \`participant\` says this person is
 in the conversation, not that they sent anything, so a request that turns on who sent
-which message cannot be written against a source without \`sender\` at all. Refuse it —
-see the fourth judgement refusal above.
+which message cannot be written with \`source.document_event\` against a source without
+\`sender\` at all. Where that source's items say who wrote each one, write a
+\`source.document_item\` node instead; where they do not, refuse it — see the fourth
+judgement refusal above.
 
 A metadata field marked \`(its values name a person)\` holds a human identifier, so
 filtering on it singles a human out exactly as a person predicate does: write one only
 where the request actually turns on that human, never as a convenient stand-in for a
 subject. It says which human is involved and never in what capacity, so it is not a way to
-say who sent something on a source that declares no \`sender\` — the refusal above stands.
+say who sent something on a source that declares no \`sender\`: that takes items with a
+known author, and without them the refusal above stands.
 
 A field's \`spoken as:\` list maps what a request says onto what you must write. A phrasing
 is not itself a value: write the value it means.
@@ -332,9 +340,9 @@ When the complete condition is just “a document contains this literal term”,
 \`recall.lexical.exact: true\` and omit both semantic recall and the judge. The
 runtime proves the literal condition without calling a model. The same holds for a
 pattern: "a document mentions something shaped like INV-1234" is an exact regex arm.
-It fires only once per document, when the term first appears. Include both
-\`created\` and \`updated\` events so a growing day document or edited note can
-match later. Do not set exact when a term merely nominates documents for a richer
+On a \`source.document_event\` node it fires only once per document, when the term first
+appears. Include both \`created\` and \`updated\` events so a growing day document or
+edited note can match later. Do not set exact when a term merely nominates documents for a richer
 condition or the output needs model extraction.
 
 Other recall conditions require a \`judge\` describing the remaining claim. The
@@ -351,6 +359,55 @@ impossible filter or treating a zero-match replay as proof that it works.
 
 In \`output_map\`, \`$e.<path>\` reads the event, \`$e.people[role=sender].personId\` reads a
 role, and \`$judge.<field>\` reads the judge's structured output.
+
+**source.document_item** — one item of a document: one message of a day's chat, one
+entry of a day's notes, one turn of a session. Only a source whose entry below has an
+\`items:\` line produces them, and naming any other source here is an error. Each item
+is its own event with its own time, so the node looks at every item once: the second
+and third matching messages of one day each fire, where a \`source.document_event\`
+node on the same day's document fires at most once.
+
+Choose between the two by what the condition is about. One message, entry or turn —
+who wrote it, what it says, what it answers, whether it mentions the owner — is a
+\`source.document_item\` node whenever the source lists items. The document as a whole
+— a file arriving, an email, a day's conversation taken together, a document removed —
+is \`source.document_event\`. On a source with items, never put a per-message condition
+on \`source.document_event\`: it would be judged against the whole day and stay silent
+after the day's first match.
+
+Its filter takes the same \`source\`, \`documentType\`, \`metadata\` and \`people\`
+predicates, which describe the document the item sits in, and four of its own:
+
+- \`changes\` — \`added\` (the default) fires for an item the first time it is seen.
+  Add \`edited\` only when a reworded item should be looked at again; an item that
+  already fired never fires a second time.
+- \`author\` — who wrote the item: \`{"person": "<id>"}\`, a list of ids, and/or
+  \`{"isSelf": false}\`. "Messages to me" is \`{"isSelf": false}\`; "messages I send" is
+  \`{"isSelf": true}\`. Allowed only where the source's items line says \`author known\`.
+  An item whose author could not be matched to a person never matches a named person.
+- \`flags\` — \`required\` and \`forbidden\` lists of the flags that source's items line
+  names, and no others. \`mentionsSelf\` is a platform mention of the owner,
+  \`repliesToSelf\` an answer to something the owner wrote, \`automated\` a bot or an
+  integration, \`system\` a line the platform wrote, \`edited\` a reworded item.
+- \`replyTo\` — \`"self"\` for an item answering one the owner wrote, \`"any"\` for any
+  reply. Allowed only where the items line says \`replies known\`.
+
+Its \`recall\` and \`judge\` blocks are written exactly as on a document node and are
+answered about the item alone. Lexical terms and patterns are searched in the item's
+own words, not in the rest of the document, and an exact lexical arm fires once per
+item. The judge is shown the item's words, author, time and flags, together with a few
+neighbouring items marked as context only — write the proposition about "this
+message" (or entry, or turn), and never about the conversation around it.
+
+In \`output_map\`, \`$e.item.id\`, \`$e.item.at\` and \`$e.item.flags\` read the item,
+\`$e.item.author.personId\` its author and \`$e.item.parent.itemId\` what it answers;
+\`$e.docId\`, \`$e.title\`, \`$e.metadata\` and \`$e.people\` read its document. An item can
+have no author, or one no person was matched to, so \`$e.item.author.personId\` may be
+null unless \`filter.author\` names a person: before using it as a key, wrap it in
+\`coalesce(...)\`. To count
+items — "three messages from one person within ten minutes" — feed the node to a
+\`stateful.persistence\` keyed on the author; \`stateful.threshold\` counts distinct
+inputs, not repeats of one.
 
 **source.analytics_row** — one row landing in an analytics table.
 

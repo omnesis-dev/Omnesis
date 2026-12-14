@@ -100,6 +100,16 @@ const EXPECTED_CODES: Record<string, readonly string[]> = {
     "LINT_INFINITE_DEADLINE",
     "LINT_INVESTIGATION_WITHOUT_BUDGET",
   ],
+  "item-node-on-a-source-without-items": ["ITEM_SOURCE_WITHOUT_ITEMS"],
+  "item-predicates-that-contradict-themselves": [
+    "ITEM_AUTHOR_UNBOUND",
+    "ITEM_PREDICATE_CONTRADICTION",
+  ],
+  "item-predicates-the-source-cannot-answer": [
+    "ITEM_AUTHOR_UNDECLARED",
+    "ITEM_FLAG_UNDECLARED",
+    "ITEM_REPLY_UNDECLARED",
+  ],
   "judge-mode-carries-investigation-fields": ["JUDGE_MODE_HAS_INVESTIGATION_FIELDS"],
   "judge-reference-without-semantic-match": ["REF_JUDGE_WITHOUT_SEMANTIC_MATCH"],
   "judge-schema-and-field-errors": ["REF_JUDGE_FIELD_UNKNOWN", "TYPE_EXPRESSION_INVALID"],

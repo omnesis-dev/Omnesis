@@ -31,7 +31,7 @@ import DatabaseConstructor, { type Database } from "better-sqlite3";
 
 import { HOLDING_SQL, SPEC_TABLE, specRow, type WatchHoldingSpec } from "./holding.js";
 import { addMissingColumns, type ColumnAdditions } from "./schema-additions.js";
-import { FAILURE_CLASSES, type FailureClass } from "./trace.js";
+import { FAILURE_CLASSES, type FailureClass, type FiringItem } from "./trace.js";
 
 /**
  * Why a watch stopped, and where it stopped.
@@ -137,6 +137,7 @@ export interface NodeCell {
           key: Record<string, unknown>;
           firedBy?: unknown;
           documentId?: string;
+          item?: FiringItem;
         }
       >;
     }
@@ -157,6 +158,7 @@ export interface NodeCell {
       key: Record<string, unknown>;
       firedBy?: unknown;
       documentId?: string;
+      item?: FiringItem;
     }
   >;
   /** When this node last fired on this key, for cooldown. */
@@ -235,6 +237,10 @@ CREATE TABLE IF NOT EXISTS watch_firings (
   -- store written before this column reads correctly: nothing recorded then
   -- was forced, because there was no way to force one.
   forced       INTEGER,
+  -- Every item this firing was reached through, as a JSON array of
+  -- {id, docId, at}. Nullable: a firing reached through no item has none, and
+  -- a store written before this column cannot say.
+  items_json   TEXT,
   UNIQUE (watch_id, seq, node_id, key_hash)
 );
 
@@ -352,6 +358,55 @@ CREATE TABLE IF NOT EXISTS pending_nominations (
 CREATE INDEX IF NOT EXISTS pending_nominations_order
   ON pending_nominations (watch_id, seq);
 
+-- What each item node last decided about each item it considered.
+--
+-- An item node fires at most once per item, and looks at an item again only
+-- when the item changed. Both are properties of the (node, item) pair over the
+-- whole journal, so they are kept here for the reason node_looks is kept.
+--
+-- An item's id is unique within its source, and a node may name several
+-- sources, so the source is part of the identity.
+--
+-- Bounded by the items each node's filter matched. A row whose item was
+-- removed is deleted unless the node fired on it: that one stays, so an item
+-- that comes back under the same id cannot fire a second time.
+CREATE TABLE IF NOT EXISTS item_looks (
+  watch_id  TEXT NOT NULL,
+  node_id   TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  item_id   TEXT NOT NULL,
+  doc_id    TEXT NOT NULL,
+  -- A digest of the item's words and facts as last looked at. Equal means the
+  -- same item as last time, delivered again; different means it changed.
+  revision  TEXT NOT NULL,
+  -- The doc.item sequence the look was made against.
+  looked_on INTEGER NOT NULL,
+  -- 1 once the node fired on this item. Never cleared.
+  matched   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (watch_id, node_id, source_id, item_id)
+) WITHOUT ROWID;
+
+-- Item nominations a judge was asked for and could not answer.
+--
+-- The item-keyed twin of pending_nominations, drained with it in journal
+-- order. The event is kept with the row because the drain runs on a later
+-- pass and has to put the same item, as it stood, in front of the judge; it
+-- carries the facts a journal event carries and none of the item's words.
+CREATE TABLE IF NOT EXISTS pending_item_nominations (
+  watch_id    TEXT NOT NULL,
+  node_id     TEXT NOT NULL,
+  source_id   TEXT NOT NULL,
+  item_id     TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  at_ms       INTEGER NOT NULL,
+  observed_at TEXT,
+  retry_at_ms INTEGER NOT NULL DEFAULT 0,
+  event_json  TEXT NOT NULL,
+  PRIMARY KEY (watch_id, node_id, source_id, item_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS pending_item_nominations_order
+  ON pending_item_nominations (watch_id, seq);
+
 -- Index events that arrived before the document they are about.
 --
 -- A node whose recall carries a semantic arm is answered on the index event,
@@ -419,7 +474,12 @@ CREATE TABLE IF NOT EXISTS wake_counts (
  * holds them against each other.
  */
 export const STATE_COLUMN_ADDITIONS: Readonly<Record<string, ColumnAdditions>> = {
-  watch_firings: { noticed_at: "TEXT", document_ids: "TEXT", forced: "INTEGER" },
+  watch_firings: {
+    noticed_at: "TEXT",
+    document_ids: "TEXT",
+    forced: "INTEGER",
+    items_json: "TEXT",
+  },
   watch_state: { failed_seq: "INTEGER", failed_node: "TEXT", failed_class: "TEXT" },
   node_looks: { matched: "INTEGER NOT NULL DEFAULT 0" },
   pending_nominations: { observed_at: "TEXT", retry_at_ms: "INTEGER NOT NULL DEFAULT 0" },
@@ -900,12 +960,15 @@ export class WatchStateStore {
     documentIds: readonly string[],
     /** True only when an operator fired the watch by hand. */
     forced = false,
+    /** Every item the firing was reached through; empty for one reached through none. */
+    items: readonly FiringItem[] = [],
   ): boolean {
     const result = this.db
       .prepare(
         `INSERT OR IGNORE INTO watch_firings
-           (watch_id, seq, node_id, key_hash, fired_at, noticed_at, payload_json, document_ids, forced)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (watch_id, seq, node_id, key_hash, fired_at, noticed_at, payload_json, document_ids,
+            forced, items_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         watchId,
@@ -917,6 +980,7 @@ export class WatchStateStore {
         JSON.stringify(payload),
         JSON.stringify(documentIds),
         forced ? 1 : null,
+        items.length === 0 ? null : JSON.stringify(items),
       );
     return result.changes > 0;
   }
@@ -982,6 +1046,12 @@ export class WatchStateStore {
      * be a watch appearing to have caught something it never saw.
      */
     forced: boolean;
+    /**
+     * The items the firing was reached through, oldest link first. Empty for a
+     * firing about a document as a whole, a row or the clock, and for one
+     * recorded before items were kept.
+     */
+    items: FiringItem[];
   }[] {
     // Bounded at the store, newest first, then handed back oldest-first, which
     // is the order every caller reads. Unbounded, this decoded every payload a
@@ -992,7 +1062,8 @@ export class WatchStateStore {
     const rows = (
       this.db
         .prepare(
-          `SELECT seq, node_id, key_hash, fired_at, noticed_at, payload_json, document_ids, forced
+          `SELECT seq, node_id, key_hash, fired_at, noticed_at, payload_json, document_ids, forced,
+                  items_json
              FROM watch_firings WHERE watch_id = ? ORDER BY rowid DESC LIMIT ?`,
         )
         .all(watchId, limit ?? -1) as Record<string, unknown>[]
@@ -1006,6 +1077,7 @@ export class WatchStateStore {
       payload: JSON.parse(row.payload_json as string) as unknown,
       documentIds: parseDocumentIds(row.document_ids),
       forced: row.forced === 1,
+      items: parseFiringItems(row.items_json),
     }));
   }
 
@@ -1102,6 +1174,8 @@ export class WatchStateStore {
       "watch_state",
       "node_looks",
       "pending_nominations",
+      "item_looks",
+      "pending_item_nominations",
       "pending_index",
     ]) {
       this.db.prepare(`DELETE FROM ${table} WHERE watch_id = ?`).run(watchId);
@@ -1291,12 +1365,204 @@ export class WatchStateStore {
       .run(watchId, nodeId, docId);
   }
 
-  /** How many nominations are still waiting on budget, for the shadow report. */
+  /**
+   * How many nominations are still waiting on budget, for the shadow report:
+   * documents and items together.
+   */
   pendingCount(watchId: string): number {
     const row = this.db
-      .prepare("SELECT COUNT(*) AS n FROM pending_nominations WHERE watch_id = ?")
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM pending_nominations WHERE watch_id = ?)
+              + (SELECT COUNT(*) FROM pending_item_nominations WHERE watch_id = ?) AS n`,
+      )
+      .get(watchId, watchId) as { n: number };
+    return row.n;
+  }
+
+  // --- items ---------------------------------------------------------------
+
+  /** What this node last decided about this item, or null if it never looked. */
+  itemLook(watchId: string, nodeId: string, sourceId: string, itemId: string): ItemLook | null {
+    const row = this.db
+      .prepare(
+        `SELECT revision, looked_on, matched FROM item_looks
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+      )
+      .get(watchId, nodeId, sourceId, itemId) as
+      { revision: string; looked_on: number; matched: number } | undefined;
+    if (row === undefined) return null;
+    return { revision: row.revision, lookedOn: row.looked_on, matched: row.matched === 1 };
+  }
+
+  /**
+   * Record that this node has considered this item as it now stands.
+   *
+   * `matched` only ever turns on: a node that fired on an item has fired on
+   * it, whatever a later look at a later revision decides.
+   */
+  recordItemLook(look: {
+    watchId: string;
+    nodeId: string;
+    sourceId: string;
+    itemId: string;
+    docId: string;
+    revision: string;
+    seq: number;
+    matched: boolean;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO item_looks
+           (watch_id, node_id, source_id, item_id, doc_id, revision, looked_on, matched)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(watch_id, node_id, source_id, item_id) DO UPDATE SET
+             doc_id = excluded.doc_id,
+             revision = excluded.revision,
+             looked_on = excluded.looked_on,
+             matched = max(matched, excluded.matched)`,
+      )
+      .run(
+        look.watchId,
+        look.nodeId,
+        look.sourceId,
+        look.itemId,
+        look.docId,
+        look.revision,
+        look.seq,
+        look.matched ? 1 : 0,
+      );
+  }
+
+  /**
+   * Drop what a node holds about an item its source removed.
+   *
+   * The parked nomination goes, and so does the look — unless the node fired
+   * on the item, which is kept so the same id reappearing is not news twice.
+   */
+  forgetItem(watchId: string, nodeId: string, sourceId: string, itemId: string): void {
+    this.db
+      .prepare(
+        `DELETE FROM pending_item_nominations
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+      )
+      .run(watchId, nodeId, sourceId, itemId);
+    this.db
+      .prepare(
+        `DELETE FROM item_looks
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ? AND matched = 0`,
+      )
+      .run(watchId, nodeId, sourceId, itemId);
+  }
+
+  /** How many items a watch's nodes hold a look for. */
+  itemLookCount(watchId: string): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS n FROM item_looks WHERE watch_id = ?")
       .get(watchId) as { n: number };
     return row.n;
+  }
+
+  /**
+   * Park an item nomination the judge could not answer.
+   *
+   * One slot per (watch, node, item). The later sequence wins, with its
+   * instant and its event: it is the item as it now stands, and judging the
+   * older one would decide about words that have since changed.
+   */
+  parkItemNomination(parked: {
+    watchId: string;
+    nodeId: string;
+    sourceId: string;
+    itemId: string;
+    seq: number;
+    atMs: number;
+    observedAt: string | null;
+    retryAtMs: number;
+    event: unknown;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO pending_item_nominations
+           (watch_id, node_id, source_id, item_id, seq, at_ms, observed_at, retry_at_ms, event_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(watch_id, node_id, source_id, item_id) DO UPDATE SET
+             at_ms = CASE WHEN excluded.seq > seq THEN excluded.at_ms ELSE at_ms END,
+             observed_at =
+               CASE WHEN excluded.seq > seq THEN excluded.observed_at ELSE observed_at END,
+             event_json =
+               CASE WHEN excluded.seq > seq THEN excluded.event_json ELSE event_json END,
+             retry_at_ms = CASE
+               WHEN excluded.seq >= seq THEN excluded.retry_at_ms ELSE retry_at_ms END,
+             seq = max(seq, excluded.seq)`,
+      )
+      .run(
+        parked.watchId,
+        parked.nodeId,
+        parked.sourceId,
+        parked.itemId,
+        parked.seq,
+        parked.atMs,
+        parked.observedAt,
+        parked.retryAtMs,
+        JSON.stringify(parked.event),
+      );
+  }
+
+  /** Whether an item nomination is parked for this node and item. */
+  itemNominationParked(watchId: string, nodeId: string, sourceId: string, itemId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 AS held FROM pending_item_nominations
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+      )
+      .get(watchId, nodeId, sourceId, itemId);
+    return row !== undefined;
+  }
+
+  /** Parked item nominations for a watch, oldest first. */
+  pendingItemNominations(watchId: string, limit: number): PendingItemNomination[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT node_id, source_id, item_id, seq, at_ms, observed_at, retry_at_ms, event_json
+             FROM pending_item_nominations
+            WHERE watch_id = ? ORDER BY seq, node_id LIMIT ?`,
+        )
+        .all(watchId, limit) as Record<string, unknown>[]
+    ).map((row) => ({
+      nodeId: row.node_id as string,
+      sourceId: row.source_id as string,
+      itemId: row.item_id as string,
+      seq: row.seq as number,
+      atMs: row.at_ms as number,
+      observedAt: (row.observed_at as string | null) ?? null,
+      retryAtMs: (row.retry_at_ms as number | null) ?? 0,
+      event: parseJson(row.event_json),
+    }));
+  }
+
+  rescheduleItemNomination(
+    watchId: string,
+    nodeId: string,
+    sourceId: string,
+    itemId: string,
+    retryAtMs: number,
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE pending_item_nominations SET retry_at_ms = ?
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+      )
+      .run(retryAtMs, watchId, nodeId, sourceId, itemId);
+  }
+
+  clearItemNomination(watchId: string, nodeId: string, sourceId: string, itemId: string): void {
+    this.db
+      .prepare(
+        `DELETE FROM pending_item_nominations
+          WHERE watch_id = ? AND node_id = ? AND source_id = ? AND item_id = ?`,
+      )
+      .run(watchId, nodeId, sourceId, itemId);
   }
 
   // --- index events awaiting their document --------------------------------
@@ -1581,6 +1847,53 @@ export interface PendingNomination {
   readonly observedAt: string | null;
   /** Earliest wall-clock instant at which the judge should be retried. */
   readonly retryAtMs: number;
+}
+
+/** What a node last decided about one item. */
+export interface ItemLook {
+  /** The item's words and facts as last looked at, digested. */
+  readonly revision: string;
+  /** The `doc.item` sequence the look was made against. */
+  readonly lookedOn: number;
+  /** Whether the node has fired on this item. */
+  readonly matched: boolean;
+}
+
+/** An item nomination waiting for a judge. */
+export interface PendingItemNomination {
+  readonly nodeId: string;
+  readonly sourceId: string;
+  readonly itemId: string;
+  /** The `doc.item` sequence it was nominated at. */
+  readonly seq: number;
+  readonly atMs: number;
+  readonly observedAt: string | null;
+  readonly retryAtMs: number;
+  /** The `doc.item` payload as parked, or null when the row cannot be read. */
+  readonly event: unknown;
+}
+
+function parseJson(value: unknown): unknown {
+  if (typeof value !== "string") return null;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** The items a firing was reached through, read defensively. */
+function parseFiringItems(value: unknown): FiringItem[] {
+  const parsed = parseJson(value);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (entry): entry is FiringItem =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as FiringItem).id === "string" &&
+      typeof (entry as FiringItem).docId === "string" &&
+      typeof (entry as FiringItem).at === "string",
+  );
 }
 
 function toCell(row: Record<string, unknown>): NodeCell {
