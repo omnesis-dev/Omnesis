@@ -21,6 +21,7 @@ import {
   PERSON_ROLES,
   type DocumentFieldFilterSpec,
   type DocumentInput,
+  type DocumentItemFlag,
   type PersonFilterSpec,
   type PersonRole,
   type SyncIssue,
@@ -536,6 +537,25 @@ export interface DocumentEventProfile {
    * version. See `PersonFilterSpec`.
    */
   personFilter?: PersonFilterSpec;
+  /**
+   * What this source's documents declare about their items (`DocumentInput.items`).
+   * Present only when every document the source writes carries items; it is
+   * what lets a condition be asked of one item (a message from someone, a
+   * reply to the owner) rather than of the whole document.
+   */
+  items?: DocumentItemProfile;
+}
+
+/** See {@link DocumentEventProfile.items}. */
+export interface DocumentItemProfile {
+  /** What one item is, singular and lower case, as a person would say it: "message", "note", "turn", "call". */
+  noun: string;
+  /** Items name their author. False for a source with a single author or none. */
+  authored: boolean;
+  /** Items name the item they answer (`DocumentItem.parent`). */
+  threaded: boolean;
+  /** The flags this source's items can carry. Declaring one it never sets compiles conditions that never match. */
+  flags: DocumentItemFlag[];
 }
 
 /**
