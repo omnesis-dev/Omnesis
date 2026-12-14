@@ -70,7 +70,9 @@ export interface PerTaskStats {
   /**
    * CPU utilization during exec: cpuMs / execMs (0..1). Near 1.0 means
    * CPU-bound; near 0 means IO-bound (waiting on SQLite, disk, etc.).
-   * Only present for writer/compute tasks that report CPU time.
+   * Only present for worker tasks that report CPU time. The workers measure
+   * their own thread (`process.threadCpuUsage`), so work on other threads
+   * of the process never counts as the op's.
    */
   cpuUtilization?: number;
   /** Total CPU time (ms) consumed in the window. */

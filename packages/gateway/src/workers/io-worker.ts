@@ -236,11 +236,11 @@ async function handleCall(
     });
     return;
   }
-  const cpuBefore = process.cpuUsage();
+  const cpuBefore = process.threadCpuUsage();
   try {
     const value = await handler(...args);
     const execMs = Date.now() - dequeueMs;
-    const cpuDelta = process.cpuUsage(cpuBefore);
+    const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
       type: "result",
       id,
@@ -254,7 +254,7 @@ async function handleCall(
   } catch (err) {
     const error = err instanceof Error ? (err.stack ?? err.message) : String(err);
     const execMs = Date.now() - dequeueMs;
-    const cpuDelta = process.cpuUsage(cpuBefore);
+    const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
       type: "result",
       id,

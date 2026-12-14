@@ -212,11 +212,11 @@ function handleCall(id: number, op: string, args: unknown[], enqueueMs: number):
   // and re-enqueues, so handlers can return either a value or a yield.
   const yieldableHandler = yieldableDispatch[op];
   if (yieldableHandler) {
-    const cpuBefore = process.cpuUsage();
+    const cpuBefore = process.threadCpuUsage();
     try {
       const value = yieldableHandler(state.db, state.preemptToken, ...args);
       const execMs = Date.now() - dequeueMs;
-      const cpuDelta = process.cpuUsage(cpuBefore);
+      const cpuDelta = process.threadCpuUsage(cpuBefore);
       post({
         type: "result",
         id,
@@ -229,7 +229,7 @@ function handleCall(id: number, op: string, args: unknown[], enqueueMs: number):
       });
     } catch (err) {
       const execMs = Date.now() - dequeueMs;
-      const cpuDelta = process.cpuUsage(cpuBefore);
+      const cpuDelta = process.threadCpuUsage(cpuBefore);
       post({
         type: "result",
         id,
@@ -257,11 +257,11 @@ function handleCall(id: number, op: string, args: unknown[], enqueueMs: number):
     });
     return;
   }
-  const cpuBefore = process.cpuUsage();
+  const cpuBefore = process.threadCpuUsage();
   try {
     const value = handler(state.db, ...args);
     const execMs = Date.now() - dequeueMs;
-    const cpuDelta = process.cpuUsage(cpuBefore);
+    const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
       type: "result",
       id,
@@ -274,7 +274,7 @@ function handleCall(id: number, op: string, args: unknown[], enqueueMs: number):
     });
   } catch (err) {
     const execMs = Date.now() - dequeueMs;
-    const cpuDelta = process.cpuUsage(cpuBefore);
+    const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
       type: "result",
       id,

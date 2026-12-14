@@ -103,8 +103,16 @@ export class MetricsCollector {
       // separate incidents they double every count. `via=` names the task
       // that dispatched this one; a line without it is the root.
       const provenance = dispatchedBy ? ` via=${dispatchedBy}` : " root";
+      // Say whether the op was computing or waiting. An exec far above its
+      // cpu was spent waiting — on a lock, on a disk flush, or for this
+      // thread to read the reply — which a slow machine's line otherwise
+      // cannot tell apart from slow work.
+      const cpu =
+        cpuUserUs != null && cpuSystemUs != null
+          ? ` cpu=${Math.round((cpuUserUs + cpuSystemUs) / 1_000)}ms`
+          : "";
       log.warn(
-        `slow-op ${taskName} exec=${execMs}ms ` +
+        `slow-op ${taskName} exec=${execMs}ms${cpu} ` +
           `priority=${priority} budget=${budget}ms ` +
           `queue=${queueMs}ms outcome=${outcome}${provenance}`,
       );
