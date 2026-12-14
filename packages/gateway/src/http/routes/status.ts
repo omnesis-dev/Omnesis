@@ -145,6 +145,10 @@ export interface StatusRoutesDeps {
  * settings with what changing each does, and `settings` on
  * `POST /admin/sources/add`. A client offers a source's settings only when this
  * is advertised.
+ * `documentItems`: `GET /documents/:id` carries `items` (the separately
+ * authored pieces of the body, each with its range, time, author and parent)
+ * and `continuation` (the other parts of a split document) on a document that
+ * has them.
  */
 const GENERAL_CAPABILITIES = {
   taskConversations: { min: 1, max: 1 },
@@ -154,6 +158,7 @@ const GENERAL_CAPABILITIES = {
   appStepUp: { min: 1, max: 1 },
   accessLevelEditing: { min: 1, max: 1 },
   sourceSettings: { min: 1, max: 1 },
+  documentItems: { min: 1, max: 1 },
 } as const;
 
 /**

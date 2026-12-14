@@ -408,7 +408,8 @@ export class ItemizedText {
 
   /**
    * Append one item. `write` receives a writer and appends the item's whole
-   * rendering through it. An item whose rendering is empty is not declared.
+   * rendering through it. An item whose rendering is empty is not declared,
+   * and its id stays free. The writer is only valid during the call.
    */
   item(facts: DocumentItemFacts, write: (writer: ItemWriter) => void): this {
     if (this.ids.has(facts.id)) {
@@ -424,6 +425,9 @@ export class ItemizedText {
         return writer;
       },
       text: (text) => {
+        // An empty run holds no words: it neither opens a text range nor
+        // counts as a second one.
+        if (text.length === 0) return writer;
         if (textEnd !== undefined && textEnd !== this.length) {
           throw new Error(`Item ${facts.id} has two separate runs of text`);
         }
@@ -486,7 +490,8 @@ export interface ItemizedPart {
  * Render blocks into as many documents as the size limit requires.
  *
  * Blocks are never cut: a part ends before the block that would take it past
- * `maxChars` (one oversized block still gets a part to itself). Every part
+ * `maxChars` (one oversized block still gets a part to itself) or past the
+ * number of items one document may declare. Every part
  * starts with `header(part, parts)` and blocks are joined by `separator`.
  * When everything fits, the result is one part with no continuation, exactly
  * what the source produced before it could split.
@@ -500,42 +505,68 @@ export function renderItemizedParts(options: {
   blocks: readonly ItemizedBlock[];
 }): ItemizedPart[] {
   const { externalId, maxChars, separator, header, footer, blocks } = options;
-  const measure = new ItemizedText();
+  const ids = new Set<string>();
+  for (const block of blocks) {
+    if (!block.facts) continue;
+    // One part's writer only sees its own items, so an id repeated in two
+    // parts has to be caught across the whole.
+    if (ids.has(block.facts.id)) {
+      throw new Error(`Item id written twice in one document: ${block.facts.id}`);
+    }
+    ids.add(block.facts.id);
+  }
   const sizes = blocks.map((block) => {
-    const before = measure.size;
-    block.write({
+    let size = 0;
+    const measure: ItemWriter = {
       append(text) {
-        measure.append(text);
-        return this;
+        size += text.length;
+        return measure;
       },
       text(text) {
-        measure.append(text);
-        return this;
+        size += text.length;
+        return measure;
       },
-    });
-    return measure.size - before;
+    };
+    block.write(measure);
+    return size;
   });
-  // The header's length depends on the part count only through its digits, so
-  // sizing with the largest allowed count never underestimates.
-  const overhead = (part: number): number =>
-    header(part, DOCUMENT_CONTINUATION_MAX_PARTS).length +
-    (footer ? footer(part, DOCUMENT_CONTINUATION_MAX_PARTS).length : 0);
+  const overheadOf = (part: number, parts: number): number =>
+    header(part, parts).length + (footer ? footer(part, parts).length : 0);
+  const whole =
+    sizes.reduce((total, size) => total + size, 0) +
+    separator.length * Math.max(0, blocks.length - 1);
   const groups: number[][] = [[]];
-  let used = overhead(1);
-  blocks.forEach((_, index) => {
-    const size = sizes[index] ?? 0;
-    let group = groups[groups.length - 1] as number[];
-    const cost = size + (group.length > 0 ? separator.length : 0);
-    if (group.length > 0 && used + cost > maxChars) {
-      group = [];
-      groups.push(group);
-      used = overhead(groups.length);
-      used += size;
-    } else {
-      used += cost;
-    }
-    group.push(index);
-  });
+  if (overheadOf(1, 1) + whole <= maxChars && ids.size <= DOCUMENT_ITEM_LIMITS.items) {
+    // Sized with the header a single document really gets, so a body that
+    // fits one document is never split by the allowance made for more.
+    groups[0] = blocks.map((_, index) => index);
+  } else {
+    // The part count is not known until the blocks are grouped. A header's
+    // length depends on it only through its digits, so sizing with the
+    // largest allowed count never underestimates.
+    const overhead = (part: number): number => overheadOf(part, DOCUMENT_CONTINUATION_MAX_PARTS);
+    let used = overhead(1);
+    let items = 0;
+    blocks.forEach((block, index) => {
+      const size = sizes[index] ?? 0;
+      const declares = block.facts ? 1 : 0;
+      let group = groups[groups.length - 1] as number[];
+      const cost = size + (group.length > 0 ? separator.length : 0);
+      if (
+        group.length > 0 &&
+        (used + cost > maxChars || items + declares > DOCUMENT_ITEM_LIMITS.items)
+      ) {
+        group = [];
+        groups.push(group);
+        used = overhead(groups.length) + size;
+        items = declares;
+      } else {
+        used += cost;
+        items += declares;
+      }
+      group.push(index);
+    });
+  }
   if (groups.length > DOCUMENT_CONTINUATION_MAX_PARTS) {
     throw new Error(
       `${externalId} needs ${groups.length} documents, more than the ${DOCUMENT_CONTINUATION_MAX_PARTS} one thing may be split into`,

@@ -87,6 +87,7 @@ const log = createLogger("gateway:documents");
 import {
   checkedItemDeclarations,
   prepareDocumentItems,
+  sourceHasContinuations,
   writeDocumentContinuation,
   writeDocumentItems,
   type PreparedDocumentItems,
@@ -614,6 +615,18 @@ export function upsertDocuments(
     // read is what it says whenever filters are turned on later; only the
     // filter work that follows waits on filter indexing.
     const filterIndexing = sourceFilterIndexingActive(db);
+    // Whether a source holds any part of a split document, read once per
+    // source in this transaction.
+    const storedContinuations = new Map<string, boolean>();
+    const hasStoredContinuations = (sourceId: string, streamId: string): boolean => {
+      const key = `${sourceId}\u0000${streamId}`;
+      let known = storedContinuations.get(key);
+      if (known === undefined) {
+        known = sourceHasContinuations(db, sourceId, streamId);
+        storedContinuations.set(key, known);
+      }
+      return known;
+    };
     for (const doc of docs) {
       if (documentTemporalProjection && doc.sourceId !== documentTemporalProjection.sourceId) {
         throw new Error(
@@ -712,19 +725,34 @@ export function upsertDocuments(
       const declarations = doc.preparedItemDeclarations ?? prepareItemDeclarations(doc);
       // An unchanged document stored nothing, yet what it declares about its
       // items may be new: a source that starts declaring them re-sends bodies
-      // the gateway already holds. Only such a document pays for the lookup.
+      // the gateway already holds. So may what it no longer declares: the
+      // first part of a split whole that shrank to one document arrives
+      // unchanged and without a continuation. Only a document that declares
+      // something, or whose source has stored a split document, pays for the
+      // lookup.
       const documentId =
         stored?.id ??
-        (declarations.items || declarations.continuation
+        (declarations.items ||
+        declarations.continuation ||
+        hasStoredContinuations(doc.sourceId, streamId)
           ? documentIdStmt.get(doc.providerId, doc.sourceId, doc.externalId, streamId)?.id
           : undefined);
       if (documentId !== undefined) {
-        writeDocumentItems(db, documentId, doc.contentHash, declarations.items, Date.now());
-        writeDocumentContinuation(
-          db,
-          { id: documentId, providerId: doc.providerId, sourceId: doc.sourceId, streamId },
-          declarations.continuation,
-        );
+        // A document this transaction inserted has nothing stored to replace
+        // or clear, so one that declares nothing costs the writer nothing.
+        if (declarations.items || !inserted) {
+          writeDocumentItems(db, documentId, doc.contentHash, declarations.items, Date.now());
+        }
+        if (
+          declarations.continuation ||
+          (!inserted && hasStoredContinuations(doc.sourceId, streamId))
+        ) {
+          writeDocumentContinuation(
+            db,
+            { id: documentId, providerId: doc.providerId, sourceId: doc.sourceId, streamId },
+            declarations.continuation,
+          );
+        }
       }
       if (stored !== undefined) {
         filterRecords.push({

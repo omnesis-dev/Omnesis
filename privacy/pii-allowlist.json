@@ -2897,8 +2897,11 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/gateway/src/data/document-items.test.ts",
+        "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/indexer/chunker.test.ts",
-        "packages/source-sdk/src/filter-lists.test.ts"
+        "packages/source-sdk/src/filter-lists.test.ts",
+        "packages/types/src/document-items.test.ts"
       ],
       "reason": "Invented identifier equivalence fixture."
     },
@@ -13337,7 +13340,11 @@
     },
     {
       "value": "Jamie Lopez",
-      "paths": ["packages/collector/src/e2e/source-resync.e2e.test.ts"],
+      "paths": [
+        "packages/collector/src/e2e/source-resync.e2e.test.ts",
+        "packages/gateway/src/data/document-items.test.ts",
+        "packages/gateway/src/http/routes/documents.items.test.ts"
+      ],
       "reason": "Invented correspondent in a fictional Maildir fixture for the resync suite."
     },
     {
@@ -13457,6 +13464,7 @@
       "value": "Sarah Mendez",
       "paths": [
         "packages/gateway/portal/js/views/recordings.test.ts",
+        "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
         "packages/gateway/src/recordings/service.test.ts",
         "packages/gateway/src/sources/omnesis-recordings/render.test.ts"
@@ -14334,6 +14342,21 @@
         "packages/collector/src/e2e/filter-resync-ready.e2e.test.ts"
       ],
       "reason": "Product sentence the gateway writes, not a person."
+    },
+    {
+      "value": "Cloud Team",
+      "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Earlier Person",
+      "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Later Person",
+      "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
     }
   ],
   "secretFixtures": [

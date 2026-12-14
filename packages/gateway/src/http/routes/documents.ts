@@ -41,6 +41,7 @@ import { assertExternalDocumentWrite, isGatewayInternalSource } from "../../inte
 import { documentsMetadataCodec, syncStateCursorCodec } from "../../data/json-columns.js";
 import { documentIdPrefixFilter, likePrefixSeek } from "../../data/like-prefix-seek.js";
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
+import { documentContinuationView, documentItemViews } from "../../domain/document-item-view.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { filterListDigestsFor, publishFilterLists } from "../../access/filter-lists.js";
 import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
@@ -1179,7 +1180,8 @@ export function mountDocumentByIdRoute(
   // The /documents/:id GET deliberately stays db-direct: it fetches a
   // single row by id with two SELECT shape variants (FULL_UUID exact or
   // prefix match). Wrapping in DocumentService would add no cross-cutting
-  // value — this is the read-by-pk hot path with no enrichment.
+  // value — this is the read-by-pk hot path; the one enrichment is what the
+  // document declares about its items.
   const { db } = deps;
 
   app.get("/documents/:id", scope.read(), (c) => {
@@ -1198,10 +1200,24 @@ export function mountDocumentByIdRoute(
     // could bring the document back.
     const withInternalFlag = (row: Record<string, unknown>) => {
       const preview = deps.previews?.refFor(row.id as string);
+      // `items` and `continuation` appear only on a document that has them,
+      // so every other document's response keeps the keys it always had. The
+      // body is served as stored, which is what the items' offsets point into.
+      const items = documentItemViews(db, {
+        id: row.id as string,
+        providerId: row.provider_id as string,
+        sourceId: row.source_id as string,
+        streamId: row.stream_id as string,
+        externalId: row.external_id as string,
+        contentHash: row.content_hash as string,
+      });
+      const continuation = documentContinuationView(db, row.id as string, row.source_id as string);
       return {
         ...row,
         internal: isGatewayInternalSource(typeof row.source_id === "string" ? row.source_id : ""),
         ...(preview ? { preview } : {}),
+        ...(items ? { items } : {}),
+        ...(continuation ? { continuation } : {}),
       };
     };
     if (FULL_UUID.test(id)) {
