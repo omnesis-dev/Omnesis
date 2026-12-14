@@ -462,7 +462,7 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
   expect(diagnostic.steps.find((step) => step.name === "Verify runner architecture").env).toEqual({
     EXPECTED_NODE_ARCH: "${{ matrix.arch }}",
   });
-  expect(diagnostic["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 40 || 20 }}");
+  expect(diagnostic["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 150 || 20 }}");
   expect(diagnostic).not.toHaveProperty("needs");
   expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
   expect(diagnostic).not.toHaveProperty("env");
@@ -592,6 +592,33 @@ node() { printf '{}\n'; }
     }
   },
 );
+
+test("an Intel external AX overrun fails a step instead of cancelling the desktop lane", () => {
+  const diagnostic = workflow.jobs["external-ax-control"];
+  const caps = diagnostic.steps.map((step) => step["timeout-minutes"]);
+  for (const cap of caps) expect(Number.isInteger(cap) && cap > 0).toBe(true);
+  const intelCap = Number(/x64' && (\d+) \|\|/u.exec(diagnostic["timeout-minutes"])?.[1]);
+  // Job setup and post-steps run outside every step cap; keep room for them.
+  expect(caps.reduce((sum, cap) => sum + cap, 0) + 15).toBeLessThanOrEqual(intelCap);
+});
+
+test("the external AX diagnostic installs the XcodeGen release archive the release pins", async () => {
+  const release = parse(
+    await readFile(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8"),
+  );
+  const pinned = Object.values(release.jobs)
+    .flatMap((releaseJob) => releaseJob.steps ?? [])
+    .find((step) => step.env?.XCODEGEN_VERSION).env;
+  const install = workflow.jobs["external-ax-control"].steps.find(
+    (step) => step.name === "Install XcodeGen",
+  );
+  expect(install.env).toEqual({
+    XCODEGEN_VERSION: pinned.XCODEGEN_VERSION,
+    XCODEGEN_SHA256: pinned.XCODEGEN_SHA256,
+  });
+  expect(install.run).toContain("shasum -a 256 --check");
+  expect(install.run).not.toContain("brew");
+});
 
 test("external AX result observation is always nonfatal and uses the retained result", () => {
   const steps = workflow.jobs["external-ax-control"].steps;
