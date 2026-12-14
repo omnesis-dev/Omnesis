@@ -5,13 +5,22 @@ import { SLACK_CONVERSATION_FIELD } from "./conversation-list.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 /**
- * The Slack output revision. Every stored day already carries the id of its
- * conversation, so the conversation filter reads records of any revision.
+ * The official Slack source's output revision. Every stored day already
+ * carries the id of its conversation, so the conversation filter reads
+ * records of any revision.
  */
-export const SLACK_OUTPUT_REVISION = 2;
+export const SLACK_OUTPUT_REVISION = 3;
+/** The session source's output revision; it renders the same documents. */
+export const SLACK_SESSION_OUTPUT_REVISION = 2;
 export const slackDocumentProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant", "mentioned"],
+  items: {
+    noun: "message",
+    authored: true,
+    threaded: true,
+    flags: ["fromSelf", "mentionsSelf", "repliesToSelf", "automated", "edited"],
+  },
   metadataFields: [
     {
       path: "extra.workspaceName",
@@ -33,13 +42,13 @@ export const slackDocumentProfile: DocumentEventProfile = {
       path: "extra.participants",
       type: "string-array",
       identifiesPeople: true,
-      description: "People who contributed messages or thread replies.",
+      description: "People who wrote a message or a thread reply in the document.",
     },
     {
       path: "extra.messageCount",
       type: "number",
       semantics: "message-count",
-      description: "Messages including thread replies, attached to the root day.",
+      description: "Messages in the document. A thread reply counts on the day it was written.",
     },
     {
       path: "extra.isGroup",
@@ -51,25 +60,26 @@ export const slackDocumentProfile: DocumentEventProfile = {
       path: "extra.direction",
       type: "string",
       description:
-        "Whether the account owner posted anything in this day's conversation (sent) or only others did (received).",
+        "Whether the account owner posted anything in the document (sent) or only others did (received).",
       allowedValues: ["sent", "received"],
     },
     {
       path: "extra.selfMessageCount",
       type: "number",
-      description: "How many of the day's messages, thread replies included, the owner posted.",
+      description:
+        "How many of the document's messages, thread replies included, the owner posted.",
     },
     {
       path: "extra.lastMessageFromSelf",
       type: "boolean",
       description:
-        "Whether the newest message in the day, thread replies included, was posted by the owner.",
+        "Whether the newest message in the document, thread replies included, was posted by the owner.",
     },
     {
       path: "extra.lastSelfMessageAt",
       type: "string",
       description:
-        "ISO time of the owner's newest message in the day. Absent when they posted none.",
+        "ISO time of the owner's newest message in the document. Absent when they posted none.",
     },
     {
       path: "extra.workspaceId",
@@ -85,18 +95,18 @@ export const slackDocumentProfile: DocumentEventProfile = {
       path: "extra.threadTs",
       type: "string-array",
       description:
-        "The thread_ts of every thread with messages in the day, oldest first: a root's own ts for a top-level message or thread, the parent's ts for replies. Reply in a thread by posting with its value.",
+        "The thread_ts of every thread with messages in the document, oldest first: a root's own ts for a top-level message or thread, the parent's ts for replies. Reply in a thread by posting with its value.",
     },
     {
       path: "extra.unansweredThreadTs",
       type: "string-array",
       description:
-        "The threadTs entries whose newest message in the day was not posted by the owner.",
+        "The threadTs entries whose newest known message, on this day or a later one, was not posted by the owner.",
     },
     {
       path: "extra.latestTs",
       type: "string",
-      description: "The Slack ts of the newest message in the day, thread replies included.",
+      description: "The Slack ts of the newest message in the document, thread replies included.",
     },
   ],
 };

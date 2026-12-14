@@ -3,10 +3,10 @@
 
 import { createLogger, computeContentHash } from "@omnesis/core";
 import { FilterListNotReadyError, syncPage } from "@omnesis/source-sdk";
-import { SyncError } from "@omnesis/types";
+import { continuationExternalId, SyncError } from "@omnesis/types";
 import { SlackClient, AUTH_REMEDIATION } from "./client.js";
 import { slackConversationItems } from "./conversation-list.js";
-import { normalizeDay, referencedUsers } from "./normalizer.js";
+import { dayExternalId, normalizeDay, referencedUsers } from "./normalizer.js";
 import { readPositions } from "./read-positions.js";
 import { schemasFor } from "./schemas.js";
 import {
@@ -461,22 +461,50 @@ export class SlackSource {
     }
     // Roots aged 7–14 days also need reply checks between daily deep reads.
     // They are scheduled below as complete day reads, avoiding partial rollups.
+    //
+    // A reply is rendered on the day it was written. The rows of a thread
+    // stay under its root's day, so the replies this day received to threads
+    // begun earlier are read back from there, with each such thread's root
+    // and whatever followed. Days are visited oldest first, so the rows of an
+    // earlier root's day are the ones this cycle just reconciled.
+    const earlier = `${ownerWhere} AND conversation_id=${sql(c.id)} AND day>=${sql(utcDay(floor))} AND day<${sql(day)}`;
+    const opened = `TIMESTAMPTZ ${sql(new Date(dayStart).toISOString())}`;
+    const closed = `TIMESTAMPTZ ${sql(new Date(dayStart + DAY).toISOString())}`;
+    const answered = (
+      await this.rows(
+        `SELECT raw FROM slack_messages WHERE ${earlier} AND (ts=thread_ts OR posted_at>=${opened}) AND thread_ts IN (SELECT thread_ts FROM slack_messages WHERE ${earlier} AND posted_at>=${opened} AND posted_at<${closed}) ORDER BY ts`,
+      )
+    ).map(storedMessage);
+    const rendered = [...answered, ...messages];
     const people = this.people!;
-    const unseen = referencedUsers(c, messages).filter(
+    const unseen = referencedUsers(c, rendered).filter(
       (id) => !people.ids.has(id) && !people.absent.has(id),
     );
     if (unseen.length) await this.refreshPeople(client, now, signal, unseen);
-    const document = normalizeDay(c, day, messages, this.people!.users, identity, {
+    const documents = normalizeDay(c, day, rendered, this.people!.users, identity, {
       providerId: o.providerId,
       sourceId: o.sourceId,
       session: o.session,
     });
-    const hashes = await this.rows(`SELECT hash FROM slack_days WHERE ${scope}`);
-    // Include complete message rows: edits beyond a bounded preview still update analytics.
-    const hash = document
-      ? computeContentHash(JSON.stringify(messages) + document.contentHash)
-      : "";
-    const changed = hashes[0]?.hash !== hash;
+    const days = await this.rows(`SELECT hash, parts FROM slack_days WHERE ${scope}`);
+    // The message rows are part of the signature, so a change to a thread
+    // that only its later days render still updates the rows kept here.
+    const hash =
+      messages.length || documents.length
+        ? computeContentHash(
+            JSON.stringify(messages) +
+              JSON.stringify(
+                documents.map((d) => [d.externalId, d.contentHash, d.items, d.metadata]),
+              ),
+          )
+        : "";
+    const changed = days[0]?.hash !== hash;
+    // A day that was rendered is known by its row's signature; a row that
+    // states no part count stands for a single document.
+    const storedParts = days[0]?.hash ? Math.max(1, Number(days[0].parts ?? 1) || 1) : 0;
+    const dropped: string[] = [];
+    for (let part = documents.length + 1; part <= storedParts; part++)
+      dropped.push(continuationExternalId(dayExternalId(c.id, day), part));
     const analytics: TableWrite[] = [];
     if (changed) {
       analytics.push({
@@ -502,7 +530,15 @@ export class SlackSource {
         });
       analytics.push({
         tableName: "slack_days",
-        records: [{ source_account_id: owner, conversation_id: c.id, day, hash }],
+        records: [
+          {
+            source_account_id: owner,
+            conversation_id: c.id,
+            day,
+            hash,
+            parts: documents.length,
+          },
+        ],
       });
     }
     const newest = roots.reduce((max, m) => (m.ts > max ? m.ts : max), previous?.newest ?? "");
@@ -517,8 +553,8 @@ export class SlackSource {
       finish(cur, p);
     }
     return {
-      documents: changed && document ? [document] : [],
-      deletedExternalIds: changed && !document && hashes.length ? [`${c.id}:${day}`] : [],
+      documents: changed ? documents : [],
+      deletedExternalIds: changed ? dropped : [],
       analytics,
       cursor: cur,
       hasMore: !!cur.pending,

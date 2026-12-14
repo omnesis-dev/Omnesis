@@ -2916,7 +2916,8 @@
         "evals/universes/source-containers/cast.json",
         "evals/universes/source-containers/sources/discord/api.json",
         "evals/universes/source-containers/sources/github-commits/commits.json",
-        "evals/universes/source-containers/sources/github/threads.json"
+        "evals/universes/source-containers/sources/github/threads.json",
+        "packages/providers-synth/discord/src/index.test.ts"
       ],
       "reason": "Invented source-container universe cast; identities use reserved example domains and fictional phone ranges, never corpus data."
     },
@@ -13624,7 +13625,8 @@
       "value": "John Smith",
       "paths": [
         "evals/universes/default/sources/slack/messages.json",
-        "evals/universes/e2e-minimal/sources/slack/messages.json"
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers-synth/slack/src/index.test.ts"
       ],
       "reason": "Invented Slack fixture name for the Slack source and its synthetic universes; fictional, never personal corpus data."
     },
@@ -14377,6 +14379,49 @@
     {
       "value": "Field Agent",
       "paths": ["packages/gateway/src/sources/omnesis-notes/items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Deploy Bot",
+      "paths": ["packages/providers/slack/src/normalizer.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Harbor Collective",
+      "paths": [
+        "evals/universes/source-containers/sources/discord/api.json",
+        "packages/providers-synth/discord/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Harbor Notices",
+      "paths": [
+        "evals/universes/source-containers/sources/discord/api.json",
+        "packages/providers-synth/discord/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Imani Okafor",
+      "paths": ["evals/universes/source-containers/sources/discord/api.json"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Kiln Monitor",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json",
+        "packages/providers-synth/slack/src/index.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Noor Haddad",
+      "paths": [
+        "evals/universes/default/sources/slack/messages.json",
+        "evals/universes/e2e-minimal/sources/slack/messages.json"
+      ],
       "reason": "Invented fixture value for document item tests."
     }
   ],

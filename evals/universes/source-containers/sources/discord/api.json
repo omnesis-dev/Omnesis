@@ -4,6 +4,7 @@
     "username": "observatory-reader",
     "bot": true
   },
+  "selfUserId": "700000000000000018",
   "guilds": [
     {
       "id": "700000000000000001",
@@ -44,6 +45,43 @@
           "parent_id": "700000000000000003"
         }
       ]
+    },
+    {
+      "id": "700000000000000020",
+      "name": "Harbor Collective",
+      "channels": [
+        {
+          "id": "700000000000000021",
+          "name": "Harbor Collective",
+          "type": 4
+        },
+        {
+          "id": "700000000000000022",
+          "name": "dock-talk",
+          "type": 0,
+          "parent_id": "700000000000000021"
+        },
+        {
+          "id": "700000000000000023",
+          "name": "notices",
+          "type": 5,
+          "parent_id": "700000000000000021"
+        },
+        {
+          "id": "700000000000000024",
+          "name": "tide-log",
+          "type": 0,
+          "parent_id": "700000000000000021"
+        }
+      ],
+      "threads": [
+        {
+          "id": "700000000000000025",
+          "name": "boat repair",
+          "type": 11,
+          "parent_id": "700000000000000022"
+        }
+      ]
     }
   ],
   "messages": [
@@ -82,6 +120,222 @@
       "content": "CONTAINER_DISCORD_PRIVATE",
       "timestamp": "2026-12-01T13:00:00Z",
       "type": 0
+    },
+    {
+      "id": "1577323384012800011",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000031",
+        "username": "imani.okafor",
+        "global_name": "Imani Okafor"
+      },
+      "content": "Is the east slip free on Thursday? <@700000000000000018>",
+      "timestamp": "2026-12-01T14:00:00Z",
+      "type": 0,
+      "mentions": [
+        {
+          "id": "700000000000000018",
+          "username": "riley",
+          "global_name": "Riley Chen"
+        }
+      ]
+    },
+    {
+      "id": "1577324642304000012",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000018",
+        "username": "riley",
+        "global_name": "Riley Chen"
+      },
+      "content": "Yes, it is free after ten.",
+      "timestamp": "2026-12-01T14:05:00Z",
+      "type": 0,
+      "reply_to": "1577323384012800011"
+    },
+    {
+      "id": "1577338483507200013",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000034",
+        "username": "tide-bot",
+        "bot": true
+      },
+      "content": "High tide 16:42, 3.1 m.",
+      "timestamp": "2026-12-01T15:00:00Z",
+      "type": 0
+    },
+    {
+      "id": "1577610274406400014",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000032",
+        "username": "tomasv",
+        "global_name": "Tomás 🚤 Vidal"
+      },
+      "content": "I can help move the dinghy then.",
+      "timestamp": "2026-12-02T09:00:00Z",
+      "type": 0,
+      "reply_to": "1577323384012800011",
+      "edited_timestamp": "2026-12-02T09:02:00Z"
+    },
+    {
+      "id": "1577617824153600015",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000033",
+        "username": "hikari",
+        "global_name": "佐藤 ひかり"
+      },
+      "content": "潮見表を更新しました 🌊",
+      "timestamp": "2026-12-02T09:30:00Z",
+      "type": 0
+    },
+    {
+      "id": "1577625373900800016",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000031",
+        "username": "imani.okafor",
+        "global_name": "Imani Okafor"
+      },
+      "content": "תודה רבה על העזרה <@700000000000000018>",
+      "timestamp": "2026-12-02T10:00:00Z",
+      "type": 0,
+      "mentions": [
+        {
+          "id": "700000000000000018",
+          "username": "riley",
+          "global_name": "Riley Chen"
+        }
+      ]
+    },
+    {
+      "id": "1577640473395200017",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000035",
+        "username": "Harbor Notices"
+      },
+      "content": "Fuel dock closed Friday for inspection.",
+      "timestamp": "2026-12-02T11:00:00Z",
+      "type": 0,
+      "webhook_id": "700000000000000036",
+      "embeds": [
+        {
+          "title": "Inspection notice",
+          "url": "https://harbor.example.org/notices/42"
+        }
+      ]
+    },
+    {
+      "id": "1577957562777600018",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000031",
+        "username": "imani.okafor",
+        "global_name": "Imani Okafor"
+      },
+      "content": "Never mind, found it.",
+      "timestamp": "2026-12-03T08:00:00Z",
+      "type": 0,
+      "reply_to": "1577956304486400009"
+    },
+    {
+      "id": "1577960079360000019",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000018",
+        "username": "riley",
+        "global_name": "Riley Chen"
+      },
+      "content": "",
+      "timestamp": "2026-12-03T08:10:00Z",
+      "type": 0,
+      "attachments": [
+        {
+          "id": "700000000000000037",
+          "filename": "slip-chart.png",
+          "size": 48211,
+          "url": "https://cdn.example.org/harbor/slip-chart.png"
+        }
+      ]
+    },
+    {
+      "id": "1577962595942400020",
+      "channel_id": "700000000000000022",
+      "author": {
+        "id": "700000000000000032",
+        "username": "tomasv",
+        "global_name": "Tomás 🚤 Vidal"
+      },
+      "content": "Launch moved to 07:30 ⛵",
+      "timestamp": "2026-12-03T08:20:00Z",
+      "type": 0,
+      "edited_timestamp": "2026-12-03T08:25:00Z"
+    },
+    {
+      "id": "1577655572889600021",
+      "channel_id": "700000000000000023",
+      "author": {
+        "id": "700000000000000031",
+        "username": "imani.okafor",
+        "global_name": "Imani Okafor"
+      },
+      "content": "Winter storage forms are due on the 15th.",
+      "timestamp": "2026-12-02T12:00:00Z",
+      "type": 0
+    },
+    {
+      "id": "1577972662272000022",
+      "channel_id": "700000000000000025",
+      "author": {
+        "id": "700000000000000033",
+        "username": "hikari",
+        "global_name": "佐藤 ひかり"
+      },
+      "content": "船体の修理は金曜日に終わります",
+      "timestamp": "2026-12-03T09:00:00Z",
+      "type": 0
+    },
+    {
+      "id": "1577973920563200023",
+      "channel_id": "700000000000000025",
+      "author": {
+        "id": "700000000000000018",
+        "username": "riley",
+        "global_name": "Riley Chen"
+      },
+      "content": "Great, thank you.",
+      "timestamp": "2026-12-03T09:05:00Z",
+      "type": 0,
+      "reply_to": "1577972662272000022"
+    }
+  ],
+  "generated": [
+    {
+      "channel_id": "700000000000000024",
+      "day": "2026-12-02",
+      "count": 420,
+      "chars": 1000,
+      "authors": [
+        {
+          "id": "700000000000000031",
+          "username": "imani.okafor",
+          "global_name": "Imani Okafor"
+        },
+        {
+          "id": "700000000000000032",
+          "username": "tomasv",
+          "global_name": "Tomás 🚤 Vidal"
+        },
+        {
+          "id": "700000000000000018",
+          "username": "riley",
+          "global_name": "Riley Chen"
+        }
+      ],
+      "replyEvery": 9
     }
   ]
 }

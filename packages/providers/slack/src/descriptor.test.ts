@@ -15,7 +15,7 @@ describe("Slack descriptor contract", () => {
       ["slack", "api-key", false],
       ["slack-session", "local", true],
     ]);
-    expect(provider.sources.map((s) => s.contract?.outputRevision)).toEqual([2, 1]);
+    expect(provider.sources.map((s) => s.contract?.outputRevision)).toEqual([3, 2]);
     for (const source of provider.sources) {
       expect(source.contract).toMatchObject({ apiVersion: 2 });
       expect(source.defaultSyncInterval).toBe("15m");
@@ -37,6 +37,7 @@ describe("Slack descriptor contract", () => {
       const column = (table: string, name: string) =>
         schemas.find((s) => s.tableName.endsWith(table))!.columns.find((c) => c.name === name)!;
       expect(column("_days", "hash").volatile).toBe(true);
+      expect(column("_days", "parts")).toMatchObject({ volatile: true, nullable: true });
       expect(column("_read_positions", "observed_at").volatile).toBe(true);
       const kinds = column("_read_positions", "kind").allowedValues;
       for (const conversation of [
@@ -50,7 +51,7 @@ describe("Slack descriptor contract", () => {
     }
   });
   it("declares the exact metadata fields, count semantics and people roles emitted", () => {
-    const doc = normalizeDay(
+    const [doc] = normalizeDay(
       CHANNEL,
       "2026-05-19",
       [{ ts: "1779184800.000000", user: "USELF00", text: "Hi <@UOTHER0>" }],
@@ -63,7 +64,7 @@ describe("Slack descriptor contract", () => {
         sourceId: SourceId("slack:TEXAMPLE-USELF00"),
         providerId: ProviderId("slack:TEXAMPLE-USELF00"),
       },
-    )!;
+    );
     const profile = provider.sources[0].documentEventProfile!;
     expect(profile.documentTypes).toContain(doc.metadata.documentType);
     for (const field of profile.metadataFields ?? [])
@@ -71,6 +72,45 @@ describe("Slack descriptor contract", () => {
     expect(profile.personRoles?.sort()).toEqual(
       [...new Set(doc.metadata.people!.map((p) => p.role))].sort(),
     );
+  });
+  it("declares items with exactly the flags a message can carry, in both modes", () => {
+    const root = "1779184800.000000";
+    const [doc] = normalizeDay(
+      CHANNEL,
+      "2026-05-19",
+      [
+        { ts: root, user: "USELF00", text: "Who can review?" },
+        {
+          ts: "1779184860.000000",
+          thread_ts: root,
+          user: "UBOT000",
+          text: "<@USELF00> queued",
+          edited: { ts: "1779184870.000000" },
+        },
+      ],
+      [
+        { id: "USELF00", name: "alex" },
+        { id: "UBOT000", name: "queue", is_bot: true },
+      ],
+      IDENTITY,
+      {
+        sourceId: SourceId("slack:TEXAMPLE-USELF00"),
+        providerId: ProviderId("slack:TEXAMPLE-USELF00"),
+      },
+    );
+    const emitted = new Set(doc.items!.items.flatMap((item) => item.flags ?? []));
+    for (const source of provider.sources) {
+      const declared = source.documentEventProfile!.items!;
+      expect(declared).toMatchObject({ noun: "message", authored: true, threaded: true });
+      expect(new Set(declared.flags)).toEqual(emitted);
+    }
+    expect(doc.items!.items.every((item) => item.author)).toBe(true);
+    expect(doc.items!.items.some((item) => item.parent)).toBe(true);
+    const count = provider.sources[0].documentEventProfile!.metadataFields!.find(
+      (f) => f.path === "extra.messageCount",
+    )!;
+    expect(count.semantics).toBe("message-count");
+    expect(doc.metadata.extra?.messageCount).toBe(doc.items!.items.length);
   });
   it("decodes pending and settled state without silently restarting unreadable or newer state", () => {
     const cursor = { v: 1, startedAt: 1000, channels: {} };

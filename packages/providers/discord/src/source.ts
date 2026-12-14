@@ -8,9 +8,10 @@
  * paged with `GET /channels/{id}/messages?after=` from the start of the UTC
  * day its last indexed message fell on, so that day's document is
  * re-rendered whole, and one document is emitted per channel-day that gained
- * a message. The last indexed day is compared by content hash on every
- * visit, so an edit or a deletion on it lands too, and a day whose messages
- * all vanished is tombstoned.
+ * a message, or several when the day is too long for one. The last indexed
+ * day is compared by its rendering on every visit, so an edit or a deletion
+ * on it lands too, and a day whose messages all vanished is tombstoned with
+ * every document it was rendered into.
  *
  * One `sync()` call visits several quiet channels in a row (up to
  * `channelsPerCall`) and hands the cursor back as soon as a channel produces
@@ -27,9 +28,9 @@
  *    never re-fetched.
  */
 
-import { createLogger } from "@omnesis/core";
+import { computeContentHash, createLogger } from "@omnesis/core";
 import { FilterListNotReadyError, applyDataCutoff, syncPage } from "@omnesis/source-sdk";
-import { SyncError } from "@omnesis/types";
+import { continuationExternalId, SyncError } from "@omnesis/types";
 import { PERMISSION_REMEDIATION } from "./client.js";
 import { normalizeChannelDay } from "./normalizer.js";
 import {
@@ -183,6 +184,24 @@ interface ChannelOutcome {
   /** False when the per-visit cap hit first; the resume point then sits on `ref.after`. */
   done: boolean;
   access: "ok" | "forbidden" | "gone";
+}
+
+/**
+ * What a day's rendering is compared by between visits: every document's
+ * body and the items it declares. Absent when the day renders nothing.
+ */
+function daySignature(parts: readonly DocumentInput[]): string | undefined {
+  if (parts.length === 0) return undefined;
+  return computeContentHash(JSON.stringify(parts.map((p) => [p.contentHash, p.items])));
+}
+
+/** The ids of a day's documents numbered `from` to `through`. */
+function partIds(channelId: string, day: string, from: number, through: number): string[] {
+  const ids: string[] = [];
+  for (let part = from; part <= through; part++) {
+    ids.push(continuationExternalId(channelDayExternalId(channelId, day), part));
+  }
+  return ids;
 }
 
 export class DiscordSource {
@@ -352,7 +371,7 @@ export class DiscordSource {
         cur.channels[ref.id] = { lastId: state.lastId, lastDay: state.lastDay };
         return {
           docs: [],
-          deleted: [channelDayExternalId(ref.id, state.lastDay)],
+          deleted: partIds(ref.id, state.lastDay, 1, state.lastParts ?? 1),
           done: true,
           access: "ok",
         };
@@ -407,11 +426,13 @@ export class DiscordSource {
     const next: ChannelState = { lastId: newest, lastDay: newestDay };
     if (state && compareSnowflakes(newest, state.lastId) < 0) next.lastId = state.lastId;
 
-    // The day indexed last was re-fetched whole and is judged by content: a
-    // changed hash re-emits it, a day that now renders nothing is removed.
+    // The day indexed last was re-fetched whole and is judged by its
+    // rendering: a changed signature re-emits it, a day that now renders
+    // nothing is removed, and so are the documents a shorter day no longer fills.
     const watched = state?.lastDay;
-    if (watched !== undefined && state?.lastHash !== undefined && !byDay.has(watched)) {
-      deleted.push(channelDayExternalId(ref.id, watched));
+    const watchedParts = state?.lastHash !== undefined ? (state.lastParts ?? 1) : 0;
+    if (watched !== undefined && !byDay.has(watched)) {
+      deleted.push(...partIds(ref.id, watched, 1, watchedParts));
     }
     for (const [day, messages] of byDay) {
       const isWatched = day === watched;
@@ -424,19 +445,21 @@ export class DiscordSource {
       ) {
         continue;
       }
-      const doc = normalizeChannelDay(ref, day, messages, {
+      const parts = normalizeChannelDay(ref, day, messages, {
         providerId: this.opts.providerId,
         sourceId: this.opts.sourceId,
         selfUserId: this.opts.selfUserId,
       });
-      if (day === newestDay) next.lastHash = doc?.contentHash;
-      if (isWatched) {
-        if (doc?.contentHash === state?.lastHash) continue;
-        if (doc) docs.push(doc);
-        else if (state?.lastHash !== undefined) deleted.push(channelDayExternalId(ref.id, day));
-        continue;
+      const signature = daySignature(parts);
+      if (day === newestDay && signature !== undefined) {
+        next.lastHash = signature;
+        if (parts.length > 1) next.lastParts = parts.length;
       }
-      if (doc) docs.push(doc);
+      if (isWatched) {
+        if (signature === state?.lastHash) continue;
+        deleted.push(...partIds(ref.id, day, parts.length + 1, watchedParts));
+      }
+      docs.push(...parts);
     }
     cur.channels[ref.id] = next;
     if (docs.length > 0 || deleted.length > 0) {

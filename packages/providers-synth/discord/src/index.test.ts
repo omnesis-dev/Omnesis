@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
+import {
+  ProviderId,
+  SourceId,
+  documentContinuationProblem,
+  documentItemsProblem,
+} from "@omnesis/types";
 import { collectFilterList, withVersionedState } from "@omnesis/source-sdk";
 import realDiscord, { DISCORD_CHANNEL_FIELD } from "@omnesis/provider-discord";
-import type { SourceInstance, SyncCursor } from "@omnesis/source-sdk";
 import { discordFixtureFetch, discordFixtureSchema, DISCORD_FIXTURE_URL } from "./api.js";
+import type { SourceInstance, SyncCursor } from "@omnesis/source-sdk";
+import type { DocumentInput, DocumentItem } from "@omnesis/types";
 
 const state = vi.hoisted(() => ({ fixture: {} as unknown }));
 vi.mock("@omnesis/providers-synth-common", async (importOriginal) => ({
@@ -154,5 +161,149 @@ describe("Discord synthetic production-reader boundary", () => {
     expect(
       (await fetch(new Request(`${DISCORD_FIXTURE_URL}/users/@me`, { method: "POST" }))).status,
     ).toBe(405);
+  });
+});
+
+describe("the Discord fixture of the source-containers universe", () => {
+  const RILEY = "700000000000000018";
+  const DOCK = "700000000000000022";
+  const LOG = "700000000000000024";
+  const universeFixture = () =>
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../../evals/universes/source-containers/sources/discord/api.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as { messages: Array<{ id: string; content: string; channel_id: string }> };
+  const items = (doc: DocumentInput): DocumentItem[] => doc.items!.items;
+  const words = (doc: DocumentInput, item: DocumentItem): string | undefined =>
+    item.textStart === undefined ? undefined : doc.content.slice(item.textStart, item.textEnd);
+  const saying = (docs: DocumentInput[], text: string) => {
+    for (const doc of docs)
+      for (const item of items(doc)) if (words(doc, item)?.includes(text)) return { doc, item };
+    throw new Error(`No item says ${text}`);
+  };
+  let docs: DocumentInput[];
+  beforeEach(async () => {
+    state.fixture = universeFixture();
+    docs = (await drain(await create("discord-observatory"))).documents;
+  });
+
+  test("renders through the real reader into documents whose items are all sound", () => {
+    const ids = new Set<string>();
+    for (const doc of docs) {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      if (doc.continuation)
+        expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+      expect(items(doc)).toHaveLength(Number(doc.metadata.extra?.messageCount));
+      expect(doc.content).not.toContain("not shown");
+      for (const item of items(doc)) {
+        expect(ids.has(item.id)).toBe(false);
+        ids.add(item.id);
+      }
+    }
+    const fixture = universeFixture();
+    for (const m of fixture.messages) expect(ids.has(m.id)).toBe(true);
+    expect(ids.size).toBe(fixture.messages.length + 420);
+    expect(new Set(docs.map((d) => d.externalId)).size).toBe(docs.length);
+  });
+
+  test("keeps the documents the universe already had as they have always read", () => {
+    const byId = new Map(docs.map((d) => [d.externalId, d]));
+    expect(byId.get("700000000000000004:2026-12-01")!.content).toBe(
+      "# Observatory #planning — 2026-12-01\n\n**11:00** Riley Chen: CONTAINER_DISCORD_PUBLIC_A",
+    );
+    expect(byId.get("700000000000000005:2026-12-01")!.content).toBe(
+      "# Observatory #guides — 2026-12-01\n\n**12:00** Riley Chen: CONTAINER_DISCORD_PUBLIC_B",
+    );
+    expect(byId.get("700000000000000006:2026-12-01")!.content).toBe(
+      "# Closed lab #private — 2026-12-01\n\n**13:00** Riley Chen: CONTAINER_DISCORD_PRIVATE",
+    );
+    // The universe's owner wrote them.
+    expect(items(byId.get("700000000000000004:2026-12-01")!)[0]).toMatchObject({
+      author: { name: "Riley Chen", isSelf: true },
+      flags: ["fromSelf"],
+    });
+  });
+
+  test("covers a channel over three days with answers, mentions, a bot, a webhook, edits and a deleted parent", () => {
+    expect(
+      docs
+        .filter((d) => d.metadata.extra?.channelId === DOCK)
+        .map((d) => d.externalId)
+        .sort(),
+    ).toEqual([
+      `${DOCK}:2026-12-01`,
+      `${DOCK}:2026-12-02`,
+      `${DOCK}:2026-12-03`,
+      "700000000000000025:2026-12-03",
+    ]);
+    const ask = saying(docs, "Is the east slip free");
+    expect(ask.item.flags).toEqual(["mentionsSelf"]);
+    expect(words(ask.doc, ask.item)).toBe("Is the east slip free on Thursday? @Riley Chen");
+    const sameDay = saying(docs, "Yes, it is free after ten.");
+    expect(sameDay.item).toMatchObject({ parent: { id: ask.item.id }, flags: ["fromSelf"] });
+    expect(sameDay.item.parent).not.toHaveProperty("externalId");
+    const nextDay = saying(docs, "I can help move the dinghy then.");
+    expect(nextDay.item).toMatchObject({
+      parent: { id: ask.item.id, externalId: `${DOCK}:2026-12-01` },
+      flags: ["edited"],
+      author: { name: "Tomás 🚤 Vidal" },
+    });
+    expect(nextDay.doc.content).toContain(
+      "> _Imani Okafor: Is the east slip free on Thursday? @Riley Chen_\n**09:00** Tomás 🚤 Vidal: I can help move the dinghy then. _(edited)_",
+    );
+    expect(saying(docs, "High tide").item).toMatchObject({
+      author: { name: "tide-bot", kind: "agent" },
+      flags: ["automated"],
+    });
+    expect(saying(docs, "Fuel dock closed").item).toMatchObject({
+      author: { name: "Harbor Notices", kind: "agent" },
+      flags: ["automated"],
+    });
+    expect(saying(docs, "תודה רבה").item.flags).toEqual(["mentionsSelf"]);
+    expect(saying(docs, "潮見表を更新しました 🌊").item.author?.name).toBe("佐藤 ひかり");
+    // The message it answered is gone: nothing is left to point at.
+    expect(saying(docs, "Never mind, found it.").item).not.toHaveProperty("parent");
+    const day3 = docs.find((d) => d.externalId === `${DOCK}:2026-12-03`)!;
+    expect(day3.content).toContain("**08:10** Riley Chen: [Attachment: slip-chart.png]");
+    expect(items(day3)[1]).not.toHaveProperty("textStart");
+    const thread = docs.find((d) => d.externalId === "700000000000000025:2026-12-03")!;
+    expect(thread.title).toBe("Harbor Collective #dock-talk › boat repair — 2026-12-03");
+    expect(items(thread)[1]).toMatchObject({ parent: { id: items(thread)[0].id } });
+    expect(docs.some((d) => d.metadata.extra?.channelKind === "announcement")).toBe(true);
+    expect(
+      docs.some((d) =>
+        d.metadata.people?.some((p) => p.isSelf && p.lids?.[0] === `discord:${RILEY}`),
+      ),
+    ).toBe(true);
+  });
+
+  test("continues the generated day across three documents", () => {
+    const long = docs.filter((d) => d.metadata.extra?.channelId === LOG);
+    expect(long.map((d) => [d.externalId, d.continuation])).toEqual([
+      [`${LOG}:2026-12-02`, { of: `${LOG}:2026-12-02`, part: 1, parts: 3 }],
+      [`${LOG}:2026-12-02#part-2`, { of: `${LOG}:2026-12-02`, part: 2, parts: 3 }],
+      [`${LOG}:2026-12-02#part-3`, { of: `${LOG}:2026-12-02`, part: 3, parts: 3 }],
+    ]);
+    expect(long[2].title).toBe("Harbor Collective #tide-log — 2026-12-02 (part 3 of 3)");
+    expect(long.reduce((sum, d) => sum + items(d).length, 0)).toBe(420);
+    const first = items(long[0])[0].id;
+    for (const item of items(long[0]).filter((i) => i.parent))
+      expect(item.parent).toEqual({ id: first });
+    const later = long.slice(1).flatMap((d) => items(d).filter((i) => i.parent));
+    expect(later.length).toBeGreaterThan(0);
+    for (const item of later)
+      expect(item.parent).toEqual({ id: first, externalId: `${LOG}:2026-12-02` });
+  });
+
+  test("a second pass over the unchanged fixture emits nothing", async () => {
+    const instance = await create("discord-observatory");
+    const first = await drain(instance);
+    const second = await drain(instance, first.cursor);
+    expect(second.documents).toEqual([]);
   });
 });
