@@ -543,9 +543,9 @@ The patch also modifies the bundled NumKong ARM64 capability header to include
 capability detection to x86 targets. NumKong is Apache-2.0;
 its original copyright and license notices remain in the distribution.
 
-The WhatsApp provider installs `@whiskeysockets/baileys@7.1.1`
+The WhatsApp provider installs `@whiskeysockets/baileys@7.2.0`
 (MIT, Rajeh Taher) modified by
-`patches/@whiskeysockets+baileys+7.1.1.patch`, applied by `patch-package`
+`patches/@whiskeysockets+baileys+7.2.0.patch`, applied by `patch-package`
 on install. The patch advertises the native macOS platform for full-history
 desktop pairing. The package retains its upstream MIT license notice. Its
 Signal-protocol dependency `libsignal@7` (MIT) and the WebAssembly core it
