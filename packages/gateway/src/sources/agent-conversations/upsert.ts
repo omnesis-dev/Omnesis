@@ -135,6 +135,8 @@ export function buildDocument(
     ...(r.author ? { author: r.author } : {}),
     text: r.text,
     atMs: new Date(r.occurredAt).getTime(),
+    // The ledger's key for the turn is its item id: one row per turn, for good.
+    id: r.id,
   }));
   return renderConversationDay({
     chat,

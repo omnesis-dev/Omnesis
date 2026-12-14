@@ -1,0 +1,45 @@
+{
+  "name": "agent-turns",
+  "description": "Invented conversations with coding agents and agent harnesses, shaped for the items a conversation document declares: a session that runs over several days, a turn that answers one written on an earlier day, an exchange the tool rewound or rolled back, and chats whose turns the harness did and did not attribute.",
+  "cast": "cast.json",
+  "agentDemos": null,
+  "devices": [
+    {
+      "id": "workbench",
+      "name": "Invented workbench collector",
+      "kind": "collector"
+    }
+  ],
+  "sources": [
+    {
+      "descriptorId": "antigravity",
+      "accountIds": ["antigravity-sarah"],
+      "device": "workbench"
+    },
+    {
+      "descriptorId": "claude-code",
+      "accountIds": ["claude-code-sarah"],
+      "device": "workbench"
+    },
+    {
+      "descriptorId": "codex",
+      "accountIds": ["codex-sarah"],
+      "device": "workbench"
+    },
+    {
+      "descriptorId": "hermes",
+      "accountIds": ["hermes-sarah"],
+      "device": "workbench"
+    },
+    {
+      "descriptorId": "openclaw",
+      "accountIds": ["openclaw-sarah"],
+      "device": "workbench"
+    },
+    {
+      "descriptorId": "pi",
+      "accountIds": ["pi-sarah"],
+      "device": "workbench"
+    }
+  ]
+}

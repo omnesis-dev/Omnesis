@@ -1,0 +1,39 @@
+[
+  {
+    "id": "turns-claude-code-greenhouse",
+    "createdAt": "2026-09-14T12:00:00.000Z",
+    "prompt": "The invented greenhouse logger drops readings when the lid sensor 🌡️ reconnects. Where should I look first?",
+    "answer": "Start with the reconnect handler: it clears the buffer before the pending readings are written. Check `flushPending()` in the sensor module.",
+    "project": "/fictional/workspaces/greenhouse-logger",
+    "followUps": [
+      {
+        "at": "2026-09-14T12:20:00.000Z",
+        "prompt": "That was it. Can the buffer survive a reconnect instead of being cleared?",
+        "answer": "Yes. Keep the buffer and replay it once the sensor answers again:\n\n```ts\nconst pending = buffer.drain();\nawait sensor.ready();\nawait writeAll(pending);\n```"
+      },
+      {
+        "at": "2026-09-15T12:05:00.000Z",
+        "prompt": "Write the replay with a retry loop and a fixed delay.",
+        "answer": "A fixed delay retries too eagerly while the lid is open; here is the loop anyway, capped at five attempts."
+      },
+      {
+        "at": "2026-09-15T12:40:00.000Z",
+        "rewindsPrevious": true,
+        "prompt": "Scrap the retry loop. Replay once, and log what could not be written — 温室のログ also needs the count.",
+        "answer": "Replaying once keeps the handler simple. The log line now carries the count of readings that could not be written."
+      },
+      {
+        "at": "2026-09-17T12:30:00.000Z",
+        "prompt": "Two days on and no dropped readings. Anything left to tidy?",
+        "answer": "Only the unused `clearOnReconnect` flag. Removing it leaves one code path."
+      }
+    ]
+  },
+  {
+    "id": "turns-claude-code-labels",
+    "createdAt": "2026-09-16T12:00:00.000Z",
+    "prompt": "Suggest a naming scheme for the invented seed-tray labels.",
+    "answer": "Use bench, row and tray: `B2-R4-T1`. It sorts well and stays readable on a small label.",
+    "project": "/fictional/workspaces/seed-trays"
+  }
+]

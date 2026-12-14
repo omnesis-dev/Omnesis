@@ -28,6 +28,17 @@ const conversationSchema = z
             role: z.enum(["user", "assistant"]),
             text: z.string().min(1),
             at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+            /** The harness's own id for the turn, when the fixture gives it one. */
+            id: z.string().min(1).optional(),
+            /** Who the harness says wrote the turn; a turn without one is unattributed. */
+            author: z
+              .object({
+                kind: z.enum(["owner", "agent", "participant", "unknown"]),
+                id: z.string().min(1).optional(),
+                name: z.string().min(1).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
       )
@@ -53,7 +64,7 @@ export function mapConversation(
   providerId: ProviderId,
 ): DocumentInput {
   const messages = entry.messages
-    .map((message) => ({ role: message.role, text: message.text, atMs: Date.parse(message.at) }))
+    .map(({ at, ...message }) => ({ ...message, atMs: Date.parse(at) }))
     .sort((a, b) => a.atMs - b.atMs);
   if (messages.some((message) => localDayKey(message.atMs) !== entry.day))
     throw new Error("Synthetic conversation messages must belong to their declared local day");

@@ -20,6 +20,23 @@ const sessionSchema = z
     prompt: z.string().min(1),
     answer: z.string().min(1),
     project: z.string().optional(),
+    /** Later exchanges of the same session, in the order they were written. */
+    followUps: z
+      .array(
+        z
+          .object({
+            at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+            prompt: z.string().min(1),
+            answer: z.string().min(1),
+            /**
+             * The exchange before this one was rewound. Its entries stay in the file as an
+             * abandoned branch, and this prompt continues from where that exchange began.
+             */
+            rewindsPrevious: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export type SessionFixture = z.infer<typeof sessionSchema>;
@@ -29,7 +46,11 @@ export function loadSessions(): SessionFixture[] {
     .parse(loadSourceFixtureJson<unknown>(loadActiveUniverse(), "pi", "sessions.json"));
 }
 export function sessionRecords(session: SessionFixture): Record<string, unknown>[] {
-  return [
+  const exchanges = [
+    { at: session.createdAt, prompt: session.prompt, answer: session.answer },
+    ...(session.followUps ?? []),
+  ];
+  const records: Record<string, unknown>[] = [
     {
       type: "session",
       version: 3,
@@ -37,30 +58,50 @@ export function sessionRecords(session: SessionFixture): Record<string, unknown>
       timestamp: session.createdAt,
       cwd: session.project ?? "/fictional-project",
     },
-    {
-      type: "message",
-      id: `${session.id}-user`,
-      parentId: null,
-      timestamp: session.createdAt,
-      message: {
-        role: "user",
-        timestamp: Date.parse(session.createdAt),
-        content: [{ type: "text", text: session.prompt }],
-      },
-    },
-    {
-      type: "message",
-      id: `${session.id}-answer`,
-      parentId: `${session.id}-user`,
-      timestamp: session.createdAt,
-      message: {
-        role: "assistant",
-        timestamp: Date.parse(session.createdAt),
-        stopReason: "stop",
-        content: [{ type: "text", text: session.answer }],
-      },
-    },
   ];
+  // The first exchange keeps the unnumbered ids a single-exchange session has.
+  const suffix = (index: number): string => (index === 0 ? "" : `-${index}`);
+  // What each exchange's prompt continues from; a rewinding prompt reuses the
+  // one of the exchange it replaces.
+  const promptParents: Array<string | null> = [];
+  exchanges.forEach((exchange, index) => {
+    const userId = `${session.id}-user${suffix(index)}`;
+    const answerId = `${session.id}-answer${suffix(index)}`;
+    const rewinds = "rewindsPrevious" in exchange && exchange.rewindsPrevious === true;
+    const parent =
+      index === 0
+        ? null
+        : rewinds
+          ? (promptParents[index - 1] ?? null)
+          : `${session.id}-answer${suffix(index - 1)}`;
+    promptParents.push(parent);
+    records.push(
+      {
+        type: "message",
+        id: userId,
+        parentId: parent,
+        timestamp: exchange.at,
+        message: {
+          role: "user",
+          timestamp: Date.parse(exchange.at),
+          content: [{ type: "text", text: exchange.prompt }],
+        },
+      },
+      {
+        type: "message",
+        id: answerId,
+        parentId: userId,
+        timestamp: exchange.at,
+        message: {
+          role: "assistant",
+          timestamp: Date.parse(exchange.at),
+          stopReason: "stop",
+          content: [{ type: "text", text: exchange.answer }],
+        },
+      },
+    );
+  });
+  return records;
 }
 
 const { type: _type, ...rest } = realSource;

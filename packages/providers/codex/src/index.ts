@@ -360,7 +360,7 @@ export default defineSource({
   multiDevice: { mode: "partitioned" },
   conversational: true,
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     // The host resolves the stored cursor against this before `sync` runs,
     // so an unrecognised value is refused as unreadable rather than read as
     // "no sessions yet".
@@ -372,6 +372,7 @@ export default defineSource({
     harnessId: "codex",
     agentName: "Codex",
     projectFolderSince: 2,
+    threaded: false,
   }),
   resyncCost:
     "Your Codex session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",

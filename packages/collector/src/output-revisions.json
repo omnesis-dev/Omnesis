@@ -1,6 +1,6 @@
 {
   "antigravity": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.projectFolder": 2
     }
@@ -49,13 +49,13 @@
     "filters": {}
   },
   "claude-code": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.projectFolder": 2
     }
   },
   "codex": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.projectFolder": 2
     }
@@ -117,7 +117,7 @@
     "filters": {}
   },
   "hermes": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "imap": {
@@ -171,7 +171,7 @@
     "filters": {}
   },
   "openclaw": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "outlook-calendar": {
@@ -192,7 +192,7 @@
     "filters": {}
   },
   "pi": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.projectFolder": 2
     }

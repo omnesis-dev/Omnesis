@@ -65,6 +65,12 @@ describe("seedOmnesisNotesSourceMeta", () => {
       documentTypes: ["note"],
       personRoles: ["author", "recipient"],
       metadataFields: [],
+      items: {
+        noun: "note",
+        authored: true,
+        threaded: false,
+        flags: ["fromSelf", "automated", "edited"],
+      },
     });
     expect(row).toBeTruthy();
     expect(row?.label).toBe(OMNESIS_NOTES_LABEL);

@@ -66,7 +66,7 @@ describe("Pi project folder", () => {
   }
 
   test("declares the field from version 2 and says what a resync costs", () => {
-    expect(source.contract?.outputRevision).toBe(2);
+    expect(source.contract?.outputRevision).toBe(3);
     expect(source.multiDevice?.mode).toBe("partitioned");
     const field = source.documentEventProfile?.metadataFields?.find((f) => f.path === FIELD);
     expect(field).toMatchObject({

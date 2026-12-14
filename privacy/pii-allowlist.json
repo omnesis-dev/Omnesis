@@ -12604,6 +12604,7 @@
       "value": "Stellar Sound",
       "paths": [
         "packages/gateway/portal/js/lib/tasks-model.test.ts",
+        "packages/gateway/src/sources/omnesis-chat/items.test.ts",
         "packages/gateway/src/transcribe/vocabulary/extract.test.ts"
       ],
       "reason": "Invented transcription vocabulary fixture for structural text cleanup, name handling and prompt packing; no indexed corpus data."
@@ -13453,16 +13454,23 @@
     {
       "value": "David Lin",
       "paths": [
+        "evals/universes/agent-turns/cast.json",
+        "evals/universes/agent-turns/sources/hermes/conversations.json",
+        "evals/universes/agent-turns/sources/openclaw/conversations.json",
         "packages/gateway/portal/js/views/recordings.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
         "packages/gateway/src/recordings/service.test.ts",
-        "packages/gateway/src/sources/omnesis-recordings/render.test.ts"
+        "packages/gateway/src/sources/agent-conversations/agent-conversation-items.test.ts",
+        "packages/gateway/src/sources/omnesis-recordings/render.test.ts",
+        "packages/providers-synth/hermes/src/items.test.ts",
+        "packages/providers-synth/openclaw/src/items.test.ts"
       ],
       "reason": "Invented cast for recording participant tests; no personal-corpus provenance."
     },
     {
       "value": "Sarah Mendez",
       "paths": [
+        "evals/universes/agent-turns/cast.json",
         "packages/gateway/portal/js/views/recordings.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
@@ -14356,6 +14364,19 @@
     {
       "value": "Later Person",
       "paths": ["packages/gateway/src/http/routes/documents.items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Claude Code",
+      "paths": [
+        "packages/providers-synth/claude-code/src/items.test.ts",
+        "packages/providers/claude-code/src/items.test.ts"
+      ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Field Agent",
+      "paths": ["packages/gateway/src/sources/omnesis-notes/items.test.ts"],
       "reason": "Invented fixture value for document item tests."
     }
   ],

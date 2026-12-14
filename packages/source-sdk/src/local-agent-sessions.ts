@@ -11,6 +11,7 @@ import {
   renderConversationDay,
   toErrorMessage,
 } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS } from "@omnesis/types";
 import { isReadAccessDenied } from "./read-access.js";
 import {
   localAgentRootId,
@@ -313,6 +314,60 @@ function displayName(session: ParsedLocalAgentSession): { chatName?: string; pro
   return { chatName: parts.length > 0 ? parts.join(" · ") : undefined, project };
 }
 
+/**
+ * The item id of a turn the tool itself identifies: its id scoped to the
+ * session. A tool that forks or resumes a session copies earlier turns into
+ * the new file under the ids they already had, so the tool's id alone is not
+ * unique among the documents of the source.
+ */
+function sessionTurnId(sessionId: string, turnId: string): string {
+  const id = `${sessionId}:${turnId}`;
+  if (id.length <= DOCUMENT_ITEM_LIMITS.idChars) return id;
+  const digest = createHash("sha256")
+    .update(JSON.stringify([sessionId, turnId]))
+    .digest("hex");
+  return `turn:${digest.slice(0, 32)}`;
+}
+
+/**
+ * The messages as the renderer takes them: ids scoped to the session, and
+ * each parent moved up to the nearest turn that is itself rendered, since the
+ * cutoff and empty turns leave gaps in the chain the tool recorded.
+ */
+function withSessionTurnIds(
+  sessionId: string,
+  all: readonly ConversationMessage[],
+  rendered: readonly ConversationMessage[],
+): ConversationMessage[] {
+  const byId = new Map<string, ConversationMessage>();
+  for (const message of all) {
+    if (message.id !== undefined && !byId.has(message.id)) byId.set(message.id, message);
+  }
+  const renderedIds = new Set(rendered.flatMap((message) => message.id ?? []));
+  const renderedParent = (message: ConversationMessage): string | undefined => {
+    const visited = new Set<string>();
+    let id = message.parentId;
+    while (id !== undefined && !visited.has(id)) {
+      if (renderedIds.has(id)) return id;
+      visited.add(id);
+      id = byId.get(id)?.parentId;
+    }
+    return undefined;
+  };
+  return rendered.map((message) => {
+    const { id, parentId: _recorded, ...turn } = message;
+    if (id === undefined) return turn;
+    const parentId = renderedParent(message);
+    return {
+      ...turn,
+      id: sessionTurnId(sessionId, id),
+      ...(parentId !== undefined && parentId !== id
+        ? { parentId: sessionTurnId(sessionId, parentId) }
+        : {}),
+    };
+  });
+}
+
 function renderSession(
   session: ParsedLocalAgentSession,
   options: CreateLocalAgentSessionSourceOptions,
@@ -320,12 +375,23 @@ function renderSession(
 ): DocumentInput[] {
   if (session.ignored) return [];
   const cutoffMs = options.dataCutoff ? Date.parse(options.dataCutoff) : Number.NEGATIVE_INFINITY;
-  const messages = session.messages
-    .filter(
-      (message) =>
-        Number.isFinite(message.atMs) && message.atMs >= cutoffMs && message.text.trim().length > 0,
-    )
-    .sort((a, b) => a.atMs - b.atMs);
+  const messages = withSessionTurnIds(
+    session.id,
+    session.messages,
+    session.messages
+      .filter(
+        (message) =>
+          Number.isFinite(message.atMs) &&
+          message.atMs >= cutoffMs &&
+          message.text.trim().length > 0,
+      )
+      .sort((a, b) => a.atMs - b.atMs),
+  );
+  // Where each turn is filed, so a turn can name a parent in another day's document.
+  const turnDays = new Map<string, string>();
+  for (const message of messages) {
+    if (message.id !== undefined) turnDays.set(message.id, localDayKey(message.atMs));
+  }
   const byDay = new Map<string, ConversationMessage[]>();
   const bytesByDay = new Map<string, number>();
   for (const message of messages) {
@@ -358,6 +424,9 @@ function renderSession(
       agentName: options.adapter.agentName,
       harnessId: options.adapter.harnessId,
       provenance: "local-session-file",
+      turnDays,
+      // A local coding session has one human at the keyboard.
+      userTurnsAreOwner: true,
     });
     document.metadata.tags = [options.adapter.harnessId, "cli", ...(project ? [project] : [])];
     document.metadata.extra = {

@@ -251,14 +251,27 @@ async function parsePiSession(
   let model: string | undefined;
   const messages: ParsedLocalAgentSession["messages"] = [];
   let humanTurn = false;
+  // The active path follows parent edges, so the turn rendered before a turn
+  // on it is that turn's nearest rendered ancestor.
+  let previousTurnId: string | undefined;
+  const turn = (node: PiNode, role: "user" | "assistant", text: string): void => {
+    messages.push({
+      role,
+      text,
+      atMs: node.atMs,
+      id: node.id,
+      ...(previousTurnId !== undefined ? { parentId: previousTurnId } : {}),
+    });
+    previousTurnId = node.id;
+  };
   for (const node of active) {
     if (node.name !== undefined) name = node.name;
     if (node.model !== undefined) model = node.model;
     if (node.role === "user" && node.text && node.atMs > 0) {
-      messages.push({ role: node.role, text: node.text, atMs: node.atMs });
+      turn(node, node.role, node.text);
       humanTurn = true;
     } else if (node.role === "assistant" && node.text && node.atMs > 0 && humanTurn) {
-      messages.push({ role: node.role, text: node.text, atMs: node.atMs });
+      turn(node, node.role, node.text);
       humanTurn = false;
     }
   }
@@ -338,7 +351,7 @@ export default defineSource({
   multiDevice: { mode: "partitioned" },
   conversational: true,
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     // The host resolves the stored cursor against this before `sync` runs,
     // so an unrecognised value is refused as unreadable rather than read as
     // "no sessions yet".
@@ -350,6 +363,7 @@ export default defineSource({
     harnessId: "pi",
     agentName: "Pi",
     projectFolderSince: 2,
+    threaded: true,
   }),
   resyncCost:
     "Your Pi session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",
@@ -384,7 +398,7 @@ export default defineSource({
         agentName: "Pi",
         roots: [{ path: root }],
         fileExtensions: [".jsonl"],
-        parserVersion: 2,
+        parserVersion: 3,
         parseSession: parsePiSession,
       },
     });
