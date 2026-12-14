@@ -237,6 +237,18 @@ test("a device waiting for approval is announced above every page, in the page f
     await expect(strip).toContainText(
       "2 devices are waiting for your approval to pair to this gateway.",
     );
+    // Measure once the page itself is in: its view loads separately and can mount after the strip.
+    // The landing page is the one that bleeds over the page padding, so wait for its hero there.
+    if (path === "/portal/") await expect(page.locator("main > .agent-page-hero")).toBeVisible();
+    await expect
+      .poll(() =>
+        strip.evaluate((node) =>
+          [...node.parentElement!.children]
+            .slice(1)
+            .some((item) => item.getBoundingClientRect().height > 0),
+        ),
+      )
+      .toBe(true);
     // It takes its own room at the top of the page: nothing after it starts above its bottom edge.
     const overlap = await strip.evaluate((node) => {
       const bottom = node.getBoundingClientRect().bottom;

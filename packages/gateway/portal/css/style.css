@@ -20534,8 +20534,9 @@ a.login-button { display: block; box-sizing: border-box; text-align: center; tex
 /* The waiting strip above every page. It is part of the page flow, so it never covers content. */
 .cloud-pairing-notice { flex: none; }
 .cloud-pairing-notice .access-pending-client { color: var(--text-primary); font-size: 13px; }
-/* The landing page bleeds over the page padding; below the strip it starts under it instead. */
-.cloud-pairing-notice + .agent-page-hero { margin-top: 0; }
+/* The landing page bleeds over the page padding; below a strip or notice it starts under it
+   instead. An empty announcement region is hidden and does not count. */
+.app-main > :not(:empty) ~ .agent-page-hero { margin-top: 0; }
 .cloud-pairing-login { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .cloud-pairing-login h2 { font-size: 1.1rem; }
 .cloud-pairing-login .btn-secondary { margin-top: 10px; }
