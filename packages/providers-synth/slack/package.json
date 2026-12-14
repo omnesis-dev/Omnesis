@@ -6,9 +6,10 @@
   "type": "module",
   "main": "src/index.ts",
   "dependencies": {
+    "@omnesis/provider-slack": "*",
     "@omnesis/providers-synth-common": "*",
     "@omnesis/source-sdk": "*",
-    "@omnesis/provider-slack": "*",
+    "@omnesis/types": "*",
     "zod": "^4.0.0"
   },
   "files": [
