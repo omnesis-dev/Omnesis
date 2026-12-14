@@ -509,6 +509,7 @@ describe("a recompile that produced a watch on items", () => {
     const pass = deferred<void>();
     const running = passes.run(() => pass.promise);
     await recompiler.tick();
+    // stability-ok: gives a wrong early action time to happen; a slow runner cannot fail the check below
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dslOf("w-1").watch.nodes[0]!.type, "the plan was swapped under a running pass").toBe(
       "source.document_event",
@@ -804,6 +805,7 @@ describe("one at a time, in the background", () => {
     for (let again = 0; again < 3; again += 1) {
       expect(await recompiler.tick()).toEqual({ started: null, notRecompilable: 0, idle: false });
     }
+    // stability-ok: gives a wrong early action time to happen; a slow runner cannot fail the check below
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(asked).toHaveLength(1);
 

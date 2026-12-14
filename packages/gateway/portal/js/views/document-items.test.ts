@@ -538,6 +538,7 @@ describe("opening at an item", () => {
     expect(host.querySelector(".doc-items-pending")!.getAttribute("role")).toBe("status");
     for (let pass = 0; pass < 40 && blocks().length < 2500; pass += 1) {
       await act(async () => {
+        // stability-ok: one step of a bounded poll that ends when every item is painted
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
     }
@@ -557,6 +558,7 @@ describe("opening at an item", () => {
     expect(scrolled).toEqual([]);
     for (let pass = 0; pass < 40 && blocks().length < 2500; pass += 1) {
       await act(async () => {
+        // stability-ok: one step of a bounded poll that ends when every item is painted
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
     }
