@@ -60,6 +60,37 @@ describe("slow-op provenance", () => {
     expect(lines[0]).not.toContain("via=");
   });
 
+  // A gateway booting on a machine with a slow disk logged writer ops at
+  // many seconds each, and the line could not say whether they were
+  // computing or waiting on a flush. The worker's own CPU time says it.
+  test("prints the CPU time a worker op used beside its exec time", () => {
+    const collector = new MetricsCollector(1_000);
+    const lines = captureWarnings(() => {
+      collector.record(
+        "tokens.ensureBootstrapToken",
+        200,
+        "writer",
+        2,
+        16_901,
+        "user",
+        "done",
+        1_400,
+        600,
+      );
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("slow-op tokens.ensureBootstrapToken exec=16901ms cpu=2ms ");
+  });
+
+  test("leaves CPU off the line when the runner does not measure it", () => {
+    const collector = new MetricsCollector(1_000);
+    const lines = captureWarnings(() => {
+      collector.record("backfill.peopleCountsRefresh", 200, "main", 0, 900, "realtime", "done");
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("cpu=");
+  });
+
   test("stays quiet for background work, which is expected to wait", () => {
     const collector = new MetricsCollector(1_000);
     const lines = captureWarnings(() => {

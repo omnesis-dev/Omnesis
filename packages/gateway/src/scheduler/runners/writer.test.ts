@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Scheduler } from "../scheduler.js";
 import { TaskExecutionError } from "../types.js";
@@ -121,6 +122,42 @@ describe("WriterTaskRunner — end-to-end with Scheduler", () => {
       { rejectedSourceIds: [], ignoredReplicaDocuments: [], suppressedDocuments: [] },
       { rejectedSourceIds: [], ignoredReplicaDocuments: [], suppressedDocuments: [] },
     ]);
+  });
+
+  // The CPU time an op reports is what tells a slow op that computes from
+  // one that waits. Measured process-wide, a writer op blocked on a lock
+  // would be charged with whatever every other thread burned meanwhile, and
+  // a wait on a slow machine would read as heavy work.
+  test("an op waiting on the write lock reports its own thread's CPU, not other threads'", async () => {
+    const holder = new Database(dbPath);
+    holder.exec("BEGIN IMMEDIATE");
+    const t: Task<unknown[], unknown> = {
+      name: "lab.initialize",
+      runner: "writer",
+      priority: "user",
+      async run(): Promise<TaskOutcome<unknown[], unknown>> {
+        throw new Error("worker tasks don't run on main");
+      },
+    };
+    const busyCpuMs = 300;
+    const pending = scheduler.enqueue(t, [{ brain: false }]);
+    try {
+      // Let the writer take the op and block on the lock, then keep this
+      // thread busy for a fixed amount of CPU while it waits.
+      await new Promise((resolve) => setImmediate(resolve));
+      const start = process.threadCpuUsage();
+      for (;;) {
+        const spent = process.threadCpuUsage(start);
+        if ((spent.user + spent.system) / 1_000 >= busyCpuMs) break;
+      }
+    } finally {
+      holder.exec("COMMIT");
+      holder.close();
+    }
+    await pending;
+    const stats = scheduler.taskStats("lab.initialize", 60);
+    expect(stats?.count).toBe(1);
+    expect(stats?.totalCpuMs).toBeLessThan(busyCpuMs / 2);
   });
 
   test("a quiet writer checkpoints what it wrote and reports it in the scheduler metrics", async () => {

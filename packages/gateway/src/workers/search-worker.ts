@@ -277,11 +277,11 @@ function answer(
     });
     return;
   }
-  const cpuBefore = process.cpuUsage();
+  const cpuBefore = process.threadCpuUsage();
   try {
     const value = run(state);
     const execMs = Date.now() - dequeueMs;
-    const cpuDelta = process.cpuUsage(cpuBefore);
+    const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
       type: "result",
       id,
@@ -295,7 +295,7 @@ function answer(
   } catch (err) {
     const error = err instanceof Error ? (err.stack ?? err.message) : String(err);
     const execMs = Date.now() - dequeueMs;
-    const cpuDelta = process.cpuUsage(cpuBefore);
+    const cpuDelta = process.threadCpuUsage(cpuBefore);
     post({
       type: "result",
       id,
