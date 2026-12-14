@@ -85,9 +85,7 @@ import {
   type WatchTrace,
 } from "./trace.js";
 import { lexicalHitOffset, scanLexical, type LexicalMatch, type LexicalScan } from "./lexical.js";
-import {
-  ITEM_CONTEXT_NOTE,
-} from "./providers.js";
+import { ITEM_CONTEXT_NOTE } from "./providers.js";
 import type { WatchValueTypes } from "../validator/diagnostics.js";
 import type { ValueType } from "../dsl/value-type.js";
 import type { QueryResult, SqlParameter } from "../universe/analytics.js";
@@ -107,7 +105,7 @@ import type {
   RecallScorer,
   ItemContextEntry,
   ItemJudgeEvidence,
-  ItemRecallRequest
+  ItemRecallRequest,
 } from "./providers.js";
 
 /**
