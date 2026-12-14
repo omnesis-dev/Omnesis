@@ -20,7 +20,14 @@ final class DocumentBodyLayoutOffsetTests: XCTestCase {
 
     private func layout(_ content: String, _ spans: [Span]) -> DocumentBodyLayout? {
         let items = spans.enumerated().map { index, span in
-            DocumentItem(id: "i\(index)", at: stamp, start: span.start, end: span.end, textRange: span.words)
+            DocumentItem(
+                id: "i\(index)",
+                at: stamp,
+                start: span.start,
+                end: span.end,
+                textRange: span.words,
+                author: ItemizedBody.maya
+            )
         }
         return DocumentBodyLayout.make(content: content, items: items, calendar: ItemizedBody.utc)
     }
@@ -45,19 +52,34 @@ final class DocumentBodyLayoutOffsetTests: XCTestCase {
             "𝒳 astral letter",
             "zero\u{200B}width",
             "line one\nline two\r\nline three",
-            "",
         ]
         let body = ItemizedBody()
         body.text("# 表題 🙂\n")
         for (index, sample) in samples.enumerated() {
-            body.text("\n").item("s\(index)", lead: "**08:16** Mäyä 🙂 مايا: ", words: sample, trail: " ✅")
+            body.text("\n").item(
+                "s\(index)",
+                lead: "**08:16** Mäyä 🙂 مايا: ",
+                words: sample,
+                trail: " ✅ שלום",
+                author: ItemizedBody.maya
+            )
         }
         let blocks = try XCTUnwrap(body.layout).blocks
         XCTAssertEqual(blocks.map { $0.words ?? "<no words>" }, samples)
         for block in blocks {
-            XCTAssertEqual(block.lead, [DocumentBodyLayout.ContextLine(kind: .plain, text: "**08:16** Mäyä 🙂 مايا")])
-            XCTAssertEqual(block.trail, [DocumentBodyLayout.ContextLine(kind: .plain, text: "✅")])
+            XCTAssertEqual(block.trail, ["✅ שלום"])
         }
+    }
+
+    func testAWholeBlockInEveryScriptComesOutAsWritten() throws {
+        let lines = ["**08:16** Mäyä 🙂: [画像: 🔑.jpg]", "**08:17** مايا: [صورة]", "👨‍👩‍👧‍👦 🇫🇷 e\u{301}", "08:18 שלום ← עולם"]
+        let body = ItemizedBody()
+        for (index, line) in lines.enumerated() {
+            body.text("\n表題 🙂\n").item("w\(index)", lead: line)
+        }
+        let layout = try XCTUnwrap(body.layout)
+        XCTAssertEqual(layout.blocks.map(\.whole), lines)
+        XCTAssertEqual(layout.texts, Array(repeating: "表題 🙂", count: lines.count))
     }
 
     func testOffsetsCountUtf16UnitsNotCharacters() throws {
@@ -68,7 +90,9 @@ final class DocumentBodyLayoutOffsetTests: XCTestCase {
         XCTAssertEqual(content.count, 6)
         let block = try XCTUnwrap(layout(content, [Span(start: 0, end: 8, words: 6 ..< 8)])?.blocks.first)
         XCTAssertEqual(block.words, "hi")
-        XCTAssertEqual(block.lead, [DocumentBodyLayout.ContextLine(kind: .plain, text: "🙂e\u{301}")])
+        // The same range for an item nobody is named for is shown whole.
+        let unnamed = DocumentItem(id: "u", at: stamp, start: 0, end: 8, textRange: 6 ..< 8)
+        XCTAssertEqual(DocumentBodyLayout.make(content: content, items: [unnamed])?.blocks.first?.whole, content)
     }
 
     func testRangesMayTouchBothEndsOfTheBody() throws {
@@ -120,7 +144,7 @@ final class DocumentBodyLayoutOffsetTests: XCTestCase {
 
     func testOneBadRangeGivesUpTheWholeLayout() {
         let body = ItemizedBody()
-        body.item("good", words: "fine").text("\n").item("also-good", words: "fine 🙂")
+        body.item("good", words: "fine", author: ItemizedBody.maya).text("\n").item("also-good", words: "fine 🙂", author: ItemizedBody.maya)
         var items = body.items
         XCTAssertNotNil(DocumentBodyLayout.make(content: body.content, items: items))
         let last = items[1]
@@ -130,7 +154,7 @@ final class DocumentBodyLayoutOffsetTests: XCTestCase {
 
     func testABodyThatChangedUnderItsItemsGivesUpOrStaysWhole() {
         let body = ItemizedBody()
-        body.item("a", lead: "**08:16** Maya: ", words: "On my way 🙂")
+        body.item("a", lead: "**08:16** Maya: ", words: "On my way 🙂", author: ItemizedBody.maya)
         XCTAssertNil(DocumentBodyLayout.make(content: String(body.content.dropLast()), items: body.items))
         XCTAssertNil(DocumentBodyLayout.make(content: "", items: body.items))
     }

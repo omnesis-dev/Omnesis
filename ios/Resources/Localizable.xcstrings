@@ -1841,6 +1841,146 @@
         }
       }
     },
+    "In reply to an earlier call": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una chiamata precedente"
+          }
+        }
+      }
+    },
+    "In reply to an earlier call in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una chiamata precedente in %@"
+          }
+        }
+      }
+    },
+    "In reply to an earlier comment": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un commento precedente"
+          }
+        }
+      }
+    },
+    "In reply to an earlier comment in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un commento precedente in %@"
+          }
+        }
+      }
+    },
+    "In reply to an earlier entry": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una voce precedente"
+          }
+        }
+      }
+    },
+    "In reply to an earlier entry in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a una voce precedente in %@"
+          }
+        }
+      }
+    },
+    "In reply to an earlier message": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un messaggio precedente"
+          }
+        }
+      }
+    },
+    "In reply to an earlier message in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un messaggio precedente in %@"
+          }
+        }
+      }
+    },
+    "In reply to an earlier turn": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un turno precedente"
+          }
+        }
+      }
+    },
+    "In reply to an earlier turn in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un turno precedente in %@"
+          }
+        }
+      }
+    },
+    "In reply to an earlier voicemail": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un messaggio vocale precedente"
+          }
+        }
+      }
+    },
+    "In reply to an earlier voicemail in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a un messaggio vocale precedente in %@"
+          }
+        }
+      }
+    },
+    "In reply to you": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a te"
+          }
+        }
+      }
+    },
+    "In reply to you in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In risposta a te in %@"
+          }
+        }
+      }
+    },
     "INTEGRATION": {
       "localizations": {
         "it": {
@@ -1861,32 +2001,12 @@
         }
       }
     },
-    "In reply to an earlier entry": {
+    "In reply to %@ in %@": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In risposta a una voce precedente"
-          }
-        }
-      }
-    },
-    "In reply to an entry in another document": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In risposta a una voce in un altro documento"
-          }
-        }
-      }
-    },
-    "In reply to an entry that is not available here": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In risposta a una voce non disponibile qui"
+            "value": "In risposta a %@ in %@"
           }
         }
       }
@@ -2391,6 +2511,16 @@
         }
       }
     },
+    "Not available here": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non disponibile qui"
+          }
+        }
+      }
+    },
     "Not compiled": {
       "localizations": {
         "it": {
@@ -2581,32 +2711,22 @@
         }
       }
     },
+    "Open this person": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri la scheda di questa persona"
+          }
+        }
+      }
+    },
     "Opens the Omnesis mobile privacy policy in your browser": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
             "value": "Apre l'informativa sulla privacy mobile di Omnesis nel browser"
-          }
-        }
-      }
-    },
-    "Opens the document that holds the original": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apre il documento che contiene l'originale"
-          }
-        }
-      }
-    },
-    "Opens this person": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apre la scheda di questa persona"
           }
         }
       }
@@ -3251,12 +3371,12 @@
         }
       }
     },
-    "Shows the original in this document": {
+    "Show the original": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra l'originale in questo documento"
+            "value": "Mostra l'originale"
           }
         }
       }

@@ -219,7 +219,7 @@ func homeTab(for target: PushTarget) -> HomeTab {
     // The fallback keeps this function total for callers predating that sheet.
     case .accessAuthorization, .pairingRequests, .deviceJoined, .tailscaleJoinRequests: .agent
     case .agentAnswer: .agent
-    case .watchFiring, .watch: .watches
+    case .watchFiring, .watchFiringItem, .watch: .watches
     case .task, .taskJournal: .tasks
     case .sourcePermission: .sources
     }

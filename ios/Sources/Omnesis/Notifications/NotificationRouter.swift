@@ -104,6 +104,10 @@ public enum PushTarget: Equatable, Sendable {
     /// watch found — an APNs body renders on a locked screen — so the tap is
     /// how a person reaches the detail, on the device that already has it.
     case watchFiring(watchId: String, firingKey: String)
+    /// A watch firing reached through one item of a document: a message in a
+    /// day of chat, say. The tap opens the document at that item, over the
+    /// firing's line of the watch's ledger.
+    case watchFiringItem(watchId: String, firingKey: String, item: DocumentRoute)
     /// A watch itself, with nothing marked on it: what the agent's card opens
     /// when it reports installing or rewriting one.
     case watch(watchId: String)
@@ -140,7 +144,7 @@ extension PushTarget {
         case .deviceJoined: "device-joined"
         case .tailscaleJoinRequests: "tailscale-join"
         case .agentAnswer: "agent-answer"
-        case .watchFiring: "watch-firing"
+        case .watchFiring, .watchFiringItem: "watch-firing"
         case .watch: "watch"
         case .task: "task"
         case .taskJournal: "task-journal"
@@ -205,6 +209,15 @@ extension PushTarget {
                   let firingKey = omnesis["firingKey"] as? String
             else {
                 return nil
+            }
+            // A payload naming half an item names none, and the tap lands
+            // where it does on a gateway that sends no item.
+            if let item = WatchFiringItemReference(docId: omnesis["docId"] as? String, itemId: omnesis["itemId"] as? String) {
+                return .watchFiringItem(
+                    watchId: watchId,
+                    firingKey: firingKey,
+                    item: DocumentRoute(documentId: item.docId, itemId: item.itemId)
+                )
             }
             return .watchFiring(watchId: watchId, firingKey: firingKey)
         }

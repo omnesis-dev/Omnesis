@@ -11,69 +11,30 @@ struct DocumentPersonRoute: Hashable, Identifiable {
     let name: String?
 }
 
-/// The words the app adds around an item: who wrote it, when, and what it answers.
-@available(iOS 17.0, *)
-enum DocumentItemText {
-    /// The name an item's author is shown under, where the app names them itself.
-    static func authorName(_ author: DocumentItemAuthor?) -> String? {
-        guard let author else { return nil }
-        if author.isSelf { return String(localized: "You") }
-        if let name = author.personName ?? author.name, !name.isEmpty { return name }
-        return author.isAgent ? String(localized: "Agent") : nil
-    }
-
-    /// A clock time, with the date in front when the time alone would not place it.
-    static func time(_ date: Date, withDay: Bool) -> String {
-        date.formatted(date: withDay ? .abbreviated : .omitted, time: .shortened)
-    }
-
-    /// Who and when, for a caption the app writes itself.
-    static func byline(for item: DocumentItem, singleDay: Bool) -> String {
-        [authorName(item.author), time(item.at, withDay: !singleDay)]
-            .compactMap { $0 }
-            .joined(separator: " · ")
-    }
-
-    /// What VoiceOver says for an item's caption: author, time and markers.
-    static func accessibilityLabel(for item: DocumentItem, singleDay: Bool) -> String {
-        var parts = [authorName(item.author), time(item.at, withDay: !singleDay)].compactMap { $0 }
-        if item.flags.contains(.edited) { parts.append(String(localized: "Edited")) }
-        if item.flags.contains(.mentionsSelf) { parts.append(String(localized: "Mentions you")) }
-        if item.isAutomated { parts.append(String(localized: "Automated")) }
-        return parts.joined(separator: ", ")
-    }
-
-    static func replyTitle(_ reply: DocumentBodyLayout.Reply, from item: DocumentItem) -> String {
-        switch reply {
-        case .here(_, let author, let at, _):
-            let sameDay = Calendar.current.isDate(at, inSameDayAs: item.at)
-            let lead = authorName(author).map { String(localized: "In reply to \($0)") }
-                ?? String(localized: "In reply to an earlier entry")
-            return "\(lead) · \(time(at, withDay: !sameDay))"
-        case .elsewhere(let route, let at):
-            let lead = route.title.flatMap { $0.isEmpty ? nil : $0 }.map { String(localized: "In reply to \($0)") }
-                ?? String(localized: "In reply to an entry in another document")
-            return at.map { "\(lead) · \(time($0, withDay: true))" } ?? lead
-        case .unavailable:
-            return String(localized: "In reply to an entry that is not available here")
-        }
-    }
-}
-
 /// The rows of an itemized body, one per segment. It is a bare `ForEach` so
 /// a lazy stack around it builds only the rows on screen, and each row's
 /// identity is its segment id, which a `ScrollViewProxy` can scroll to.
 @available(iOS 17.0, *)
 struct DocumentItemRows: View {
     let layout: DocumentBodyLayout
+    /// What the source calls one item, as the gateway serves it.
+    var noun: String?
     /// The anchor of the row to draw highlighted.
     var highlighted: String?
+    /// Where VoiceOver stands, by row anchor.
+    let focus: AccessibilityFocusState<String?>.Binding
     /// Whether rows may leave this document (people, other documents).
     var leavesDocument = true
     var onOpenPerson: (DocumentPersonRoute) -> Void = { _ in }
     var onOpenReply: (DocumentBodyLayout.Reply) -> Void = { _ in }
+    /// Told when the row at an anchor comes on or leaves the screen.
+    var onVisibility: (String, Bool) -> Void = { _, _ in }
+
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
     var body: some View {
+        let wording = DocumentItemWording(noun: noun, showsDay: !layout.singleDay, locale: locale, timeZone: timeZone)
         ForEach(layout.segments) { segment in
             switch segment {
             case .text(_, let markdown):
@@ -81,24 +42,30 @@ struct DocumentItemRows: View {
             case .item(let block):
                 DocumentItemRow(
                     block: block,
-                    singleDay: layout.singleDay,
+                    wording: wording,
                     marksOwnItems: layout.mixedAuthorship,
                     highlighted: highlighted == block.anchor,
                     leavesDocument: leavesDocument,
                     onOpenPerson: onOpenPerson,
                     onOpenReply: onOpenReply
                 )
+                .accessibilityFocused(focus, equals: block.anchor)
+                .onAppear { onVisibility(block.anchor, true) }
+                .onDisappear { onVisibility(block.anchor, false) }
             }
         }
     }
 }
 
-/// One item of a document: what the source wrote around the words as a quiet
-/// caption, the words themselves, and the markers and links the app adds.
+/// One item of a document. An item with a named author and words of its own
+/// shows a byline the app writes, the words, and what the source wrote after
+/// them; any other item shows its whole line as the source wrote it, set
+/// quietly, with the app's time beside it. VoiceOver reads a row as one
+/// element and reaches its links as actions.
 @available(iOS 17.0, *)
 struct DocumentItemRow: View {
     let block: DocumentBodyLayout.ItemBlock
-    let singleDay: Bool
+    let wording: DocumentItemWording
     /// Whether the owner's own items are set apart from the others.
     var marksOwnItems = true
     var highlighted = false
@@ -112,18 +79,25 @@ struct DocumentItemRow: View {
         block.item
     }
 
-    private var isSystem: Bool {
-        item.flags.contains(.system)
-    }
-
     private var isMarkedOwn: Bool {
-        marksOwnItems && item.isFromSelf && !isSystem
+        guard marksOwnItems, item.isFromSelf else { return false }
+        if case .words = block.content { return true }
+        return false
     }
 
     private var person: DocumentPersonRoute? {
         // The owner's own items are marked as theirs; a link to themselves adds nothing.
         guard leavesDocument, let author = item.author, !author.isSelf, let personId = author.personId else { return nil }
-        return DocumentPersonRoute(id: personId, name: author.personName ?? author.name)
+        return DocumentPersonRoute(id: personId, name: author.displayName)
+    }
+
+    /// The reply link, when following it leads somewhere from here.
+    private var followableReply: DocumentBodyLayout.Reply? {
+        switch block.reply {
+        case .here: block.reply
+        case .elsewhere: leavesDocument ? block.reply : nil
+        case .unavailable, nil: nil
+        }
     }
 
     var body: some View {
@@ -131,24 +105,20 @@ struct DocumentItemRow: View {
             if let reply = block.reply {
                 DocumentItemReplyLink(
                     reply: reply,
-                    item: item,
-                    // A quote line from the source already shows the original's words.
-                    showsExcerpt: !block.lead.contains { $0.kind == .quote },
-                    leavesDocument: leavesDocument,
+                    title: wording.replyTitle(reply, from: item),
+                    followable: followableReply != nil,
                     action: { onOpenReply(reply) }
                 )
             }
-            if let words = block.words {
-                ForEach(Array(leadAbove.enumerated()), id: \.offset) { _, line in
-                    contextLine(line)
+            switch block.content {
+            case .words(let words, let literal, let trail):
+                byline
+                wordsView(words, literal: literal)
+                ForEach(Array(trail.enumerated()), id: \.offset) { _, line in
+                    quiet(line)
                 }
-                caption
-                wordsView(words)
-                ForEach(Array(block.trail.enumerated()), id: \.offset) { _, line in
-                    contextLine(line)
-                }
-            } else if let whole = block.whole {
-                wholeView(whole)
+            case .whole(let whole):
+                wholeLine(whole)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,67 +134,69 @@ struct DocumentItemRow: View {
         .padding(.horizontal, 6)
         .background {
             RoundedRectangle(cornerRadius: 8)
-                .fill(Theme.accent.opacity(highlighted ? 0.16 : 0))
+                .fill(Theme.accent.opacity(highlighted ? 0.14 : 0))
+        }
+        .overlay {
+            // The outline marks the opened item for a reader who cannot tell the tint apart.
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Theme.accent.opacity(highlighted ? 1 : 0), lineWidth: 1.5)
         }
         .padding(.horizontal, -6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(wording.accessibilityLabel(for: block))
+        .accessibilityAddTraits(highlighted ? .isSelected : [])
+        .accessibilityActions {
+            if let person {
+                Button(String(localized: "Open this person")) { onOpenPerson(person) }
+            }
+            if let reply = followableReply {
+                Button(String(localized: "Show the original")) { onOpenReply(reply) }
+            }
+        }
     }
 
-    // MARK: - Caption
-
-    /// The source's own label line for the words, when it wrote one right
-    /// before them.
-    private var labelLine: DocumentBodyLayout.ContextLine? {
-        guard let last = block.lead.last, last.kind == .plain else { return nil }
-        return last
-    }
-
-    private var leadAbove: [DocumentBodyLayout.ContextLine] {
-        labelLine == nil ? block.lead : Array(block.lead.dropLast())
-    }
+    // MARK: - Byline
 
     @ViewBuilder
-    private var caption: some View {
-        let label = DocumentItemText.accessibilityLabel(for: item, singleDay: singleDay)
+    private var byline: some View {
         if let person {
             Button {
                 onOpenPerson(person)
             } label: {
-                captionLine(linksPerson: true)
+                bylineLine(linksPerson: true)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityHint(String(localized: "Opens this person"))
         } else {
-            captionLine(linksPerson: false)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(label)
+            bylineLine(linksPerson: false)
         }
     }
 
-    private func captionLine(linksPerson: Bool) -> some View {
+    private func bylineLine(linksPerson: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Group {
-                if let labelLine {
-                    Text(cache.inline(labelLine.text))
-                } else {
-                    Text(DocumentItemText.byline(for: item, singleDay: singleDay))
-                }
-            }
-            .scaledFont(size: 12)
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            DocumentItemMarkers(item: item, showsPersonLink: linksPerson)
+            bylineText
+                .scaledFont(size: 12)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            DocumentItemMarkers(item: item, showsEdited: wording.marksEdited(block), showsPersonLink: linksPerson)
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
     }
 
+    private var bylineText: Text {
+        let time = AttributedString(wording.time(item.at))
+        guard let author = wording.authorName(of: item) else { return Text(time) }
+        var name = AttributedString(author)
+        name.inlinePresentationIntent = .stronglyEmphasized
+        return Text(name + AttributedString(" · ") + time)
+    }
+
     // MARK: - Content
 
     @ViewBuilder
-    private func wordsView(_ words: String) -> some View {
-        if block.wordsAreLiteral {
-            Text(words)
+    private func wordsView(_ words: String, literal: Bool) -> some View {
+        if literal {
+            Text(verbatim: words)
                 .scaledFont(size: 14)
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
@@ -234,56 +206,35 @@ struct DocumentItemRow: View {
         }
     }
 
-    /// An item without words of its own: the line as the source wrote it,
-    /// with the app's markers beside it.
-    private func wholeView(_ whole: String) -> some View {
+    private func quiet(_ markdown: String) -> some View {
+        Text(cache.inline(markdown))
+            .scaledFont(size: 12)
+            .foregroundStyle(Theme.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// An item shown as the source wrote it, with the app's time beside it.
+    private func wholeLine(_ whole: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if isSystem {
-                Text(cache.inline(whole))
-                    .scaledFont(size: 12)
-                    .foregroundStyle(Theme.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                MarkdownView(text: whole)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            quiet(whole)
             if let person {
                 Button {
                     onOpenPerson(person)
                 } label: {
-                    DocumentItemMarkers(item: item, showsPersonLink: true)
+                    DocumentItemMarkers(item: item, showsEdited: false, showsPersonLink: true)
                         .frame(minWidth: 28, minHeight: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(DocumentItemText.accessibilityLabel(for: item, singleDay: singleDay))
-                .accessibilityHint(String(localized: "Opens this person"))
             } else {
-                DocumentItemMarkers(item: item, showsPersonLink: false)
+                DocumentItemMarkers(item: item, showsEdited: false, showsPersonLink: false)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func contextLine(_ line: DocumentBodyLayout.ContextLine) -> some View {
-        switch line.kind {
-        case .plain:
-            Text(cache.inline(line.text))
-                .scaledFont(size: 12)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        case .quote:
-            Text(cache.inline(line.text))
-                .scaledFont(size: 12)
-                .italic()
+            Spacer(minLength: 4)
+            Text(verbatim: wording.time(item.at))
+                .scaledFont(size: 11)
                 .foregroundStyle(Theme.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 8)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Theme.borderLight)
-                        .frame(width: 2)
-                }
+                .monospacedDigit()
+                .fixedSize()
         }
     }
 }
@@ -293,6 +244,8 @@ struct DocumentItemRow: View {
 @available(iOS 17.0, *)
 struct DocumentItemMarkers: View {
     let item: DocumentItem
+    /// Whether the app marks the edit itself; a source that wrote its own marker already shows one.
+    let showsEdited: Bool
     let showsPersonLink: Bool
 
     var body: some View {
@@ -300,7 +253,7 @@ struct DocumentItemMarkers: View {
             if item.isAutomated {
                 glyph("sparkles", tint: Theme.textMuted)
             }
-            if item.flags.contains(.edited) {
+            if showsEdited {
                 glyph("pencil", tint: Theme.textMuted)
             }
             if item.flags.contains(.mentionsSelf) {
@@ -311,7 +264,6 @@ struct DocumentItemMarkers: View {
             }
         }
         .fixedSize()
-        .accessibilityHidden(true)
     }
 
     private func glyph(_ name: String, tint: Color) -> some View {
@@ -323,55 +275,45 @@ struct DocumentItemMarkers: View {
 
 /// "In reply to …" above an item. It scrolls to a parent in this document,
 /// opens the document that holds a parent elsewhere, and is a plain label
-/// when the parent cannot be shown.
+/// when following it leads nowhere.
 @available(iOS 17.0, *)
 struct DocumentItemReplyLink: View {
     let reply: DocumentBodyLayout.Reply
-    let item: DocumentItem
-    var showsExcerpt = true
-    var leavesDocument = true
+    let title: String
+    let followable: Bool
     let action: () -> Void
 
     @State private var cache = MarkdownCache()
 
-    private var title: String {
-        DocumentItemText.replyTitle(reply, from: item)
+    private var excerpt: String? {
+        if case .here(_, _, _, let excerpt) = reply { return excerpt }
+        return nil
+    }
+
+    private var leavesDocument: Bool {
+        if case .elsewhere = reply { return followable }
+        return false
     }
 
     var body: some View {
-        switch reply {
-        case .here(_, _, _, let original):
-            let excerpt = showsExcerpt ? original : nil
-            Button(action: action) {
-                label(tint: Theme.accent, excerpt: excerpt, chevron: false)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(excerpt.map { "\(title): \($0)" } ?? title)
-            .accessibilityHint(String(localized: "Shows the original in this document"))
-        case .elsewhere where leavesDocument:
-            Button(action: action) {
-                label(tint: Theme.accent, excerpt: nil, chevron: true)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
-            .accessibilityHint(String(localized: "Opens the document that holds the original"))
-        case .elsewhere, .unavailable:
-            label(tint: Theme.textMuted, excerpt: nil, chevron: false)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(title)
+        if followable {
+            Button(action: action) { label(tint: Theme.accent) }
+                .buttonStyle(.plain)
+        } else {
+            label(tint: Theme.textMuted)
         }
     }
 
-    private func label(tint: Color, excerpt: String?, chevron: Bool) -> some View {
+    private func label(tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Image(systemName: "arrowshape.turn.up.left")
                     .scaledFont(size: 9, weight: .semibold)
-                Text(title)
+                Text(verbatim: title)
                     .scaledFont(size: 11, weight: .medium)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                if chevron {
+                if leavesDocument {
                     Image(systemName: "chevron.right")
                         .scaledFont(size: 8, weight: .semibold)
                 }
@@ -438,8 +380,9 @@ private struct DocumentItemsPreviewPage: View {
 
     var body: some View {
         NavigationStack {
-            DocumentDetailView(previewDocument: document, highlightItemId: highlightItemId)
+            DocumentDetailView(previewDocument: document, highlightItemId: highlightItemId, timeZone: PreviewMocks.itemsTimeZone)
                 .environment(AppStore.preview())
+                .environment(\.timeZone, PreviewMocks.itemsTimeZone)
         }
     }
 }

@@ -8,9 +8,9 @@ import SwiftUI
 /// Renders the same composition as `DocumentDetailView` body but
 /// against pre-loaded mock state, so the preview shows the lean
 /// document surface (header + content body + quick-facts strip).
-/// The right-rail data — people, attachments, refs — now lives in
-/// the tabbed `DocumentInspectorSheet` reached via the toolbar (i)
-/// button; that surface has its own preview.
+/// People, attachments and refs are shown by the tabbed
+/// `DocumentInspectorSheet` behind the toolbar (i) button, which has
+/// its own preview.
 @available(iOS 17.0, *)
 struct DocumentDetailPreviewWrapper: View {
     @Environment(AppStore.self) private var store

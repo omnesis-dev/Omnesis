@@ -11,10 +11,30 @@ public enum NotificationApprovalKind: String, Codable, Equatable, Sendable {
     case watch
 }
 
+/// The item a watch firing was reached through, and the document that holds
+/// it. Both ids or neither: a reference missing one, or longer than the
+/// gateway sends, names no item.
+public struct WatchFiringItemReference: Equatable, Sendable {
+    public let docId: String
+    public let itemId: String
+
+    public init?(docId: String?, itemId: String?) {
+        guard let docId, let itemId,
+              (1 ... 256).contains(docId.utf16.count),
+              (1 ... 1024).contains(itemId.utf16.count)
+        else {
+            return nil
+        }
+        self.docId = docId
+        self.itemId = itemId
+    }
+}
+
 public enum ClaimedNotificationRoute: Equatable, Sendable, Decodable {
     case agentAnswer(conversationId: String)
     case conversation(conversationId: String)
-    case watch(watchId: String, firingKey: String?, conversationId: String?)
+    /// `item` is the item the firing was reached through, where the gateway names one.
+    case watch(watchId: String, firingKey: String?, conversationId: String?, item: WatchFiringItemReference? = nil)
     case needsAuth(sourceId: String, providerId: String?)
     case privacyApproval(approvalId: String, approvalKind: NotificationApprovalKind = .answer)
     case accessAuthorization
@@ -23,7 +43,7 @@ public enum ClaimedNotificationRoute: Equatable, Sendable, Decodable {
     case unknown
 
     private enum CodingKeys: String, CodingKey {
-        case kind, conversationId, watchId, firingKey
+        case kind, conversationId, watchId, firingKey, docId, itemId
         case sourceId, providerId, approvalId, approvalKind, requestId
     }
 
@@ -48,7 +68,11 @@ public enum ClaimedNotificationRoute: Equatable, Sendable, Decodable {
                 self = .watch(
                     watchId: watchId,
                     firingKey: try? values.decodeIfPresent(String.self, forKey: .firingKey),
-                    conversationId: try? values.decodeIfPresent(String.self, forKey: .conversationId)
+                    conversationId: try? values.decodeIfPresent(String.self, forKey: .conversationId),
+                    item: WatchFiringItemReference(
+                        docId: try? values.decodeIfPresent(String.self, forKey: .docId),
+                        itemId: try? values.decodeIfPresent(String.self, forKey: .itemId)
+                    )
                 )
             } else {
                 self = .unknown
@@ -139,7 +163,7 @@ public struct ClaimedNotification: Decodable, Equatable, Sendable {
             switch (kind, route) {
             case ("agent-answer", .agentAnswer(_)),
                  ("conversation", .conversation(_)),
-                 ("watch", .watch(_, _, _)),
+                 ("watch", .watch(_, _, _, _)),
                  ("needs-auth", .needsAuth(_, _)),
                  ("privacy-approval", .privacyApproval(_, _)),
                  ("access-authorization", .accessAuthorization),
@@ -154,12 +178,19 @@ public struct ClaimedNotification: Decodable, Equatable, Sendable {
             ["kind": "agent-answer", "targetId": conversationId]
         case .conversation(let conversationId):
             ["kind": "conversation", "targetId": conversationId]
-        case .watch(let watchId, let firingKey, let conversationId):
+        case .watch(let watchId, let firingKey, let conversationId, let item):
             // A firing the agent opened a thread about lands in the thread,
             // whose opening sentence this banner is quoting. One it did not
-            // lands on the firing's line of the watch's ledger.
+            // lands on the item it was reached through, where the gateway
+            // names one, and otherwise on the firing's line of the watch's
+            // ledger.
             if let conversationId, !conversationId.isEmpty {
                 ["kind": "agent-answer", "targetId": conversationId]
+            } else if let firingKey, !firingKey.isEmpty, let item {
+                [
+                    "kind": "watch-firing", "watchId": watchId, "firingKey": firingKey,
+                    "docId": item.docId, "itemId": item.itemId,
+                ]
             } else if let firingKey, !firingKey.isEmpty {
                 ["kind": "watch-firing", "watchId": watchId, "firingKey": firingKey]
             } else {

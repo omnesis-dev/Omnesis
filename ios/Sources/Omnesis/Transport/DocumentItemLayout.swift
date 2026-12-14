@@ -7,52 +7,39 @@ import Foundation
 /// block per item, in body order. Built once per document so a reading view
 /// never slices `content` while it scrolls.
 ///
-/// Every character an item's range covers stays visible. A block separates
-/// the author's own words from what the source wrote around them (its time
-/// and name label, quote lines, media placeholders, reactions, edit markers)
-/// and shows that surrounding text as written, because how a source labels a
-/// line is its own business and differs from one source to the next.
+/// A block is shown one of two ways, decided by the item's facts alone and
+/// never by reading what the source wrote. An item with an author and words
+/// of its own shows those words under a byline the app writes; the source's
+/// label and quote lines in front of them restate that byline and the reply
+/// link, and are left out. Any other item (a system line, an attachment, a
+/// call) shows everything its range covers, as written.
 public struct DocumentBodyLayout: Sendable, Equatable {
-    /// How a line the source wrote around an item's words is set.
-    public enum ContextKind: Sendable, Equatable {
-        case plain
-        /// A Markdown quote line, without its `>` marker.
-        case quote
-    }
-
-    /// One line the source wrote around an item's words.
-    public struct ContextLine: Sendable, Equatable {
-        public let kind: ContextKind
-        /// Inline Markdown.
-        public let text: String
-    }
-
     /// What an item answers, resolved against this document.
     public enum Reply: Sendable, Equatable {
-        /// The parent is `anchor` in this document.
-        case here(anchor: String, author: DocumentItemAuthor?, at: Date, excerpt: String?)
+        /// The parent is `anchor` in this document. `author` is the parent
+        /// item's own; `authorName` is the gateway's name for its writer.
+        case here(anchor: String, author: DocumentItemAuthor?, authorName: String?, excerpt: String?)
         /// The parent is an item of another readable document.
-        case elsewhere(route: DocumentRoute, at: Date?)
+        case elsewhere(route: DocumentRoute, authorName: String?)
         /// The parent is not in this document and no readable document holds it.
         case unavailable
+    }
+
+    /// What a block shows.
+    public enum Content: Sendable, Equatable {
+        /// The author's own words, as Markdown unless `literal` (the source
+        /// put them inside a code fence), then each non-empty line the source
+        /// wrote after them (an edit marker, reactions, attachments).
+        case words(String, literal: Bool, trail: [String])
+        /// Everything the item's range covers, as inline Markdown.
+        case whole(String)
     }
 
     public struct ItemBlock: Sendable, Equatable {
         public let item: DocumentItem
         /// The scroll target of this block, unique within the layout.
         public let anchor: String
-        /// What the source wrote before the words.
-        public let lead: [ContextLine]
-        /// The author's own words, as Markdown unless `wordsAreLiteral`.
-        /// Nil for an item without a text range.
-        public let words: String?
-        /// The source put the words inside a code fence: they are shown as
-        /// written, never interpreted as Markdown.
-        public let wordsAreLiteral: Bool
-        /// What the source wrote after the words.
-        public let trail: [ContextLine]
-        /// The whole range of an item without a text range, as Markdown.
-        public let whole: String?
+        public let content: Content
         public let reply: Reply?
     }
 
@@ -99,17 +86,28 @@ public struct DocumentBodyLayout: Sendable, Equatable {
         for item in items {
             guard item.start >= cursor.offset, item.end >= item.start else { return nil }
             guard let gap = cursor.advance(to: item.start) else { return nil }
+            let start = cursor.position
             var before: Substring?
             var words: Substring?
+            var wordsStartLine = true
             if let range = item.textRange {
                 guard range.lowerBound >= item.start, range.upperBound <= item.end else { return nil }
-                guard let lead = cursor.advance(to: range.lowerBound),
-                      let text = cursor.advance(to: range.upperBound) else { return nil }
+                guard let lead = cursor.advance(to: range.lowerBound) else { return nil }
+                wordsStartLine = cursor.isAtLineStart
+                guard let text = cursor.advance(to: range.upperBound) else { return nil }
                 before = lead
                 words = text
             }
             guard let rest = cursor.advance(to: item.end) else { return nil }
-            pieces.append(Piece(item: item, gap: gap, lead: before, words: words, rest: rest))
+            pieces.append(Piece(
+                item: item,
+                gap: gap,
+                whole: cursor.text(since: start),
+                lead: before,
+                words: words,
+                rest: rest,
+                wordsStartLine: wordsStartLine
+            ))
         }
         return assemble(pieces, tail: cursor.remainder, calendar: calendar)
     }
@@ -118,10 +116,23 @@ public struct DocumentBodyLayout: Sendable, Equatable {
         let item: DocumentItem
         /// The text between the previous item and this one.
         let gap: Substring
+        /// Everything the item's range covers.
+        let whole: Substring
+        /// Before the words. Nil for an item without a text range.
         let lead: Substring?
         let words: Substring?
-        /// After the words; the whole range when the item has no words.
+        /// After the words; the whole range when the item has no text range.
         let rest: Substring
+
+        /// Whether the words start a line of the body. Words that start
+        /// partway through one are inline text, whatever they open with.
+        let wordsStartLine: Bool
+
+        /// The words, when the item has some of its author's own.
+        var ownWords: Substring? {
+            guard let words, !words.isEmpty else { return nil }
+            return words
+        }
     }
 
     private static func assemble(_ pieces: [Piece], tail: Substring, calendar: Calendar) -> DocumentBodyLayout {
@@ -147,23 +158,26 @@ public struct DocumentBodyLayout: Sendable, Equatable {
         segments.reserveCapacity(pieces.count * 2 + 1)
         for (index, piece) in pieces.enumerated() {
             appendText(piece.gap, id: "text:\(index)", to: &segments)
-            guard piece.item.end > piece.item.start else { continue }
+            guard let content = content(of: piece) else { continue }
             let reply = piece.item.parent.map { parent -> Reply in
                 if let documentId = parent.documentId {
                     return .elsewhere(
                         route: DocumentRoute(documentId: documentId, itemId: parent.id, title: parent.title),
-                        at: parent.at
+                        authorName: parent.authorName
                     )
                 }
-                guard let target = firstByItemId[parent.id], let anchor = anchors[parent.id] else { return .unavailable }
+                // An item that names itself as its parent answers nothing this document shows.
+                guard parent.id != piece.item.id, let target = firstByItemId[parent.id], let anchor = anchors[parent.id] else {
+                    return .unavailable
+                }
                 return .here(
                     anchor: anchor,
                     author: target.item.author,
-                    at: target.item.at,
-                    excerpt: target.words.flatMap(excerpt(of:))
+                    authorName: parent.authorName,
+                    excerpt: target.ownWords.flatMap(excerpt(of:))
                 )
             }
-            segments.append(.item(block(for: piece, anchor: anchorOfPiece[index], reply: reply)))
+            segments.append(.item(ItemBlock(item: piece.item, anchor: anchorOfPiece[index], content: content, reply: reply)))
         }
         appendText(tail, id: "text:\(pieces.count)", to: &segments)
 
@@ -182,100 +196,104 @@ public struct DocumentBodyLayout: Sendable, Equatable {
         segments.append(.text(id: id, markdown: trimmed))
     }
 
-    private static func block(for piece: Piece, anchor: String, reply: Reply?) -> ItemBlock {
-        guard let lead = piece.lead, let words = piece.words else {
-            return ItemBlock(
-                item: piece.item,
-                anchor: anchor,
-                lead: [],
-                words: nil,
-                wordsAreLiteral: false,
-                trail: [],
-                whole: withoutListMarker(piece.rest.trimmingCharacters(in: .whitespacesAndNewlines)),
-                reply: reply
-            )
+    /// What the row of `piece` shows, or nil when its range holds nothing to show.
+    private static func content(of piece: Piece) -> Content? {
+        guard piece.item.hasAuthor, let lead = piece.lead, let words = piece.ownWords else {
+            let whole = rowMarkdown(piece.whole)
+            return whole.isEmpty ? nil : .whole(whole)
         }
-        var leadLines = lines(of: lead)
-        var trailLines = lines(of: piece.rest)
-        var literal = false
-        if let openerIndex = leadLines.lastIndex(where: { !isBlank($0) }),
-           let opener = fence(of: leadLines[openerIndex]),
-           let closerIndex = trailLines.firstIndex(where: { !isBlank($0) }),
-           let closer = fence(of: trailLines[closerIndex]),
-           closer.first == opener.first, closer.count >= opener.count {
-            literal = true
-            leadLines.remove(at: openerIndex)
-            trailLines.remove(at: closerIndex)
+        if let afterFence = textAfterClosingFence(lead: lead, rest: piece.rest) {
+            return .words(String(words), literal: true, trail: trailLines(afterFence))
         }
-        return ItemBlock(
-            item: piece.item,
-            anchor: anchor,
-            lead: contextLines(leadLines),
-            words: String(words),
-            wordsAreLiteral: literal,
-            trail: contextLines(trailLines),
-            whole: nil,
-            reply: reply
+        return .words(
+            piece.wordsStartLine ? String(words) : asInlineStart(words),
+            literal: false,
+            trail: trailLines(piece.rest)
         )
     }
 
-    private static func isBlank(_ line: Substring) -> Bool {
-        line.allSatisfy(\.isWhitespace)
+    private static func trailLines(_ text: Substring) -> [String] {
+        lines(of: text).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     private static func lines(of text: Substring) -> [Substring] {
         text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     }
 
-    /// The run of backticks or tildes that makes `line` a code-fence line.
-    private static func fence(of line: Substring) -> Substring? {
-        let trimmed = line.drop(while: { $0 == " " })
-        guard let marker = trimmed.first, marker == "`" || marker == "~" else { return nil }
-        let run = trimmed.prefix(while: { $0 == marker })
-        guard run.count >= 3, !trimmed.dropFirst(run.count).contains(marker) else { return nil }
-        return run
+    /// When `lead` ends with a line that opens a Markdown code fence and
+    /// `rest` starts with the line that closes it, what follows that closing
+    /// line; otherwise nil. Words inside a fence are literal text.
+    private static func textAfterClosingFence(lead: Substring, rest: Substring) -> Substring? {
+        guard lead.last == "\n" else { return nil }
+        let opening = lead.dropLast().split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" }).last ?? ""
+        guard let opener = fenceRun(of: opening), !opening.dropFirst(indent(of: opening) + opener.count).contains("`"),
+              rest.first == "\n" else { return nil }
+        let afterBreak = rest.dropFirst()
+        let closing = afterBreak.prefix(while: { $0 != "\n" })
+        guard let closer = fenceRun(of: closing), closer.first == opener.first, closer.count >= opener.count,
+              closing.dropFirst(indent(of: closing) + closer.count).allSatisfy({ $0 == " " || $0 == "\t" }) else { return nil }
+        return afterBreak.dropFirst(closing.count)
     }
 
-    /// Reads lines as inline Markdown: a heading or quote marker says how the
-    /// source set the line, and is not part of its text.
-    private static func contextLines(_ lines: [Substring]) -> [ContextLine] {
-        lines.compactMap { line in
-            var text = Substring(line.trimmingCharacters(in: .whitespaces))
-            var kind = ContextKind.plain
-            if text.hasPrefix(">") {
-                kind = .quote
-                text = text.dropFirst().drop(while: { $0 == " " })
-            } else {
-                let hashes = text.prefix(while: { $0 == "#" })
-                if (1 ... 6).contains(hashes.count), text.dropFirst(hashes.count).first == " " {
-                    text = text.dropFirst(hashes.count).drop(while: { $0 == " " })
-                }
-            }
-            if kind == .plain, text.hasSuffix(":") {
-                text = text.dropLast()
-            }
-            let shown = text.trimmingCharacters(in: .whitespaces)
-            return shown.isEmpty ? nil : ContextLine(kind: kind, text: shown)
+    private static func indent(of line: Substring) -> Int {
+        line.prefix(while: { $0 == " " }).count
+    }
+
+    /// The run of three or more backticks or tildes `line` starts with, after
+    /// at most three spaces.
+    private static func fenceRun(of line: Substring) -> Substring? {
+        guard indent(of: line) <= 3 else { return nil }
+        let text = line.dropFirst(indent(of: line))
+        guard let marker = text.first, marker == "`" || marker == "~" else { return nil }
+        let run = text.prefix(while: { $0 == marker })
+        return run.count >= 3 ? run : nil
+    }
+
+    /// Keeps the first line of `words` a paragraph when Markdown would read
+    /// its opening characters as a heading, a quote or a list.
+    private static func asInlineStart(_ words: Substring) -> String {
+        let text = words.drop(while: { $0 == " " || $0 == "\t" })
+        let isBreak: (Character?) -> Bool = { $0 == nil || $0 == " " || $0 == "\t" || $0?.isNewline == true }
+        let hashes = text.prefix(while: { $0 == "#" }).count
+        if (1 ... 6).contains(hashes), isBreak(text.dropFirst(hashes).first) { return "\\" + text }
+        if text.first == ">" { return "\\" + text }
+        if let first = text.first, "-+*".contains(first), isBreak(text.dropFirst().first) { return "\\" + text }
+        let digits = text.prefix(while: { $0.isASCII && $0.isNumber })
+        let afterDigits = text.dropFirst(digits.count)
+        if (1 ... 9).contains(digits.count), let mark = afterDigits.first, mark == "." || mark == ")",
+           isBreak(afterDigits.dropFirst().first) {
+            return String(digits) + "\\" + afterDigits
         }
+        return String(text)
     }
 
-    /// A one-line item is its own row, so a list marker in front of it has
-    /// nothing left to say.
-    private static func withoutListMarker(_ text: String) -> String {
-        guard !text.contains(where: \.isNewline) else { return text }
-        for marker in ["- ", "* ", "+ "] where text.hasPrefix(marker) {
-            return String(text.dropFirst(marker.count))
+    /// A whole range as the inline Markdown of one row. A heading marker says
+    /// how a line is set and the list marker of a single line says it is a
+    /// row; neither is part of the text, and inline Markdown would print both.
+    private static func rowMarkdown(_ text: Substring) -> String {
+        let kept = lines(of: text)
+            .map { line -> Substring in
+                let hashes = line.prefix(while: { $0 == "#" })
+                guard (1 ... 6).contains(hashes.count), line.dropFirst(hashes.count).first == " " else { return line }
+                return line.dropFirst(hashes.count).drop(while: { $0 == " " })
+            }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kept.contains(where: \.isNewline) else { return kept }
+        for marker in ["- ", "* ", "+ "] where kept.hasPrefix(marker) {
+            return String(kept.dropFirst(marker.count))
         }
-        return text
+        return kept
     }
 
-    private static let excerptLength = 80
+    private static let excerptLength = 140
 
+    /// The words on one line, cut to `excerptLength` characters.
     private static func excerpt(of words: Substring) -> String? {
-        guard let line = lines(of: words)
-            .map({ $0.trimmingCharacters(in: .whitespaces) })
-            .first(where: { !$0.isEmpty }) else { return nil }
-        return line.count > excerptLength ? String(line.prefix(excerptLength)) + "…" : line
+        let line = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !line.isEmpty else { return nil }
+        guard line.count > excerptLength else { return line }
+        return line.prefix(excerptLength).trimmingCharacters(in: .whitespaces) + "…"
     }
 }
 
@@ -283,6 +301,11 @@ extension DocumentItem {
     /// The owner wrote this item.
     public var isFromSelf: Bool {
         author?.isSelf == true || flags.contains(.fromSelf)
+    }
+
+    /// The item states who wrote it: the owner, or any author the source names.
+    public var hasAuthor: Bool {
+        author != nil || isFromSelf
     }
 
     /// An agent, bot or integration wrote this item.
@@ -308,6 +331,21 @@ private struct Cursor {
 
     var remainder: Substring {
         content[index...]
+    }
+
+    /// Where the walk stands.
+    var position: String.Index {
+        index
+    }
+
+    /// Whether the walk stands at the start of the body or right after a line break.
+    var isAtLineStart: Bool {
+        index == content.startIndex || content[content.index(before: index)].isNewline
+    }
+
+    /// The text walked over since `start`, a position this cursor handed out.
+    func text(since start: String.Index) -> Substring {
+        content[start ..< index]
     }
 
     mutating func advance(to target: Int) -> Substring? {

@@ -10,9 +10,16 @@ import XCTest
 extension PreviewSnapshotTests {
     private func itemsPage(_ document: DocumentDetail, highlight: String? = nil, readOnly: Bool = false) -> some View {
         NavigationStack {
-            DocumentDetailView(previewDocument: document, readOnly: readOnly, highlightItemId: highlight)
+            DocumentDetailView(
+                previewDocument: document,
+                readOnly: readOnly,
+                highlightItemId: highlight,
+                timeZone: PreviewMocks.itemsTimeZone
+            )
         }
         .environment(AppStore.preview())
+        .environment(\.timeZone, PreviewMocks.itemsTimeZone)
+        .environment(\.locale, Locale(identifier: "en_US"))
     }
 
     func testDocumentItemsChatDay() throws {
@@ -21,6 +28,9 @@ extension PreviewSnapshotTests {
             items: PreviewMocks.itemsChatDay.items
         ))
         XCTAssertEqual(layout.blocks.count, 9)
+        // The system line and the attachment keep their whole block; every other message has a byline.
+        XCTAssertEqual(layout.blocks.filter { $0.whole != nil }.map(\.item.id), ["chat-1", "chat-7"])
+        XCTAssertEqual(PreviewMocks.itemsChatDay.itemNoun, "message")
         snapshot(itemsPage(PreviewMocks.itemsChatDay), name: "31a-document-items-chat", size: CGSize(width: 393, height: 1000))
     }
 

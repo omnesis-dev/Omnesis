@@ -908,6 +908,8 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
     /// The items the document declares, in body order, with ranges into
     /// `content`. Nil on older gateways and for a document without items.
     public let items: [DocumentItem]?
+    /// What the source calls one item ("message", "call"). Nil when the gateway names none.
+    public let itemNoun: String?
     /// The document's place among the parts of a split whole, when it is one.
     public let continuation: DocumentContinuation?
 
@@ -927,6 +929,7 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         case isInternal = "internal"
         case preview
         case items
+        case itemNoun
         case continuation
     }
 
@@ -965,6 +968,7 @@ public struct DocumentDetail: Decodable, Identifiable, Sendable {
         self.isInternal = try container.decodeIfPresent(Bool.self, forKey: .isInternal) ?? false
         self.preview = container.decodeDocumentPreview(forKey: .preview)
         self.items = container.decodeDocumentItems(forKey: .items)
+        self.itemNoun = container.lenient(String.self, forKey: .itemNoun).flatMap { $0.isEmpty ? nil : $0 }
         self.continuation = container.lenient(DocumentContinuation.self, forKey: .continuation)
     }
 

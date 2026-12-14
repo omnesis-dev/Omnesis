@@ -39,7 +39,7 @@ final class DocumentItemsDecodeTests: XCTestCase {
         [{"id":"m1","at":"2026-03-14T08:16:00.000Z","start":0,"end":25,"textStart":16,"textEnd":25,
           "flags":["edited","mentionsSelf","repliesToSelf","fromSelf","automated","system"],
           "author":{"name":"Maya","personId":"p-1","personName":"Maya Reeves","isSelf":true,"kind":"agent"},
-          "parent":{"id":"m0","documentId":"doc-0","title":"Yesterday","at":"2026-03-13T21:00:00Z"}}]
+          "parent":{"id":"m0","documentId":"doc-0","title":"Yesterday","at":"2026-03-13T21:00:00Z","authorName":"David Lin"}}]
         """))
         XCTAssertEqual(decoded, [DocumentItem(
             id: "m1",
@@ -53,7 +53,8 @@ final class DocumentItemsDecodeTests: XCTestCase {
                 id: "m0",
                 documentId: "doc-0",
                 title: "Yesterday",
-                at: Date(timeIntervalSince1970: 1_773_435_600)
+                at: Date(timeIntervalSince1970: 1_773_435_600),
+                authorName: "David Lin"
             )
         )])
     }
@@ -114,9 +115,12 @@ final class DocumentItemsDecodeTests: XCTestCase {
         [{"id":"a","at":"2026-03-14T08:16:00Z","start":0,"end":5,"flags":"edited","author":"Maya","parent":"m0"},
          {"id":"b","at":"2026-03-14T08:16:00Z","start":5,"end":9,"author":{"name":7,"personId":null,"isSelf":"yes"},
           "parent":{"documentId":"doc-0"}},
-         {"id":"c","at":"2026-03-14T08:16:00Z","start":9,"end":9,"parent":{"id":"m0","at":"long ago","title":3}}]
+         {"id":"c","at":"2026-03-14T08:16:00Z","start":9,"end":9,
+          "parent":{"id":"m0","at":"long ago","title":3,"authorName":["Maya"]}},
+         {"id":"d","at":"2026-03-14T08:16:00Z","start":9,"end":9,"parent":{"id":"m0","authorName":""}}]
         """))
-        XCTAssertEqual(decoded.count, 3)
+        XCTAssertEqual(decoded.count, 4)
+        XCTAssertEqual(decoded[3].parent, DocumentItemParent(id: "m0"))
         XCTAssertEqual(decoded[0].flags, [])
         XCTAssertNil(decoded[0].author)
         XCTAssertNil(decoded[0].parent)
@@ -147,6 +151,36 @@ final class DocumentItemsDecodeTests: XCTestCase {
         XCTAssertTrue(agent.isAutomated)
         XCTAssertTrue(bot.isAutomated)
         XCTAssertFalse(byAuthor.isAutomated)
+    }
+
+    func testAnAuthorGoesByTheSourceNameThenTheResolvedPerson() {
+        XCTAssertEqual(DocumentItemAuthor(name: "Maya", personName: "Maya Reeves").displayName, "Maya")
+        XCTAssertEqual(DocumentItemAuthor(name: "", personName: "Maya Reeves").displayName, "Maya Reeves")
+        XCTAssertEqual(DocumentItemAuthor(personName: "Maya Reeves").displayName, "Maya Reeves")
+        XCTAssertNil(DocumentItemAuthor(name: "", personName: "").displayName)
+        XCTAssertNil(DocumentItemAuthor(isSelf: true).displayName)
+        let named = DocumentItem(id: "a", at: instant, start: 0, end: 1, author: DocumentItemAuthor(name: "Maya"))
+        let unnamed = DocumentItem(id: "b", at: instant, start: 0, end: 1, author: DocumentItemAuthor())
+        let own = DocumentItem(id: "c", at: instant, start: 0, end: 1, flags: [.fromSelf])
+        let agent = DocumentItem(id: "d", at: instant, start: 0, end: 1, author: DocumentItemAuthor(isAgent: true))
+        let nobody = DocumentItem(id: "e", at: instant, start: 0, end: 1)
+        XCTAssertEqual([named, unnamed, own, agent, nobody].map(\.hasAuthor), [true, true, true, true, false])
+    }
+
+    // MARK: - Item noun
+
+    func testDecodesTheItemNounWhenServed() throws {
+        XCTAssertEqual(try document(#","itemNoun":"message""#).itemNoun, "message")
+        XCTAssertEqual(try document(#","items":[],"itemNoun":"コメント""#).itemNoun, "コメント")
+    }
+
+    func testAMissingOrMalformedItemNounReadsAsAbsentAndTheDocumentStillDecodes() throws {
+        XCTAssertNil(try document().itemNoun)
+        for json in ["\"\"", "7", "null", "[\"message\"]", "{\"one\":\"message\"}"] {
+            let doc = try document(",\"itemNoun\":\(json)")
+            XCTAssertNil(doc.itemNoun, json)
+            XCTAssertEqual(doc.id, "doc-1")
+        }
     }
 
     // MARK: - Continuation

@@ -50,6 +50,7 @@ struct ItemizedDocumentMock {
         title: String,
         documentType: String,
         internalSource: Bool = false,
+        itemNoun: String? = "message",
         continuation: [String: Any]? = nil
     )
         -> DocumentDetail {
@@ -66,6 +67,7 @@ struct ItemizedDocumentMock {
             "internal": internalSource,
             "items": items,
         ]
+        if let itemNoun { fields["itemNoun"] = itemNoun }
         if let continuation { fields["continuation"] = continuation }
         guard let data = try? JSONSerialization.data(withJSONObject: fields),
               let document = try? JSONDecoder().decode(DocumentDetail.self, from: data) else {
@@ -95,6 +97,10 @@ extension PreviewMocks {
     private static var owner: [String: Any] {
         ["name": "You", "isSelf": true, "personId": "person-self", "personName": "Jamie Lopez"]
     }
+
+    /// The zone the previews read item times in, so a rendering does not
+    /// depend on where it was made.
+    static let itemsTimeZone = TimeZone(identifier: "UTC") ?? .gmt
 
     /// The message the "opened at an item" preview highlights.
     static let itemsChatFocusId = "chat-4"
@@ -128,7 +134,7 @@ extension PreviewMocks {
             words: "Yes — I'll bring the floor plan and the lighting list.",
             flags: ["fromSelf"],
             author: owner,
-            parent: ["id": "chat-2"]
+            parent: ["id": "chat-2", "authorName": "Maya"]
         )
         mock.append("\n")
         mock.item(
@@ -138,7 +144,7 @@ extension PreviewMocks {
             words: "@Jamie can you also bring the spare keys? 🔑",
             flags: ["mentionsSelf", "repliesToSelf"],
             author: david,
-            parent: ["id": "chat-3"]
+            parent: ["id": "chat-3", "authorName": "You"]
         )
         mock.append("\n")
         mock.item(
@@ -149,7 +155,7 @@ extension PreviewMocks {
             trail: " _(edited)_ [👍 2]",
             flags: ["edited"],
             author: maya,
-            parent: ["id": "chat-4"]
+            parent: ["id": "chat-4", "authorName": "David Lin"]
         )
         mock.append("\n")
         mock.item(
@@ -188,7 +194,7 @@ extension PreviewMocks {
         )
     }()
 
-    /// A day of notes: every entry under the heading its source wrote for it.
+    /// A day of notes, each under a heading its source wrote for it.
     static let itemsNotesDay: DocumentDetail = {
         var mock = ItemizedDocumentMock()
         mock.item(
@@ -222,7 +228,8 @@ extension PreviewMocks {
             sourceId: notesSourceId,
             title: "Notes — 2026-03-14",
             documentType: "note",
-            internalSource: true
+            internalSource: true,
+            itemNoun: "note"
         )
     }()
 
@@ -247,20 +254,21 @@ extension PreviewMocks {
             id: "items-call-log",
             sourceId: "apple-call-log:local",
             title: "Calls — 2026-03-14",
-            documentType: "activity"
+            documentType: "activity",
+            itemNoun: "call"
         )
     }()
 
-    /// Turns of an agent conversation, each inside the code fence its source
-    /// wraps a turn in.
+    /// Turns of an agent conversation that runs past midnight, each inside
+    /// the code fence its source wraps a turn in.
     static let itemsAgentConversation: DocumentDetail = {
         var mock = ItemizedDocumentMock()
         mock.append("# Planning the load-in")
         mock.append("\n\n")
         mock.item(
             "turn-1",
-            at: "2026-03-14T08:16:00Z",
-            lead: "**08:16 · You**\n\n```text\n",
+            at: "2026-03-14T23:58:00Z",
+            lead: "**23:58 · You**\n\n```text\n",
             words: "Draft a load-in checklist for Riverside Estate.\nKeep it under ten lines and use `- [ ]` boxes.",
             trail: "\n```",
             flags: ["fromSelf"],
@@ -269,19 +277,20 @@ extension PreviewMocks {
         mock.append("\n\n")
         mock.item(
             "turn-2",
-            at: "2026-03-14T08:17:00Z",
-            lead: "**08:17 · Agent (Studio assistant)**\n\n```text\n",
+            at: "2026-03-15T00:01:00Z",
+            lead: "**00:01 · Agent (Studio assistant)**\n\n```text\n",
             words: "- [ ] Confirm gate code with the venue\n- [ ] Stage plot printed ×3\n- [ ] Power: two 32A feeds, **not** shared",
             trail: "\n```",
             flags: ["automated"],
             author: ["name": "Studio assistant", "kind": "agent"],
-            parent: ["id": "turn-1"]
+            parent: ["id": "turn-1", "authorName": "You"]
         )
         return mock.document(
             id: "items-agent-conversation",
             sourceId: "claude-code:studio-laptop",
             title: "Planning the load-in",
-            documentType: "conversation"
+            documentType: "conversation",
+            itemNoun: "turn"
         )
     }()
 
@@ -302,6 +311,7 @@ extension PreviewMocks {
                 "documentId": "items-chat-day",
                 "title": "Studio Northstar crew — 2026-03-14",
                 "at": "2026-03-14T08:21:00Z",
+                "authorName": "David Lin",
             ]
         )
         mock.append("\n")
@@ -312,7 +322,7 @@ extension PreviewMocks {
             words: "Great, one less thing to chase.",
             flags: ["fromSelf"],
             author: owner,
-            parent: ["id": "next-1"]
+            parent: ["id": "next-1", "authorName": "David Lin"]
         )
         mock.append("\n")
         return mock.document(
@@ -342,7 +352,7 @@ extension PreviewMocks {
             lead: "**13:05** Sarah Mendez: ",
             words: "Noted. I'll tell the caterers.",
             author: sarah,
-            parent: ["id": "split-1"]
+            parent: ["id": "split-1", "authorName": "Maya"]
         )
         mock.append("\n")
         return mock.document(

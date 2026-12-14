@@ -10,6 +10,11 @@ func documentInspectionURLAction(readOnly: Bool, original: OpenURLAction) -> Ope
     readOnly ? OpenURLAction { _ in .discarded } : original
 }
 
+/// The anchors of the item rows a document screen currently shows.
+final class DocumentRowsOnScreen {
+    var anchors: Set<String> = []
+}
+
 /// Single-document view shown when the user taps a search result or a
 /// recent-document row. Loads the full doc + people + attachments via
 /// the SearchClient, renders the body, and offers tap-through to the
@@ -35,6 +40,12 @@ struct DocumentDetailView: View {
     var focusItemId: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.timeZone) private var timeZone
+    /// The item row VoiceOver stands on, by anchor.
+    @AccessibilityFocusState private var focusedAnchor: String?
+    /// The item rows on screen. Kept outside the view's state so a row
+    /// scrolling into view redraws nothing.
+    @State private var rowsOnScreen = DocumentRowsOnScreen()
 
     @State private var doc: DocumentDetail?
     /// The body cut along the document's items; nil renders the body whole.
@@ -112,14 +123,19 @@ struct DocumentDetailView: View {
             .onChange(of: reveal?.count) {
                 guard let anchor = reveal?.anchor else { return }
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
-                    proxy.scrollTo(anchor, anchor: .center)
+                    // A row the reader can already see stays where it is.
+                    if !rowsOnScreen.anchors.contains(anchor) { proxy.scrollTo(anchor, anchor: .center) }
                     highlightedAnchor = anchor
                 }
             }
         }
         .task(id: reveal?.count) {
-            guard reveal != nil else { return }
-            try? await Task.sleep(for: .seconds(2))
+            guard let anchor = reveal?.anchor else { return }
+            // VoiceOver can stand on the row only once the scroll has built it.
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            focusedAnchor = anchor
+            try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) { highlightedAnchor = nil }
         }
@@ -402,7 +418,12 @@ struct DocumentDetailView: View {
             MarkdownView(text: doc.content)
         }
     }
+}
 
+// MARK: - Items
+
+@available(iOS 17.0, *)
+extension DocumentDetailView {
     /// The page's sections. An itemized body puts one row per item straight
     /// into a lazy stack, so a day of thousands of items builds only the rows
     /// on screen; every other page keeps the eager stack.
@@ -421,10 +442,15 @@ struct DocumentDetailView: View {
         FlatSectionHeader(title: "Content")
         DocumentItemRows(
             layout: layout,
+            noun: doc.itemNoun,
             highlighted: highlightedAnchor,
+            focus: $focusedAnchor,
             leavesDocument: !readOnly,
             onOpenPerson: { pushedPerson = $0 },
-            onOpenReply: openReply
+            onOpenReply: openReply,
+            onVisibility: { [rowsOnScreen] anchor, visible in
+                if visible { rowsOnScreen.anchors.insert(anchor) } else { rowsOnScreen.anchors.remove(anchor) }
+            }
         )
         continuationBar(doc: doc)
     }
@@ -449,6 +475,13 @@ struct DocumentDetailView: View {
     private func revealRow(_ anchor: String) {
         reveal = (anchor, (reveal?.count ?? 0) + 1)
     }
+
+    /// The calendar that says which day an item falls on: the reader's own, in `timeZone`.
+    private func itemCalendar(in timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        return calendar
+    }
 }
 
 // MARK: - Network
@@ -468,8 +501,9 @@ extension DocumentDetailView {
             // any secondary call fails we still show the body — the
             // refs/people/attachments rows just don't render.
             let fetchedDoc = try await client.getDocument(id: documentId)
+            let calendar = itemCalendar(in: timeZone)
             let layout = await Task.detached {
-                DocumentBodyLayout.make(content: fetchedDoc.content, items: fetchedDoc.items)
+                DocumentBodyLayout.make(content: fetchedDoc.content, items: fetchedDoc.items, calendar: calendar)
             }.value
             bodyLayout = layout
             doc = fetchedDoc
@@ -636,9 +670,11 @@ extension DocumentDetailView {
 #if DEBUG
 @available(iOS 17.0, *)
 extension DocumentDetailView {
-    init(previewDocument: DocumentDetail, readOnly: Bool = false, highlightItemId: String? = nil) {
+    init(previewDocument: DocumentDetail, readOnly: Bool = false, highlightItemId: String? = nil, timeZone: TimeZone = .current) {
         self.init(documentId: previewDocument.id, presetTitle: previewDocument.title, readOnly: readOnly)
-        let layout = DocumentBodyLayout.make(content: previewDocument.content, items: previewDocument.items)
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        let layout = DocumentBodyLayout.make(content: previewDocument.content, items: previewDocument.items, calendar: calendar)
         _doc = State(initialValue: previewDocument)
         _bodyLayout = State(initialValue: layout)
         _highlightedAnchor = State(initialValue: highlightItemId.flatMap { layout?.anchor(forItem: $0) })

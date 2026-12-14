@@ -92,6 +92,8 @@ struct WatchesView: View {
             }
         case .compiling(let request):
             WatchCompilingView(request: request) { await settle(request) }
+        case .document(let route):
+            DocumentDetailView(documentId: route.documentId, presetTitle: route.title, focusItemId: route.itemId)
         }
     }
 
@@ -136,6 +138,17 @@ struct WatchesView: View {
                     watchId: watchId,
                     firingSeq: WatchFiringKey.seq(in: firingKey, forWatch: watchId)
                 ),
+            ]
+        case .watchFiringItem(let watchId, let firingKey, let item):
+            router.consume()
+            // The item is what the banner was about, so it is what opens; the
+            // firing's line sits behind it, one step back.
+            path = [
+                .watch(
+                    watchId: watchId,
+                    firingSeq: WatchFiringKey.seq(in: firingKey, forWatch: watchId)
+                ),
+                .document(item),
             ]
         case .privacyApproval, .accessAuthorization, .pairingRequests, .deviceJoined, .tailscaleJoinRequests, .agentAnswer,
              .sourcePermission, .task, .taskJournal:
@@ -241,6 +254,8 @@ enum WatchesRoute: Hashable {
     /// An agent's request that is not a watch: still compiling, followed
     /// live, or ended without one.
     case compiling(WatchCompilingRoute)
+    /// A document opened at the item a firing was reached through.
+    case document(DocumentRoute)
 }
 
 /// What a row in the list opens.

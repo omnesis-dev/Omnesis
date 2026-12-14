@@ -49,6 +49,11 @@ public struct DocumentItemAuthor: Decodable, Hashable, Sendable {
         isSelf = container.lenient(Bool.self, forKey: .isSelf) ?? false
         isAgent = container.lenient(String.self, forKey: .kind) == "agent"
     }
+
+    /// The name the author goes by: the source's own, else the resolved person's.
+    public var displayName: String? {
+        [name, personName].compactMap { $0 }.first { !$0.isEmpty }
+    }
 }
 
 /// What an item answers. `documentId` names the document that holds the
@@ -58,16 +63,20 @@ public struct DocumentItemParent: Decodable, Hashable, Sendable {
     public let documentId: String?
     public let title: String?
     public let at: Date?
+    /// Who wrote the parent, as its source names them. Nil when the gateway
+    /// could not read the parent, and on gateways that do not serve it.
+    public let authorName: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, documentId, title, at
+        case id, documentId, title, at, authorName
     }
 
-    public init(id: String, documentId: String? = nil, title: String? = nil, at: Date? = nil) {
+    public init(id: String, documentId: String? = nil, title: String? = nil, at: Date? = nil, authorName: String? = nil) {
         self.id = id
         self.documentId = documentId
         self.title = title
         self.at = at
+        self.authorName = authorName
     }
 
     public init(from decoder: Decoder) throws {
@@ -76,6 +85,7 @@ public struct DocumentItemParent: Decodable, Hashable, Sendable {
         documentId = container.lenient(String.self, forKey: .documentId)
         title = container.lenient(String.self, forKey: .title)
         at = container.lenient(String.self, forKey: .at).flatMap(DocumentItem.instant(fromISO:))
+        authorName = container.lenient(String.self, forKey: .authorName).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
