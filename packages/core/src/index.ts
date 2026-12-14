@@ -919,7 +919,8 @@ export {
   shouldExtractAttachment,
   fileKindName,
   resolveEffectiveMimeType,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
+  attachmentDocumentIds,
   buildMediaAttachmentDocument,
   deriveAttachmentStableId,
   assignAttachmentSeqs,
@@ -928,6 +929,7 @@ export {
   DEFAULT_ATTACHMENT_TYPES,
   STT_AUDIO_TYPES,
   DEFAULT_MAX_TEXT_LENGTH,
+  ATTACHMENT_PART_CHARS,
   isInlineDecorationImage,
 } from "./attachments.js";
 
@@ -1411,6 +1413,9 @@ export {
   renderConversationDay,
   renderConversationTurn,
   readConversationTurns,
+  conversationTurnIsOwners,
+  MAX_CONVERSATION_PART_CHARS,
+  type KnownConversationTurn,
   type ConversationAuthor,
   type ConversationTurn,
   type ConversationMessage,

@@ -64,29 +64,26 @@ export const MAX_CAPTURED_PAGE_CHARS = 1_000_000;
 export const MAX_CAPTURED_TITLE_CHARS = 10_000;
 
 /**
- * `text` cut to {@link MAX_CAPTURED_TEXT_CHARS}, at the last line break when
- * that keeps most of it.
+ * `text` cut to `limit` characters: at the last line break when that keeps
+ * most of it, and never between the two halves of one character.
  */
-export function capCapturedText(text: string): string {
-  if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
-  const slice = text.slice(0, MAX_CAPTURED_TEXT_CHARS);
+function capAtLineBreak(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const last = text.charCodeAt(limit - 1);
+  // A cut after a high surrogate would leave half a character behind.
+  const slice = text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
   const lastBreak = slice.lastIndexOf("\n");
-  return (lastBreak > MAX_CAPTURED_TEXT_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+  return (lastBreak > limit * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
 }
 
-/**
- * `text` cut to {@link MAX_CAPTURED_PAGE_CHARS}, at the last line break when
- * that keeps most of it, and never between the two halves of one character.
- */
+/** `text` cut to {@link MAX_CAPTURED_TEXT_CHARS}, as the extension captures a page. */
+export function capCapturedText(text: string): string {
+  return capAtLineBreak(text, MAX_CAPTURED_TEXT_CHARS);
+}
+
+/** `text` cut to {@link MAX_CAPTURED_PAGE_CHARS}, as the gateway takes one capture. */
 export function capCapturedPage(text: string): string {
-  if (text.length <= MAX_CAPTURED_PAGE_CHARS) return text;
-  const last = text.charCodeAt(MAX_CAPTURED_PAGE_CHARS - 1);
-  // A cut after a high surrogate would leave half a character behind.
-  const end =
-    last >= 0xd800 && last <= 0xdbff ? MAX_CAPTURED_PAGE_CHARS - 1 : MAX_CAPTURED_PAGE_CHARS;
-  const slice = text.slice(0, end);
-  const lastBreak = slice.lastIndexOf("\n");
-  return (lastBreak > MAX_CAPTURED_PAGE_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+  return capAtLineBreak(text, MAX_CAPTURED_PAGE_CHARS);
 }
 
 /**

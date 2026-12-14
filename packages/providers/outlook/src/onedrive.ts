@@ -13,7 +13,13 @@ import {
   pMap,
 } from "@omnesis/core";
 import { syncPage } from "@omnesis/source-sdk";
-import { SourceId, ProviderId, isTransientSyncError } from "@omnesis/types";
+import {
+  SourceId,
+  ProviderId,
+  continuationExternalIds,
+  isTransientSyncError,
+  renderTextParts,
+} from "@omnesis/types";
 import {
   GraphClient,
   DeltaExpiredError,
@@ -25,11 +31,14 @@ import {
   ONEDRIVE_PAGE_SIZE,
   ONEDRIVE_FETCH_CONCURRENCY,
   ONEDRIVE_MAX_CONTENT_SIZE,
+  ONEDRIVE_MAX_RECORDED_SKIPS,
+  ONEDRIVE_TOO_LARGE,
   ONEDRIVE_SKIP_MIME_TYPES,
   ONEDRIVE_SKIP_MIME_PREFIXES,
   ONEDRIVE_TEXT_MIME_PREFIXES,
   ONEDRIVE_TEXT_MIME_TYPES,
   fingerprintDriveItem,
+  readLargeFiles,
   type DriveDeltaResponse,
   type DriveItem,
   type DriveIdentitySet,
@@ -48,6 +57,7 @@ import type {
   ProviderId as ProviderIdType,
   DocumentInput,
   PersonMention,
+  SyncIssue,
 } from "@omnesis/types";
 
 const log = createLogger("source:onedrive");
@@ -68,6 +78,30 @@ const DELTA_ROOT = `/me/drive/root/delta?$top=${ONEDRIVE_PAGE_SIZE}`;
  * race; a drive that loses every enumeration is not going to win the next one.
  */
 const MAX_REWALK_RESTARTS = 2;
+
+/** What reading one listed file came to. */
+type OneDriveFileOutcome =
+  /** The file's documents: one, or the parts of a text too long for one. */
+  | { kind: "documents"; fileId: string; documents: DocumentInput[] }
+  /** Larger than the source downloads; nothing was read. */
+  | { kind: "too-large"; fileId: string }
+  /** Not a file this source indexes, or one with no text to index. */
+  | { kind: "none"; fileId: string };
+
+/** The record as a cursor carries it: left out when it names no file. */
+function largeFilesField(largeFiles: Record<string, number>): Pick<OneDriveCursor, "largeFiles"> {
+  return Object.keys(largeFiles).length > 0 ? { largeFiles } : {};
+}
+
+/** Every document id the files stand for: a file's own, then its further documents'. */
+function documentIds(fileIds: Iterable<string>, largeFiles: Record<string, number>): string[] {
+  const ids: string[] = [];
+  for (const fileId of fileIds) {
+    const parts = Object.hasOwn(largeFiles, fileId) ? largeFiles[fileId]! : 1;
+    ids.push(...continuationExternalIds(fileId, Math.max(1, parts)));
+  }
+  return ids;
+}
 
 function isTextMimeType(mimeType: string): boolean {
   if (ONEDRIVE_TEXT_MIME_TYPES.has(mimeType)) return true;
@@ -186,13 +220,19 @@ export class OneDriveSource {
 
     const seen = { ...(state.seen ?? {}) };
     const memberIds = new Set(state.memberIds ?? []);
-    const { documents, deletedExternalIds } = await this.processPage(page.value, seen, memberIds);
+    const largeFiles = readLargeFiles(state.largeFiles);
+    const { documents, deletedExternalIds } = await this.processPage(
+      page.value,
+      seen,
+      memberIds,
+      largeFiles,
+    );
 
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
     const hasMore = !!nextLink;
     const inventoryComplete = !hasMore && typeof deltaLink === "string" && deltaLink.length > 0;
-    const presentExternalIds = inventoryComplete ? [...memberIds] : undefined;
+    const presentExternalIds = inventoryComplete ? documentIds(memberIds, largeFiles) : undefined;
 
     return syncPage<OneDriveCursor>(
       documents,
@@ -201,6 +241,7 @@ export class OneDriveSource {
         link: nextLink ?? deltaLink,
         seen,
         memberIds: [...memberIds],
+        ...largeFilesField(largeFiles),
         contentCutoff: this.currentCutoff(),
         inventoryComplete,
         lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
@@ -210,6 +251,7 @@ export class OneDriveSource {
         presentExternalIds,
         membershipCoverage: inventoryComplete ? "all-history" : undefined,
         hasMore,
+        issues: hasMore ? undefined : this.tooLargeIssues(largeFiles),
         progress: { phase: "bootstrap", processed: documents.length },
       },
     );
@@ -237,7 +279,11 @@ export class OneDriveSource {
       // re-walk: with no fingerprint map to compare against, every file would
       // read as changed, so the walk's one economy is gone and it becomes a
       // whole-drive extraction wearing a recovery's name.
-      return this.bootstrapSync({ phase: "bootstrap", seen: state.seen });
+      return this.bootstrapSync({
+        phase: "bootstrap",
+        seen: state.seen,
+        ...largeFilesField(readLargeFiles(state.largeFiles)),
+      });
     }
 
     // Only a complete raw-file inventory can certify absence. Fingerprints
@@ -264,7 +310,13 @@ export class OneDriveSource {
 
     const seen = { ...(state.seen ?? {}) };
     const memberIds = new Set(state.memberIds ?? []);
-    const { documents, deletedExternalIds } = await this.processPage(page.value, seen, memberIds);
+    const largeFiles = readLargeFiles(state.largeFiles);
+    const { documents, deletedExternalIds } = await this.processPage(
+      page.value,
+      seen,
+      memberIds,
+      largeFiles,
+    );
 
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
@@ -284,6 +336,7 @@ export class OneDriveSource {
         link: nextLink ?? deltaLink ?? url,
         seen,
         memberIds: [...memberIds],
+        ...largeFilesField(largeFiles),
         contentCutoff: state.contentCutoff,
         inventoryComplete: true,
         lastSnapshotListedAt: publish ? now : lastListedAt,
@@ -291,8 +344,9 @@ export class OneDriveSource {
       {
         deletedExternalIds,
         hasMore,
-        presentExternalIds: publish ? [...memberIds] : undefined,
+        presentExternalIds: publish ? documentIds(memberIds, largeFiles) : undefined,
         membershipCoverage: publish ? "all-history" : undefined,
+        issues: hasMore ? undefined : this.tooLargeIssues(largeFiles),
       },
     );
   }
@@ -375,6 +429,7 @@ export class OneDriveSource {
     }
 
     const nextSeen = { ...walk.seen };
+    const largeFiles = readLargeFiles(state.largeFiles);
     const deleted = new Set(walk.deleted ?? []);
     const files: DriveItem[] = [];
     let total = walk.total;
@@ -406,7 +461,7 @@ export class OneDriveSource {
     const fetched = await pMap(files, (file) => this.fetchAndNormalize(file), {
       concurrency: ONEDRIVE_FETCH_CONCURRENCY,
     });
-    const documents = fetched.filter((d): d is DocumentInput => d !== null);
+    const documents = this.collect(fetched, largeFiles);
 
     if (droppedByCutoff > 0) {
       log.info(`Skipped ${droppedByCutoff} files created before the cutoff, without downloading`);
@@ -422,6 +477,7 @@ export class OneDriveSource {
           link: state.link,
           seen: prior,
           memberIds: state.memberIds,
+          ...largeFilesField(largeFiles),
           contentCutoff: state.contentCutoff,
           inventoryComplete: false,
           lastSnapshotListedAt: state.lastSnapshotListedAt,
@@ -472,6 +528,14 @@ export class OneDriveSource {
     const deltaLink = page["@odata.deltaLink"];
     const inventoryComplete = typeof deltaLink === "string" && deltaLink.length > 0;
 
+    // The files the walk was told were deleted go with every document they
+    // had. A file that vanished without a word is not in the inventory, so
+    // the inventory names none of its documents and its entry goes too.
+    const deletedExternalIds = documentIds(deleted, largeFiles);
+    for (const fileId of Object.keys(largeFiles)) {
+      if (!memberIds.has(fileId)) delete largeFiles[fileId];
+    }
+
     return syncPage<OneDriveCursor>(
       documents,
       {
@@ -479,14 +543,16 @@ export class OneDriveSource {
         link: inventoryComplete ? deltaLink : state.link,
         seen: nextSeen,
         memberIds: [...memberIds],
+        ...largeFilesField(largeFiles),
         contentCutoff: walk.contentCutoff,
         inventoryComplete,
         lastSnapshotListedAt: inventoryComplete ? Date.now() : state.lastSnapshotListedAt,
       },
       {
-        deletedExternalIds: [...deleted],
-        presentExternalIds: inventoryComplete ? [...memberIds] : undefined,
+        deletedExternalIds,
+        presentExternalIds: inventoryComplete ? documentIds(memberIds, largeFiles) : undefined,
         membershipCoverage: inventoryComplete ? "all-history" : undefined,
+        issues: this.tooLargeIssues(largeFiles),
         progress: { phase: "bootstrap", processed: documents.length },
       },
     );
@@ -504,6 +570,7 @@ export class OneDriveSource {
     items: DriveItem[],
     seen: Record<string, string>,
     memberIds: Set<string>,
+    largeFiles: Record<string, number>,
   ): Promise<{ documents: DocumentInput[]; deletedExternalIds: string[] }> {
     const deletedExternalIds: string[] = [];
     const files: DriveItem[] = [];
@@ -511,7 +578,8 @@ export class OneDriveSource {
 
     for (const item of items) {
       if (item.deleted) {
-        deletedExternalIds.push(item.id);
+        deletedExternalIds.push(...documentIds([item.id], largeFiles));
+        delete largeFiles[item.id];
         delete seen[item.id];
         memberIds.delete(item.id);
         continue;
@@ -538,8 +606,62 @@ export class OneDriveSource {
     const fetched = await pMap(files, (file) => this.fetchAndNormalize(file), {
       concurrency: ONEDRIVE_FETCH_CONCURRENCY,
     });
-    const documents: DocumentInput[] = fetched.filter((d): d is DocumentInput => d !== null);
-    return { documents, deletedExternalIds };
+    return { documents: this.collect(fetched, largeFiles), deletedExternalIds };
+  }
+
+  /**
+   * Fold what a page's files came to into the documents to send and the
+   * cursor's record of the files that are not one ordinary document.
+   */
+  private collect(
+    outcomes: readonly OneDriveFileOutcome[],
+    largeFiles: Record<string, number>,
+  ): DocumentInput[] {
+    const documents: DocumentInput[] = [];
+    for (const outcome of outcomes) {
+      if (outcome.kind === "documents") {
+        documents.push(...outcome.documents);
+        if (outcome.documents.length > 1) largeFiles[outcome.fileId] = outcome.documents.length;
+        else delete largeFiles[outcome.fileId];
+      } else if (outcome.kind === "too-large") {
+        const recorded = Object.values(largeFiles).filter(
+          (parts) => parts === ONEDRIVE_TOO_LARGE,
+        ).length;
+        if (
+          largeFiles[outcome.fileId] === ONEDRIVE_TOO_LARGE ||
+          recorded < ONEDRIVE_MAX_RECORDED_SKIPS
+        ) {
+          largeFiles[outcome.fileId] = ONEDRIVE_TOO_LARGE;
+        }
+      } else if (largeFiles[outcome.fileId] === ONEDRIVE_TOO_LARGE) {
+        // Nothing of it is stored. A file that took several documents keeps
+        // its count: they are still stored until the file is deleted.
+        delete largeFiles[outcome.fileId];
+      }
+    }
+    return documents;
+  }
+
+  /** The most bytes a file read as text may weigh. */
+  private textByteCeiling(): number {
+    return Math.max(ONEDRIVE_MAX_CONTENT_SIZE, this.attachmentConfig.maxSizeBytes);
+  }
+
+  /** The files recorded as too large to read, as the issue an operator sees. */
+  private tooLargeIssues(largeFiles: Record<string, number>): SyncIssue[] {
+    const count = Object.values(largeFiles).filter((parts) => parts === ONEDRIVE_TOO_LARGE).length;
+    if (count === 0) return [];
+    const mib = Math.round(this.attachmentConfig.maxSizeBytes / (1024 * 1024));
+    const many = count !== 1;
+    return [
+      {
+        scope: "item",
+        kind: "unknown",
+        code: "onedrive-oversized-file",
+        count,
+        message: `${count >= ONEDRIVE_MAX_RECORDED_SKIPS ? "At least " : ""}${count} file${many ? "s are" : " is"} too large to read and ${many ? "are" : "is"} not indexed: larger than the ${mib} MiB this source downloads.`,
+      },
+    ];
   }
 
   /** A page carrying no documents, only the cursor a recovery wants to persist. */
@@ -580,89 +702,103 @@ export class OneDriveSource {
 
   // ── Normalization ──────────────────────────────────────────────────
 
-  private async fetchAndNormalize(item: DriveItem): Promise<DocumentInput | null> {
+  private async fetchAndNormalize(item: DriveItem): Promise<OneDriveFileOutcome> {
+    const fileId = item.id;
+    const fileName = item.name;
     const rawMime = item.file?.mimeType;
-    if (!item.name || !rawMime) return null;
+    if (!fileName || !rawMime) return { kind: "none", fileId };
     // Recover the real type when OneDrive stored a generic MIME for a
     // recognizable extension (e.g. a .pkpass stored as application/octet-stream).
-    const mimeType = resolveEffectiveMimeType(item.name, rawMime);
-    if (!isProcessable(mimeType, this.attachmentConfig.allowedTypes)) return null;
+    const mimeType = resolveEffectiveMimeType(fileName, rawMime);
+    if (!isProcessable(mimeType, this.attachmentConfig.allowedTypes)) {
+      return { kind: "none", fileId };
+    }
 
-    // Skip oversized files before downloading. Text route is capped by
-    // ONEDRIVE_MAX_CONTENT_SIZE; the binary-extraction route by the attachment
-    // config's own maxSizeBytes.
+    // Skip large files before downloading. Both routes are bounded by the
+    // attachment config's maxSizeBytes; the text route never by less than
+    // ONEDRIVE_MAX_CONTENT_SIZE.
     const sizeCap = this.willUseAttachmentPipeline(mimeType)
       ? this.attachmentConfig.maxSizeBytes
-      : ONEDRIVE_MAX_CONTENT_SIZE;
-    if (item.size && item.size > sizeCap) return null;
+      : this.textByteCeiling();
+    if (item.size && item.size > sizeCap) return { kind: "too-large", fileId };
 
     // `extractContent` returns null for a permanent no-content outcome and the
-    // file is dropped. A *transient* extraction-backend failure throws instead
-    // (it does not collapse to null) so the page fails and retries rather than
-    // silently dropping the file forever.
+    // file is dropped; `"too-large"` for a file past the download ceiling. A
+    // *transient* extraction-backend failure throws instead (it does not
+    // collapse to null) so the page fails and retries rather than silently
+    // dropping the file forever.
     const extracted = await this.extractContent(item, mimeType);
-    if (extracted === null) return null;
-    if (extracted.noText) return null;
-    if (extracted.text.length > ONEDRIVE_MAX_CONTENT_SIZE) return null;
+    if (extracted === "too-large") return { kind: "too-large", fileId };
+    if (extracted === null || extracted.noText) return { kind: "none", fileId };
     const textContent = extracted.text;
 
     const path = folderPath(item);
-    const content = [
-      `# ${item.name}`,
-      "",
+    const headerLines = [
       // The everyday name for the file's type, not its MIME string: the raw
       // type dilutes BM25, reads as machine output in a snippet, and makes
       // "Word documents" as a natural-language filter miss this source.
       `**Type:** ${fileKindName(mimeType)}`,
       path ? `**Folder:** ${path}` : "",
-      "",
       "---",
-      "",
-      textContent,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    ].filter(Boolean);
+    const partTitle = (part: number, parts: number): string =>
+      part === 1 ? fileName : `${fileName} (part ${part} of ${parts})`;
+    const headerOf = (part: number, parts: number): string => {
+      const lines = [`# ${partTitle(part, parts)}`, ...headerLines].join("\n");
+      return textContent ? `${lines}\n` : lines;
+    };
+    const rendered = renderTextParts({
+      externalId: fileId,
+      maxChars: ONEDRIVE_MAX_CONTENT_SIZE,
+      body: textContent,
+      header: headerOf,
+    });
 
-    const contentHash = computeContentHash(content);
     // Hash on the unwrapped extracted text for cross-source dedup — pairs with
     // the same projection on attachment-pipeline producers (Gmail/Outlook/Drive),
     // so the same PDF in OneDrive AND attached to an email links via
-    // `duplicate-content`.
+    // `duplicate-content`. It is the hash of the whole text and sits on the
+    // first document only.
     const extractedContentHash = computeContentHash(textContent);
 
-    const people = this.buildPeople(item, textContent);
-
-    return {
-      providerId: this.providerId,
-      sourceId: this.id,
-      externalId: item.id,
-      title: item.name,
-      content,
-      contentHash,
-      extractedContentHash,
-      metadata: {
-        // webUrl → sourceUrl is the same URL Outlook `referenceAttachment`
-        // links point at, so the reference graph can auto-resolve
-        // email→OneDrive-doc links once both sides exist.
-        sourceUrl: item.webUrl ?? undefined,
-        tags: [],
-        documentType: "file",
-        people: people.length > 0 ? people : undefined,
-        extra: {
-          // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount`)
-          // so OneDrive carries the same provenance as Drive; own keys override.
-          ...(extracted.extra ?? {}),
-          mimeType,
-          folderPath: path,
-          shared: !!item.shared,
-          fileSize: item.size,
-          ...(extracted.pages !== undefined ? { pages: extracted.pages } : {}),
-          ...(extracted.truncated ? { truncated: true } : {}),
+    const documents = rendered.map(({ externalId, content, continuation, part, parts }) => {
+      // Mentions come from the share of the text this document carries, never
+      // from the heading above it.
+      const people = this.buildPeople(item, content.slice(headerOf(part, parts).length));
+      return {
+        providerId: this.providerId,
+        sourceId: this.id,
+        externalId,
+        title: partTitle(part, parts),
+        content,
+        contentHash: computeContentHash(content),
+        ...(part === 1 ? { extractedContentHash } : {}),
+        ...(continuation ? { continuation } : {}),
+        metadata: {
+          // webUrl → sourceUrl is the same URL Outlook `referenceAttachment`
+          // links point at, so the reference graph can auto-resolve
+          // email→OneDrive-doc links once both sides exist.
+          sourceUrl: item.webUrl ?? undefined,
+          tags: [],
+          documentType: "file" as const,
+          people: people.length > 0 ? people : undefined,
+          extra: {
+            // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount`)
+            // so OneDrive carries the same provenance as Drive; own keys override.
+            ...(extracted.extra ?? {}),
+            mimeType,
+            folderPath: path,
+            shared: !!item.shared,
+            fileSize: item.size,
+            ...(extracted.pages !== undefined ? { pages: extracted.pages } : {}),
+            ...(extracted.truncated ? { truncated: true } : {}),
+          },
         },
-      },
-      sourceCreatedAt: item.createdDateTime ?? new Date().toISOString(),
-      sourceUpdatedAt: item.lastModifiedDateTime ?? new Date().toISOString(),
-    };
+        sourceCreatedAt: item.createdDateTime ?? new Date().toISOString(),
+        sourceUpdatedAt: item.lastModifiedDateTime ?? new Date().toISOString(),
+      };
+    });
+    return { kind: "documents", fileId, documents };
   }
 
   /**
@@ -720,12 +856,14 @@ export class OneDriveSource {
   private async extractContent(
     item: DriveItem,
     mimeType: string,
-  ): Promise<ExtractionResult | null> {
+  ): Promise<ExtractionResult | "too-large" | null> {
     const contentPath = `/me/drive/items/${item.id}/content`;
     try {
       if (isTextMimeType(mimeType)) {
-        const bytes = await this.graph.getBytes(contentPath, ONEDRIVE_MAX_CONTENT_SIZE);
-        if (!bytes || bytes.length === 0 || bytes.length > ONEDRIVE_MAX_CONTENT_SIZE) return null;
+        const ceiling = this.textByteCeiling();
+        const bytes = await this.graph.getBytes(contentPath, ceiling);
+        if (!bytes || bytes.length > ceiling) return "too-large";
+        if (bytes.length === 0) return null;
         return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
@@ -736,7 +874,7 @@ export class OneDriveSource {
         if (!check.extract) return null;
 
         const bytes = await this.graph.getBytes(contentPath, this.attachmentConfig.maxSizeBytes);
-        if (!bytes || bytes.length > this.attachmentConfig.maxSizeBytes) return null;
+        if (!bytes || bytes.length > this.attachmentConfig.maxSizeBytes) return "too-large";
         if (bytes.length === 0) {
           log.debug(
             `OneDrive item ${item.id} (${mimeType}, advertised ${item.size} bytes) returned empty bytes — treating as failed extraction`,

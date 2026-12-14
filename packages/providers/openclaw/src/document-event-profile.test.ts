@@ -36,7 +36,7 @@ const messages: ConversationMessage[] = [
 ];
 
 function render(chat: ConversationChat, turns = messages): DocumentInput {
-  return renderConversationDay({
+  const [document] = renderConversationDay({
     chat,
     dayKey: "2026-02-25",
     messages: turns,
@@ -45,6 +45,7 @@ function render(chat: ConversationChat, turns = messages): DocumentInput {
     agentName: AGENT,
     harnessId: "openclaw",
   });
+  return document!;
 }
 
 /**

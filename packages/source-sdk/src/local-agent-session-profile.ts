@@ -19,7 +19,7 @@ export function createLocalAgentSessionDocumentEventProfile(options: {
   projectFolderSince: number;
   /**
    * The tool records which turn each turn continues from, so its documents'
-   * items name their parent.
+   * items name their parent and say when that parent was the owner's.
    */
   threaded: boolean;
 }): DocumentEventProfile {
@@ -31,7 +31,7 @@ export function createLocalAgentSessionDocumentEventProfile(options: {
       noun: "turn",
       authored: true,
       threaded: options.threaded,
-      flags: ["fromSelf", "automated"],
+      flags: ["fromSelf", "automated", ...(options.threaded ? (["repliesToSelf"] as const) : [])],
     },
     metadataFields: [
       {

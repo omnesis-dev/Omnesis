@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { makeCursorValidator } from "@omnesis/source-sdk";
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
 import type { SyncCursor } from "@omnesis/source-sdk";
 
@@ -17,11 +18,22 @@ export const ONEDRIVE_PAGE_SIZE = 100;
 export const ONEDRIVE_FETCH_CONCURRENCY = 8;
 
 /**
- * Hard ceiling on extracted text length, mirroring Drive's
- * `DRIVE_MAX_CONTENT_SIZE`. A document whose extracted text exceeds this is
- * dropped rather than indexed truncated-without-notice.
+ * The most text one document of a file carries, in characters; a longer text
+ * continues in further documents. Also the least a file read as text may
+ * weigh in bytes before it is left out as too large, whatever the attachment
+ * size limit is set to. Mirrors Drive's `DRIVE_MAX_CONTENT_SIZE`.
  */
 export const ONEDRIVE_MAX_CONTENT_SIZE = 10 * 1024 * 1024;
+
+/**
+ * The most files a cursor records as too large to read. The count an operator
+ * is shown stops here, as "at least" this many; the files beyond it are left
+ * out all the same.
+ */
+export const ONEDRIVE_MAX_RECORDED_SKIPS = 1_000;
+
+/** In {@link OneDriveCursor.largeFiles}: a file larger than the source reads. */
+export const ONEDRIVE_TOO_LARGE = 0;
 
 /**
  * MIME types we never try to index — archives and opaque binary blobs the
@@ -129,6 +141,15 @@ export interface OneDriveCursor extends SyncCursor {
   seen?: Record<string, string>;
   /** All file ids, independent of the content-import cutoff. */
   memberIds?: string[];
+  /**
+   * The files that are not one ordinary document, by id: how many documents
+   * a file's text took when more than one, or `0` for a file too large to
+   * read. An unchanged file is never read again, so this is the only record
+   * of a file's further documents, which an inventory has to name and a
+   * deletion has to remove, and of what was left out. An entry goes when its
+   * file is deleted, or read again as one document.
+   */
+  largeFiles?: Record<string, number>;
   /** Earliest content cutoff completely enumerated, or null for all history. */
   contentCutoff?: number | null;
   /** The membership ledger covers a completed enumeration. */
@@ -195,6 +216,25 @@ export interface OneDriveSourceOptions {
 function isFingerprintMap(v: unknown): v is Record<string, string> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
   return Object.values(v).every((entry) => typeof entry === "string");
+}
+
+/**
+ * A cursor's record of large files as a working copy, keeping only the entries
+ * that read cleanly: an entry that does not is a file treated as one document.
+ */
+export function readLargeFiles(stored: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
+  for (const [fileId, parts] of Object.entries(stored)) {
+    if (
+      typeof parts === "number" &&
+      Number.isInteger(parts) &&
+      (parts === ONEDRIVE_TOO_LARGE || (parts >= 2 && parts <= DOCUMENT_CONTINUATION_MAX_PARTS))
+    ) {
+      out[fileId] = parts;
+    }
+  }
+  return out;
 }
 
 function validInventoryContext(c: Record<string, unknown>): boolean {

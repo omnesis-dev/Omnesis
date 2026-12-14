@@ -245,10 +245,23 @@ export class AppleVoicemailSource {
         hasTranscript: transcript !== undefined,
       });
 
-      const identifiers: PersonIdentifier[] = [
-        ...(mention?.emails ?? []).map((value) => ({ kind: "email" as const, value })),
-        ...(mention?.phones ?? []).map((value) => ({ kind: "phone" as const, value })),
-      ];
+      // An address longer than an identifier may be names nobody here; the
+      // participant entry still carries it.
+      const identifiers = [
+        ...(mention?.emails ?? []).map((value): PersonIdentifier => ({
+          kind: "email" as const,
+          value,
+        })),
+        ...(mention?.phones ?? []).map((value): PersonIdentifier => ({
+          kind: "phone" as const,
+          value,
+        })),
+      ].filter(({ value }) => value.length <= DOCUMENT_ITEM_LIMITS.identifierChars);
+      if (id === undefined) {
+        log.warn(
+          `Voicemail row ${row.pk} has no readable record identifier; it is written without an item`,
+        );
+      }
       return {
         id,
         at: createdAt,

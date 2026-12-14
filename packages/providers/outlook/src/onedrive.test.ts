@@ -17,6 +17,12 @@ import type { AttachmentExtractFn } from "@omnesis/core";
 
 // ── Test helpers ──────────────────────────────────────────────────────
 
+/** The most bytes a text file is read to under the default attachment settings. */
+const TEXT_BYTE_CEILING = Math.max(
+  ONEDRIVE_MAX_CONTENT_SIZE,
+  resolveAttachmentConfig({}, { defaultEnabled: true }).maxSizeBytes,
+);
+
 interface MockGraph {
   get: ReturnType<typeof vi.fn>;
   getBytes: ReturnType<typeof vi.fn>;
@@ -1017,14 +1023,19 @@ describe("OneDriveSource — content extraction", () => {
       value: [makeFile("oversized-text", { size: 1 })],
       "@odata.deltaLink": "delta-bounded",
     } as DriveDeltaResponse);
-    graph.getBytes.mockResolvedValueOnce(new Uint8Array(ONEDRIVE_MAX_CONTENT_SIZE + 1));
+    // The transport stops reading at the ceiling and answers null.
+    graph.getBytes.mockResolvedValueOnce(null);
     const source = createSource(graph);
     const result = await source.sync(null);
     expect(result.documents).toEqual([]);
     expect(graph.getBytes).toHaveBeenCalledWith(
       "/me/drive/items/oversized-text/content",
-      ONEDRIVE_MAX_CONTENT_SIZE,
+      TEXT_BYTE_CEILING,
     );
+    expect(result.cursor.largeFiles).toEqual({ "oversized-text": 0 });
+    expect(result.issues).toEqual([
+      expect.objectContaining({ code: "onedrive-oversized-file", count: 1 }),
+    ]);
   });
 
   test("a transient extraction failure throws (does not silently drop the file)", async () => {
@@ -1151,11 +1162,11 @@ describe("OneDriveSource — the data cutoff", () => {
     // The proof it was skipped rather than fetched-then-filtered.
     expect(graph.getBytes).not.toHaveBeenCalledWith(
       expect.stringContaining("old"),
-      ONEDRIVE_MAX_CONTENT_SIZE,
+      expect.any(Number),
     );
     expect(graph.getBytes).toHaveBeenCalledWith(
       expect.stringContaining("recent"),
-      ONEDRIVE_MAX_CONTENT_SIZE,
+      TEXT_BYTE_CEILING,
     );
   });
 

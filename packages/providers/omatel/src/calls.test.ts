@@ -4,8 +4,19 @@
 import { chmodSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tableWrites } from "@omnesis/source-sdk";
-import { documentItemsProblem, DOCUMENT_ITEM_LIMITS, itemFingerprint } from "@omnesis/types";
-import { buildCallDay, CALLS_RENDER_VERSION, syncCalls, type CallRow } from "./calls.js";
+import {
+  documentContinuationProblem,
+  documentItemsProblem,
+  DOCUMENT_ITEM_LIMITS,
+  itemFingerprint,
+} from "@omnesis/types";
+import {
+  buildCallDay,
+  callItemId,
+  CALLS_RENDER_VERSION,
+  syncCalls,
+  type CallRow,
+} from "./calls.js";
 import {
   addCall,
   at,
@@ -25,7 +36,9 @@ beforeEach(() => {
 });
 afterEach(() => fx.cleanup());
 
-const options = (extra: { dataCutoff?: string; phoneRegion?: string } = {}) => ({
+const options = (
+  extra: { dataCutoff?: string; phoneRegion?: string; maxPartChars?: number } = {},
+) => ({
   dataDir: fx.dir,
   sourceId: callsSourceId,
   providerId,
@@ -366,7 +379,7 @@ describe("omatel call log", () => {
       sourceId: callsSourceId,
       providerId,
       phoneRegion: "GB",
-    });
+    })[0]!;
 
     expect(doc.metadata.people).toContainEqual({ role: "participant", phones: ["+447700000000"] });
     expect(doc.content).toContain("- 10:00 Incoming call ← BANK (missed)");
@@ -383,8 +396,19 @@ describe("omatel call log", () => {
       duration: 0,
       ...over,
     });
-    const build = (rows: CallRow[], phoneRegion?: string) =>
-      buildCallDay("2026-03-04", rows, { sourceId: callsSourceId, providerId, phoneRegion });
+    const buildParts = (rows: CallRow[], maxPartChars?: number) =>
+      buildCallDay("2026-03-04", rows, { sourceId: callsSourceId, providerId, maxPartChars });
+    /** The one document of a day that fits one. */
+    const build = (rows: CallRow[], phoneRegion?: string) => {
+      const parts = buildCallDay("2026-03-04", rows, {
+        sourceId: callsSourceId,
+        providerId,
+        phoneRegion,
+      });
+      expect(parts).toHaveLength(1);
+      expect(parts[0]!.continuation).toBeUndefined();
+      return parts[0]!;
+    };
 
     it("declares each call with its line, time and party, and no words", () => {
       const db = fx.calls();
@@ -419,7 +443,7 @@ describe("omatel call log", () => {
         version: 1,
         items: [
           {
-            id: "1",
+            id: `1:${at("2026-03-04T09:15")}`,
             at: "2026-03-04T09:15:00.000Z",
             author: { identifiers: [{ kind: "phone", value: PEER }] },
             start: header.length,
@@ -427,7 +451,7 @@ describe("omatel call log", () => {
             fingerprint: itemFingerprint("incoming|185|answered"),
           },
           {
-            id: "2",
+            id: `2:${at("2026-03-04T18:02")}`,
             at: "2026-03-04T18:02:00.000Z",
             author: { isSelf: true },
             flags: ["fromSelf"],
@@ -442,7 +466,7 @@ describe("omatel call log", () => {
         second,
       ]);
       expect(documentItemsProblem(docs[1]!.content, docs[1]!.items)).toBeNull();
-      expect(docs[1]!.items!.items.map((item) => item.id)).toEqual(["3"]);
+      expect(docs[1]!.items!.items.map((item) => item.id)).toEqual([`3:${at("2026-03-05T07:30")}`]);
     });
 
     it("declares every outcome, the same number called repeatedly, and a peer with no number", () => {
@@ -483,7 +507,7 @@ describe("omatel call log", () => {
       expect(items.map((item) => day.content.slice(item.start, item.end))).toEqual(
         day.content.split("\n").slice(4),
       );
-      expect(items.map((item) => item.id)).toEqual(rows.map((row) => String(row.id)));
+      expect(items.map((item) => item.id)).toEqual(rows.map((row) => callItemId(row)));
       expect(
         items.every((item) => item.textStart === undefined && item.textEnd === undefined),
       ).toBe(true);
@@ -541,16 +565,131 @@ describe("omatel call log", () => {
       expect(documentItemsProblem(day.content, day.items)).toBeNull();
     });
 
-    it("declares a very long day in full, and nothing past the limit one document allows", () => {
-      const many = (count: number) =>
-        Array.from({ length: count }, (_, index) => call({ id: index + 1 }));
-      const full = build(many(DOCUMENT_ITEM_LIMITS.items));
-      expect(full.items!.items).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
-      expect(documentItemsProblem(full.content, full.items)).toBeNull();
+    it("gives a number that comes back for another call another id", () => {
+      const first = call({ id: 7 });
+      const reused = call({ id: 7, started_at: first.started_at + 3_600_000 });
 
-      const over = build(many(DOCUMENT_ITEM_LIMITS.items + 1));
-      expect(over.items).toBeUndefined();
-      expect(over.content.split("\n")).toHaveLength(DOCUMENT_ITEM_LIMITS.items + 5);
+      expect(callItemId(first)).toBe(`7:${first.started_at}`);
+      expect(callItemId(reused)).not.toBe(callItemId(first));
+      // The same call read again keeps its id whatever else changed.
+      const later: CallRow = { ...first, duration: 90, outcome: "missed" };
+      expect(callItemId(later)).toBe(callItemId(first));
+    });
+
+    it("continues a day with more calls than one document declares in a second part", () => {
+      const rows = Array.from({ length: DOCUMENT_ITEM_LIMITS.items + 1 }, (_, index) =>
+        call({ id: index + 1, started_at: at("2026-03-04T00:00") + index }),
+      );
+      const parts = buildParts(rows);
+
+      expect(parts.map((part) => part.externalId)).toEqual([
+        "call-log:2026-03-04",
+        "call-log:2026-03-04#part-2",
+      ]);
+      expect(parts.map((part) => part.items!.items.length)).toEqual([
+        DOCUMENT_ITEM_LIMITS.items,
+        1,
+      ]);
+      expect(parts.map((part) => part.title)).toEqual([
+        "Calls — 2026-03-04 (part 1 of 2)",
+        "Calls — 2026-03-04 (part 2 of 2)",
+      ]);
+      for (const part of parts) {
+        expect(documentItemsProblem(part.content, part.items)).toBeNull();
+        expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+      }
+      expect(parts[1]!.content).toBe(
+        `# Calls — 2026-03-04 (part 2 of 2)\n\n**Total:** ${rows.length} calls, 0s\n\n- 00:00 Incoming call ← ${PEER}, 0s`,
+      );
+    });
+
+    it("declares every call exactly once, in order, however small the parts are", () => {
+      const peers = ["", "Müller 📞 局", "\u{1F600}\u{1F600}", "مجهول", PEER, OTHER];
+      const rows = Array.from({ length: 60 }, (_, index) =>
+        call({
+          id: index + 1,
+          number: peers[index % peers.length] === PEER ? PEER : "",
+          raw_number: peers[index % peers.length]!,
+          direction: index % 3 === 0 ? "out" : "in",
+          outcome: index % 4 === 0 ? "missed" : "answered",
+          duration: index * 7,
+        }),
+      );
+      const whole = build(rows);
+      const lines = whole.content.split("\n").slice(4);
+      expect(lines).toHaveLength(rows.length);
+
+      for (const maxPartChars of [1, 90, 200, 1_000, 100_000]) {
+        const parts = buildParts(rows, maxPartChars);
+        if (maxPartChars === 100_000) expect(parts).toEqual([whole]);
+        const shown: string[] = [];
+        const ids: string[] = [];
+        parts.forEach((part, index) => {
+          expect(documentItemsProblem(part.content, part.items)).toBeNull();
+          if (parts.length > 1) {
+            expect(part.continuation).toEqual({
+              of: "call-log:2026-03-04",
+              part: index + 1,
+              parts: parts.length,
+            });
+            expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+          }
+          for (const item of part.items!.items) {
+            expect(item.textStart).toBeUndefined();
+            shown.push(part.content.slice(item.start, item.end));
+            ids.push(item.id);
+          }
+        });
+        expect(shown).toEqual(lines);
+        expect(ids).toEqual(rows.map((row) => callItemId(row)));
+        expect(new Set(ids).size).toBe(ids.length);
+      }
+    });
+
+    it("names every part of a split day in the cursor, and deletes them all with the day", () => {
+      const db = fx.calls();
+      for (let index = 0; index < 5; index += 1) {
+        addCall(db, {
+          number: PEER,
+          direction: "in",
+          outcome: "answered",
+          startedAt: at("2026-03-04T09:00") + index * 60_000,
+        });
+      }
+      addCall(db, {
+        number: OTHER,
+        direction: "in",
+        outcome: "missed",
+        startedAt: at("2026-03-05T09:00"),
+      });
+      const first = cycle(null, { maxPartChars: 150 });
+
+      const ids = first.last.documents!.map((d) => d.externalId);
+      expect(ids).toEqual([
+        "call-log:2026-03-04",
+        "call-log:2026-03-04#part-2",
+        "call-log:2026-03-04#part-3",
+        "call-log:2026-03-05",
+      ]);
+      expect(first.cursor!.parts).toEqual({ "2026-03-04": 3 });
+
+      // An unchanged cycle keeps the count.
+      const idle = cycle(first.cursor, { maxPartChars: 150 });
+      expect(idle.last.documents).toEqual([]);
+      expect(idle.cursor!.parts).toEqual({ "2026-03-04": 3 });
+
+      // A day that shrinks to one document drops its count; the gateway
+      // removes the parts past the new count from the continuation itself.
+      db.prepare("DELETE FROM calls WHERE id IN (2, 3, 4, 5)").run();
+      const shrunk = cycle(idle.cursor, { maxPartChars: 150 });
+      expect(shrunk.last.documents!.map((d) => d.externalId)).toEqual(["call-log:2026-03-04"]);
+      expect(shrunk.last.documents![0]!.continuation).toBeUndefined();
+      expect(shrunk.cursor!.parts).toBeUndefined();
+
+      db.prepare("DELETE FROM calls WHERE started_at < ?").run(at("2026-03-05T00:00"));
+      const gone = cycle(first.cursor, { maxPartChars: 150 });
+      expect(gone.last.deletedExternalIds).toEqual(ids.slice(0, 3));
+      expect(gone.cursor!.parts).toBeUndefined();
     });
 
     it("renders every day again for a cursor written before documents declared items", () => {

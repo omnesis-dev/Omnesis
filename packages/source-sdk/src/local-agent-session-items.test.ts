@@ -9,6 +9,7 @@ import {
   DOCUMENT_ITEM_LIMITS,
   ProviderId,
   SourceId,
+  documentContinuationProblem,
   documentItemsProblem,
   itemFingerprint,
   type DocumentInput,
@@ -143,13 +144,49 @@ describe("items of local agent session documents", () => {
     expect(items[0]!.author).toEqual({ isSelf: true });
     expect(items[0]!.flags).toEqual(["fromSelf"]);
     expect(items[1]!.author).toEqual({ kind: "agent", name: "Nova" });
-    expect(items[1]!.flags).toEqual(["automated"]);
+    // The agent's answer continues from the owner's prompt.
+    expect(items[1]!.flags).toEqual(["automated", "repliesToSelf"]);
     expect(first!.content).toBe(
       "# Nova · CLI — 2026\\-07\\-20\n\n" +
         "**23:50 · Unknown participant**\n\n```text\nWhy does the 🚀 build fail?\n```\n\n" +
         "**23:58 · Agent (Nova)**\n\n```text\n`tsc` reports 日本語.\n```",
     );
     expect(first!.metadata.people).toEqual([]);
+  });
+
+  test("says a turn answers the owner exactly when its parent is one of their turns, in any document", async () => {
+    const documents = await documentsOf([{ id: "sess-1", messages: chain }]);
+    const answersOwner = documents.flatMap((document) =>
+      itemsOf(document).map((item) => item.flags?.includes("repliesToSelf") ?? false),
+    );
+    // u1 has no parent; a1 answers u1; u2 answers the agent from the next
+    // day's document; a2 answers u2; u3 answers the agent two days later.
+    expect(answersOwner).toEqual([false, true, false, true, false]);
+    const split = await documentsOf([
+      {
+        id: "sess-9",
+        messages: [
+          { id: "u1", role: "user", text: "late prompt", atMs: at(20, 23, 59) },
+          { id: "a1", parentId: "u1", role: "assistant", text: "next day", atMs: at(21, 0, 1) },
+        ],
+      },
+    ]);
+    const answer = itemsOf(split.find((d) => d.externalId === "cli:sess-9:2026-07-21")!)[0]!;
+    expect(answer.parent).toEqual({ id: "sess-9:u1", externalId: "cli:sess-9:2026-07-20" });
+    expect(answer.flags).toEqual(["automated", "repliesToSelf"]);
+  });
+
+  test("a tool that records no parents never says a turn answers the owner", async () => {
+    const documents = await documentsOf([
+      {
+        id: "sess-8",
+        messages: chain.map(({ parentId: _parent, ...message }) => message),
+      },
+    ]);
+    for (const item of documents.flatMap(itemsOf)) {
+      expect(item.parent).toBeUndefined();
+      expect(item.flags ?? []).not.toContain("repliesToSelf");
+    }
   });
 
   test("moves a parent up to the nearest turn that is itself in a document", async () => {
@@ -257,6 +294,69 @@ describe("items of local agent session documents", () => {
     });
   });
 
+  test("a day longer than one document continues in parts the cursor and the snapshot name", async () => {
+    // Each turn is about a quarter of what one document carries.
+    const big = (label: string): string => `${label} ${"𝒳日本 ".repeat(100_000)}${label}`;
+    const messages: ConversationMessage[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      messages.push({
+        id: `t${index}`,
+        ...(index > 0 ? { parentId: `t${index - 1}` } : {}),
+        role: index % 2 === 0 ? "user" : "assistant",
+        text: big(`turn-${index}`),
+        atMs: at(20, 9, index),
+      });
+    }
+    writeFileSync(join(root, "long.json"), JSON.stringify({ id: "sess-long", messages }));
+    const instance = createLocalAgentSessionSource({
+      sourceId: SOURCE,
+      providerId: PROVIDER,
+      adapter: {
+        harnessId: "fictional-agent",
+        agentName: "Nova",
+        roots: [{ path: root }],
+        fileExtensions: [".json"],
+        parserVersion: 1,
+        parseSession: async (path) =>
+          JSON.parse(readFileSync(path, "utf8")) as ParsedLocalAgentSession,
+      },
+    });
+    const page = await instance.sync(null);
+    const documents = page.documents;
+    expect(documents.length).toBeGreaterThan(1);
+    const base = "cli:sess-long:2026-07-20";
+    documents.forEach((document, index) => {
+      expect(document.continuation).toEqual({ of: base, part: index + 1, parts: documents.length });
+      expect(documentContinuationProblem(document.externalId, document.continuation)).toBeNull();
+      // Every part is filed and tagged like the day it belongs to.
+      expect(document.metadata.extra).toMatchObject({ chatId: "sess-long", project: null });
+      expect(document.metadata.tags).toEqual(["fictional-agent", "cli"]);
+    });
+    expect(documents[0]!.externalId).toBe(base);
+    expect(documents[0]!.title).toBe("Nova · CLI — 2026-07-20");
+    expect(documents[1]!.title).toBe(`Nova · CLI — 2026-07-20 (part 2 of ${documents.length})`);
+    // No turn is lost or cut, and every offset holds in the part it landed in.
+    expect(
+      documents.flatMap((document) => itemsOf(document).map((item) => wordsOf(document, item))),
+    ).toEqual(messages.map((message) => message.text));
+    // A parent in another part of the day is named with the day's first id.
+    const home = new Map<string, string>();
+    for (const document of documents) {
+      for (const item of itemsOf(document)) home.set(item.id, document.externalId);
+    }
+    for (const document of documents) {
+      for (const item of itemsOf(document)) {
+        if (!item.parent) continue;
+        expect(item.parent.externalId).toBe(
+          home.get(item.parent.id) === document.externalId ? undefined : base,
+        );
+      }
+    }
+    const ids = documents.map((document) => document.externalId);
+    expect(page.presentExternalIds).toEqual(ids);
+    expect(Object.values(page.cursor.files)[0]!.externalIds).toEqual(ids);
+  });
+
   test("the profile declares the items and whether they are threaded", () => {
     for (const threaded of [true, false]) {
       const profile = createLocalAgentSessionDocumentEventProfile({
@@ -269,7 +369,8 @@ describe("items of local agent session documents", () => {
         noun: "turn",
         authored: true,
         threaded,
-        flags: ["fromSelf", "automated"],
+        // Only a tool that records parents can say a turn answers the owner.
+        flags: threaded ? ["fromSelf", "automated", "repliesToSelf"] : ["fromSelf", "automated"],
       });
       expect(() => validateDocumentEventProfile(profile, "fictional local sessions")).not.toThrow();
     }

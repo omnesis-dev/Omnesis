@@ -3,6 +3,7 @@
 
 import { createLogger, type OcrFn, type OcrResult } from "@omnesis/core";
 import { readPdfPages } from "./pdf-pages.js";
+import { DEFAULT_MAX_TEXT_LENGTH } from "./types.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:pdf");
@@ -37,7 +38,7 @@ export async function extractPdfText(
   data: Uint8Array,
   opts?: { maxTextLength?: number; ocr?: OcrFn },
 ): Promise<ExtractionResult | null> {
-  const maxLen = opts?.maxTextLength ?? 512_000;
+  const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
   const perPage = await readPdfPages(data);
 

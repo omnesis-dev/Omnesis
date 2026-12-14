@@ -12,7 +12,7 @@ import {
   loadSourceFixtureJson,
 } from "@omnesis/providers-synth-common";
 import {
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   computeContentHash,
   formatAttachmentMarkers,
   type AttachmentInfo,
@@ -131,8 +131,8 @@ export function mapEmail(
 
   if (attachments.length === 0) return emailDoc;
 
-  const attachmentDocs = textAttachments.map((att) =>
-    buildAttachmentDocument(
+  const attachmentDocs = textAttachments.flatMap((att) =>
+    buildAttachmentDocuments(
       emailDoc,
       att.filename,
       { text: att.extractedText, truncated: false },

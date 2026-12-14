@@ -8,7 +8,8 @@
  */
 
 import {
-  buildAttachmentDocument,
+  attachmentDocumentIds,
+  buildAttachmentDocuments,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -75,7 +76,7 @@ export interface NormalizeContext {
 }
 
 export interface NormalizedMessage {
-  /** The message's own documents, one per part of its body, then one per extracted attachment. */
+  /** The message's own documents, one per part of its body, then every part of each extracted attachment. */
   documents: DocumentInput[];
   /** How many documents the body took. */
   parts: number;
@@ -91,7 +92,7 @@ function attachmentsEnabled(ctx: NormalizeContext): boolean {
 
 /**
  * Every document a message was last emitted as: each part of its body, then
- * one per extracted attachment.
+ * each part of every extracted attachment.
  */
 export function emittedDocumentIds(
   key: string,
@@ -103,9 +104,11 @@ export function emittedDocumentIds(
   ];
 }
 
-/** The child documents a message's emitted attachments made: one per extracted attachment. */
+/** The child documents a message's emitted attachments made: every part of each extracted attachment. */
 function attachmentChildIds(key: string, attachments: readonly EmittedAttachment[]): string[] {
-  return attachments.filter((a) => a.info.extracted).map((a) => `${key}/att/${a.stableId}`);
+  return attachments
+    .filter((a) => a.info.extracted)
+    .flatMap((a) => attachmentDocumentIds(key, a.stableId, a.parts ?? 1));
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -273,6 +276,7 @@ export async function normalizeMessage(
     attachment: ParsedAttachment;
     mimeType: string;
     result: ExtractionResult;
+    emitted: EmittedAttachment;
   }> = [];
   const reused = new Map((reuse ?? []).map((a) => [a.stableId, a]));
   if (attachmentsEnabled(ctx)) {
@@ -300,8 +304,9 @@ export async function normalizeMessage(
         continue;
       }
       const { info, result } = await extractOne(attachment, mimeType, ctx);
-      recorded.push({ stableId, info });
-      if (result) extracted.push({ attachment, mimeType, result });
+      const emitted: EmittedAttachment = { stableId, info };
+      recorded.push(emitted);
+      if (result) extracted.push({ attachment, mimeType, result, emitted });
     }
   }
   const attachmentInfos: AttachmentInfo[] = recorded.map((a) => a.info);
@@ -370,19 +375,19 @@ export async function normalizeMessage(
     sourceUpdatedAt: createdAt,
   });
   const [emailDoc, ...laterParts] = rendered.map(partDoc) as [DocumentInput, ...DocumentInput[]];
+  const attachmentDocs = extracted.flatMap(({ attachment, mimeType, result, emitted }) => {
+    const children = buildAttachmentDocuments(emailDoc, attachment.filename, result, {
+      mimeType,
+      sizeBytes: attachment.size,
+    });
+    // Recorded so the snapshot names every part until the message is emitted again.
+    if (children.length > 1) emitted.parts = children.length;
+    return children;
+  });
   return {
     parts: rendered.length,
     oversized: message.oversized,
-    documents: [
-      emailDoc,
-      ...laterParts,
-      ...extracted.map(({ attachment, mimeType, result }) =>
-        buildAttachmentDocument(emailDoc, attachment.filename, result, {
-          mimeType,
-          sizeBytes: attachment.size,
-        }),
-      ),
-    ],
+    documents: [emailDoc, ...laterParts, ...attachmentDocs],
     attachments: recorded,
   };
 }

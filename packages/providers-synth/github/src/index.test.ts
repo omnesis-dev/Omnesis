@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { collectFilterList, type SourceInstance, type SyncCursor } from "@omnesis/source-sdk";
-import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import {
+  documentItemsProblem,
+  ProviderId,
+  SourceId,
+  type DocumentInput,
+  type DocumentItem,
+} from "@omnesis/types";
 
 const state = vi.hoisted(() => ({ threads: {} as unknown, commits: {} as unknown }));
 vi.mock("@omnesis/providers-synth-common", async (importOriginal) => ({
@@ -68,13 +75,13 @@ const commit = (repo: string, sha: string) => ({
 
 const instances: SourceInstance[] = [];
 
-async function create(sourceId: string): Promise<SourceInstance> {
+async function create(sourceId: string, accountId = "maya-reeves"): Promise<SourceInstance> {
   const entry = provider.sources.find((source) => source.id === sourceId.split(":")[0])!;
   const instance = await entry.create!(
     {
       sourceId: SourceId(sourceId),
       providerId: ProviderId(THREADS),
-      accountId: "maya-reeves",
+      accountId,
     } as never,
     {},
   );
@@ -202,5 +209,149 @@ describe("the GitHub twin", () => {
     await expect(list(instance)).rejects.toThrow(/could not be listed/);
     await instance.dispose?.();
     expect(getGithubAccount(THREADS)).toBeUndefined();
+  });
+
+  describe("items", () => {
+    const itemsOf = (doc: DocumentInput): DocumentItem[] => {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      return doc.items!.items;
+    };
+
+    test("reads the owner's posts, mentions and replies from the account's login", async () => {
+      const repo = "northstar-labs/atlas-api";
+      const jamie = { __typename: "User", login: "jamie-lopez" };
+      state.threads = {
+        repo,
+        id: 4101,
+        owner: NORTHSTAR,
+        threads: [
+          {
+            ...pull(repo, 1),
+            id: "PR_1",
+            body: "Opening words.",
+            comments: {
+              totalCount: 1,
+              nodes: [
+                {
+                  id: "IC_1",
+                  author: jamie,
+                  body: "@Maya-Reeves can you check the 🧪 results?",
+                  createdAt: "2026-05-11T10:00:00Z",
+                },
+              ],
+            },
+            reviews: {
+              nodes: [
+                {
+                  id: "PRR_1",
+                  author: maya,
+                  state: "COMMENTED",
+                  body: "",
+                  submittedAt: "2026-05-11T11:00:00Z",
+                  comments: {
+                    nodes: [
+                      {
+                        id: "PRRC_1",
+                        author: maya,
+                        body: "Rename this.",
+                        path: "src/a.ts",
+                        createdAt: "2026-05-11T11:00:00Z",
+                      },
+                      {
+                        id: "PRRC_2",
+                        author: jamie,
+                        body: "Done.",
+                        path: "src/a.ts",
+                        createdAt: "2026-05-11T12:00:00Z",
+                        replyTo: { id: "PRRC_1" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+        discussions: [
+          {
+            ...discussion(repo, 2),
+            id: "D_2",
+            author: { __typename: "Bot", login: "atlas-digest[bot]" },
+            body: "Weekly digest for @maya-reeves.",
+            lastEditedAt: "2026-05-11T09:30:00Z",
+          },
+        ],
+      };
+
+      const [doc, digest] = await drain(await create(THREADS));
+      const items = itemsOf(doc!);
+      expect(itemsOf(digest!)).toMatchObject([
+        {
+          id: "D_2",
+          author: { name: "atlas-digest[bot]", kind: "agent" },
+          flags: ["mentionsSelf", "automated", "edited"],
+        },
+      ]);
+
+      expect(items.map(({ id, flags, parent }) => ({ id, flags, parent }))).toEqual([
+        { id: "PR_1", flags: ["fromSelf"], parent: undefined },
+        { id: "IC_1", flags: ["mentionsSelf"], parent: undefined },
+        { id: "PRRC_1", flags: ["fromSelf"], parent: undefined },
+        { id: "PRRC_2", flags: ["repliesToSelf"], parent: { id: "PRRC_1" } },
+      ]);
+      expect(items[0]!.author).toEqual({
+        name: "maya-reeves",
+        identifiers: [{ kind: "lid", value: "github:maya-reeves" }],
+        isSelf: true,
+      });
+      expect(doc!.content.slice(items[1]!.textStart, items[1]!.textEnd)).toBe(
+        "@Maya-Reeves can you check the 🧪 results?",
+      );
+      expect(doc!.metadata.extra).toMatchObject({ authorIsSelf: true, mentionsSelf: true });
+    });
+
+    test("the default universe exercises the self flags, an edit, and a reply to a reply", async () => {
+      state.threads = JSON.parse(
+        readFileSync(
+          new URL(
+            "../../../../evals/universes/default/sources/github/threads.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const cast = JSON.parse(
+        readFileSync(
+          new URL("../../../../evals/universes/default/cast.json", import.meta.url),
+          "utf8",
+        ),
+      ) as { self: string; people: { id: string; extra?: Record<string, string> }[] };
+      const login = cast.people.find((person) => person.id === cast.self)!.extra!.githubLogin!;
+
+      const documents = await drain(await create(`github:${login}`, login));
+      const items = documents.flatMap(itemsOf);
+
+      expect(items.length).toBeGreaterThan(documents.length);
+      const ids = items.map((item) => item.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      const flags = new Set(items.flatMap((item) => item.flags ?? []));
+      // Every flag the profile declares but `automated`: the universe has no
+      // thread a bot opened, and a bot's comments are not rendered.
+      expect([...flags].sort()).toEqual(["edited", "fromSelf", "mentionsSelf", "repliesToSelf"]);
+      // Every parent is an item of the same document, and one reply answers a reply.
+      const parentOf = new Map(items.map((item) => [item.id, item.parent?.id]));
+      for (const doc of documents) {
+        const own = new Set(itemsOf(doc).map((item) => item.id));
+        for (const item of itemsOf(doc)) {
+          expect(item.parent?.externalId).toBeUndefined();
+          if (item.parent) expect(own.has(item.parent.id)).toBe(true);
+        }
+      }
+      expect(items.some((item) => item.parent && parentOf.get(item.parent.id))).toBe(true);
+      for (const item of items.filter((candidate) => candidate.author?.isSelf)) {
+        expect(item.flags).toContain("fromSelf");
+        expect(item.author!.identifiers).toEqual([{ kind: "lid", value: `github:${login}` }]);
+      }
+    });
   });
 });

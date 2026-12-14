@@ -4,6 +4,7 @@
 import PostalMime from "postal-mime";
 import TurndownService from "turndown";
 import { createLogger } from "@omnesis/core";
+import { DEFAULT_MAX_TEXT_LENGTH } from "./types.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:eml");
@@ -18,7 +19,7 @@ export async function extractEmlText(
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
 
-  const maxLen = opts?.maxTextLength ?? 512_000;
+  const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
   try {
     const text = new TextDecoder("utf-8", { fatal: false }).decode(data);

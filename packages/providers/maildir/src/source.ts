@@ -56,7 +56,7 @@ const MAILDIR_OUTPUT_REVISION = 7;
  * settings, re-extracts every attachment, which for images means OCR; raise it
  * only for a change to how attachments are read.
  */
-const MAILDIR_ATTACHMENT_REVISION = 1;
+const MAILDIR_ATTACHMENT_REVISION = 2;
 
 const DEFAULT_LIMITS: MaildirLimits = {
   maxMailboxes: 2_000,

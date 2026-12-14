@@ -17,11 +17,19 @@ import {
   DOCUMENT_ITEM_LIMITS,
   ProviderId,
   SourceId,
+  documentContinuationProblem,
   documentItemsProblem,
 } from "@omnesis/types";
 import { appleIMessageDocumentProfile } from "./document-profiles.js";
 import { AppleIMessageSource } from "./imessage.js";
-import { imessageItemId, normalizeDayChat, replyTargetGuid } from "./imessage-normalizer.js";
+import { DayIndex, readDayIndex } from "./imessage-day-index.js";
+import {
+  MAX_DAY_PART_CHARS,
+  imessageItemId,
+  normalizeDayChat,
+  normalizeDayChatParts,
+  replyTargetGuid,
+} from "./imessage-normalizer.js";
 import { ChatDbFixture, imessageNs } from "./testing/imessage-chat-db.js";
 import type { DocumentInput, DocumentItem, DocumentItemFlag } from "@omnesis/types";
 import type { SyncCursor } from "@omnesis/source-sdk";
@@ -102,6 +110,23 @@ function render(
     SourceId(`apple-imessage:${opts.account ?? SELF_EMAIL}`),
     false,
     opts.targets,
+  );
+}
+
+function renderParts(
+  messages: ParsedIMessage[],
+  chat: IMessageChatInfo = oneToOne,
+  maxPartChars?: number,
+): DocumentInput[] {
+  return normalizeDayChatParts(
+    DAY,
+    messages,
+    chat,
+    ProviderId("apple:test"),
+    SourceId(`apple-imessage:${SELF_EMAIL}`),
+    false,
+    undefined,
+    maxPartChars,
   );
 }
 
@@ -903,7 +928,7 @@ describe("ids", () => {
     expect(words(doc, items[0]!)).toBe("fine");
   });
 
-  test("a day past the item limit renders whole and declares nothing", () => {
+  test("a day past the item limit is written as two documents that declare every message", () => {
     const messages = Array.from({ length: DOCUMENT_ITEM_LIMITS.items + 1 }, (_, index) =>
       msg({
         guid: `g-${index}`,
@@ -911,11 +936,133 @@ describe("ids", () => {
         date: new Date(Date.UTC(2024, 2, 8, 0, 0, index)),
       }),
     );
-    const over = render(messages);
-    expect(over.items).toBeUndefined();
-    expect(over.content.split("\n")).toHaveLength(DOCUMENT_ITEM_LIMITS.items + 3);
-    const atLimit = render(messages.slice(1));
-    expect(itemsOf(atLimit)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+    const parts = renderParts(messages);
+    expect(parts.map((part) => part.externalId)).toEqual([
+      `${MAYA}:${DAY}`,
+      `${MAYA}:${DAY}#part-2`,
+    ]);
+    expect(parts.map((part) => part.title)).toEqual([
+      `${MAYA} — ${DAY}`,
+      `${MAYA} — ${DAY} (part 2)`,
+    ]);
+    for (const [index, part] of parts.entries()) {
+      expect(part.continuation).toEqual({ of: `${MAYA}:${DAY}`, part: index + 1, parts: 2 });
+      expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+      expect(documentItemsProblem(part.content, part.items)).toBeNull();
+    }
+    expect(parts.flatMap((part) => itemsOf(part).map((item) => item.id))).toEqual(
+      messages.map((message) => `${MAYA}:${message.guid}`),
+    );
+    expect(parts.map((part) => part.metadata.extra?.messageCount)).toEqual([
+      DOCUMENT_ITEM_LIMITS.items,
+      1,
+    ]);
+    expect(parts[1]!.content).toBe(
+      `# ${MAYA} — ${DAY} (part 2)\n\n**05:33** ${MAYA}: m${DOCUMENT_ITEM_LIMITS.items}`,
+    );
+    expect(parts.map((part) => part.sourceUpdatedAt)).toEqual([
+      "2024-03-08T05:33:19.000Z",
+      "2024-03-08T05:33:20.000Z",
+    ]);
+
+    const atLimit = renderParts(messages.slice(1));
+    expect(atLimit).toHaveLength(1);
+    expect(itemsOf(atLimit[0]!)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+    expect(() => render(messages)).toThrow("renders as 2 documents, not one");
+  });
+});
+
+describe("a day split by size", () => {
+  const messages = [
+    msg({ guid: "a", isFromMe: true, sender: "You", text: "first ".repeat(20), date: at("08:00") }),
+    msg({
+      guid: "b",
+      text: "second ".repeat(20),
+      date: at("08:01"),
+      threadOriginatorGuid: "a",
+    }),
+    msg({ guid: "c", text: "third ".repeat(20), date: at("08:02"), threadOriginatorGuid: "b" }),
+    tapback("a", "Loved", { date: at("08:03") }),
+  ];
+
+  test("an ordinary day is far below the size that splits one", () => {
+    expect(MAX_DAY_PART_CHARS).toBeGreaterThanOrEqual(1_000_000);
+    expect(renderParts(messages)).toHaveLength(1);
+  });
+
+  test("joins back to the one-document body, and a reply names the part its parent is in", () => {
+    const whole = render(messages, group);
+    const parts = renderParts(messages, group, 200);
+    expect(parts.length).toBeGreaterThan(2);
+    const header = (part: DocumentInput): string => `# ${part.title}\n\n**Group:** Trail crew\n\n`;
+    for (const part of parts) {
+      expect(part.content.startsWith(header(part))).toBe(true);
+      expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+      expect(documentItemsProblem(part.content, part.items)).toBeNull();
+    }
+    expect(
+      header(parts[0]!) + parts.map((part) => part.content.slice(header(part).length)).join("\n"),
+    ).toBe(whole.content);
+
+    const holder = new Map<string, DocumentInput>();
+    for (const part of parts) for (const item of itemsOf(part)) holder.set(item.id, part);
+    const chat = group.chatIdentifier;
+    const b = holder.get(`${chat}:b`)!;
+    const c = holder.get(`${chat}:c`)!;
+    expect(holder.get(`${chat}:a`)).toBe(parts[0]);
+    expect(b).not.toBe(parts[0]);
+    const bItem = itemsOf(b).find((item) => item.id === `${chat}:b`)!;
+    expect(bItem.parent).toEqual({ id: `${chat}:a`, externalId: `${chat}:${DAY}` });
+    expect(bItem.flags).toContain("repliesToSelf");
+    expect(itemsOf(c).find((item) => item.id === `${chat}:c`)!.parent).toEqual(
+      b === c ? { id: `${chat}:b` } : { id: `${chat}:b`, externalId: b.externalId },
+    );
+    // The reaction stays inside the item of the message it is on.
+    const a = itemsOf(parts[0]!)[0]!;
+    expect(shown(parts[0]!, a)).toContain("Loved");
+    expect(parts.reduce((sum, part) => sum + Number(part.metadata.extra?.messageCount), 0)).toBe(3);
+    for (const part of parts) {
+      expect(part.metadata.people).toEqual(whole.metadata.people);
+      expect(part.metadata.extra?.participants).toEqual(whole.metadata.extra?.participants);
+    }
+  });
+});
+
+describe("how many documents a day takes, in the cursor", () => {
+  const key = `${MAYA}:${DAY}`;
+
+  test("a day written as several is remembered across a cursor, and one written as one is not", () => {
+    const index = new DayIndex();
+    index.set(key, "0123456789abcdef");
+    expect(index.partsOf(key)).toBe(1);
+    expect(index.encode().parts).toBeUndefined();
+    index.setParts(key, 3);
+    const stored = readDayIndex(JSON.parse(JSON.stringify(index.encode())));
+    expect(stored.parts).toEqual({ [key]: 3 });
+    const read = DayIndex.decode(stored);
+    expect(read.partsOf(key)).toBe(3);
+    read.setParts(key, 1);
+    expect(read.encode().parts).toBeUndefined();
+  });
+
+  test("forgetting a day forgets its parts", () => {
+    const index = new DayIndex();
+    index.set(key, "0123456789abcdef");
+    index.setParts(key, 2);
+    index.delete(key);
+    expect(index.partsOf(key)).toBe(1);
+    expect(index.encode().parts).toBeUndefined();
+  });
+
+  test("a cursor whose part counts are not counts keeps its days and reads every day as one document", () => {
+    const index = new DayIndex();
+    index.set(key, "0123456789abcdef");
+    for (const parts of [{ [key]: "2" }, { [key]: 1.5 }, { [key]: 0 }, "x"]) {
+      const stored = readDayIndex({ ...index.encode(), parts });
+      expect(stored.days).toBeDefined();
+      expect(stored.parts).toBeUndefined();
+      expect(DayIndex.decode(stored).partsOf(key)).toBe(1);
+    }
   });
 });
 
@@ -1252,6 +1399,54 @@ describe("items read from chat.db", () => {
     expect(itemOf(fresh.docs, `${MAYA}:${D2}`, "D-2").item.parent).toBeUndefined();
   });
 
+  test("a reply's parent follows its target: gone when the target is deleted, named when it arrives late", async () => {
+    const { rows, direct } = seed(fx);
+    provider = await fx.provider();
+    const source = newSource(provider);
+    const first = await settle(source, null);
+    expect(itemOf(first.docs, `${MAYA}:${D2}`, "D-2").item.parent).toEqual({
+      id: `${MAYA}:D-1`,
+      externalId: `${MAYA}:${D1}`,
+    });
+
+    // The message answered is deleted: no document holds it any more.
+    fx.deleteMessage(rows.get("D-1")!);
+    const second = await settle(source, first.cursor, new Map(first.docs));
+    expect(second.written).toContain(`${MAYA}:${D2}`);
+    const orphan = itemOf(second.docs, `${MAYA}:${D2}`, "D-2").item;
+    expect(orphan.parent).toBeUndefined();
+    expect(orphan.flags ?? []).not.toContain("repliesToSelf");
+
+    // It arrives again, later than its reply and from the owner this time.
+    const late = fx.message({
+      guid: "D-1",
+      chats: [direct],
+      date: ns(D1, "12:00"),
+      fromMe: true,
+      text: "Lunch?",
+    }).rowId;
+    const third = await settle(source, second.cursor, new Map(second.docs));
+    const answered = itemOf(third.docs, `${MAYA}:${D2}`, "D-2").item;
+    expect(answered.parent).toEqual({ id: `${MAYA}:D-1`, externalId: `${MAYA}:${D1}` });
+    expect(answered.flags).toContain("repliesToSelf");
+
+    // Moved to another day, the target is named in that day's document.
+    fx.deleteMessage(late);
+    fx.message({
+      guid: "D-1",
+      chats: [direct],
+      date: ns(D3, "07:00"),
+      fromMe: true,
+      text: "Lunch?",
+    });
+    const fourth = await settle(source, third.cursor, new Map(third.docs));
+    expect(itemOf(fourth.docs, `${MAYA}:${D2}`, "D-2").item.parent).toEqual({
+      id: `${MAYA}:D-1`,
+      externalId: `${MAYA}:${D3}`,
+    });
+    checkEvery(new Map([...fourth.docs].filter(([id]) => id !== `${MAYA}:${D1}`)));
+  });
+
   test("a tapback arriving days later rewrites its target's day and leaves the item's facts alone", async () => {
     const { groupChat, david } = seed(fx);
     provider = await fx.provider();
@@ -1435,6 +1630,88 @@ describe("items read from chat.db", () => {
     expect(after.item.textStart! - before.item.textStart!).toBe(2 * " (Maya Example)".length);
     expect(after.doc.content.slice(after.item.textStart, after.item.textEnd)).toBe("ありがとう！");
     checkEvery(named.docs);
+  });
+
+  test("a day too long for one document is listed, shrunk and removed with every part", async () => {
+    const direct = fx.chat(MAYA, [MAYA]);
+    const maya = fx.handle(MAYA);
+    const big = (letter: string) => letter.repeat(Math.ceil(MAX_DAY_PART_CHARS * 0.45));
+    const rows = ["a", "b", "c"].map(
+      (letter, index) =>
+        fx.message({
+          guid: `BIG-${letter}`,
+          chats: [direct],
+          date: ns(D1, `08:0${index}`),
+          handle: maya,
+          text: big(letter),
+        }).rowId,
+    );
+    fx.message({ guid: "S-1", chats: [direct], date: ns(D2, "09:00"), handle: maya, text: "hi" });
+    provider = await fx.provider();
+    const source = newSource(provider);
+    const base = `${MAYA}:${D1}`;
+
+    /** Syncs until a run writes nothing; the last list of ids any run sent. */
+    async function run(cursor: SyncCursor | null) {
+      let current = cursor;
+      let listed: string[] | undefined;
+      const docs = new Map<string, DocumentInput>();
+      for (let call = 0; call < 20; call += 1) {
+        const result = await source.sync(current);
+        for (const doc of result.documents) docs.set(doc.externalId, doc);
+        expect(result.deletedExternalIds ?? []).toEqual([]);
+        if (result.presentExternalIds) listed = result.presentExternalIds;
+        current = JSON.parse(JSON.stringify(result.cursor)) as SyncCursor;
+        if (!result.hasMore && result.documents.length === 0)
+          return { cursor: current, docs, listed };
+      }
+      throw new Error("sync did not settle in 20 calls");
+    }
+
+    const first = await run(null);
+    expect([...first.docs.keys()].sort()).toEqual([base, `${base}#part-2`, `${MAYA}:${D2}`]);
+    for (const [index, id] of [base, `${base}#part-2`].entries()) {
+      const part = first.docs.get(id)!;
+      expect(part.continuation).toEqual({ of: base, part: index + 1, parts: 2 });
+      expect(documentItemsProblem(part.content, part.items)).toBeNull();
+    }
+    expect(first.docs.get(base)!.items!.items.map((item) => item.id)).toEqual([
+      `${MAYA}:BIG-a`,
+      `${MAYA}:BIG-b`,
+    ]);
+    expect(first.docs.get(`${base}#part-2`)!.items!.items.map((item) => item.id)).toEqual([
+      `${MAYA}:BIG-c`,
+    ]);
+    expect(first.listed).toEqual([base, `${base}#part-2`, `${MAYA}:${D2}`].sort());
+
+    // An edit elsewhere lists the ids again: the long day, untouched, keeps both.
+    fx.message({ guid: "S-2", chats: [direct], date: ns(D2, "09:01"), handle: maya, text: "yo" });
+    const second = await run(first.cursor);
+    expect([...second.docs.keys()]).toEqual([`${MAYA}:${D2}`]);
+    expect(second.listed).toEqual([base, `${base}#part-2`, `${MAYA}:${D2}`].sort());
+
+    // Shorter, the day is one document again and its second part is no longer listed.
+    fx.deleteMessage(rows[2]!);
+    const third = await run(second.cursor);
+    expect([...third.docs.keys()]).toEqual([base]);
+    expect(third.docs.get(base)!.continuation).toBeUndefined();
+    expect(third.listed).toEqual([base, `${MAYA}:${D2}`].sort());
+
+    // Long again, then emptied: the day is listed under neither id.
+    const again = fx.message({
+      guid: "BIG-d",
+      chats: [direct],
+      date: ns(D1, "08:05"),
+      handle: maya,
+      text: big("d"),
+    }).rowId;
+    const fourth = await run(third.cursor);
+    expect([...fourth.docs.keys()].sort()).toEqual([base, `${base}#part-2`]);
+    expect(fourth.listed).toEqual([base, `${base}#part-2`, `${MAYA}:${D2}`].sort());
+    for (const row of [rows[0]!, rows[1]!, again]) fx.deleteMessage(row);
+    const fifth = await run(fourth.cursor);
+    expect(fifth.docs.size).toBe(0);
+    expect(fifth.listed).toEqual([`${MAYA}:${D2}`]);
   });
 
   test("a system row and a file-only message are items without words; attachment markers stay outside", async () => {

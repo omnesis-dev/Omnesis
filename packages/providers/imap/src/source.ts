@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  buildAttachmentDocument,
+  attachmentDocumentIds,
+  buildAttachmentDocuments,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -162,12 +163,14 @@ export interface ImapEmailSourceOptions {
 
 /**
  * What the cursor remembers about a message that is not one ordinary
- * document: how many documents its body took when more than one, and whether
- * its text reached the download ceiling.
+ * document: how many documents its body took when more than one, whether
+ * its text reached the download ceiling, and how many documents each
+ * attachment's text took when more than one, by the attachment's stable id.
  */
 export interface ImapLargeMessage {
   parts?: number;
   cut?: true;
+  attachmentParts?: Record<string, number>;
 }
 
 export interface ImapEmailCursor extends SyncCursor {
@@ -354,7 +357,7 @@ export class ImapEmailSource {
             sentMailbox,
           );
           documents.push(...normalized);
-          recordLargeMessage(largeMessages, normalized[0]);
+          recordLargeMessage(largeMessages, normalized);
         }
 
         if (remainingUids.length > pageUids.length) {
@@ -627,7 +630,11 @@ export class ImapEmailSource {
             ids.push(id);
             assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
           }
-          for (const childId of this.attachmentChildIds(messageId, row.attachments)) {
+          for (const childId of this.attachmentChildIds(
+            messageId,
+            row.attachments,
+            largeMessages[messageId]?.attachmentParts,
+          )) {
             ids.push(childId);
             assertPresentIdLimit(alreadyCovered + ids.length, this.maxPresentIds);
           }
@@ -674,14 +681,22 @@ export class ImapEmailSource {
     return { eligible, skipped };
   }
 
+  /**
+   * The child documents of a message's eligible attachments: every part of
+   * each, from the part counts the cursor recorded when it read them.
+   */
   private attachmentChildIds(
     messageExternalId: string,
     parts: ImapAttachmentPart[] | undefined,
+    recordedParts: Readonly<Record<string, number>> | undefined,
   ): string[] {
-    return this.classifyAttachments(parts).eligible.map(
-      ({ part, mimeType }) =>
-        `${messageExternalId}/att/${deriveAttachmentStableId(part.filename, part.size, mimeType)}`,
-    );
+    return this.classifyAttachments(parts).eligible.flatMap(({ part, mimeType }) => {
+      const stableId = deriveAttachmentStableId(part.filename, part.size, mimeType);
+      // Read as an own property: the id is derived from a sender's filename.
+      const count =
+        recordedParts && Object.hasOwn(recordedParts, stableId) ? recordedParts[stableId] : 1;
+      return attachmentDocumentIds(messageExternalId, stableId, count);
+    });
   }
 
   private async normalize(
@@ -870,8 +885,8 @@ export class ImapEmailSource {
     return [
       emailDoc,
       ...laterParts,
-      ...pendingAttachments.map((pending) =>
-        buildAttachmentDocument(emailDoc, pending.filename, pending.extractionResult, {
+      ...pendingAttachments.flatMap((pending) =>
+        buildAttachmentDocuments(emailDoc, pending.filename, pending.extractionResult, {
           mimeType: pending.mimeType,
           sizeBytes: pending.sizeBytes,
         }),
@@ -907,19 +922,19 @@ export function isImapEmailCursor(value: unknown): value is ImapEmailCursor {
     }
     for (const entry of Object.values(cursor.largeMessages)) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
-      const { parts, cut } = entry as Record<string, unknown>;
-      if (
-        parts !== undefined &&
-        !(
-          typeof parts === "number" &&
-          Number.isInteger(parts) &&
-          parts >= 2 &&
-          parts <= DOCUMENT_CONTINUATION_MAX_PARTS
-        )
-      ) {
-        return false;
-      }
+      const { parts, cut, attachmentParts } = entry as Record<string, unknown>;
+      if (parts !== undefined && !isPartCount(parts)) return false;
       if (cut !== undefined && cut !== true) return false;
+      if (attachmentParts !== undefined) {
+        if (
+          !attachmentParts ||
+          typeof attachmentParts !== "object" ||
+          Array.isArray(attachmentParts) ||
+          !Object.values(attachmentParts).every(isPartCount)
+        ) {
+          return false;
+        }
+      }
     }
   }
   if (cursor.pendingMailboxPaths !== undefined) {
@@ -1030,22 +1045,44 @@ function assertPresentIdLimit(count: number, limit: number): void {
   }
 }
 
+/** Whether a stored value is the part count of something that took more than one document. */
+function isPartCount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 2 &&
+    value <= DOCUMENT_CONTINUATION_MAX_PARTS
+  );
+}
+
 // Known bug: #96 — a message moved between folders gets a new id, so a move reads as a create plus a delete.
 /**
- * Record what a message's first document says the cursor must remember, or
- * forget the message when it is one ordinary document.
+ * Record what a message's documents say the cursor must remember, or forget
+ * the message when it and each of its attachments is one ordinary document.
+ * The first document is the message; an attachment whose text took several
+ * documents is counted from its first part.
  */
 function recordLargeMessage(
   largeMessages: Record<string, ImapLargeMessage>,
-  emailDoc: DocumentInput | undefined,
+  documents: readonly DocumentInput[],
 ): void {
+  const emailDoc = documents[0];
   if (!emailDoc) return;
   const parts = emailDoc.continuation?.parts ?? 1;
   const cut = emailDoc.metadata.extra?.truncated === true;
-  if (parts > 1 || cut) {
+  const childPrefix = `${emailDoc.externalId}/att/`;
+  const attachmentParts: Record<string, number> = {};
+  for (const doc of documents) {
+    const split = doc.continuation;
+    if (!split || split.part !== 1 || !doc.externalId.startsWith(childPrefix)) continue;
+    attachmentParts[doc.externalId.slice(childPrefix.length)] = split.parts;
+  }
+  const splitAttachments = Object.keys(attachmentParts).length > 0;
+  if (parts > 1 || cut || splitAttachments) {
     largeMessages[emailDoc.externalId] = {
       ...(parts > 1 ? { parts } : {}),
       ...(cut ? { cut: true as const } : {}),
+      ...(splitAttachments ? { attachmentParts } : {}),
     };
   } else {
     delete largeMessages[emailDoc.externalId];

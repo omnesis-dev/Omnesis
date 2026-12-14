@@ -189,7 +189,7 @@ describe("bootAgentConversations — ingest → projection", () => {
 
     // Byte-identical to the shared reader renderer over the same turns — this
     // is the whole point of server-side projection.
-    const expected = renderConversationDay({
+    const [expected] = renderConversationDay({
       chat: { platform: "whatsapp", chatId: "peer-1", chatName: "Assistant", chatType: "dm" },
       dayKey: "2026-07-20",
       messages: [

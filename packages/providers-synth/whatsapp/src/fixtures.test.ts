@@ -330,6 +330,14 @@ describe("synthetic conversation items", () => {
       ],
     };
     expect(() => mapChat(positional, ctx)).toThrow("replies to unknown id");
+    // Nor can a message be its own parent.
+    const circular: Entry = {
+      ...group,
+      messages: [
+        { id: "loop", from: "maya", at: "2026-10-03T10:00:00Z", text: "hm", replyTo: "loop" },
+      ],
+    };
+    expect(() => mapChat(circular, ctx)).toThrow("message loop replies to itself");
   });
 
   test("two messages declaring one id in a day fail loudly", () => {

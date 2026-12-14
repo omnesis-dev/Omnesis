@@ -21,11 +21,14 @@
  * dialogue-only rendering.
  */
 
-import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
+import { DOCUMENT_ITEM_LIMITS, renderItemizedParts } from "@omnesis/types";
 import { computeContentHash } from "./utils.js";
 import type {
   DocumentInput,
   DocumentItemFacts,
+  DocumentItemFlag,
+  ItemizedBlock,
+  ItemizedPart,
   PersonMention,
   ProviderId,
   SourceId,
@@ -33,6 +36,13 @@ import type {
 
 /** Bump when the rendered identity, content, or metadata contract changes. */
 export const AGENT_CONVERSATION_RENDER_VERSION = 4;
+
+/**
+ * The most text one conversation document carries, in UTF-16 code units. A
+ * day past it, or with more turns than one document may declare as items,
+ * continues in further documents.
+ */
+export const MAX_CONVERSATION_PART_CHARS = 2_000_000;
 
 // ---------------------------------------------------------------------------
 // Model
@@ -163,18 +173,27 @@ export interface RenderConversationDayOptions {
   /** How the transcript reached Omnesis. Defaults to the existing push path. */
   provenance?: "harness-pushed" | "local-session-file";
   /**
-   * The day key of this chat's turns, by {@link ConversationMessage.id}. It
-   * is how a `parentId` that names a turn of another day finds the document
-   * that holds it; a parent found neither in `messages` nor here is not
-   * declared.
+   * This chat's turns of every day, by {@link ConversationMessage.id}: the
+   * day each is filed under and whether the owner wrote it. It is how a
+   * `parentId` that names a turn of another day finds the document that holds
+   * it; a parent found neither in `messages` nor here is not declared.
    */
-  turnDays?: ReadonlyMap<string, string>;
+  knownTurns?: ReadonlyMap<string, KnownConversationTurn>;
   /**
    * The chat has one human, the owner, so a user turn the harness did not
    * attribute is theirs. It decides what a turn's item says about its author
    * only: the body and the document's people show what the harness reported.
    */
   userTurnsAreOwner?: boolean;
+  /** The most text one document carries; {@link MAX_CONVERSATION_PART_CHARS} when unset. */
+  maxPartChars?: number;
+}
+
+/** What a turn of another day says to a turn that names it as its parent. */
+export interface KnownConversationTurn {
+  dayKey: string;
+  /** The owner wrote it; see {@link conversationTurnIsOwners}. */
+  fromOwner: boolean;
 }
 
 /** Display metadata also travels outside Markdown, for example embedding preambles. */
@@ -281,12 +300,24 @@ function conversationItemIds(
   });
 }
 
+/**
+ * Whether a turn is the owner's: the harness attributed it to them, or it is
+ * an unattributed user turn of a chat whose one human is the owner.
+ */
+export function conversationTurnIsOwners(
+  msg: ConversationMessage,
+  userTurnsAreOwner: boolean,
+): boolean {
+  const kind = messageAuthor(msg, "").kind;
+  return kind === "owner" || (kind === "unknown" && msg.role === "user" && userTurnsAreOwner);
+}
+
 /** What a turn's item says about who wrote it. */
 function conversationItemAuthor(
   msg: ConversationMessage,
   author: ConversationAuthor,
   userTurnsAreOwner: boolean,
-): Pick<DocumentItemFacts, "author" | "flags"> {
+): { author?: DocumentItemFacts["author"]; flags: DocumentItemFlag[] } {
   const shownName = author.name === undefined ? "" : singleLineLabel(author.name).trim();
   const name: { name?: string } =
     shownName.length > 0 && shownName.length <= DOCUMENT_ITEM_LIMITS.nameChars
@@ -298,11 +329,11 @@ function conversationItemAuthor(
     case "agent":
       return { author: { kind: "agent", ...name }, flags: ["automated"] };
     case "participant":
-      return name.name === undefined ? {} : { author: name };
+      return { ...(name.name === undefined ? {} : { author: name }), flags: [] };
     case "unknown":
-      return msg.role === "user" && userTurnsAreOwner
+      return conversationTurnIsOwners(msg, userTurnsAreOwner)
         ? { author: { isSelf: true }, flags: ["fromSelf"] }
-        : {};
+        : { flags: [] };
   }
 }
 
@@ -366,13 +397,16 @@ export function readConversationTurns(content: string, value: unknown): Conversa
 }
 
 /**
- * Render one calendar day of one agent conversation into a `DocumentInput`.
+ * Render one calendar day of one agent conversation: one document, or several
+ * parts when the day is longer than one document carries.
  *
  * Pure function of its inputs: the same messages always produce the same
  * `contentHash`, which is what makes the re-render-the-whole-day sync shape
- * idempotent (an unchanged day upserts as a no-op).
+ * idempotent (an unchanged day upserts as a no-op). A turn is never cut: a
+ * part ends between two turns, and every part is a transcript of its own
+ * turns under the day's heading.
  */
-export function renderConversationDay(opts: RenderConversationDayOptions): DocumentInput {
+export function renderConversationDay(opts: RenderConversationDayOptions): DocumentInput[] {
   const {
     chat,
     dayKey,
@@ -382,8 +416,9 @@ export function renderConversationDay(opts: RenderConversationDayOptions): Docum
     agentName,
     harnessId,
     provenance = "harness-pushed",
-    turnDays,
+    knownTurns,
     userTurnsAreOwner = false,
+    maxPartChars = MAX_CONVERSATION_PART_CHARS,
   } = opts;
   if (messages.length === 0) {
     throw new Error("renderConversationDay called with no messages");
@@ -394,32 +429,12 @@ export function renderConversationDay(opts: RenderConversationDayOptions): Docum
       chat.chatName?.trim() ? ` — ${chat.chatName.trim()}` : ""
     } — ${dayKey}`,
   );
+  const partTitle = (part: number, parts: number): string =>
+    part === 1 ? title : `${title} (part ${part} of ${parts})`;
+  const externalId = conversationExternalId(chat, dayKey);
 
   const itemIds = conversationItemIds(chat, messages);
-  const itemIdByMessageId = new Map<string, string>();
-  messages.forEach((msg, index) => {
-    if (msg.id !== undefined && !itemIdByMessageId.has(msg.id)) {
-      itemIdByMessageId.set(msg.id, itemIds[index]);
-    }
-  });
-  const parentOf = (msg: ConversationMessage, itemId: string): DocumentItemFacts["parent"] => {
-    if (msg.parentId === undefined) return undefined;
-    const sameDay = itemIdByMessageId.get(msg.parentId);
-    if (sameDay !== undefined) return sameDay === itemId ? undefined : { id: sameDay };
-    const parentDay = turnDays?.get(msg.parentId);
-    if (
-      parentDay === undefined ||
-      parentDay === dayKey ||
-      msg.parentId.length === 0 ||
-      msg.parentId.length > DOCUMENT_ITEM_LIMITS.idChars
-    ) {
-      return undefined;
-    }
-    return { id: msg.parentId, externalId: conversationExternalId(chat, parentDay) };
-  };
-
-  const out = new ItemizedText().append(`# ${escapeLabel(title)}`);
-  const turns = messages.map((msg, index) => {
+  const rendered = messages.map((msg, index) => {
     const words = msg.text.trim();
     const turn = {
       author: messageAuthor(msg, agentName),
@@ -427,81 +442,143 @@ export function renderConversationDay(opts: RenderConversationDayOptions): Docum
       atMs: msg.atMs,
       text: words || EMPTY_TURN_TEXT,
     };
-    const { opening, closing } = conversationTurnFrame(turn);
-    const id = itemIds[index];
-    const parent = parentOf(msg, id);
-    out.append("\n\n");
-    const start = out.size;
-    let bodyStart = start;
-    let bodyEnd = start;
-    out.item(
-      {
-        id,
-        at: msg.atMs,
-        ...conversationItemAuthor(msg, turn.author, userTurnsAreOwner),
-        ...(parent ? { parent } : {}),
-      },
-      (writer) => {
-        writer.append(opening);
-        bodyStart = out.size;
-        // The stand-in for a turn without words is not something anyone said.
-        if (words) writer.text(turn.text);
-        else writer.append(turn.text);
-        bodyEnd = out.size;
-        writer.append(closing);
-      },
-    );
     return {
-      author: turn.author,
-      time: turn.time,
-      atMs: turn.atMs,
-      start,
-      end: out.size,
-      bodyStart,
-      bodyEnd,
+      msg,
+      id: itemIds[index],
+      words,
+      turn,
+      ...conversationTurnFrame(turn),
+      ...conversationItemAuthor(msg, turn.author, userTurnsAreOwner),
     };
   });
-  const { content, items } = out.finish();
-  // Unknown/group participants must never be linked to the owner's person.
-  const people: PersonMention[] = turns.some((turn) => turn.author.kind === "owner")
-    ? [{ role: "participant", name: "You", isSelf: true }]
-    : [];
-
-  const firstMs = messages[0].atMs;
-  const lastMs = messages[messages.length - 1].atMs;
-
-  return {
-    providerId,
-    sourceId,
-    externalId: conversationExternalId(chat, dayKey),
-    title,
-    content,
-    contentHash: computeContentHash(content),
-    items,
-    metadata: {
-      documentType: "conversation",
-      // High-churn aggregate: route continuous edits to the daily briefs batch
-      // instead of waking the real-time agent on every new turn.
-      rollingAggregate: true,
-      tags: [harnessId, chat.platform],
-      people,
-      extra: {
-        harness: harnessId,
-        agent: agentName,
-        channel: chat.platform,
-        chatId: chat.chatId || null,
-        chatName: chat.chatName ?? null,
-        chatType: chat.chatType ?? null,
-        messageCount: messages.length,
-        conversationTurns: { version: 1, turns },
-        // These transcripts are the harness's own report of the conversation —
-        // its process could fabricate a message — so they are NOT a trust
-        // anchor on their own. Marked so a later corroboration pass can
-        // distinguish them from independently-witnessed channels.
-        provenance,
-      },
-    },
-    sourceCreatedAt: new Date(firstMs).toISOString(),
-    sourceUpdatedAt: new Date(lastMs).toISOString(),
+  const byMessageId = new Map<string, (typeof rendered)[number]>();
+  for (const entry of rendered) {
+    if (entry.msg.id !== undefined && !byMessageId.has(entry.msg.id)) {
+      byMessageId.set(entry.msg.id, entry);
+    }
+  }
+  /**
+   * What a turn says about the turn it answers. `home` names the document
+   * each of the day's items landed in, once the day is known to take several.
+   */
+  const answered = (
+    entry: (typeof rendered)[number],
+    home?: ReadonlyMap<string, string>,
+  ): { parent?: DocumentItemFacts["parent"]; toOwner: boolean } => {
+    const parentId = entry.msg.parentId;
+    if (parentId === undefined) return { toOwner: false };
+    const sameDay = byMessageId.get(parentId);
+    if (sameDay !== undefined) {
+      if (sameDay.id === entry.id) return { toOwner: false };
+      const elsewhere = home !== undefined && home.get(sameDay.id) !== home.get(entry.id);
+      return {
+        parent: { id: sameDay.id, ...(elsewhere ? { externalId } : {}) },
+        toOwner: sameDay.flags.includes("fromSelf"),
+      };
+    }
+    const known = knownTurns?.get(parentId);
+    if (
+      known === undefined ||
+      known.dayKey === dayKey ||
+      parentId.length === 0 ||
+      parentId.length > DOCUMENT_ITEM_LIMITS.idChars
+    ) {
+      return { toOwner: false };
+    }
+    return {
+      parent: { id: parentId, externalId: conversationExternalId(chat, known.dayKey) },
+      toOwner: known.fromOwner,
+    };
   };
+  const render = (home?: ReadonlyMap<string, string>): ItemizedPart[] =>
+    renderItemizedParts({
+      externalId,
+      maxChars: maxPartChars,
+      separator: "\n\n",
+      header: (part, parts) => `# ${escapeLabel(partTitle(part, parts))}\n\n`,
+      blocks: rendered.map((entry): ItemizedBlock => {
+        const { parent, toOwner } = answered(entry, home);
+        return {
+          facts: {
+            id: entry.id,
+            at: entry.msg.atMs,
+            ...(entry.author ? { author: entry.author } : {}),
+            flags: toOwner ? [...entry.flags, "repliesToSelf"] : entry.flags,
+            ...(parent ? { parent } : {}),
+          },
+          write: (writer) => {
+            writer.append(entry.opening);
+            // The stand-in for a turn without words is not something anyone said.
+            if (entry.words) writer.text(entry.turn.text);
+            else writer.append(entry.turn.text);
+            writer.append(entry.closing);
+          },
+        };
+      }),
+    });
+  let parts = render();
+  if (parts.length > 1) {
+    // Where each turn landed decides which parents sit in another document.
+    // Naming that document changes no body, so the split is the same.
+    const home = new Map<string, string>();
+    for (const part of parts) {
+      for (const item of part.items.items) home.set(item.id, part.externalId);
+    }
+    parts = render(home);
+  }
+
+  const byItemId = new Map(rendered.map((entry) => [entry.id, entry]));
+  return parts.map((part, index) => {
+    const turns = part.items.items.map((item) => {
+      const entry = byItemId.get(item.id)!;
+      return {
+        author: entry.turn.author,
+        time: entry.turn.time,
+        atMs: entry.turn.atMs,
+        start: item.start,
+        end: item.end,
+        bodyStart: item.start + entry.opening.length,
+        bodyEnd: item.end - entry.closing.length,
+      };
+    });
+    // Unknown/group participants must never be linked to the owner's person.
+    const people: PersonMention[] = turns.some((turn) => turn.author.kind === "owner")
+      ? [{ role: "participant", name: "You", isSelf: true }]
+      : [];
+    return {
+      providerId,
+      sourceId,
+      externalId: part.externalId,
+      title: partTitle(index + 1, parts.length),
+      content: part.content,
+      contentHash: computeContentHash(part.content),
+      items: part.items,
+      ...(part.continuation ? { continuation: part.continuation } : {}),
+      metadata: {
+        documentType: "conversation",
+        // High-churn aggregate: route continuous edits to the daily briefs batch
+        // instead of waking the real-time agent on every new turn.
+        rollingAggregate: true,
+        tags: [harnessId, chat.platform],
+        people,
+        extra: {
+          harness: harnessId,
+          agent: agentName,
+          channel: chat.platform,
+          chatId: chat.chatId || null,
+          chatName: chat.chatName ?? null,
+          chatType: chat.chatType ?? null,
+          messageCount: turns.length,
+          conversationTurns: { version: 1, turns },
+          // These transcripts are the harness's own report of the conversation —
+          // its process could fabricate a message — so they are NOT a trust
+          // anchor on their own. Marked so a later corroboration pass can
+          // distinguish them from independently-witnessed channels.
+          provenance,
+        },
+      },
+      sourceCreatedAt: new Date(turns[0].atMs).toISOString(),
+      sourceUpdatedAt: new Date(turns[turns.length - 1].atMs).toISOString(),
+    };
+  });
 }

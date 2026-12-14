@@ -31,7 +31,7 @@ import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   isInlineDecorationImage,
@@ -2021,7 +2021,7 @@ export class GmailSource {
     const documents: DocumentInput[] = [emailDoc];
     for (const child of attachments.children) {
       documents.push(
-        buildAttachmentDocument(emailDoc, child.filename, child.result, {
+        ...buildAttachmentDocuments(emailDoc, child.filename, child.result, {
           mimeType: child.mimeType,
           sizeBytes: child.sizeBytes,
           seq: child.seq,

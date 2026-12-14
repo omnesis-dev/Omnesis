@@ -164,10 +164,15 @@ function peerAuthor(
   row: RawCallRecord,
   mention: PersonMention | undefined,
 ): DocumentItemAuthor | undefined {
-  const identifiers: PersonIdentifier[] = [
+  const all: PersonIdentifier[] = [
     ...(mention?.emails ?? []).map((value) => ({ kind: "email" as const, value })),
     ...(mention?.phones ?? []).map((value) => ({ kind: "phone" as const, value })),
   ];
+  // An address longer than an identifier may be names nobody here; the
+  // participant entry still carries it.
+  const identifiers = all.filter(
+    ({ value }) => value.length > 0 && value.length <= DOCUMENT_ITEM_LIMITS.identifierChars,
+  );
   const name = row.name && row.name.length <= DOCUMENT_ITEM_LIMITS.nameChars ? row.name : undefined;
   if (!name && identifiers.length === 0) return undefined;
   return { ...(name ? { name } : {}), ...(identifiers.length > 0 ? { identifiers } : {}) };
@@ -593,7 +598,9 @@ export class AppleCallLogSource {
     }
     const selfAuthor: DocumentItemAuthor = {
       isSelf: true,
-      ...(this.selfEmail ? { identifiers: [{ kind: "email", value: this.selfEmail }] } : {}),
+      ...(this.selfEmail && this.selfEmail.length <= DOCUMENT_ITEM_LIMITS.identifierChars
+        ? { identifiers: [{ kind: "email", value: this.selfEmail }] }
+        : {}),
     };
     const seenPeers = new Set<string>();
 

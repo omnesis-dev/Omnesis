@@ -572,6 +572,7 @@ export class MessageStore {
     insertMessageIfAbsent: Database.Statement;
     markDeleted: Database.Statement;
     updateText: Database.Statement;
+    messageTs: Database.Statement;
     quotingDays: Database.Statement;
     upsertDirty: Database.Statement;
     markChatDaysDirty: Database.Statement;
@@ -727,6 +728,13 @@ export class MessageStore {
       );
       CREATE INDEX IF NOT EXISTS dirty_days_emit_seq ON dirty_days(emit_seq);
 
+      CREATE TABLE IF NOT EXISTS day_parts (
+        chat_jid TEXT NOT NULL,
+        date TEXT NOT NULL,
+        parts INTEGER NOT NULL,
+        PRIMARY KEY (chat_jid, date)
+      );
+
       CREATE TABLE IF NOT EXISTS chats (
         jid TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -878,6 +886,7 @@ export class MessageStore {
       updateText: this.db.prepare(
         `UPDATE messages SET text = ?, edited = 1 WHERE chat_jid = ? AND id = ?`,
       ),
+      messageTs: this.db.prepare(`SELECT ts FROM messages WHERE chat_jid = ? AND id = ?`),
       quotingDays: this.db.prepare(`
         SELECT DISTINCT strftime('%Y-%m-%d', ts, 'unixepoch') AS date
         FROM messages WHERE chat_jid = ? AND quoted_id = ? AND deleted = 0
@@ -1176,11 +1185,20 @@ export class MessageStore {
     for (const { date } of rows) this.markDirtyRow(chatJid, date);
   }
 
-  /** Upsert one message row and mark its day dirty. Caller owns the transaction. */
+  /**
+   * Upsert one message row and mark its day dirty. A message stored under
+   * another day leaves that day too, so that day is marked as well and stops
+   * rendering it. Caller owns the transaction.
+   */
   private writeMessage(m: StoredMessage): void {
     this.ensureChat(m.chatJid);
+    const before = this.stmts.messageTs.get(m.chatJid, m.id) as { ts: number } | undefined;
     this.stmts.insertMessage.run(this.messageParams(m));
-    this.markDirtyRow(m.chatJid, messageDate(m.timestamp));
+    const date = messageDate(m.timestamp);
+    if (before && messageDate(before.ts) !== date) {
+      this.markDirtyRow(m.chatJid, messageDate(before.ts));
+    }
+    this.markDirtyRow(m.chatJid, date);
     this.markQuotingDaysDirty(m.chatJid, m.id);
   }
 
@@ -1529,6 +1547,29 @@ export class MessageStore {
       }
     }
     return found;
+  }
+
+  /**
+   * Record that a day went out as `parts` documents. Only a day that has ever
+   * needed more than one is kept, at the most it ever needed: a count taken
+   * from a page the gateway then refused must still cover what it stored.
+   */
+  recordDayParts(chatJid: string, date: string, parts: number): void {
+    if (parts <= 1) return;
+    this.db
+      .prepare(
+        `INSERT INTO day_parts (chat_jid, date, parts) VALUES (?, ?, ?)
+         ON CONFLICT(chat_jid, date) DO UPDATE SET parts = MAX(parts, excluded.parts)`,
+      )
+      .run(chatJid, date, parts);
+  }
+
+  /** The most documents a day has gone out as; 1 for a day never split. */
+  dayParts(chatJid: string, date: string): number {
+    const row = this.db
+      .prepare(`SELECT parts FROM day_parts WHERE chat_jid = ? AND date = ?`)
+      .get(chatJid, date) as { parts: number } | undefined;
+    return row?.parts ?? 1;
   }
 
   // ────────────────────────────────── drain ─────────────────────────────────

@@ -10,7 +10,7 @@
  */
 
 import { describe, test, expect } from "vitest";
-import { buildAttachmentDocument } from "@omnesis/core";
+import { buildAttachmentDocuments } from "@omnesis/core";
 import { validateDocumentEventProfile } from "@omnesis/source-sdk";
 import { documentItemsProblem, ProviderId, SourceId } from "@omnesis/types";
 import { normalizeDayChat } from "./normalizer.js";
@@ -112,12 +112,12 @@ function oneToOneDoc(): DocumentInput {
 
 /** The child document `extractMediaAttachments` builds per extracted file. */
 function attachmentDoc(): DocumentInput {
-  return buildAttachmentDocument(
+  return buildAttachmentDocuments(
     groupDoc(),
     "floor-plan.pdf",
     { text: "Riverside Estate — ground floor", truncated: false },
     { mimeType: "application/pdf", sizeBytes: 24_000, seq: 0 },
-  );
+  )[0]!;
 }
 
 /** Resolve a declared dotted path against a document's `metadata`. */

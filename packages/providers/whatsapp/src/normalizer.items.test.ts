@@ -7,8 +7,14 @@
  */
 
 import { describe, test, expect } from "vitest";
-import { DOCUMENT_ITEM_LIMITS, documentItemsProblem, ProviderId, SourceId } from "@omnesis/types";
-import { normalizeDayChat, whatsappItemId } from "./normalizer.js";
+import {
+  DOCUMENT_ITEM_LIMITS,
+  documentContinuationProblem,
+  documentItemsProblem,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
+import { normalizeDayChat, normalizeDayChatParts, whatsappItemId } from "./normalizer.js";
 import type { QuotedMessageLocation } from "./normalizer.js";
 import type { DocumentInput, DocumentItem } from "@omnesis/types";
 import type { StoredChat, StoredContact, StoredMessage } from "./types.js";
@@ -76,6 +82,29 @@ function day(messages: StoredMessage[], options: DayOptions = {}): DocumentInput
     undefined,
     false,
     options.quotedElsewhere,
+  );
+}
+
+/** The day's documents, in parts of at most `maxPartChars` when given. */
+function dayParts(
+  messages: StoredMessage[],
+  options: DayOptions = {},
+  maxPartChars?: number,
+): DocumentInput[] {
+  const chatJid = options.chatJid ?? GROUP;
+  return normalizeDayChatParts(
+    chatJid,
+    DATE,
+    messages,
+    "chat" in options ? options.chat : chatJid === GROUP ? groupChat : undefined,
+    options.contacts ?? contacts,
+    PROVIDER,
+    SOURCE,
+    options.lidPhoneMap ?? new Map(),
+    undefined,
+    false,
+    options.quotedElsewhere,
+    maxPartChars,
   );
 }
 
@@ -856,14 +885,103 @@ describe("large days", () => {
     expect(new Set(items.map((item) => item.id)).size).toBe(5000);
   });
 
-  test("a day at the declaration's bound declares its items; one past it declares none", () => {
+  test("a day at the declaration's bound is one document; one past it continues in a second", () => {
     const atBound = day(manyMessages(DOCUMENT_ITEM_LIMITS.items));
     expect(itemsOf(atBound)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
+    expect(atBound.continuation).toBeUndefined();
 
-    const pastBound = day(manyMessages(DOCUMENT_ITEM_LIMITS.items + 1));
-    expect(pastBound.items).toBeUndefined();
-    // Nothing is dropped from the body.
-    expect(pastBound.content).toContain(`lap ${DOCUMENT_ITEM_LIMITS.items}`);
-    expect(pastBound.metadata.extra?.messageCount).toBe(DOCUMENT_ITEM_LIMITS.items + 1);
+    const messages = manyMessages(DOCUMENT_ITEM_LIMITS.items + 1);
+    expect(() => day(messages)).toThrow(/2 documents/);
+    const parts = dayParts(messages);
+    expect(parts.map((part) => part.externalId)).toEqual([
+      `${GROUP}:${DATE}`,
+      `${GROUP}:${DATE}#part-2`,
+    ]);
+    expect(parts.map((part) => part.continuation)).toEqual([
+      { of: `${GROUP}:${DATE}`, part: 1, parts: 2 },
+      { of: `${GROUP}:${DATE}`, part: 2, parts: 2 },
+    ]);
+    for (const part of parts) {
+      expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+    }
+    expect(parts[0]!.title).toBe(`Northstar crew (group) — ${DATE}`);
+    expect(parts[1]!.title).toBe(`Northstar crew (group) — ${DATE} (part 2)`);
+    expect(parts[1]!.content).toBe(
+      `# Northstar crew (group) — ${DATE} (part 2)\n\n${shown(parts[1]!, itemsOf(parts[1]!)[0]!)}`,
+    );
+    // Every message is an item of exactly one part, in order, with its words.
+    const ids = parts.flatMap((part) => itemsOf(part).map((item) => item.id));
+    expect(ids).toEqual(messages.map((message) => `${GROUP}:${message.id}`));
+    const last = itemsOf(parts[1]!)[0]!;
+    expect(words(parts[1]!, last)).toBe(messages[DOCUMENT_ITEM_LIMITS.items]!.text);
+    // Counts and times describe the messages each part holds.
+    expect(parts.map((part) => part.metadata.extra?.messageCount)).toEqual([
+      DOCUMENT_ITEM_LIMITS.items,
+      1,
+    ]);
+    expect(parts[1]!.sourceCreatedAt).toBe(last.at);
+    expect(parts[0]!.sourceCreatedAt).toBe(itemsOf(parts[0]!)[0]!.at);
+  });
+});
+
+describe("a day split by size", () => {
+  const messages = [
+    makeMsg({ id: "a", fromMe: true, text: "first ".repeat(20) }),
+    makeMsg({ id: "b", timestamp: T0 + 1, text: "second ".repeat(20), quotedId: "a" }),
+    makeMsg({ id: "c", timestamp: T0 + 2, text: "third ".repeat(20), quotedId: "b" }),
+    makeMsg({
+      id: "r",
+      timestamp: T0 + 3,
+      type: "reaction",
+      text: "",
+      reactionEmoji: "👍",
+      reactionTargetId: "a",
+    }),
+  ];
+
+  test("joins back to the one-document body, and a reply names the part its parent is in", () => {
+    const whole = day(messages);
+    const parts = dayParts(messages, {}, 200);
+    expect(parts.length).toBeGreaterThan(2);
+    const header = (part: DocumentInput): string => `# ${part.title}\n\n`;
+    for (const part of parts) expect(part.content.startsWith(header(part))).toBe(true);
+    expect(
+      header(parts[0]!) + parts.map((part) => part.content.slice(header(part).length)).join("\n"),
+    ).toBe(whole.content);
+
+    const holder = new Map<string, DocumentInput>();
+    for (const part of parts) for (const item of itemsOf(part)) holder.set(item.id, part);
+    const b = holder.get(`${GROUP}:b`)!;
+    const c = holder.get(`${GROUP}:c`)!;
+    expect(holder.get(`${GROUP}:a`)).toBe(parts[0]);
+    expect(b).not.toBe(parts[0]);
+    expect(itemsOf(b).find((item) => item.id === `${GROUP}:b`)!.parent).toEqual({
+      id: `${GROUP}:a`,
+      externalId: `${GROUP}:${DATE}`,
+    });
+    expect(itemsOf(c).find((item) => item.id === `${GROUP}:c`)!.parent).toEqual(
+      b === c ? { id: `${GROUP}:b` } : { id: `${GROUP}:b`, externalId: b.externalId },
+    );
+    // The reaction line is in the last part and counted by none.
+    expect(parts.at(-1)!.content).toContain("👍 _(reaction)_");
+    expect(parts.reduce((sum, part) => sum + Number(part.metadata.extra?.messageCount), 0)).toBe(3);
+    // Every part names the day's participants.
+    for (const part of parts) {
+      expect(part.metadata.people?.filter((person) => person.role === "participant")).toEqual(
+        whole.metadata.people?.filter((person) => person.role === "participant"),
+      );
+    }
+  });
+});
+
+describe("a quoted message of another day", () => {
+  test("whose id is past the bound is named by no item, and the day keeps its declaration", () => {
+    const longId = "q".repeat(DOCUMENT_ITEM_LIMITS.idChars);
+    const doc = day([makeMsg({ id: "reply", quotedId: longId, quotedText: "old" })], {
+      quotedElsewhere: new Map([[longId, { date: "2024-03-01", fromMe: true }]]),
+    });
+    const item = only(doc);
+    expect(item.parent).toBeUndefined();
+    expect(item.flags).toEqual(["repliesToSelf"]);
   });
 });

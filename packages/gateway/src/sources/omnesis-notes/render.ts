@@ -15,13 +15,16 @@
  * it was spoken — the day document is the search unit.
  *
  * Each entry is also declared as an item of the document: its heading and
- * text are the item, the text alone is its words.
+ * text are the item, the text alone is its words. A note taken on a web page
+ * ends with the page and passage the gateway attached to it; that context is
+ * part of the item and not of its words.
  */
 
 import { createHash } from "node:crypto";
 
 import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
 
+import { browserNoteUserText } from "./browser-note.js";
 import { localHourMinute } from "./day.js";
 import type { NoteEntry } from "./storage.js";
 import type {
@@ -106,9 +109,11 @@ export function renderNotesDay(day: string, entries: readonly NoteEntry[]): Rend
     const heading = `## ${localHourMinute(entry.capturedAt, entry.capturedUtcOffsetSeconds)}${surfaceSuffix}${principalSuffix}${placeSuffix}\n\n`;
     if (index > 0) out.append("\n\n");
     chunkBoundaries.push(out.size);
+    const words = browserNoteUserText(entry);
     out.item(noteItemFacts(entry), (writer) => {
       writer.append(heading);
-      if (entry.text.length > 0) writer.text(entry.text);
+      writer.text(words);
+      writer.append(entry.text.slice(words.length));
     });
   });
   const { content, items } = out.finish();

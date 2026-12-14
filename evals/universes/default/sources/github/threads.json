@@ -516,7 +516,7 @@
           {
             "id": "IC_4101_13_2",
             "author": { "__typename": "User", "login": "carol-nakamura", "name": "Carol Nakamura" },
-            "body": "Does the retry also cover the manifest upload, or only the chunks?",
+            "body": "@john-smith does the retry also cover the manifest upload, or only the chunks?",
             "createdAt": "2026-06-10T09:12:00Z"
           },
           {

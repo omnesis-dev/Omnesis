@@ -16,11 +16,19 @@ import {
   pMap,
 } from "@omnesis/core";
 import { makeCursorValidator, applyDataCutoff } from "@omnesis/source-sdk";
-import { SourceId, ProviderId, isTransientSyncError } from "@omnesis/types";
+import {
+  SourceId,
+  ProviderId,
+  DOCUMENT_CONTINUATION_MAX_PARTS,
+  continuationExternalIds,
+  isTransientSyncError,
+  renderTextParts,
+} from "@omnesis/types";
 import {
   GOOGLE_PAGE_SIZE,
   GOOGLE_FETCH_CONCURRENCY,
   DRIVE_MAX_CONTENT_SIZE,
+  DRIVE_MAX_RECORDED_SKIPS,
   DRIVE_FILE_FIELDS,
   DRIVE_EXPORT_MAP,
   DRIVE_SKIP_MIME_TYPES,
@@ -40,9 +48,21 @@ import type {
   ExtractionResult,
 } from "@omnesis/core";
 import type { SyncCursor, SyncResult, SyncOptions } from "@omnesis/source-sdk";
-import type { DocumentInput, FilterListItem, PersonMention } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, PersonMention, SyncIssue } from "@omnesis/types";
 
 const log = createLogger("source:google-drive");
+
+/** In {@link DriveSyncCursor.largeFiles}: a file larger than the source reads. */
+const TOO_LARGE = 0;
+
+/** What reading one listed file came to. */
+type DriveFileOutcome =
+  /** The file's documents: one, or the parts of a text too long for one. */
+  | { kind: "documents"; fileId: string; documents: DocumentInput[] }
+  /** Larger than the source downloads or Drive exports; nothing was read. */
+  | { kind: "too-large"; fileId: string }
+  /** Not a file this source indexes, or one with no text to index. */
+  | { kind: "none"; fileId?: string };
 
 export interface DriveSyncCursor extends SyncCursor {
   phase: "bootstrap" | "incremental";
@@ -69,6 +89,14 @@ export interface DriveSyncCursor extends SyncCursor {
   unordered?: true;
   /** Start page token for changes.list during incremental sync */
   startPageToken?: string;
+  /**
+   * The files that are not one ordinary document, by id: how many documents
+   * a file's text took when more than one, or `0` for a file too large to
+   * read. The walk never reads an unchanged file again, so this is the only
+   * record of a deleted file's further documents and of what was left out.
+   * An entry goes when its file is deleted, or read again as one document.
+   */
+  largeFiles?: Record<string, number>;
   /** Optional bounded metadata checkpoints; legacy content cursors remain valid. */
   membership?: DriveMembershipCursor;
   membershipCheckedAt?: string;
@@ -85,6 +113,46 @@ export function isDriveSyncCursor(v: unknown): v is DriveSyncCursor {
 }
 
 const validateDriveSyncCursor = makeCursorValidator(isDriveSyncCursor);
+
+/** A cursor's record of large files as a working copy, keeping only the entries that read cleanly. */
+function readLargeFiles(stored: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
+  for (const [fileId, parts] of Object.entries(stored)) {
+    if (
+      typeof parts === "number" &&
+      Number.isInteger(parts) &&
+      (parts === TOO_LARGE || (parts >= 2 && parts <= DOCUMENT_CONTINUATION_MAX_PARTS))
+    ) {
+      out[fileId] = parts;
+    }
+  }
+  return out;
+}
+
+/** The record as a cursor carries it: left out when it names no file. */
+function largeFilesField(largeFiles: Record<string, number>): Pick<DriveSyncCursor, "largeFiles"> {
+  return Object.keys(largeFiles).length > 0 ? { largeFiles } : {};
+}
+
+/**
+ * Whether Drive refused a `files.export` because the exported content would
+ * exceed the size the API exports (`exportSizeLimitExceeded`, a 403).
+ */
+function isExportTooLargeError(error: unknown): boolean {
+  if (googleApiStatus(error) !== 403 || !error || typeof error !== "object") return false;
+  const failure = error as {
+    errors?: unknown;
+    response?: { data?: { error?: { errors?: unknown } } };
+  };
+  return [failure.errors, failure.response?.data?.error?.errors].some(
+    (errors) =>
+      Array.isArray(errors) &&
+      errors.some(
+        (entry) => (entry as { reason?: unknown } | null)?.reason === "exportSizeLimitExceeded",
+      ),
+  );
+}
 
 /**
  * Whether Drive refused the `pageToken` a `files.list` or `changes.list` call
@@ -253,8 +321,11 @@ export class GoogleDriveSource {
         result = await this.incrementalSync(state);
       }
       // Older gateways negotiate no inventory context and retain the exact
-      // ordinary content path, including its small legacy cursor.
-      if (!options?.membershipInventory) return result;
+      // ordinary content path, including its small legacy cursor. The page
+      // that ends a run reports the files left out for their size.
+      if (!options?.membershipInventory) {
+        return result.hasMore ? result : { ...result, issues: this.tooLargeIssues(result.cursor) };
+      }
       // Compute at each dispatch: pinning and listing consume different parts
       // of the remaining host window. Short configured runs still make progress.
       const requestOptions = () => ({
@@ -270,7 +341,7 @@ export class GoogleDriveSource {
           : 30_000,
         retry: false,
       });
-      return await appendDriveMembership(
+      const page = await appendDriveMembership(
         state,
         result,
         options,
@@ -328,9 +399,67 @@ export class GoogleDriveSource {
         this.now(),
         inventoryBudget,
       );
+      // Reported only on a page that already states its issues: one that
+      // does not has assessed nothing, and a report from it would replace
+      // what the last complete run found.
+      return page.issues === undefined
+        ? page
+        : { ...page, issues: [...page.issues, ...this.tooLargeIssues(page.cursor)] };
     } catch (error: unknown) {
       throw mapGoogleApiError(error);
     }
+  }
+
+  /** The most bytes a file read as text, or exported to it, may weigh. */
+  private textByteCeiling(): number {
+    return Math.max(DRIVE_MAX_CONTENT_SIZE, this.attachmentConfig.maxSizeBytes);
+  }
+
+  /** The files a cursor records as too large to read, as the issue an operator sees. */
+  private tooLargeIssues(cursor: unknown): SyncIssue[] {
+    const largeFiles = isDriveSyncCursor(cursor) ? readLargeFiles(cursor.largeFiles) : {};
+    const count = Object.values(largeFiles).filter((parts) => parts === TOO_LARGE).length;
+    if (count === 0) return [];
+    const mib = Math.round(this.attachmentConfig.maxSizeBytes / (1024 * 1024));
+    const many = count !== 1;
+    return [
+      {
+        scope: "item",
+        kind: "unknown",
+        code: "drive-oversized-file",
+        count,
+        message: `${count >= DRIVE_MAX_RECORDED_SKIPS ? "At least " : ""}${count} file${many ? "s are" : " is"} too large to read and ${many ? "are" : "is"} not indexed: larger than the ${mib} MiB this source downloads, or than Drive exports.`,
+      },
+    ];
+  }
+
+  /**
+   * Fold what a page's files came to into the documents to send and the
+   * cursor's record of the files that are not one ordinary document.
+   */
+  private collect(
+    outcomes: readonly DriveFileOutcome[],
+    largeFiles: Record<string, number>,
+  ): DocumentInput[] {
+    const documents: DocumentInput[] = [];
+    for (const outcome of outcomes) {
+      if (outcome.fileId === undefined) continue;
+      if (outcome.kind === "documents") {
+        documents.push(...outcome.documents);
+        if (outcome.documents.length > 1) largeFiles[outcome.fileId] = outcome.documents.length;
+        else delete largeFiles[outcome.fileId];
+      } else if (outcome.kind === "too-large") {
+        const recorded = Object.values(largeFiles).filter((parts) => parts === TOO_LARGE).length;
+        if (largeFiles[outcome.fileId] === TOO_LARGE || recorded < DRIVE_MAX_RECORDED_SKIPS) {
+          largeFiles[outcome.fileId] = TOO_LARGE;
+        }
+      } else if (largeFiles[outcome.fileId] === TOO_LARGE) {
+        // Nothing of it is stored. A file that took several documents keeps
+        // its count: they are still stored until the file is deleted.
+        delete largeFiles[outcome.fileId];
+      }
+    }
+    return documents;
   }
 
   private inventoryBudget(options?: SyncOptions): GoogleMembershipBudget | undefined {
@@ -393,7 +522,8 @@ export class GoogleDriveSource {
     const fetched = await pMap(files, (file) => this.fetchAndNormalize(file), {
       concurrency: GOOGLE_FETCH_CONCURRENCY,
     });
-    const documents: DocumentInput[] = fetched.filter((d): d is DocumentInput => d !== null);
+    const largeFiles = readLargeFiles(state.largeFiles);
+    const documents = this.collect(fetched, largeFiles);
 
     // The `q=` above already bounds this page by `createdTime`, so this is the
     // backstop for anything the query let through — and the only cutoff the
@@ -417,6 +547,7 @@ export class GoogleDriveSource {
         listQuery: hasMore ? q : undefined,
         ...(hasMore ? mark : {}),
         startPageToken,
+        ...largeFilesField(largeFiles),
       } satisfies DriveSyncCursor,
       hasMore,
       progress: {
@@ -492,6 +623,7 @@ export class GoogleDriveSource {
   private async incrementalSync(state: DriveSyncCursor): Promise<SyncResult> {
     const documents: DocumentInput[] = [];
     const deletedExternalIds: string[] = [];
+    const largeFiles = readLargeFiles(state.largeFiles);
 
     try {
       const res = await this.drive.changes.list({
@@ -510,7 +642,11 @@ export class GoogleDriveSource {
         if (!change.fileId) continue;
 
         if (change.removed || change.file?.trashed) {
-          deletedExternalIds.push(change.fileId);
+          // Every document the file was written as, from the count recorded
+          // when its text took several. A file too large to read has none.
+          const parts = Object.hasOwn(largeFiles, change.fileId) ? largeFiles[change.fileId]! : 1;
+          deletedExternalIds.push(...continuationExternalIds(change.fileId, Math.max(1, parts)));
+          delete largeFiles[change.fileId];
           continue;
         }
 
@@ -520,9 +656,7 @@ export class GoogleDriveSource {
       const fetched = await pMap(updates, (file) => this.fetchAndNormalize(file), {
         concurrency: GOOGLE_FETCH_CONCURRENCY,
       });
-      for (const doc of fetched) {
-        if (doc) documents.push(doc);
-      }
+      documents.push(...this.collect(fetched, largeFiles));
 
       // Apply data cutoff: filter out files older than the cutoff date
       const filteredDocuments = applyDataCutoff(documents, this.dataCutoff, log, "changed files");
@@ -536,6 +670,7 @@ export class GoogleDriveSource {
           phase: "incremental",
           startPageToken:
             res.data.newStartPageToken ?? res.data.nextPageToken ?? state.startPageToken,
+          ...largeFilesField(largeFiles),
         } satisfies DriveSyncCursor,
         hasMore,
       };
@@ -546,57 +681,66 @@ export class GoogleDriveSource {
       // rate limit above all — surfaces, keeps the token and is retried.
       if (isRejectedPageTokenError(error)) {
         log.warn(`Drive refused the changes token for ${this.id}; listing every file again`);
-        return this.bootstrapSync({ phase: "bootstrap" });
+        return this.bootstrapSync({ phase: "bootstrap", ...largeFilesField(largeFiles) });
       }
       throw mapGoogleApiError(error);
     }
   }
 
-  private async fetchAndNormalize(file: drive_v3.Schema$File): Promise<DocumentInput | null> {
-    if (!file.id || !file.name || !file.mimeType) return null;
+  private async fetchAndNormalize(file: drive_v3.Schema$File): Promise<DriveFileOutcome> {
+    if (!file.id || !file.name || !file.mimeType) return { kind: "none" };
+    const fileId = file.id;
+    const fileName = file.name;
     // Recover the real type when Drive stored a generic MIME for a recognizable
     // extension (e.g. a .pkpass uploaded as application/octet-stream).
-    const mimeType = resolveEffectiveMimeType(file.name, file.mimeType);
-    if (!isProcessable(mimeType, this.attachmentConfig.allowedTypes)) return null;
+    const mimeType = resolveEffectiveMimeType(fileName, file.mimeType);
+    if (!isProcessable(mimeType, this.attachmentConfig.allowedTypes)) {
+      return { kind: "none", fileId };
+    }
 
-    // Skip large files before downloading. The Workspace-export and text path
-    // is bounded by DRIVE_MAX_CONTENT_SIZE (10 MB historical default); the
-    // binary-extraction path is bounded by attachmentConfig.maxSizeBytes
-    // (25 MB default). Pick the cap appropriate to the route we'll take.
+    // Skip large files before downloading. The binary-extraction route is
+    // bounded by attachmentConfig.maxSizeBytes; the Workspace-export and
+    // text route by the same setting, and never by less than
+    // DRIVE_MAX_CONTENT_SIZE. Pick the cap appropriate to the route we'll take.
     const sizeCap = this.willUseAttachmentPipeline(mimeType)
       ? this.attachmentConfig.maxSizeBytes
-      : DRIVE_MAX_CONTENT_SIZE;
-    if (file.size && parseInt(file.size, 10) > sizeCap) return null;
+      : this.textByteCeiling();
+    if (file.size && parseInt(file.size, 10) > sizeCap) return { kind: "too-large", fileId };
 
     // `extractContent` returns null for a permanent no-content outcome
     // (unsupported type, corrupt/empty binary) and the file is dropped from
-    // this page. A *transient* extraction-backend failure throws out of here
+    // this page; `"too-large"` for a file past the download or export
+    // ceiling. A *transient* extraction-backend failure throws out of here
     // instead (it does not collapse to null) so the page fails and retries
     // rather than silently dropping the file forever.
-    const extracted = await this.extractContent(file.id, mimeType, file.size ?? null);
-    if (extracted === null) return null;
-    if (extracted.noText) return null;
-    if (extracted.text.length > DRIVE_MAX_CONTENT_SIZE) return null;
+    const extracted = await this.extractContent(fileId, mimeType, file.size ?? null);
+    if (extracted === "too-large") return { kind: "too-large", fileId };
+    if (extracted === null || extracted.noText) return { kind: "none", fileId };
     const textContent = extracted.text;
 
-    const content = [
-      `# ${file.name}`,
-      "",
+    const headerLines = [
       `**Type:** ${friendlyTypeName(mimeType)}`,
       file.owners?.[0]?.displayName ? `**Owner:** ${file.owners[0].displayName}` : "",
-      "",
       "---",
-      "",
-      textContent,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    ].filter(Boolean);
+    const partTitle = (part: number, parts: number): string =>
+      part === 1 ? fileName : `${fileName} (part ${part} of ${parts})`;
+    const headerOf = (part: number, parts: number): string => {
+      const lines = [`# ${partTitle(part, parts)}`, ...headerLines].join("\n");
+      return textContent ? `${lines}\n` : lines;
+    };
+    const rendered = renderTextParts({
+      externalId: fileId,
+      maxChars: DRIVE_MAX_CONTENT_SIZE,
+      body: textContent,
+      header: headerOf,
+    });
 
-    const contentHash = computeContentHash(content);
     // Hash on the unwrapped extracted text for cross-source dedup — pairs
     // with the same projection on attachment-pipeline producers
     // (Gmail/Outlook/iMessage/WhatsApp), so the same PDF in Drive AND
-    // attached to an email links via `duplicate-content`.
+    // attached to an email links via `duplicate-content`. It is the hash of
+    // the whole text and sits on the first document only.
     const extractedContentHash = computeContentHash(textContent);
 
     // Build people mentions from permissions
@@ -634,29 +778,35 @@ export class GoogleDriveSource {
       });
     }
 
-    // Extract mentioned emails/phones from content, skipping people already listed
-    const mentionedEmails = extractEmailsFromText(textContent).filter((e) => !seenEmails.has(e));
-    const mentionedPhones = extractPhonesFromText(textContent);
-    for (const email of mentionedEmails) {
-      people.push({ role: "mentioned", emails: [email] });
-    }
-    for (const phone of mentionedPhones) {
-      people.push({ role: "mentioned", phones: [phone], allowPersonCreation: false });
-    }
+    // The people a part names: everyone on the file, then the emails and
+    // phones its own text mentions, skipping people already listed.
+    const peopleOf = (text: string): PersonMention[] | undefined => {
+      const all = [...people];
+      for (const email of extractEmailsFromText(text).filter((e) => !seenEmails.has(e))) {
+        all.push({ role: "mentioned", emails: [email] });
+      }
+      for (const phone of extractPhonesFromText(text)) {
+        all.push({ role: "mentioned", phones: [phone], allowPersonCreation: false });
+      }
+      return all.length > 0 ? all : undefined;
+    };
 
-    return {
+    const documents = rendered.map(({ externalId, content, continuation, part, parts }) => ({
       providerId: this.providerId,
       sourceId: this.id,
-      externalId: file.id,
-      title: file.name,
+      externalId,
+      title: partTitle(part, parts),
       content,
-      contentHash,
-      extractedContentHash,
+      contentHash: computeContentHash(content),
+      ...(part === 1 ? { extractedContentHash } : {}),
+      ...(continuation ? { continuation } : {}),
       metadata: {
         sourceUrl: file.webViewLink ?? undefined,
         tags: [],
-        documentType: "file",
-        people: people.length > 0 ? people : undefined,
+        documentType: "file" as const,
+        // Mentions come from the share of the text this document carries,
+        // never from the heading above it.
+        people: peopleOf(content.slice(headerOf(part, parts).length)),
         extra: {
           // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount` when a
           // scanned/image-only page was OCR'd) so Drive carries the same
@@ -669,7 +819,7 @@ export class GoogleDriveSource {
           // Always written, empty for a file in no folder the account sees.
           folderIds: driveParentIds(file),
           shared: file.shared ?? false,
-          fileId: file.id,
+          fileId,
           ...(file.parents?.length ? { parents: file.parents } : {}),
           ...(file.driveId ? { driveId: file.driveId } : {}),
           ...(file.headRevisionId ? { headRevisionId: file.headRevisionId } : {}),
@@ -691,7 +841,8 @@ export class GoogleDriveSource {
       },
       sourceCreatedAt: file.createdTime ?? new Date().toISOString(),
       sourceUpdatedAt: file.modifiedTime ?? new Date().toISOString(),
-    };
+    }));
+    return { kind: "documents", fileId, documents };
   }
 
   /**
@@ -709,7 +860,7 @@ export class GoogleDriveSource {
     fileId: string,
     mimeType: string,
     fileSize: string | null,
-  ): Promise<ExtractionResult | null> {
+  ): Promise<ExtractionResult | "too-large" | null> {
     try {
       const exportMimeType = DRIVE_EXPORT_MAP[mimeType];
       if (exportMimeType) {
@@ -720,8 +871,8 @@ export class GoogleDriveSource {
           },
           { responseType: "stream" },
         );
-        const bytes = await readGoogleDownload(res.data, DRIVE_MAX_CONTENT_SIZE);
-        if (bytes === null) return null;
+        const bytes = await readGoogleDownload(res.data, this.textByteCeiling());
+        if (bytes === null) return "too-large";
         return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
@@ -730,8 +881,8 @@ export class GoogleDriveSource {
           { fileId, alt: "media" },
           { responseType: "stream" },
         );
-        const bytes = await readGoogleDownload(res.data, DRIVE_MAX_CONTENT_SIZE);
-        if (bytes === null) return null;
+        const bytes = await readGoogleDownload(res.data, this.textByteCeiling());
+        if (bytes === null) return "too-large";
         return { text: new TextDecoder().decode(bytes), truncated: false };
       }
 
@@ -741,10 +892,10 @@ export class GoogleDriveSource {
       if (this.extractAttachment && this.attachmentConfig.enabled) {
         const sizeNumber = fileSize !== null ? parseInt(fileSize, 10) : null;
         const check = shouldExtractAttachment(mimeType, sizeNumber, this.attachmentConfig);
-        if (!check.extract) return null;
+        if (!check.extract) return check.reason === "too-large" ? "too-large" : null;
 
         const bytes = await this.downloadBytes(fileId);
-        if (bytes === null) return null;
+        if (bytes === null) return "too-large";
         if (bytes.length === 0) {
           // Drive sometimes returns empty bytes for files that are listed in
           // metadata but have no usable payload (e.g. uploaded as zero-byte
@@ -772,6 +923,8 @@ export class GoogleDriveSource {
       // null by the collector's shared extractor; permanent extraction failures
       // (corrupt PDF, unsupported type, genuinely-no-text) also stay null.
       if (isTransientSyncError(error)) throw error;
+      // Drive refuses to export a Workspace file past its own size limit.
+      if (isExportTooLargeError(error)) return "too-large";
       const mapped = mapGoogleApiError(error);
       if (
         mapped.kind === "network" ||

@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash, countryNameToISO2, createLogger, normalizePhone } from "@omnesis/core";
-import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
+import { renderItemizedParts } from "@omnesis/types";
 import {
   cutoffMs,
   fingerprint,
   groupRows,
   planPage,
+  settlePage,
   storeUnavailablePage,
   utcDay,
   utcTime,
@@ -19,6 +20,7 @@ import { CALLS_STORE, openStore } from "./store.js";
 import type {
   DocumentInput,
   DocumentItemFacts,
+  ItemizedBlock,
   PersonMention,
   ProviderId,
   SourceId,
@@ -32,6 +34,21 @@ const log = createLogger("source:omatel-calls");
  * declares beside the body — so every day renders again.
  */
 export const CALLS_RENDER_VERSION = 2;
+
+/**
+ * The most text one day document carries, in characters. A longer day
+ * continues in further documents.
+ */
+export const MAX_DAY_PART_CHARS = 2_000_000;
+
+/**
+ * The id a call's item carries. omatel gives the number of a deleted last
+ * call to the next one stored, so the call's start is part of the id: a
+ * number that comes back for another call is another item.
+ */
+export function callItemId(row: Pick<CallRow, "id" | "started_at">): string {
+  return `${row.id}:${row.started_at}`;
+}
 
 const PAGE_DAYS = 100;
 
@@ -53,6 +70,8 @@ export interface CallsSyncOptions {
   dataCutoff?: string;
   /** ISO 3166 region for numbers omatel could not normalize to E.164. */
   phoneRegion?: string;
+  /** The most text one document carries; {@link MAX_DAY_PART_CHARS} when unset. */
+  maxPartChars?: number;
 }
 
 /** How each omatel outcome reads in a day's list, and whether the call connected. */
@@ -115,18 +134,23 @@ export function callToRecord(row: CallRow, region?: string): Record<string, unkn
   };
 }
 
+/**
+ * The documents of one day of calls: one, or several parts when the day's
+ * list is more than one document carries. Every part opens with the day's
+ * heading and total.
+ */
 export function buildCallDay(
   day: string,
   rows: readonly CallRow[],
-  opts: Pick<CallsSyncOptions, "sourceId" | "providerId" | "phoneRegion">,
-): DocumentInput {
+  opts: Pick<CallsSyncOptions, "sourceId" | "providerId" | "phoneRegion" | "maxPartChars">,
+): DocumentInput[] {
   const people: PersonMention[] = [{ role: "participant", name: "You", isSelf: true }];
   const seen = new Set<string>();
   const calls: Record<string, unknown>[] = [];
   let talked = 0;
   // The total is written above the calls, so every call is worked out before
   // any of the body is.
-  const entries = rows.map((row) => {
+  const blocks = rows.map((row): ItemizedBlock => {
     const outgoing = row.direction === "out";
     const { label, connected } = outcomeOf(row);
     const phone = peerPhone(row, opts.phoneRegion);
@@ -146,7 +170,7 @@ export function buildCallDay(
       peer: phone ?? null,
     });
     const facts: DocumentItemFacts = {
-      id: String(row.id),
+      id: callItemId(row),
       at: row.started_at,
       ...(outgoing
         ? { author: { isSelf: true }, flags: ["fromSelf"] as const }
@@ -157,32 +181,27 @@ export function buildCallDay(
       // outcome does.
       fingerprintOf: [outgoing ? "outgoing" : "incoming", row.duration, row.outcome].join("|"),
     };
-    return {
-      facts,
-      line: `- ${utcTime(row.started_at)} ${outgoing ? "Outgoing" : "Incoming"} call ${outgoing ? "→" : "←"} ${peer}${qualifier}`,
-    };
+    const line = `- ${utcTime(row.started_at)} ${outgoing ? "Outgoing" : "Incoming"} call ${outgoing ? "→" : "←"} ${peer}${qualifier}`;
+    return { facts, write: (writer) => writer.append(line) };
   });
-  // A day with more calls than one document may declare renders the same
-  // body and declares nothing.
-  const declaresItems = entries.length <= DOCUMENT_ITEM_LIMITS.items;
-  const out = new ItemizedText();
-  out.append(
-    `# Calls — ${day}\n\n**Total:** ${rows.length} call${rows.length === 1 ? "" : "s"}, ${formatDuration(talked)}\n`,
-  );
-  for (const { facts, line } of entries) {
-    out.append("\n");
-    if (declaresItems) out.item(facts, (writer) => writer.append(line));
-    else out.append(line);
-  }
-  const { content, items } = out.finish();
-  return {
+  const total = `**Total:** ${rows.length} call${rows.length === 1 ? "" : "s"}, ${formatDuration(talked)}\n${rows.length > 0 ? "\n" : ""}`;
+  const partNote = (part: number, parts: number): string =>
+    parts > 1 ? ` (part ${part} of ${parts})` : "";
+  return renderItemizedParts({
+    externalId: `call-log:${day}`,
+    maxChars: opts.maxPartChars ?? MAX_DAY_PART_CHARS,
+    separator: "\n",
+    header: (part, parts) => `# Calls — ${day}${partNote(part, parts)}\n\n${total}`,
+    blocks,
+  }).map(({ externalId, content, items, continuation }) => ({
     providerId: opts.providerId,
     sourceId: opts.sourceId,
-    externalId: `call-log:${day}`,
-    title: `Calls — ${day}`,
+    externalId,
+    title: `Calls — ${day}${continuation ? partNote(continuation.part, continuation.parts) : ""}`,
     content,
     contentHash: computeContentHash(content),
-    ...(declaresItems ? { items } : {}),
+    items,
+    ...(continuation ? { continuation } : {}),
     metadata: {
       documentType: "call-log",
       // Rewritten whenever a call lands on this day: batch it with the day's
@@ -190,11 +209,12 @@ export function buildCallDay(
       rollingAggregate: true,
       people,
       tags: [],
+      // The whole day's figures, on every part of it.
       extra: { date: day, callCount: rows.length, totalDurationSeconds: talked, calls },
     },
     sourceCreatedAt: `${day}T00:00:00.000Z`,
     sourceUpdatedAt: `${day}T23:59:59.999Z`,
-  };
+  }));
 }
 
 /**
@@ -214,7 +234,13 @@ export function syncCalls(
     [...days].map(([day, dayRows]) => [day, fingerprint([opts.phoneRegion ?? null, dayRows])]),
   );
   const plan = planPage(cursor, current, CALLS_RENDER_VERSION, PAGE_DAYS);
-  const documents = plan.render.map((day) => buildCallDay(day, days.get(day)!, opts));
+  const renderedParts = new Map<string, number>();
+  const documents = plan.render.flatMap((day) => {
+    const parts = buildCallDay(day, days.get(day)!, opts);
+    renderedParts.set(day, parts.length);
+    return parts;
+  });
+  const settled = settlePage(plan, renderedParts, (day) => `call-log:${day}`);
   const records = plan.render.flatMap((day) =>
     days.get(day)!.map((row) => callToRecord(row, opts.phoneRegion)),
   );
@@ -232,8 +258,8 @@ export function syncCalls(
       ...(plan.hasMore ? {} : { presentKeys: rows.map((row) => ({ id: String(row.id) })) }),
     },
     documents,
-    deletedExternalIds: plan.removed.map((day) => `call-log:${day}`),
-    cursor: plan.next,
+    deletedExternalIds: settled.deletedExternalIds,
+    cursor: settled.cursor,
     hasMore: plan.hasMore,
     // A complete read clears a withheld snapshot an unavailable store left.
     issues: plan.hasMore ? undefined : [],

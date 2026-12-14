@@ -1848,6 +1848,7 @@
         "evals/universes/chat-filters/sources/whatsapp-messages/fake-corpus.json",
         "packages/collector/src/e2e/filter-details-chats.e2e.test.ts",
         "packages/providers/whatsapp/src/chat-list.test.ts",
+        "packages/providers/whatsapp/src/normalizer.items.random.test.ts",
         "packages/providers/whatsapp/src/stored-record-forms.test.ts"
       ],
       "reason": "Invented WhatsApp JID for the chat-filter fixtures: a 555-01xx number under a real area code or a made-up group id; never corpus data."
@@ -1978,6 +1979,11 @@
       "value": "mayareeves@googlemail.com",
       "paths": ["packages/core/src/filter-identifiers.test.ts"],
       "reason": "Invented value in the tests of the source-filter check (the AGENTS.md example names, reserved-range numbers, made-up mailboxes used to exercise mailbox-provider rules); never personal corpus data."
+    },
+    {
+      "value": "sam@example.net.txt",
+      "paths": ["packages/providers/google/src/drive-parts.test.ts"],
+      "reason": "Invented fixture value for document item tests."
     }
   ],
   "phones": [
@@ -2902,6 +2908,8 @@
         "packages/gateway/src/data/document-items.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/indexer/chunker.test.ts",
+        "packages/providers/apple/src/call-log.items.random.test.ts",
+        "packages/providers/apple/src/imessage-items.random.test.ts",
         "packages/providers/beeper/src/normalizer-random.test.ts",
         "packages/providers/discord/src/normalizer-audit.test.ts",
         "packages/providers/github/src/items.test.ts",
@@ -14489,7 +14497,8 @@
       "paths": [
         "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/gateway/portal/js/views/document-items.test.ts",
-        "packages/providers-synth/android-call-log/src/fixtures.test.ts"
+        "packages/providers-synth/android-call-log/src/fixtures.test.ts",
+        "packages/providers/apple/src/call-log.items.random.test.ts"
       ],
       "reason": "Invented fixture value for document item tests."
     },

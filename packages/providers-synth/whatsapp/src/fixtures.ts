@@ -10,7 +10,7 @@ import {
   loadSourceFixtureJson,
 } from "@omnesis/providers-synth-common";
 import {
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   formatAttachmentMarkers,
   type AttachmentInfo,
 } from "@omnesis/core";
@@ -182,6 +182,9 @@ export function mapChat(
       if (!parent) {
         throw new Error(`${e.externalId}: message replies to unknown id ${m.replyTo}`);
       }
+      if (parent.message === m) {
+        throw new Error(`${e.externalId}: message ${m.replyTo} replies to itself`);
+      }
       const parentSpeaker = speakerIn(parent.entry, parent.message);
       quoteLine = `> _${parentSpeaker}: ${parent.message.text.split("\n")[0]}_\n`;
       if (!parent.message.deleted) {
@@ -251,8 +254,8 @@ export function mapChat(
 
   if (attachments.length === 0) return parentDoc;
 
-  const attachmentDocs = attachments.map((att) =>
-    buildAttachmentDocument(
+  const attachmentDocs = attachments.flatMap((att) =>
+    buildAttachmentDocuments(
       parentDoc,
       att.filename,
       { text: att.extractedText, truncated: false },

@@ -60,6 +60,13 @@ export interface IMessageDayIndexData {
    */
   pending?: Record<string, Record<string, string>>;
   /**
+   * How many documents a day, or the text of one of its attachments, is
+   * written as, by the `externalId` of the first of them (`<chat>:YYYY-MM-DD`
+   * for a day, `<chat>:YYYY-MM-DD/att/<id>` for an attachment), for the ones
+   * too long for one. Anything not named here is one document.
+   */
+  parts?: Record<string, number>;
+  /**
    * Set by the first pass that read the whole history and kept since; absent
    * while a first sync is still under way. Without it, or when its `context`
    * no longer matches, the next pass reads the whole history again.
@@ -128,11 +135,17 @@ export class DayIndex {
   private readonly chats = new Map<string, Map<string, Map<string, string>>>();
   /** Days found changed and not yet rendered, as `<chat>:YYYY-MM-DD`. */
   private readonly pendingDays = new Set<string>();
+  /**
+   * How many documents a day or one of its attachments is written as, by the
+   * `externalId` of the first, for the ones written as several.
+   */
+  private readonly partCounts = new Map<string, number>();
 
   static decode(
-    data: Partial<Pick<IMessageDayIndexData, "days" | "pending">> | undefined,
+    data: Partial<Pick<IMessageDayIndexData, "days" | "pending" | "parts">> | undefined,
   ): DayIndex {
     const index = new DayIndex();
+    for (const [key, parts] of Object.entries(data?.parts ?? {})) index.setParts(key, parts);
     for (const [chat, months] of Object.entries(data?.pending ?? {})) {
       for (const [month, days] of Object.entries(months)) {
         for (let at = 0; at + 2 <= days.length; at += 2) {
@@ -186,9 +199,28 @@ export class DayIndex {
     return [...this.pendingDays];
   }
 
-  /** Forget a day: its record and any pending mark. */
+  /** Record how many documents a day, or an attachment of one, was just written as. */
+  setParts(key: string, parts: number): void {
+    if (parts > 1) this.partCounts.set(key, parts);
+    else this.partCounts.delete(key);
+  }
+
+  /** How many documents a day, or an attachment of one, is written as. */
+  partsOf(key: string): number {
+    return this.partCounts.get(key) ?? 1;
+  }
+
+  /**
+   * Forget a day: its record, any pending mark and how many documents it and
+   * its attachments took.
+   */
   delete(key: string): void {
     this.pendingDays.delete(key);
+    this.partCounts.delete(key);
+    const attachments = `${key}/att/`;
+    for (const counted of this.partCounts.keys()) {
+      if (counted.startsWith(attachments)) this.partCounts.delete(counted);
+    }
     const at = splitDayKey(key);
     if (!at) return;
     const months = this.chats.get(at.chat);
@@ -224,7 +256,7 @@ export class DayIndex {
     return [...(this.chats.get(chat)?.keys() ?? [])];
   }
 
-  encode(): Pick<IMessageDayIndexData, "days" | "pending"> {
+  encode(): Pick<IMessageDayIndexData, "days" | "pending" | "parts"> {
     const pending: Record<string, Record<string, string>> = {};
     for (const key of [...this.pendingDays].sort()) {
       const at = splitDayKey(key);
@@ -236,6 +268,9 @@ export class DayIndex {
     return {
       days: this.encodeDays(),
       ...(this.pendingDays.size > 0 && { pending }),
+      ...(this.partCounts.size > 0 && {
+        parts: Object.fromEntries([...this.partCounts].sort(([a], [b]) => a.localeCompare(b))),
+      }),
     };
   }
 
@@ -304,6 +339,13 @@ function isPacked(v: unknown, width: number): v is Record<string, Record<string,
   return true;
 }
 
+function isPartCounts(v: unknown): v is Record<string, number> {
+  if (!v || typeof v !== "object") return false;
+  return Object.values(v as Record<string, unknown>).every(
+    (parts) => typeof parts === "number" && Number.isInteger(parts) && parts > 1,
+  );
+}
+
 function isCoverage(v: unknown): v is IMessageDayCoverage {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;
@@ -332,6 +374,7 @@ function isCoverage(v: unknown): v is IMessageDayCoverage {
 export function readDayIndex(v: unknown): {
   days?: IMessageDayIndexData["days"];
   pending?: IMessageDayIndexData["pending"];
+  parts?: IMessageDayIndexData["parts"];
   coverage?: IMessageDayCoverage;
 } {
   if (!v || typeof v !== "object") return {};
@@ -340,6 +383,7 @@ export function readDayIndex(v: unknown): {
   return {
     days,
     pending: days && isPacked(data.pending, 2) ? data.pending : undefined,
+    parts: days && isPartCounts(data.parts) ? data.parts : undefined,
     coverage: days && isCoverage(data.coverage) ? data.coverage : undefined,
   };
 }

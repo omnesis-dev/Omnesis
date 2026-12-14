@@ -6,7 +6,7 @@ import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   transcriptionSyncIssues,
@@ -15,8 +15,14 @@ import {
   AudioUnreadableError,
 } from "@omnesis/core";
 import { makeCursorValidator } from "@omnesis/source-sdk";
-import { SourceId, ProviderId, SyncError, isTransientSyncError } from "@omnesis/types";
-import { normalizeDayChat, whatsappPersonIdentifiers } from "./normalizer.js";
+import {
+  continuationExternalIds,
+  SourceId,
+  ProviderId,
+  SyncError,
+  isTransientSyncError,
+} from "@omnesis/types";
+import { normalizeDayChatParts, whatsappPersonIdentifiers } from "./normalizer.js";
 import { buildContactIndex, type ContactIndex } from "./contact-identity.js";
 import type {
   AttachmentInfo,
@@ -332,7 +338,9 @@ export class WhatsAppMessagesSource {
         ),
       );
 
-      const doc = normalizeDayChat(
+      // One document, or several parts for a day too long for one. Attachments
+      // hang under the day's first document, whose id is the day's own.
+      const dayDocs = normalizeDayChatParts(
         chatJid,
         date,
         filtered,
@@ -345,6 +353,7 @@ export class WhatsAppMessagesSource {
         vocabularyEnabled,
         quotedElsewhere,
       );
+      const doc = dayDocs[0];
 
       // Post-filter safety: skip documents whose sourceCreatedAt is before the cutoff
       if (this.dataCutoff && doc.sourceCreatedAt < this.dataCutoff) {
@@ -355,7 +364,8 @@ export class WhatsAppMessagesSource {
       // Extract text from document and image attachments if enabled
       const attachmentDocs = await this.extractMediaAttachments(doc, filtered, mediaBudget);
 
-      documents.push(doc);
+      this.store.recordDayParts(chatJid, date, dayDocs.length);
+      documents.push(...dayDocs);
       documents.push(...attachmentDocs);
 
       // Track latest timestamp
@@ -380,7 +390,12 @@ export class WhatsAppMessagesSource {
     // was deleted) produces no document — tombstone its day-doc so a previously
     // emitted version is removed rather than left orphaned in the gateway.
     // Cutoff-skipped days still have rows in messagesByKey, so they are excluded.
-    const deletedExternalIds = [...dirtyKeys].filter((k) => !messagesByKey.has(k));
+    // A day that ever went out in parts is removed part by part.
+    const deletedExternalIds = [...dirtyKeys]
+      .filter((k) => !messagesByKey.has(k))
+      .flatMap((k) =>
+        continuationExternalIds(k, this.store.dayParts(k.slice(0, -11), k.slice(-10))),
+      );
 
     // `streaming` keeps the sync alive so the engine re-polls as history
     // batches land; `complete`/`interrupted` only continue while pages remain.
@@ -598,7 +613,7 @@ export class WhatsAppMessagesSource {
         const baseId = deriveAttachmentStableId(filename, fileLength, mimeType);
         const seq = seqByBase.get(baseId) ?? 0;
         seqByBase.set(baseId, seq + 1);
-        const attDoc = buildAttachmentDocument(parentDoc, filename, result, {
+        const attDocs = buildAttachmentDocuments(parentDoc, filename, result, {
           mimeType,
           sizeBytes: fileLength,
           seq,
@@ -609,7 +624,7 @@ export class WhatsAppMessagesSource {
           // than a document from that afternoon.
           occurredAt: new Date(msg.timestamp * 1000).toISOString(),
         });
-        attachmentDocs.push(attDoc);
+        attachmentDocs.push(...attDocs);
         if (result.extra?.ocrIncomplete === true) {
           // Keep the useful native PDF text, but leave the media enrolled for
           // retry so its scanned pages can be filled in after OCR recovers.

@@ -198,7 +198,7 @@ describe("DocumentChunker", () => {
 
 describe("structured conversation retrieval boundaries", () => {
   function conversation(text: string): IndexableDocument {
-    const rendered = renderConversationDay({
+    const [rendered] = renderConversationDay({
       providerId: ProviderId("nova"),
       sourceId: SourceId("nova:local"),
       harnessId: "nova",
@@ -237,7 +237,7 @@ describe("structured conversation retrieval boundaries", () => {
   });
 
   test("packed turns and oversized slices retain each participant's own identity", () => {
-    const rendered = renderConversationDay({
+    const [rendered] = renderConversationDay({
       providerId: ProviderId("nova"),
       sourceId: SourceId("nova:local"),
       harnessId: "nova",

@@ -4,13 +4,15 @@
 import {
   boundedSelfAuthoredText,
   DOCUMENT_ITEM_LIMITS,
-  ItemizedText,
+  documentItemsProblem,
   ProviderId,
+  renderItemizedParts,
   SourceId,
 } from "@omnesis/types";
 
 import {
   computeContentHash,
+  createLogger,
   normalizePhone,
   extractEmailsFromText,
   extractPhonesFromText,
@@ -35,9 +37,19 @@ import type {
   PersonIdentifier,
   DocumentItemFacts,
   DocumentItemFlag,
+  ItemizedBlock,
   ItemWriter,
 } from "@omnesis/types";
 import type { StoredMessage, StoredChat, StoredContact } from "./types.js";
+
+const log = createLogger("source:whatsapp-messages").child("normalizer");
+
+/**
+ * The most characters one document of a day holds. A day past it, or with
+ * more messages than one document may declare, continues in further
+ * documents; no message is cut or left out.
+ */
+export const MAX_DAY_PART_CHARS = 2_000_000;
 
 /** Source-native identities shared by document people and transcription context. */
 export function whatsappPersonIdentifiers(
@@ -494,10 +506,31 @@ function buildTitle(
   return `${chatName}${suffix} — ${date}`;
 }
 
+/** A day's title on its first document; later documents say which part they are. */
+function partTitle(title: string, part: number): string {
+  return part <= 1 ? title : `${title} (part ${part})`;
+}
+
 /**
  * Normalize a set of messages from one chat on one day into a DocumentInput.
+ * Throws for a day that needs more than one document; a caller that can meet
+ * one uses {@link normalizeDayChatParts}.
  */
-export function normalizeDayChat(
+export function normalizeDayChat(...args: Parameters<typeof normalizeDayChatParts>): DocumentInput {
+  const parts = normalizeDayChatParts(...args);
+  if (parts.length !== 1) {
+    throw new Error(`${args[0]}:${args[1]} renders as ${parts.length} documents, not one`);
+  }
+  return parts[0];
+}
+
+/**
+ * Normalize a set of messages from one chat on one day into its documents:
+ * one, or several parts for a day past {@link MAX_DAY_PART_CHARS} or with more
+ * messages than one document may declare. Every part carries the day's
+ * participants; its counts, times and mentions describe the messages it holds.
+ */
+export function normalizeDayChatParts(
   chatJid: string,
   date: string,
   messages: StoredMessage[],
@@ -516,7 +549,8 @@ export function normalizeDayChat(
   // reply names such a parent together with that day's document; a quoted
   // message found neither here nor among `messages` is named by no item.
   quotedElsewhere: ReadonlyMap<string, QuotedMessageLocation> = new Map(),
-): DocumentInput {
+  maxPartChars: number = MAX_DAY_PART_CHARS,
+): DocumentInput[] {
   // Classify the chat by JID shape — used in several places below
   // (self-JID handling, 1:1 other-party resolution, group seeding).
   const isGroupJid = chatJid.endsWith("@g.us") || chatJid.endsWith("@broadcast");
@@ -588,21 +622,6 @@ export function normalizeDayChat(
   const regularMessages = messages.filter((m) => m.type !== "reaction");
   const reactions = messages.filter((m) => m.type === "reaction");
 
-  // Render the body and declare one item per message. The title and the
-  // trailing reaction lines belong to no item: a reaction is a mark on another
-  // message, not something its sender wrote.
-  const out = new ItemizedText();
-  // Text that belongs to no item, written through the same line renderer.
-  const outside: ItemWriter = {
-    append(text) {
-      out.append(text);
-      return outside;
-    },
-    text(text) {
-      out.append(text);
-      return outside;
-    },
-  };
   const senderOf = (msg: StoredMessage): string =>
     resolveDisplayName(
       msg.senderJid,
@@ -649,7 +668,7 @@ export function normalizeDayChat(
         sourceId,
         lidPhoneMap,
         contactIndex,
-      );
+      ).filter((identifier) => identifier.value.length <= DOCUMENT_ITEM_LIMITS.identifierChars);
       const named = sender.length > 0 && sender.length <= DOCUMENT_ITEM_LIMITS.nameChars;
       if (named || identifiers.length > 0) {
         facts.author = {
@@ -664,7 +683,13 @@ export function normalizeDayChat(
       const elsewhere = sameDay ? undefined : quotedElsewhere.get(msg.quotedId);
       if (sameDay) {
         facts.parent = { id: whatsappItemId(chatJid, msg.quotedId) };
-      } else if (elsewhere && elsewhere.date !== date) {
+      } else if (
+        elsewhere &&
+        elsewhere.date !== date &&
+        whatsappItemId(chatJid, msg.quotedId).length <= DOCUMENT_ITEM_LIMITS.idChars
+      ) {
+        // A day split into parts is named by its first document: how another
+        // day is split is not known from here.
         facts.parent = {
           id: whatsappItemId(chatJid, msg.quotedId),
           externalId: `${chatJid}:${elsewhere.date}`,
@@ -681,40 +706,59 @@ export function normalizeDayChat(
     return facts;
   };
 
-  out.append(`# ${title}\n`);
-  for (const msg of regularMessages) {
-    out.append("\n");
+  // Render the body and declare one item per message. The title and the
+  // trailing reaction lines belong to no item: a reaction is a mark on another
+  // message, not something its sender wrote. `partOf` records the part each
+  // message is written into: a block is written after its part's header.
+  let writingPart = 1;
+  const partOf = new Map<StoredMessage, number>();
+  const blocks: ItemizedBlock[] = regularMessages.map((msg) => {
     const sender = senderOf(msg);
     const id = itemIds.get(msg);
-    if (id === undefined) {
-      writeMessage(outside, msg, sender, contacts, chat, contactIndex);
-      continue;
+    return {
+      ...(id === undefined ? {} : { facts: itemFacts(msg, id, sender) }),
+      write: (w) => {
+        partOf.set(msg, writingPart);
+        writeMessage(w, msg, sender, contacts, chat, contactIndex);
+      },
+    };
+  });
+  // Reactions follow the messages as a summary, after one blank line.
+  reactions.forEach((reaction, index) => {
+    const sender = senderOf(reaction);
+    blocks.push({
+      write: (w) => {
+        partOf.set(reaction, writingPart);
+        if (index === 0) w.append("\n");
+        writeMessage(w, reaction, sender, contacts, chat, contactIndex);
+      },
+    });
+  });
+  const externalId = `${chatJid}:${date}`;
+  const rendered = renderItemizedParts({
+    externalId,
+    maxChars: maxPartChars,
+    separator: "\n",
+    header: (part) => {
+      writingPart = part;
+      return `# ${partTitle(title, part)}\n\n`;
+    },
+    blocks,
+  });
+  // A reply to a message of the same day in another part names that part.
+  if (rendered.length > 1) {
+    const holder = new Map<string, string>();
+    for (const part of rendered) {
+      for (const item of part.items.items) holder.set(item.id, part.externalId);
     }
-    out.item(itemFacts(msg, id, sender), (w) =>
-      writeMessage(w, msg, sender, contacts, chat, contactIndex),
-    );
-  }
-
-  // Append reactions as a summary if there are any
-  if (reactions.length > 0) {
-    out.append("\n");
-    for (const r of reactions) {
-      out.append("\n");
-      writeMessage(outside, r, senderOf(r), contacts, chat, contactIndex);
+    for (const part of rendered) {
+      for (const item of part.items.items) {
+        if (!item.parent || item.parent.externalId !== undefined) continue;
+        const at = holder.get(item.parent.id);
+        if (at !== undefined && at !== part.externalId) item.parent.externalId = at;
+      }
     }
   }
-
-  const { content, items } = out.finish();
-  const contentHash = computeContentHash(content);
-
-  // Use first message timestamp as sourceCreatedAt, last as sourceUpdatedAt
-  const firstTs = messages[0].timestamp;
-  const lastTs = messages[messages.length - 1].timestamp;
-
-  // Count media messages
-  const mediaCount = messages.filter((m) =>
-    ["image", "video", "audio", "document", "sticker"].includes(m.type),
-  ).length;
 
   // Build people array from participants
   const participantPhones = new Set<string>();
@@ -811,74 +855,89 @@ export function normalizeDayChat(
     addParticipant(msg.senderJid, msg.fromMe, msg.senderName);
   }
 
-  // Extract mentioned emails and phones from content. Drop any mention
-  // whose identifier (email or phone) already appears on a participant
-  // — the participant entry is canonical and the redundant `mentioned`
-  // would just be UI noise and an extra DB row pointing at the same
-  // person.
-  const participantEmails = new Set(people.flatMap((p) => p.emails ?? []));
-  const mentionedEmails = extractEmailsFromText(content);
-  for (const email of mentionedEmails) {
-    if (participantEmails.has(email)) continue;
-    people.push({ role: "mentioned", emails: [email] });
-    participantEmails.add(email);
-  }
-  const mentionedPhones = extractPhonesFromText(content);
-  for (const phone of mentionedPhones) {
-    if (participantPhones.has(phone)) continue;
-    people.push({ role: "mentioned", phones: [phone], allowPersonCreation: false });
-    participantPhones.add(phone);
-  }
+  return rendered.map((part) => {
+    const partNumber = part.continuation?.part ?? 1;
+    const partMessages = messages.filter((m) => partOf.get(m) === partNumber);
+    const { content } = part;
 
-  return {
-    providerId,
-    sourceId: sourceId,
-    externalId: `${chatJid}:${date}`,
-    title,
-    content,
-    contentHash,
-    // A declaration past the bound is refused whole, so a day with more
-    // messages than one document may declare goes out without one.
-    ...(items.items.length <= DOCUMENT_ITEM_LIMITS.items ? { items } : {}),
-    metadata: {
-      ...(transcriptionVocabularyEnabled
-        ? {
-            selfAuthoredText: boundedSelfAuthoredText(
-              messages.flatMap((msg) => {
-                if (!msg.fromMe || msg.deleted) return [];
-                // Prior ASR output is searchable, but must not reinforce its own errors.
-                const text = ["text", "image", "video", "media"].includes(msg.type)
-                  ? msg.text
-                  : undefined;
-                return text
-                  ? [
-                      {
-                        text,
-                        recordedAt: new Date(msg.timestamp * 1000).toISOString(),
-                        origin: "written" as const,
-                      },
-                    ]
-                  : [];
-              }),
-            ),
-          }
-        : {}),
-      sourceUrl: whatsappSourceUrl(chatJid),
-      tags: chat?.isGroup ? ["group"] : [],
-      documentType: "conversation",
-      people,
-      extra: {
-        chatJid,
-        conversationId: chatJid,
-        chatName: chat?.name,
-        isGroup: chat?.isGroup ?? false,
-        messageCount: regularMessages.length,
-        mediaCount,
-        participants: Array.from(participantSet),
-        date,
+    // Extract mentioned emails and phones from content. Drop any mention
+    // whose identifier (email or phone) already appears on a participant
+    // — the participant entry is canonical and the redundant `mentioned`
+    // would just be UI noise and an extra DB row pointing at the same
+    // person.
+    const partPeople = [...people];
+    const seenEmails = new Set(people.flatMap((p) => p.emails ?? []));
+    for (const email of extractEmailsFromText(content)) {
+      if (seenEmails.has(email)) continue;
+      partPeople.push({ role: "mentioned", emails: [email] });
+      seenEmails.add(email);
+    }
+    const seenPhones = new Set(participantPhones);
+    for (const phone of extractPhonesFromText(content)) {
+      if (seenPhones.has(phone)) continue;
+      partPeople.push({ role: "mentioned", phones: [phone], allowPersonCreation: false });
+      seenPhones.add(phone);
+    }
+
+    // The gateway refuses a declaration with one unsound item whole, so a
+    // part whose declaration does not check out goes without one, and says so.
+    const problem = documentItemsProblem(content, part.items);
+    if (problem) log.warn(`Not declaring the items of ${part.externalId}: ${problem}`);
+
+    return {
+      providerId,
+      sourceId: sourceId,
+      externalId: part.externalId,
+      title: partTitle(title, partNumber),
+      content,
+      contentHash: computeContentHash(content),
+      ...(problem ? {} : { items: part.items }),
+      ...(part.continuation ? { continuation: part.continuation } : {}),
+      metadata: {
+        ...(transcriptionVocabularyEnabled
+          ? {
+              selfAuthoredText: boundedSelfAuthoredText(
+                partMessages.flatMap((msg) => {
+                  if (!msg.fromMe || msg.deleted) return [];
+                  // Prior ASR output is searchable, but must not reinforce its own errors.
+                  const text = ["text", "image", "video", "media"].includes(msg.type)
+                    ? msg.text
+                    : undefined;
+                  return text
+                    ? [
+                        {
+                          text,
+                          recordedAt: new Date(msg.timestamp * 1000).toISOString(),
+                          origin: "written" as const,
+                        },
+                      ]
+                    : [];
+                }),
+              ),
+            }
+          : {}),
+        sourceUrl: whatsappSourceUrl(chatJid),
+        tags: chat?.isGroup ? ["group"] : [],
+        documentType: "conversation",
+        people: partPeople,
+        extra: {
+          chatJid,
+          conversationId: chatJid,
+          chatName: chat?.name,
+          isGroup: chat?.isGroup ?? false,
+          messageCount: partMessages.filter((m) => m.type !== "reaction").length,
+          mediaCount: partMessages.filter((m) =>
+            ["image", "video", "audio", "document", "sticker"].includes(m.type),
+          ).length,
+          participants: Array.from(participantSet),
+          date,
+        },
       },
-    },
-    sourceCreatedAt: new Date(firstTs * 1000).toISOString(),
-    sourceUpdatedAt: new Date(lastTs * 1000).toISOString(),
-  };
+      // The first and last of the part's messages in the order they were given.
+      sourceCreatedAt: new Date(partMessages[0].timestamp * 1000).toISOString(),
+      sourceUpdatedAt: new Date(
+        partMessages[partMessages.length - 1].timestamp * 1000,
+      ).toISOString(),
+    };
+  });
 }

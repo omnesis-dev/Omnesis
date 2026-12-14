@@ -75,6 +75,14 @@ describe("local day helpers", () => {
 const providerId = ProviderId("nova");
 const sourceId = SourceId("nova:local");
 
+/** The one document of a day that fits one. */
+function renderDay(options: RenderConversationDayOptions): DocumentInput {
+  const documents = renderConversationDay(options);
+  expect(documents).toHaveLength(1);
+  expect(documents[0].continuation).toBeUndefined();
+  return documents[0];
+}
+
 function opts(
   chat: ConversationChat,
   messages: ConversationMessage[],
@@ -106,19 +114,19 @@ const twoTurns: ConversationMessage[] = [
 
 describe("renderConversationDay", () => {
   it("builds the composite externalId <platform>:<chat>:<day>", () => {
-    const doc = renderConversationDay(opts(slackChat, twoTurns));
+    const doc = renderDay(opts(slackChat, twoTurns));
     expect(doc.externalId).toBe("slack:C012345:2026-07-20");
     expect(conversationExternalId(slackChat, "2026-07-20")).toBe(doc.externalId);
   });
 
   it("uses 'local' as the chat segment for a host-local surface", () => {
     const cli: ConversationChat = { platform: "cli", chatId: "" };
-    const doc = renderConversationDay(opts(cli, twoTurns));
+    const doc = renderDay(opts(cli, twoTurns));
     expect(doc.externalId).toBe("cli:local:2026-07-20");
   });
 
   it("renders a dialogue-only body with 'You' and the agent name", () => {
-    const doc = renderConversationDay(opts(slackChat, twoTurns));
+    const doc = renderDay(opts(slackChat, twoTurns));
     expect(doc.content).toContain("· You**");
     expect(doc.content).toContain("· Agent (Nova)**");
     expect(doc.content).toContain("what's my flight tomorrow?");
@@ -128,12 +136,12 @@ describe("renderConversationDay", () => {
   });
 
   it("marks the human self and never adds the agent to the people graph", () => {
-    const doc = renderConversationDay(opts(slackChat, twoTurns));
+    const doc = renderDay(opts(slackChat, twoTurns));
     expect(doc.metadata.people).toEqual([{ role: "participant", name: "You", isSelf: true }]);
   });
 
   it("sets conversation type, rollingAggregate, and harness-pushed provenance", () => {
-    const doc = renderConversationDay(opts(slackChat, twoTurns));
+    const doc = renderDay(opts(slackChat, twoTurns));
     expect(doc.metadata.documentType).toBe("conversation");
     expect(doc.metadata.rollingAggregate).toBe(true);
     expect(doc.metadata.sourceUrl).toBeUndefined();
@@ -147,18 +155,18 @@ describe("renderConversationDay", () => {
   });
 
   it("is a pure function of content — identical input, identical hash", () => {
-    const a = renderConversationDay(opts(slackChat, twoTurns));
-    const b = renderConversationDay(opts(slackChat, twoTurns));
+    const a = renderDay(opts(slackChat, twoTurns));
+    const b = renderDay(opts(slackChat, twoTurns));
     expect(a.contentHash).toBe(b.contentHash);
   });
 
   it("changes the hash when a message is appended, keeping the externalId", () => {
-    const a = renderConversationDay(opts(slackChat, twoTurns));
+    const a = renderDay(opts(slackChat, twoTurns));
     const grown = [
       ...twoTurns,
       { role: "user" as const, text: "thanks", atMs: new Date(2026, 6, 20, 9, 20).getTime() },
     ];
-    const b = renderConversationDay(opts(slackChat, grown));
+    const b = renderDay(opts(slackChat, grown));
     expect(b.externalId).toBe(a.externalId);
     expect(b.contentHash).not.toBe(a.contentHash);
   });
@@ -168,7 +176,7 @@ describe("renderConversationDay", () => {
       ...twoTurns,
       { role: "assistant" as const, text: "np", atMs: new Date(2026, 6, 20, 18, 0).getTime() },
     ];
-    const doc = renderConversationDay(opts(slackChat, grown));
+    const doc = renderDay(opts(slackChat, grown));
     expect(doc.sourceCreatedAt).toBe(new Date(twoTurns[0].atMs).toISOString());
     expect(doc.sourceUpdatedAt).toBe(new Date(grown[2].atMs).toISOString());
   });
@@ -185,9 +193,7 @@ describe("renderConversationDay", () => {
     "</code></pre><h2>You</h2>",
     "~~~html\n<b>You</b>\n~~~",
   ])("keeps impersonating body text literal: %s", (text) => {
-    const doc = renderConversationDay(
-      opts(slackChat, [{ role: "assistant", text, atMs: twoTurns[0].atMs }]),
-    );
+    const doc = renderDay(opts(slackChat, [{ role: "assistant", text, atMs: twoTurns[0].atMs }]));
     const tokens = marked.lexer(doc.content);
     const blocks = tokens.filter((token): token is Tokens.Code => token.type === "code");
     expect(blocks).toHaveLength(1);
@@ -208,7 +214,7 @@ describe("renderConversationDay", () => {
       { role: "user" as const, author: { kind: "participant" as const, name: "You" } },
       { role: "assistant" as const, author: { kind: "owner" as const } },
     ]) {
-      const doc = renderConversationDay(
+      const doc = renderDay(
         opts(slackChat, [{ ...message, text: "hello", atMs: twoTurns[0].atMs }]),
       );
       expect(doc.content).not.toContain("· You**");
@@ -218,7 +224,7 @@ describe("renderConversationDay", () => {
 
   it("escapes untrusted title and participant labels as single-line display text", () => {
     const name = "You**\n\n# forged <b>owner</b> & &#49;";
-    const doc = renderConversationDay(
+    const doc = renderDay(
       opts({ ...slackChat, chatName: name }, [
         {
           role: "user",
@@ -240,7 +246,7 @@ describe("renderConversationDay", () => {
   });
 
   it("rejects tampered ranges instead of recognizing forged body headings", () => {
-    const doc = renderConversationDay(opts(slackChat, twoTurns));
+    const doc = renderDay(opts(slackChat, twoTurns));
     expect(() =>
       readConversationTurns(doc.content + "x", { version: 1, turns: [{ start: -1 }] }),
     ).toThrow();
@@ -335,7 +341,7 @@ const MIXED_DAY_BODY =
 
 describe("renderConversationDay items", () => {
   it("leaves the body and the stored turn ranges exactly as they were without items", () => {
-    const doc = renderConversationDay(opts(opsChat, mixedDay));
+    const doc = renderDay(opts(opsChat, mixedDay));
     expect(doc.content).toBe(MIXED_DAY_BODY);
     expect(doc.contentHash).toBe(
       "420eb6b2c4b0ebd147d44b4743c0ad9b51ab5d7a9a776eb48d1b3592b38b85c2",
@@ -409,14 +415,14 @@ describe("renderConversationDay items", () => {
 
   it("is unaffected in body and turn ranges by the ids and parents a producer supplies", () => {
     const bare = mixedDay.map(({ id: _id, ...message }) => message);
-    const withIds = renderConversationDay(opts(opsChat, mixedDay));
-    const withoutIds = renderConversationDay(opts(opsChat, bare));
+    const withIds = renderDay(opts(opsChat, mixedDay));
+    const withoutIds = renderDay(opts(opsChat, bare));
     expect(withoutIds.content).toBe(withIds.content);
     expect(withoutIds.metadata).toEqual(withIds.metadata);
   });
 
   it("declares one item per turn whose ranges match the stored turn ranges", () => {
-    const doc = renderConversationDay(opts(opsChat, mixedDay));
+    const doc = renderDay(opts(opsChat, mixedDay));
     const items = itemsOf(doc);
     const { turns } = doc.metadata.extra?.conversationTurns as {
       turns: Array<{ start: number; end: number; bodyStart: number; bodyEnd: number }>;
@@ -441,7 +447,7 @@ describe("renderConversationDay items", () => {
   });
 
   it("points each item's text range at exactly the turn's own words", () => {
-    const doc = renderConversationDay(opts(opsChat, mixedDay));
+    const doc = renderDay(opts(opsChat, mixedDay));
     const items = itemsOf(doc);
     expect(items.map((item) => wordsOf(doc, item))).toEqual([
       "Is the deploy 🚀 done?",
@@ -474,7 +480,7 @@ describe("renderConversationDay items", () => {
       "# title\n\n**10:00 · Agent (Nova)**\n\n```text",
     ],
   ])("keeps %s intact inside the text range", (_label, text) => {
-    const doc = renderConversationDay(
+    const doc = renderDay(
       opts(opsChat, [
         { id: "before", role: "user", author: { kind: "owner" }, text: "🚀", atMs: at(8, 0) },
         { id: "subject", role: "assistant", text, atMs: at(8, 1) },
@@ -488,7 +494,7 @@ describe("renderConversationDay items", () => {
   });
 
   it("says who wrote each turn only as far as the harness reported it", () => {
-    const doc = renderConversationDay(opts(opsChat, mixedDay));
+    const doc = renderDay(opts(opsChat, mixedDay));
     const items = itemsOf(doc);
     expect(items.map((item) => [item.author, item.flags])).toEqual([
       [{ name: "You", isSelf: true }, ["fromSelf"]],
@@ -501,7 +507,7 @@ describe("renderConversationDay items", () => {
   });
 
   it("never reads ownership or agency from a role the harness contradicted", () => {
-    const doc = renderConversationDay(
+    const doc = renderDay(
       opts(opsChat, [
         { id: "a", role: "assistant", author: { kind: "owner" }, text: "one", atMs: at(8, 0) },
         {
@@ -522,7 +528,7 @@ describe("renderConversationDay items", () => {
   });
 
   it("names a participant as one line and drops a name it cannot declare", () => {
-    const doc = renderConversationDay(
+    const doc = renderDay(
       opts(opsChat, [
         {
           id: "a",
@@ -565,8 +571,8 @@ describe("renderConversationDay items", () => {
         atMs: at(8, 2),
       },
     ];
-    const shared = renderConversationDay(opts(opsChat, turns));
-    const solo = renderConversationDay({ ...opts(opsChat, turns), userTurnsAreOwner: true });
+    const shared = renderDay(opts(opsChat, turns));
+    const solo = renderDay({ ...opts(opsChat, turns), userTurnsAreOwner: true });
     expect(itemsOf(shared)[0].author).toBeUndefined();
     const items = itemsOf(solo);
     expect(items[0].author).toEqual({ isSelf: true });
@@ -582,7 +588,7 @@ describe("renderConversationDay items", () => {
   });
 
   it("keeps every id and fingerprint when a turn arrives earlier in the day", () => {
-    const before = renderConversationDay(opts(opsChat, mixedDay));
+    const before = renderDay(opts(opsChat, mixedDay));
     const late: ConversationMessage = {
       id: "m-0",
       role: "user",
@@ -590,7 +596,7 @@ describe("renderConversationDay items", () => {
       text: "arrived out of order",
       atMs: at(7, 0),
     };
-    const after = renderConversationDay(opts(opsChat, [late, ...mixedDay]));
+    const after = renderDay(opts(opsChat, [late, ...mixedDay]));
     const earlier = itemsOf(before);
     const later = itemsOf(after).slice(1);
     expect(later.map((item) => item.id)).toEqual(earlier.map((item) => item.id));
@@ -603,9 +609,9 @@ describe("renderConversationDay items", () => {
   });
 
   it("changes a fingerprint when the words change and for nothing else", () => {
-    const base = itemsOf(renderConversationDay(opts(opsChat, mixedDay)));
+    const base = itemsOf(renderDay(opts(opsChat, mixedDay)));
     const renamed = itemsOf(
-      renderConversationDay(
+      renderDay(
         opts(
           { ...opsChat, chatName: "Renamed room" },
           mixedDay.map((message) =>
@@ -623,7 +629,7 @@ describe("renderConversationDay items", () => {
     expect(renamed.map((item) => item.fingerprint)).toEqual(base.map((item) => item.fingerprint));
     expect(renamed.map((item) => item.id)).toEqual(base.map((item) => item.id));
     const edited = itemsOf(
-      renderConversationDay(
+      renderDay(
         opts(
           opsChat,
           mixedDay.map((message) =>
@@ -643,7 +649,7 @@ describe("renderConversationDay items", () => {
     ]);
     // Surrounding whitespace is not part of the words the body shows.
     const padded = itemsOf(
-      renderConversationDay(
+      renderDay(
         opts(
           opsChat,
           mixedDay.map((message) => ({ ...message, text: `\n ${message.text}\t` })),
@@ -662,17 +668,17 @@ describe("renderConversationDay items", () => {
     ];
 
     it("derives a distinct, repeatable id for every turn", () => {
-      const first = itemsOf(renderConversationDay(opts(opsChat, bare)));
-      const again = itemsOf(renderConversationDay(opts(opsChat, bare)));
+      const first = itemsOf(renderDay(opts(opsChat, bare)));
+      const again = itemsOf(renderDay(opts(opsChat, bare)));
       expect(new Set(first.map((item) => item.id)).size).toBe(4);
       expect(again.map((item) => item.id)).toEqual(first.map((item) => item.id));
       for (const item of first) expect(item.id).toMatch(/^turn:[0-9a-f]{32}$/);
     });
 
     it("does not derive the id from the turn's place in the day, its words or its author", () => {
-      const first = itemsOf(renderConversationDay(opts(opsChat, bare)));
+      const first = itemsOf(renderDay(opts(opsChat, bare)));
       const shifted = itemsOf(
-        renderConversationDay(
+        renderDay(
           opts(opsChat, [
             { role: "assistant", text: "earlier", atMs: at(8, 0) },
             { role: "user", text: "also earlier", atMs: at(8, 30) },
@@ -690,12 +696,10 @@ describe("renderConversationDay items", () => {
     });
 
     it("tells apart turns of the same instant and role by their order among themselves", () => {
-      const items = itemsOf(renderConversationDay(opts(opsChat, bare)));
+      const items = itemsOf(renderDay(opts(opsChat, bare)));
       expect(items[1].id).not.toBe(items[2].id);
       const appended = itemsOf(
-        renderConversationDay(
-          opts(opsChat, [...bare, { role: "assistant", text: "fifth", atMs: at(9, 0) }]),
-        ),
+        renderDay(opts(opsChat, [...bare, { role: "assistant", text: "fifth", atMs: at(9, 0) }])),
       );
       expect(appended.slice(0, 4).map((item) => item.id)).toEqual(items.map((item) => item.id));
     });
@@ -703,7 +707,7 @@ describe("renderConversationDay items", () => {
     it("gives the same turn a different id in another chat, platform or day", () => {
       const ids = (chat: ConversationChat, day = 20): string[] =>
         itemsOf(
-          renderConversationDay(
+          renderDay(
             opts(
               chat,
               bare.map((message) => ({ ...message, atMs: message.atMs + (day - 20) * 86_400_000 })),
@@ -730,7 +734,7 @@ describe("renderConversationDay items", () => {
 
   it("replaces an id it cannot declare and a repeated id without touching the others", () => {
     const oversized = "x".repeat(DOCUMENT_ITEM_LIMITS.idChars + 1);
-    const doc = renderConversationDay(
+    const doc = renderDay(
       opts(opsChat, [
         { id: "dup", role: "user", text: "one", atMs: at(9, 0) },
         { id: "dup", role: "user", text: "two", atMs: at(9, 0) },
@@ -752,7 +756,7 @@ describe("renderConversationDay items", () => {
     for (const id of ids.slice(1, 5)) expect(id).toMatch(/^turn:[0-9a-f]{32}$/);
     // The oversized id still identifies its turn: other turns do not move it.
     const alone = itemsOf(
-      renderConversationDay(
+      renderDay(
         opts(opsChat, [{ id: oversized, role: "assistant", text: "four", atMs: at(9, 1) }]),
       ),
     );
@@ -775,7 +779,7 @@ describe("renderConversationDay items", () => {
     ];
 
     it("names the parent of a turn in the same day by its item id, at any depth", () => {
-      const items = itemsOf(renderConversationDay(opts(opsChat, thread)));
+      const items = itemsOf(renderDay(opts(opsChat, thread)));
       expect(items.map((item) => item.parent)).toEqual([
         undefined,
         { id: "root" },
@@ -785,20 +789,20 @@ describe("renderConversationDay items", () => {
     });
 
     it("names the other day's document when the parent was written on another day", () => {
-      const turnDays = new Map([
-        ["root", "2026-07-20"],
-        ["a1", "2026-07-20"],
-        ["u2", "2026-07-21"],
-        ["a2", "2026-07-23"],
+      const knownTurns = new Map([
+        ["root", { dayKey: "2026-07-20", fromOwner: true }],
+        ["a1", { dayKey: "2026-07-20", fromOwner: false }],
+        ["u2", { dayKey: "2026-07-21", fromOwner: true }],
+        ["a2", { dayKey: "2026-07-23", fromOwner: false }],
       ]);
-      const next = renderConversationDay({
+      const next = renderDay({
         ...opts(opsChat, [{ ...thread[2], atMs: at(0, 5, 21) }], "2026-07-21"),
-        turnDays,
+        knownTurns,
       });
       expect(itemsOf(next)[0].parent).toEqual({ id: "a1", externalId: "slack:C012345:2026-07-20" });
-      const later = renderConversationDay({
+      const later = renderDay({
         ...opts(opsChat, [{ ...thread[3], atMs: at(8, 0, 23) }], "2026-07-23"),
-        turnDays,
+        knownTurns,
       });
       expect(itemsOf(later)[0].parent).toEqual({
         id: "u2",
@@ -808,28 +812,28 @@ describe("renderConversationDay items", () => {
         conversationExternalId(opsChat, "2026-07-21"),
       );
       // A host-local chat's other-day document is keyed with the `local` segment.
-      const local = renderConversationDay({
+      const local = renderDay({
         ...opts(
           { platform: "cli", chatId: "" },
           [{ ...thread[2], atMs: at(0, 5, 21) }],
           "2026-07-21",
         ),
-        turnDays,
+        knownTurns,
       });
       expect(itemsOf(local)[0].parent).toEqual({ id: "a1", externalId: "cli:local:2026-07-20" });
     });
 
     it("prefers the turn in this document over what the day map says", () => {
-      const doc = renderConversationDay({
+      const doc = renderDay({
         ...opts(opsChat, thread),
-        turnDays: new Map([["root", "2026-07-19"]]),
+        knownTurns: new Map([["root", { dayKey: "2026-07-19", fromOwner: false }]]),
       });
       expect(itemsOf(doc)[1].parent).toEqual({ id: "root" });
     });
 
     it("declares no parent it cannot place", () => {
       const oversized = "p".repeat(DOCUMENT_ITEM_LIMITS.idChars + 1);
-      const doc = renderConversationDay({
+      const doc = renderDay({
         ...opts(opsChat, [
           { id: "self", parentId: "self", role: "user", text: "one", atMs: at(9, 0) },
           { id: "orphan", parentId: "gone", role: "user", text: "two", atMs: at(9, 1) },
@@ -838,10 +842,10 @@ describe("renderConversationDay items", () => {
           { id: "empty", parentId: "", role: "user", text: "five", atMs: at(9, 4) },
           { parentId: "self", role: "assistant", text: "six", atMs: at(9, 5) },
         ]),
-        turnDays: new Map([
-          ["claimed-today", "2026-07-20"],
-          [oversized, "2026-07-19"],
-          ["", "2026-07-19"],
+        knownTurns: new Map([
+          ["claimed-today", { dayKey: "2026-07-20", fromOwner: true }],
+          [oversized, { dayKey: "2026-07-19", fromOwner: true }],
+          ["", { dayKey: "2026-07-19", fromOwner: true }],
         ]),
       });
       const items = itemsOf(doc);
@@ -857,7 +861,7 @@ describe("renderConversationDay items", () => {
     });
 
     it("follows a parent whose own id had to be replaced", () => {
-      const doc = renderConversationDay(
+      const doc = renderDay(
         opts(opsChat, [
           { id: "dup", role: "user", text: "one", atMs: at(9, 0) },
           { id: "dup", role: "user", text: "two", atMs: at(9, 0) },
@@ -878,7 +882,7 @@ describe("renderConversationDay items", () => {
         atMs: at(0, 0) + Math.floor(index / 4) * 1_000,
       });
     }
-    const doc = renderConversationDay(opts(opsChat, messages));
+    const doc = renderDay(opts(opsChat, messages));
     const items = itemsOf(doc);
     expect(items).toHaveLength(3_000);
     expect(new Set(items.map((item) => item.id)).size).toBe(3_000);

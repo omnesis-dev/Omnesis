@@ -96,7 +96,7 @@ describe("Agent search v2 — synthetic file journey", () => {
     const driveFixtures = JSON.parse(
       readFileSync(join(UNIVERSE, "sources/google-drive/files.json"), "utf8"),
     ) as Array<{ content: string }>;
-    const { doc } = normalizeFile(
+    const { docs } = normalizeFile(
       {
         absolutePath: "/fictional/contracts/northstar.pdf",
         displayPath: "~/Contracts/northstar.pdf",
@@ -113,11 +113,12 @@ describe("Agent search v2 — synthetic file journey", () => {
       undefined,
       ProviderId(LOCAL_SOURCE),
       SourceId(LOCAL_SOURCE),
+      "graph-local",
     );
     const ingested = await fetch(`${harness.gatewayUrl}/documents`, {
       method: "POST",
       headers: { Authorization: `Bearer ${device.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ documents: [{ ...doc, externalId: "graph-local" }] }),
+      body: JSON.stringify({ documents: docs }),
     });
     expect(ingested.ok, await ingested.text()).toBe(true);
     db = new Database(harness.getDbPath(), { readonly: true });

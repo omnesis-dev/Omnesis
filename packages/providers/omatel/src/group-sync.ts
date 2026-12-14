@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { SnapshotEnumeration, type StructuredSyncResult } from "@omnesis/source-sdk";
+import { continuationExternalIds } from "@omnesis/types";
 import { historyCoverage } from "./coverage.js";
 
 /**
@@ -27,6 +28,11 @@ export type OmatelCursor = {
   render: number;
   /** Fingerprint of every group as last rendered, by group key. */
   groups: Record<string, string>;
+  /**
+   * How many documents a group was written as, for each group that took more
+   * than one. Absent when every group fits one document.
+   */
+  parts?: Record<string, number>;
 };
 
 export function isOmatelCursor(value: unknown): value is OmatelCursor {
@@ -34,7 +40,10 @@ export function isOmatelCursor(value: unknown): value is OmatelCursor {
   const v = value as Record<string, unknown>;
   if (typeof v.render !== "number" || !Number.isInteger(v.render)) return false;
   if (typeof v.groups !== "object" || v.groups === null || Array.isArray(v.groups)) return false;
-  return Object.values(v.groups).every((h) => typeof h === "string");
+  if (!Object.values(v.groups).every((h) => typeof h === "string")) return false;
+  if (v.parts === undefined) return true;
+  if (typeof v.parts !== "object" || v.parts === null || Array.isArray(v.parts)) return false;
+  return Object.values(v.parts).every((n) => typeof n === "number" && Number.isInteger(n) && n > 1);
 }
 
 /** Short, stable fingerprint of a group's rows and the context they render in. */
@@ -49,8 +58,13 @@ export interface PagePlan {
   removed: string[];
   /** Whether changed groups are left for later pages. */
   hasMore: boolean;
-  /** The cursor once this page is written. */
+  /**
+   * The cursor once this page is written, with the part counts of the groups
+   * this page does not render. {@link settlePage} adds the rendered ones.
+   */
   next: OmatelCursor;
+  /** How many documents each removed group was written as, when more than one. */
+  removedParts: Record<string, number>;
 }
 
 /**
@@ -66,7 +80,9 @@ export function planPage(
   renderVersion: number,
   pageSize: number,
 ): PagePlan {
-  const prior = previous && previous.render === renderVersion ? previous.groups : {};
+  const sameRender = previous !== null && previous.render === renderVersion;
+  const prior = sameRender ? previous.groups : {};
+  const priorParts = (sameRender ? previous.parts : undefined) ?? {};
   const changed = [...current.keys()].filter((key) => prior[key] !== current.get(key)).sort();
   const removed = Object.keys(prior)
     .filter((key) => !current.has(key))
@@ -78,7 +94,42 @@ export function planPage(
     if (current.has(key)) groups[key] = hash;
   }
   for (const key of render) groups[key] = current.get(key)!;
-  return { render, removed, hasMore, next: { render: renderVersion, groups } };
+  const rendered = new Set(render);
+  const parts: Record<string, number> = {};
+  const removedParts: Record<string, number> = {};
+  for (const [key, count] of Object.entries(priorParts)) {
+    if (!current.has(key)) removedParts[key] = count;
+    else if (!rendered.has(key)) parts[key] = count;
+  }
+  return {
+    render,
+    removed,
+    hasMore,
+    next: { render: renderVersion, groups, ...(Object.keys(parts).length > 0 ? { parts } : {}) },
+    removedParts,
+  };
+}
+
+/**
+ * Finish a planned page once its groups are rendered: the cursor that
+ * remembers how many documents each rendered group took, and the id of every
+ * document of every removed group, later parts included.
+ */
+export function settlePage(
+  plan: PagePlan,
+  renderedParts: ReadonlyMap<string, number>,
+  baseIdOf: (key: string) => string,
+): { cursor: OmatelCursor; deletedExternalIds: string[] } {
+  const parts: Record<string, number> = { ...plan.next.parts };
+  for (const [key, count] of renderedParts) if (count > 1) parts[key] = count;
+  const cursor: OmatelCursor = { render: plan.next.render, groups: plan.next.groups };
+  if (Object.keys(parts).length > 0) cursor.parts = parts;
+  return {
+    cursor,
+    deletedExternalIds: plan.removed.flatMap((key) =>
+      continuationExternalIds(baseIdOf(key), plan.removedParts[key] ?? 1),
+    ),
+  };
 }
 
 /**

@@ -195,7 +195,7 @@ describe("Claude Code session items", () => {
     const items = itemsOf(first!);
     expect(items.map((item) => [item.author, item.flags])).toEqual([
       [{ isSelf: true }, ["fromSelf"]],
-      [{ kind: "agent", name: "Claude Code" }, ["automated"]],
+      [{ kind: "agent", name: "Claude Code" }, ["automated", "repliesToSelf"]],
     ]);
     expect(first!.content).toBe(
       "# Claude Code · CLI — northstar\\-cli — 2026\\-01\\-07\n\n" +
@@ -286,7 +286,7 @@ describe("Claude Code session items", () => {
       noun: "turn",
       authored: true,
       threaded: true,
-      flags: ["fromSelf", "automated"],
+      flags: ["fromSelf", "automated", "repliesToSelf"],
     });
     expect(source.contract?.outputRevision).toBe(3);
   });

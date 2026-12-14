@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { computeContentHash, resolveAttachmentConfig } from "@omnesis/core";
+import {
+  ATTACHMENT_PART_CHARS,
+  computeContentHash,
+  deriveAttachmentStableId,
+  resolveAttachmentConfig,
+} from "@omnesis/core";
 import { documentContinuationProblem, ProviderId, SourceId } from "@omnesis/types";
 import { emittedDocumentIds, MAX_BODY_CHARS, normalizeMessage } from "./normalizer.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
@@ -166,6 +171,17 @@ describe("a message whose body is longer than one document carries", () => {
     }
   });
 
+  test("CJK, right-to-left and repeated paragraphs are split whole", async () => {
+    for (const { body, mark } of scriptBodies(MAX_BODY_CHARS)) {
+      const out = await normalizeMessage(parsed({ text: body }), placement, context());
+      expect(out.parts).toBe(out.documents.length);
+      expectWholeScript(out.documents, KEY, body, mark);
+      expect(emittedDocumentIds(KEY, { parts: out.parts, attachments: [] })).toEqual(
+        out.documents.map((doc) => doc.externalId),
+      );
+    }
+  });
+
   test("an HTML-only body continues the same way", async () => {
     const paragraph = `<p>${"Paragraph of the newsletter. ".repeat(20)}</p>`;
     const html = `<html><body>${paragraph.repeat(1_500)}</body></html>`;
@@ -250,6 +266,71 @@ describe("a file larger than the parse reads", () => {
   });
 });
 
+describe("an attachment whose text is longer than one document carries", () => {
+  const attachmentOf = (text: string) => ({
+    filename: "export.txt",
+    mimeType: "text/plain",
+    size: text.length,
+    content: new TextEncoder().encode(text),
+  });
+  const childrenOf = (documents: DocumentInput[]): DocumentInput[] =>
+    documents.filter((doc) => doc.metadata.documentType === "attachment");
+
+  test("text of exactly one document's length is one child and records no count", async () => {
+    const out = await normalizeMessage(
+      parsed({ attachments: [attachmentOf("a".repeat(ATTACHMENT_PART_CHARS))] }),
+      placement,
+      context(extract),
+    );
+    const children = childrenOf(out.documents);
+    expect(children).toHaveLength(1);
+    expect(children[0]!.continuation).toBeUndefined();
+    expect(out.attachments[0]!.parts).toBeUndefined();
+  });
+
+  test("longer text continues in further children, all named for the snapshot", async () => {
+    const text = "a".repeat(ATTACHMENT_PART_CHARS * 2 + 7);
+    const out = await normalizeMessage(
+      parsed({ attachments: [attachmentOf(text)] }),
+      placement,
+      context(extract),
+    );
+    const stableId = deriveAttachmentStableId("export.txt", text.length, "text/plain");
+    const base = `${KEY}/att/${stableId}`;
+    const children = childrenOf(out.documents);
+    expect(children.map((doc) => doc.externalId)).toEqual([
+      base,
+      `${base}#part-2`,
+      `${base}#part-3`,
+    ]);
+    expect(children.map((doc) => doc.content).join("")).toBe(text);
+    for (const child of children) {
+      expect(documentContinuationProblem(child.externalId, child.continuation)).toBeNull();
+      expect(child.metadata.extra?.parentExternalId).toBe(KEY);
+    }
+    expect(out.attachments[0]).toMatchObject({ stableId, parts: 3 });
+    expect(emittedDocumentIds(KEY, out).sort()).toEqual(
+      out.documents.map((doc) => doc.externalId).sort(),
+    );
+    // The email itself names the attachment once.
+    expect(emails(out.documents)[0]!.metadata.extra?.attachments).toHaveLength(1);
+  });
+
+  test("a recorded count is what a message kept from an earlier cycle is named by", () => {
+    expect(
+      emittedDocumentIds(KEY, {
+        attachments: [
+          {
+            stableId: "aaa",
+            parts: 2,
+            info: { filename: "a.txt", mimeType: "text/plain", size: 1, extracted: true },
+          },
+        ],
+      }),
+    ).toEqual([KEY, `${KEY}/att/aaa`, `${KEY}/att/aaa#part-2`]);
+  });
+});
+
 describe("emittedDocumentIds", () => {
   test("names one id for a message recorded before bodies could continue", () => {
     expect(emittedDocumentIds(KEY, { attachments: [] })).toEqual([KEY]);
@@ -279,3 +360,63 @@ describe("emittedDocumentIds", () => {
     ).toEqual([KEY, `${KEY}#part-2`, `${KEY}#part-3`, `${KEY}/att/aaa`]);
   });
 });
+
+/**
+ * Bodies several documents long in scripts whose cut points are not ASCII
+ * spaces: CJK lines, right-to-left lines, and one paragraph with a joined
+ * emoji repeated word for word. `mark` occurs only in the body.
+ */
+function scriptBodies(limit: number): Array<{ body: string; mark: string }> {
+  const repeated = (line: string, separator: string): string =>
+    Array.from(
+      { length: Math.ceil((limit * 2.3) / (line.length + separator.length)) },
+      () => line,
+    ).join(separator);
+  return [
+    {
+      body: repeated(
+        "\u6f22\u5b57\u304b\u306a\u4ea4\u3058\u308a\u6587\u306e\u4e00\u884c\u3067\u3059\u3002",
+        "\n",
+      ),
+      mark: "\u6f22",
+    },
+    {
+      body: repeated(
+        "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd",
+        "\n",
+      ),
+      mark: "\u0645",
+    },
+    {
+      body: repeated(
+        "The same paragraph, word for word. \u{1F469}\u200D\u{1F469}\u200D\u{1F467}",
+        "\n\n",
+      ),
+      mark: "\u{1F467}",
+    },
+  ];
+}
+
+/** How many times `mark` occurs in `text`. */
+function occurrences(text: string, mark: string): number {
+  return text.split(mark).length - 1;
+}
+
+/** Every part is sound, whole characters only, and together they hold every `mark` of `body`. */
+function expectWholeScript(
+  parts: readonly DocumentInput[],
+  baseId: string,
+  body: string,
+  mark: string,
+): void {
+  expect(parts.length).toBeGreaterThan(2);
+  parts.forEach((part, index) => {
+    expect(part.continuation).toEqual({ of: baseId, part: index + 1, parts: parts.length });
+    expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+    expect(part.content.isWellFormed()).toBe(true);
+    expect(part.contentHash).toBe(computeContentHash(part.content));
+  });
+  expect(parts.reduce((total, part) => total + occurrences(part.content, mark), 0)).toBe(
+    occurrences(body, mark),
+  );
+}

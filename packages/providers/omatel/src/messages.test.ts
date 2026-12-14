@@ -4,7 +4,12 @@
 import { chmodSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tableWrites } from "@omnesis/source-sdk";
-import { documentItemsProblem, DOCUMENT_ITEM_LIMITS, itemFingerprint } from "@omnesis/types";
+import {
+  documentContinuationProblem,
+  documentItemsProblem,
+  DOCUMENT_ITEM_LIMITS,
+  itemFingerprint,
+} from "@omnesis/types";
 import {
   buildConversationDay,
   messageItemId,
@@ -35,11 +40,11 @@ beforeEach(() => {
 });
 afterEach(() => fx.cleanup());
 
-function cycle(cursor: OmatelCursor | null) {
+function cycle(cursor: OmatelCursor | null, extra: { maxPartChars?: number } = {}) {
   const pages = [];
   let next = cursor;
   for (;;) {
-    const page = syncMessages(next, { dataDir: fx.dir, sourceId, providerId });
+    const page = syncMessages(next, { dataDir: fx.dir, sourceId, providerId, ...extra });
     pages.push(page);
     next = page.cursor;
     if (!page.hasMore) return { pages, cursor: next, last: page };
@@ -353,8 +358,22 @@ describe("omatel messages", () => {
       rows: MessageRow[],
       snapshot = snapshotOf(),
       phoneRegion?: string,
-    ): DocumentInput =>
-      buildConversationDay("2026-03-04", rows, snapshot, { sourceId, providerId, phoneRegion });
+    ): DocumentInput => {
+      const parts = buildConversationDay("2026-03-04", rows, snapshot, {
+        sourceId,
+        providerId,
+        phoneRegion,
+      });
+      expect(parts).toHaveLength(1);
+      expect(parts[0]!.continuation).toBeUndefined();
+      return parts[0]!;
+    };
+    const buildParts = (rows: MessageRow[], maxPartChars?: number): DocumentInput[] =>
+      buildConversationDay("2026-03-04", rows, snapshotOf(), {
+        sourceId,
+        providerId,
+        maxPartChars,
+      });
     /** The words each item points at, after checking the declaration is sound. */
     const words = (doc: DocumentInput): (string | undefined)[] => {
       expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
@@ -379,7 +398,7 @@ describe("omatel messages", () => {
         version: 1,
         items: [
           {
-            id: `${PEER}:1`,
+            id: `${PEER}:1:${at("2026-03-04T07:50")}`,
             at: "2026-03-04T07:50:00.000Z",
             author: { name: "maya", identifiers: [{ kind: "phone", value: PEER }] },
             start: 0,
@@ -389,7 +408,7 @@ describe("omatel messages", () => {
             fingerprint: itemFingerprint("are we on?"),
           },
           {
-            id: `${PEER}:2`,
+            id: `${PEER}:2:${at("2026-03-04T07:52")}`,
             at: "2026-03-04T07:52:00.000Z",
             author: { name: "You", isSelf: true },
             flags: ["fromSelf"],
@@ -552,15 +571,21 @@ describe("omatel messages", () => {
       const rows = [1, 2, 3].map((id) => row({ id, body: `m${id}` }));
       const without = build(rows.filter((r) => r.id !== 2));
 
-      expect(without.items!.items.map((item) => item.id)).toEqual([`${PEER}:1`, `${PEER}:3`]);
+      expect(without.items!.items.map((item) => item.id)).toEqual([
+        messageItemId(rows[0]!),
+        messageItemId(rows[2]!),
+      ]);
       expect(words(without)).toEqual(["m1", "m3"]);
     });
 
-    it("scopes an id by its conversation, so a reused number is another item", () => {
-      expect(messageItemId({ address: PEER, id: 7 })).toBe(`${PEER}:7`);
-      expect(messageItemId({ address: OTHER, id: 7 })).not.toBe(
-        messageItemId({ address: PEER, id: 7 }),
-      );
+    it("scopes an id by its conversation and instant, so a reused number is another item", () => {
+      const first = row({ id: 7, body: "a" });
+      expect(messageItemId(first)).toBe(`${PEER}:7:${first.at}`);
+      expect(messageItemId({ ...first, address: OTHER })).not.toBe(messageItemId(first));
+      expect(messageItemId({ ...first, at: first.at + 1 })).not.toBe(messageItemId(first));
+      // The same message read again keeps its id whatever else changed.
+      const later: MessageRow = { ...first, body: "b", state: "read", title: "maya" };
+      expect(messageItemId(later)).toBe(messageItemId(first));
     });
 
     it("writes a repeated message once as an item and keeps the body whole", () => {
@@ -570,24 +595,174 @@ describe("omatel messages", () => {
       expect(words(doc)).toEqual(["one"]);
     });
 
-    it("writes a message whose id would be too long without declaring it", () => {
+    it("declares a message whose conversation address is too long for an id under its hash", () => {
       const address = "9".repeat(DOCUMENT_ITEM_LIMITS.idChars);
-      const doc = build([row({ id: 1, body: "long", address })]);
+      const rows = [row({ id: 1, body: "long", address }), row({ id: 2, body: "er", address })];
+      const doc = build(rows);
 
-      expect(doc.content).toBe(`**09:01** ${address}: long`);
-      expect(doc.items).toEqual({ version: 1, items: [] });
+      expect(doc.content).toBe(`**09:01** ${address}: long\n**09:02** ${address}: er`);
+      expect(words(doc)).toEqual(["long", "er"]);
+      const ids = doc.items!.items.map((item) => item.id);
+      expect(ids[0]).toMatch(/^sms:[0-9a-f]{32}:1:\d+$/);
+      expect(ids[1]).toMatch(/^sms:[0-9a-f]{32}:2:\d+$/);
+      expect(ids).toEqual(rows.map((r) => messageItemId(r)));
+      // Another long address is another conversation.
+      expect(messageItemId({ ...rows[0]!, address: "8".repeat(300) })).not.toBe(ids[0]);
     });
 
-    it("declares a very long day in full, and nothing past the limit one document allows", () => {
-      const many = (count: number) =>
-        Array.from({ length: count }, (_, index) => row({ id: index + 1, body: `n${index}` }));
-      const full = build(many(DOCUMENT_ITEM_LIMITS.items));
-      expect(full.items!.items).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
-      expect(documentItemsProblem(full.content, full.items)).toBeNull();
+    it("continues a day with more messages than one document declares in a second part", () => {
+      const rows = Array.from({ length: DOCUMENT_ITEM_LIMITS.items + 1 }, (_, index) =>
+        row({ id: index + 1, body: `n${index}`, at: at("2026-03-04T00:00") + index }),
+      );
+      const parts = buildParts(rows);
 
-      const over = build(many(DOCUMENT_ITEM_LIMITS.items + 1));
-      expect(over.items).toBeUndefined();
-      expect(over.content.split("\n")).toHaveLength(DOCUMENT_ITEM_LIMITS.items + 1);
+      expect(parts.map((part) => part.externalId)).toEqual([
+        `sms:${PEER}:2026-03-04`,
+        `sms:${PEER}:2026-03-04#part-2`,
+      ]);
+      expect(parts.map((part) => part.title)).toEqual([
+        `SMS with ${PEER} — 2026-03-04 (part 1 of 2)`,
+        `SMS with ${PEER} — 2026-03-04 (part 2 of 2)`,
+      ]);
+      expect(parts.map((part) => part.items!.items.length)).toEqual([
+        DOCUMENT_ITEM_LIMITS.items,
+        1,
+      ]);
+      for (const part of parts) {
+        expect(documentItemsProblem(part.content, part.items)).toBeNull();
+        expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+      }
+      expect(parts[1]!.content).toBe(`**00:00** ${PEER}: n${DOCUMENT_ITEM_LIMITS.items}`);
+    });
+
+    it("gives a message longer than a part a part of its own, uncut", () => {
+      const long = `${"long words 🎉 ".repeat(400)}end`;
+      const parts = buildParts(
+        [row({ id: 1, body: "before" }), row({ id: 2, body: long }), row({ id: 3, body: "after" })],
+        500,
+      );
+
+      expect(parts).toHaveLength(3);
+      expect(parts.map((part) => words(part))).toEqual([["before"], [long], ["after"]]);
+    });
+
+    it("points at every message's exact words in every part, whatever the text and part size", () => {
+      // A fixed-seed generator: the same inputs on every run.
+      let seed = 0x2f6e2b1;
+      const next = (bound: number): number => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed % bound;
+      };
+      const pieces = [
+        "",
+        "ok",
+        "ok",
+        "👩‍👩‍👧‍👦",
+        "\u{1F600}",
+        "🇯🇵 明天见，带上地图",
+        "مرحبا، أراك غدا",
+        "שלום \u202Eabc\u202C",
+        "line one\nline two",
+        "\n\nleading and trailing\n",
+        "**09:99** You: not a message",
+        "[Image: fake.jpg] _(not sent)_",
+        " padded ",
+        "e\u0301 n\u0303",
+        "x".repeat(700),
+      ];
+      const rows = Array.from({ length: 120 }, (_, index) => {
+        const body = Array.from({ length: next(3) }, () => pieces[next(pieces.length)]!).join(
+          next(2) ? " " : "\n",
+        );
+        return row({
+          id: index + 1,
+          body,
+          direction: next(2) ? "out" : "in",
+          state: ["received", "sending", "failed", "sent"][next(4)]!,
+          title: "ミラ 🌸",
+        });
+      });
+      const parts = new Map(
+        rows
+          .filter((r) => r.id % 5 === 0)
+          .map((r) => [
+            r.id,
+            [{ message_id: r.id, mime: "image/png", file: `p/${r.id}/图 🎨.png` }],
+          ]),
+      );
+      const snapshot = snapshotOf({ parts });
+      const whole = buildConversationDay("2026-03-04", rows, snapshot, { sourceId, providerId });
+      expect(whole).toHaveLength(1);
+
+      for (const maxPartChars of [1, 64, 333, 2_000, 10_000_000]) {
+        const docs = buildConversationDay("2026-03-04", rows, snapshot, {
+          sourceId,
+          providerId,
+          maxPartChars,
+        });
+        if (maxPartChars === 10_000_000) expect(docs).toEqual(whole);
+        const seenWords: (string | undefined)[] = [];
+        const seenIds: string[] = [];
+        docs.forEach((doc, index) => {
+          if (docs.length > 1) {
+            expect(doc.continuation).toEqual({
+              of: `sms:${PEER}:2026-03-04`,
+              part: index + 1,
+              parts: docs.length,
+            });
+            expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+          }
+          seenWords.push(...words(doc));
+          let previousEnd = 0;
+          for (const item of doc.items!.items) {
+            expect(item.start).toBeGreaterThanOrEqual(previousEnd);
+            previousEnd = item.end;
+            expect(doc.content.slice(item.start, item.end)).toMatch(/^\*\*\d\d:\d\d\*\* /);
+            seenIds.push(item.id);
+          }
+        });
+        // A message without words has no text range; every other one points
+        // at exactly its body.
+        expect(seenWords).toEqual(rows.map((r) => (r.body.length > 0 ? r.body : undefined)));
+        expect(seenIds).toEqual(rows.map((r) => messageItemId(r)));
+        expect(new Set(seenIds).size).toBe(seenIds.length);
+        // The parts joined by the separator are the single document's body.
+        expect(docs.map((doc) => doc.content).join("\n")).toBe(whole[0]!.content);
+      }
+    });
+
+    it("names every part of a split day in the cursor, and deletes them all with the day", () => {
+      const db = fx.messages();
+      const c = addConversation(db, PEER);
+      for (let index = 0; index < 4; index += 1) {
+        addMessage(db, c, {
+          direction: "in",
+          body: `message number ${index}`,
+          at: at("2026-03-04T09:00") + index * 60_000,
+        });
+      }
+      const d = addConversation(db, OTHER);
+      addMessage(db, d, { direction: "in", body: "hi", at: at("2026-03-04T10:00") });
+      const first = cycle(null, { maxPartChars: 60 });
+
+      const ids = first.last.documents!.map((doc) => doc.externalId);
+      expect(ids).toEqual([
+        `sms:${PEER}:2026-03-04`,
+        `sms:${PEER}:2026-03-04#part-2`,
+        `sms:${PEER}:2026-03-04#part-3`,
+        `sms:${PEER}:2026-03-04#part-4`,
+        `sms:${OTHER}:2026-03-04`,
+      ]);
+      expect(first.cursor!.parts).toEqual({ [`${PEER}:2026-03-04`]: 4 });
+
+      const idle = cycle(first.cursor, { maxPartChars: 60 });
+      expect(idle.last.documents).toEqual([]);
+      expect(idle.cursor!.parts).toEqual({ [`${PEER}:2026-03-04`]: 4 });
+
+      db.prepare("DELETE FROM conversations WHERE id = ?").run(c);
+      const gone = cycle(idle.cursor, { maxPartChars: 60 });
+      expect(gone.last.deletedExternalIds).toEqual(ids.slice(0, 4));
+      expect(gone.cursor!.parts).toBeUndefined();
     });
 
     it("renders every day again for a cursor written before documents declared items", () => {

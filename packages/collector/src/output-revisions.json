@@ -87,7 +87,7 @@
     }
   },
   "gmail": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.labelIds": 2,
       "people": 2
@@ -107,7 +107,7 @@
     }
   },
   "google-drive": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.folderIds": 2
     }
@@ -125,7 +125,7 @@
     "filters": {}
   },
   "immich": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "kondo": {
@@ -133,7 +133,7 @@
     "filters": {}
   },
   "local-files": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.folder": 2
     }
@@ -167,7 +167,7 @@
     "filters": {}
   },
   "onedrive": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "openclaw": {
@@ -181,7 +181,7 @@
     }
   },
   "outlook-email": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.folderId": 2,
       "people": 2

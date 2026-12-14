@@ -24,8 +24,16 @@ const conversations = JSON.parse(
   ),
 ) as ConversationFixture[];
 
-const render = (entry: ConversationFixture): DocumentInput =>
-  mapConversation(entry, SourceId("hermes:synthetic"), ProviderId("hermes:synthetic"));
+/** The one document a fixture day renders to. */
+function render(entry: ConversationFixture): DocumentInput {
+  const documents = mapConversation(
+    entry,
+    SourceId("hermes:synthetic"),
+    ProviderId("hermes:synthetic"),
+  );
+  expect(documents).toHaveLength(1);
+  return documents[0]!;
+}
 
 function itemsOf(document: DocumentInput): DocumentItem[] {
   expect(documentItemsProblem(document.content, document.items)).toBeNull();

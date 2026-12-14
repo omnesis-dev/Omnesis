@@ -58,6 +58,8 @@ export interface FileRow {
 export interface EmittedAttachment {
   stableId: string;
   info: AttachmentInfo;
+  /** How many documents the attachment's text took, when more than one. */
+  parts?: number;
 }
 
 /** What was emitted for one message. */

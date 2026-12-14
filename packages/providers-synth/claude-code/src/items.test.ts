@@ -134,7 +134,8 @@ describe("claude-code synthetic twin: items of the agent-turns universe", () => 
           expect(item.flags).toEqual(["fromSelf"]);
         } else {
           expect(item.author).toEqual({ kind: "agent", name: "Claude Code" });
-          expect(item.flags).toEqual(["automated"]);
+          // Every answer continues from the owner's prompt before it.
+          expect(item.flags).toEqual(["automated", "repliesToSelf"]);
         }
       });
       expect(document.content).toContain("· Unknown participant**");

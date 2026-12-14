@@ -10,7 +10,7 @@ import {
   createLogger,
   resolveAttachmentConfig,
   shouldExtractAttachment,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   buildMediaAttachmentDocument,
   formatAttachmentMarkers,
   deriveAttachmentStableId,
@@ -24,7 +24,12 @@ import {
   AudioRejectedError,
   assertNever,
 } from "@omnesis/core";
-import { SourceId, ProviderId, isTransientSyncError } from "@omnesis/types";
+import {
+  SourceId,
+  ProviderId,
+  continuationExternalIds,
+  isTransientSyncError,
+} from "@omnesis/types";
 import { readIMessageAttachment } from "./imessage-attachment-file.js";
 import { unavailableStorePage } from "./store-unavailable.js";
 import { parseAttributedBody } from "./imessage-attributed-body.js";
@@ -41,7 +46,7 @@ import {
   getTapbackLabel,
   isTapback,
   isTapbackRemoval,
-  normalizeDayChat,
+  normalizeDayChatParts,
   imessagePersonIdentifiers,
   buildIMessageSourceUrl,
   describeMediaAttachment,
@@ -722,6 +727,7 @@ export class AppleIMessageSource {
     // deletion, an attachment file arriving, a contact renamed in the Mac's
     // Contacts), re-emit them, and list every current id for the gateway.
     let presentExternalIds: string[] | undefined;
+    this.recordRenderedDayParts(index);
     let dayIndex: IMessageDayIndexData = {
       ...index.encode(),
       ...(stored.coverage && { coverage: { ...stored.coverage, unsent: true } }),
@@ -1015,6 +1021,24 @@ export class AppleIMessageSource {
     return named.length > 0 ? computeContentHash(named.sort().join("\n")) : undefined;
   }
 
+  /**
+   * How many documents each day rendered since the index last took them, and
+   * each attachment child made for it, was written as, by the `externalId`
+   * of the first. An attachment whose read failed made no child and is not
+   * named, so the index keeps the count of the child an earlier read left.
+   */
+  private readonly renderedDayParts = new Map<string, number>();
+
+  /** Record in the index how many documents each day and attachment just rendered takes. */
+  private recordRenderedDayParts(index: DayIndex): void {
+    for (const [key, parts] of this.renderedDayParts) index.setParts(key, parts);
+    this.renderedDayParts.clear();
+  }
+
+  /**
+   * A day's documents: the conversation, as one document or as the parts of
+   * a day too long for one, then its attachments.
+   */
   private async buildDayDocuments(
     db: Db,
     chatIdentifier: string,
@@ -1047,7 +1071,7 @@ export class AppleIMessageSource {
     // in the conversation document and is searchable.
     await this.transcribeDayAudio(dayParsed, info, `${chatIdentifier}:${date}`);
 
-    const doc = normalizeDayChat(
+    const parts = normalizeDayChatParts(
       date,
       dayParsed,
       info,
@@ -1056,8 +1080,12 @@ export class AppleIMessageSource {
       this.isTranscriptionVocabularyEnabled?.() === true,
       this.fetchReplyTargets(db, chatIdentifier, dayParsed, cutoffNs),
     );
-    const attachmentDocs = await this.extractAttachments(doc, dayParsed, attMap, info);
-    return [doc, ...attachmentDocs];
+    const first = parts[0];
+    if (!first) return [];
+    this.renderedDayParts.set(first.externalId, parts.length);
+    // Every attachment of the day hangs from its first document.
+    const attachmentDocs = await this.extractAttachments(first, dayParsed, attMap, info);
+    return [...parts, ...attachmentDocs];
   }
 
   /**
@@ -1079,19 +1107,9 @@ export class AppleIMessageSource {
       if (guid && !onDay.has(guid)) wanted.add(guid);
     }
     const targets = new Map<string, IMessageReplyTarget>();
-    const guids = [...wanted];
-    for (let offset = 0; offset < guids.length; offset += PAGE_SIZE) {
-      const batch = guids.slice(offset, offset + PAGE_SIZE);
-      const rows = this.fetchMessageRows(
-        db,
-        `WHERE c.chat_identifier = ? AND m.guid IN (${batch.map(() => "?").join(",")})`,
-        [chatIdentifier, ...batch],
-      );
-      for (const row of rows) {
-        if (!isRenderableMessageRow(row)) continue;
-        if (cutoffNs !== null && !messageAtOrAfterCutoff(row.date, cutoffNs)) continue;
-        targets.set(row.guid, { date: imessageDateToDate(row.date), isFromMe: !!row.isFromMe });
-      }
+    for (const row of this.fetchReplyTargetRows(db, [...wanted], cutoffNs).values()) {
+      if (row.chatIdentifier !== chatIdentifier) continue;
+      targets.set(row.guid, { date: imessageDateToDate(row.date), isFromMe: !!row.isFromMe });
     }
     return targets;
   }
@@ -1350,6 +1368,57 @@ export class AppleIMessageSource {
         pushTo(material.parts, dayKeyForRow(row), attachmentSignaturePart(att));
       }
     }
+
+    // A reply names the message it answers when that message is on another
+    // day of the chat (see `fetchReplyTargets`), so where that message is and
+    // who wrote it is part of the replying day.
+    const replies = renderable.filter(
+      (row) => row.threadOriginatorGuid && row.threadOriginatorGuid !== row.guid,
+    );
+    const targets = this.fetchReplyTargetRows(
+      db,
+      replies.map((row) => row.threadOriginatorGuid ?? ""),
+      cutoffNs,
+    );
+    for (const row of replies) {
+      const target = targets.get(`${row.chatIdentifier}\u0000${row.threadOriginatorGuid}`);
+      if (!target) continue;
+      const key = dayKeyForRow(row);
+      const targetKey = dayKeyForRow(target);
+      if (targetKey === key) continue;
+      pushTo(
+        material.parts,
+        key,
+        ["reply", row.guid, target.guid, targetKey.slice(-10), target.isFromMe].join("\u0000"),
+      );
+    }
+  }
+
+  /**
+   * The renderable messages with these guids, at or after the cutoff, by
+   * conversation and guid (`<chat>\u0000<guid>`).
+   */
+  private fetchReplyTargetRows(
+    db: Db,
+    guids: readonly string[],
+    cutoffNs: number | null,
+  ): Map<string, RawIMessage> {
+    const wanted = [...new Set(guids)];
+    const targets = new Map<string, RawIMessage>();
+    for (let at = 0; at < wanted.length; at += PAGE_SIZE) {
+      const batch = wanted.slice(at, at + PAGE_SIZE);
+      const rows = this.fetchMessageRows(
+        db,
+        `WHERE c.chat_identifier IS NOT NULL AND m.guid IN (${batch.map(() => "?").join(",")})`,
+        batch,
+      );
+      for (const row of rows) {
+        if (!isRenderableMessageRow(row)) continue;
+        if (cutoffNs !== null && !messageAtOrAfterCutoff(row.date, cutoffNs)) continue;
+        targets.set(`${row.chatIdentifier}\u0000${row.guid}`, row);
+      }
+    }
+    return targets;
   }
 
   /**
@@ -1743,9 +1812,11 @@ export class AppleIMessageSource {
     // Older gateways cannot distinguish that omission from deletion, so withhold
     // absence evidence for limited imports while continuing ordinary live sync.
     if (relist && cutoffNs === null) {
-      // Every day known, pending ones included: they are current documents.
+      // Every day known, pending ones included: they are current documents,
+      // and a day written as several is every one of them.
+      this.recordRenderedDayParts(index);
       const days = new Set(index.keys());
-      const ids = [...days];
+      const ids = [...days].flatMap((key) => continuationExternalIds(key, index.partsOf(key)));
       await nextTurn();
       let expanded = 0;
       for (const [key, entries] of readInventory()) {
@@ -1753,7 +1824,12 @@ export class AppleIMessageSource {
           await nextTurn();
           expanded = 0;
         }
-        if (days.has(key)) ids.push(...enumerateAttachmentExternalIdsForDay(key, entries));
+        if (days.has(key)) {
+          // A file whose text took several documents is every one of them.
+          for (const id of enumerateAttachmentExternalIdsForDay(key, entries)) {
+            ids.push(...continuationExternalIds(id, index.partsOf(id)));
+          }
+        }
         expanded += entries.length;
       }
       presentExternalIds = ids.sort();
@@ -1771,6 +1847,7 @@ export class AppleIMessageSource {
     if (backfill) documents.push(...backfill.documents);
 
     const listedAt = relist ? now : coverage?.listedAt;
+    this.recordRenderedDayParts(index);
     return {
       documents,
       presentExternalIds,
@@ -2437,8 +2514,10 @@ export class AppleIMessageSource {
             )
           : { kind: "nothing-to-read", reason: "extraction-failed" };
       if (outcome.kind === "text") {
-        const child = buildAttachmentDocument(parentDoc, filename, outcome.result, childMeta);
-        attachmentDocs.push(child);
+        const children = buildAttachmentDocuments(parentDoc, filename, outcome.result, childMeta);
+        const child = children[0]!;
+        attachmentDocs.push(...children);
+        this.renderedDayParts.set(child.externalId, children.length);
         if (media) this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
         attachmentInfos.push({
           filename,
@@ -2464,6 +2543,7 @@ export class AppleIMessageSource {
           description: describeMediaAttachment(msg, mimeType, chat),
         });
         attachmentDocs.push(child);
+        this.renderedDayParts.set(child.externalId, 1);
         this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
       }
     }

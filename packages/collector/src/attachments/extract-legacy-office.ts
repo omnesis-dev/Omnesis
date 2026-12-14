@@ -5,6 +5,7 @@ import * as CFB from "cfb";
 import WordExtractor from "word-extractor";
 import { createLogger } from "@omnesis/core";
 import { normalizeExtractedText as normalizeText } from "./normalize-extracted-text.js";
+import { DEFAULT_MAX_TEXT_LENGTH } from "./types.js";
 import type { ExtractionResult } from "./types.js";
 
 const log = createLogger("attachments:legacy-office");
@@ -57,7 +58,7 @@ export async function extractLegacyOfficeText(
 ): Promise<ExtractionResult | null> {
   if (data.length === 0) return null;
 
-  const maxLen = opts?.maxTextLength ?? 512_000;
+  const maxLen = opts?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH;
 
   try {
     const result = await extractByType(data, mimeType, maxLen);

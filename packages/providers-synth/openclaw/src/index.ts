@@ -62,7 +62,7 @@ export function mapConversation(
   entry: ConversationFixture,
   sourceId: SourceId,
   providerId: ProviderId,
-): DocumentInput {
+): DocumentInput[] {
   const messages = entry.messages
     .map(({ at, ...message }) => ({ ...message, atMs: Date.parse(at) }))
     .sort((a, b) => a.atMs - b.atMs);

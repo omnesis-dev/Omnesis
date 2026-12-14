@@ -11,10 +11,10 @@
  * declaration. `pendingMailboxPaths` and `activeMailbox` are the mid-cycle
  * bookkeeping for whichever mailbox is currently being walked; `decode`
  * accepts both present and absent, since a page can return either.
- * `largeMessages` holds one small entry per message whose text is longer
- * than one document carries or reached the download ceiling. That is rare
- * mail by construction, and an entry goes when a complete enumeration no
- * longer names its message.
+ * `largeMessages` holds one small entry per message whose text, or the text
+ * of one of its attachments, is longer than one document carries, or whose
+ * text reached the download ceiling. That is rare mail by construction, and
+ * an entry goes when a complete enumeration no longer names its message.
  *
  * There is no historical shape to migrate: this cursor has never carried a
  * version marker of its own, and IMAP does not force a re-render the way a

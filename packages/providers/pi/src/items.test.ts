@@ -137,7 +137,7 @@ describe("Pi session items", () => {
     const [first] = await documentsOf({ "session.jsonl": conversation });
     expect(itemsOf(first!).map((item) => [item.author, item.flags])).toEqual([
       [{ isSelf: true }, ["fromSelf"]],
-      [{ kind: "agent", name: "Pi" }, ["automated"]],
+      [{ kind: "agent", name: "Pi" }, ["automated", "repliesToSelf"]],
     ]);
     expect(first!.content).toBe(
       "# Pi · CLI — northstar\\-cli — 2026\\-01\\-06\n\n" +
@@ -216,7 +216,7 @@ describe("Pi session items", () => {
       noun: "turn",
       authored: true,
       threaded: true,
-      flags: ["fromSelf", "automated"],
+      flags: ["fromSelf", "automated", "repliesToSelf"],
     });
     expect(source.contract?.outputRevision).toBe(3);
   });

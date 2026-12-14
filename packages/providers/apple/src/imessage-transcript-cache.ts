@@ -444,8 +444,12 @@ export class IMessageTranscriptCache {
 
   /**
    * What an earlier read of the attachment's file found, while the file still
-   * has this size and mtime and is read to the same text limit: its text, or
-   * `noText` when the read found none. `undefined` on a miss.
+   * has this size and mtime and the read still holds under this text limit:
+   * its text, or `noText` when the read found none. `undefined` on a miss.
+   *
+   * A read made to the same limit holds. So does one made to a lower limit
+   * that was not cut by it: it is the file's whole text, which a higher limit
+   * would read no differently.
    */
   getExtraction(
     attachmentGuid: string,
@@ -456,10 +460,11 @@ export class IMessageTranscriptCache {
     const row = this.getExtractionStmt.get(attachmentGuid) as
       { size: number; mtimeMs: number; maxTextLength: number; result: string } | undefined;
     if (!row) return undefined;
-    if (row.size !== size || row.mtimeMs !== mtimeMs || row.maxTextLength !== maxTextLength) {
-      return undefined;
-    }
-    return parseExtraction(row.result);
+    if (row.size !== size || row.mtimeMs !== mtimeMs) return undefined;
+    if (row.maxTextLength > maxTextLength) return undefined;
+    const result = parseExtraction(row.result);
+    if (row.maxTextLength < maxTextLength && result?.truncated !== false) return undefined;
+    return result;
   }
 
   /**

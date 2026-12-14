@@ -9,7 +9,7 @@ import {
   extractPhonesFromText,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   formatAttachmentMarkers,
   htmlToMarkdown,
   deriveAttachmentStableId,
@@ -353,7 +353,7 @@ export async function normalizeMessage(
     const seq = seqByBase.get(baseId) ?? 0;
     seqByBase.set(baseId, seq + 1);
     result.push(
-      buildAttachmentDocument(emailDoc, pending.filename, pending.extractionResult, {
+      ...buildAttachmentDocuments(emailDoc, pending.filename, pending.extractionResult, {
         mimeType: pending.mimeType,
         sizeBytes: pending.sizeBytes,
         seq,

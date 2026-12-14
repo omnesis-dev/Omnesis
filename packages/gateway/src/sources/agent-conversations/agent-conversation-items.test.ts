@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { localDayKey } from "@omnesis/core";
 import {
+  continuationExternalId,
+  documentContinuationProblem,
   documentItemsProblem,
   itemFingerprint,
   type DocumentInput,
@@ -164,6 +166,50 @@ describe("items of pushed agent conversations", () => {
       expect(item.start).toBeGreaterThan(before[index]!.start);
     }
     expect(wordsOf(afterDocument, after[0]!)).toBe(batch[1]!.text);
+  });
+
+  it("projects a day longer than one document as parts, and stores each with its items", async () => {
+    const long = Array.from({ length: 9 }, (_, index) =>
+      turn({
+        id: `tg-long-${index}`,
+        role: index % 2 === 0 ? "user" : "assistant",
+        text: `${index} ${"日本 𝒳 ".repeat(100_000)}${index}`,
+        occurredAt: at(20, 11, index),
+      }),
+    );
+    const documents = [...(await project(long)).values()];
+    expect(documents.length).toBeGreaterThan(1);
+    expect(documents.map((document) => document.externalId)).toEqual(
+      documents.map((_, index) => continuationExternalId(day20, index + 1)),
+    );
+    for (const [index, document] of documents.entries()) {
+      expect(document.continuation).toEqual({
+        of: day20,
+        part: index + 1,
+        parts: documents.length,
+      });
+      expect(documentContinuationProblem(document.externalId, document.continuation)).toBeNull();
+    }
+    expect(
+      documents.flatMap((document) => itemsOf(document).map((item) => wordsOf(document, item))),
+    ).toEqual(long.map((message) => message.text));
+    const stored = db
+      .prepare<[], { external_id: string; part: number; parts: number }>(
+        `SELECT d.external_id, c.part, c.parts FROM documents d
+           JOIN document_continuations c ON c.document_id = d.id ORDER BY c.part`,
+      )
+      .all();
+    expect(stored).toEqual(
+      documents.map((document, index) => ({
+        external_id: document.externalId,
+        part: index + 1,
+        parts: documents.length,
+      })),
+    );
+    const items = db
+      .prepare<[], { item_id: string }>("SELECT item_id FROM document_items ORDER BY item_id")
+      .all();
+    expect(items.map((row) => row.item_id)).toEqual(long.map((message) => message.id));
   });
 
   it("stores the items with the document, readable against the stored body", async () => {

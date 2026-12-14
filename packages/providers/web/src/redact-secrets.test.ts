@@ -634,13 +634,28 @@ describe("the caps on captured text", () => {
     expect(capCapturedPage(text)).toHaveLength(MAX_CAPTURED_PAGE_CHARS);
   });
 
-  it("never leaves half an astral character at the ceiling", () => {
-    for (let lead = 0; lead < 4; lead += 1) {
-      const text = `${"a".repeat(MAX_CAPTURED_PAGE_CHARS - 3 + lead)}${"😀".repeat(4)}`;
-      const cut = capCapturedPage(text);
+  it("never leaves half an astral character at either cap", () => {
+    for (const [cap, limit] of [
+      [capCapturedText, MAX_CAPTURED_TEXT_CHARS],
+      [capCapturedPage, MAX_CAPTURED_PAGE_CHARS],
+    ] as const) {
+      for (let lead = 0; lead < 4; lead += 1) {
+        const text = `${"a".repeat(limit - 3 + lead)}${"😀".repeat(4)}`;
+        const cut = cap(text);
+        expect(text.startsWith(cut)).toBe(true);
+        expect(cut.isWellFormed()).toBe(true);
+        expect(cut.length).toBeGreaterThanOrEqual(limit - 1);
+        expect(cut.length).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it("cuts right-to-left and CJK text on a whole character", () => {
+    for (const unit of ["\u0645\u0631\u062d\u0628\u0627 ", "\u6f22\u5b57\u304b\u306a"]) {
+      const text = unit.repeat(Math.ceil((MAX_CAPTURED_TEXT_CHARS + 500) / unit.length));
+      const cut = capCapturedText(text);
       expect(text.startsWith(cut)).toBe(true);
-      expect(/[\ud800-\udbff]$/.test(cut)).toBe(false);
-      expect(cut.length).toBeGreaterThanOrEqual(MAX_CAPTURED_PAGE_CHARS - 1);
+      expect(cut.length).toBeGreaterThan(MAX_CAPTURED_TEXT_CHARS - unit.length);
     }
   });
 });

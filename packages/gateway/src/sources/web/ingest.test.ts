@@ -203,6 +203,13 @@ describe("a captured page longer than one document carries", () => {
     }
   });
 
+  it("splits CJK, right-to-left and repeated paragraphs whole", async () => {
+    for (const { body, mark } of scriptBodies(MAX_CAPTURED_TEXT_CHARS)) {
+      const out = await redactWebDocuments([doc("web", "Page", body)]);
+      expectWholeScript(out, "id-web", body, mark);
+    }
+  });
+
   it("follows the page as it grows and shrinks between captures", async () => {
     const counts = async (length: number) =>
       (await redactWebDocuments([doc("web", "Page", "x".repeat(length))])).map(
@@ -408,3 +415,63 @@ describe("the capture policy on ingest", () => {
     ).toEqual([]);
   });
 });
+
+/**
+ * Bodies several documents long in scripts whose cut points are not ASCII
+ * spaces: CJK lines, right-to-left lines, and one paragraph with a joined
+ * emoji repeated word for word. `mark` occurs only in the body.
+ */
+function scriptBodies(limit: number): Array<{ body: string; mark: string }> {
+  const repeated = (line: string, separator: string): string =>
+    Array.from(
+      { length: Math.ceil((limit * 2.3) / (line.length + separator.length)) },
+      () => line,
+    ).join(separator);
+  return [
+    {
+      body: repeated(
+        "\u6f22\u5b57\u304b\u306a\u4ea4\u3058\u308a\u6587\u306e\u4e00\u884c\u3067\u3059\u3002",
+        "\n",
+      ),
+      mark: "\u6f22",
+    },
+    {
+      body: repeated(
+        "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd",
+        "\n",
+      ),
+      mark: "\u0645",
+    },
+    {
+      body: repeated(
+        "The same paragraph, word for word. \u{1F469}\u200D\u{1F469}\u200D\u{1F467}",
+        "\n\n",
+      ),
+      mark: "\u{1F467}",
+    },
+  ];
+}
+
+/** How many times `mark` occurs in `text`. */
+function occurrences(text: string, mark: string): number {
+  return text.split(mark).length - 1;
+}
+
+/** Every part is sound, whole characters only, and together they hold every `mark` of `body`. */
+function expectWholeScript(
+  parts: readonly DocumentInput[],
+  baseId: string,
+  body: string,
+  mark: string,
+): void {
+  expect(parts.length).toBeGreaterThan(2);
+  parts.forEach((part, index) => {
+    expect(part.continuation).toEqual({ of: baseId, part: index + 1, parts: parts.length });
+    expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+    expect(part.content.isWellFormed()).toBe(true);
+    expect(part.contentHash).toBe(computeContentHash(part.content));
+  });
+  expect(parts.reduce((total, part) => total + occurrences(part.content, mark), 0)).toBe(
+    occurrences(body, mark),
+  );
+}

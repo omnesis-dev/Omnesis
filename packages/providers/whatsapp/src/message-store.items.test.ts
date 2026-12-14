@@ -11,7 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import Database from "better-sqlite3";
+import {
+  DOCUMENT_ITEM_LIMITS,
+  documentContinuationProblem,
+  documentItemsProblem,
+} from "@omnesis/types";
 import { MessageStore } from "./message-store.js";
+import { WhatsAppMessagesSource } from "./messages.js";
 import type { StoredMessage } from "./types.js";
 
 /** JIDs are assembled from their parts so no literal reads as an address. */
@@ -349,5 +355,120 @@ describe("MessageStore: a store.db from before the item columns", () => {
       columns.filter((name) => ["quoted_id", "mentioned_json", "edited"].includes(name)),
     ).toEqual(["quoted_id", "mentioned_json", "edited"]);
     expect(indexes).toContain("messages_by_quoted");
+  });
+});
+
+describe("MessageStore: the days a message and a split day touch", () => {
+  let dir: string;
+  let store: MessageStore;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-wa-days-"));
+    store = new MessageStore(dir);
+  });
+
+  afterEach(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("a message stored again under another day leaves the day it was in", () => {
+    store.addMessages([
+      msg({ id: "stays", timestamp: ts("2026-01-02", 9) }),
+      msg({ id: "moves", timestamp: ts("2026-01-02", 10) }),
+    ]);
+    expect(drainKeys(store)).toEqual([`${CHAT}:2026-01-02`]);
+
+    store.addMessages([msg({ id: "moves", timestamp: ts("2026-01-05", 10) })]);
+    const page = store.drain();
+    expect([...page.dirtyKeys].sort()).toEqual([`${CHAT}:2026-01-02`, `${CHAT}:2026-01-05`]);
+    expect(page.messagesByKey.get(`${CHAT}:2026-01-02`)?.map((m) => m.id)).toEqual(["stays"]);
+    expect(page.messagesByKey.get(`${CHAT}:2026-01-05`)?.map((m) => m.id)).toEqual(["moves"]);
+  });
+
+  it("a message stored again on its own day marks no other day", () => {
+    store.addMessages([msg({ id: "a", timestamp: ts("2026-01-02", 9) })]);
+    drainKeys(store);
+    store.addMessages([msg({ id: "a", timestamp: ts("2026-01-02", 11), text: "again" })]);
+    expect(drainKeys(store)).toEqual([`${CHAT}:2026-01-02`]);
+  });
+
+  it("remembers the most parts a day went out as, across a reopen", () => {
+    expect(store.dayParts(CHAT, "2026-01-02")).toBe(1);
+    store.recordDayParts(CHAT, "2026-01-02", 1);
+    expect(store.dayParts(CHAT, "2026-01-02")).toBe(1);
+    store.recordDayParts(CHAT, "2026-01-02", 3);
+    store.recordDayParts(CHAT, "2026-01-02", 2);
+    store.recordDayParts(CHAT, "2026-01-02", 1);
+    expect(store.dayParts(CHAT, "2026-01-02")).toBe(3);
+    expect(store.dayParts(OTHER_CHAT, "2026-01-02")).toBe(1);
+    store.close();
+    store = new MessageStore(dir);
+    expect(store.dayParts(CHAT, "2026-01-02")).toBe(3);
+  });
+});
+
+describe("WhatsApp source: a day in parts", () => {
+  let dir: string;
+  let store: MessageStore;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-wa-parts-"));
+    store = new MessageStore(dir);
+  });
+
+  afterEach(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("a day past the item bound goes out whole in two parts, and is deleted part by part", async () => {
+    const count = DOCUMENT_ITEM_LIMITS.items + 3;
+    const start = ts("2026-01-02", 0);
+    store.addMessages(
+      Array.from({ length: count }, (_, index) =>
+        msg({ id: `m${index}`, timestamp: start + index, text: `line ${index}` }),
+      ),
+    );
+    const source = new WhatsAppMessagesSource(store, "+12025550101");
+    const first = await source.sync(null);
+    const day = first.documents.filter((doc) => doc.metadata.documentType === "conversation");
+    expect(day.map((doc) => doc.externalId)).toEqual([
+      `${CHAT}:2026-01-02`,
+      `${CHAT}:2026-01-02#part-2`,
+    ]);
+    for (const doc of day) {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+    }
+    const ids = day.flatMap((doc) => doc.items!.items.map((item) => item.id));
+    expect(ids).toHaveLength(count);
+    expect(new Set(ids).size).toBe(count);
+    expect(ids[count - 1]).toBe(`${CHAT}:m${count - 1}`);
+    expect(first.deletedExternalIds).toEqual([]);
+
+    // The day shrinks to one document: the gateway drops the second part itself.
+    for (let index = 10; index < count; index += 1) store.markDeleted(CHAT, `m${index}`, start);
+    const second = await source.sync(first.cursor);
+    const shrunk = second.documents.filter((doc) => doc.metadata.documentType === "conversation");
+    expect(shrunk.map((doc) => [doc.externalId, doc.continuation])).toEqual([
+      [`${CHAT}:2026-01-02`, undefined],
+    ]);
+    expect(shrunk[0]!.items!.items).toHaveLength(10);
+
+    // Every message gone: each document the day ever had is named.
+    for (let index = 0; index < 10; index += 1) store.markDeleted(CHAT, `m${index}`, start);
+    const third = await source.sync(second.cursor);
+    expect(third.documents).toEqual([]);
+    expect(third.deletedExternalIds).toEqual([`${CHAT}:2026-01-02`, `${CHAT}:2026-01-02#part-2`]);
+  }, 60_000);
+
+  it("a day that was never split is deleted under its one id", async () => {
+    store.addMessages([msg({ id: "only", timestamp: ts("2026-01-02") })]);
+    const source = new WhatsAppMessagesSource(store, "+12025550101");
+    const first = await source.sync(null);
+    store.markDeleted(CHAT, "only", ts("2026-01-02"));
+    const second = await source.sync(first.cursor);
+    expect(second.deletedExternalIds).toEqual([`${CHAT}:2026-01-02`]);
   });
 });

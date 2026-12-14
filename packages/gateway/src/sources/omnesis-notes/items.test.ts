@@ -18,6 +18,7 @@ import {
 import { readDocumentItems } from "../../data/document-items.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { browserNoteContext } from "./browser-note.js";
 import { NOTE_ITEM_FLAGS, renderNotesDay } from "./render.js";
 import { buildNotesDayDocument } from "./upsert.js";
 import type { NoteEntry } from "./storage.js";
@@ -354,5 +355,165 @@ describe("items of a notes day", () => {
       db.close();
       for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(path + suffix, { force: true });
     }
+  });
+
+  describe("a note taken on a web page", () => {
+    const page = {
+      url: "https://example.com/guides/sourdough",
+      title: "Sourdough  starter\nguide",
+      selection: "Feed it twice a day.\nKeep it warm 🌡",
+    };
+    const context = browserNoteContext(page);
+    const note = (words: string, overrides: Partial<NoteEntry> = {}): NoteEntry =>
+      entry({
+        id: "web-1",
+        surface: "chrome-extension",
+        page,
+        text: `${words}${context}`,
+        ...overrides,
+      });
+
+    test("its words stop before the page and passage the gateway attached", () => {
+      const { content, items } = rendered([
+        entry({ id: "before", capturedAt: iso(9, 0), text: "🚀" }),
+        note("Try this ratio 𝒳 at the weekend"),
+        entry({ id: "after", capturedAt: iso(9, 40), text: "ok" }),
+      ]);
+      const [, item] = items;
+      expect(content.slice(item!.textStart, item!.textEnd)).toBe("Try this ratio 𝒳 at the weekend");
+      // The context is still part of what the body shows for the note.
+      expect(content.slice(item!.textEnd, item!.end)).toBe(context);
+      expect(context).toBe(
+        "\n\nPage: Sourdough starter guide — https://example.com/guides/sourdough" +
+          "\n\nSelected passage:\n> Feed it twice a day.\n> Keep it warm 🌡",
+      );
+      expect(item!.fingerprint).toBe(itemFingerprint("Try this ratio 𝒳 at the weekend"));
+      expect(item!.flags).toEqual(["fromSelf"]);
+      expect(content.slice(items[2]!.textStart, items[2]!.textEnd)).toBe("ok");
+    });
+
+    test("the body is the stored text, context included, byte for byte", () => {
+      const stored = note("Try this ratio");
+      expect(rendered([stored]).content).toBe(`## 09:30 · chrome-extension\n\n${stored.text}`);
+    });
+
+    test("only a change of the words changes the fingerprint", () => {
+      const [first] = rendered([note("Try this ratio")]).items;
+      const retitled = { ...page, title: "Another title" };
+      const [moved] = rendered([
+        note("", { page: retitled, text: `Try this ratio${browserNoteContext(retitled)}` }),
+      ]).items;
+      expect(moved!.fingerprint).toBe(first!.fingerprint);
+      const [reworded] = rendered([note("Try that ratio", { updatedAt: iso(9, 50) })]).items;
+      expect(reworded!.fingerprint).not.toBe(first!.fingerprint);
+      expect(reworded!.flags).toEqual(["fromSelf", "edited"]);
+    });
+
+    test("a note that is only the page context has no words", () => {
+      const [item] = rendered([note("")]).items;
+      expect(item!.textStart).toBeUndefined();
+      expect(item!.textEnd).toBeUndefined();
+      expect(item!.end - item!.start).toBe(
+        "## 09:30 · chrome-extension\n\n".length + context.length,
+      );
+    });
+
+    test("text that does not end with the page's context is all words", () => {
+      const text = "Rewritten elsewhere, context gone";
+      const { content, items } = rendered([note("", { text })]);
+      expect(content.slice(items[0]!.textStart, items[0]!.textEnd)).toBe(text);
+    });
+  });
+
+  describe("generated days", () => {
+    /** A small deterministic generator, so a failure names a seed that reproduces it. */
+    function generator(seed: number): () => number {
+      let state = seed >>> 0;
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const texts = [
+      "same words",
+      "same words",
+      "",
+      "🚀 👩‍👩‍👧 𝒳𝒴",
+      "予約は明日の午後三時です。",
+      "שלום עולם و مرحبا",
+      "line one\nline two\n\n## 10:00 · spoofed\n\nline five",
+      "  padded  \n",
+      "\n\n",
+      "long 🥖 ".repeat(6_000),
+    ];
+    const surfaces = [null, "portal", "ios-app", "mcp", "chrome-extension"];
+    const places = [null, "Lisbon", "東京", "تونس 🌴"];
+    const principals = [undefined, "Field Agent 🤖", "Line\nBreak", " ", "n".repeat(300)];
+
+    test.each(Array.from({ length: 40 }, (_, index) => index + 1))(
+      "seed %i: every item is the entry it stands for, at the offsets the body has",
+      (seed) => {
+        const random = generator(seed);
+        const pick = <T>(values: readonly T[]): T =>
+          values[Math.floor(random() * values.length)] as T;
+        const entries = Array.from({ length: 1 + Math.floor(random() * 30) }, (_, index) => {
+          const capturedAt = new Date(2026, 5, 15, 0, index, 0).toISOString();
+          const principal = pick(principals);
+          const words = pick(texts);
+          const onPage = random() < 0.2;
+          const page = { url: `https://example.org/p/${index}`, selection: "quoted\npassage" };
+          return {
+            words,
+            note: entry({
+              id: `g-${seed}-${index}`,
+              capturedAt,
+              updatedAt:
+                random() < 0.3 ? new Date(2026, 5, 15, 12, index).toISOString() : capturedAt,
+              surface: pick(surfaces),
+              placeName: pick(places),
+              ...(principal === undefined ? {} : { captureContext: captureContext(principal) }),
+              ...(onPage ? { page } : {}),
+              text: onPage ? `${words}${browserNoteContext(page)}` : words,
+            }),
+          };
+        });
+        const { body, items, chunkBoundaries } = renderNotesDay(
+          "2026-06-15",
+          entries.map(({ note }) => note),
+        );
+        const declared = itemsOf({ content: body, items });
+        expect(declared).toHaveLength(entries.length);
+        expect(declared.map((item) => item.start)).toEqual(chunkBoundaries);
+        let previousEnd = 0;
+        declared.forEach((item, index) => {
+          const { note, words } = entries[index]!;
+          expect(item.id).toBe(note.id);
+          expect(item.at).toBe(note.capturedAt);
+          expect(item.start).toBe(index === 0 ? 0 : previousEnd + 2);
+          previousEnd = item.end;
+          const block = body.slice(item.start, item.end);
+          expect(block.startsWith("## 00:")).toBe(true);
+          expect(block.endsWith(note.text)).toBe(true);
+          if (words.length === 0) {
+            expect(item.textStart).toBeUndefined();
+          } else {
+            expect(body.slice(item.textStart, item.textEnd)).toBe(words);
+            // The heading is a single line that ends before the words begin.
+            expect(body.slice(item.start, item.textStart)).toMatch(/^## [^\n]*\n\n$/);
+          }
+          expect(item.fingerprint).toBe(itemFingerprint(words));
+          const flags = item.flags ?? [];
+          expect(flags.includes("fromSelf")).toBe(note.captureContext === undefined);
+          expect(flags.includes("automated")).toBe(note.captureContext !== undefined);
+          expect(flags.includes("edited")).toBe(note.updatedAt !== note.capturedAt);
+          expect(item.author?.kind === "agent").toBe(note.captureContext !== undefined);
+          expect(item.parent).toBeUndefined();
+        });
+        expect(previousEnd).toBe(body.length);
+      },
+    );
   });
 });
