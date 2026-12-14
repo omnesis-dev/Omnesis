@@ -8566,7 +8566,8 @@
       "paths": [
         "packages/collector/src/error-classifier.test.ts",
         "packages/gateway/src/inference/http-completer.test.ts",
-        "packages/gateway/src/models/manager.test.ts"
+        "packages/gateway/src/models/manager.test.ts",
+        "scripts/install-e2e/tailnet.test.mjs"
       ],
       "reason": "reviewed existing fixture"
     },

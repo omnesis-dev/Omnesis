@@ -80,7 +80,7 @@ done
 redacted timeout 1800 docker build --target gateway-runtime --label "$LABEL" -t "$IMAGE" "$E2E_ROOT"
 [ "$(docker image inspect -f '{{.Config.User}}' "$IMAGE")" = 10001:10001 ] || die "gateway image is not unprivileged"
 mkdir -p "$E2E_WORK/tls"
-redacted timeout 120 sudo tailscale cert --cert-file "$E2E_WORK/tls/cert.pem" --key-file "$E2E_WORK/tls/key.pem" "$FQDN"
+ts_cert "$E2E_WORK/tls/cert.pem" "$E2E_WORK/tls/key.pem" "$FQDN"
 sudo chown -R 10001:10001 "$E2E_WORK/tls"
 sudo chmod 700 "$E2E_WORK/tls"
 sudo chmod 400 "$E2E_WORK/tls/key.pem"
