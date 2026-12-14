@@ -25,6 +25,13 @@ internal class HealthInventory(val entries: List<CatalogEntry>, private val maxI
     val ids = LinkedHashSet<String>()
     var complete = true
     var failureReason: String? = null
+
+    /**
+     * The table holds more records than one membership claim can carry. That
+     * is a property of the data, not a read failure: retrying tomorrow finds
+     * the same table, so the sync reports nothing and waits a month instead.
+     */
+    var exceeded = false
     var token: String? = null
     private val keyColumn = HealthTypeCatalog.deleteKeyColumnFor(entries.first().tableName) ?: "id"
     private var idBytes = 2 // array brackets
@@ -41,13 +48,22 @@ internal class HealthInventory(val entries: List<CatalogEntry>, private val maxI
 
     fun add(id: String) {
         if (!complete) return
-        val bytes = if (id.length <= 256) encodedKeyBytes(id) else maxKeyBytes + 1
-        if (id.isEmpty() || id.length > 256 || (id !in ids && (ids.size >= maxIds || idBytes + bytes > maxKeyBytes))) {
-            complete = false
-            failureReason = "membership exceeds the supported limit ($maxIds IDs / 8 MiB of encoded keys); ordinary sync continues"
-            ids.clear()
-            idBytes = 2
+        if (id.isEmpty() || id.length > 256) {
+            abandon()
+            failureReason = "a record has an unusable ID"
+            return
+        }
+        val bytes = encodedKeyBytes(id)
+        if (id !in ids && (ids.size >= maxIds || idBytes + bytes > maxKeyBytes)) {
+            abandon()
+            exceeded = true
         } else if (ids.add(id)) idBytes += bytes
+    }
+
+    private fun abandon() {
+        complete = false
+        ids.clear()
+        idBytes = 2
     }
 
     suspend fun drain(selfPackage: String, getChanges: suspend (String) -> ChangesResponse) {
@@ -130,7 +146,14 @@ internal class HealthPresenceRecovery(
         val state = cursor.presence[table] ?: HealthPresenceState()
         return cursor.copy(presence = cursor.presence + (table to state.copy(
             confirmations = state.confirmations.coerceIn(0, 3).let { minOf(3, it + 1) }, completedAt = now.toString(),
+            exceededAt = null,
         )))
+    }
+
+    /** The table outgrew one membership claim; see [HealthInventory.exceeded]. */
+    fun exceeded(cursor: HealthCursor, table: String): HealthCursor {
+        val state = cursor.presence[table] ?: HealthPresenceState()
+        return cursor.copy(presence = cursor.presence + (table to state.copy(exceededAt = now.toString())))
     }
 
     private fun due(state: HealthPresenceState?): Boolean {
@@ -141,7 +164,11 @@ internal class HealthPresenceRecovery(
         }.getOrDefault(true)
         // A failed/incomplete scan retries daily rather than consuming history
         // every background tick. A completed observation follows its own cadence.
+        // A table too large for one claim stays too large: reading its whole
+        // history again only to stop at the limit is retried monthly, in case
+        // records were removed.
         return elapsed(state.attemptedAt, Duration.ofDays(1)) &&
+            elapsed(state.exceededAt, Duration.ofDays(30)) &&
             elapsed(state.completedAt, Duration.ofDays(if (state.confirmations < 3) 1 else 7))
     }
 }

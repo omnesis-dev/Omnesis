@@ -108,7 +108,7 @@ class HealthPresenceRecoveryTest {
         assertTrue(policy(outcome.cursor, now.plusSeconds(86400)).inventories.containsKey("hc_body"))
     }
 
-    @Test fun cappedInventoryAfterIncrementalSyncReportsOnlyTheLimitAndKeepsProgress() = runTest {
+    @Test fun cappedInventoryAfterIncrementalSyncIsNotAFailureAndWaitsAMonth() = runTest {
         val fake = fake()
         val permissions = fake.permissionController as FakePermissionController
         permissions.revokePermission(history)
@@ -123,10 +123,25 @@ class HealthPresenceRecoveryTest {
             pages.flatMap { it.records }.map { it.getValue("record_id") }.toSet())
         assertNotEquals(previous.tokenFor("Weight"), outcome.cursor.tokenFor("Weight"))
         assertNull(present(pages))
-        assertEquals(0, outcome.cursor.presence.getValue("hc_body").confirmations)
-        assertEquals(1, outcome.failed.size)
-        assertTrue(outcome.failed.single().contains("membership exceeds the supported limit"))
-        assertFalse(policy(outcome.cursor, now.plusSeconds(3600)).inventories.containsKey("hc_body"))
+        val state = outcome.cursor.presence.getValue("hc_body")
+        assertEquals(0, state.confirmations)
+        assertEquals(now.toString(), state.exceededAt)
+        // The data was read in full: the pass is a success and says so.
+        assertTrue(outcome.failed.isEmpty())
+        assertNotNull(outcome.cursor.lastFullSyncAt)
+        assertFalse(policy(outcome.cursor, now.plusSeconds(29 * 86400L)).inventories.containsKey("hc_body"))
+        assertTrue(policy(outcome.cursor, now.plusSeconds(30 * 86400L)).inventories.containsKey("hc_body"))
+    }
+
+    @Test fun completedInventoryClearsAnEarlierCapacityMark() = runTest {
+        val fake = fake()
+        val month = now.plusSeconds(30 * 86400L)
+        val capped = HealthCursor(presence = mapOf("hc_body" to HealthPresenceState(exceededAt = now.toString())))
+        val pages = mutableListOf<HealthPage>()
+        val outcome = source(fake, at = month).sync(capped) { pages += it }
+        assertNotNull(present(pages))
+        assertNull(outcome.cursor.presence.getValue("hc_body").exceededAt)
+        assertEquals(1, outcome.cursor.presence.getValue("hc_body").confirmations)
     }
 
     @Test fun capAndEmptyNonterminalPageNeverAssertPartialMembership() = runTest {
@@ -141,7 +156,9 @@ class HealthPresenceRecoveryTest {
             val pages = mutableListOf<HealthPage>()
             val outcome = source(fake, limit = 1).sync(HealthCursor()) { pages += it }
             assertNull(present(pages))
-            assertTrue(outcome.failed.isNotEmpty())
+            // Stalled paging is a read failure; a table over the limit is not.
+            assertEquals(emptyNonterminal, outcome.failed.isNotEmpty())
+            assertEquals(!emptyNonterminal, outcome.cursor.presence.getValue("hc_body").exceededAt != null)
         }
     }
 
@@ -322,8 +339,17 @@ class HealthPresenceRecoveryTest {
             inserted++
         }
         assertFalse(unicode.complete)
+        assertTrue(unicode.exceeded)
         assertTrue(inserted > 10_000)
         assertTrue(unicode.ids.isEmpty())
+    }
+
+    @Test fun unusableIdAbandonsTheInventoryAsAFailureNotACapacityLimit() {
+        val inventory = HealthInventory(body, 100_000)
+        inventory.add("x".repeat(257))
+        assertFalse(inventory.complete)
+        assertFalse(inventory.exceeded)
+        assertNotNull(inventory.failureReason)
     }
 
     @Test fun membershipRemovalsReleaseByteBudgetUnderChurn() {
