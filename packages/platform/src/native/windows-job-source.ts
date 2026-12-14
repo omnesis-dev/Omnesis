@@ -3,6 +3,10 @@
 
 import { gzipSync } from "node:zlib";
 
+/** Per-operation limits shared with the owner's cooperative cancellation deadline. */
+export const WINDOWS_JOB_DRAIN_MS = 1_000;
+export const WINDOWS_JOB_CONTROL_IO_MS = 1_000;
+
 export const WINDOWS_JOB_NATIVE_SOURCE = String.raw`using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -109,7 +113,7 @@ public static partial class OmnesisProcessJob {
       if(cancellationAttempted) throw new IOException("Control cancellation was not confirmed");
       cancellationAttempted=true;
       if(!CancelIoEx(handle,overlap)) {int error=Marshal.GetLastWin32Error();if(error!=1168) throw new Win32Exception(error,"Control cancellation failed");}
-      if(!Observe(1000)) throw new TimeoutException("Control I/O did not complete");
+      if(!Observe(${WINDOWS_JOB_CONTROL_IO_MS})) throw new TimeoutException("Control I/O did not complete");
       // ERROR_OPERATION_ABORTED is a completed cancellation. Other completed
       // results are also safe to release, but never imply a protocol ACK.
     }
@@ -200,7 +204,7 @@ public static partial class OmnesisProcessJob {
       read.CancelAndJoin();
       if(read.Error!=995 && (read.Error!=0 || read.Count!=1 || read.Value!=1))
         throw new IOException("Control read completion was not confirmed");
-      Write(new byte[]{2},1000);
+      Write(new byte[]{2},${WINDOWS_JOB_CONTROL_IO_MS});
       completed=true;
     }
     public void Dispose() {
@@ -391,7 +395,7 @@ public static partial class OmnesisProcessJob {
           for(;;) {
             Accounting accounting;Check(QueryInformationJobObject(job,1,out accounting,(uint)Marshal.SizeOf(typeof(Accounting)),IntPtr.Zero));
             if(accounting.active==0 && MembersExited(members)) {joined=true;break;}
-            if(cleanupClock.ElapsedMilliseconds>=1000) throw new IOException("Owned job did not drain");
+            if(cleanupClock.ElapsedMilliseconds>=${WINDOWS_JOB_DRAIN_MS}) throw new IOException("Owned job did not drain");
             System.Threading.Thread.Sleep(5);
           }
         }

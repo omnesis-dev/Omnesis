@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { WINDOWS_JOB_CANCEL_TIMEOUT_MS } from "./windows-job-control.js";
 import { spawnWindowsJob } from "./windows-job.js";
 
 /**
@@ -54,7 +55,11 @@ describe.runIf(process.platform === "win32")("the members of a cancelled job", (
           await new Promise<void>((resolve) =>
             setImmediate(() => {
               job.kill("SIGKILL");
-              if (blockedOwner) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);
+              if (blockedOwner) {
+                // Exercise the due fallback with queued I/O as well as shorter stalls.
+                const stall = round === 0 ? WINDOWS_JOB_CANCEL_TIMEOUT_MS + 500 : 1_500;
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, stall);
+              }
               resolve();
             }),
           );
