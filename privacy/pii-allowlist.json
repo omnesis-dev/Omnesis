@@ -2897,6 +2897,8 @@
     {
       "value": "Maya Reeves",
       "paths": [
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
         "packages/gateway/src/data/document-items.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/gateway/src/indexer/chunker.test.ts",
@@ -13349,6 +13351,8 @@
       "value": "Jamie Lopez",
       "paths": [
         "packages/collector/src/e2e/source-resync.e2e.test.ts",
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
         "packages/gateway/src/data/document-items.test.ts",
         "packages/gateway/src/http/routes/documents.items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
@@ -13468,6 +13472,7 @@
         "evals/universes/agent-turns/cast.json",
         "evals/universes/agent-turns/sources/hermes/conversations.json",
         "evals/universes/agent-turns/sources/openclaw/conversations.json",
+        "packages/gateway/portal/js/views/document-items.test.ts",
         "packages/gateway/portal/js/views/recordings.test.ts",
         "packages/gateway/src/http/routes/recordings.test.ts",
         "packages/gateway/src/recordings/service.test.ts",
@@ -13912,6 +13917,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "packages/gateway/portal/js/lib/document-items.test.ts",
         "packages/providers-synth/telegram/src/index.test.ts",
         "packages/providers/telegram/src/normalizer-items.test.ts"
       ],
@@ -14458,7 +14464,11 @@
     },
     {
       "value": "Incoming Phone",
-      "paths": ["packages/providers-synth/android-call-log/src/fixtures.test.ts"],
+      "paths": [
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/gateway/portal/js/views/document-items.test.ts",
+        "packages/providers-synth/android-call-log/src/fixtures.test.ts"
+      ],
       "reason": "Invented fixture value for document item tests."
     },
     {
@@ -14486,7 +14496,10 @@
     },
     {
       "value": "Maya Reeves-Lin",
-      "paths": ["packages/providers/beeper/src/normalizer-items.test.ts"],
+      "paths": [
+        "packages/gateway/portal/js/lib/document-items.test.ts",
+        "packages/providers/beeper/src/normalizer-items.test.ts"
+      ],
       "reason": "Invented fixture value for document item tests."
     },
     {
@@ -14523,6 +14536,11 @@
         "evals/universes/e2e-minimal/sources/beeper/fake-corpus.json",
         "packages/providers-synth/beeper/src/index.test.ts"
       ],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "Reminder Bot",
+      "paths": ["packages/gateway/portal/js/views/document-items.test.ts"],
       "reason": "Invented fixture value for document item tests."
     }
   ],

@@ -4,6 +4,7 @@
 import { DEBUG_TAB_KEYS, DEFAULT_DEBUG_TAB } from "./debug-tabs.js";
 import { watchFiringPageHref, watchPageHref, watchTechnicalHref } from "./watch-paths.js";
 import { NOTE_DAY_RE } from "./notes.js";
+import { itemIdFromSearch } from "./document-items.js";
 import { TASK_VIEW_KEYS } from "./tasks-model.js";
 import {
   SETTINGS_TAB_KEYS,
@@ -54,7 +55,14 @@ export function parseRoute() {
 
   const docMatch = path.match(/^\/portal\/doc\/(.+)$/);
   if (docMatch) {
-    return { view: "document", id: decodeURIComponent(docMatch[1]) };
+    // `?item=` names one item of the document to open at. It is in the query
+    // string, so an id holding "/" or "#" never reaches the greedy path match.
+    const itemId = itemIdFromSearch(location.search);
+    return {
+      view: "document",
+      id: decodeURIComponent(docMatch[1]),
+      ...(itemId === null ? {} : { itemId }),
+    };
   }
 
   // /portal/people/<id> — detail view. Reserved sub-paths ("rules",

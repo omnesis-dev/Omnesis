@@ -18,6 +18,7 @@
 @import url("access-level-flow.css");
 @import url("compact-source-summary.css");
 @import url("document-access.css");
+@import url("document-items.css");
 
 /* Omnesis portal — shared component styles. Theme roles live in tokens.css. */
 

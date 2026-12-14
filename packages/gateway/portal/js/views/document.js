@@ -4,7 +4,7 @@
 import { PageState } from "../components/page-state.js";
 import { Loading } from "../components/loading.js";
 import { html } from "htm/preact";
-import { useState, useEffect } from "preact/hooks";
+import { useState, useEffect, useMemo } from "preact/hooks";
 import {
   getDocument,
   getDocumentInboundRefs,
@@ -30,6 +30,8 @@ import { AttachmentStrip } from "../components/attachment-strip.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
+import { segmentDocument } from "../lib/document-items.js";
+import { ContinuationNav, DocumentItems } from "../components/document-items.js";
 
 const FILE_LIKE_DOC_TYPES = new Set(["attachment", "file"]);
 
@@ -88,7 +90,21 @@ function DeleteButton({ onClick, busy }) {
   `;
 }
 
-export function DocumentView({ id }) {
+/**
+ * A document's text. One that declares items is shown item by item; one that
+ * declares none, or whose items do not describe this body, is one markdown
+ * body.
+ */
+function DocumentBody({ doc, itemId }) {
+  const content = doc.content || "";
+  const segments = useMemo(() => segmentDocument(content, doc.items), [content, doc.items]);
+  if (!segments) {
+    return html`<div class="doc-content" dangerouslySetInnerHTML=${{ __html: renderMarkdown(content) }}></div>`;
+  }
+  return html`<${DocumentItems} documentId=${doc.id} content=${content} segments=${segments} itemId=${itemId} />`;
+}
+
+export function DocumentView({ id, itemId = null }) {
   const [doc, setDoc] = useState(null);
   const [resolvedPeople, setResolvedPeople] = useState(null);
   const [attachmentChildren, setAttachmentChildren] = useState([]);
@@ -178,7 +194,6 @@ export function DocumentView({ id }) {
   }
   meta = meta || {};
 
-  const contentHtml = renderMarkdown(doc.content || "");
 
   function goBack(e) {
     e.preventDefault();
@@ -277,7 +292,9 @@ export function DocumentView({ id }) {
         <div class="doc-main">
           <${DocumentPreview} preview=${doc.preview} title=${doc.title} />
           <${AttachmentStrip} attachments=${attachmentChildren} attachmentInfos=${meta.extra?.attachments} />
-          <div class="doc-content" dangerouslySetInnerHTML=${{ __html: contentHtml }}></div>
+          <${ContinuationNav} continuation=${doc.continuation} />
+          <${DocumentBody} key=${doc.id} doc=${doc} itemId=${itemId} />
+          <${ContinuationNav} continuation=${doc.continuation} />
         </div>
         <div class="doc-side-rail">
           <${MetadataPanel}

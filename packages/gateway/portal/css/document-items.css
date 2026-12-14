@@ -1,0 +1,270 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (c) 2026 Adrien Conrath */
+
+/* A document shown item by item: one block per message, note, turn or call,
+   with the text outside every item as ordinary document content. */
+
+.doc-items {
+  list-style: none;
+  margin: 4px 0 16px -14px;
+  padding: 0;
+}
+
+.doc-item {
+  position: relative;
+  padding: 7px 10px 7px 11px;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-md);
+  /* Room for the sticky page chrome when an item is scrolled to. */
+  scroll-margin: 96px 0;
+}
+.doc-item:hover {
+  background: var(--overlay-hover);
+}
+.doc-item:focus {
+  outline: none;
+}
+.doc-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* The marked item already shows where focus is, by its bar and tint. */
+.doc-item.is-target:focus-visible {
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+
+/* The item the address points at: a bar on its edge, which stays, and a tint
+   that settles after it has caught the eye. */
+.doc-item.is-target {
+  border-left-color: var(--accent);
+  background: var(--overlay-strong);
+  animation: doc-item-arrive 1.8s ease-out;
+}
+@keyframes doc-item-arrive {
+  from { background: var(--highlight); }
+  to { background: var(--overlay-strong); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-item.is-target { animation: none; }
+}
+
+.doc-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* Nothing to say above the text but the link control: it floats at the
+   block's corner and takes no line of its own. */
+.doc-item-head.is-bare {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+}
+.doc-item-author {
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+a.doc-item-author:hover {
+  text-decoration: underline;
+}
+.doc-item-self .doc-item-author {
+  color: var(--accent);
+}
+.doc-item-tag {
+  align-self: center;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 15px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+.doc-item-time,
+.doc-item-marker {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.doc-item-time {
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.doc-item-time:hover {
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
+.doc-item-marker::before {
+  content: "·";
+  margin-right: 8px;
+}
+.doc-item-mention {
+  color: var(--text-secondary);
+}
+
+.doc-item-copy {
+  align-self: center;
+  display: inline-flex;
+  margin-left: auto;
+  padding: 3px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 80ms, color 80ms;
+}
+.doc-item:hover .doc-item-copy,
+.doc-item:focus-within .doc-item-copy,
+.doc-item.is-target .doc-item-copy,
+.doc-item-copy.is-copied {
+  opacity: 1;
+}
+.doc-item-copy:hover {
+  color: var(--text-primary);
+  background: var(--overlay-strong);
+}
+.doc-item-copy.is-copied {
+  color: var(--success);
+}
+/* No pointer to hover with: the control is always there, quietly. */
+@media (hover: none) {
+  .doc-item-copy { opacity: 0.75; }
+}
+
+.doc-item-reply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  margin-top: 1px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.doc-item-reply svg {
+  flex: none;
+}
+.doc-item-reply a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.doc-item-reply a:hover {
+  color: var(--text-link);
+  text-decoration: underline;
+}
+.doc-item-reply time {
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-item-quote,
+.doc-item-body {
+  line-height: 1.55;
+}
+.doc-item-quote {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.doc-item-quote blockquote {
+  margin-bottom: 0;
+  padding-left: 10px;
+  border-left-width: 2px;
+}
+.doc-item-body {
+  margin-top: 2px;
+}
+.doc-item-quote p,
+.doc-item-body p {
+  margin-bottom: 6px;
+}
+.doc-item-quote > :last-child,
+.doc-item-quote blockquote > :last-child,
+.doc-item-body > :last-child {
+  margin-bottom: 0;
+}
+.doc-item-body > :first-child {
+  margin-top: 0;
+}
+.doc-item-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-style: italic;
+}
+
+/* A line the platform wrote, not a person: someone joined, a call was missed. */
+.doc-item-system {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.doc-item-system .doc-item-body {
+  margin-top: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.doc-items-pending {
+  margin-bottom: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* "Part 2 of 3" with the parts on either side. */
+.doc-parts {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.doc-itemized + .doc-parts,
+.doc-content + .doc-parts {
+  margin: 20px 0 0;
+}
+.doc-parts-position {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.doc-parts-link {
+  color: var(--text-link);
+  text-decoration: none;
+}
+a.doc-parts-link:hover {
+  text-decoration: underline;
+}
+.doc-parts-previous::before {
+  content: "←";
+  margin-right: 6px;
+}
+.doc-parts-next {
+  justify-self: end;
+}
+.doc-parts-next::after {
+  content: "→";
+  margin-left: 6px;
+}
+.doc-parts-link.is-unavailable {
+  visibility: hidden;
+}
+
+@media (max-width: 600px) {
+  .doc-items {
+    margin-left: -8px;
+    margin-right: -8px;
+  }
+  .doc-item {
+    padding-left: 5px;
+    padding-right: 8px;
+  }
+}
