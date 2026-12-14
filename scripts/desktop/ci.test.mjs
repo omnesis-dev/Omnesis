@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { expect, test } from "vitest";
+import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop-platform.ts";
 
 const workflow = parse(
   await readFile(new URL("../../.github/workflows/macos-desktop.yml", import.meta.url), "utf8"),
@@ -872,7 +873,7 @@ test.skipIf(process.platform === "win32").each([0, 23])(
   },
 );
 
-test("both desktop jobs use the release XcodeGen archive and reject a damaged download", async () => {
+test("both desktop jobs use the release XcodeGen archive", async () => {
   const release = await readFile(
     new URL("../../.github/workflows/release.yml", import.meta.url),
     "utf8",
@@ -891,6 +892,11 @@ test("both desktop jobs use the release XcodeGen archive and reject a damaged do
     expect(pin).toBeTruthy();
     expect(source).toContain(key + "=" + pin);
   }
+});
+
+// The installer is a POSIX shell script that runs only on the macOS desktop runners.
+test.runIf(desktopRuntimeHost)("the XcodeGen installer rejects a damaged download", async () => {
+  const script = fileURLToPath(new URL("./install-xcodegen.sh", import.meta.url));
   const root = await mkdtemp(join(tmpdir(), "desktop-xcodegen-"));
   try {
     await writeFile(
