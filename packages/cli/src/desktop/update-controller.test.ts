@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { DesktopUpdateController } from "./update-controller.js";
 import { DesktopUpdateFailure } from "./update-errors.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
@@ -21,6 +22,9 @@ import {
 } from "./update-data-operation.js";
 import type { DesktopUpdateMetadata } from "./update-plan.js";
 import type { DesktopUpdateRelease } from "./update-release.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const homes: string[] = [];
 afterEach(async () => {

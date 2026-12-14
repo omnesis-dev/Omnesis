@@ -4,8 +4,9 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test as vitestTest } from "vitest";
 import { MANAGED_INSTALLATION_FILE, managedRefusal, readManagedInstallation } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import {
   DESKTOP_MANAGER,
   DESKTOP_MANAGER_ID,
@@ -14,6 +15,9 @@ import {
   ensureDesktopManagedInstallation,
 } from "./managed-installation.js";
 import type { DesktopProfile } from "./environment.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const dirs: string[] = [];
 function profile(): DesktopProfile {

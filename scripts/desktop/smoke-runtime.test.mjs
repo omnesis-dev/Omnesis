@@ -19,7 +19,8 @@ import * as filesystem from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop-platform.ts";
 import {
   telemetryForcedOff,
   telemetryRuntimeAllowed,
@@ -29,6 +30,9 @@ import * as analytics from "./qualify-analytics.mjs";
 import * as inventory from "./native-inventory.mjs";
 import { smokeRuntime, smokeRuntimeEnvironment } from "./smoke-runtime.mjs";
 import { readAnalyticsRestoreReceipt } from "./native-package.mjs";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal();

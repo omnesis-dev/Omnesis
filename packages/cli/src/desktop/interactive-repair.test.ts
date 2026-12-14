@@ -3,8 +3,9 @@
 
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
+import { expect, test as vitestTest, vi } from "vitest";
 import { GatewayRequestRefused } from "@omnesis/cloud-relay";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
 import { desktopCoordinatorDefaults } from "./coordinator-runtime.js";
 import {
@@ -12,6 +13,9 @@ import {
   repairDesktopInteractivePair,
 } from "./interactive-repair.js";
 import type { DesktopPairing } from "./enrollment.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 type Operations = Parameters<typeof repairDesktopInteractivePair>[3];
 const old: DesktopPairing = {

@@ -4,8 +4,9 @@
 import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
 import { acquireGatewayLock } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import {
   runDesktopDaemon,
   type DesktopComponent,
@@ -14,6 +15,9 @@ import {
   type DesktopChildExit,
 } from "./daemon.js";
 import { desktopProfile } from "./environment.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 type Dependencies = NonNullable<Parameters<typeof runDesktopDaemon>[2]>;
 const roots: string[] = [];
@@ -417,21 +421,18 @@ test("a home collector's clean stop is not treated as a crash", async () => {
   await run;
 });
 
-test.skipIf(process.platform === "win32")(
-  "private control stop drains owned children before acknowledging and releasing the runtime lease",
-  async () => {
-    const { startDesktopDaemonControl, stopDesktopDaemon } = await import("./daemon-control.js");
-    const f = await fixture();
-    f.setLinked(true);
-    f.deps.control.mockImplementation(startDesktopDaemonControl);
-    const run = f.run();
-    await f.event("collector", "starting");
-    expect(await stopDesktopDaemon(f.profile, new AbortController().signal)).toBe(true);
-    expect(await run).toBe("stopped");
-    expect(f.kills).toEqual(["collector:SIGTERM", "gateway:SIGTERM"]);
-    expect(f.release).toHaveBeenCalledOnce();
-  },
-);
+test("private control stop drains owned children before acknowledging and releasing the runtime lease", async () => {
+  const { startDesktopDaemonControl, stopDesktopDaemon } = await import("./daemon-control.js");
+  const f = await fixture();
+  f.setLinked(true);
+  f.deps.control.mockImplementation(startDesktopDaemonControl);
+  const run = f.run();
+  await f.event("collector", "starting");
+  expect(await stopDesktopDaemon(f.profile, new AbortController().signal)).toBe(true);
+  expect(await run).toBe("stopped");
+  expect(f.kills).toEqual(["collector:SIGTERM", "gateway:SIGTERM"]);
+  expect(f.release).toHaveBeenCalledOnce();
+});
 
 test("a retired installation cannot restart before or after the ownership lease", async () => {
   const f = await fixture();

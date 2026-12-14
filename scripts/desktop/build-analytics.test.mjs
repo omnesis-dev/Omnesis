@@ -16,9 +16,13 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop-platform.ts";
 import { buildDesktopAnalytics, verifyDesktopAnalyticsBuild } from "./build-analytics.mjs";
 import { collectAnalyticsNotices, validAnalyticsNoticePath } from "./analytics-notices.mjs";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots = [];
 afterEach(async () => {
@@ -80,82 +84,73 @@ test("non-Mac builds and unbounded compiler parallelism refuse before invoking t
   expect(run).not.toHaveBeenCalled();
 });
 
-test.skipIf(process.platform === "win32")(
-  "cached code is bound to toolchain, architecture, source recipe and original notices",
-  async () => {
-    const f = await cachedBuild();
-    expect((await verifyDesktopAnalyticsBuild(f.root, identity)).library).toBe(
-      join(f.root, "libduckdb.dylib"),
-    );
-    await expect(
-      verifyDesktopAnalyticsBuild(f.root, { ...identity, sourcePinsSha256: "c".repeat(64) }),
-    ).rejects.toThrow("incomplete or changed");
-    await expect(verifyDesktopAnalyticsBuild(f.root, {})).rejects.toThrow("identity is incomplete");
-    await writeFile(join(f.root, "licenses/httpfs/LICENSE"), "changed notice");
-    await expect(verifyDesktopAnalyticsBuild(f.root, identity)).rejects.toThrow(
-      "incomplete or changed",
-    );
-  },
-);
+test("cached code is bound to toolchain, architecture, source recipe and original notices", async () => {
+  const f = await cachedBuild();
+  expect((await verifyDesktopAnalyticsBuild(f.root, identity)).library).toBe(
+    join(f.root, "libduckdb.dylib"),
+  );
+  await expect(
+    verifyDesktopAnalyticsBuild(f.root, { ...identity, sourcePinsSha256: "c".repeat(64) }),
+  ).rejects.toThrow("incomplete or changed");
+  await expect(verifyDesktopAnalyticsBuild(f.root, {})).rejects.toThrow("identity is incomplete");
+  await writeFile(join(f.root, "licenses/httpfs/LICENSE"), "changed notice");
+  await expect(verifyDesktopAnalyticsBuild(f.root, identity)).rejects.toThrow(
+    "incomplete or changed",
+  );
+});
 
-test.skipIf(process.platform === "win32")(
-  "modified or aliased build artifacts cannot become an install input",
-  async () => {
-    const f = await cachedBuild();
-    await writeFile(join(f.root, "libduckdb.dylib"), "different compiled bytes");
-    await expect(verifyDesktopAnalyticsBuild(f.root, identity)).rejects.toThrow(
-      "incomplete or changed",
-    );
-    const linked = await cachedBuild();
-    await rm(join(linked.root, "libduckdb.dylib"));
-    await symlink(join(f.root, "libduckdb.dylib"), join(linked.root, "libduckdb.dylib"));
-    await expect(verifyDesktopAnalyticsBuild(linked.root, identity)).rejects.toThrow(
-      "incomplete or changed",
-    );
-    const incomplete = await directory();
-    await expect(verifyDesktopAnalyticsBuild(incomplete, identity)).rejects.toThrow(
-      "incomplete or changed",
-    );
-    const extra = await cachedBuild();
-    await writeFile(
-      join(extra.root, "provenance.json"),
-      JSON.stringify({ ...extra.record, unexpected: "not a build field" }),
-    );
-    await expect(verifyDesktopAnalyticsBuild(extra.root, identity)).rejects.toThrow(
-      "incomplete or changed",
-    );
-  },
-);
+test("modified or aliased build artifacts cannot become an install input", async () => {
+  const f = await cachedBuild();
+  await writeFile(join(f.root, "libduckdb.dylib"), "different compiled bytes");
+  await expect(verifyDesktopAnalyticsBuild(f.root, identity)).rejects.toThrow(
+    "incomplete or changed",
+  );
+  const linked = await cachedBuild();
+  await rm(join(linked.root, "libduckdb.dylib"));
+  await symlink(join(f.root, "libduckdb.dylib"), join(linked.root, "libduckdb.dylib"));
+  await expect(verifyDesktopAnalyticsBuild(linked.root, identity)).rejects.toThrow(
+    "incomplete or changed",
+  );
+  const incomplete = await directory();
+  await expect(verifyDesktopAnalyticsBuild(incomplete, identity)).rejects.toThrow(
+    "incomplete or changed",
+  );
+  const extra = await cachedBuild();
+  await writeFile(
+    join(extra.root, "provenance.json"),
+    JSON.stringify({ ...extra.record, unexpected: "not a build field" }),
+  );
+  await expect(verifyDesktopAnalyticsBuild(extra.root, identity)).rejects.toThrow(
+    "incomplete or changed",
+  );
+});
 
-test.skipIf(process.platform === "win32")(
-  "vendored notices are copied verbatim with integrity hashes and no source code or linked files",
-  async () => {
-    const root = await directory(),
-      source = join(root, "source"),
-      output = join(root, "notices");
-    await mkdir(join(source, "third_party/example"), { recursive: true, mode: 0o700 });
-    await writeFile(join(source, "LICENSE"), "Invented primary notice\n");
-    await writeFile(join(source, "third_party/example/NOTICE.txt"), "Invented transitive notice\n");
-    await writeFile(join(source, "implementation.cpp"), "// not a notice\n");
-    await symlink(join(source, "LICENSE"), join(source, "LICENSE.alias"));
-    const notices = await collectAnalyticsNotices({ duckdb: source }, output);
-    expect(Object.keys(notices).sort()).toEqual([
-      "duckdb/LICENSE",
-      "duckdb/third_party/example/NOTICE.txt",
-    ]);
-    expect(await readFile(join(output, "duckdb/third_party/example/NOTICE.txt"), "utf8")).toBe(
-      "Invented transitive notice\n",
-    );
-    expect(notices["duckdb/LICENSE"]).toBe(hash("Invented primary notice\n"));
-    for (const name of [
-      "../outside",
-      "duckdb/../../outside",
-      "other/LICENSE",
-      "duckdb/alias\\LICENSE",
-    ])
-      expect(validAnalyticsNoticePath(name)).toBe(false);
-  },
-);
+test("vendored notices are copied verbatim with integrity hashes and no source code or linked files", async () => {
+  const root = await directory(),
+    source = join(root, "source"),
+    output = join(root, "notices");
+  await mkdir(join(source, "third_party/example"), { recursive: true, mode: 0o700 });
+  await writeFile(join(source, "LICENSE"), "Invented primary notice\n");
+  await writeFile(join(source, "third_party/example/NOTICE.txt"), "Invented transitive notice\n");
+  await writeFile(join(source, "implementation.cpp"), "// not a notice\n");
+  await symlink(join(source, "LICENSE"), join(source, "LICENSE.alias"));
+  const notices = await collectAnalyticsNotices({ duckdb: source }, output);
+  expect(Object.keys(notices).sort()).toEqual([
+    "duckdb/LICENSE",
+    "duckdb/third_party/example/NOTICE.txt",
+  ]);
+  expect(await readFile(join(output, "duckdb/third_party/example/NOTICE.txt"), "utf8")).toBe(
+    "Invented transitive notice\n",
+  );
+  expect(notices["duckdb/LICENSE"]).toBe(hash("Invented primary notice\n"));
+  for (const name of [
+    "../outside",
+    "duckdb/../../outside",
+    "other/LICENSE",
+    "duckdb/alias\\LICENSE",
+  ])
+    expect(validAnalyticsNoticePath(name)).toBe(false);
+});
 
 test.each(["thin", "universal-x64-first", "universal-arm64-first"])(
   "desktop staging replaces the reviewed %s binding and keeps upstream notices",
@@ -283,7 +278,7 @@ test.each([
   expect(await readFile(library)).toEqual(original);
 });
 
-test.skipIf(process.platform === "win32").each(["symlink", "hardlink"])(
+test.each(["symlink", "hardlink"])(
   "desktop staging refuses an upstream %s without touching its owner",
   async (kind) => {
     const { stageDesktopAnalytics } = await import("./stage-analytics.mjs");
@@ -326,7 +321,7 @@ test("a universal upstream input never authorizes a universal replacement engine
   );
 });
 
-test.skipIf(process.platform === "win32" || !["arm64", "x64"].includes(process.arch))(
+vitestTest.runIf(desktopRuntimeHost && ["arm64", "x64"].includes(process.arch))(
   "persistent cache reuses verified native code and stages fresh runtimes after whole scratch retirement",
   async () => {
     const { ensureNativeAnalyticsCache } = await import("./native-package.mjs");

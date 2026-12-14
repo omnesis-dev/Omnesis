@@ -14,8 +14,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop-platform.ts";
 import { prepareAnalyticsNativeFixture } from "./analytics-native-fixture.mjs";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots = [];
 afterEach(async () => {

@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test as vitestTest, vi } from "vitest";
 import {
   acquireGatewayLock,
   generateInstallRootKey,
@@ -23,6 +23,7 @@ import {
   decodeSecretTextFileValue,
   secretFileScope,
 } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopRootIdentity, desktopRetirementPath, readDesktopRetirement } from "./retirement.js";
 import { acquireDesktopRestoreSessionLease } from "./restore-owner.js";
 import { desktopProfile } from "./environment.js";
@@ -34,6 +35,9 @@ import {
   type DesktopRemovalDependencies,
 } from "./removal.js";
 import type { KeyringPurgeResult } from "../uninstall/keyring-purge.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 let home: string;
 beforeEach(async () => {
@@ -114,7 +118,7 @@ async function fixture() {
   return { profile, install, purge, stop, deps, preview, remove };
 }
 
-describe.skipIf(process.platform === "win32")("owned desktop removal", () => {
+describe("owned desktop removal", () => {
   test("a missing installation has nothing to remove and creates no new managed state", async () => {
     const profile = desktopProfile(home);
     expect(await previewDesktopRemoval(profile, { signal: signal() })).toMatchObject({

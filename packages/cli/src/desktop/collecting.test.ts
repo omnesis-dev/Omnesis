@@ -4,11 +4,15 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { readDesktopInstall, type DesktopInstall } from "./bootstrap.js";
 import { desktopCollectorIdentityFiles, setDesktopCollecting } from "./collecting.js";
 import { desktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots: string[] = [];
 afterEach(async () => {

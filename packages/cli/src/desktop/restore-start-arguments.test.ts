@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
 import { desktopRootIdentity, writeDesktopRetirement } from "./retirement.js";
 import { readDesktopRestoreIntent, writeDesktopRestoreIntent } from "./restore-intent.js";
@@ -17,6 +18,9 @@ import {
   desktopRestoreActivationArguments,
   readDesktopRestoreActivationArguments,
 } from "./restore-start-arguments.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots: string[] = [];
 afterEach(async () => {

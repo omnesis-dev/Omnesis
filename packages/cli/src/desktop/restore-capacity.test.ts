@@ -4,7 +4,8 @@
 import { realpath, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import {
   assertDesktopRestoreCapacity,
@@ -12,6 +13,9 @@ import {
   desktopRestoreReserveBytes,
 } from "./restore-capacity.js";
 import type { DesktopBackupArchive } from "./restore-archive.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 let home: string, profile: DesktopProfile;
 const signal = () => new AbortController().signal;
 beforeEach(async () => {

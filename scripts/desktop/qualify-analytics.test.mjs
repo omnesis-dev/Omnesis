@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { Script } from "node:vm";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop-platform.ts";
 import {
   analyticsRestoreDiagnostic,
   projectAnalyticsRestoreFailure,
@@ -23,6 +24,9 @@ import {
   qualifyDesktopAnalyticsLifecycle,
   qualifyDesktopAnalyticsRestore,
 } from "./qualify-analytics.mjs";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots = [];
 afterEach(() => {
@@ -161,84 +165,78 @@ test("a wrong source marker cannot dispatch the compiled target", async () => {
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-test.skipIf(process.platform === "win32")(
-  "a real closed child with failed tree observation retains an unconfirmed process receipt",
-  async () => {
-    const f = restoreFixture(),
-      bin = join(f.home, "bin"),
-      failed = join(f.home, "observation-failed"),
-      calls = join(f.home, "calls");
-    mkdirSync(bin, { mode: 0o700 });
-    const fake = join(bin, "node");
-    writeFileSync(
-      fake,
-      `#!${process.execPath}
+test("a real closed child with failed tree observation retains an unconfirmed process receipt", async () => {
+  const f = restoreFixture(),
+    bin = join(f.home, "bin"),
+    failed = join(f.home, "observation-failed"),
+    calls = join(f.home, "calls");
+  mkdirSync(bin, { mode: 0o700 });
+  const fake = join(bin, "node");
+  writeFileSync(
+    fake,
+    `#!${process.execPath}
  const fs=require('node:fs');process.stdin.resume();process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(failed)},'failed');fs.appendFileSync(${JSON.stringify(calls)},'source');process.stdout.write('restore-source-ready\\n');});
  `,
-      { mode: 0o700 },
-    );
-    chmodSync(fake, 0o700);
-    const ps = join(bin, "ps");
-    writeFileSync(
-      ps,
-      `#!${process.execPath}
+    { mode: 0o700 },
+  );
+  chmodSync(fake, 0o700);
+  const ps = join(bin, "ps");
+  writeFileSync(
+    ps,
+    `#!${process.execPath}
 process.exit(1);
 `,
-      { mode: 0o700 },
+    { mode: 0o700 },
+  );
+  chmodSync(ps, 0o700);
+  // This test-local PATH is restored after its exact owned operation settles.
+  const previous = process.env.PATH;
+  process.env.PATH = bin + ":" + previous;
+  try {
+    const failure = await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake }).then(
+      () => null,
+      (error) => error,
     );
-    chmodSync(ps, 0o700);
-    // This test-local PATH is restored after its exact owned operation settles.
-    const previous = process.env.PATH;
-    process.env.PATH = bin + ":" + previous;
-    try {
-      const failure = await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake }).then(
-        () => null,
-        (error) => error,
-      );
-      expect(failure?.cleanupFailure).toBe("analytics-qualification-client");
-      expect(readFileSync(calls, "utf8")).toBe("source");
-      expect(existsSync(failed)).toBe(true);
-      const receipt = JSON.parse(
-        readFileSync(join(f.home, "analytics-restore-source-process.json"), "utf8"),
-      );
-      expect(receipt).toMatchObject({ rootClosed: true, treeJoined: false });
-    } finally {
-      // Retain this tiny private fixture evidence after unconfirmed descendant observation.
-      roots.splice(roots.indexOf(f.scratch), 1);
-      if (previous === undefined) delete process.env.PATH;
-      else process.env.PATH = previous;
-    }
-  },
-);
+    expect(failure?.cleanupFailure).toBe("analytics-qualification-client");
+    expect(readFileSync(calls, "utf8")).toBe("source");
+    expect(existsSync(failed)).toBe(true);
+    const receipt = JSON.parse(
+      readFileSync(join(f.home, "analytics-restore-source-process.json"), "utf8"),
+    );
+    expect(receipt).toMatchObject({ rootClosed: true, treeJoined: false });
+  } finally {
+    // Retain this tiny private fixture evidence after unconfirmed descendant observation.
+    roots.splice(roots.indexOf(f.scratch), 1);
+    if (previous === undefined) delete process.env.PATH;
+    else process.env.PATH = previous;
+  }
+});
 
-test.skipIf(process.platform === "win32")(
-  "both real fixture clients join before successful control-plane qualification returns",
-  async () => {
-    const f = restoreFixture();
-    const fake = join(f.home, "fixture-node");
-    const script = `#!${process.execPath}
+test("both real fixture clients join before successful control-plane qualification returns", async () => {
+  const f = restoreFixture();
+  const fake = join(f.home, "fixture-node");
+  const script = `#!${process.execPath}
 const target=process.argv[2]==='--data-use';
 process.stdin.resume();process.stdin.on('end',()=>process.stdout.write(target?'compiled-restore-qualified\\n':'restore-source-ready\\n'));
 `;
-    writeFileSync(fake, script, { mode: 0o700 });
-    writeFileSync(join(f.runtime, "runtime-exec"), script, { mode: 0o700 });
-    let failure;
-    try {
-      await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake });
-    } catch (error) {
-      failure = error;
-      throw error;
-    } finally {
-      if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
-    }
-    for (const role of ["source", "target"]) {
-      const receipt = JSON.parse(
-        readFileSync(join(f.home, `analytics-restore-${role}-process.json`), "utf8"),
-      );
-      expect(receipt).toMatchObject({ rootClosed: true, treeJoined: true, code: 0, forced: false });
-    }
-  },
-);
+  writeFileSync(fake, script, { mode: 0o700 });
+  writeFileSync(join(f.runtime, "runtime-exec"), script, { mode: 0o700 });
+  let failure;
+  try {
+    await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake });
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
+  }
+  for (const role of ["source", "target"]) {
+    const receipt = JSON.parse(
+      readFileSync(join(f.home, `analytics-restore-${role}-process.json`), "utf8"),
+    );
+    expect(receipt).toMatchObject({ rootClosed: true, treeJoined: true, code: 0, forced: false });
+  }
+});
 
 const targetFailureMarkers =
   "analytics-restore-stage:input\nanalytics-restore-stage:beforeDataFD\nanalytics-restore-failure:beforeDataFD:Error:EBADF\n";
@@ -285,7 +283,7 @@ test.each([
     });
   },
 );
-test.skipIf(process.platform === "win32").each([false, true])(
+test.each([false, true])(
   "a real nonzero target joins and exposes only closed failure facts (unknown stderr=%s)",
   async (unknown) => {
     const f = restoreFixture(),
@@ -361,14 +359,12 @@ test("the actual target catch classifies a real parser failure without emitting 
   });
 });
 
-test
-  .skipIf(process.platform === "win32")
-  .each([
-    "productionRestore",
-    "productionRestoreReturned",
-    "restoreCountsVerified",
-    "restoreStagingVerified",
-  ])("a real joined target preserves the closed restore boundary %s", async (stage) => {
+test.each([
+  "productionRestore",
+  "productionRestoreReturned",
+  "restoreCountsVerified",
+  "restoreStagingVerified",
+])("a real joined target preserves the closed restore boundary %s", async (stage) => {
   const f = restoreFixture(),
     fake = join(f.home, "fixture-node");
   const stages = [
@@ -481,54 +477,51 @@ test("compiled diagnostic regions agree with the actual private restore contract
   ).toEqual({ stage: "productionRestore", errorClass: "Error", errorCode: "none" });
 });
 
-test.skipIf(process.platform === "win32")(
-  "a real joined target delivers first-observed fine failure without changing process receipts",
-  async () => {
-    const f = restoreFixture(),
-      fake = join(f.home, "fixture-node");
-    const diagnostic =
-      ["input", "beforeDataFD", "modules", "readSource", "seal", "productionRestore"]
-        .map((stage) => `analytics-restore-stage:${stage}\n`)
-        .join("") +
-      "analytics-restore-detail:entry-authentication\nanalytics-restore-failure:productionRestore:Error:none\n";
-    const script = `#!${process.execPath}
+test("a real joined target delivers first-observed fine failure without changing process receipts", async () => {
+  const f = restoreFixture(),
+    fake = join(f.home, "fixture-node");
+  const diagnostic =
+    ["input", "beforeDataFD", "modules", "readSource", "seal", "productionRestore"]
+      .map((stage) => `analytics-restore-stage:${stage}\n`)
+      .join("") +
+    "analytics-restore-detail:entry-authentication\nanalytics-restore-failure:productionRestore:Error:none\n";
+  const script = `#!${process.execPath}
 const target=process.argv[2]==='--data-use';
 process.stdin.resume();process.stdin.on('end',()=>{
  if(!target){process.stdout.write('restore-source-ready\\n');return;}
  process.stderr.write(${JSON.stringify(diagnostic)},()=>{process.exitCode=1;});
 });
 `;
-    writeFileSync(fake, script, { mode: 0o700 });
-    writeFileSync(join(f.runtime, "runtime-exec"), script, { mode: 0o700 });
-    let failure;
-    try {
-      failure = await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake }).then(
-        () => null,
-        (error) => error,
-      );
-      expect(failure?.message).toBe("Analytics restore qualification process failed");
-      expect(failure.analyticsRestoreFailure).toEqual({
-        role: "target",
-        stage: "entry-authentication",
-        errorClass: "Error",
-        errorCode: "none",
+  writeFileSync(fake, script, { mode: 0o700 });
+  writeFileSync(join(f.runtime, "runtime-exec"), script, { mode: 0o700 });
+  let failure;
+  try {
+    failure = await qualifyDesktopAnalyticsRestore({ ...f, upstreamNode: fake }).then(
+      () => null,
+      (error) => error,
+    );
+    expect(failure?.message).toBe("Analytics restore qualification process failed");
+    expect(failure.analyticsRestoreFailure).toEqual({
+      role: "target",
+      stage: "entry-authentication",
+      errorClass: "Error",
+      errorCode: "none",
+    });
+    for (const role of ["source", "target"])
+      expect(
+        JSON.parse(readFileSync(join(f.home, `analytics-restore-${role}-process.json`), "utf8")),
+      ).toEqual({
+        format: 1,
+        role,
+        rootClosed: true,
+        treeJoined: true,
+        code: role === "source" ? 0 : 1,
+        forced: false,
       });
-      for (const role of ["source", "target"])
-        expect(
-          JSON.parse(readFileSync(join(f.home, `analytics-restore-${role}-process.json`), "utf8")),
-        ).toEqual({
-          format: 1,
-          role,
-          rootClosed: true,
-          treeJoined: true,
-          code: role === "source" ? 0 : 1,
-          forced: false,
-        });
-    } finally {
-      if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
-    }
-  },
-);
+  } finally {
+    if (failure?.cleanupFailure !== undefined) roots.splice(roots.indexOf(f.scratch), 1);
+  }
+});
 
 test("a missing native JSON schema function refuses before admitting lifecycle or encrypted probes", async () => {
   const failure = new Error("Invented native function failure with private diagnostic content");

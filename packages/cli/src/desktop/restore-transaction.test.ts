@@ -5,13 +5,14 @@ import { randomUUID } from "node:crypto";
 import { realpath, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest, vi } from "vitest";
 import {
   acquireGatewayLock,
   generateInstallRootKey,
   renderSecureMarker,
   secureMarkerPath,
 } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
 import { DesktopRestoreProtection } from "./restore-protection.js";
@@ -35,6 +36,9 @@ import {
   recoverDesktopRestoreTransaction,
   type DesktopRestoreTransactionPlan,
 } from "./restore-transaction.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 let home: string, profile: DesktopProfile, stage: string, plan: DesktopRestoreTransactionPlan;
 let capture: typeof DesktopRestoreProtection.capture;

@@ -227,7 +227,7 @@ test("native build preserves the exact Release shell → runtime qualifier → a
   expect(
     events.filter((e) => Array.isArray(e[1]) && e[1][0]?.endsWith("smoke-runtime.mjs")),
   ).toHaveLength(2);
-  expect(prepare.mock.calls[0][0].runtimeExec).toContain("Release/OmnesisRuntimeExec");
+  expect(prepare.mock.calls[0][0].runtimeExec).toContain(join("Release", "OmnesisRuntimeExec"));
   await expect(
     buildDesktopRelease({
       output: join(source, "wrong"),

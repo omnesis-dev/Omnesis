@@ -16,10 +16,14 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopRootIdentity, type DesktopRootIdentity } from "./retirement.js";
 import { removeDesktopRestoreStaging } from "./restore-staging.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 let home: string, profile: DesktopProfile, root: DesktopRootIdentity, parent: string;
 beforeEach(async () => {
   home = await realpath(await mkdtemp(join(tmpdir(), "omnesis-staging-remove-")));

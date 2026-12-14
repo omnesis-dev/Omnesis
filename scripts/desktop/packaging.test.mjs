@@ -21,7 +21,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { stagePinnedDuckDbExtensions } from "./pinned-extensions.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop-platform.ts";
 import { assembleApp, appPlist } from "./assemble-app.mjs";
 import { inventoryBundle, machoArchitectures } from "./native-inventory.mjs";
 import {
@@ -30,6 +31,9 @@ import {
   nodeArchiveSpec,
   NODE_RUNTIME,
 } from "./node-runtime.mjs";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots = [];
 afterEach(async () => {

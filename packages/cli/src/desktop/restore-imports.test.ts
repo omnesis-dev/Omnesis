@@ -19,7 +19,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest, vi } from "vitest";
 import { pack } from "tar-stream";
 import {
   ensureInstallRootKey,
@@ -27,9 +27,13 @@ import {
   readEncryptedArtifactStream,
   isEncryptedArtifactFile,
 } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
 import { DesktopRestoreImports, type DesktopRestoreFileSelection } from "./restore-imports.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 let dir: string;
 let profile: DesktopProfile;
@@ -128,23 +132,20 @@ test("allocates bounded opaque slots outside the restorable library and accepts 
   );
 });
 
-test.skipIf(process.platform === "win32")(
-  "accepts exact signed POSIX seconds with normalized nonnegative nanoseconds",
-  async () => {
-    const slot = await imports.prepare(signal),
-      selected = await input();
-    await utimes(selected.selection.path, new Date(-500), new Date(-500));
-    const metadata = await stat(selected.selection.path, { bigint: true });
-    expect(metadata.mtimeNs).toBeLessThan(0n);
-    const seconds = (metadata.mtimeNs - 999_999_999n) / 1_000_000_000n;
-    selected.selection.mtimeSeconds = String(seconds);
-    selected.selection.mtimeNanoseconds = String(metadata.mtimeNs - seconds * 1_000_000_000n);
-    expect(await imports.ingest(slot.importId, selected.selection, signal)).toEqual({
-      sha256: selected.sha256,
-      bytes: selected.selection.bytes,
-    });
-  },
-);
+test("accepts exact signed POSIX seconds with normalized nonnegative nanoseconds", async () => {
+  const slot = await imports.prepare(signal),
+    selected = await input();
+  await utimes(selected.selection.path, new Date(-500), new Date(-500));
+  const metadata = await stat(selected.selection.path, { bigint: true });
+  expect(metadata.mtimeNs).toBeLessThan(0n);
+  const seconds = (metadata.mtimeNs - 999_999_999n) / 1_000_000_000n;
+  selected.selection.mtimeSeconds = String(seconds);
+  selected.selection.mtimeNanoseconds = String(metadata.mtimeNs - seconds * 1_000_000_000n);
+  expect(await imports.ingest(slot.importId, selected.selection, signal)).toEqual({
+    sha256: selected.sha256,
+    bytes: selected.selection.bytes,
+  });
+});
 test("seals original readable selections directly and every extracted entry, retaining original and live authority", async () => {
   const slot = await imports.prepare(signal),
     selected = await input();
@@ -196,7 +197,6 @@ test("selection identity changes and wrong receipts refuse and remove only owned
   expect(await readFile(selected.selection.path)).toHaveLength(selected.selection.bytes);
 });
 test("a selected regular file swapped to FIFO refuses promptly before read", async () => {
-  if (process.platform === "win32") return;
   const slot = await imports.prepare(signal),
     selected = await input();
   await rename(selected.selection.path, `${selected.selection.path}-retained`);

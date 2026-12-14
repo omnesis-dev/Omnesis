@@ -7,7 +7,7 @@ import { constants } from "node:fs";
 import { mkdtemp, mkdir, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
 import {
   createRecoveryEnvelope,
   generateInstallRootKey,
@@ -19,6 +19,7 @@ import {
   type SecureMarkerKind,
   type InstallRootKeyState,
 } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
 import { DesktopRecoveryImportService } from "./recovery-import.js";
 import { desktopRootIdentity, writeDesktopRetirement } from "./retirement.js";
@@ -29,6 +30,9 @@ import {
 } from "./restore-intent.js";
 import { writeDesktopUpdateState, readDesktopUpdateState } from "./update-state.js";
 import type { DesktopInstall } from "./bootstrap.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots: string[] = [];
 afterEach(async () => {
