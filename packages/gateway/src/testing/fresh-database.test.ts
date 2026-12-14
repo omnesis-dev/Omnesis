@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createDatabase } from "../db.js";
+import { sqliteFileLooksPlaintext } from "../sqlite-encryption.js";
 import { createFreshTestDatabase } from "./fresh-database.js";
 
 type GatewayDb = ReturnType<typeof createDatabase>;
@@ -77,6 +79,18 @@ describe("createFreshTestDatabase", () => {
     expect(schemaOf(copied)).toEqual(schemaOf(built));
     expect(pragmasOf(copied)).toEqual(pragmasOf(built));
     expect(pragmasOf(copied)).toMatchObject({ journal_mode: "wal", foreign_keys: 1 });
+    expect(rowsOf(copied)).toEqual(rowsOf(built));
+    expect(copied.pragma("integrity_check", { simple: true })).toBe("ok");
+  });
+
+  test("with an encryption key, matches an encrypted database createDatabase builds", () => {
+    const key = randomBytes(32);
+    const built = track(createDatabase(join(dir, "built.db"), { encryptionKey: key }));
+    const copied = track(createFreshTestDatabase(join(dir, "copied.db"), { encryptionKey: key }));
+
+    expect(sqliteFileLooksPlaintext(join(dir, "copied.db"))).toBe(false);
+    expect(schemaOf(copied)).toEqual(schemaOf(built));
+    expect(pragmasOf(copied)).toEqual(pragmasOf(built));
     expect(rowsOf(copied)).toEqual(rowsOf(built));
     expect(copied.pragma("integrity_check", { simple: true })).toBe("ok");
   });

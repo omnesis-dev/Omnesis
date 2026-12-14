@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { writeFileSync } from "node:fs";
-import { createDatabase } from "../db.js";
+import { createDatabase, type GatewayDatabaseOptions } from "../db.js";
 
 type GatewayDb = ReturnType<typeof createDatabase>;
 
@@ -36,10 +36,17 @@ function migratedSchemaImage(): Buffer {
  * the connection settings (WAL, foreign keys, busy timeout, no mmap) and finds
  * every migration already applied. Each call gets its own independent file.
  *
- * Use `createDatabase` itself for tests about migrations, encryption or
+ * With `encryptionKey`, the copy is encrypted the way `createDatabase` encrypts
+ * an existing plaintext store before opening it, so the test gets an encrypted
+ * database with the same schema and settings.
+ *
+ * Use `createDatabase` itself for tests about migrations, encrypting a store or
  * reopening an existing file. The path must not exist yet.
  */
-export function createFreshTestDatabase(path: string): GatewayDb {
+export function createFreshTestDatabase(
+  path: string,
+  options: Pick<GatewayDatabaseOptions, "encryptionKey"> = {},
+): GatewayDb {
   writeFileSync(path, migratedSchemaImage(), { flag: "wx" });
-  return createDatabase(path);
+  return createDatabase(path, options);
 }
