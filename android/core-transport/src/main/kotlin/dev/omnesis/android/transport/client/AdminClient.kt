@@ -134,6 +134,7 @@ import dev.omnesis.android.transport.http.postEmpty
 import dev.omnesis.android.transport.http.postEmptySegments
 import dev.omnesis.android.transport.http.postJson
 import dev.omnesis.android.transport.http.postJsonSegments
+import dev.omnesis.android.transport.http.postReadJsonSegments
 import dev.omnesis.android.transport.http.postJsonSegmentsDiscarding
 import dev.omnesis.android.transport.http.putJson
 import dev.omnesis.android.transport.http.GatewayStepUp
@@ -298,14 +299,14 @@ class AdminClient(private val http: GatewayHttp) : GatewayPairingApproving, Clou
     }
 
     suspend fun filterPreview(policy: dev.omnesis.android.transport.dto.SourceFilter): dev.omnesis.android.transport.dto.FilterPreview =
-        http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "preview"), dev.omnesis.android.transport.dto.FilterPreviewBody(policy))
+        http.postReadJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "preview"), dev.omnesis.android.transport.dto.FilterPreviewBody(policy))
 
     suspend fun filterUnchecked(policy: dev.omnesis.android.transport.dto.SourceFilter, after: String? = null): dev.omnesis.android.transport.dto.FilterUncheckedRecords =
-        http.postJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "unchecked"), dev.omnesis.android.transport.dto.FilterUncheckedBody(policy, after))
+        http.postReadJsonSegments(listOf("admin", "access", "source-filters", policy.sourceId, "unchecked"), dev.omnesis.android.transport.dto.FilterUncheckedBody(policy, after))
 
     /** The gateway's reading of a typed phone number, email or domain: the canonical address, or the sentence to show. */
     suspend fun checkFilterIdentifier(type: String, value: String): dev.omnesis.android.transport.dto.FilterIdentifierCheck =
-        http.postJsonSegments(listOf("admin", "access", "source-filters", "identifiers"), dev.omnesis.android.transport.dto.FilterIdentifierBody(type, value))
+        http.postReadJsonSegments(listOf("admin", "access", "source-filters", "identifiers"), dev.omnesis.android.transport.dto.FilterIdentifierBody(type, value))
 
     /** `GET /admin/documents/{id}/filter-details`: what a filter sees of the document. */
     suspend fun documentFilterDetails(documentId: String): dev.omnesis.android.transport.dto.DocumentFilterDetails =
