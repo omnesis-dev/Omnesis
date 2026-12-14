@@ -397,9 +397,9 @@ export type WriterResult =
       queueMs: number;
       /** Time (ms) the worker actually spent inside the op handler. */
       execMs: number;
-      /** CPU time (µs) the worker's own thread spent in user space during the op. */
+      /** CPU time (µs) the op consumed in user-space JS. */
       cpuUserUs: number;
-      /** CPU time (µs) the worker's own thread spent in the kernel during the op. */
+      /** CPU time (µs) the op consumed in kernel syscalls. */
       cpuSystemUs: number;
     }
   | {
