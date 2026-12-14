@@ -34,11 +34,11 @@ import { SnapshotEnumeration, isReadAccessDenied } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { MaildirIndex } from "./index-store.js";
 import { folderTag, tooLargeError, walkMaildir } from "./layout.js";
-import { parseMessageFile, scanMessage } from "./message.js";
-import { attachmentChildIds, normalizeMessage } from "./normalizer.js";
+import { MAX_MESSAGE_BYTES, parseMessageFile, scanMessage } from "./message.js";
+import { emittedDocumentIds, normalizeMessage } from "./normalizer.js";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
 import type { SyncCursor, SyncOptions, SyncProgress, SyncResult } from "@omnesis/source-sdk";
-import type { DocumentInput } from "@omnesis/types";
+import type { DocumentInput, SyncIssue } from "@omnesis/types";
 import type { EmittedAttachment, EmittedRow, FileRow } from "./index-store.js";
 import type { MaildirWalk, WalkLimits } from "./layout.js";
 import type { MessagePlacement, NormalizeContext } from "./normalizer.js";
@@ -50,7 +50,7 @@ const log = createLogger("source:maildir");
  * raising it re-emits every message on the next cycle — reusing what its
  * attachments gave last time.
  */
-const MAILDIR_OUTPUT_REVISION = 6;
+const MAILDIR_OUTPUT_REVISION = 7;
 /**
  * What attachment documents mean. Raising it, like changing the attachment
  * settings, re-extracts every attachment, which for images means OCR; raise it
@@ -295,10 +295,12 @@ export class MaildirSource {
 
     // Stage 3, on the last page: name what is still there.
     let snapshot: SnapshotEnumeration | undefined;
+    let oversized = 0;
     let forget: string[] = [];
     if (!hasMore) {
       const built = this.buildSnapshot(plan, index, rows);
       snapshot = built.snapshot;
+      oversized = built.oversized;
       forget = built.forget;
     }
 
@@ -334,7 +336,7 @@ export class MaildirSource {
       documents,
       deletedExternalIds: [],
       presentExternalIds: snapshot!.result(),
-      issues: issue ? [issue] : [],
+      issues: [...(issue ? [issue] : []), ...oversizedIssues(oversized)],
       cursor: next,
       hasMore: false,
       progress,
@@ -613,6 +615,8 @@ export class MaildirSource {
           contentFingerprint: entry.contentFingerprint,
           seq,
           attachments: normalized.attachments,
+          ...(normalized.parts > 1 ? { parts: normalized.parts } : {}),
+          ...(normalized.oversized ? { oversized: true as const } : {}),
         },
       };
     }
@@ -632,7 +636,7 @@ export class MaildirSource {
     plan: CyclePlan,
     index: MaildirIndex,
     pageRows: EmittedRow[],
-  ): { snapshot: SnapshotEnumeration; forget: string[] } {
+  ): { snapshot: SnapshotEnumeration; forget: string[]; oversized: number } {
     const emitted = index.allEmitted();
     for (const row of pageRows) emitted.set(row.key, row);
     const files = index.messageFiles().filter((file) => file.key !== null);
@@ -665,13 +669,15 @@ export class MaildirSource {
 
     const byMailbox = new Map<string, string[]>();
     const named = new Set<string>();
+    const oversized = new Set<string>();
     for (const file of files) {
       const key = file.key!;
       if (!plan.mailboxDirs.has(file.mailboxId) || this.isInGap(plan, file.mailboxId)) continue;
       if (this.cutoffMs !== undefined && keyDates.get(key)! < this.cutoffMs) continue;
       const row = emitted.get(key);
       if (!row) continue;
-      const ids = [key, ...attachmentChildIds(key, row.attachments)];
+      const ids = emittedDocumentIds(key, row);
+      if (row.oversized) oversized.add(key);
       for (const id of ids) named.add(id);
       if (named.size > this.limits.maxPresentIds) {
         throw tooLargeError(
@@ -686,6 +692,23 @@ export class MaildirSource {
       if (gapped.has(mailbox.id)) continue;
       snapshot.cover(mailbox.id, byMailbox.get(mailbox.id) ?? []);
     }
-    return { snapshot, forget: unnamed ? [] : vanished };
+    return { snapshot, forget: unnamed ? [] : vanished, oversized: oversized.size };
   }
+}
+
+/**
+ * The messages whose files are larger than the parse reads, as the issue an
+ * operator sees for as long as they are on disk.
+ */
+function oversizedIssues(count: number): SyncIssue[] {
+  if (count === 0) return [];
+  return [
+    {
+      scope: "item",
+      kind: "unknown",
+      code: "maildir-oversized-message",
+      count,
+      message: `${count} message${count === 1 ? " is" : "s are"} larger than ${MAX_MESSAGE_BYTES / (1024 * 1024)} MiB. ${count === 1 ? "Its" : "Their"} text is indexed from the part of the file that was read, and ${count === 1 ? "its" : "their"} attachments are not.`,
+    },
+  ];
 }

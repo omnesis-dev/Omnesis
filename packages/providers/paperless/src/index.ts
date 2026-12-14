@@ -103,7 +103,7 @@ export default defineProvider<PaperlessContext>({
       analyticsSchemas: allSchemas,
       documentEventProfile: paperlessDocumentEventProfile,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         apiVersion: 2,
         state: paperlessDocumentsStateSpec,
         requires: ["state-envelope"],

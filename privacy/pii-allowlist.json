@@ -2905,6 +2905,7 @@
         "packages/providers/github/src/items.test.ts",
         "packages/providers/kondo/src/descriptor.test.ts",
         "packages/providers/kondo/src/normalizer-items.test.ts",
+        "packages/providers/maildir/src/normalizer.test.ts",
         "packages/source-sdk/src/filter-lists.test.ts",
         "packages/types/src/document-items.test.ts"
       ],
@@ -13359,6 +13360,7 @@
         "packages/providers/github/src/items.test.ts",
         "packages/providers/kondo/src/descriptor.test.ts",
         "packages/providers/kondo/src/normalizer-items.test.ts",
+        "packages/providers/maildir/src/normalizer.test.ts",
         "packages/providers/telegram/src/normalizer-items.test.ts"
       ],
       "reason": "Invented correspondent in a fictional Maildir fixture for the resync suite."
@@ -14541,6 +14543,11 @@
     {
       "value": "Reminder Bot",
       "paths": ["packages/gateway/portal/js/views/document-items.test.ts"],
+      "reason": "Invented fixture value for document item tests."
+    },
+    {
+      "value": "One Paperless",
+      "paths": ["packages/providers/paperless/src/normalizer.test.ts"],
       "reason": "Invented fixture value for document item tests."
     }
   ],

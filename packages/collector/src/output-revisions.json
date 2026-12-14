@@ -121,7 +121,7 @@
     "filters": {}
   },
   "imap": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "immich": {
@@ -143,7 +143,7 @@
     "filters": {}
   },
   "maildir": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "notion-databases": {
@@ -206,11 +206,11 @@
     "filters": {}
   },
   "quo-calls": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "quo-messages": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "screen-time": {
@@ -242,7 +242,7 @@
     "filters": {}
   },
   "web": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "whatsapp-messages": {

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { syncPage } from "@omnesis/source-sdk";
-import { SyncError } from "@omnesis/types";
+import { computeContentHash } from "@omnesis/core";
+import { continuationExternalIds, SyncError } from "@omnesis/types";
 import { QUO_PAGE_LIMIT } from "./client.js";
 import { callIsPending, expectsTranscript, normalizeCall } from "./calls-normalizer.js";
 import { contactName, QuoContactNames } from "./contact-names.js";
@@ -196,9 +197,10 @@ export class QuoCallsSource {
 
     const transcriptsByCall = new Map<string, QuoTranscripts>();
     for (const call of fresh) transcriptsByCall.set(call.id, await this.transcripts(call, signal));
-    for (const doc of await this.normalizeAll(fresh, transcriptsByCall, undefined, signal)) {
-      documents.push(doc);
-      const call = fresh.find((c) => c.id === doc.externalId)!;
+    const normalized = await this.normalizeAll(fresh, transcriptsByCall, undefined, signal);
+    for (const [index, call] of fresh.entries()) {
+      const parts = normalized[index]!;
+      documents.push(...parts);
       const transcripts = transcriptsByCall.get(call.id)!;
       // A call read while Quo refused part of it is filled in once access is back.
       if (
@@ -206,7 +208,7 @@ export class QuoCallsSource {
         (callIsPending(call, transcripts) || this.degraded(transcripts))
       ) {
         pending = pending.filter((p) => p.id !== call.id);
-        pending.push({ id: call.id, at: iso(Date.parse(call.createdAt)), hash: doc.contentHash });
+        pending.push(pendingEntry(call.id, iso(Date.parse(call.createdAt)), parts));
       }
     }
 
@@ -276,7 +278,7 @@ export class QuoCallsSource {
     for (const entry of due) {
       const call = await this.getCall(entry.id, signal);
       if (!call) {
-        deleted.push(entry.id);
+        deleted.push(...continuationExternalIds(entry.id, entry.parts ?? 1));
         continue;
       }
       calls.push(call);
@@ -285,9 +287,10 @@ export class QuoCallsSource {
     // Quo stamps no time on a summary, so a call that changed is dated by this read.
     const observedAt = iso(this.now());
     const byId = new Map(due.map((d) => [d.id, d]));
-    for (const doc of await this.normalizeAll(calls, transcriptsByCall, observedAt, signal)) {
-      const entry = byId.get(doc.externalId)!;
-      const call = calls.find((c) => c.id === doc.externalId)!;
+    const normalized = await this.normalizeAll(calls, transcriptsByCall, observedAt, signal);
+    for (const [index, call] of calls.entries()) {
+      const parts = normalized[index]!;
+      const entry = byId.get(call.id)!;
       const transcripts = transcriptsByCall.get(call.id)!;
       if (this.degraded(transcripts)) {
         // Quo refused part of this read: what is indexed stays as it is, and
@@ -295,10 +298,12 @@ export class QuoCallsSource {
         pending.push(entry);
         continue;
       }
-      if (doc.contentHash !== entry.hash) documents.push(doc);
-      if (callIsPending(call, transcripts)) {
-        pending.push({ ...entry, hash: doc.contentHash });
-      }
+      const reread = pendingEntry(entry.id, entry.at, parts);
+      // A call that takes fewer documents than it did is emitted again too:
+      // its hash covers every part, and the gateway drops the parts past the
+      // count the first one declares.
+      if (reread.hash !== entry.hash) documents.push(...parts);
+      if (callIsPending(call, transcripts)) pending.push(reread);
     }
     return { documents, deleted, pending };
   }
@@ -308,7 +313,7 @@ export class QuoCallsSource {
     transcriptsByCall: ReadonlyMap<string, QuoTranscripts>,
     observedAt: string | undefined,
     signal: AbortSignal | undefined,
-  ): Promise<DocumentInput[]> {
+  ): Promise<DocumentInput[][]> {
     if (calls.length === 0) return [];
     const phoneRegion = this.opts.host.ingestion?.phoneRegion;
     const lines = await this.loadLines(signal);
@@ -474,4 +479,17 @@ function refuses(err: SyncError): boolean {
 function bound(pending: QuoPendingCall[]): QuoPendingCall[] {
   if (pending.length <= MAX_PENDING) return pending;
   return [...pending].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, MAX_PENDING);
+}
+
+/**
+ * What the cursor keeps of a call still being written: a hash of everything
+ * emitted for it, and how many documents that was when more than one. A call
+ * of one document keeps that document's own hash.
+ */
+function pendingEntry(id: string, at: string, parts: readonly DocumentInput[]): QuoPendingCall {
+  const hash =
+    parts.length === 1
+      ? parts[0]!.contentHash
+      : computeContentHash(parts.map((part) => part.contentHash).join("\n"));
+  return { id, at, hash, ...(parts.length > 1 ? { parts: parts.length } : {}) };
 }

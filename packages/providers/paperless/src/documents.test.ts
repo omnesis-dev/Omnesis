@@ -8,6 +8,7 @@ import { expectUnchangedUpstreamIsNoOp } from "@omnesis/source-sdk/testing";
 import { PaperlessClient } from "./client.js";
 import { PaperlessDocumentsSource } from "./documents.js";
 import { FAKE_BASE_URL, FAKE_TOKEN, FakePaperless } from "./fake-paperless.js";
+import { MAX_CONTENT_CHARS } from "./normalizer.js";
 import { paperlessDocumentsStateSpec } from "./state.js";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 import type { PaperlessDocumentsCursor } from "./types.js";
@@ -388,6 +389,108 @@ describe("PaperlessDocumentsSource", () => {
     // end by vouching for an empty archive.
     expect(paperlessDocumentsStateSpec.decode({ phase: "full", pending: [3] })).toBeNull();
     expect(paperlessDocumentsStateSpec.decode({ phase: "snapshot", pending: [3] })).toBeNull();
+  });
+
+  test("a document whose text is longer than one document is emitted as parts and named whole", async () => {
+    let now = Date.UTC(2026, 3, 1);
+    const { fake, source } = setup({ now: () => new Date(now).toISOString() });
+    fake.addDocument({ id: 1, content: "Short." });
+    fake.addDocument({ id: 2, content: "x".repeat(MAX_CONTENT_CHARS * 2 + 1) });
+    fake.addDocument({ id: 3, content: "Short too." });
+
+    const first = await tick(source, null);
+    expect(docIds(first.pages).sort()).toEqual(["1", "2", "2#part-2", "2#part-3", "3"]);
+    expect(first.pages.at(-1)!.presentExternalIds).toEqual(["1", "2", "2#part-2", "2#part-3", "3"]);
+    expect(first.cursor.parts).toEqual({ "2": 3 });
+    // The analytics tables hold Paperless documents, never parts.
+    const last = tableWrites(first.pages.at(-1)!.analytics);
+    expect(last.find((w) => w.tableName === "paperless_documents")?.presentKeys).toEqual(
+      [1, 2, 3].map((id) => ({ source_account_id: ACCOUNT, id })),
+    );
+    expect(first.pages.flatMap((p) => rowsOf(p, "paperless_documents"))).toHaveLength(3);
+
+    // An incremental tick that reads nothing keeps the record.
+    const idle = await tick(source, first.cursor);
+    expect(docIds(idle.pages)).toEqual([]);
+    expect(idle.cursor.parts).toEqual({ "2": 3 });
+
+    // A snapshot that re-reads nothing still names every part, from the cursor alone.
+    now += 25 * 60 * 60 * 1000;
+    const stored = paperlessDocumentsStateSpec.decode(JSON.parse(JSON.stringify(idle.cursor)));
+    expect(stored).toEqual(idle.cursor);
+    const snap = await tick(source, stored);
+    expect(docIds(snap.pages)).toEqual([]);
+    expect(snap.pages.at(-1)!.presentExternalIds).toEqual(["1", "2", "2#part-2", "2#part-3", "3"]);
+    expect(snap.cursor.parts).toEqual({ "2": 3 });
+  });
+
+  test("the parts a snapshot names follow the text as it shrinks, grows and is deleted", async () => {
+    let now = Date.UTC(2026, 3, 1);
+    const { fake, source } = setup({ now: () => new Date(now).toISOString() });
+    fake.addDocument({ id: 1, content: "x".repeat(MAX_CONTENT_CHARS * 2 + 1) });
+    fake.addDocument({ id: 2, content: "Short." });
+    let state = await tick(source, null);
+    expect(state.cursor.parts).toEqual({ "1": 3 });
+
+    fake.editDocument(1, { content: "x".repeat(MAX_CONTENT_CHARS + 1) });
+    state = await tick(source, state.cursor);
+    expect(docIds(state.pages)).toEqual(["1", "1#part-2"]);
+    expect(state.pages[0]!.documents!.map((d) => d.continuation?.parts)).toEqual([2, 2]);
+    expect(state.cursor.parts).toEqual({ "1": 2 });
+
+    fake.editDocument(1, { content: "Short after all." });
+    state = await tick(source, state.cursor);
+    expect(docIds(state.pages)).toEqual(["1"]);
+    expect(state.pages[0]!.documents![0]!.continuation).toBeUndefined();
+    expect(state.cursor.parts).toBeUndefined();
+    now += 25 * 60 * 60 * 1000;
+    state = await tick(source, state.cursor);
+    expect(state.pages.at(-1)!.presentExternalIds).toEqual(["1", "2"]);
+
+    fake.editDocument(2, { content: "y".repeat(MAX_CONTENT_CHARS * 3 + 1) });
+    state = await tick(source, state.cursor);
+    expect(docIds(state.pages)).toEqual(["2", "2#part-2", "2#part-3", "2#part-4"]);
+    expect(state.cursor.parts).toEqual({ "2": 4 });
+
+    fake.documents.delete(2);
+    now += 25 * 60 * 60 * 1000;
+    state = await tick(source, state.cursor);
+    expect(state.pages.at(-1)!.presentExternalIds).toEqual(["1"]);
+    expect(state.cursor.parts).toBeUndefined();
+  });
+
+  test("a split document that cannot be read keeps its parts named", async () => {
+    let now = Date.UTC(2026, 3, 1);
+    const { fake, source } = setup({ now: () => new Date(now).toISOString() });
+    fake.addDocument({ id: 1, content: "x".repeat(MAX_CONTENT_CHARS + 1) });
+    const first = await tick(source, null);
+    expect(first.cursor.parts).toEqual({ "1": 2 });
+
+    fake.editDocument(1, { tags: "not-a-list" as unknown as number[] });
+    now += 25 * 60 * 60 * 1000;
+    const snap = await tick(source, first.cursor);
+    expect(docIds(snap.pages)).toEqual([]);
+    expect(snap.pages.at(-1)!.issues).toHaveLength(1);
+    expect(snap.pages.at(-1)!.presentExternalIds).toEqual(["1", "1#part-2"]);
+    expect(snap.cursor.parts).toEqual({ "1": 2 });
+  });
+
+  test("a cursor whose record of parts is malformed is refused", () => {
+    const base = { phase: "incremental" };
+    for (const parts of [
+      [],
+      "x",
+      { "1": 1 },
+      { "1": 2.5 },
+      { "1": "2" },
+      { "1": 1001 },
+      { "1": null },
+    ]) {
+      expect(paperlessDocumentsStateSpec.decode({ ...base, parts })).toBeNull();
+    }
+    for (const parts of [{}, { "1": 2 }, { "1": 1000, "9": 3 }]) {
+      expect(paperlessDocumentsStateSpec.decode({ ...base, parts })).toEqual({ ...base, parts });
+    }
   });
 
   test("an upstream that never changes settles and stops emitting", async () => {

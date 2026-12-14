@@ -67,6 +67,10 @@ interface EmittedState {
   /** The part of the signature that decides attachment documents: output and settings. */
   contentFingerprint: string;
   attachments: EmittedAttachment[];
+  /** How many documents the message's body took, when more than one. */
+  parts?: number;
+  /** Set when the file was larger than the parse reads, so its attachments were left out. */
+  oversized?: true;
 }
 
 export interface EmittedRow extends EmittedState {

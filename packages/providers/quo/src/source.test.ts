@@ -111,6 +111,28 @@ describe("bootstrap", () => {
     for (const page of pages) expect(JSON.stringify(page.cursor)).not.toContain("nextCursor");
   });
 
+  test("a text longer than one document carries is emitted whole, as parts, and only once", async () => {
+    const { fake, source } = setup();
+    fake.add({ direction: "incoming", text: "Short." });
+    fake.add({ direction: "incoming", text: "x".repeat(45_000) });
+
+    const first = await drain(source, null);
+    expect(first.ids.sort()).toEqual([
+      "ACmsg0001",
+      "ACmsg0002",
+      "ACmsg0002#part-2",
+      "ACmsg0002#part-3",
+    ]);
+    const long = first.documents.filter((d) => d.externalId.startsWith("ACmsg0002"));
+    expect(long.map((d) => d.continuation?.parts)).toEqual([3, 3, 3]);
+    expect(long.map((d) => d.content.match(/x+/)![0].length).reduce((a, b) => a + b, 0)).toBe(
+      45_000,
+    );
+    expect(first.cursor.watermark?.ids).toEqual(["ACmsg0002"]);
+
+    expect((await drain(source, first.cursor)).ids).toEqual([]);
+  });
+
   test("reads no further back than the history window or the data cutoff, whichever is later", async () => {
     const { fake, source } = setup({ historyDays: 30 });
     fake.add({ direction: "incoming", ...at("2026-08-01T00:00:00.000Z") });

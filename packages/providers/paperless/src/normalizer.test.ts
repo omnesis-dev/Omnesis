@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { computeContentHash } from "@omnesis/core";
+import { documentContinuationProblem, ProviderId, SourceId } from "@omnesis/types";
 import {
   customFieldValue,
   MAX_CONTENT_CHARS,
@@ -176,11 +177,144 @@ describe("normalizeDocument", () => {
     ]);
   });
 
-  test("bounds the OCR text and says it was cut", () => {
-    const long = "x".repeat(MAX_CONTENT_CHARS + 10);
-    const { document } = normalizeDocument(doc({ content: long }), lookups, ctx);
-    expect(document.content).toContain("_[Content truncated]_");
-    expect(document.content.length).toBeLessThan(MAX_CONTENT_CHARS + 1_000);
+  test("renders a document whose text fits exactly as one document", () => {
+    const { document, continuations } = normalizeDocument(doc(), lookups, ctx);
+    expect(continuations).toEqual([]);
+    expect("continuation" in document).toBe(false);
+    expect(document.content).toBe(
+      [
+        "# March electricity",
+        "",
+        "> From: Stellar Energy · Type: Invoice · Date: 2026-03-15 · Tags: Tax, Paid",
+        "",
+        "## Fields",
+        "",
+        "- Amount due: EUR 84.20",
+        "- Due date: 2026-04-01",
+        "",
+        "## Notes",
+        "",
+        "- 2026-03-20: Paid by bank transfer",
+        "",
+        "## Content",
+        "",
+        "Stellar Energy\nInvoice 2026-0315\nTotal due EUR 84.20",
+      ].join("\n"),
+    );
+    expect(document.contentHash).toBe(computeContentHash(document.content));
+  });
+
+  test("renders a document without text, or with nothing but a title, as before", () => {
+    const bare = normalizeDocument(
+      doc({
+        content: "  \n ",
+        correspondent: null,
+        document_type: null,
+        tags: [],
+        created: undefined,
+        notes: [],
+        custom_fields: [],
+      }),
+      lookups,
+      ctx,
+    );
+    expect(bare.document.content).toBe("# March electricity");
+    expect(bare.continuations).toEqual([]);
+    const noText = normalizeDocument(
+      doc({ content: null, notes: [], custom_fields: [] }),
+      lookups,
+      ctx,
+    );
+    expect(noText.document.content).toBe(
+      "# March electricity\n\n> From: Stellar Energy · Type: Invoice · Date: 2026-03-15 · Tags: Tax, Paid",
+    );
+  });
+
+  test("text just under and exactly at the limit stays one document", () => {
+    for (const length of [MAX_CONTENT_CHARS - 1, MAX_CONTENT_CHARS]) {
+      const text = "x".repeat(length);
+      const { document, continuations } = normalizeDocument(doc({ content: text }), lookups, ctx);
+      expect(continuations).toEqual([]);
+      expect(document.continuation).toBeUndefined();
+      expect(document.content.endsWith(`## Content\n\n${text}`)).toBe(true);
+      expect(document.content).not.toContain("truncated");
+    }
+  });
+
+  test("text one character over the limit continues in a second document", () => {
+    const { document, continuations } = normalizeDocument(
+      doc({ content: "x".repeat(MAX_CONTENT_CHARS + 1) }),
+      lookups,
+      ctx,
+    );
+    expect(document.externalId).toBe("7");
+    expect(document.title).toBe("March electricity");
+    expect(document.continuation).toEqual({ of: "7", part: 1, parts: 2 });
+    expect(document.content.endsWith(`## Content\n\n${"x".repeat(MAX_CONTENT_CHARS)}`)).toBe(true);
+    expect(continuations).toHaveLength(1);
+    const [second] = continuations;
+    expect(second!.externalId).toBe("7#part-2");
+    expect(second!.title).toBe("March electricity (part 2 of 2)");
+    expect(second!.continuation).toEqual({ of: "7", part: 2, parts: 2 });
+    expect(second!.content).toBe(
+      [
+        "# March electricity (part 2 of 2)",
+        "",
+        "> From: Stellar Energy · Type: Invoice · Date: 2026-03-15 · Tags: Tax, Paid",
+        "",
+        "## Content",
+        "",
+        "x",
+      ].join("\n"),
+    );
+  });
+
+  test("a scanned book of several megabytes is indexed whole", () => {
+    const page = `${"A sentence of the scanned book.".repeat(60)}\n\n`;
+    const text = page.repeat(2_500).trim();
+    const { document, continuations, row, fieldRows } = normalizeDocument(
+      doc({ content: `\n${text}\n\n` }),
+      lookups,
+      ctx,
+    );
+    const all = [document, ...continuations];
+    expect(all.length).toBe(Math.ceil(text.length / MAX_CONTENT_CHARS));
+    const bodyOf = (content: string) => content.slice(content.indexOf("## Content\n\n") + 12);
+    expect(all.map((part) => bodyOf(part.content)).join("\n\n")).toBe(text);
+    all.forEach((part, index) => {
+      expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+      expect(part.continuation).toEqual({ of: "7", part: index + 1, parts: all.length });
+      expect(part.contentHash).toBe(computeContentHash(part.content));
+      expect(bodyOf(part.content).length).toBeLessThanOrEqual(MAX_CONTENT_CHARS);
+      // Cut between paragraphs.
+      expect(bodyOf(part.content).endsWith("book.")).toBe(true);
+      expect(part.metadata).toEqual(document.metadata);
+      expect(part.sourceCreatedAt).toBe(document.sourceCreatedAt);
+      expect(part.sourceUpdatedAt).toBe(document.sourceUpdatedAt);
+      // The fields and notes are said once, on the first part.
+      expect(part.content.includes("## Fields")).toBe(index === 0);
+      expect(part.content.includes("## Notes")).toBe(index === 0);
+      expect(part.content).not.toContain("truncated");
+    });
+    expect(new Set(all.map((part) => part.contentHash)).size).toBe(all.length);
+    // One Paperless document is still one analytics row.
+    expect(row.id).toBe(7);
+    expect(fieldRows).toHaveLength(2);
+  });
+
+  test("text without a break, and astral characters on the cut, lose nothing", () => {
+    const bodyOf = (content: string) => content.slice(content.indexOf("## Content\n\n") + 12);
+    for (let lead = 0; lead < 4; lead += 1) {
+      const text = `${"a".repeat(MAX_CONTENT_CHARS - 3 + lead)}${"😀".repeat(6)}${"b".repeat(50)}`;
+      const { document, continuations } = normalizeDocument(doc({ content: text }), lookups, ctx);
+      const bodies = [document, ...continuations].map((part) => bodyOf(part.content));
+      expect(bodies).toHaveLength(2);
+      expect(bodies.join("")).toBe(text);
+      for (const piece of bodies) {
+        expect(/[\ud800-\udbff]$/.test(piece)).toBe(false);
+        expect(/^[\udc00-\udfff]/.test(piece)).toBe(false);
+      }
+    }
   });
 
   test("the content hash moves when only a note changes", () => {

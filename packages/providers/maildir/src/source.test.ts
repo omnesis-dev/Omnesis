@@ -1317,3 +1317,163 @@ test("unchanged upstream is a no-op", async () => {
     },
   });
 });
+
+describe("a message too long for one document", () => {
+  const PART_CHARS = 512 * 1024;
+  const longText = (parts: number) =>
+    `${"Line of a very long report.\n".repeat(4)}`.repeat(
+      Math.ceil((PART_CHARS * (parts - 0.5)) / 112),
+    );
+
+  test("is emitted as parts, every one named by the snapshot", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", message({ text: longText(3) }), { flags: "S" });
+    deliverMessage(
+      inbox,
+      "2.b.host",
+      message({ messageId: "short@example.org", subject: "Short" }),
+      { flags: "S" },
+    );
+    const gateway = new FakeGateway();
+    const source = makeSource();
+    const first = await gateway.cycle(source);
+
+    const long = first.emitted.filter((d) => d.title.startsWith("Welcome to the team"));
+    expect(long).toHaveLength(3);
+    const base = long[0]!.externalId;
+    expect(long.map((d) => d.externalId)).toEqual([base, `${base}#part-2`, `${base}#part-3`]);
+    expect(long.map((d) => d.continuation)).toEqual([
+      { of: base, part: 1, parts: 3 },
+      { of: base, part: 2, parts: 3 },
+      { of: base, part: 3, parts: 3 },
+    ]);
+    const short = gateway.byTitle("Short");
+    expect(short.continuation).toBeUndefined();
+    expect(first.present?.sort()).toEqual(
+      [short.externalId, ...long.map((d) => d.externalId)].sort(),
+    );
+
+    // A cycle that reads nothing still names every part, from the index.
+    const idle = await gateway.cycle(source);
+    expect(idle.emitted).toEqual([]);
+    expect(idle.present?.sort()).toEqual(first.present?.sort());
+    expect(gateway.docs.size).toBe(4);
+  });
+
+  test("names its parts again after the source restarts on the same index", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", message({ text: longText(2) }), { flags: "S" });
+    const gateway = new FakeGateway();
+    const first = await gateway.cycle(makeSource());
+    expect(first.present).toHaveLength(2);
+
+    const restarted = await gateway.cycle(makeSource());
+    expect(restarted.emitted).toEqual([]);
+    expect(restarted.present?.sort()).toEqual(first.present?.sort());
+    expect(gateway.docs.size).toBe(2);
+  });
+
+  test("loses every part when its last copy is deleted", async () => {
+    const inbox = folder("INBOX");
+    const path = deliverMessage(inbox, "1.a.host", message({ text: longText(2) }), { flags: "S" });
+    deliverMessage(inbox, "2.b.host", message({ messageId: "kept@example.org", subject: "Kept" }), {
+      flags: "S",
+    });
+    const gateway = new FakeGateway();
+    const source = makeSource();
+    await gateway.cycle(source);
+    expect(gateway.docs.size).toBe(3);
+
+    rmSync(path);
+    const after = await gateway.cycle(source);
+    expect(after.present).toEqual([gateway.byTitle("Kept").externalId]);
+    expect(gateway.docs.size).toBe(1);
+  });
+
+  test("keeps its parts when it is starred, and its attachment is not extracted again", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(
+      inbox,
+      "1.a.host",
+      message({
+        text: longText(2),
+        attachments: [{ filename: "scan.pdf", mimeType: "application/pdf", content: "Invoice" }],
+      }),
+      { flags: "S" },
+    );
+    let extractions = 0;
+    const counting: AttachmentExtractFn = (data) => {
+      extractions += 1;
+      return Promise.resolve({ text: new TextDecoder().decode(data), truncated: false });
+    };
+    const gateway = new FakeGateway();
+    const source = makeSource({ extractAttachment: counting });
+    const first = await gateway.cycle(source);
+    expect(first.present).toHaveLength(3);
+
+    renameSync(
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")),
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "FS")),
+    );
+    const starred = await gateway.cycle(source);
+    expect(extractions).toBe(1);
+    expect(starred.emitted.map((d) => d.continuation?.part)).toEqual([1, 2]);
+    expect(starred.emitted.every((d) => d.metadata.extra?.flagged === true)).toBe(true);
+    expect(starred.present?.sort()).toEqual(first.present?.sort());
+    expect(gateway.docs.size).toBe(3);
+  });
+});
+
+describe("a message file larger than the parse reads", () => {
+  test("is reported as an issue on every cycle while it is on disk", async () => {
+    const inbox = folder("INBOX");
+    const big = Buffer.alloc(33 * 1024 * 1024, 0x41).toString("base64");
+    const raw = [
+      "From: jamie.lopez@example.org",
+      "To: maya.reeves@example.com",
+      "Subject: Video",
+      "Date: Sun, 01 Feb 2026 12:00:00 +0000",
+      "Message-ID: <video@example.org>",
+      "MIME-Version: 1.0",
+      'Content-Type: multipart/mixed; boundary="b"',
+      "",
+      "--b",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Holiday video attached, enjoy.",
+      "--b",
+      'Content-Type: video/avi; name="clip.avi"',
+      'Content-Disposition: attachment; filename="clip.avi"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      big,
+      "--b--",
+      "",
+    ].join("\r\n");
+    const path = deliverMessage(inbox, "1.a.host", raw, { flags: "S" });
+    const gateway = new FakeGateway();
+    const source = makeSource();
+
+    const first = await gateway.cycle(source);
+    expect(first.emitted).toHaveLength(1);
+    expect(first.emitted[0]!.content).toContain("Holiday video attached, enjoy.");
+    expect(first.emitted[0]!.metadata.extra?.truncated).toBe(true);
+    expect(first.issues).toEqual([
+      expect.objectContaining({
+        code: "maildir-oversized-message",
+        scope: "item",
+        count: 1,
+        message: expect.stringContaining("larger than 32 MiB"),
+      }),
+    ]);
+
+    const idle = await gateway.cycle(source);
+    expect(idle.emitted).toEqual([]);
+    expect(idle.issues).toHaveLength(1);
+
+    rmSync(path);
+    const gone = await gateway.cycle(source);
+    expect(gone.issues).toEqual([]);
+    expect(gateway.docs.size).toBe(0);
+  }, 60_000);
+});

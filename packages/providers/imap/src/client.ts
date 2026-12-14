@@ -388,7 +388,11 @@ class ImapFlowAdapter implements ImapClient {
     // downloaded too, solely for normalization to scan. A truncated sibling
     // yields unparseable markup, which the scan tolerates as "none".
     if (body.text !== undefined && htmlPart !== undefined && htmlPart !== part) {
-      const sibling = await this.downloadPart(uid, htmlPart, maxBytes);
+      const sibling = await this.downloadPart(
+        uid,
+        htmlPart,
+        Math.min(maxBytes, HTML_SIBLING_MAX_BYTES),
+      );
       return { ...body, html: sibling.content };
     }
     return body;
@@ -501,6 +505,12 @@ function errorCode(error: unknown): string {
  * filename is capped to this many characters before it feeds dedup and the
  * stable child id.
  */
+/**
+ * The most of an HTML sibling that is downloaded. It is read only for the
+ * structured dates in its markup, never indexed, so it does not need the
+ * ceiling the indexed text part has.
+ */
+const HTML_SIBLING_MAX_BYTES = 512 * 1024;
 const MAX_ATTACHMENT_PARTS = 200;
 const MAX_ATTACHMENT_FILENAME_CHARS = 255;
 

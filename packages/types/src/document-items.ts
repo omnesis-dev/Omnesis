@@ -604,3 +604,134 @@ export function renderItemizedParts(options: {
     return result;
   });
 }
+
+/** The share of a part's limit, from its end, searched for a paragraph or line break to cut at. */
+const TEXT_BREAK_WINDOW = 0.5;
+/** The share searched for a space when the window holds no line break. */
+const TEXT_SPACE_WINDOW = 0.25;
+
+/**
+ * Cut `text` into pieces of at most `maxChars` UTF-16 code units that join
+ * back to exactly `text`.
+ *
+ * A piece ends after the last paragraph break in the second half of its
+ * limit; failing that after the last line break there; failing that after
+ * the last space or tab in its final quarter; and only then at the limit
+ * itself, one unit earlier when the limit falls between the two halves of
+ * one character. A text within the limit is returned whole.
+ */
+export function splitTextAtBoundaries(text: string, maxChars: number): string[] {
+  if (!Number.isInteger(maxChars) || maxChars < 1) {
+    throw new Error(`A text cannot be split into pieces of ${maxChars} characters`);
+  }
+  const pieces: string[] = [];
+  let start = 0;
+  while (text.length - start > maxChars) {
+    const limit = start + maxChars;
+    const breakFloor = limit - Math.floor(maxChars * TEXT_BREAK_WINDOW);
+    const window = text.slice(breakFloor, limit);
+    let cut = -1;
+    const paragraph = window.lastIndexOf("\n\n");
+    if (paragraph >= 0) cut = breakFloor + paragraph + 2;
+    if (cut < 0) {
+      const line = window.lastIndexOf("\n");
+      if (line >= 0) cut = breakFloor + line + 1;
+    }
+    if (cut < 0) {
+      const spaceFloor = limit - Math.floor(maxChars * TEXT_SPACE_WINDOW);
+      const tail = text.slice(spaceFloor, limit);
+      const space = Math.max(tail.lastIndexOf(" "), tail.lastIndexOf("\t"));
+      if (space >= 0) cut = spaceFloor + space + 1;
+    }
+    if (cut < 0) {
+      cut = splitsSurrogatePair(text, limit) ? limit - 1 : limit;
+      // A limit of one unit cannot hold a two-unit character; it goes whole.
+      if (cut <= start) cut = limit + 1;
+    }
+    pieces.push(text.slice(start, cut));
+    start = cut;
+  }
+  if (start < text.length || pieces.length === 0) pieces.push(text.slice(start));
+  return pieces;
+}
+
+/** One document's worth of a split text. */
+export interface TextPart {
+  externalId: string;
+  content: string;
+  continuation?: DocumentContinuation;
+  /** This part's position, from 1, and how many there are. */
+  part: number;
+  parts: number;
+}
+
+/**
+ * Render one long text into as many documents as the size limit requires.
+ *
+ * `maxChars` bounds the share of `body` one part carries; `header` and
+ * `footer` are added around it and are not counted. The body is cut by
+ * {@link splitTextAtBoundaries}; the blank space a cut falls after is not
+ * kept at the end of that part, nor the line breaks at the start of the next,
+ * and a piece that held nothing else makes no part. A body within
+ * the limit yields one part with no continuation, `header(1, 1) + body +
+ * footer(1, 1)`: exactly what the source produced before it could split.
+ */
+export function renderTextParts(options: {
+  externalId: string;
+  maxChars: number;
+  body: string;
+  header: (part: number, parts: number) => string;
+  footer?: (part: number, parts: number) => string;
+}): TextPart[] {
+  const { externalId, maxChars, body, header, footer } = options;
+  let pieces = splitTextAtBoundaries(body, maxChars);
+  if (pieces.length > 1) {
+    const last = pieces.length - 1;
+    pieces = pieces
+      .map((piece, index) => {
+        let from = 0;
+        let to = piece.length;
+        if (index > 0) while (from < to && isLineBreak(piece.charCodeAt(from))) from += 1;
+        if (index < last) while (to > from && isBlank(piece.charCodeAt(to - 1))) to -= 1;
+        return piece.slice(from, to);
+      })
+      .filter((piece) => piece.length > 0);
+    if (pieces.length === 0) pieces = [""];
+  }
+  if (pieces.length > DOCUMENT_CONTINUATION_MAX_PARTS) {
+    throw new Error(
+      `${externalId} needs ${pieces.length} documents, more than the ${DOCUMENT_CONTINUATION_MAX_PARTS} one thing may be split into`,
+    );
+  }
+  const parts = pieces.length;
+  return pieces.map((piece, index) => {
+    const part = index + 1;
+    const result: TextPart = {
+      externalId: continuationExternalId(externalId, part),
+      content: `${header(part, parts)}${piece}${footer ? footer(part, parts) : ""}`,
+      part,
+      parts,
+    };
+    if (parts > 1) result.continuation = { of: externalId, part, parts };
+    return result;
+  });
+}
+
+function isLineBreak(code: number): boolean {
+  return code === 0x0a || code === 0x0d;
+}
+
+function isBlank(code: number): boolean {
+  return isLineBreak(code) || code === 0x20 || code === 0x09;
+}
+
+/**
+ * Every `externalId` a whole of `parts` documents is stored under: the base
+ * id, then one per later part. A source names all of them wherever it names
+ * the whole: a snapshot, an exists-check, a deletion.
+ */
+export function continuationExternalIds(base: string, parts: number): string[] {
+  const ids = [base];
+  for (let part = 2; part <= parts; part += 1) ids.push(continuationExternalId(base, part));
+  return ids;
+}

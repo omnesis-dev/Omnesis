@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { createLogger } from "@omnesis/core";
 import { SnapshotEnumeration } from "@omnesis/source-sdk";
-import { SyncError } from "@omnesis/types";
+import { continuationExternalIds, SyncError } from "@omnesis/types";
 import { isDocumentId } from "./types.js";
 import { normalizeDocument } from "./normalizer.js";
 import { paperlessCustomFieldValuesSchema, paperlessDocumentsSchema } from "./schemas.js";
@@ -89,6 +89,7 @@ export class PaperlessDocumentsSource {
 
     const wanted = new Set(batch);
     const known = sweep.known ? { ...sweep.known } : undefined;
+    const parts: Record<string, number> = { ...cursor?.parts };
     const skipped = [...sweep.skipped, ...unreadable];
     const documents = [];
     const rows: Record<string, unknown>[] = [];
@@ -118,7 +119,9 @@ export class PaperlessDocumentsSource {
         skipped.push(doc.id);
         continue;
       }
-      documents.push(out.document);
+      documents.push(out.document, ...out.continuations);
+      if (out.continuations.length > 0) parts[String(doc.id)] = out.continuations.length + 1;
+      else delete parts[String(doc.id)];
       rows.push(out.row);
       fieldRows.push(...out.fieldRows);
       rendered.push(doc.id);
@@ -134,6 +137,17 @@ export class PaperlessDocumentsSource {
     const done = rest.length === 0;
     const presentIds = done ? sweep.enumeration?.cover(DOCUMENTS_PARTITION).result() : undefined;
     const presentDocIds = presentIds?.map(Number);
+    if (presentIds !== undefined) {
+      // A complete listing is also the list of documents that still exist.
+      const listed = new Set(presentIds);
+      for (const id of Object.keys(parts)) if (!listed.has(id)) delete parts[id];
+    }
+    // Every document the listing vouches for, with the further parts of the
+    // few whose text took more than one.
+    const presentExternalIds = presentIds?.flatMap((id) =>
+      continuationExternalIds(id, parts[id] ?? 1),
+    );
+    const splitParts = Object.keys(parts).length > 0 ? { parts } : {};
     const account = this.accountId;
 
     const analytics: TableWrite[] = [
@@ -176,6 +190,7 @@ export class PaperlessDocumentsSource {
           pending: rest,
           lookups: sweep.lookups,
           ...(known ? { known } : {}),
+          ...splitParts,
           ...(skipped.length > 0 ? { skipped } : {}),
           lastSnapshotAt: cursor?.lastSnapshotAt,
           ...(sweep.enumeration ? { snapshot: sweep.enumeration.toLedger() } : {}),
@@ -188,14 +203,15 @@ export class PaperlessDocumentsSource {
     return {
       analytics,
       documents,
-      ...(presentIds !== undefined
-        ? { presentExternalIds: presentIds, issues: skippedIssues(skipped) }
+      ...(presentExternalIds !== undefined
+        ? { presentExternalIds, issues: skippedIssues(skipped) }
         : {}),
       cursor: {
         phase: "incremental",
         watermark: newer(cursor?.watermark, sweep.sweepWatermark),
         lookups: sweep.lookups,
         ...(known ? { known } : {}),
+        ...splitParts,
         lastSnapshotAt: presentIds !== undefined ? syncedAt : cursor?.lastSnapshotAt,
       },
       hasMore: false,

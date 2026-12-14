@@ -22,7 +22,12 @@ import {
   resolveEffectiveMimeType,
   shouldExtractAttachment,
 } from "@omnesis/core";
-import { isTransientSyncError, SyncError } from "@omnesis/types";
+import {
+  continuationExternalIds,
+  isTransientSyncError,
+  renderTextParts,
+  SyncError,
+} from "@omnesis/types";
 import type {
   AttachmentExtractionConfig,
   AttachmentExtractFn,
@@ -30,13 +35,17 @@ import type {
   ExtractionResult,
   MailAddress,
 } from "@omnesis/core";
-import type { DocumentInput, ProviderId, SourceId } from "@omnesis/types";
+import type { DocumentInput, ProviderId, SourceId, TextPart } from "@omnesis/types";
 import type { EmittedAttachment } from "./index-store.js";
 import type { ParsedAttachment, ParsedMessage } from "./message.js";
 
 const log = createLogger("source:maildir");
 
-const MAX_BODY_CHARS = 512 * 1024;
+/**
+ * The most body text one document carries. A longer body continues in
+ * further documents, so nothing of it is left out of the index.
+ */
+export const MAX_BODY_CHARS = 512 * 1024;
 const MAX_PEOPLE_PER_MESSAGE = 1_000;
 /** Addresses shown per header line; a message to a large list names the rest by count. */
 const MAX_SHOWN_ADDRESSES = 50;
@@ -66,7 +75,12 @@ export interface NormalizeContext {
 }
 
 export interface NormalizedMessage {
+  /** The message's own documents, one per part of its body, then one per extracted attachment. */
   documents: DocumentInput[];
+  /** How many documents the body took. */
+  parts: number;
+  /** Whether the file was larger than the parse reads, so its attachments were left out. */
+  oversized: boolean;
   /** The attachments as emitted; each extracted one is a child document the snapshot names. */
   attachments: EmittedAttachment[];
 }
@@ -75,11 +89,22 @@ function attachmentsEnabled(ctx: NormalizeContext): boolean {
   return ctx.attachmentConfig.enabled && ctx.extractAttachment !== undefined;
 }
 
-/** The child documents a message's emitted attachments made: one per extracted attachment. */
-export function attachmentChildIds(
+/**
+ * Every document a message was last emitted as: each part of its body, then
+ * one per extracted attachment.
+ */
+export function emittedDocumentIds(
   key: string,
-  attachments: readonly EmittedAttachment[],
+  emitted: { parts?: number; attachments: readonly EmittedAttachment[] },
 ): string[] {
+  return [
+    ...continuationExternalIds(key, emitted.parts ?? 1),
+    ...attachmentChildIds(key, emitted.attachments),
+  ];
+}
+
+/** The child documents a message's emitted attachments made: one per extracted attachment. */
+function attachmentChildIds(key: string, attachments: readonly EmittedAttachment[]): string[] {
   return attachments.filter((a) => a.info.extracted).map((a) => `${key}/att/${a.stableId}`);
 }
 
@@ -233,9 +258,7 @@ export async function normalizeMessage(
   reuse?: readonly EmittedAttachment[],
 ): Promise<NormalizedMessage> {
   const title = message.subject || "(no subject)";
-  const rawBody = tidyBody(messageBody(message));
-  const truncated = message.oversized || rawBody.length > MAX_BODY_CHARS;
-  const body = rawBody.slice(0, MAX_BODY_CHARS);
+  const body = tidyBody(messageBody(message));
   const date = message.date ?? new Date(placement.dateMs);
   const createdAt = date.toISOString();
   const automatedSender =
@@ -294,16 +317,34 @@ export async function normalizeMessage(
     cc.length ? `**Cc:** ${cc.join(", ")}` : undefined,
     `**Date:** ${createdAt}`,
   ].filter((line): line is string => line !== undefined);
-  let content = [`# ${title}`, "", ...headerLines, "", "---", "", body].join("\n");
-  if (attachmentInfos.length > 0) content += formatAttachmentMarkers(attachmentInfos);
+  const partTitle = (part: number, parts: number): string =>
+    part === 1 ? title : `${title} (part ${part} of ${parts})`;
+  const rendered = renderTextParts({
+    externalId: placement.key,
+    maxChars: MAX_BODY_CHARS,
+    body,
+    header: (part, parts) =>
+      [`# ${partTitle(part, parts)}`, "", ...headerLines, "", "---", "", ""].join("\n"),
+    // The attachment markers belong to the message once, with the list in
+    // the first part's metadata.
+    footer: (part) =>
+      part === 1 && attachmentInfos.length > 0 ? formatAttachmentMarkers(attachmentInfos) : "",
+  });
 
-  const emailDoc: DocumentInput = {
+  const partDoc = ({
+    externalId,
+    content,
+    continuation,
+    part,
+    parts,
+  }: TextPart): DocumentInput => ({
     providerId: ctx.providerId,
     sourceId: ctx.sourceId,
-    externalId: placement.key,
-    title,
+    externalId,
+    title: partTitle(part, parts),
     content,
     contentHash: computeContentHash(content),
+    ...(continuation ? { continuation } : {}),
     metadata: {
       tags: placement.folders,
       documentType: "email",
@@ -321,16 +362,20 @@ export async function normalizeMessage(
         threadId,
         ...(placement.flagged ? { flagged: true } : {}),
         ...(placement.answered ? { answered: true } : {}),
-        truncated,
-        ...(attachmentInfos.length > 0 ? { attachments: attachmentInfos } : {}),
+        truncated: message.oversized,
+        ...(part === 1 && attachmentInfos.length > 0 ? { attachments: attachmentInfos } : {}),
       },
     },
     sourceCreatedAt: createdAt,
     sourceUpdatedAt: createdAt,
-  };
+  });
+  const [emailDoc, ...laterParts] = rendered.map(partDoc) as [DocumentInput, ...DocumentInput[]];
   return {
+    parts: rendered.length,
+    oversized: message.oversized,
     documents: [
       emailDoc,
+      ...laterParts,
       ...extracted.map(({ attachment, mimeType, result }) =>
         buildAttachmentDocument(emailDoc, attachment.filename, result, {
           mimeType,

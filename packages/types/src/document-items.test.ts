@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   continuationExternalId,
+  continuationExternalIds,
   DOCUMENT_CONTINUATION_MAX_PARTS,
   DOCUMENT_ITEM_FLAGS,
   DOCUMENT_ITEM_LIMITS,
@@ -13,6 +14,8 @@ import {
   itemFingerprint,
   ItemizedText,
   renderItemizedParts,
+  renderTextParts,
+  splitTextAtBoundaries,
   type DocumentItem,
   type ItemizedBlock,
 } from "./document-items.js";
@@ -1073,5 +1076,347 @@ describe("renderItemizedParts", () => {
         expect(parts[0]?.content, context).toBe(plain.content);
       }
     }
+  });
+});
+
+/** Whether `text` begins or ends with half a character. */
+function hasLoneSurrogateAtEdge(text: string): boolean {
+  if (text.length === 0) return false;
+  const first = text.charCodeAt(0);
+  const last = text.charCodeAt(text.length - 1);
+  return (first >= 0xdc00 && first <= 0xdfff) || (last >= 0xd800 && last <= 0xdbff);
+}
+
+describe("splitTextAtBoundaries", () => {
+  it("returns a text within the limit whole", () => {
+    expect(splitTextAtBoundaries("", 10)).toEqual([""]);
+    expect(splitTextAtBoundaries("short", 10)).toEqual(["short"]);
+    expect(splitTextAtBoundaries("exactly-10", 10)).toEqual(["exactly-10"]);
+  });
+
+  it("cuts a text one unit past the limit", () => {
+    expect(splitTextAtBoundaries("exactly-10!", 10)).toEqual(["exactly-10", "!"]);
+  });
+
+  it("refuses a limit that is not a positive whole number", () => {
+    for (const limit of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => splitTextAtBoundaries("text", limit)).toThrow(/cannot be split/);
+    }
+  });
+
+  it("prefers the last paragraph break in the second half of the limit", () => {
+    const text = `${"a".repeat(60)}\n${"b".repeat(10)}\n\n${"c".repeat(10)}\n${"d".repeat(40)}`;
+    const pieces = splitTextAtBoundaries(text, 100);
+    expect(pieces[0]).toBe(`${"a".repeat(60)}\n${"b".repeat(10)}\n\n`);
+    expect(pieces.join("")).toBe(text);
+  });
+
+  it("falls back to the last line break when the window holds no paragraph break", () => {
+    const text = `${"a".repeat(10)}\n\n${"b".repeat(60)}\n${"c".repeat(60)}`;
+    const pieces = splitTextAtBoundaries(text, 100);
+    // The paragraph break sits in the first half of the limit, outside the window.
+    expect(pieces[0]).toBe(`${"a".repeat(10)}\n\n${"b".repeat(60)}\n`);
+    expect(pieces.join("")).toBe(text);
+  });
+
+  it("falls back to a space or tab in the final quarter when there is no line break", () => {
+    const spaced = `${"a".repeat(90)} ${"b".repeat(40)}`;
+    expect(splitTextAtBoundaries(spaced, 100)[0]).toBe(`${"a".repeat(90)} `);
+    const tabbed = `${"a".repeat(90)}\t${"b".repeat(40)}`;
+    expect(splitTextAtBoundaries(tabbed, 100)[0]).toBe(`${"a".repeat(90)}\t`);
+    // A space before the final quarter is not worth losing a quarter of the part for.
+    const early = `${"a".repeat(60)} ${"b".repeat(80)}`;
+    expect(splitTextAtBoundaries(early, 100)[0]).toHaveLength(100);
+  });
+
+  it("cuts at the limit when the text has no break at all", () => {
+    const text = "x".repeat(1_050);
+    const pieces = splitTextAtBoundaries(text, 100);
+    expect(pieces).toHaveLength(11);
+    expect(pieces.slice(0, 10).every((piece) => piece.length === 100)).toBe(true);
+    expect(pieces[10]).toHaveLength(50);
+    expect(pieces.join("")).toBe(text);
+  });
+
+  it("never separates the halves of an astral character, wherever the limit falls", () => {
+    // Every alignment of the pairs against the limit, and every limit from 1.
+    for (const prefix of ["", "a", "ab"]) {
+      const text = `${prefix}${"😀".repeat(40)}`;
+      for (let limit = 1; limit <= 9; limit += 1) {
+        const pieces = splitTextAtBoundaries(text, limit);
+        expect(pieces.join("")).toBe(text);
+        for (const piece of pieces) {
+          expect(hasLoneSurrogateAtEdge(piece)).toBe(false);
+          expect(piece.length).toBeGreaterThan(0);
+          // Only a limit of one unit is ever exceeded, by the second half of one character.
+          expect(piece.length).toBeLessThanOrEqual(Math.max(limit, 2));
+        }
+      }
+    }
+  });
+
+  it("keeps an astral character whole next to every kind of break", () => {
+    for (const breakText of ["\n\n", "\n", " ", "\t", "\r\n"]) {
+      for (let lead = 0; lead <= 12; lead += 1) {
+        const text = `${"é".repeat(lead)}😀${breakText}😀${"字".repeat(12)}😀`;
+        for (let limit = 2; limit <= 16; limit += 1) {
+          const pieces = splitTextAtBoundaries(text, limit);
+          expect(pieces.join("")).toBe(text);
+          expect(pieces.some(hasLoneSurrogateAtEdge)).toBe(false);
+          expect(pieces.every((piece) => piece.length <= limit)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("leaves an unpaired surrogate in the input where it is", () => {
+    const text = `${"a".repeat(9)}\ud83d${"b".repeat(10)}`;
+    const pieces = splitTextAtBoundaries(text, 10);
+    expect(pieces.join("")).toBe(text);
+    expect(pieces[0]).toHaveLength(10);
+  });
+
+  it("loses nothing of right-to-left and combining text", () => {
+    const text = `${"שלום עולם ".repeat(30)}\n${"e\u0301".repeat(50)}\n${"مرحبا ".repeat(30)}`;
+    for (const limit of [7, 16, 64, 200]) {
+      const pieces = splitTextAtBoundaries(text, limit);
+      expect(pieces.join("")).toBe(text);
+      expect(pieces.every((piece) => piece.length <= limit)).toBe(true);
+    }
+  });
+
+  it("splits a multi-megabyte text without breaks in pieces of exactly the limit", () => {
+    const text = "0123456789abcdef".repeat(200_000);
+    const pieces = splitTextAtBoundaries(text, 512 * 1024);
+    expect(pieces).toHaveLength(Math.ceil(text.length / (512 * 1024)));
+    expect(pieces.slice(0, -1).every((piece) => piece.length === 512 * 1024)).toBe(true);
+    expect(pieces.join("")).toBe(text);
+  });
+
+  it("splits a multi-megabyte text of lines only at line ends", () => {
+    const line = `${"word ".repeat(15)}end\n`;
+    const text = line.repeat(40_000);
+    const pieces = splitTextAtBoundaries(text, 500_000);
+    expect(pieces.join("")).toBe(text);
+    expect(pieces.length).toBeGreaterThan(Math.floor(text.length / 500_000));
+    expect(pieces.slice(0, -1).every((piece) => piece.endsWith("end\n"))).toBe(true);
+    expect(pieces.every((piece) => piece.length <= 500_000)).toBe(true);
+  });
+
+  it("handles a text made only of line breaks", () => {
+    const text = "\n".repeat(250);
+    const pieces = splitTextAtBoundaries(text, 100);
+    expect(pieces.join("")).toBe(text);
+    expect(pieces.every((piece) => piece.length <= 100)).toBe(true);
+  });
+});
+
+describe("renderTextParts", () => {
+  const header = (part: number, parts: number): string =>
+    part === 1 ? "# Title\n\n" : `# Title (part ${part} of ${parts})\n\n`;
+
+  it("yields one part with no continuation for a body within the limit", () => {
+    for (const body of ["", "short body", "x".repeat(100)]) {
+      const parts = renderTextParts({ externalId: "doc-1", maxChars: 100, body, header });
+      expect(parts).toEqual([
+        { externalId: "doc-1", content: `# Title\n\n${body}`, part: 1, parts: 1 },
+      ]);
+      expect("continuation" in (parts[0] as object)).toBe(false);
+    }
+  });
+
+  it("keeps a single part's leading and trailing blank space exactly", () => {
+    const body = "\n\n  indented\n\n";
+    const [only] = renderTextParts({
+      externalId: "doc-1",
+      maxChars: 100,
+      body,
+      header,
+      footer: () => "\n---\nfooter",
+    });
+    expect(only?.content).toBe(`# Title\n\n${body}\n---\nfooter`);
+  });
+
+  it("starts a second part one unit past the limit", () => {
+    const parts = renderTextParts({
+      externalId: "doc-1",
+      maxChars: 100,
+      body: "x".repeat(101),
+      header,
+    });
+    expect(parts).toEqual([
+      {
+        externalId: "doc-1",
+        content: `# Title\n\n${"x".repeat(100)}`,
+        part: 1,
+        parts: 2,
+        continuation: { of: "doc-1", part: 1, parts: 2 },
+      },
+      {
+        externalId: "doc-1#part-2",
+        content: "# Title (part 2 of 2)\n\nx",
+        part: 2,
+        parts: 2,
+        continuation: { of: "doc-1", part: 2, parts: 2 },
+      },
+    ]);
+  });
+
+  it("declares a sound continuation on every part", () => {
+    const parts = renderTextParts({
+      externalId: "doc-1",
+      maxChars: 64,
+      body: "line of text\n".repeat(100),
+      header,
+    });
+    expect(parts.length).toBeGreaterThan(2);
+    for (const part of parts) {
+      expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+      expect(part.continuation?.parts).toBe(parts.length);
+      expect(part.parts).toBe(parts.length);
+    }
+    expect(parts.map((part) => part.externalId)).toEqual(
+      continuationExternalIds("doc-1", parts.length),
+    );
+  });
+
+  it("does not repeat the break a cut falls on, and loses no line", () => {
+    const lines = Array.from({ length: 120 }, (_, index) => `line ${index} 😀`);
+    const body = lines.join("\n\n");
+    const parts = renderTextParts({ externalId: "d", maxChars: 150, body, header: () => "" });
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.content).toBe(part.content.trim());
+      expect(part.content.length).toBeLessThanOrEqual(150);
+    }
+    expect(parts.flatMap((part) => part.content.split("\n\n"))).toEqual(lines);
+  });
+
+  it("keeps indentation at the start of a later part", () => {
+    const body = `${"a".repeat(80)}\n    indented ${"b".repeat(60)}`;
+    const parts = renderTextParts({ externalId: "d", maxChars: 100, body, header: () => "" });
+    expect(parts.map((part) => part.content)).toEqual([
+      "a".repeat(80),
+      `    indented ${"b".repeat(60)}`,
+    ]);
+  });
+
+  it("makes no part of a piece that held only blank space", () => {
+    const body = `${"a".repeat(100)}${"\n".repeat(150)}${"b".repeat(10)}`;
+    const parts = renderTextParts({ externalId: "d", maxChars: 100, body, header: () => "" });
+    expect(parts.map((part) => part.content)).toEqual(["a".repeat(100), "b".repeat(10)]);
+    expect(parts.map((part) => part.continuation)).toEqual([
+      { of: "d", part: 1, parts: 2 },
+      { of: "d", part: 2, parts: 2 },
+    ]);
+  });
+
+  it("collapses to one part without a continuation when only one piece holds anything", () => {
+    const body = `${"a".repeat(100)}${"\n".repeat(150)}`;
+    const parts = renderTextParts({ externalId: "d", maxChars: 100, body, header: () => "" });
+    expect(parts).toEqual([{ externalId: "d", content: "a".repeat(100), part: 1, parts: 1 }]);
+  });
+
+  it("yields one empty part for a body of nothing but line breaks", () => {
+    const parts = renderTextParts({
+      externalId: "d",
+      maxChars: 100,
+      body: "\n".repeat(250),
+      header: () => "H|",
+      footer: () => "|F",
+    });
+    expect(parts).toEqual([{ externalId: "d", content: "H||F", part: 1, parts: 1 }]);
+  });
+
+  it("gives the header and footer each part's position and the final count", () => {
+    const seen: string[] = [];
+    const parts = renderTextParts({
+      externalId: "d",
+      maxChars: 10,
+      body: "x".repeat(35),
+      header: (part, total) => {
+        seen.push(`h${part}/${total}`);
+        return `[${part}/${total}]`;
+      },
+      footer: (part, total) => {
+        seen.push(`f${part}/${total}`);
+        return part === 1 ? "<first>" : "";
+      },
+    });
+    expect(seen).toEqual(["h1/4", "f1/4", "h2/4", "f2/4", "h3/4", "f3/4", "h4/4", "f4/4"]);
+    expect(parts.map((part) => part.content)).toEqual([
+      `[1/4]${"x".repeat(10)}<first>`,
+      `[2/4]${"x".repeat(10)}`,
+      `[3/4]${"x".repeat(10)}`,
+      `[4/4]${"x".repeat(5)}`,
+    ]);
+  });
+
+  it("never leaves half a character at the edge of a part, at every cut position", () => {
+    for (let lead = 0; lead < 6; lead += 1) {
+      const body = `${"a".repeat(lead)}${"😀".repeat(30)}`;
+      for (let maxChars = 2; maxChars <= 9; maxChars += 1) {
+        const parts = renderTextParts({ externalId: "d", maxChars, body, header: () => "" });
+        expect(parts.map((part) => part.content).join("")).toBe(body);
+        expect(parts.some((part) => hasLoneSurrogateAtEdge(part.content))).toBe(false);
+      }
+    }
+  });
+
+  it("grows and shrinks its part count with the body, part 1 keeping the id", () => {
+    const render = (length: number) =>
+      renderTextParts({ externalId: "d", maxChars: 100, body: "x".repeat(length), header });
+    expect(render(250).map((part) => part.externalId)).toEqual(["d", "d#part-2", "d#part-3"]);
+    expect(render(150).map((part) => part.continuation)).toEqual([
+      { of: "d", part: 1, parts: 2 },
+      { of: "d", part: 2, parts: 2 },
+    ]);
+    const shrunk = render(100);
+    expect(shrunk).toHaveLength(1);
+    expect(shrunk[0]?.externalId).toBe("d");
+    expect(shrunk[0]?.continuation).toBeUndefined();
+  });
+
+  it("splits a multi-megabyte body and keeps all of it", () => {
+    const paragraph = `${"Lorem ipsum dolor sit amet.".repeat(40)}\n\n`;
+    const body = paragraph.repeat(3_000).trimEnd();
+    const parts = renderTextParts({ externalId: "d", maxChars: 512 * 1024, body, header });
+    expect(parts.length).toBe(Math.ceil(body.length / (512 * 1024)));
+    const sentences = parts
+      .map((part) => part.content.replace(/^# Title[^\n]*\n\n/, ""))
+      .join("\n\n")
+      .split("\n\n");
+    expect(sentences).toHaveLength(3_000);
+    expect(new Set(sentences).size).toBe(1);
+  });
+
+  it("refuses a body that needs more parts than one thing may have", () => {
+    expect(() =>
+      renderTextParts({
+        externalId: "huge",
+        maxChars: 1,
+        body: "x".repeat(DOCUMENT_CONTINUATION_MAX_PARTS + 1),
+        header: () => "",
+      }),
+    ).toThrow(/huge needs 1001 documents/);
+    expect(
+      renderTextParts({
+        externalId: "huge",
+        maxChars: 1,
+        body: "x".repeat(DOCUMENT_CONTINUATION_MAX_PARTS),
+        header: () => "",
+      }),
+    ).toHaveLength(DOCUMENT_CONTINUATION_MAX_PARTS);
+  });
+});
+
+describe("continuationExternalIds", () => {
+  it("names the base id, then every later part", () => {
+    expect(continuationExternalIds("a", 1)).toEqual(["a"]);
+    expect(continuationExternalIds("a", 3)).toEqual(["a", "a#part-2", "a#part-3"]);
+  });
+
+  it("names only the base for a count below one", () => {
+    expect(continuationExternalIds("a", 0)).toEqual(["a"]);
   });
 });

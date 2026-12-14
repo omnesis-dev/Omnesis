@@ -2,8 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
-import { callIsPending, formatDuration, normalizeCall } from "./calls-normalizer.js";
+import { computeContentHash } from "@omnesis/core";
+import { documentContinuationProblem, ProviderId, SourceId } from "@omnesis/types";
+import {
+  callIsPending,
+  formatDuration,
+  MAX_CALL_BODY_CHARS,
+  normalizeCall as normalizeCallParts,
+} from "./calls-normalizer.js";
 import { quoCallSchema } from "./schemas.js";
 import {
   FAKE_ORG_ID,
@@ -17,6 +23,15 @@ import {
 import type { NormalizeCallContext } from "./calls-normalizer.js";
 import type { QuoCall, QuoCallTranscript } from "./schemas.js";
 import type { FakeCall } from "./testing/fake-quo.js";
+import type { DocumentInput } from "@omnesis/types";
+
+/** The one document a call of ordinary length makes. */
+function normalizeCall(...args: Parameters<typeof normalizeCallParts>): DocumentInput {
+  const documents = normalizeCallParts(...args);
+  expect(documents).toHaveLength(1);
+  expect(documents[0]!.continuation).toBeUndefined();
+  return documents[0]!;
+}
 
 const lines = new Map([
   [MAIN_LINE.id, { id: MAIN_LINE.id, number: MAIN_LINE.phoneNumber, name: MAIN_LINE.name }],
@@ -280,11 +295,117 @@ describe("normalizeCall", () => {
     expect(doc.metadata.extra).toMatchObject({ hasSummary: false, hasTranscript: false });
   });
 
-  test("a very long transcript is cut, not dropped", () => {
-    const long = "word ".repeat(30_000);
+  test("a transcript that was once cut at 100,000 characters is one whole document", () => {
+    const long = "word ".repeat(25_000).trim();
     const doc = normalizeCall(call(), [transcript([{ speaker: MAYA, text: long }])], ctx);
-    expect(doc.content.length).toBeLessThan(110_000);
-    expect(doc.content).toContain("…");
+    expect(doc.content).toContain(long);
+    expect(doc.content).not.toContain("…");
+  });
+});
+
+describe("a call longer than one document carries", () => {
+  const dialogue = (lines: number) =>
+    Array.from({ length: lines }, (_, i) => ({
+      speaker: i % 2 === 0 ? MAYA : MAIN_LINE.phoneNumber,
+      text: `Line ${i} of a long conversation about the delivery schedule.`,
+      start: i * 4,
+    }));
+  const NO_SUMMARY = {
+    status: "absent",
+    type: null,
+    summary: null,
+    nextSteps: null,
+    jobs: null,
+    title: null,
+  } as const;
+  /** A missed call whose only body is a voicemail of `transcript`. */
+  const voicemailCall = (transcript: string) =>
+    call({
+      direction: "incoming",
+      status: "no-answer",
+      answeredAt: null,
+      summary: NO_SUMMARY,
+      voicemail: {
+        id: "VMexample01",
+        status: "completed",
+        duration: 18,
+        recordingUrl: null,
+        transcript,
+      },
+    });
+  const footerOf = (content: string) => content.slice(content.lastIndexOf("\n\n---\n"));
+  const bodyOf = (content: string, index: number, parts: number) =>
+    content.slice(
+      index === 0 ? 0 : `_(part ${index + 1} of ${parts})_\n\n`.length,
+      content.lastIndexOf("\n\n---\n"),
+    );
+
+  test("a body exactly at the limit is one document and one over it is two", () => {
+    const fill = (length: number) => {
+      const overhead = "## Voicemail\n".length;
+      return normalizeCallParts(voicemailCall("v".repeat(length - overhead)), "skipped", ctx);
+    };
+    const at = fill(MAX_CALL_BODY_CHARS);
+    expect(at).toHaveLength(1);
+    expect(at[0]!.continuation).toBeUndefined();
+    expect(bodyOf(at[0]!.content, 0, 1)).toHaveLength(MAX_CALL_BODY_CHARS);
+    const under = fill(MAX_CALL_BODY_CHARS - 1);
+    expect(under).toHaveLength(1);
+    const over = fill(MAX_CALL_BODY_CHARS + 1);
+    expect(over).toHaveLength(2);
+    expect(over[1]!.content.startsWith("_(part 2 of 2)_\n\nv")).toBe(true);
+    expect(over.map((d) => d.continuation?.parts)).toEqual([2, 2]);
+  });
+
+  test("a voicemail once cut at 20,000 characters is kept whole", () => {
+    const words = "message ".repeat(6_000).trim();
+    const doc = normalizeCall(voicemailCall(words), "skipped", ctx);
+    expect(doc.content.startsWith(`## Voicemail\n${words}\n\n---\n`)).toBe(true);
+  });
+
+  test("a transcript of megabytes is kept whole, cut between its lines", () => {
+    const lines = dialogue(30_000);
+    const docs = normalizeCallParts(call({ summary: NO_SUMMARY }), [transcript(lines)], ctx);
+    expect(docs.length).toBeGreaterThan(10);
+    const bodies = docs.map((d, index) => bodyOf(d.content, index, docs.length));
+    const joined = bodies.join("\n");
+    expect(joined.startsWith("## Transcript\n")).toBe(true);
+    const spoken = joined.split("\n").slice(1);
+    expect(spoken).toHaveLength(lines.length);
+    spoken.forEach((line, i) => {
+      expect(line.endsWith(`: Line ${i} of a long conversation about the delivery schedule.`)).toBe(
+        true,
+      );
+    });
+    docs.forEach((d, index) => {
+      expect(documentContinuationProblem(d.externalId, d.continuation)).toBeNull();
+      expect(d.continuation).toEqual({
+        of: docs[0]!.externalId,
+        part: index + 1,
+        parts: docs.length,
+      });
+      expect(d.contentHash).toBe(computeContentHash(d.content));
+      expect(bodies[index]!.length).toBeLessThanOrEqual(MAX_CALL_BODY_CHARS);
+      expect(footerOf(d.content)).toBe(footerOf(docs[0]!.content));
+      expect(d.metadata).toEqual(docs[0]!.metadata);
+      expect(d.title).toBe(
+        index === 0 ? docs[0]!.title : `${docs[0]!.title} (part ${index + 1} of ${docs.length})`,
+      );
+      expect(d.content).not.toContain("…");
+    });
+  });
+
+  test("a line with no break, and astral characters on the cut, lose nothing", () => {
+    for (let lead = 0; lead < 4; lead += 1) {
+      const prefix = "## Voicemail\n".length;
+      const text = `${"a".repeat(MAX_CALL_BODY_CHARS - prefix - 3 + lead)}${"😀".repeat(6)}${"b".repeat(30)}`;
+      const docs = normalizeCallParts(voicemailCall(text), "skipped", ctx);
+      expect(docs).toHaveLength(2);
+      const bodies = docs.map((d, index) => bodyOf(d.content, index, 2));
+      expect(bodies.join("")).toBe(`## Voicemail\n${text}`);
+      expect(/[\ud800-\udbff]$/.test(bodies[0]!)).toBe(false);
+      expect(/^[\udc00-\udfff]/.test(bodies[1]!)).toBe(false);
+    }
   });
 });
 

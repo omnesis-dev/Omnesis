@@ -45,12 +45,20 @@
 export const REDACTED_SECRET = "[redacted]";
 
 /**
- * Longest captured page text, in characters. An infinite-scroll feed can
- * render an unbounded amount of content; the extension truncates there, and
- * the gateway does the same to a page from a client that did not, so
- * redacting a page always costs a bounded amount.
+ * Longest text one stored page document carries, in characters, and the most
+ * the extension captures of a page: an infinite-scroll feed can render an
+ * unbounded amount of content, and one page must not fill the extension's
+ * queue.
  */
 export const MAX_CAPTURED_TEXT_CHARS = 200_000;
+
+/**
+ * The most page text the gateway takes from one capture, in characters. A
+ * page longer than {@link MAX_CAPTURED_TEXT_CHARS} is stored whole, as
+ * several documents; this ceiling is what keeps redacting one capture, which
+ * has to see the whole text at once, a bounded amount of work.
+ */
+export const MAX_CAPTURED_PAGE_CHARS = 1_000_000;
 
 /** Longest captured page title, in characters, so redacting it is bounded too. */
 export const MAX_CAPTURED_TITLE_CHARS = 10_000;
@@ -64,6 +72,21 @@ export function capCapturedText(text: string): string {
   const slice = text.slice(0, MAX_CAPTURED_TEXT_CHARS);
   const lastBreak = slice.lastIndexOf("\n");
   return (lastBreak > MAX_CAPTURED_TEXT_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+}
+
+/**
+ * `text` cut to {@link MAX_CAPTURED_PAGE_CHARS}, at the last line break when
+ * that keeps most of it, and never between the two halves of one character.
+ */
+export function capCapturedPage(text: string): string {
+  if (text.length <= MAX_CAPTURED_PAGE_CHARS) return text;
+  const last = text.charCodeAt(MAX_CAPTURED_PAGE_CHARS - 1);
+  // A cut after a high surrogate would leave half a character behind.
+  const end =
+    last >= 0xd800 && last <= 0xdbff ? MAX_CAPTURED_PAGE_CHARS - 1 : MAX_CAPTURED_PAGE_CHARS;
+  const slice = text.slice(0, end);
+  const lastBreak = slice.lastIndexOf("\n");
+  return (lastBreak > MAX_CAPTURED_PAGE_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
 }
 
 /**

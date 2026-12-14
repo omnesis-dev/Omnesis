@@ -15,8 +15,8 @@ import type { MailAddress } from "@omnesis/core";
 
 /** How much of a file the header scan reads. Headers past this are not consulted. */
 const HEADER_SCAN_BYTES = 64 * 1024;
-/** A message larger than this is indexed from its headers alone. */
-const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
+/** A file larger than this is read up to here: its text comes from that prefix, and its attachments are left out. */
+export const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 /**
  * How deep MIME parts may nest. Real mail rarely passes a handful; the
  * library's own ceiling is far higher than any message needs.

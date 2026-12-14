@@ -360,6 +360,100 @@ describe("summaries and transcripts written after the call", () => {
     expect((await drain(source, next.cursor)).deleted).toEqual([]);
   });
 
+  test("a pending call that takes several documents is tracked whole and deleted whole", async () => {
+    const { fake, source, at, advance } = setup();
+    const pendingSummary = {
+      status: "in-progress",
+      type: null,
+      summary: null,
+      nextSteps: null,
+      jobs: null,
+      title: null,
+    } as const;
+    const call = fake.addCall({ createdAt: at(-5 * 60_000), summary: pendingSummary });
+    const long = (words: number) => [{ speaker: MAYA, text: "word ".repeat(words).trim() }];
+    // Three spoken lines of 100,000 characters: each fills most of a document.
+    fake.setTranscript(call.id, [...long(20_000), ...long(20_000), ...long(20_000)]);
+    const first = await drain(source, null);
+    expect(first.ids).toEqual([call.id, `${call.id}#part-2`, `${call.id}#part-3`]);
+    expect(first.documents.map((d) => d.continuation)).toEqual([
+      { of: call.id, part: 1, parts: 3 },
+      { of: call.id, part: 2, parts: 3 },
+      { of: call.id, part: 3, parts: 3 },
+    ]);
+    expect(first.cursor.pending).toEqual([expect.objectContaining({ id: call.id, parts: 3 })]);
+    // One hash stands for every part: none of the parts' own.
+    expect(first.documents.map((d) => d.contentHash)).not.toContain(first.cursor.pending![0]!.hash);
+
+    // A re-read that finds the same call emits none of its parts.
+    advance(60_000);
+    const unchanged = await drain(source, first.cursor);
+    expect(unchanged.ids).toEqual([]);
+    expect(unchanged.cursor.pending).toEqual(first.cursor.pending);
+
+    // Only the end of the transcript changes, and the first part's text with
+    // it not at all: every part is sent again, so each declares the count
+    // the call has.
+    fake.setTranscript(call.id, [...long(20_000), ...long(20_000)]);
+    advance(60_000);
+    const shrunk = await drain(source, unchanged.cursor);
+    expect(shrunk.ids).toEqual([call.id, `${call.id}#part-2`]);
+    expect(shrunk.documents.map((d) => d.continuation?.parts)).toEqual([2, 2]);
+    expect(shrunk.cursor.pending).toEqual([expect.objectContaining({ id: call.id, parts: 2 })]);
+
+    // Quo no longer has the call: every document it took is deleted, once.
+    fake.calls.splice(fake.calls.indexOf(call), 1);
+    advance(60_000);
+    const gone = await drain(source, shrunk.cursor);
+    expect(gone.deleted).toEqual([call.id, `${call.id}#part-2`]);
+    expect(gone.cursor.pending).toBeUndefined();
+    expect((await drain(source, gone.cursor)).deleted).toEqual([]);
+  });
+
+  test("a pending call that shrinks to one document forgets its part count", async () => {
+    const { fake, source, at, advance } = setup();
+    const call = fake.addCall({
+      createdAt: at(-5 * 60_000),
+      summary: {
+        status: "in-progress",
+        type: null,
+        summary: null,
+        nextSteps: null,
+        jobs: null,
+        title: null,
+      },
+    });
+    const words = (count: number) => [{ speaker: MAYA, text: "word ".repeat(count).trim() }];
+    fake.setTranscript(call.id, [...words(20_000), ...words(20_000)]);
+    const first = await drain(source, null);
+    expect(first.cursor.pending).toEqual([expect.objectContaining({ id: call.id, parts: 2 })]);
+
+    fake.setTranscript(call.id, words(10));
+    advance(60_000);
+    const next = await drain(source, first.cursor);
+    expect(next.ids).toEqual([call.id]);
+    expect(next.documents[0]!.continuation).toBeUndefined();
+    expect(next.cursor.pending).toEqual([
+      { id: call.id, at: first.cursor.pending![0]!.at, hash: next.documents[0]!.contentHash },
+    ]);
+
+    fake.calls.splice(fake.calls.indexOf(call), 1);
+    advance(60_000);
+    expect((await drain(source, next.cursor)).deleted).toEqual([call.id]);
+  });
+
+  test("a cursor whose pending part count is not a count of several is refused", () => {
+    const pending = (parts: unknown) => ({
+      v: 1,
+      pending: [{ id: "AC1", at: "2026-10-15T11:00:00.000Z", hash: "h", parts }],
+    });
+    for (const parts of [0, 1, 2.5, 1001, "2"]) {
+      expect(quoCallsStateSpec.decode(pending(parts))).toBeNull();
+    }
+    expect(quoCallsStateSpec.decode(pending(2))).not.toBeNull();
+    expect(quoCallsStateSpec.decode(pending(1000))).not.toBeNull();
+  });
+
   test("only a few pending calls are read per sync, and each gets its turn", async () => {
     const { fake, source, at, advance } = setup();
     for (let i = 0; i < 14; i++) {
