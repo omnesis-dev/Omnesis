@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
@@ -64,7 +65,7 @@ internal fun AppleSignInButton(onClick: () -> Unit, modifier: Modifier = Modifie
     ) {
         Image(painterResource(R.drawable.apple_sign_in_mark), contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        Text("Sign in with Apple", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.sign_in_with_apple), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
