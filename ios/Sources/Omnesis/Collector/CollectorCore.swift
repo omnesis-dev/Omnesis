@@ -533,32 +533,13 @@ public actor CollectorCore {
             await bufferCount()
         }
 
-        let completedAt: Date?
-        if let errorMessage {
-            completedAt = nil
-            await emitLifecycle(.error(
-                sourceId: source.id,
-                displayName: source.displayName,
-                message: errorMessage
-            ))
-        } else if wasCancelled || outOfTimeUnread || gatewayUnavailable || pass.deliveryStalled {
-            completedAt = nil
-            await emitLifecycle(.idle(sourceId: source.id, displayName: source.displayName))
-        } else {
-            awaitingGateway.remove(source.id)
-            let now = Date()
-            completedAt = now
-            lastSyncAt[source.id] = now
-            let coverage = await source.coverage(afterPass: passCursor)
-            await emitLifecycle(.completed(
-                sourceId: source.id,
-                displayName: source.displayName,
-                records: pass.items,
-                completedAt: now,
-                coverage: coverage
-            ))
-        }
-
+        let completedAt = await publishOutcome(
+            source: source,
+            passCursor: passCursor,
+            items: pass.items,
+            errorMessage: errorMessage,
+            interrupted: wasCancelled || outOfTimeUnread || gatewayUnavailable || pass.deliveryStalled
+        )
         let result = SyncSummary(
             sourceId: source.id,
             batches: pass.batches,
@@ -571,6 +552,38 @@ public actor CollectorCore {
         )
         summary = result
         return result
+    }
+
+    private func publishOutcome(
+        source: any OmnesisSource,
+        passCursor: SyncCursor?,
+        items: Int,
+        errorMessage: String?,
+        interrupted: Bool
+    ) async -> Date? {
+        if let errorMessage {
+            await emitLifecycle(.error(
+                sourceId: source.id,
+                displayName: source.displayName,
+                message: errorMessage
+            ))
+        } else if interrupted {
+            await emitLifecycle(.idle(sourceId: source.id, displayName: source.displayName))
+        } else {
+            awaitingGateway.remove(source.id)
+            let now = Date()
+            lastSyncAt[source.id] = now
+            let coverage = await source.coverage(afterPass: passCursor)
+            await emitLifecycle(.completed(
+                sourceId: source.id,
+                displayName: source.displayName,
+                records: items,
+                completedAt: now,
+                coverage: coverage
+            ))
+            return now
+        }
+        return nil
     }
 
     private func resumeQuiescenceWaitersIfReady() {
