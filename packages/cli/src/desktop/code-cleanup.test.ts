@@ -5,13 +5,17 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
 import { desktopRootIdentity } from "./retirement.js";
 import { writeDesktopActiveRuntime } from "./update-active.js";
 import { writeDesktopUpdateState } from "./update-state.js";
 import { writeDesktopRestoreIntent } from "./restore-intent.js";
 import { DesktopCodeCleanup } from "./code-cleanup.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const roots: string[] = [];
 afterEach(async () => {

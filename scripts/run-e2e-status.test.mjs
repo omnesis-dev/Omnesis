@@ -69,12 +69,17 @@ afterEach(() => {
 });
 
 const readStatus = () => JSON.parse(readFileSync(statusPath, "utf8"));
-const start = () =>
-  launcher.runE2E([], {
-    OMNESIS_E2E_STATUS_FILE: statusPath,
-    OMNESIS_CHECK_PROGRESS_FILE: join(root, "progress.json"),
-    OMNESIS_E2E_WORKERS: "1",
-  });
+// The five-phase lifecycle is a Linux host's: only Linux runs the container phases.
+const start = (platform = "linux") =>
+  launcher.runE2E(
+    [],
+    {
+      OMNESIS_E2E_STATUS_FILE: statusPath,
+      OMNESIS_CHECK_PROGRESS_FILE: join(root, "progress.json"),
+      OMNESIS_E2E_WORKERS: "1",
+    },
+    { platform },
+  );
 async function spawned(count) {
   // Admission and phase transitions use promises without a real subprocess.
   for (let attempt = 0; attempt < 20 && children.length < count; attempt++) await Promise.resolve();
@@ -202,4 +207,27 @@ describe("E2E lifecycle status artifact", () => {
     expect(tickets()).toEqual([]);
     expect(clearInterval).toHaveBeenCalledWith(123);
   });
+
+  test.each(["win32", "darwin"])(
+    "on %s the container phases are named as skipped and only host phases decide the result",
+    async (platform) => {
+      const result = start(platform);
+      await spawned(1);
+      children[0].emit("exit", 7, null);
+      await spawned(2);
+      children[1].emit("exit", 0, null);
+      await expect(result).resolves.toBe(7);
+      expect(children).toHaveLength(2);
+      const skipped = stderr.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith("Skipping "));
+      expect(skipped).toEqual([
+        `Skipping isolated desktop account onboarding: requires linux, this host is ${platform}\n`,
+        `Skipping isolated released collector compatibility: requires linux, this host is ${platform}\n`,
+        `Skipping isolated released gateway compatibility: requires linux, this host is ${platform}\n`,
+      ]);
+      expect(readStatus()).toMatchObject({ state: "failed", exitCode: 7 });
+      expect(tickets()).toEqual([]);
+    },
+  );
 });

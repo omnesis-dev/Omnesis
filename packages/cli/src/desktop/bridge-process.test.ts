@@ -219,7 +219,7 @@ await import(${JSON.stringify(index)});
     });
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath,
-      ["--import", createRequire(import.meta.url).resolve("tsx"), entry],
+      ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, entry],
       { cwd: resolve("."), env, timeout: 20_000, maxBuffer: 1024 * 1024 },
     );
     expect(stdout).toBe("");

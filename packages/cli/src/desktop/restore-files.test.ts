@@ -5,8 +5,12 @@ import { execFileSync } from "node:child_process";
 import { realpath, chmod, link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { readDesktopRestoreFile } from "./restore-files.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 let dir: string, path: string;
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), "omnesis-restore-file-")));
@@ -31,11 +35,8 @@ test("refuses symlink and multiply-linked files without reading another owner pa
   await link(path, alias);
   await expect(readDesktopRestoreFile(path, 128)).rejects.toThrow("private");
 });
-test.skipIf(process.platform === "win32")(
-  "a FIFO cannot block opening before descriptor validation",
-  async () => {
-    const fifo = join(dir, "selected-fifo");
-    execFileSync("mkfifo", ["-m", "600", fifo]);
-    await expect(readDesktopRestoreFile(fifo, 128)).rejects.toThrow("private");
-  },
-);
+test("a FIFO cannot block opening before descriptor validation", async () => {
+  const fifo = join(dir, "selected-fifo");
+  execFileSync("mkfifo", ["-m", "600", fifo]);
+  await expect(readDesktopRestoreFile(fifo, 128)).rejects.toThrow("private");
+});

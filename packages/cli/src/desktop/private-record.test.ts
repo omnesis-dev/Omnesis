@@ -6,11 +6,15 @@ import { constants } from "node:fs";
 import { mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfileForGeneration } from "./generation.js";
 import { readDesktopPrivateRecord, writeDesktopPrivateRecord } from "./private-record.js";
 import { readDesktopRetirement } from "./retirement.js";
 import type { DesktopProfile } from "./environment.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 let root: string;
 let profile: DesktopProfile;
@@ -30,7 +34,7 @@ test("a private regular lifecycle record still reaches its parser", async () => 
   });
 });
 
-test.skipIf(process.platform === "win32").each([
+test.each([
   {
     name: "lifecycle",
     file: "update.json",

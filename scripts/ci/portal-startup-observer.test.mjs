@@ -69,7 +69,7 @@ function failingChild(
   } = {},
 ) {
   const args = [
-    ...(preload ? ["--import", observer] : []),
+    ...(preload ? ["--import", pathToFileURL(observer).href] : []),
     "--input-type=module",
     "--eval",
     'process.send({ready:true,pid:process.pid});process.once("message",()=>{process.stderr.write("fixture startup failed\\n");process.disconnect();process.exitCode=7})',

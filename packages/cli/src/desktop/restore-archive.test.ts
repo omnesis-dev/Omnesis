@@ -24,8 +24,12 @@ import {
   produceEncryptedArtifact,
 } from "@omnesis/core";
 import { pack, type Header } from "tar-stream";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { extractDesktopBackupArchive } from "./restore-archive.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 let root: string;
 let rootKey: string;

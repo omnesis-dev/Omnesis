@@ -4,10 +4,14 @@
 import { mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest, vi } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { planDesktopCurrentApplicationReplacement } from "./update-plan.js";
 import type { DesktopProfile } from "./environment.js";
 import type { DesktopUpdateMetadata } from "./update-plan.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const fixture = vi.hoisted(() => ({
   mode: "home" as "home" | "joined",

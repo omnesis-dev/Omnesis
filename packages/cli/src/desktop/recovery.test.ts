@@ -16,12 +16,16 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
 import { generateInstallRootKey, openRecoveryEnvelope, recoveryEnvelopePath } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { DesktopRecoveryService } from "./recovery.js";
 import { desktopProfile } from "./environment.js";
 import { desktopRootIdentity, writeDesktopRetirement } from "./retirement.js";
 import type { DesktopInstall } from "./bootstrap.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const homes: string[] = [];
 afterEach(async () => {
@@ -85,31 +89,28 @@ test("preparing recovery creates no persistent envelope and uses the existing sc
   });
 });
 
-test.skipIf(process.platform === "win32")(
-  "recovery status refuses a FIFO envelope without waiting for a writer",
-  async () => {
-    const f = await fixture();
-    const path = recoveryEnvelopePath(f.profile.configDir);
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    execFileSync("mkfifo", ["-m", "600", path]);
-    let neededWriter = false;
-    let writer: Promise<void> | undefined;
-    // Release a regressed blocking open so the fixture can drain it before cleanup.
-    const rescue = setTimeout(() => {
-      neededWriter = true;
-      writer = open(path, constants.O_RDWR | constants.O_NONBLOCK).then((file) => file.close());
-    }, 2_000);
-    try {
-      await expect(f.service.status(signal())).rejects.toThrow(
-        "The recovery envelope must be a private file owned by you",
-      );
-      expect(neededWriter).toBe(false);
-    } finally {
-      clearTimeout(rescue);
-      await writer;
-    }
-  },
-);
+test("recovery status refuses a FIFO envelope without waiting for a writer", async () => {
+  const f = await fixture();
+  const path = recoveryEnvelopePath(f.profile.configDir);
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  execFileSync("mkfifo", ["-m", "600", path]);
+  let neededWriter = false;
+  let writer: Promise<void> | undefined;
+  // Release a regressed blocking open so the fixture can drain it before cleanup.
+  const rescue = setTimeout(() => {
+    neededWriter = true;
+    writer = open(path, constants.O_RDWR | constants.O_NONBLOCK).then((file) => file.close());
+  }, 2_000);
+  try {
+    await expect(f.service.status(signal())).rejects.toThrow(
+      "The recovery envelope must be a private file owned by you",
+    );
+    expect(neededWriter).toBe(false);
+  } finally {
+    clearTimeout(rescue);
+    await writer;
+  }
+});
 
 test("explicit commit writes only the existing-format sealed envelope with private permissions", async () => {
   const f = await fixture();

@@ -15,7 +15,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test as vitestTest } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { DesktopCoordinator } from "./coordinator.js";
 import { DesktopInteractionBroker } from "./protocol.js";
@@ -46,6 +47,9 @@ import {
   type DesktopSnapshotCleanupReceipt,
 } from "./snapshot-retention-record.js";
 import { desktopSnapshotStagingPath, writeDesktopSnapshotOwner } from "./snapshot-owner.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 const homes: string[] = [];
 const signal = () => new AbortController().signal;

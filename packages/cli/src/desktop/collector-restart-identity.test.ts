@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test as vitestTest, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   generation: vi.fn(),
   authority: vi.fn(),
@@ -21,7 +21,12 @@ vi.mock("@omnesis/core", async (original) => ({
   storageEncryptionRequired: mocks.storage,
 }));
 import { tokenFingerprint } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { readDesktopRestartIdentity } from "./collector-restart-identity.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
+
 const profile = {
   configDir: "/example/owned-desktop",
   instance: "desktop-0123456789abcdef",

@@ -442,6 +442,19 @@ export function buildE2EPhases(vitestEntry, args, workerArgs) {
   ];
 }
 
+/**
+ * Container phases mount this checkout and its installed native modules into a
+ * Linux image, so they need a Linux host with a local Linux Docker daemon. On
+ * any other host the launcher names each one as skipped rather than running it.
+ */
+const CONTAINER_PHASE_PLATFORMS = ["linux"];
+
+/** Why this host cannot run a phase, or undefined when it can. */
+export function unsupportedPhaseReason(phase, platform = process.platform) {
+  if (!phase.platforms || phase.platforms.includes(platform)) return undefined;
+  return `requires ${phase.platforms.join(" or ")}, this host is ${platform}`;
+}
+
 /** Account onboarding owns DNS/trust only inside its admitted isolated container. */
 export function accountContainerPhases(phases, args, env = process.env) {
   if (env.OMNESIS_DESKTOP_ACCOUNT_CONTAINER_NONCE || requestsVitestInformation(args)) return phases;
@@ -466,6 +479,7 @@ export function accountContainerPhases(phases, args, env = process.env) {
           {
             label: "isolated desktop account onboarding",
             container: true,
+            platforms: CONTAINER_PHASE_PLATFORMS,
             args: [
               join(dirname(fileURLToPath(import.meta.url)), "desktop/test-account-container.mjs"),
             ],
@@ -521,6 +535,7 @@ export function releasedPeerContainerPhases(phases, args, env = process.env) {
     ...selected.map((cohort) => ({
       label: cohort.label,
       container: true,
+      platforms: CONTAINER_PHASE_PLATFORMS,
       args: [
         join(dirname(fileURLToPath(import.meta.url)), "desktop/test-released-peer-container.mjs"),
         ...cohort.arguments,
@@ -587,7 +602,11 @@ export function parseLauncherArgs(args, env = {}) {
   return { who, json, statusFile, vitestArgs };
 }
 
-export async function runE2E(args = process.argv.slice(2), env = process.env) {
+export async function runE2E(
+  args = process.argv.slice(2),
+  env = process.env,
+  { platform = process.platform } = {},
+) {
   const options = parseLauncherArgs(args, env);
   args = options.vitestArgs;
   if (options.who) {
@@ -690,6 +709,11 @@ export async function runE2E(args = process.argv.slice(2), env = process.env) {
     let exitCode = 0;
     for (const phase of phases) {
       validate();
+      const unsupported = unsupportedPhaseReason(phase, platform);
+      if (unsupported) {
+        process.stderr.write(`Skipping ${phase.label}: ${unsupported}\n`);
+        continue;
+      }
       update({ state: "running", phase: phase.label, phaseStartedAt: Date.now() });
       process.stderr.write(`Running ${phase.label}\n`);
       const [entry, command, ...testArgs] = phase.args;

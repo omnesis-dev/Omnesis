@@ -6,8 +6,9 @@ import { realpath, mkdtemp, mkdir, rm, writeFile, readFile, stat } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pack } from "tar-stream";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test as vitestTest, vi } from "vitest";
 import { generateInstallRootKey, readPackageVersion } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
 import { desktopRootIdentity } from "./retirement.js";
@@ -19,6 +20,9 @@ import {
 import { buildDesktopRestorePublication } from "./restore-publication.js";
 import { desktopRestoreExpandedBytes } from "./restore-capacity.js";
 import type { DesktopRestoreFileSelection } from "./restore-imports.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 // These tests exercise transport, capability consumption, and rollback orchestration.
 // SQLCipher reconstruction and native identity preservation have separate real-addon tests.

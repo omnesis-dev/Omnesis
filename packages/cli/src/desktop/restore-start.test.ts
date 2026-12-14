@@ -5,8 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { realpath, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, expect, test as vitestTest, vi } from "vitest";
 import { CAPABILITY_ROLES } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { acquireDesktopRuntimeLeases } from "./runtime-leases.js";
 import { createDesktopUpdateSnapshot, desktopUpdateSnapshotPath } from "./update-snapshot.js";
@@ -19,6 +20,9 @@ import {
 import { verifyDesktopRestoreActivation } from "./restore-activation.js";
 import { startCommittedDesktopRestore } from "./restore-start.js";
 import type { CoordinatorDependencies } from "./coordinator-runtime.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 const seams = vi.hoisted(() => ({ captureKey: "1".repeat(64) }));
 vi.mock("./restore-protection.js", () => ({
   DesktopRestoreProtection: class {

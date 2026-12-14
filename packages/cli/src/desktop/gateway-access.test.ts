@@ -6,10 +6,14 @@ import { createServer, type Server } from "node:https";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it as vitestIt } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile } from "./environment.js";
 import { readDesktopConnection, requestDesktopGateway } from "./gateway-access.js";
 import { prepareDesktopRuntime, readDesktopRuntime } from "./runtime-state.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const it = vitestIt.runIf(desktopRuntimeHost);
 
 const roots: string[] = [];
 const servers: Server[] = [];

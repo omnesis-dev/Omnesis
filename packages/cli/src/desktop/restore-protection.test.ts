@@ -4,7 +4,7 @@
 import { realpath, mkdtemp, mkdir, rm, writeFile, readFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, expect, test as vitestTest, vi } from "vitest";
 import {
   generateInstallRootKey,
   renderSecureMarker,
@@ -12,12 +12,16 @@ import {
   type CreateSecretStoreOptions,
   type InstallRootKeyState,
 } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopJournalPath } from "./profile.js";
 import {
   DesktopRestoreProtection,
   type DesktopRestoreProtectionDependencies,
 } from "./restore-protection.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 let dir: string, profile: DesktopProfile, key: string;
 let dependencies: DesktopRestoreProtectionDependencies;
 const signal = new AbortController().signal;

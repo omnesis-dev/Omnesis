@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, access, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test as vitestTest, vi } from "vitest";
 import { resolveSubprocessEntry, spawnOwnedChildProcess } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import { desktopEnvironment, desktopProfile } from "./environment.js";
 import { desktopRootIdentity } from "./retirement.js";
@@ -23,6 +24,9 @@ import {
 import { desktopSnapshotCleanupBinding } from "./snapshot-retention-request.js";
 import { runDesktopSnapshotGcPhaseOne } from "./snapshot-retention-phase-one.js";
 import { readDesktopSnapshotRetention } from "./snapshot-retention-record.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 const homes: string[] = [];
 const signal = () => new AbortController().signal;
 afterEach(async () => {

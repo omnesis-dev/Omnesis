@@ -8,7 +8,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test as vitestTest } from "vitest";
 import { loadManifest, type GgufCatalogEntry } from "@omnesis/core";
 import { SCOPE_ADMIN, SCOPE_READ } from "@omnesis/types";
 import { createDatabase } from "@omnesis/gateway/src/db.js";
@@ -23,8 +23,12 @@ import {
   StoragePressureManager,
 } from "@omnesis/gateway/src/storage/pressure.js";
 import { assertStorageVolumeGrowth } from "@omnesis/gateway/src/storage/volumes.js";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopSearchModel } from "./search-model.js";
 import { desktopProfile, desktopJournalPath, recommendDesktopResources } from "./profile.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 
 // This composes configured-home download policy, not bootstrap or native inference.
 const bytes = Buffer.alloc(32 * 1024, "Invented artifact bytes; not model weights. ");

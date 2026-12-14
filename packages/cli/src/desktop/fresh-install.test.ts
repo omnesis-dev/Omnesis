@@ -5,8 +5,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, expect, test as vitestTest, vi } from "vitest";
 import { atomicWriteFile } from "@omnesis/core";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { desktopProfile, type DesktopProfile } from "./environment.js";
 import { desktopGenerationPath } from "./generation.js";
 import {
@@ -19,6 +20,9 @@ import { writeDesktopPrivateRecord } from "./private-record.js";
 import { withDesktopPublication } from "./publication.js";
 import { DesktopFreshInstallService } from "./fresh-install.js";
 import { resumeRetiredDesktop } from "./removal.js";
+
+// Desktop runtime suite: reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+const test = vitestTest.runIf(desktopRuntimeHost);
 let home: string, profile: DesktopProfile;
 const signal = () => new AbortController().signal;
 beforeEach(async () => {

@@ -31,6 +31,7 @@ import {
   isolatedE2EPhases,
   parseLauncherArgs,
   selectE2EWorkers,
+  unsupportedPhaseReason,
   waitForChild,
 } from "./run-e2e.mjs";
 
@@ -882,6 +883,29 @@ test("account onboarding runs in a container phase instead of silently skipping 
       .filter((phase) => !phase.container)
       .every((phase) => phase.args.includes(`--exclude=${file}`)),
   ).toBe(true);
+});
+
+test("container phases declare Linux and are named as skipped on any other host", () => {
+  const phases = isolatedE2EPhases(buildE2EPhases("/vitest.mjs", [], []), [], {});
+  const containers = phases.filter((phase) => phase.container);
+  expect(containers.map(({ label }) => label)).toEqual([
+    "isolated desktop account onboarding",
+    "isolated released collector compatibility",
+    "isolated released gateway compatibility",
+  ]);
+  for (const phase of containers) {
+    expect(phase.platforms).toEqual(["linux"]);
+    expect(unsupportedPhaseReason(phase, "linux")).toBeUndefined();
+    expect(unsupportedPhaseReason(phase, "win32")).toBe("requires linux, this host is win32");
+    expect(unsupportedPhaseReason(phase, "darwin")).toBe("requires linux, this host is darwin");
+  }
+  // Host phases still exclude the container-owned files, so no host runs them unisolated.
+  for (const phase of phases.filter((phase) => !phase.container)) {
+    expect(unsupportedPhaseReason(phase, "win32")).toBeUndefined();
+    expect(phase.args).toContain(
+      "--exclude=packages/collector/src/e2e/desktop-account.e2e.test.ts",
+    );
+  }
 });
 
 describe("released collector isolated dispatch", () => {
