@@ -854,9 +854,13 @@ button.account-columns:focus-visible {
 button.account-columns[aria-expanded="true"] .account-chevron {
   transform: rotate(180deg);
 }
+/* The hint floats over whatever follows the account row, often another decision's
+   Change button. It only informs: the trigger it describes announces it and the
+   account's details repeat it, so it never takes the pointer from what lies under it. */
 .account-hint {
   position: absolute;
   z-index: 2;
+  pointer-events: none;
   inset-inline-end: 12px;
   top: calc(100% - 12px);
   max-width: min(36ch, 90%);

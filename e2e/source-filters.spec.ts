@@ -376,7 +376,19 @@ test("owner reviews mixed source filters, copies independently and keeps a stale
     .locator(".guided-overview-decision")
     .filter({ has: page.getByRole("heading", { name: "Direct data", exact: true }) });
   await expect(directData.getByRole("button")).toHaveText(["Change"]);
-  await directData.getByRole("button", { name: "Change", exact: true }).click();
+  // The Answer account's hint about its hidden records opens over the decision below it. It only
+  // informs, so the Change button it overlaps stays the target of a click while it is shown.
+  await page.locator(".account-info").hover();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  const change = directData.getByRole("button", { name: "Change", exact: true });
+  expect(
+    await change.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return Boolean(top && button.contains(top));
+    }),
+  ).toBe(true);
+  await change.click();
   await expect(
     page.getByRole("radio", { name: "Choose different sources", exact: true }),
   ).toBeChecked();
