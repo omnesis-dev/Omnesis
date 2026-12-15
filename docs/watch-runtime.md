@@ -263,19 +263,68 @@ through the ordinary compile path:
 
 - The stored definition keeps running until the replacement parses, validates
   against the ontology evaluation reads, has an item node, and leaves what a
-  wake may carry as it was. Any other ending leaves the watch as it stood.
-- Each watch is attempted once per set of item declarations. Every ending —
-  upgraded, unchanged, failed, not recompilable — is recorded, and a recorded
-  attempt is not repeated.
+  wake may carry as it was. It must also be usable as it stands: every source
+  its item nodes read must still be covered (below) when it is installed, and
+  every source a replaced document node read must still be read by a document
+  or item node. Any other ending leaves the watch as it stood.
+- Each watch is attempted once per set of item declarations and last plain
+  write (below). Every ending — upgraded, unchanged, failed, not recompilable —
+  is recorded, and a recorded attempt is not repeated.
 - One compile runs at a time. The task looks every minute while there is work
   and every ten when there is none, and first looks two minutes after boot.
 - The watch keeps its id, name, status, delivery, firings, trace and cursor.
-  State held by the old plan's nodes is cleared with the swap, and the cursor
-  does not move, so nothing already seen is seen again.
+  A node the replacement keeps unchanged, with every node it reads, keeps its
+  state; every other node's state goes with the swap. A document node the new
+  plan adds starts marked as having fired on every document the watch has
+  already fired on, so a document it spoke about is not spoken about again.
+  The cursor does not move, so nothing already seen is seen again.
 - A watch written by hand has no request to compile from and is left alone.
 
 Each swap is kept as a revision of the definition, with the document it
 replaced.
+
+#### Which sources count as having items
+
+A source type's profile is its grammar, and the gateway keeps the newest any
+collector publishes, whether or not that collector hosts an account of the
+type. So a profile that declares items does not say that the devices writing
+this install's documents do: one account may be synced by a collector on an
+older build, or a replicated source may have a member on each side of an
+upgrade. A watch moved onto items would hear nothing from such a producer.
+
+Everything that decides about an existing watch — whether it is a candidate,
+the key its attempt is recorded under, and what the compiler is offered —
+reads a view of the ontology in which a source type declares items only when
+it is **covered**: it has at least one account (a source of the type the
+gateway has a row for, or one the journal has seen write), and every account
+
+- has had an item declaration read from it by the ledger,
+- has a newest stored document that carries a declaration, and
+- has no producer still writing plain bodies. The journal records, per account
+  and device stream, the last time a body was stored with a declaration and
+  the last time one was stored without one while the type declares items
+  (`item_stream_writes` in `watch.db`). On a stream one device writes (an
+  exclusive source, a source with one member, each device's stream of a
+  partitioned one) a declared body stored after the last plain one is the same
+  device writing items now. On a stream several members write (a replicated or
+  handoff source with more than one member that is not revoked) a declared body
+  says nothing about the member that wrote the plain one, since the lease may
+  simply have moved, so a plain body keeps the account uncovered for seven
+  days.
+
+#### Moving back
+
+A producer can start writing plain bodies after the swap: a member that was
+quiet for longer than the window, a new account or member on an older build, or
+a collector rolled back. When a moved watch's evaluation reaches a document
+created or updated on a source its item nodes read, and that document is stored
+without a declaration, the watch goes back to the definition the swap replaced
+before it evaluates that event. The state is carried across as for the swap, so
+documents the watch already fired on, through items or otherwise, do not fire
+again, and that document and every one after it is heard by the plan that can
+hear it. The move back is kept as a revision with the reason `items-reverted`.
+The last plain write is part of the key an attempt is recorded under, so the
+watch can be moved onto items again once every producer is writing them again.
 
 ## Turning it on
 

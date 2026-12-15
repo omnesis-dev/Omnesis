@@ -55,6 +55,7 @@ import {
   type WatchDefinition,
 } from "@omnesis/watch";
 import { wakesAnAgent } from "./anchors.js";
+import { coveredOntology, itemNodeSources, type ItemCoverage } from "./item-coverage.js";
 import { withFingerprint } from "./definitions.js";
 import { watchSurfaceReading } from "./surface.js";
 import { wakeEvidenceKind } from "./wake-evidence.js";
@@ -145,8 +146,8 @@ export function survivingNodeIds(
  *
  * A surviving node ({@link survivingNodeIds}) keeps every row it has. Every
  * other node's rows go. A document node the new plan has and the old one did
- * not then takes a look, marked as fired, for each document any node of the
- * old plan fired on: it stands where one of those nodes stood, whatever the
+ * not then takes a look, marked as fired, for each document the watch has
+ * fired on: it stands where one of the old plan's nodes stood, whatever the
  * compiler called it this time, and the watch has already spoken about those
  * documents.
  */
@@ -157,12 +158,22 @@ export function carryPlanState(
   next: WatchDefinition,
 ): void {
   const surviving = survivingNodeIds(previous, next);
+  // A document the watch has spoken about, whichever node of whichever plan
+  // spoke: the looks of a document node that fired, and the documents every
+  // firing the runtime reached was reached through — which covers a firing
+  // reached through items, and one made by a plan before the one now running.
   const fired = db
-    .prepare<[string], { doc_id: string; looked_on: number }>(
-      `SELECT doc_id, MAX(looked_on) AS looked_on FROM node_looks
-        WHERE watch_id = ? AND matched = 1 GROUP BY doc_id`,
+    .prepare<[string, string], { doc_id: string; looked_on: number }>(
+      `SELECT doc_id, MAX(looked_on) AS looked_on FROM (
+         SELECT doc_id, looked_on FROM node_looks WHERE watch_id = ? AND matched = 1
+         UNION ALL
+         SELECT ids.value AS doc_id, f.seq AS looked_on
+           FROM watch_firings AS f, json_each(f.document_ids) AS ids
+          WHERE f.watch_id = ? AND f.document_ids IS NOT NULL AND json_valid(f.document_ids)
+            AND COALESCE(f.forced, 0) = 0 AND ids.type = 'text'
+       ) GROUP BY doc_id`,
     )
-    .all(watchId);
+    .all(watchId, watchId);
   const kept = JSON.stringify([...surviving]);
   for (const table of PLAN_STATE_TABLES) {
     if (PLAN_WIDE_TABLES.includes(table)) {
@@ -192,6 +203,96 @@ export const ITEM_REVISION_NOTE =
   "Recompiled from its original request so its condition is asked of each item of a document on its own.";
 
 const ITEM_REVISION_REASON: WatchRevisionReason = "items";
+
+/** What the revision that moves a watch back says, for a surface with no copy of its own. */
+export const ITEM_REVERT_NOTE =
+  "Moved back to reading whole documents, because a device producing one of its sources writes documents without items.";
+
+const ITEM_REVERT_REASON: WatchRevisionReason = "items-reverted";
+
+/**
+ * Put back the plan an item recompile replaced, on the store's own connection
+ * and in one transaction, and return the watch as it now stands.
+ *
+ * For a watch whose running definition is the one an item recompile installed
+ * and nothing else: null, having written nothing, for any other. The plan put
+ * back is the one the recompile kept, stamped with the ontology it is about to
+ * be evaluated against; its document nodes start out knowing every document
+ * the watch has fired on, so a day that fired through one of its messages does
+ * not fire again as a whole. State held by the item plan's nodes goes with
+ * them, a nomination waiting on a judge among it.
+ */
+export function revertItemRevision(
+  deps: {
+    readonly definitions: WatchDefinitionStore;
+    readonly db: EncryptedSqliteDatabase;
+    readonly at: string;
+  },
+  stored: StoredWatch,
+  ontology: Ontology,
+): StoredWatch | null {
+  if (stored.revision?.reason !== ITEM_REVISION_REASON) return null;
+  const record = deps.definitions.revisions(stored.id).at(-1);
+  if (record?.reason !== ITEM_REVISION_REASON) return null;
+  const current = watchDslSchema.safeParse(stored.dsl);
+  const previousDsl = withFingerprint(record.previousDsl, ontology.fingerprint);
+  const previous = watchDslSchema.safeParse(previousDsl);
+  if (!current.success || !previous.success) return null;
+  // Validated so the surface it reads is recorded. A plan that no longer
+  // validates is put back all the same: evaluation pauses it with its
+  // diagnostics, which the owner can see, where the item plan would go quiet.
+  const reading = watchSurfaceReading(previousDsl, ontology);
+  validateWatch(previousDsl, reading);
+  deps.db.transaction(() => {
+    deps.definitions.revise({
+      id: stored.id,
+      dsl: previousDsl,
+      compileRunId: record.previousCompileRunId,
+      reason: ITEM_REVERT_REASON,
+      note: ITEM_REVERT_NOTE,
+      at: deps.at,
+      referenceDigest: reading.digest(),
+      referenceEntries: reading.surfaceEntries(),
+    });
+    carryPlanState(deps.db, stored.id, current.data.watch, previous.data.watch);
+  })();
+  return deps.definitions.get(stored.id);
+}
+
+/**
+ * Whether a compiled plan can stand in for the one it replaces, read against
+ * the covered view of the ontology ({@link coveredOntology}).
+ *
+ * Every source an item node of the plan reads must be one whose producers all
+ * write items, or that node hears nothing from the ones that do not. And every
+ * source the replaced text nodes read must still be read by some node, or the
+ * plan is a quieter watch than the one its owner approved. Null when it can,
+ * else the closed code saying why not.
+ */
+export function itemPlanProblem(
+  previous: WatchDefinition,
+  next: WatchDefinition,
+  view: OntologyReads,
+): string | null {
+  for (const sourceId of itemNodeSources(next)) {
+    if (view.source(sourceId)?.profile.items === undefined) return "uncovered";
+  }
+  const read = new Set<string>();
+  for (const node of next.nodes) {
+    if (node.type !== "source.document_event" && node.type !== "source.document_item") continue;
+    for (const id of sourcesOf(node.filter.source)) read.add(id);
+  }
+  const replaced = new Set(documentNodesThatShouldReadItems(previous, view));
+  for (const node of previous.nodes) {
+    if (!replaced.has(node.id) || node.type !== "source.document_event") continue;
+    if (sourcesOf(node.filter.source).some((id) => !read.has(id))) return "dropped-source";
+  }
+  return null;
+}
+
+function sourcesOf(source: string | readonly string[]): readonly string[] {
+  return typeof source === "string" ? [source] : source;
+}
 
 /**
  * What the compiler is told beyond the request.
@@ -230,6 +331,11 @@ export interface ItemRecompileDeps {
    * plan's state after it was cleared.
    */
   readonly betweenPasses: <T>(work: () => Promise<T>) => Promise<T>;
+  /**
+   * Whether every producer of a source type writes items. Absent, a type's
+   * profile is taken at its word, as storage-only tests do.
+   */
+  readonly coverage?: (sourceType: string) => ItemCoverage;
   readonly now?: () => number;
   readonly faultCooldownMs?: number;
 }
@@ -262,20 +368,26 @@ type Ending =
  * A digest of the item declarations a watch's text nodes would read.
  *
  * The key an attempt is recorded under. It covers the sources those nodes
- * name that declare items, each with its declaration, and nothing else — so
- * it moves when one of those declarations does and holds through every other
- * change to the ontology.
+ * name that declare items, each with its declaration and the last time one of
+ * its producers wrote a plain body, and nothing else — so it moves when one of
+ * those does and holds through every other change to the ontology.
  */
-export function itemSurfaceKey(watch: WatchDefinition, ontology: OntologyReads): string {
+export function itemSurfaceKey(
+  watch: WatchDefinition,
+  ontology: OntologyReads,
+  coverage?: (sourceType: string) => ItemCoverage,
+): string {
   const nodes = new Set(documentNodesThatShouldReadItems(watch, ontology));
   const declarations = new Map<string, unknown>();
   for (const node of watch.nodes) {
     if (!nodes.has(node.id) || node.type !== "source.document_event") continue;
-    const named =
-      typeof node.filter.source === "string" ? [node.filter.source] : node.filter.source;
-    for (const sourceId of named) {
+    for (const sourceId of sourcesOf(node.filter.source)) {
       const items = ontology.source(sourceId)?.profile.items;
-      if (items !== undefined) declarations.set(sourceId, items);
+      if (items === undefined) continue;
+      // With the last plain write beside the declaration, a watch moved back
+      // by one may be attempted again once its sources are covered again.
+      const lastPlainMs = coverage?.(sourceId).lastPlainMs ?? 0;
+      declarations.set(sourceId, lastPlainMs === 0 ? items : { items, lastPlainMs });
     }
   }
   const sorted = [...declarations.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -350,8 +462,9 @@ export class ItemRecompiler {
     if (this.running !== null) return { ...nothing, idle: false };
     if (!this.admitted() || this.now() < this.resumeAtMs) return nothing;
 
-    const ontology = await this.deps.ontology();
-    // The cheap answer first: on an install where no source declares items
+    const coverage = this.coverage();
+    const ontology = this.view(await this.deps.ontology(), coverage);
+    // The cheap answer first: on an install where no source is read by items
     // there is no watch to find, and no definition needs decoding to know it.
     if (!ontology.sourceIds().some((id) => ontology.source(id)?.profile.items !== undefined)) {
       return nothing;
@@ -365,7 +478,7 @@ export class ItemRecompiler {
       if (!parsed.success) continue;
       const watch = parsed.data.watch;
       if (documentNodesThatShouldReadItems(watch, ontology).length === 0) continue;
-      const surfaceKey = itemSurfaceKey(watch, ontology);
+      const surfaceKey = itemSurfaceKey(watch, ontology, coverage);
       if (this.deps.definitions.itemRecompile(stored.id, surfaceKey) !== null) continue;
       const request = recompilableRequest(stored, watch);
       if (request === null) byHand.push({ id: stored.id, name: stored.name, surfaceKey });
@@ -405,6 +518,29 @@ export class ItemRecompiler {
   /** Resolves once no recompile is running. */
   async settled(): Promise<void> {
     while (this.running !== null) await this.running;
+  }
+
+  /** The coverage reader for one look, each source type read at most once. */
+  private coverage(): ((sourceType: string) => ItemCoverage) | undefined {
+    const read = this.deps.coverage;
+    if (read === undefined) return undefined;
+    const seen = new Map<string, ItemCoverage>();
+    return (sourceType) => {
+      let found = seen.get(sourceType);
+      if (found === undefined) {
+        found = read(sourceType);
+        seen.set(sourceType, found);
+      }
+      return found;
+    };
+  }
+
+  /** The ontology as an existing watch is judged against it. */
+  private view(
+    ontology: Ontology,
+    coverage: ((sourceType: string) => ItemCoverage) | undefined,
+  ): Ontology {
+    return coverage === undefined ? ontology : coveredOntology(ontology, coverage);
   }
 
   /** Whether a recompile may be started, or its result installed, right now. */
@@ -550,6 +686,14 @@ export class ItemRecompiler {
         .map((diagnostic) => diagnostic.code);
       return { outcome: "failed", detail: `invalid:${[...new Set(codes)].sort().join(",")}` };
     }
+    // Coverage read again too: a producer may have written a plain body while
+    // the compile ran.
+    const problem = itemPlanProblem(
+      candidate.watch,
+      parsed.data.watch,
+      this.view(ontology, this.coverage()),
+    );
+    if (problem !== null) return { outcome: "failed", detail: problem };
     // The wake record was approved for what a firing may carry. A plan that
     // changed that would have its record replaced at the next reconciliation,
     // which is a decision about the owner's approval and not this one's.

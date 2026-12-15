@@ -23,6 +23,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
+import beeper from "@omnesis/provider-beeper";
 import { documentItemsProblem, type DocumentInput } from "@omnesis/types";
 import {
   promptTextOf,
@@ -69,6 +70,7 @@ import {
   type ChatPlatform,
   type GatewayJson,
 } from "./watch-items-helpers.js";
+import type { DocumentEventProfilePublication } from "@omnesis/source-sdk";
 
 const SLACK = PLATFORMS.slack;
 const BEEPER = PLATFORMS.beeper;
@@ -112,6 +114,23 @@ function expectSameDocument(withItems: DocumentView, without: DocumentView): voi
  */
 const SOON_MS = 5_000;
 
+/** Register an account of a platform's source as hosted by a collector. */
+async function register(
+  collector: PairedCollector,
+  platform: ChatPlatform,
+): Promise<{ errors?: unknown[] }> {
+  const response = await fetch(`${collector.gatewayBase}/devices/sources/bulk-upsert`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${collector.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sources: [{ type: platform.sourceType, accountId: platform.accountId, enabled: true }],
+    }),
+  });
+  const body = (await response.json()) as { errors?: unknown[] };
+  expect(response.ok, JSON.stringify(body)).toBe(true);
+  return body;
+}
+
 describe("a fleet where one collector declares items and one does not", () => {
   let harness: MultiCollectorHarness;
   let oldBox: PairedCollector;
@@ -139,22 +158,6 @@ describe("a fleet where one collector declares items and one does not", () => {
       `/documents/search?q=${encodeURIComponent(phrase)}&limit=10`,
     );
     return (response.results ?? []).map((result) => result.id);
-  }
-
-  async function register(
-    collector: PairedCollector,
-    platform: ChatPlatform,
-  ): Promise<{ errors?: unknown[] }> {
-    const response = await fetch(`${collector.gatewayBase}/devices/sources/bulk-upsert`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${collector.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sources: [{ type: platform.sourceType, accountId: platform.accountId, enabled: true }],
-      }),
-    });
-    const body = (await response.json()) as { errors?: unknown[] };
-    expect(response.ok, JSON.stringify(body)).toBe(true);
-    return body;
   }
 
   /** A message in a chat kept for the purpose, announced: the journal has drained to here. */
@@ -531,7 +534,12 @@ function documentPlan(name: string, source: string, term: string | null): Record
   };
 }
 
-function itemPlan(name: string, term: string, flag?: string): Record<string, unknown> {
+function itemPlan(
+  name: string,
+  term: string,
+  flag?: string,
+  source: string = EXAMPLE.sourceType,
+): Record<string, unknown> {
   return {
     decision: "compile",
     watch: {
@@ -542,7 +550,7 @@ function itemPlan(name: string, term: string, flag?: string): Record<string, unk
           id: "message",
           type: "source.document_item",
           filter: {
-            source: EXAMPLE.sourceType,
+            source,
             ...(flag === undefined ? {} : { flags: { required: [flag] } }),
           },
           recall: { lexical: { terms: [term], match: "token", exact: true } },
@@ -558,6 +566,50 @@ interface RecompileRow {
   watch_id: string;
   outcome: string;
   detail: string | null;
+}
+
+/** Every recompile ending a gateway has recorded. */
+function recompilesIn(watchDb: string): RecompileRow[] {
+  const db = new Database(watchDb, { readonly: true, fileMustExist: true, timeout: 10_000 });
+  try {
+    return db
+      .prepare<[], RecompileRow>("SELECT watch_id, outcome, detail FROM watch_item_recompiles")
+      .all();
+  } finally {
+    db.close();
+  }
+}
+
+/** The reasons of a watch's revisions, oldest first. */
+function revisionReasons(watchDb: string, watchId: string): string[] {
+  const db = new Database(watchDb, { readonly: true, fileMustExist: true, timeout: 10_000 });
+  try {
+    return db
+      .prepare<[string], { reason: string }>(
+        "SELECT reason FROM watch_definition_revisions WHERE watch_id = ? ORDER BY revision",
+      )
+      .all(watchId)
+      .map((row) => row.reason);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Take the recompiler's look now, as its periodic task would in its own time.
+ * Answers the watch whose recompile the look started, or null.
+ */
+async function recompilerLook(json: GatewayJson): Promise<string | null> {
+  const { result } = await json<{ result: unknown }>(
+    "/admin/background/run/watchV2.itemRecompile.tick?timeoutMs=60000",
+    { method: "POST" },
+  );
+  const tick = [result, (result as { value?: unknown } | null)?.value].find(
+    (each): each is { started: string | null } =>
+      typeof each === "object" && each !== null && "started" in each,
+  );
+  if (!tick) throw new Error(`the look answered ${JSON.stringify(result)}`);
+  return tick.started;
 }
 
 describe("a source that starts declaring items", () => {
@@ -607,36 +659,10 @@ describe("a source that starts declaring items", () => {
     return compiled.watch.id;
   }
 
-  /** Every recompile ending the gateway has recorded. */
-  function recompiles(): RecompileRow[] {
-    const db = new Database(watchDb, { readonly: true, fileMustExist: true, timeout: 10_000 });
-    try {
-      return db
-        .prepare<[], RecompileRow>("SELECT watch_id, outcome, detail FROM watch_item_recompiles")
-        .all();
-    } finally {
-      db.close();
-    }
-  }
+  const recompiles = (): RecompileRow[] => recompilesIn(watchDb);
   const endingOf = (watchId: string): RecompileRow | undefined =>
     recompiles().find((row) => row.watch_id === watchId);
-
-  /**
-   * Take the recompiler's look now, as its periodic task would in its own
-   * time. Answers the watch whose recompile the look started, or null.
-   */
-  async function look(): Promise<string | null> {
-    const { result } = await json<{ result: unknown }>(
-      "/admin/background/run/watchV2.itemRecompile.tick?timeoutMs=60000",
-      { method: "POST" },
-    );
-    const tick = [result, (result as { value?: unknown } | null)?.value].find(
-      (each): each is { started: string | null } =>
-        typeof each === "object" && each !== null && "started" in each,
-    );
-    if (!tick) throw new Error(`the look answered ${JSON.stringify(result)}`);
-    return tick.started;
-  }
+  const look = (): Promise<string | null> => recompilerLook(json);
 
   beforeAll(async () => {
     compiler = await startOpenAiServer({
@@ -1005,4 +1031,303 @@ describe("a source that starts declaring items", () => {
       (count) => count === fired + 1,
     );
   }, 180_000);
+});
+
+// ── Producers on both sides of an upgrade ───────────────────────────────────
+
+const BEEPER_KILN = "Tell me when somebody mentions the kiln in my Beeper chats";
+const LINKEDIN: ChatPlatform = { ...BEEPER, accountId: "linkedin" };
+
+describe("a compiled watch follows what every producer of its source writes", () => {
+  let harness: MultiCollectorHarness;
+  let compiler: OpenAiServerHandle;
+  let json: GatewayJson;
+  let watchDb: string;
+  let live: number;
+  /** A collector on the newer build that hosts no account of the source. */
+  let newBuild: PairedCollector;
+  let signalHost: PairedCollector;
+  let linkedinHost: PairedCollector;
+  /** The profiles each build publishes, as `SourceManager` derives them. */
+  let current: DocumentEventProfilePublication[];
+  let older: DocumentEventProfilePublication[];
+  let kiln: string;
+  /** Model requests that carried the gateway's recompile note. */
+  let noted = 0;
+  /** {@link noted} once the recompile had ended. */
+  let compiledWith = 0;
+  const signalChats: Chat[] = [];
+  const linkedinChats: Chat[] = [];
+
+  const client = (collector: PairedCollector): HttpGatewayClient =>
+    new HttpGatewayClient(collector.gatewayBase, collector.token);
+  const push = (collector: PairedCollector, documents: DocumentInput[]): Promise<void> =>
+    client(collector).upsertDocuments(documents);
+  const stored = (platform: ChatPlatform, chat: Chat): string => {
+    const id = documentId(
+      harness.getDbPath(),
+      sourceIdOf(platform),
+      dayExternalId(platform, chat, utcDay(live)),
+    );
+    if (!id) throw new Error(`no stored document for ${chat.name}`);
+    return id;
+  };
+  const dslOf = async (id: string): Promise<string> =>
+    JSON.stringify(
+      (await json<{ watch: { dsl: unknown } }>(`/admin/watch/watches/${id}`)).watch.dsl,
+    );
+  /** The documents of each firing that named no item, in firing order. */
+  const documentFirings = async (): Promise<string[]> =>
+    (await firingsOf(json, kiln))
+      .filter((firing) => !firing.items?.length)
+      .sort((a, b) => a.seq - b.seq)
+      .map((firing) => firing.documents[0]?.id ?? "");
+  const endings = (): RecompileRow[] =>
+    recompilesIn(watchDb).filter((row) => row.watch_id === kiln);
+  async function beeperProfile(): Promise<{ outputRevision: number; items: boolean }> {
+    const { entries } = await json<{
+      entries: { sourceType: string; outputRevision: number; profile: { items?: unknown } }[];
+    }>("/admin/source-document-profiles");
+    const entry = entries.find((each) => each.sourceType === BEEPER.sourceType);
+    if (!entry) throw new Error("no profile for the source");
+    return { outputRevision: entry.outputRevision, items: entry.profile.items !== undefined };
+  }
+
+  /** A chat with one message nobody watches for, delivered by its host. */
+  async function chatOn(
+    host: PairedCollector,
+    platform: ChatPlatform,
+    name: string,
+    at: number,
+    items: boolean,
+  ): Promise<Chat> {
+    const chat = newChat(name, false, [MAYA]);
+    say(chat, MAYA, at, "Shelves are stacked");
+    await push(host, renderDay(platform, chat, utcDay(live), { items }));
+    return chat;
+  }
+
+  /** A message in a chat of its own, which is a document of its own. */
+  async function newMessage(
+    host: PairedCollector,
+    platform: ChatPlatform,
+    name: string,
+    at: number,
+    words: string,
+    items: boolean,
+  ): Promise<{ chat: Chat; message: ChatMessage }> {
+    const chat = newChat(name, false, [JAMIE]);
+    const message = say(chat, JAMIE, at, words);
+    await push(host, renderDay(platform, chat, utcDay(live), { items }));
+    return { chat, message };
+  }
+
+  /** Re-send every chat a host holds, now with items: an upgraded collector's resync. */
+  async function upgrade(host: PairedCollector, platform: ChatPlatform, chats: Chat[]) {
+    for (const chat of chats) await push(host, renderDay(platform, chat, utcDay(live)));
+    await until(
+      `the journal to have read ${sourceIdOf(platform)}'s declarations`,
+      () => ledgerCaughtUp(harness.getDbPath(), watchDb, sourceIdOf(platform)),
+      (caughtUp) => caughtUp,
+    );
+  }
+
+  beforeAll(async () => {
+    compiler = await startOpenAiServer({
+      modelId: "scripted-watch-compiler",
+      respond: (messages) => {
+        const prompt = promptTextOf(messages);
+        if (!prompt.includes(BEEPER_KILN)) return { kind: "text", text: "Nothing to do." };
+        const recompile = prompt.includes(GATEWAY_NOTE);
+        if (recompile) noted += 1;
+        const plan = recompile
+          ? itemPlan("beeper-kiln", "kiln", undefined, BEEPER.sourceType)
+          : documentPlan("beeper-kiln", BEEPER.sourceType, "kiln");
+        return { kind: "text", text: `\`\`\`json\n${JSON.stringify(plan, null, 2)}\n\`\`\`` };
+      },
+    });
+    harness = new MultiCollectorHarness({
+      // Synthetic for the deterministic run of the recompiler's periodic look.
+      extraGatewayEnv: { OMNESIS_EXPERIMENTAL: "1", OMNESIS_SYNTHETIC: "1" },
+      gatewayConfig: {
+        inference: {
+          backends: { "watch-compiler": { type: "http", url: compiler.url } },
+          assignments: { "watch-compiler": `watch-compiler/${compiler.modelId}` },
+        },
+        gateway: {
+          watch: {
+            drainIntervalMs: 250,
+            idleIntervalMs: 250,
+            evaluateIntervalMs: 250,
+            idleEvaluateIntervalMs: 250,
+          },
+        },
+      },
+    });
+    await harness.start();
+    json = (path, init) => harness.json(path, init);
+    watchDb = join(harness.gatewayConfigDir, "watch.db");
+    await json("/admin/lab/watches", { method: "PUT", body: JSON.stringify({ enabled: true }) });
+    newBuild = await harness.addCollector({ name: "new-build", hostableSourceTypes: ["beeper"] });
+    signalHost = await harness.addCollector({
+      name: "signal-host",
+      hostableSourceTypes: ["beeper"],
+    });
+    linkedinHost = await harness.addCollector({
+      name: "linkedin-host",
+      hostableSourceTypes: ["beeper"],
+    });
+    expect((await register(signalHost, BEEPER)).errors ?? []).toEqual([]);
+    expect((await register(linkedinHost, LINKEDIN)).errors ?? []).toEqual([]);
+
+    // What each build publishes: the newer one the source's real profile, the
+    // older one the same grammar at an earlier revision and without items.
+    const { collectDocumentEventProfiles } = await import("../source-manager.js");
+    current = collectDocumentEventProfiles([beeper]);
+    expect(current).toHaveLength(1);
+    expect(current[0]?.outputRevision).toBe(2);
+    expect(current[0]?.profile).toHaveProperty("items");
+    older = current.map(({ profile, ...entry }) => {
+      const { items: _items, ...plain } = profile;
+      return { ...entry, outputRevision: 1, profile: plain };
+    });
+    // The older build publishes first, the newer one after it.
+    await client(signalHost).setDocumentEventProfiles(older);
+    await client(newBuild).setDocumentEventProfiles(current);
+    live = liveWindowStart();
+  }, 300_000);
+
+  afterAll(async () => {
+    await harness?.destroy();
+    await compiler?.close();
+  }, 60_000);
+
+  test("a newer collector that hosts nothing makes the grammar declare items, and the watch stays on documents", async () => {
+    expect(await beeperProfile()).toEqual({ outputRevision: 2, items: true });
+    signalChats.push(await chatOn(signalHost, BEEPER, "Example Studio", live + MINUTE_MS, false));
+    linkedinChats.push(
+      await chatOn(linkedinHost, LINKEDIN, "Example Office", live + 2 * MINUTE_MS, false),
+    );
+
+    const compiled = await json<{ compiled: boolean; watch: { id: string } }>(
+      "/admin/watch/compile",
+      { method: "POST", body: JSON.stringify({ request: BEEPER_KILN }) },
+    );
+    expect(compiled.compiled).toBe(true);
+    kiln = compiled.watch.id;
+    expect(await dslOf(kiln)).toContain("source.document_event");
+
+    const first = await newMessage(
+      signalHost,
+      BEEPER,
+      "Maya Reeves",
+      live + 3 * MINUTE_MS,
+      "The kiln is loaded for tonight",
+      false,
+    );
+    signalChats.push(first.chat);
+    await until("the watch to fire on the day", documentFirings, (found) => found.length === 1);
+    expect(await documentFirings()).toEqual([stored(BEEPER, first.chat)]);
+
+    expect(await recompilerLook(json)).toBeNull();
+    // The older build publishing again changes nothing: the newer grammar stays.
+    await client(signalHost).setDocumentEventProfiles(older);
+    expect(await beeperProfile()).toEqual({ outputRevision: 2, items: true });
+    expect(await recompilerLook(json)).toBeNull();
+    expect(endings()).toEqual([]);
+    expect(noted).toBe(0);
+    await awaitEvaluated(json, kiln);
+    expect(await documentFirings()).toHaveLength(1);
+  }, 240_000);
+
+  test("with one account writing items and the other plain days, the watch stays on documents", async () => {
+    await upgrade(signalHost, BEEPER, signalChats);
+    const next = await newMessage(
+      signalHost,
+      BEEPER,
+      "Example Annex",
+      live + 10 * MINUTE_MS,
+      "Is the kiln cool yet",
+      true,
+    );
+    signalChats.push(next.chat);
+    await until("the watch to fire on the new day", documentFirings, (found) => found.length === 2);
+    await awaitEvaluated(json, kiln);
+    expect(await documentFirings()).toEqual([
+      stored(BEEPER, signalChats[1] as Chat),
+      stored(BEEPER, next.chat),
+    ]);
+
+    expect(await recompilerLook(json)).toBeNull();
+    expect(endings()).toEqual([]);
+    expect(noted).toBe(0);
+    expect(await dslOf(kiln)).toContain("source.document_event");
+  }, 240_000);
+
+  test("once every account writes items the watch is moved onto messages, and the next message fires once", async () => {
+    await upgrade(linkedinHost, LINKEDIN, linkedinChats);
+    await awaitEvaluated(json, kiln);
+    await until(
+      "the watch to have its ending",
+      async () => {
+        await recompilerLook(json);
+        return endings();
+      },
+      (rows) => rows.length > 0,
+      240_000,
+    );
+    expect(endings()).toEqual([expect.objectContaining({ outcome: "upgraded" })]);
+    expect(await dslOf(kiln)).toContain("source.document_item");
+    expect(revisionReasons(watchDb, kiln)).toEqual(["items"]);
+    // One compile, which may take the model more than one turn.
+    expect(noted).toBeGreaterThanOrEqual(1);
+    compiledWith = noted;
+
+    const office = linkedinChats[0] as Chat;
+    const message = say(office, JAMIE, live + 20 * MINUTE_MS, "The kiln door sticks again");
+    await push(linkedinHost, renderDay(LINKEDIN, office, utcDay(live)));
+    await awaitFiredItems(json, kiln, [LINKEDIN.itemId(office, message)], "the first message");
+    await awaitEvaluated(json, kiln);
+    expect(await firedItemIds(json, kiln)).toEqual([LINKEDIN.itemId(office, message)]);
+    expect(await documentFirings()).toHaveLength(2);
+  }, 420_000);
+
+  test("a producer that writes plain days again moves the watch back at the first one, which fires once", async () => {
+    const heard = await firedItemIds(json, kiln);
+    const back = await newMessage(
+      linkedinHost,
+      LINKEDIN,
+      "Example Pottery",
+      live + 30 * MINUTE_MS,
+      "The kiln needs a new element",
+      false,
+    );
+    await until("the watch to fire on the plain day", documentFirings, (found) => found.length > 2);
+    await awaitEvaluated(json, kiln);
+    expect((await documentFirings()).slice(2)).toEqual([stored(LINKEDIN, back.chat)]);
+    expect(await dslOf(kiln)).toContain("source.document_event");
+    expect(revisionReasons(watchDb, kiln)).toEqual(["items", "items-reverted"]);
+    expect(await watchStatus(json, kiln)).toBe("active");
+
+    const after = await newMessage(
+      linkedinHost,
+      LINKEDIN,
+      "Example Crew",
+      live + 31 * MINUTE_MS,
+      "Who fixed the kiln last time",
+      false,
+    );
+    await until("the watch to fire on the next day", documentFirings, (found) => found.length > 3);
+    await awaitEvaluated(json, kiln);
+    expect((await documentFirings()).slice(2)).toEqual([
+      stored(LINKEDIN, back.chat),
+      stored(LINKEDIN, after.chat),
+    ]);
+    expect(await firedItemIds(json, kiln)).toEqual(heard);
+
+    // The account still writes plain days, so the watch is not moved again.
+    expect(await recompilerLook(json)).toBeNull();
+    expect(endings()).toHaveLength(1);
+    expect(noted).toBe(compiledWith);
+  }, 240_000);
 });

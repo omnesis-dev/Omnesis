@@ -533,11 +533,64 @@ describe("a body that arrives with no item declaration", () => {
     const batch = new ItemJournalBatch(db, store, () => NOW);
     expect(batch.cost(facts().docId), "an undeclared body was priced as work").toBe(0);
     expect(batch.readDocument(facts(), LIVE)).toEqual({ events: [], silent: 0 });
-    expect(batch.dirty, "the ledger was written for a body that said nothing").toBe(false);
+    const writes = batch.writes();
+    expect(writes.ledgerItems, "the ledger was written for a body that said nothing").toEqual([]);
+    expect(writes.forgottenLedgerItems).toEqual([]);
+    expect(writes.ledgerDocuments.size).toBe(0);
     expect(store.ledgerItemsOfDocument(facts().docId).map((row) => row.itemId)).toEqual([
       "m-1",
       "m-2",
     ]);
+  });
+
+  it("is a statement about its producer: the plain write is recorded for its stream", () => {
+    send([MORNING, INVOICE]);
+    read(CREATED);
+    expect(store.itemProducers(facts().sourceId)).toEqual({
+      declared: true,
+      streams: [
+        {
+          sourceId: facts().sourceId,
+          streamId: facts().streamId,
+          lastDeclaredMs: NOW,
+          lastPlainMs: null,
+        },
+      ],
+    });
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+
+    const batch = new ItemJournalBatch(db, store, () => NOW);
+    batch.readDocument(facts(), { ...LIVE, capturedAtMs: NOW + 60_000 });
+    expect(batch.writes().streamWrites).toEqual([
+      {
+        sourceId: facts().sourceId,
+        streamId: facts().streamId,
+        lastDeclaredMs: null,
+        lastPlainMs: NOW + 60_000,
+      },
+    ]);
+    store.commit({ events: [], ...batch.writes() });
+    expect(store.itemProducers(facts().sourceId).streams).toEqual([
+      {
+        sourceId: facts().sourceId,
+        streamId: facts().streamId,
+        lastDeclaredMs: NOW,
+        lastPlainMs: NOW + 60_000,
+      },
+    ]);
+
+    // An earlier plain write recorded later never moves the instant back.
+    const late = new ItemJournalBatch(db, store, () => NOW);
+    late.readDocument(facts(), { ...LIVE, capturedAtMs: NOW - 60_000 });
+    store.commit({ events: [], ...late.writes() });
+    expect(store.itemProducers(facts().sourceId).streams[0]?.lastPlainMs).toBe(NOW + 60_000);
+  });
+
+  it("says nothing about the producer of a source whose profile declares no items", () => {
+    send([MORNING, INVOICE, THANKS], { undeclared: true });
+    const batch = new ItemJournalBatch(db, store, () => NOW);
+    batch.readDocument(facts(), { ...CREATED, declaresItems: false });
+    expect(batch.writes().streamWrites).toEqual([]);
   });
 
   it("announces each message once when the declaration returns", () => {

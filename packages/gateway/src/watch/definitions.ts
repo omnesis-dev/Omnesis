@@ -118,10 +118,14 @@ export interface StoredWatch {
  * `items`: the watch read whole documents on a source that declares the items
  * its documents are made of, and was recompiled from its own request so its
  * condition is asked of each item.
+ *
+ * `items-reverted`: a producer of one of the sources the recompiled watch read
+ * by items wrote a document without them, and the plan the recompile replaced
+ * was put back.
  */
-export type WatchRevisionReason = "items";
+export type WatchRevisionReason = "items" | "items-reverted";
 
-export const WATCH_REVISION_REASONS: readonly WatchRevisionReason[] = ["items"];
+export const WATCH_REVISION_REASONS: readonly WatchRevisionReason[] = ["items", "items-reverted"];
 
 /** One rewrite of a stored definition by the gateway, as its owner is shown it. */
 export interface WatchRevision {

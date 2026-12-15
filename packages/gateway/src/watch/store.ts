@@ -46,6 +46,12 @@
  *   `analytics_seen` they outlive a removed source on purpose: the items a
  *   re-added source replays are silent because the ledger still knows them
  *   and still knows when it first heard from the account.
+ * - `item_stream_writes` holds, for each source whose profile declares items
+ *   and each device stream, the last time it stored a body that declared
+ *   items and the last time it stored one that declared none. A profile is a
+ *   source type's grammar; this is what its producers actually wrote, and it
+ *   is what decides whether a watch may read that source by its items
+ *   (`item-coverage.ts`).
  *
  * The file is encrypted with its own storage key when the install has live
  * storage encryption armed. It holds document titles, person ids and analytics
@@ -87,6 +93,20 @@ export interface LedgerStream {
   readonly sourceId: string;
   readonly streamId: string;
   readonly liveSinceMs: number;
+}
+
+/**
+ * What one device stream of a source whose profile declares items stored
+ * lately: when it last stored a body that declared items, and when it last
+ * stored one that declared none — written by a producer on an older build, or
+ * a member that does not declare them. On the gateway's clock; `null` for
+ * never.
+ */
+export interface StreamWrites {
+  readonly sourceId: string;
+  readonly streamId: string;
+  readonly lastDeclaredMs: number | null;
+  readonly lastPlainMs: number | null;
 }
 
 /** The key of a {@link LedgerItem}. */
@@ -205,6 +225,17 @@ export class WatchJournalStore {
         live_since_ms INTEGER NOT NULL,
         PRIMARY KEY (source_id, stream_id)
       ) WITHOUT ROWID;
+      -- Per source whose profile declares items and per device stream, the
+      -- last time it stored a body that declared items and the last time it
+      -- stored one that declared none: the producer that wrote the second
+      -- does not declare items. Each only ever moves forward.
+      CREATE TABLE IF NOT EXISTS item_stream_writes (
+        source_id TEXT NOT NULL,
+        stream_id TEXT NOT NULL,
+        last_declared_ms INTEGER,
+        last_plain_ms INTEGER,
+        PRIMARY KEY (source_id, stream_id)
+      ) WITHOUT ROWID;
     `);
     return new WatchJournalStore(db);
   }
@@ -233,6 +264,8 @@ export class WatchJournalStore {
     ledgerWholes?: ReadonlyMap<string, string | null>;
     /** Live-since instants to record. One a stream already has is kept. */
     ledgerStreams?: readonly LedgerStream[];
+    /** What streams of sources that declare items stored; the later instants are kept. */
+    streamWrites?: readonly StreamWrites[];
   }): void {
     const insertEvent = this.db.prepare<[string, string, string, string]>(
       `INSERT INTO watch_events (kind, occurred_at, observed_at, payload) VALUES (?, ?, ?, ?)`,
@@ -277,6 +310,16 @@ export class WatchJournalStore {
          ON CONFLICT(source_id, stream_id) DO NOTHING`,
     );
 
+    const putStreamWrites = this.db.prepare<[string, string, number | null, number | null]>(
+      `INSERT INTO item_stream_writes (source_id, stream_id, last_declared_ms, last_plain_ms)
+       VALUES (?, ?, ?, ?)
+         ON CONFLICT(source_id, stream_id) DO UPDATE SET
+           last_declared_ms = MAX(COALESCE(last_declared_ms, excluded.last_declared_ms),
+                                  COALESCE(excluded.last_declared_ms, last_declared_ms)),
+           last_plain_ms = MAX(COALESCE(last_plain_ms, excluded.last_plain_ms),
+                               COALESCE(excluded.last_plain_ms, last_plain_ms))`,
+    );
+
     this.db.transaction(() => {
       for (const event of batch.events) {
         insertEvent.run(
@@ -312,6 +355,14 @@ export class WatchJournalStore {
       }
       for (const stream of batch.ledgerStreams ?? []) {
         putLedgerStream.run(stream.sourceId, stream.streamId, stream.liveSinceMs);
+      }
+      for (const writes of batch.streamWrites ?? []) {
+        putStreamWrites.run(
+          writes.sourceId,
+          writes.streamId,
+          writes.lastDeclaredMs,
+          writes.lastPlainMs,
+        );
       }
     })();
   }
@@ -521,6 +572,52 @@ export class WatchJournalStore {
         "SELECT live_since_ms FROM item_ledger_streams WHERE source_id = ? AND stream_id = ?",
       )
       .get(sourceId, streamId)?.live_since_ms;
+  }
+
+  /**
+   * The sources of one type the ledger has seen write: read a declaration
+   * from, or recorded a body from. Two range seeks on the primary keys.
+   */
+  itemSourcesOfType(sourceType: string): string[] {
+    const low = `${sourceType}:`;
+    const high = `${sourceType};`;
+    return this.db
+      .prepare<[string, string, string, string], { source_id: string }>(
+        `SELECT source_id FROM item_ledger_streams WHERE source_id >= ? AND source_id < ?
+         UNION
+         SELECT source_id FROM item_stream_writes WHERE source_id >= ? AND source_id < ?`,
+      )
+      .all(low, high, low, high)
+      .map((row) => row.source_id);
+  }
+
+  /**
+   * What the ledger has seen of one source's producers: whether any of its
+   * streams has declared items, and what each stream stored lately.
+   */
+  itemProducers(sourceId: string): { declared: boolean; streams: StreamWrites[] } {
+    const declared =
+      this.db
+        .prepare<[string], { one: number }>(
+          "SELECT 1 AS one FROM item_ledger_streams WHERE source_id = ? LIMIT 1",
+        )
+        .get(sourceId) !== undefined;
+    const streams = this.db
+      .prepare<
+        [string],
+        { stream_id: string; last_declared_ms: number | null; last_plain_ms: number | null }
+      >(
+        `SELECT stream_id, last_declared_ms, last_plain_ms FROM item_stream_writes
+          WHERE source_id = ? ORDER BY stream_id`,
+      )
+      .all(sourceId)
+      .map((row) => ({
+        sourceId,
+        streamId: row.stream_id,
+        lastDeclaredMs: row.last_declared_ms,
+        lastPlainMs: row.last_plain_ms,
+      }));
+    return { declared, streams };
   }
 
   /**

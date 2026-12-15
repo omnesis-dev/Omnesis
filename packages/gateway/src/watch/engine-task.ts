@@ -64,6 +64,8 @@ import { LiveRecall } from "./recall.js";
 import { WatchTraceStore } from "./traces.js";
 import { readWatchDocumentText } from "./document-text.js";
 import { readWatchItemText, readWatchItemWords, type ItemWordsRequest } from "./item-text.js";
+import { firstPlainWrite } from "./item-coverage.js";
+import { revertItemRevision } from "./item-recompile.js";
 import { WriteLease } from "./write-lease.js";
 import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
@@ -536,6 +538,21 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     definitions,
     traces,
     writes: options.writes,
+    itemFallback: {
+      firstPlainWrite: (watch, events) => firstPlainWrite(options.ontologyDb, watch, events),
+      // On the definitions' own connection, where the runtime's state also
+      // lives, so the plan and the state it carries change in one transaction.
+      revert: (stored, ontology) =>
+        options.writes.run(() =>
+          Promise.resolve(
+            revertItemRevision(
+              { definitions, db: adminDb, at: new Date().toISOString() },
+              stored,
+              ontology,
+            ),
+          ),
+        ),
+    },
     analytics,
     judge,
     documentText:

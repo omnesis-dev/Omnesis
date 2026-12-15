@@ -114,6 +114,7 @@ import type {
   LedgerItem,
   LedgerItemKey,
   LedgerStream,
+  StreamWrites,
 } from "./store.js";
 
 /**
@@ -225,6 +226,8 @@ export class ItemJournalBatch {
   /** Live-since instants by stream; those in `adopted` are this drain's to record. */
   private readonly streams = new Map<string, number>();
   private readonly adopted: LedgerStream[] = [];
+  /** What streams of sources that declare items stored in this drain. */
+  private readonly streamWrites = new Map<string, StreamWrites>();
   /** Documents already read in this drain: a second event about one finds nothing new. */
   private readonly read = new Set<string>();
   private readonly authors: ItemAuthorResolver;
@@ -249,7 +252,8 @@ export class ItemJournalBatch {
       this.rows.size > 0 ||
       this.documents.size > 0 ||
       this.wholes.size > 0 ||
-      this.adopted.length > 0
+      this.adopted.length > 0 ||
+      this.streamWrites.size > 0
     );
   }
 
@@ -260,6 +264,7 @@ export class ItemJournalBatch {
     ledgerDocuments: Map<string, string | null>;
     ledgerWholes: Map<string, string | null>;
     ledgerStreams: LedgerStream[];
+    streamWrites: StreamWrites[];
   } {
     const ledgerItems: LedgerItem[] = [];
     const forgottenLedgerItems: LedgerItemKey[] = [];
@@ -273,6 +278,7 @@ export class ItemJournalBatch {
       ledgerDocuments: this.documents,
       ledgerWholes: this.wholes,
       ledgerStreams: this.adopted,
+      streamWrites: [...this.streamWrites.values()],
     };
   }
 
@@ -303,9 +309,17 @@ export class ItemJournalBatch {
       if (known === undefined && mode.created && mode.declaresItems) {
         this.documents.set(docId, NO_DECLARATION);
       }
+      // It is a statement about the producer, though. Storage keeps a
+      // declaration while the body it describes is unchanged, so a body that
+      // arrives without one on a source that declares items was written by a
+      // producer that does not declare them.
+      if (mode.declaresItems) this.noteWrite(document, "plain", mode.capturedAtMs);
       return { events, silent };
     }
     if (head.items_hash === known) return { events, silent };
+    // A declaration the ledger has not read: the stream's producer is writing
+    // items now. An unchanged one is a redelivery and says nothing new.
+    this.noteWrite(document, "declared", mode.capturedAtMs);
     this.read.add(docId);
     this.rememberWhole(docId);
     const liveSince = this.liveSince(document.sourceId, document.streamId, mode);
@@ -553,6 +567,21 @@ export class ItemJournalBatch {
       // An unreadable layout places no words; every item reads as wordless.
     }
     return withText;
+  }
+
+  /** Record what a stream of a source that declares items stored, and when. */
+  private noteWrite(document: ItemJournalDocument, kind: "declared" | "plain", atMs: number): void {
+    const key = `${document.sourceId}\u0000${document.streamId}`;
+    const held = this.streamWrites.get(key);
+    const later = (before: number | null | undefined): number =>
+      before === null || before === undefined ? atMs : Math.max(before, atMs);
+    this.streamWrites.set(key, {
+      sourceId: document.sourceId,
+      streamId: document.streamId,
+      lastDeclaredMs:
+        kind === "declared" ? later(held?.lastDeclaredMs) : (held?.lastDeclaredMs ?? null),
+      lastPlainMs: kind === "plain" ? later(held?.lastPlainMs) : (held?.lastPlainMs ?? null),
+    });
   }
 
   private head(docId: string): { items_hash: string; item_count: number } | undefined {
