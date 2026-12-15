@@ -19,7 +19,6 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, test } from "vitest";
-import { createDatabase } from "../db.js";
 import { backfillManyPeople } from "../domain/PeopleResolutionService.js";
 import {
   acceptCollapsedMergeCandidates,
@@ -27,6 +26,7 @@ import {
   findCollapsedMergeCandidates,
   sweepCollapsedMergeCandidates,
 } from "../merge-candidates.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { corpusEmail, seedLargeCorpus, type LargeCorpus } from "./__fixtures__/large-corpus.js";
 
 type Db = Database.Database;
@@ -39,7 +39,7 @@ function twin(options: Parameters<typeof seedLargeCorpus>[1]): {
   corpus: LargeCorpus;
 } {
   const path = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
-  const db = createDatabase(path) as unknown as Db;
+  const db = createFreshTestDatabase(path) as unknown as Db;
   const corpus = seedLargeCorpus(db, options);
   opened.push({ db, path });
   return { db, path, corpus };
