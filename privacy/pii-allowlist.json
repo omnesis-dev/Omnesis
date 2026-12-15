@@ -7405,6 +7405,7 @@
         "evals/universes/e2e-minimal/sources/apple-imessage/messages.json",
         "evals/universes/e2e-minimal/sources/github/threads.json",
         "evals/universes/handoff/cast.json",
+        "evals/universes/oversized-days/cast.json",
         "evals/universes/partitioned/cast.json",
         "evals/universes/replicated/cast.json",
         "evals/universes/replicated/sources/apple-imessage/messages.json"
@@ -8939,6 +8940,7 @@
         "evals/universes/e2e-minimal/sources/notion-databases/databases.json",
         "evals/universes/e2e-minimal/sources/notion-pages/pages.json",
         "evals/universes/handoff/cast.json",
+        "evals/universes/oversized-days/cast.json",
         "evals/universes/partitioned/cast.json",
         "evals/universes/replicated/cast.json",
         "packages/core/src/people-utils.test.ts",
@@ -13929,6 +13931,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "evals/universes/oversized-days/sources/kondo/fake-corpus.json",
         "packages/collector/src/e2e/kondo-sync.e2e.test.ts"
       ],
       "reason": "Invented Kondo fixture for the Kondo synthetic twin, its universes and its end-to-end test (made-up LinkedIn members, greetings, venue and the Kondo tab instruction); fictional, never personal corpus data."
@@ -13938,6 +13941,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "evals/universes/oversized-days/sources/kondo/fake-corpus.json",
         "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
         "packages/providers-synth/kondo/src/index.test.ts"
       ],
@@ -13958,6 +13962,7 @@
       "paths": [
         "evals/universes/default/sources/kondo/fake-corpus.json",
         "evals/universes/e2e-minimal/sources/kondo/fake-corpus.json",
+        "evals/universes/oversized-days/sources/kondo/fake-corpus.json",
         "packages/collector/src/e2e/kondo-sync.e2e.test.ts",
         "packages/providers-synth/kondo/src/index.test.ts"
       ],

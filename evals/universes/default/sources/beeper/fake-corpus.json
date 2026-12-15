@@ -189,18 +189,6 @@
           "replyTo": "album"
         }
       ]
-    },
-    {
-      "id": "!whatsapp-example-inventory:beeper.example",
-      "accountID": "whatsapp",
-      "participants": ["self", "p_dave"],
-      "generated": {
-        "startsAt": "2026-11-08T06:00:00.000Z",
-        "count": 1600,
-        "everySeconds": 30,
-        "from": ["p_dave", "self"],
-        "text": "Gear store count, shelf {n}: ropes checked and coiled, harness buckles inspected, quickdraws sorted by length, chalk restocked, helmets wiped down, and the sign-out sheet for shelf {n} matches what is physically on the shelf as of this count."
-      }
     }
   ],
   "postedLater": [

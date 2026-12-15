@@ -49,19 +49,12 @@ const GROUP_CHAT = "!whatsapp-example-climbing:beeper.example";
 const ALEX_DAY = "!instagram-example-alex:beeper.example:2026-11-15";
 const GROUP_DAY = `${GROUP_CHAT}:2026-11-10`;
 const HIKE_CHAT = "!whatsapp-example-hike:beeper.example";
-const INVENTORY_DAY = "!whatsapp-example-inventory:beeper.example:2026-11-08";
-/**
- * What the WhatsApp source holds: one chat on one day, one on three, and one
- * whose single day is long enough to continue in two further parts.
- */
+/** What the WhatsApp source holds: one chat on one day, and one on three. */
 const WHATSAPP_FIRST_SYNC = [
   GROUP_DAY,
   `${HIKE_CHAT}:2026-11-12`,
   `${HIKE_CHAT}:2026-11-13`,
   `${HIKE_CHAT}:2026-11-14`,
-  INVENTORY_DAY,
-  `${INVENTORY_DAY}#part-2`,
-  `${INVENTORY_DAY}#part-3`,
 ];
 /** What the LinkedIn source holds after its first sync. */
 const FIRST_SYNC = [

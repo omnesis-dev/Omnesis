@@ -15,6 +15,7 @@ const SOURCE_ID = `kondo:${OWNER}`;
 
 const LEO = "thread-example-leo";
 const LEO_DAYS = [`${LEO}:2026-11-12`, `${LEO}:2026-11-13`, `${LEO}:2026-11-14`];
+/** The `oversized-days` universe's one chat holds a single day of 1,600 messages. */
 const AUDIT_DAY = "thread-example-audit:2026-11-07";
 const AUDIT_PARTS = [AUDIT_DAY, `${AUDIT_DAY}#part-2`, `${AUDIT_DAY}#part-3`];
 
@@ -113,7 +114,6 @@ test("runs the real source over the simulated server: chats, labels, archive, la
 
   const first = await cycle(instance, null);
   expect(first.documents.map((d) => d.externalId).sort()).toEqual([
-    ...AUDIT_PARTS,
     ...LEO_DAYS,
     "thread-example-nora:2026-10-02",
     "thread-example-offsite:2026-11-15",
@@ -213,10 +213,11 @@ test("every chat day declares its messages, with authors a one-to-one chat can n
 });
 
 test("a day too long for one document continues in parts that lose no message", async () => {
-  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "oversized-days");
   const { instance } = await createSource();
   const first = await cycle(instance, null);
-  const parts = AUDIT_PARTS.map((id) => first.documents.find((d) => d.externalId === id)!);
+  expect(first.documents.map((d) => d.externalId)).toEqual(AUDIT_PARTS);
+  const parts = first.documents;
 
   expect(parts.map((p) => p.continuation)).toEqual([
     { of: AUDIT_DAY, part: 1, parts: 3 },

@@ -16,16 +16,12 @@ const ACCOUNT = "linkedin";
 const SOURCE_ID = `beeper:${ACCOUNT}`;
 const JANE_CHAT = "!linkedin-example-jane:beeper.example";
 const HIKE = "!whatsapp-example-hike:beeper.example";
-const INVENTORY = "!whatsapp-example-inventory:beeper.example";
 /** Every document the WhatsApp network's first sync emits, newest chat first. */
 const WHATSAPP_FIRST_SYNC = [
   `${HIKE}:2026-11-12`,
   `${HIKE}:2026-11-13`,
   `${HIKE}:2026-11-14`,
   "!whatsapp-example-climbing:beeper.example:2026-11-10",
-  `${INVENTORY}:2026-11-08`,
-  `${INVENTORY}:2026-11-08#part-2`,
-  `${INVENTORY}:2026-11-08#part-3`,
 ];
 
 let configDir: string;
@@ -205,7 +201,7 @@ test("every document of every network declares its items, each id once", async (
     }
     await instance.dispose?.();
   }
-  expect(ids.size).toBeGreaterThan(1600);
+  expect(ids.size).toBeGreaterThan(20);
 });
 
 test("a group over three days: repeated senders, a bot, an edit, a deletion, media, a voice note, replies", async () => {
@@ -279,12 +275,17 @@ test("a group over three days: repeated senders, a bot, an edit, a deletion, med
 });
 
 test("a day too long for one document arrives as three, every message once and whole", async () => {
-  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "default");
+  vi.stubEnv("OMNESIS_SYNTH_UNIVERSE", "oversized-days");
   const { instance } = await createSource("whatsapp");
   const first = await cycle(instance, null);
-  expect(first.documents.map((d) => d.externalId)).toEqual(WHATSAPP_FIRST_SYNC);
-  const parts = first.documents.filter((d) => d.externalId.startsWith(INVENTORY));
-  const base = `${INVENTORY}:2026-11-08`;
+  // The universe's one WhatsApp chat holds a single day of 1,600 messages.
+  const base = "!whatsapp-example-inventory:beeper.example:2026-11-08";
+  expect(first.documents.map((d) => d.externalId)).toEqual([
+    base,
+    `${base}#part-2`,
+    `${base}#part-3`,
+  ]);
+  const parts = first.documents;
   expect(parts.map((d) => d.continuation)).toEqual([
     { of: base, part: 1, parts: 3 },
     { of: base, part: 2, parts: 3 },
@@ -296,6 +297,7 @@ test("a day too long for one document arrives as three, every message once and w
   const numbers: number[] = [];
   for (const doc of parts) {
     expect(documentContinuationProblem(doc.externalId, doc.continuation)).toBeNull();
+    expect(documentItemsProblem(doc.content, doc.items), doc.externalId).toBeNull();
     expect(doc.content.length).toBeLessThanOrEqual(200_000);
     expect(doc.content.startsWith(`# ${doc.title}\n\n**`)).toBe(true);
     for (const item of doc.items!.items) {
