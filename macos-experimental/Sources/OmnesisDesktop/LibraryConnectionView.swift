@@ -8,10 +8,17 @@ import SwiftUI
 /// while it is open; Reconnect is the one action, offered only when the connection is not online.
 struct DesktopLibraryConnectionView: View {
     @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var flow = DesktopLibraryConnectionFlow()
 
     private var online: Bool {
         flow.status?.tunnel?.state == "online"
+    }
+
+    static func openSetup(store: DesktopStore, dismissPage: () -> Void) {
+        // Setup can itself be presenting this page, so selecting the same tab won't pop it.
+        dismissPage()
+        store.destination = .setup
     }
 
     var body: some View {
@@ -58,7 +65,8 @@ struct DesktopLibraryConnectionView: View {
         let context = store.apiContext
         if let status = flow.status, !CloudRelayPresentation.accountLinked(status) {
             DesktopStatusCard(kind: .attention, title: "Your Omnesis account needs you", message: "Open Setup to sign in again.") {
-                Button("Open Setup") { store.destination = .setup }.buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Open Setup") { Self.openSetup(store: store) { dismiss() } }
+                    .buttonStyle(DesktopButtonStyle(primary: true))
             }
         } else if flow.failure != nil || (flow.status != nil && !online) {
             DesktopStatusCard(
