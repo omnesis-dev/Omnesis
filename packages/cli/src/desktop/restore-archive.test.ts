@@ -248,10 +248,14 @@ describe("private desktop backup archive boundary", () => {
     setImmediate(() => controller.abort());
     await expect(pending).rejects.toThrow();
     await expect(stat(opts.destination)).rejects.toMatchObject({ code: "ENOENT" });
-    const stale = extractDesktopBackupArchive(opts);
+    // Observe the rejection before awaiting anything else: the extraction can notice
+    // the unlinked input and reject before this test resumes after `unlink`.
+    const stale = expect(extractDesktopBackupArchive(opts)).rejects.toThrow(
+      "complete supported Omnesis backup",
+    );
     await new Promise<void>((resolve) => setImmediate(resolve));
     await unlink(opts.archivePath);
-    await expect(stale).rejects.toThrow("complete supported Omnesis backup");
+    await stale;
     await expect(stat(opts.destination)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
