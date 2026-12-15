@@ -90,6 +90,7 @@ struct DesktopSearchView: View {
                     }.accessibilityIdentifier("library-search-filters-scroll")
                 }
                 .frame(maxHeight: 112, alignment: .top)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

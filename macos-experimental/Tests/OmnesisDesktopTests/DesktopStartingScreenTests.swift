@@ -84,9 +84,27 @@ final class DesktopStartingScreenTests: XCTestCase {
         XCTAssertFalse(store.showsStartingScreen, "Looking for a library on another computer shows its own choices")
         store.state = DesktopState(phase: .waiting, mode: "home", retired: true)
         XCTAssertFalse(store.showsStartingScreen, "A stopped library says so")
+        store.state = DesktopState(phase: .waiting, mode: "home", pending: "restore")
+        XCTAssertFalse(store.showsStartingScreen, "A pending restore needs its recovery screen")
+        store.state = DesktopState(phase: .waiting, mode: "home", pendingSignIn: "collector")
+        XCTAssertFalse(store.showsStartingScreen, "A waiting sign-in needs its own action")
         store.state = DesktopState(phase: .waiting, mode: "home")
         store.presentSettings = true
         XCTAssertFalse(store.showsStartingScreen)
+    }
+
+    func testReturningUserAlsoGetsHelpDuringALongLocalWait() async throws {
+        let store = store(setUp: true)
+        store.state = DesktopState(phase: .waiting, mode: "home")
+        XCTAssertTrue(store.showsStartingScreen)
+        try await DesktopSnapshotRenderer.render(
+            DesktopStartingView(helpDelay: .zero).environment(store),
+            name: "starting-home-delayed",
+            size: CGSize(width: 1080, height: 740)
+        ) { host in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your library is taking longer to start", in: host))
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("waiting-local-login-items", in: host).isAccessibilityEnabled())
+        }
     }
 
     func testStartingScreenRenders() async throws {
