@@ -1286,6 +1286,22 @@ describe("filter rereads in source status", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  test("an import recorded before records carried a version does not read as syncing", () => {
+    // What a gateway upgraded from a build without source versions holds: the
+    // initial enumeration finished, its version and full read left unknown,
+    // and later incremental syncs record no new enumeration.
+    const id = SourceId(seedSourceWithDocs());
+    db.prepare(
+      "INSERT INTO sync_state (source_id, device_id, last_synced_at) VALUES (?, '', '2027-01-01T00:00:00.000Z') ON CONFLICT(source_id, device_id) DO UPDATE SET last_synced_at = excluded.last_synced_at",
+    ).run(id);
+    db.prepare(
+      `INSERT INTO source_inventories (id, source_id, cursor_row, started_at, first_received_at, observed_at, completed_at)
+                VALUES ('legacy-import', ?, '', '2026-11-01T00:00:00.000Z', 1, 1, 1)`,
+    ).run(id);
+    const service = makeService();
+    expect(service.syncStatusFor(id)?.state).toBe("synced");
+  });
 });
 
 test("a revoked member’s abandoned reread cannot keep its active sibling syncing", () => {
