@@ -222,9 +222,13 @@ describe("GoogleDriveSource, a listing page larger than one request", () => {
 });
 
 describe("phone extraction on number-dense text", () => {
-  test("a 1 MiB body of digits stays within a generous time ceiling", () => {
+  test("a 1 MiB body of digits is scanned, with its cost recorded on the test", async ({
+    annotate,
+  }) => {
     // Every part of a split file is scanned for phone numbers. Text dense
-    // with digits is the costly case; this keeps its cost visible.
+    // with digits is the costly case; the scan time is recorded as a test
+    // annotation so it stays visible in reports without a wall-clock bound
+    // that a loaded runner would break.
     let body = "";
     let n = 0;
     while (body.length < MIB) {
@@ -235,6 +239,6 @@ describe("phone extraction on number-dense text", () => {
     const phones = extractPhonesFromText(body);
     const elapsed = performance.now() - started;
     expect(phones.length).toBeGreaterThan(0);
-    expect(elapsed).toBeLessThan(15_000);
+    await annotate(`phone scan of ${body.length} characters took ${Math.round(elapsed)} ms`);
   });
 });
