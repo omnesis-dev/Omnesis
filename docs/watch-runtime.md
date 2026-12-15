@@ -106,7 +106,9 @@ does not, and the second re-sends the same days with newer bodies. Storage
 drops the declaration it held, because its positions describe a body the
 document no longer has; until one returns the document is served without
 items, and an item's words cannot be read, so a nomination waiting on a judge
-is not judged at stale positions. The ledger keeps its rows for the document
+is not judged at stale positions. Nothing says the item is gone, so an item
+node waits for the words (see "Judging and scoring an item"). The ledger keeps
+its rows for the document
 and journals nothing. When a declaration returns it is compared against those
 rows: an item with the fingerprint the ledger holds announces nothing, one
 whose words changed is `edited`, one the ledger never held follows the rules
@@ -233,12 +235,26 @@ since, or one whose document is waiting for its declaration to return, is not
 judged on words nobody announced. Item and context
 together are capped at 8,000 characters, the same as a document's excerpt.
 
+The reader tells words that are gone from words that cannot be read now. Gone
+is a stored item with other words, or no stored item while the document the
+event names is deleted or declares items that leave it out: the item settles
+as not matching. Not readable now is a document stored without a declaration,
+or a layout that does not place the item: a lexical arm, a score or a judge
+that needs the words parks the item, its look unrecorded, and reads them again
+on later passes, a minute apart at first and an hour apart at most. Once they
+return the item is decided as it would have been on its own event; the journal
+says nothing of an item restored unchanged, so this reading is the only one it
+gets. After seven days without the words it settles as not matching. A waiting
+item does not hold its place in the parked queue: nominations behind it are
+asked again as soon as they are due.
+
 A recall on an item node embeds the item's own words and compares them with
 the query. It needs the embedder at evaluation time: with none assigned, or
 the item's words gone, the score is unavailable and the item is not nominated,
-rather than scored zero. Item scores come from short texts embedded as queries
-and are not on the same scale as a document's chunk scores, so a threshold
-tuned on documents does not carry over.
+rather than scored zero. A score that could not be taken because the words
+cannot be read now waits for them as above. Item scores come from short texts
+embedded as queries and are not on the same scale as a document's chunk
+scores, so a threshold tuned on documents does not carry over.
 
 A pre-flight replay reads and scores items the same way and reports the ones
 whose words are no longer stored as unavailable. A probe does not score item

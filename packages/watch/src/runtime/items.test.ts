@@ -12,13 +12,19 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { watchDslSchema, type WatchDefinition } from "../dsl/schema.js";
 import { Ontology } from "../ontology/snapshot.js";
 import { AnalyticsDatabase } from "../universe/analytics.js";
 import { validateWatch } from "../validator/validate.js";
-import { WatchEngine, type ItemTextEvidence, type ItemTextReader } from "./engine.js";
+import {
+  ITEM_WORDS_UNAVAILABLE,
+  ITEM_WORDS_WAIT_MS,
+  WatchEngine,
+  type ItemTextEvidence,
+  type ItemTextReader,
+} from "./engine.js";
 import {
   ITEM_CONTEXT_NOTE,
   type ItemContextEntry,
@@ -237,10 +243,24 @@ class Words {
 
   forget(fingerprint: string): void {
     this.byFingerprint.delete(fingerprint);
+    this.unreadable.delete(fingerprint);
   }
+
+  /** Make words unreadable for now, as a document stored without its layout leaves them. */
+  hide(fingerprint: string): void {
+    this.unreadable.add(fingerprint);
+  }
+
+  /** Make hidden words readable again. */
+  restore(fingerprint: string): void {
+    this.unreadable.delete(fingerprint);
+  }
+
+  private readonly unreadable = new Set<string>();
 
   readonly read: ItemTextReader = ({ event }) => {
     this.asked.push(event.item.fingerprint);
+    if (this.unreadable.has(event.item.fingerprint)) return ITEM_WORDS_UNAVAILABLE;
     return this.byFingerprint.get(event.item.fingerprint) ?? null;
   };
 }
@@ -1267,6 +1287,208 @@ describe("a judge that does not say yes", () => {
 });
 
 // ---------------------------------------------------------------------------
+
+describe("an item whose words cannot be read for a while", () => {
+  const judged = single({ recall: LEXICAL_INVOICE, judge: ABOUT_INVOICE });
+  const exact = single({ recall: EXACT_INVOICE });
+  const M1 = { sourceId: "chat", streamId: "", itemId: "m1" };
+  const DOWN: JudgeVerdict = {
+    fired: false,
+    output: {},
+    unanswered: { failure: "provider", reason: "no route" },
+  };
+
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-watch-item-words-"));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A store on disk, opened afresh for each pass as a restarted host does. */
+  async function pass<T>(work: (store: WatchStateStore) => Promise<T>): Promise<T> {
+    const store = new WatchStateStore(join(dir, "state.db"));
+    try {
+      return await work(store);
+    } finally {
+      store.close();
+    }
+  }
+
+  it("fires exactly once when the words of an item a judge outage parked return, across a restart", async () => {
+    const words = new Words().set("m1-1", "the invoice");
+    await pass((store) =>
+      run(judged, [message({ seq: 1, id: "m1" })], {
+        words,
+        judge: judgeWith(() => DOWN).judge,
+        store,
+      }),
+    );
+
+    // A replica that declares no items re-sends the day: the words cannot be
+    // placed, but nothing says the message left it.
+    words.hide("m1-1");
+    const up = judgeWith(() => YES);
+    const gap = await pass((store) =>
+      run(judged, [], { words, judge: up.judge, store, timeReachedMs: Date.parse(minute(600)) }),
+    );
+    expect(gap.firings).toEqual([]);
+    expect(up.asked).toEqual([]);
+    await pass((store) => {
+      expect(store.pendingCount(WATCH_ID)).toBe(1);
+      expect(store.itemLook(WATCH_ID, "msg", M1)).toBeNull();
+      return Promise.resolve();
+    });
+
+    // The newer replica restores the message unchanged. The journal says
+    // nothing about an unchanged message, so the retry is what decides it.
+    words.restore("m1-1");
+    const restored = await pass((store) =>
+      run(judged, [], { words, judge: up.judge, store, timeReachedMs: Date.parse(minute(700)) }),
+    );
+    expect(firedItems(restored)).toEqual(["m1"]);
+    expect(restored.firings[0]!.firedAt).toBe(minute(1));
+
+    const after = await pass(async (store) => {
+      expect(store.pendingCount(WATCH_ID)).toBe(0);
+      return run(judged, [message({ seq: 2, id: "m1", at: 1 })], {
+        words,
+        judge: up.judge,
+        store,
+        timeReachedMs: Date.parse(minute(800)),
+      });
+    });
+    expect(after.firings).toEqual([]);
+  });
+
+  it("settles as not matching when the item turns out to be gone, and never fires", async () => {
+    const words = new Words().set("m1-1", "the invoice");
+    await pass((store) =>
+      run(judged, [message({ seq: 1, id: "m1" })], {
+        words,
+        judge: judgeWith(() => DOWN).judge,
+        store,
+      }),
+    );
+    words.hide("m1-1");
+    const up = judgeWith(() => YES);
+    await pass((store) =>
+      run(judged, [], { words, judge: up.judge, store, timeReachedMs: Date.parse(minute(600)) }),
+    );
+
+    // The declaration returns without the message: it was deleted.
+    words.forget("m1-1");
+    const settled = await pass((store) =>
+      run(judged, [], { words, judge: up.judge, store, timeReachedMs: Date.parse(minute(700)) }),
+    );
+    expect(settled.firings).toEqual([]);
+    expect(up.asked).toEqual([]);
+    await pass((store) => {
+      expect(store.pendingCount(WATCH_ID)).toBe(0);
+      expect(store.itemLook(WATCH_ID, "msg", M1)?.matched).toBe(false);
+      return Promise.resolve();
+    });
+  });
+
+  it("drops the wait when the item's removal is journaled", async () => {
+    const words = new Words().set("m1-1", "the invoice");
+    words.hide("m1-1");
+    await pass((store) => run(exact, [message({ seq: 1, id: "m1" })], { words, store }));
+    await pass((store) =>
+      run(exact, [message({ seq: 2, id: "m1", at: 1, change: "removed" })], { words, store }),
+    );
+    words.restore("m1-1");
+
+    const later = await pass((store) =>
+      run(exact, [], { words, store, timeReachedMs: Date.parse(minute(700)) }),
+    );
+    expect(later.firings).toEqual([]);
+    await pass((store) => {
+      expect(store.pendingCount(WATCH_ID)).toBe(0);
+      return Promise.resolve();
+    });
+  });
+
+  it("decides a literal term read in the gap once the words return, firing once", async () => {
+    const words = new Words().set("m1-1", "the invoice is attached");
+    words.hide("m1-1");
+    const first = await pass((store) =>
+      run(exact, [message({ seq: 1, id: "m1" })], {
+        words,
+        store,
+        timeReachedMs: Date.parse(minute(1)),
+      }),
+    );
+    expect(first.firings).toEqual([]);
+    await pass((store) => {
+      expect(store.pendingCount(WATCH_ID)).toBe(1);
+      expect(store.itemLook(WATCH_ID, "msg", M1)).toBeNull();
+      return Promise.resolve();
+    });
+
+    // Not due yet: nothing is read again.
+    const asked = words.asked.length;
+    await pass((store) => run(exact, [], { words, store, timeReachedMs: Date.parse(minute(1)) }));
+    expect(words.asked).toHaveLength(asked);
+
+    words.restore("m1-1");
+    const restored = await pass((store) =>
+      run(exact, [], { words, store, timeReachedMs: Date.parse(minute(3)) }),
+    );
+    expect(firedItems(restored)).toEqual(["m1"]);
+    const again = await pass((store) =>
+      run(exact, [], { words, store, timeReachedMs: Date.parse(minute(300)) }),
+    );
+    expect(again.firings).toEqual([]);
+  });
+
+  it("gives up on words that stay unreadable past the wait", async () => {
+    const words = new Words().set("m1-1", "the invoice is attached");
+    words.hide("m1-1");
+    const start = Date.parse(minute(1));
+    await pass((store) =>
+      run(exact, [message({ seq: 1, id: "m1" })], { words, store, timeReachedMs: start }),
+    );
+
+    const expired = await pass((store) =>
+      run(exact, [], { words, store, timeReachedMs: start + ITEM_WORDS_WAIT_MS + 1 }),
+    );
+    expect(expired.firings).toEqual([]);
+    await pass((store) => {
+      expect(store.pendingCount(WATCH_ID)).toBe(0);
+      expect(store.itemLook(WATCH_ID, "msg", M1)?.matched).toBe(false);
+      return Promise.resolve();
+    });
+  });
+
+  it("does not hold back a nomination parked behind it for the judge", async () => {
+    const words = new Words().set("m1-1", "the invoice").set("m2-1", "another invoice");
+    words.hide("m1-1");
+    const down = judgeWith(() => DOWN);
+    await pass((store) =>
+      run(judged, [message({ seq: 1, id: "m1" }), message({ seq: 2, id: "m2" })], {
+        words,
+        judge: down.judge,
+        store,
+        timeReachedMs: Date.parse(minute(2)),
+      }),
+    );
+    expect(down.asked.map((request) => request.item?.id)).toEqual(["m2"]);
+
+    // m1 is not due for another reading; m2's judge is back.
+    const up = judgeWith(() => YES);
+    const trace = await pass((store) =>
+      run(judged, [], {
+        words,
+        judge: up.judge,
+        store,
+        timeReachedMs: Date.parse(minute(2)) + 1_000,
+      }),
+    );
+    expect(firedItems(trace)).toEqual(["m2"]);
+  });
+});
 
 describe("item nodes feeding stateful nodes", () => {
   const fromMayaNode = itemNode({

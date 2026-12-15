@@ -177,15 +177,37 @@ export interface ItemTextEvidence {
 }
 
 /**
+ * What a reader answers when an item's words cannot be read now and nothing
+ * says they are gone: the document that holds the item stores no layout to
+ * place them in, as when a replica that does not declare items re-sent it.
+ */
+export const ITEM_WORDS_UNAVAILABLE = "unavailable";
+
+/** One reading of an item's words: the words, gone (`null`), or not readable now. */
+export type ItemTextReading = ItemTextEvidence | null | typeof ITEM_WORDS_UNAVAILABLE;
+
+/**
  * Reads one item's words outside any write transaction.
  *
  * Null says the item, or the words the event's `fingerprint` names, are no
  * longer there: the item was removed, or edited since. A node treats that as
  * an item that does not match; an edit that follows arrives as its own event.
+ * {@link ITEM_WORDS_UNAVAILABLE} says they cannot be read now and may be
+ * again: the node waits for them, within {@link ITEM_WORDS_WAIT_MS}.
  */
 export type ItemTextReader = (
   request: ItemTextRequest,
-) => ItemTextEvidence | null | Promise<ItemTextEvidence | null>;
+) => ItemTextReading | Promise<ItemTextReading>;
+
+/**
+ * How long an item node waits for words that cannot be read now before it
+ * settles the item as not matching. As long as an item stays news to the
+ * journal that announces it.
+ */
+export const ITEM_WORDS_WAIT_MS = 7 * 24 * 60 * 60_000;
+
+/** The longest gap between two readings of words an item node is waiting for. */
+const ITEM_WORDS_RETRY_MAX_MS = 60 * 60_000;
 
 /**
  * How much of an item and its context a judge is shown when a host does not
@@ -1105,7 +1127,7 @@ export class WatchEngine {
   /** Ask the provider a need names. */
   private async ask(
     need: OffHostNeed,
-  ): Promise<JudgeVerdict | number | string | DocumentTextEvidence | ItemTextEvidence | null> {
+  ): Promise<JudgeVerdict | number | string | DocumentTextEvidence | ItemTextReading> {
     switch (need.kind) {
       case "judge":
         return this.options.judge.judge(need.request);
@@ -1150,11 +1172,12 @@ export class WatchEngine {
    * One item's words and context, or null when they cannot be had: the host
    * reads none, or says the item or those words are gone. Null is also what a
    * pass that is still finding out what to fetch is given.
+   * {@link ITEM_WORDS_UNAVAILABLE} when the host says they may return.
    */
-  private itemText(node: DocumentItemNode, event: DocItemEvent): ItemTextEvidence | null {
+  private itemText(node: DocumentItemNode, event: DocItemEvent): ItemTextReading {
     if (!this.options.itemText) return null;
     const cacheKey = `item-text:${event.sourceId}:${event.docId}:${event.item.id}:${event.item.fingerprint}`;
-    if (this.offHost.has(cacheKey)) return this.offHost.get(cacheKey) as ItemTextEvidence | null;
+    if (this.offHost.has(cacheKey)) return this.offHost.get(cacheKey) as ItemTextReading;
     this.needed.set(cacheKey, {
       kind: "item-text",
       cacheKey,
@@ -1326,12 +1349,14 @@ export class WatchEngine {
     const clear = (): void =>
       this.store.clearItemNomination(this.watchId, parked.nodeId, parked.item);
     // The node was edited out of the watch, or the row is one this build
-    // cannot read. Neither is a nomination any more.
+    // cannot read. Neither is a nomination any more. An item waiting for its
+    // words may be decided without a judge; one waiting for a judge may not.
+    const awaiting = parked.awaitingWordsSince !== null;
     if (
       !node ||
       node.type !== "source.document_item" ||
       node.recall === undefined ||
-      node.judge === undefined ||
+      (node.judge === undefined && !awaiting) ||
       event === null
     ) {
       await this.transact(() => {
@@ -1340,12 +1365,31 @@ export class WatchEngine {
       });
       return "next";
     }
-    if (parked.retryAtMs > reached) return "wait";
+    // An item waiting for its words holds no judge's place in the queue: it
+    // is passed over until it is due, and the nominations behind it are not.
+    if (parked.retryAtMs > reached) return awaiting ? "next" : "wait";
 
     this.currentSeq = parked.seq;
     this.currentObservedAt = parked.observedAt;
     const outcome = await this.transact(async () => {
       const evidence = this.itemText(node, event);
+      if (evidence === ITEM_WORDS_UNAVAILABLE) {
+        const since = parked.awaitingWordsSince ?? reached;
+        if (reached - since < ITEM_WORDS_WAIT_MS) {
+          this.awaitItemWords(node, event, parked.seq, parked.atMs, since);
+          return "continue";
+        }
+        clear();
+        this.noteItemLook(node, event, parked.seq, false);
+        this.trace.record(
+          parked.seq,
+          node.id,
+          SINGLETON_KEY,
+          "ignored",
+          "the item's words did not become readable again",
+        );
+        return "continue";
+      }
       // The words the nomination was about are gone: the item was removed or
       // edited while it waited. An edit arrives as its own event and is looked
       // at then, so this one settles as an item that did not match.
@@ -1360,6 +1404,12 @@ export class WatchEngine {
           "the item's words are no longer available",
         );
         return "continue";
+      }
+      // The words are back: the item is decided as it would have been on its
+      // own event, recall included, since recall may have needed them too.
+      if (awaiting) {
+        const decided = await this.runItemRecall(node, event, parked.seq, parked.atMs);
+        return decided === "unanswered" || this.paused ? "stop" : "continue";
       }
       const verdict = this.judgeVerdict(this.itemJudgeRequest(node, event, evidence));
       if (verdict.unanswered) {
@@ -1935,25 +1985,24 @@ export class WatchEngine {
     event: DocItemEvent,
     seq: number,
     atMs: number,
-  ): Promise<void> {
+  ): Promise<"settled" | "unanswered" | "awaiting"> {
     const item = event.item;
     const recall = node.recall!;
-    const decline = (detail: string): void => {
+    const decline = (detail: string): "settled" => {
       this.noteItemLook(node, event, seq, false);
       this.store.clearItemNomination(this.watchId, node.id, itemKeyOf(event));
       this.trace.record(seq, node.id, SINGLETON_KEY, "ignored", detail);
+      return "settled";
     };
 
     // An item with no words of its own — a line the platform wrote, a bare
     // attachment — has nothing for a condition about what it says to read.
-    if (!item.hasText) {
-      decline("the item has no words of its own");
-      return;
-    }
+    if (!item.hasText) return decline("the item has no words of its own");
 
     const reasons: string[] = [];
     let nominated = false;
     let literalMatch = false;
+    let unscored = false;
 
     if (recall.semantic) {
       const score = this.itemRecallScore({
@@ -1964,15 +2013,27 @@ export class WatchEngine {
         fingerprint: item.fingerprint,
         query: recall.semantic.query,
       });
-      if (score === null) reasons.push("the item's words could not be scored");
-      else if (score >= recall.semantic.threshold) nominated = true;
+      if (score === null) {
+        unscored = true;
+        reasons.push("the item's words could not be scored");
+      } else if (score >= recall.semantic.threshold) nominated = true;
       else reasons.push(`semantic ${score.toFixed(2)} below ${recall.semantic.threshold}`);
     }
 
+    // A score that could not be taken may be words that cannot be read now:
+    // the reading tells the two apart.
     const needsWords =
       (recall.lexical !== undefined && (!nominated || recall.lexical.exact === true)) ||
-      (nominated && node.judge !== undefined);
-    const evidence = needsWords ? this.itemText(node, event) : null;
+      (nominated && node.judge !== undefined) ||
+      unscored;
+    const reading = needsWords ? this.itemText(node, event) : null;
+    // Nothing says the words are gone, and the decision needs them: it waits
+    // for them rather than settle on their absence.
+    if (reading === ITEM_WORDS_UNAVAILABLE) {
+      this.awaitItemWords(node, event, seq, atMs, this.options.timeReachedMs ?? this.clock.nowMs);
+      return "awaiting";
+    }
+    const evidence = reading;
 
     if (recall.lexical && (!nominated || recall.lexical.exact)) {
       if (evidence === null) {
@@ -1993,22 +2054,16 @@ export class WatchEngine {
       }
     }
 
-    if (!nominated) {
-      decline(reasons.join("; "));
-      return;
-    }
+    if (!nominated) return decline(reasons.join("; "));
 
     if (recall.lexical?.exact && literalMatch) {
       this.store.clearItemNomination(this.watchId, node.id, itemKeyOf(event));
       await this.settleItem(node, event, { fired: true, output: {} }, seq, atMs);
-      return;
+      return "settled";
     }
 
     // Nominated on a score alone, and the words a judge would read are gone.
-    if (evidence === null) {
-      decline("the item's words are no longer available");
-      return;
-    }
+    if (evidence === null) return decline("the item's words are no longer available");
 
     const verdict = this.judgeVerdict(this.itemJudgeRequest(node, event, evidence));
     // Not answered: parked with the look unrecorded, exactly as a document's
@@ -2034,11 +2089,51 @@ export class WatchEngine {
         verdict.unanswered.failure,
         `${verdict.unanswered.reason}; parked`,
       );
-      return;
+      return "unanswered";
     }
 
     this.store.clearItemNomination(this.watchId, node.id, itemKeyOf(event));
     await this.settleItem(node, event, verdict, seq, atMs);
+    return "settled";
+  }
+
+  /**
+   * Hold an item whose words cannot be read now, to be read again later.
+   *
+   * The look stays unrecorded, as it does for an item a judge could not
+   * answer, so the item is decided once its words return. The readings space
+   * out as the wait grows, from the ordinary retry to an hour.
+   */
+  private awaitItemWords(
+    node: DocumentItemNode,
+    event: DocItemEvent,
+    seq: number,
+    atMs: number,
+    since: number,
+  ): void {
+    const reached = this.options.timeReachedMs ?? this.clock.nowMs;
+    const gap = Math.min(
+      ITEM_WORDS_RETRY_MAX_MS,
+      Math.max(DEFAULT_UNANSWERED_RETRY_MS, reached - since),
+    );
+    this.store.parkItemNomination({
+      watchId: this.watchId,
+      nodeId: node.id,
+      item: itemKeyOf(event),
+      seq,
+      atMs,
+      observedAt: this.currentObservedAt,
+      retryAtMs: reached + gap,
+      event,
+      awaitingWordsSince: since,
+    });
+    this.trace.record(
+      seq,
+      node.id,
+      SINGLETON_KEY,
+      "held",
+      "the item's words cannot be read now; waiting for them",
+    );
   }
 
   /**

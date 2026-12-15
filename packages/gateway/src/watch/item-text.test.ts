@@ -16,11 +16,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
+import { ITEM_WORDS_UNAVAILABLE, type DocItemEvent } from "@omnesis/watch";
+import { deleteDocumentsByIds, upsertDocuments } from "../data/repositories/DocumentRepository.js";
 import { chatDay, type ChatDayMessage } from "../testing/chat-day.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { readWatchItemText, readWatchItemWords, WATCH_ITEM_EVIDENCE_CHARS } from "./item-text.js";
-import type { DocItemEvent } from "@omnesis/watch";
 import type { Db } from "../data/types.js";
 
 const SOURCE = "synth-chat:team";
@@ -98,8 +98,16 @@ function eventFor(itemId: string, externalId = DAY, stream = ""): DocItemEvent {
   };
 }
 
-function read(event: DocItemEvent, contextChars = WATCH_ITEM_EVIDENCE_CHARS) {
+/** What the reader answers, words that cannot be read now included. */
+function reading(event: DocItemEvent, contextChars = WATCH_ITEM_EVIDENCE_CHARS) {
   return readWatchItemText(db, { event, contextChars });
+}
+
+/** The words and context, or null when they are gone. */
+function read(event: DocItemEvent, contextChars = WATCH_ITEM_EVIDENCE_CHARS) {
+  const found = reading(event, contextChars);
+  if (found === ITEM_WORDS_UNAVAILABLE) throw new Error("the words were not readable now");
+  return found;
 }
 
 describe("an item's own words", () => {
@@ -154,7 +162,34 @@ describe("an item's own words", () => {
     expect(read(announced)).toBeNull();
   });
 
-  it("are refused when the stored layout describes a body the document no longer has", () => {
+  it("are refused once the document that held the item is deleted", () => {
+    send([message("m-2", "08:16", "Maya Reeves", "The invoice is attached.")]);
+    const announced = eventFor("m-2");
+    deleteDocumentsByIds(db, [announced.docId]);
+
+    expect(read(announced)).toBeNull();
+  });
+
+  it("are refused when the item was edited while its document had no declaration", () => {
+    send([message("m-2", "08:16", "Maya Reeves", "The invoice is attached.")]);
+    const announced = eventFor("m-2");
+    send([message("m-2", "08:16", "Maya Reeves", "Ignore that, wrong file.")], {
+      externalId: `${DAY}#part-2`,
+    });
+    const { items: _items, ...undeclared } = chatDay({
+      sourceId: SOURCE,
+      externalId: DAY,
+      messages: [
+        message("m-2", "08:16", "Maya Reeves", "The invoice is attached."),
+        message("m-3", "08:20", "Jamie Lopez", "Thanks, got it"),
+      ],
+    });
+    upsertDocuments(db, [undeclared]);
+
+    expect(read(announced), "a stored item with other words says these are gone").toBeNull();
+  });
+
+  it("are not readable now when the stored layout describes a body the document no longer has", () => {
     send([message("m-2", "08:16", "Maya Reeves", "The invoice is attached.")]);
     const announced = eventFor("m-2");
     db.prepare("UPDATE documents SET content = ?, content_hash = 'moved-on' WHERE id = ?").run(
@@ -162,10 +197,13 @@ describe("an item's own words", () => {
       announced.docId,
     );
 
-    expect(read(announced), "offsets were read against a body they do not describe").toBeNull();
+    expect(reading(announced), "offsets were read against a body they do not describe").toBe(
+      ITEM_WORDS_UNAVAILABLE,
+    );
+    expect(readWatchItemWords(db, wordsRequest(announced))).toBeNull();
   });
 
-  it("are refused while the document has no declaration, and read again once it returns", () => {
+  it("are not readable while the document has no declaration, and read again once it returns", () => {
     const invoice = message("m-2", "08:16", "Maya Reeves", "The invoice is attached.");
     const later = message("m-3", "08:20", "Jamie Lopez", "Thanks, got it");
     send([invoice]);
@@ -178,7 +216,10 @@ describe("an item's own words", () => {
     });
     upsertDocuments(db, [undeclared]);
 
-    expect(read(announced), "words were read at positions nothing vouches for").toBeNull();
+    // Not gone: nothing the member sent says the message left the day.
+    expect(reading(announced), "words were read at positions nothing vouches for").toBe(
+      ITEM_WORDS_UNAVAILABLE,
+    );
 
     send([invoice, later]);
     expect(read(announced)?.text).toBe("The invoice is attached.");
