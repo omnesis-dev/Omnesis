@@ -26,6 +26,7 @@ final class DesktopSourceFlow {
         }
     }
 
+    private var pathDrafts: [String: [String: String]] = [:]
     var params: [String: String] = [:] {
         didSet { if oldValue != params { invalidateCollectionAccess() } }
     }
@@ -340,6 +341,17 @@ final class DesktopSourceFlow {
 
     func selectHost(_ id: String) {
         guard targetHostId == nil, !busy, flowId == nil, deviceId != id else { return }
+        // Never send one computer's chosen folders to another computer for validation.
+        // Keep the draft available if the person switches back before connecting.
+        let memberNames = Set(descriptor.memberScopedParamNames ?? [])
+        var next = params
+        for field in descriptor.params ?? [] where field.scope == "member" || memberNames.contains(field.name) {
+            if field.type == "path" || descriptor.listSetting(for: field)?.of?.kind == "path" {
+                pathDrafts[deviceId, default: [:]][field.name] = next.removeValue(forKey: field.name)
+            }
+        }
+        next.merge(pathDrafts.removeValue(forKey: id) ?? [:]) { _, restored in restored }
+        params = next
         deviceId = id
         credentials = [:]
         credentialsCollected = false

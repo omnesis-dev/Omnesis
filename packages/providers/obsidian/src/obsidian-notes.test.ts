@@ -87,6 +87,22 @@ describe("ObsidianNotesSource", () => {
     ).toBe(second);
   });
 
+  test("only a generated account id supplies its existing vault label", async () => {
+    const accountId = await definition.resolveAccountId!({ vaultPath }, []);
+    const create = (path: string) =>
+      definition.create!({
+        accountId,
+        sourceId: SourceId(`obsidian-notes:${accountId}`),
+        providerId: ProviderId(`obsidian:${accountId}`),
+        config: { vaultPath: path, exclude: [] },
+      });
+    const generated = await create(vaultPath);
+    expect(generated.accountDisplayName).toBe("TestVault");
+    expect(generated.label).toBeUndefined();
+    expect(instance.accountDisplayName).toBeUndefined();
+    expect((await create(tmpDir)).accountDisplayName).toBeUndefined();
+  });
+
   test("resolved id is valid for long vault names with spaces", async () => {
     const named = join(tmpDir, "A vault " + "x".repeat(130));
     mkdirSync(named, { recursive: true });

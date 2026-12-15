@@ -86,7 +86,10 @@ enum SourceRenderFixtures {
         source("messages:local", "messages", account: "local"),
         source("notes:local", "notes", account: "local"),
         source("calendar:maya", "calendar", account: "maya.reeves@example.com"),
-        source("files:projects", "files", account: "Projects", enabled: false),
+        #"""
+        {"id":"files:projects","type":"files","accountId":"folder-0001","account":{"id":"folder-0001","label":"Project archive"},
+         "enabled":false,"deviceId":"local","members":["local"],"resyncModes":["in-place","from-scratch"],"config":{"params":{}}}
+        """#,
     ].joined(separator: ",") + "]"
 
     static let devicesJSON = #"[{"id":"local","name":"Maya’s MacBook Pro","kind":"collector","online":true}]"#

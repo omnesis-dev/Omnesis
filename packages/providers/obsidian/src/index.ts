@@ -52,6 +52,15 @@ const log = createLogger("source:obsidian-notes");
 
 const PAGE_SIZE = 200;
 
+function vaultIdentity(canonical: string) {
+  const suffix = createHash("sha256").update(canonical).digest("hex").slice(0, 32);
+  const label =
+    basename(canonical)
+      .replace(/[^a-zA-Z0-9._-]/g, "-")
+      .slice(0, 80) || "vault";
+  return { id: `${label}-${suffix}`, label };
+}
+
 /** Default directories to skip */
 const DEFAULT_SKIP_DIRS = new Set([".obsidian", ".trash", ".git", "node_modules"]);
 
@@ -111,11 +120,7 @@ export default defineSource({
       if (configuredCanonical === canonical) return account.accountId;
     }
     // The suffix distinguishes same-named vaults on this host.
-    const suffix = createHash("sha256").update(canonical).digest("hex").slice(0, 32);
-    const label = basename(canonical)
-      .replace(/[^a-zA-Z0-9._-]/g, "-")
-      .slice(0, 80);
-    return `${label || "vault"}-${suffix}`;
+    return vaultIdentity(canonical).id;
   },
   unitName: "notes",
   contract: {
@@ -163,6 +168,7 @@ export default defineSource({
   }),
 
   async create({
+    accountId,
     sourceId,
     providerId,
     dataCutoff,
@@ -519,7 +525,11 @@ export default defineSource({
       return available(inodeId) ? inodeId : `path:${file.relativePath}`;
     }
 
+    const identity = vaultIdentity(canonicalVaultPath);
     return {
+      // Only repeat the readable part of an id this vault already uses. A legacy
+      // id or a changed path must not disclose a new folder name to the gateway.
+      accountDisplayName: accountId === identity.id ? identity.label : undefined,
       probePermissionAccess: ({ signal }) =>
         probeRootReadAccess({ signal, roots: [{ path: canonicalVaultPath }] }),
       probeReadAccess: ({ signal }) =>

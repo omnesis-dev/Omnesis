@@ -24,6 +24,7 @@ final class DesktopPrerequisiteMonitor {
     private var lanes: [Lane: Slot] = [:]
     private var subscription: DesktopPrerequisiteSubscription?
     private var running = true
+    private var activeSources: Set<String> = []
 
     init(store: DesktopStore, intervals: Intervals = .init(), notifications: NotificationCenter = .default) {
         self.store = store
@@ -67,7 +68,12 @@ final class DesktopPrerequisiteMonitor {
                 do { try await Task.sleep(for: intervals.collection) } catch { return }
             }
         }
-        replaceHealth(key: enabled && api != nil ? apiKey : nil, api: api)
+        let active = Set(store.localCollectionSources.map(\.id))
+        let activated = active.subtracting(activeSources)
+        activeSources = active
+        // Restart the health lane before interpreting the old report against the new roster.
+        replaceHealth(key: enabled && api != nil ? apiKey : nil, api: api, force: !activated.isEmpty)
+        if !activated.isEmpty { store.collectionHealth.checkActivatedSources(activated) }
         let context = store.permissionContext
         store.collectionAccess.configure(targets: store.requiredAccessTargets, api: enabled ? api : nil, context: context)
         store.applyCollectionHealthEvidence()

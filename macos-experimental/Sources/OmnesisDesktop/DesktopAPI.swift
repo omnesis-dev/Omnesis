@@ -172,6 +172,7 @@ struct DesktopSource: Decodable, Identifiable {
     let id: String
     let type: String
     let accountId: String
+    let account: Account?
     let enabled: Bool
     let deviceId: String
     let members: [String]?
@@ -188,6 +189,11 @@ struct DesktopSource: Decodable, Identifiable {
     let hasSettings: Bool?
     /// Whether its device pushes what it collects (a phone, a browser), so the library can't ask it to collect now.
     let pushBased: Bool?
+
+    struct Account: Decodable {
+        let id: String
+        let label: String?
+    }
 
     struct ArchivedDevice: Decodable, Identifiable {
         let deviceId: String
@@ -228,6 +234,28 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
 
     let memberScopedParamNames: [String]?
     let params: [Param]?
+    /// Setup sends lists as strings. The selected collector's setting of the same name
+    /// records the list shape without adding advanced fields to the setup form.
+    let settings: [Setting]?
+
+    struct Setting: Decodable, Equatable {
+        let name: String
+        let kind: String
+        let separator: String?
+        let of: Element?
+
+        struct Element: Decodable, Equatable {
+            let kind: String
+            let mustExist: String?
+        }
+    }
+
+    func listSetting(for param: Param) -> Setting? {
+        guard param.type == "string", let matches = settings?.filter({ $0.name == param.name }),
+              matches.count == 1, let field = matches.first, field.kind == "list", field.of != nil else { return nil }
+        return field
+    }
+
     let devices: [Host]?
     let credentials: Credentials?
     @DeclaredSourceGuideField var setupGuide: String?

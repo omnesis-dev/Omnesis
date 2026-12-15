@@ -57,9 +57,9 @@ final class DesktopSourcesPageTests: XCTestCase {
             DesktopSource.self,
             #"{"id":"mail:maya","type":"mail","accountId":"maya.reeves@example.com","enabled":true,"deviceId":"d1"}"#
         )
-        XCTAssertNil(DesktopSourceText.account(local, descriptor: nil))
-        XCTAssertNil(DesktopSourceText.account(typed, descriptor: nil))
-        XCTAssertEqual(DesktopSourceText.account(person, descriptor: nil), "maya.reeves@example.com")
+        XCTAssertNil(DesktopSourceText.account(local, among: []))
+        XCTAssertNil(DesktopSourceText.account(typed, among: []))
+        XCTAssertEqual(DesktopSourceText.account(person, among: []), "maya.reeves@example.com")
         let devices = try decode([DesktopDevice].self, #"[{"id":"d2","name":"Studio iMac","kind":"collector"}]"#)
         XCTAssertEqual(DesktopSourceText.computer("d1", devices: devices, localId: "d1"), "This Mac")
         XCTAssertEqual(DesktopSourceText.computer("d2", devices: devices, localId: "d1"), "Studio iMac")
@@ -69,6 +69,27 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(DesktopSourceText.count(1200, unitName: nil).filter(\.isNumber), "1200")
         XCTAssertTrue(DesktopSourceText.count(1200, unitName: nil).hasSuffix(" items"))
         XCTAssertEqual(DesktopSourceText.relative(Date().addingTimeInterval(-10)), "just now")
+    }
+
+    func testAccountLabelsRequireMatchingIdentityAndDistinguishSiblings() throws {
+        func source(_ id: String, _ label: String, type: String = "notes", declared: String? = nil) throws -> DesktopSource {
+            try decode(DesktopSource.self, #"""
+            {"id":"\#(type):\#(id)","type":"\#(type)","accountId":"\#(id)","deviceId":"device","enabled":true,
+             "account":{"id":"\#(declared ?? id)","label":"\#(label)"}}
+            """#)
+        }
+        let first = try source("opaque-1", " Fieldwork ")
+        let second = try source("opaque-2", "fieldwork")
+        let unrelated = try source("other", "Fieldwork", type: "calendar")
+        XCTAssertEqual(DesktopSourceText.account(first, among: [first, unrelated]), "Fieldwork")
+        XCTAssertEqual(DesktopSourceText.account(first, among: [first, second]), "opaque-1")
+        XCTAssertEqual(DesktopSourceText.account(second, among: [first, second]), "opaque-2")
+        XCTAssertEqual(DesktopSourceText.account(first, among: [first], sourceName: "Fieldwork"), "opaque-1")
+        let legacy = try source("Fieldwork", "")
+        XCTAssertEqual(DesktopSourceText.account(first, among: [first, legacy]), "opaque-1")
+        XCTAssertEqual(DesktopSourceText.account(legacy, among: [legacy]), "Fieldwork")
+        let mismatched = try source("opaque-3", "Fieldwork", declared: "opaque-1")
+        XCTAssertEqual(DesktopSourceText.account(mismatched, among: [mismatched]), "opaque-3")
     }
 
     func testRawFailuresAreReplacedWithPlainSentences() {
@@ -174,6 +195,8 @@ final class DesktopSourcesPageTests: XCTestCase {
                 XCTAssertTrue(mail.contains(fact), "The mail row says \(fact): \(mail)")
             }
             let files = try DesktopAccessibilityDriver.element("source-row-files:projects", in: hosting).accessibilityLabel() ?? ""
+            XCTAssertTrue(files.contains("Project archive"))
+            XCTAssertFalse(files.contains("folder-0001"))
             XCTAssertTrue(files.contains("Paused"))
             XCTAssertFalse(files.contains("searchable"), "Nothing indexed is said only as a dash")
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("local", in: hosting), "Internal account keys stay hidden")

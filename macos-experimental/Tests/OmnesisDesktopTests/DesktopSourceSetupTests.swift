@@ -465,6 +465,82 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertNil(failed?.token)
     }
 
+    private func listDescriptor() throws -> DesktopDescriptor {
+        try basicDescriptor(extra: #"""
+        ,"params":[
+            {"name":"folders","type":"string","label":"Folders","scope":"member","placeholder":"~/Documents","help":"One folder per line"},
+            {"name":"tags","type":"string","label":"Tags"},
+            {"name":"manifest","type":"path","label":"Manifest","mustExist":"file"}
+        ],"settings":[
+            {"name":"folders","kind":"list","of":{"kind":"path","mustExist":"directory"}},
+            {"name":"tags","kind":"list","of":{"kind":"string"}},
+            {"name":"hidden","kind":"list","advanced":true,"of":{"kind":"path"}}
+        ]
+        """#)
+    }
+
+    func testFolderSelectionAppendsWholePathsAndRejectsAmbiguousEntriesWithoutPartialChanges() throws {
+        let descriptor = try listDescriptor()
+        let folders = try XCTUnwrap(descriptor.params?.first { $0.name == "folders" })
+        let spec = try XCTUnwrap(descriptor.listSetting(for: folders))
+        let picker = try XCTUnwrap(SourcePathSelection(param: folders, list: spec, allowsFilePicker: true))
+        XCTAssertTrue(picker.multiple)
+        XCTAssertEqual(picker.mustExist, "directory")
+        XCTAssertNil(SourcePathSelection(param: folders, list: spec, allowsFilePicker: false))
+        let current = "~/Documents\n/tmp/Projects, drafts\n"
+        XCTAssertEqual(picker.applying(["/tmp/Projects, drafts", "/tmp/Reports", "/tmp/Reports"], to: current), current + "/tmp/Reports")
+        XCTAssertEqual(picker.applying(["/tmp/A", "/tmp/B"], to: ""), "/tmp/A\n/tmp/B")
+        XCTAssertNil(picker.applying(["/tmp/A", "/tmp/One\nTwo"], to: current))
+        XCTAssertNil(picker.applying(["/tmp/A "], to: current))
+        let manifest = try XCTUnwrap(descriptor.params?.first { $0.name == "manifest" })
+        let single = try XCTUnwrap(SourcePathSelection(param: manifest, list: nil, allowsFilePicker: true))
+        XCTAssertFalse(single.multiple)
+        XCTAssertEqual(single.mustExist, "file")
+        XCTAssertEqual(single.applying(["/tmp/new.txt"], to: "/tmp/old.txt"), "/tmp/new.txt")
+    }
+
+    func testListsAreMultilineOnBothComputersAndOnlyLocalPathsHaveAChooser() async throws {
+        let fixture = try fixture { _ in XCTFail("Rendering a parameter must not send paths")
+            return "{}"
+        }
+        defer { fixture.close() }
+        let descriptor = try listDescriptor()
+        for local in [true, false] {
+            let flow = DesktopSourceFlow(descriptor: descriptor, api: fixture.api)
+            if !local { flow.selectHost("other") }
+            try await renderSource(flow, name: local ? "source-lists-local" : "source-lists-remote") { host in
+                let ids = try DesktopAccessibilityDriver.elements(in: host).compactMap { $0.accessibilityIdentifier() }
+                XCTAssertTrue(ids.contains("source-list-folders"))
+                XCTAssertTrue(ids.contains("source-list-tags"))
+                XCTAssertFalse(ids.contains("source-list-hidden"))
+                XCTAssertEqual(ids.contains("source-choose-folders"), local)
+                XCTAssertEqual(ids.contains("source-choose-manifest"), local)
+                XCTAssertFalse(ids.contains("source-choose-tags"))
+            }
+        }
+    }
+
+    func testMemberPathDraftsStayWithTheSelectedComputer() async throws {
+        let fixture = try fixture { request in
+            XCTAssertEqual(request.url?.path, "/admin/sources/validate-param")
+            let body = try Self.body(request)
+            XCTAssertEqual(body["deviceId"] as? String, "other")
+            XCTAssertEqual(body["value"] as? String, "/tmp/Remote, notes\n/tmp/Reports")
+            return #"{"valid":false,"error":"Fixture stopped after validation"}"#
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceFlow(descriptor: listDescriptor(), api: fixture.api)
+        flow.params = ["folders": "/tmp/Local", "tags": "Blue\nGreen"]
+        flow.selectHost("other")
+        XCTAssertNil(flow.params["folders"])
+        XCTAssertEqual(flow.params["tags"], "Blue\nGreen")
+        flow.params["folders"] = "/tmp/Remote, notes\n/tmp/Reports"
+        await flow.begin()
+        XCTAssertEqual(fixture.script.operationRequests.count, 1)
+        flow.selectHost("local")
+        XCTAssertEqual(flow.params["folders"], "/tmp/Local")
+    }
+
     func testRenderSourceInstructionsFieldsLoadingAndRefusal() async throws {
         let fixture = try fixture { _ in XCTFail("Source previews must not start authentication")
             return "{}"

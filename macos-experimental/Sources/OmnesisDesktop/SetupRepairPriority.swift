@@ -85,7 +85,7 @@ enum DesktopSetupRepair: Equatable {
             }
             return "Checking permissions…"
         case .sources:
-            return store.collectionHealth.loaded && store.collectionHealth.failure == nil
+            return store.sourceConnections == .needsAction
                 ? "A source needs you" : "Checking your sources…"
         case .devices:
             return store.sourcesLoaded ? "This Mac needs to reconnect" : "Checking this Mac…"

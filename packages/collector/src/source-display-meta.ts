@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { sourceAccountOf } from "@omnesis/types";
 import type { SourceSyncMeta } from "@omnesis/source-sdk";
 import type { RegisteredSource } from "./sync-engine-types.js";
 
@@ -22,8 +23,10 @@ import type { RegisteredSource } from "./sync-engine-types.js";
 export function sourceDisplayMeta(
   source: RegisteredSource,
 ): Omit<SourceSyncMeta, "contentRetention"> {
+  const label = source.instance.accountDisplayName?.trim();
+  const id = sourceAccountOf(source.id);
   return {
-    account: source.account,
+    account: source.account ?? (id && label ? { id, label } : undefined),
     icon: source.icon?.url ?? source.icon?.imageDataUri,
     label: source.instance.label ?? source.name,
     urlPatterns: source.urlPatterns,

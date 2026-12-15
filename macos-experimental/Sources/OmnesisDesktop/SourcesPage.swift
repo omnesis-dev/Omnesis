@@ -60,7 +60,7 @@ struct DesktopSourcesView: View {
         store.sources.map { source in
             DesktopSourceRow(
                 source: source,
-                descriptor: store.descriptors.first(where: { $0.id == source.type }),
+                account: store.sourceAccount(source),
                 identity: store.sourceIdentity(source.id, sourceType: source.type),
                 status: DesktopSourceStatus.make(source: source, health: health.statuses[source.id], devices: store.devices),
                 health: health.statuses[source.id]
@@ -570,7 +570,7 @@ struct DesktopSourcesView: View {
 /// One row's resolved presentation.
 struct DesktopSourceRow: Identifiable {
     let source: DesktopSource
-    let descriptor: DesktopDescriptor?
+    let account: String?
     let identity: DesktopSourceIdentity
     let status: DesktopSourceStatus?
     let health: DesktopSourceHealth?
@@ -580,10 +580,6 @@ struct DesktopSourceRow: Identifiable {
 
     var name: String {
         identity.name
-    }
-
-    var account: String? {
-        DesktopSourceText.account(source, descriptor: descriptor)
     }
 
     var art: DesktopIdentityArt {

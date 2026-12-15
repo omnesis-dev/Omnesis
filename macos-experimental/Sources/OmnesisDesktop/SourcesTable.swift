@@ -70,7 +70,7 @@ private struct DesktopSourcesTableRow<Actions: View>: View {
                     Text(line.row.name).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
                     if let account = line.row.account {
                         Text(account).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                            .lineLimit(1).truncationMode(.middle)
+                            .lineLimit(1).truncationMode(.middle).help(account)
                     }
                 }
             }
