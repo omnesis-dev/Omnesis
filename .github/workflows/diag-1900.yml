@@ -1,0 +1,106 @@
+name: Diagnostic — source update timing on macOS
+# Temporary investigation for issue 1900; never merged. Installs the newest
+# real release from source on a macos-26 runner, as the T2 tailnet collector
+# does, then times `omnesis update` to a candidate published in the fixture as
+# the next version, with each output line timestamped and the process tree
+# sampled. The matrix compares the current main with an older candidate.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/diag-1900.yml
+
+permissions: {}
+
+jobs:
+  update-timing:
+    name: update timing (${{ matrix.label }}, ${{ matrix.context }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: main
+            candidate: HEAD
+            context: shell
+          - label: db763d3c4
+            candidate: db763d3c4
+            context: shell
+          - label: main
+            candidate: HEAD
+            context: launchd
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Build the upgrade fixture
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/fixtures"
+          cand="$(git rev-parse "${{ matrix.candidate }}")"
+          node scripts/install-e2e/fixture.mjs init --source . --out "$out/upgrade" --keep-releases --candidate "$cand"
+          latest="$(node -p "require('$out/upgrade/fixture.json').startRelease ?? ''")"
+          next="$(node scripts/install-e2e/fixture.mjs next-version --remote "$out/upgrade/omnesis.git")"
+          node scripts/install-e2e/fixture.mjs release --remote "$out/upgrade/omnesis.git" --version "$next"
+          git show "$latest:scripts/install.sh" >"$out/upgrade/release-install.sh"
+          echo "START=${latest#v}" >>"$GITHUB_ENV"
+          echo "NEXT=$next" >>"$GITHUB_ENV"
+          echo "from $latest to $cand as v$next"
+      - name: Start samplers
+        run: |
+          mkdir -p "$RUNNER_TEMP/install-e2e"
+          E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/host-sampler.sh start
+          nohup bash -c 'while :; do echo "=== $(date -u +%H:%M:%S)"; ps -axo pid=,ppid=,etime=,%cpu=,rss=,command= | grep -E "node|npm|tsc|/go|git|clang|c\+\+|make|python|xcrun|swift|tar" | grep -v -E "grep|Runner|actions-runner" | cut -c1-260; sleep 15; done' >"$RUNNER_TEMP/ps.log" 2>&1 &
+      - name: Install the release from source (gateway + collector)
+        run: |
+          set -euo pipefail
+          OMNESIS_REPO_URL="file://$RUNNER_TEMP/fixtures/upgrade/omnesis.git" \
+            sh "$RUNNER_TEMP/fixtures/upgrade/release-install.sh" \
+            --source-dir "$HOME/omnesis" --no-model --no-tls --no-prompt --no-modify-path --version "$START" 2>&1 |
+            while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done
+          "$HOME/.local/bin/omnesis" --version
+      - name: Update to the candidate from the shell
+        if: matrix.context == 'shell'
+        run: |
+          set -uo pipefail
+          start=$(date +%s)
+          "$HOME/.local/bin/omnesis" update --yes --no-restart --target-version="$NEXT" --wait-for-lock=30 2>&1 |
+            while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done
+          echo "update exit ${PIPESTATUS[0]} after $(( $(date +%s) - start ))s"
+      - name: Update to the candidate from a launchd job
+        if: matrix.context == 'launchd'
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/launchd-update.log"
+          plist="$HOME/Library/LaunchAgents/dev.omnesis.diag-update.plist"
+          cat >"$plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>Label</key><string>dev.omnesis.diag-update</string>
+            <key>ProgramArguments</key><array>
+              <string>/bin/bash</string><string>-c</string>
+              <string>start=\$(date +%s); "$HOME/.local/bin/omnesis" update --yes --no-restart --target-version=$NEXT --wait-for-lock=30 2&gt;&amp;1 | while IFS= read -r l; do printf '%s %s\n' "\$(date -u +%H:%M:%S)" "\$l"; done; echo "update exit \${PIPESTATUS[0]} after \$(( \$(date +%s) - start ))s"; touch "$RUNNER_TEMP/launchd-done"</string>
+            </array>
+            <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string><key>HOME</key><string>$HOME</string></dict>
+            <key>StandardOutPath</key><string>$log</string>
+            <key>StandardErrorPath</key><string>$log</string>
+            <key>ProcessType</key><string>Background</string>
+          </dict></plist>
+          EOF
+          launchctl bootstrap "gui/$(id -u)" "$plist"
+          for _ in $(seq 1 360); do [ -f "$RUNNER_TEMP/launchd-done" ] && break; sleep 10; done
+          cat "$log"
+          grep -q "LimitLoadToSessionType\|ProcessType" "$plist" && plutil -p "$HOME/Library/LaunchAgents/dev.omnesis.collector.plist" 2>/dev/null | grep -i -E "ProcessType|Nice|LowPriority|Throttl" || true
+      - name: Process samples
+        if: always()
+        run: cat "$RUNNER_TEMP/ps.log" || true
+      - name: Host samples
+        if: always()
+        run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/host-sampler.sh print
