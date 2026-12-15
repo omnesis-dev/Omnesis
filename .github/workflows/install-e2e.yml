@@ -647,6 +647,14 @@ jobs:
       NODE_NAME: omnesis-ci-col-${{ matrix.node }}-${{ github.run_id }}-${{ github.run_attempt }}
       E2E_GATEWAY_HOST: omnesis-ci-gw-${{ matrix.node }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      # The collector's service runs at the Background process class, so its
+      # self-update competes for I/O with Spotlight indexing the fresh
+      # checkout, npm cache and build output: with indexing on, T2's source
+      # update to the candidate ran more than twice as long.
+      - name: Turn off Spotlight indexing
+        # Indexing off is only a speed-up: a volume macOS is still bringing up
+        # (kMDConfigSearchLevelTransitioning) must not fail the job.
+        run: sudo mdutil -a -i off || echo "::warning::Spotlight indexing could not be turned off on every volume"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
