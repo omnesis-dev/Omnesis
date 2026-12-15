@@ -116,7 +116,9 @@ describe("GoogleDriveSource, a text longer than one document carries", () => {
   });
 
   test("a 24 MiB text of paragraphs is cut at paragraph breaks and loses no words", async () => {
-    const paragraph = `${"Minutes of the budget review, item 14. ".repeat(50)}\n\n`;
+    // No digits: every part is also scanned for phone numbers, which costs
+    // seconds a megabyte on number-dense text and is not what this checks.
+    const paragraph = `${"Minutes of the budget review, item fourteen. ".repeat(50)}\n\n`;
     const text = paragraph.repeat(Math.ceil((24 * MIB) / paragraph.length));
     mockDriveFilesList(drive, [textFile({ size: String(text.length) })]);
     serveText(drive, text);
@@ -129,7 +131,7 @@ describe("GoogleDriveSource, a text longer than one document carries", () => {
       expect(bodyOf(doc).startsWith("Minutes of the budget review")).toBe(true);
     }
     for (const doc of result.documents.slice(0, -1)) {
-      expect(bodyOf(doc).endsWith("item 14.")).toBe(true);
+      expect(bodyOf(doc).endsWith("item fourteen.")).toBe(true);
     }
     expect(result.documents.map(bodyOf).join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
   });
