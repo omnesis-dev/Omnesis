@@ -13,17 +13,19 @@ import {
   shouldExtractAttachment,
   resolveEffectiveMimeType,
   fileKindName,
-  pMap,
 } from "@omnesis/core";
-import { makeCursorValidator, applyDataCutoff } from "@omnesis/source-sdk";
 import {
-  SourceId,
-  ProviderId,
-  DOCUMENT_CONTINUATION_MAX_PARTS,
-  continuationExternalIds,
-  isTransientSyncError,
-  renderTextParts,
-} from "@omnesis/types";
+  DEFAULT_PAGE_DOCUMENT_BYTES,
+  applyDataCutoff,
+  makeCursorValidator,
+  multipartDocumentIds,
+  multipartOutcomeBytes,
+  readMultipartRecord,
+  readWithinBudget,
+  settleMultipartOutcomes,
+  tooLargeFileCount,
+} from "@omnesis/source-sdk";
+import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
 import {
   GOOGLE_PAGE_SIZE,
   GOOGLE_FETCH_CONCURRENCY,
@@ -47,27 +49,29 @@ import type {
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
-import type { SyncCursor, SyncResult, SyncOptions } from "@omnesis/source-sdk";
+import type {
+  MultipartFileOutcome,
+  MultipartRecord,
+  SyncCursor,
+  SyncResult,
+  SyncOptions,
+} from "@omnesis/source-sdk";
 import type { DocumentInput, FilterListItem, PersonMention, SyncIssue } from "@omnesis/types";
 
 const log = createLogger("source:google-drive");
-
-/** In {@link DriveSyncCursor.largeFiles}: a file larger than the source reads. */
-const TOO_LARGE = 0;
-
-/** What reading one listed file came to. */
-type DriveFileOutcome =
-  /** The file's documents: one, or the parts of a text too long for one. */
-  | { kind: "documents"; fileId: string; documents: DocumentInput[] }
-  /** Larger than the source downloads or Drive exports; nothing was read. */
-  | { kind: "too-large"; fileId: string }
-  /** Not a file this source indexes, or one with no text to index. */
-  | { kind: "none"; fileId?: string };
 
 export interface DriveSyncCursor extends SyncCursor {
   phase: "bootstrap" | "incremental";
   /** Page token for files.list during bootstrap */
   pageToken?: string;
+  /**
+   * The files of the current listing or changes page already committed, by
+   * id, while that page is only partly committed. A page whose documents
+   * would not fit one request is committed in several; until it is done,
+   * `pageToken` and `listQuery` (or `startPageToken`) still name the page
+   * itself rather than the next one, and these files are not read again.
+   */
+  pageDone?: string[];
   /**
    * The `files.list` query `pageToken` was issued for. Drive refuses a token
    * presented with any other query, and the cutoff in the current query moves
@@ -92,11 +96,12 @@ export interface DriveSyncCursor extends SyncCursor {
   /**
    * The files that are not one ordinary document, by id: how many documents
    * a file's text took when more than one, or `0` for a file too large to
-   * read. The walk never reads an unchanged file again, so this is the only
-   * record of a deleted file's further documents and of what was left out.
-   * An entry goes when its file is deleted, or read again as one document.
+   * read (see {@link MultipartRecord}). The walk never reads an unchanged
+   * file again, so this is the only record of a deleted file's further
+   * documents and of what was left out. An entry goes when its file is
+   * deleted, or read again as one document.
    */
-  largeFiles?: Record<string, number>;
+  largeFiles?: MultipartRecord;
   /** Optional bounded metadata checkpoints; legacy content cursors remain valid. */
   membership?: DriveMembershipCursor;
   membershipCheckedAt?: string;
@@ -114,25 +119,15 @@ export function isDriveSyncCursor(v: unknown): v is DriveSyncCursor {
 
 const validateDriveSyncCursor = makeCursorValidator(isDriveSyncCursor);
 
-/** A cursor's record of large files as a working copy, keeping only the entries that read cleanly. */
-function readLargeFiles(stored: unknown): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
-  for (const [fileId, parts] of Object.entries(stored)) {
-    if (
-      typeof parts === "number" &&
-      Number.isInteger(parts) &&
-      (parts === TOO_LARGE || (parts >= 2 && parts <= DOCUMENT_CONTINUATION_MAX_PARTS))
-    ) {
-      out[fileId] = parts;
-    }
-  }
-  return out;
+/** The record as a cursor carries it: left out when it names no file. */
+function largeFilesField(largeFiles: MultipartRecord): Pick<DriveSyncCursor, "largeFiles"> {
+  return Object.keys(largeFiles).length > 0 ? { largeFiles } : {};
 }
 
-/** The record as a cursor carries it: left out when it names no file. */
-function largeFilesField(largeFiles: Record<string, number>): Pick<DriveSyncCursor, "largeFiles"> {
-  return Object.keys(largeFiles).length > 0 ? { largeFiles } : {};
+/** The ids a cursor names as already committed from the current page; empty when it names none. */
+function readPageDone(stored: unknown): Set<string> {
+  if (!Array.isArray(stored) || stored.length > GOOGLE_PAGE_SIZE * 2) return new Set();
+  return new Set(stored.filter((id): id is string => typeof id === "string"));
 }
 
 /**
@@ -263,6 +258,12 @@ export interface GoogleDriveSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
   now?: () => number;
+  /**
+   * The most encoded bytes of documents one sync page carries; a listing page
+   * whose files come to more is committed in several. Defaults to
+   * {@link DEFAULT_PAGE_DOCUMENT_BYTES}.
+   */
+  pageDocumentBytes?: number;
 }
 
 /**
@@ -278,6 +279,7 @@ export class GoogleDriveSource {
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
   private readonly now: () => number;
+  private readonly pageDocumentBytes: number;
   private membershipRun?: { id: string; budget: GoogleMembershipBudget };
 
   constructor(
@@ -292,6 +294,7 @@ export class GoogleDriveSource {
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
     this.now = opts?.now ?? Date.now;
+    this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
@@ -417,8 +420,8 @@ export class GoogleDriveSource {
 
   /** The files a cursor records as too large to read, as the issue an operator sees. */
   private tooLargeIssues(cursor: unknown): SyncIssue[] {
-    const largeFiles = isDriveSyncCursor(cursor) ? readLargeFiles(cursor.largeFiles) : {};
-    const count = Object.values(largeFiles).filter((parts) => parts === TOO_LARGE).length;
+    const largeFiles = isDriveSyncCursor(cursor) ? readMultipartRecord(cursor.largeFiles) : {};
+    const count = tooLargeFileCount(largeFiles);
     if (count === 0) return [];
     const mib = Math.round(this.attachmentConfig.maxSizeBytes / (1024 * 1024));
     const many = count !== 1;
@@ -434,32 +437,28 @@ export class GoogleDriveSource {
   }
 
   /**
-   * Fold what a page's files came to into the documents to send and the
-   * cursor's record of the files that are not one ordinary document.
+   * Read a page's files in order until their documents would take the
+   * request past the page budget, and fold what they came to into the
+   * documents to send, the stored documents that no longer exist and the
+   * cursor's record. `taken` is how many of `files`, from the first, were
+   * read; the rest are left for the next call.
    */
-  private collect(
-    outcomes: readonly DriveFileOutcome[],
-    largeFiles: Record<string, number>,
-  ): DocumentInput[] {
-    const documents: DocumentInput[] = [];
-    for (const outcome of outcomes) {
-      if (outcome.fileId === undefined) continue;
-      if (outcome.kind === "documents") {
-        documents.push(...outcome.documents);
-        if (outcome.documents.length > 1) largeFiles[outcome.fileId] = outcome.documents.length;
-        else delete largeFiles[outcome.fileId];
-      } else if (outcome.kind === "too-large") {
-        const recorded = Object.values(largeFiles).filter((parts) => parts === TOO_LARGE).length;
-        if (largeFiles[outcome.fileId] === TOO_LARGE || recorded < DRIVE_MAX_RECORDED_SKIPS) {
-          largeFiles[outcome.fileId] = TOO_LARGE;
-        }
-      } else if (largeFiles[outcome.fileId] === TOO_LARGE) {
-        // Nothing of it is stored. A file that took several documents keeps
-        // its count: they are still stored until the file is deleted.
-        delete largeFiles[outcome.fileId];
-      }
-    }
-    return documents;
+  private async readPage(
+    files: readonly drive_v3.Schema$File[],
+    largeFiles: MultipartRecord,
+  ): Promise<{ documents: DocumentInput[]; deletedExternalIds: string[]; taken: number }> {
+    // RTT-bound: Workspace exports + binary downloads are one round-trip
+    // each. Run in parallel with the same concurrency cap as Gmail.
+    const { outcomes, taken } = await readWithinBudget(
+      files,
+      (file) => this.fetchAndNormalize(file),
+      multipartOutcomeBytes,
+      { maxBytes: this.pageDocumentBytes, concurrency: GOOGLE_FETCH_CONCURRENCY },
+    );
+    return {
+      ...settleMultipartOutcomes(outcomes, largeFiles, DRIVE_MAX_RECORDED_SKIPS),
+      taken,
+    };
   }
 
   private inventoryBudget(options?: SyncOptions): GoogleMembershipBudget | undefined {
@@ -501,8 +500,10 @@ export class GoogleDriveSource {
     // picks up from where bootstrap started. A walk that starts again keeps
     // the token it began with: changes since then are a superset of the ones
     // since now.
+    // A page partly committed is resumed under that token too.
     let startPageToken = state.startPageToken;
-    if (!state.pageToken || !startPageToken) {
+    const resuming = state.pageDone !== undefined;
+    if (!startPageToken || (!state.pageToken && !resuming)) {
       const tokenRes = await this.drive.changes.getStartPageToken();
       startPageToken = tokenRes.data.startPageToken ?? undefined;
       // Total file count is intentionally omitted — the previous estimate
@@ -514,36 +515,47 @@ export class GoogleDriveSource {
       // bar with "X files indexed".
     }
 
-    const { res, q } = await this.listFilesPage(state);
+    const { res, q, pageToken, relisted } = await this.listFilesPage(state);
 
-    const files = res.data.files ?? [];
-    // RTT-bound: Workspace exports + binary downloads are one round-trip
-    // each. Run in parallel with the same concurrency cap as Gmail.
-    const fetched = await pMap(files, (file) => this.fetchAndNormalize(file), {
-      concurrency: GOOGLE_FETCH_CONCURRENCY,
-    });
-    const largeFiles = readLargeFiles(state.largeFiles);
-    const documents = this.collect(fetched, largeFiles);
+    // Files a partly committed page already wrote are not read again. A page
+    // listed afresh after a refused token is another page, so nothing of it
+    // counts as written.
+    const done = relisted ? new Set<string>() : readPageDone(state.pageDone);
+    const files = (res.data.files ?? []).filter((file) => !file.id || !done.has(file.id));
+    const largeFiles = readMultipartRecord(state.largeFiles);
+    const { documents, deletedExternalIds, taken } = await this.readPage(files, largeFiles);
+    const read = files.slice(0, taken);
 
     // The `q=` above already bounds this page by `createdTime`, so this is the
     // backstop for anything the query let through — and the only cutoff the
     // incremental path has, since `changes.list` takes no query.
     const filteredDocuments = applyDataCutoff(documents, this.dataCutoff, log, "files");
 
-    const hasMore = !!res.data.nextPageToken;
-    const mark = advanceMark(state, files);
+    const pageFinished = taken === files.length;
+    const hasMore = !pageFinished || !!res.data.nextPageToken;
+    const mark = advanceMark(state, read);
     if (mark.unordered && !state.unordered && hasMore) {
       log.warn(
         `Drive listed ${this.id}'s files out of modifiedTime order; this walk keeps no resume mark, so a refused page token lists again from the first file`,
       );
     }
+    if (!pageFinished) {
+      log.info(
+        `Drive page for ${this.id} is larger than one request carries: committing ${taken} of ${files.length} files and resuming the page`,
+      );
+    }
 
     return {
       documents: filteredDocuments,
-      deletedExternalIds: [],
+      deletedExternalIds,
       cursor: {
         phase: hasMore ? "bootstrap" : "incremental",
-        pageToken: res.data.nextPageToken ?? undefined,
+        ...(pageFinished
+          ? { pageToken: res.data.nextPageToken ?? undefined }
+          : {
+              pageToken,
+              pageDone: [...done, ...read.flatMap((file) => (file.id ? [file.id] : []))],
+            }),
         listQuery: hasMore ? q : undefined,
         ...(hasMore ? mark : {}),
         startPageToken,
@@ -590,6 +602,10 @@ export class GoogleDriveSource {
    * reads from the token captured when the walk began. Without that mark (a
    * cursor from before it was recorded) it starts from the first file. Files
    * listed again land on the documents they already made.
+   *
+   * Also returns the token the page was listed with, which a partly
+   * committed page is resumed with, and whether the page was listed afresh
+   * after a refusal.
    */
   private async listFilesPage(state: DriveSyncCursor) {
     const list = (q: string, pageToken: string | undefined) =>
@@ -604,26 +620,34 @@ export class GoogleDriveSource {
         supportsAllDrives: true,
       });
     if (!state.pageToken) {
-      const q = this.listQuery();
-      return { res: await list(q, undefined), q };
+      // The first page of a listing, or a page listed afresh, that is partly
+      // committed is listed again under the query it was listed under.
+      const q = (state.pageDone !== undefined ? state.listQuery : undefined) ?? this.listQuery();
+      return { res: await list(q, undefined), q, pageToken: undefined, relisted: false };
     }
     const resumeQuery = state.listQuery ?? this.listQuery();
     try {
-      return { res: await list(resumeQuery, state.pageToken), q: resumeQuery };
+      return {
+        res: await list(resumeQuery, state.pageToken),
+        q: resumeQuery,
+        pageToken: state.pageToken,
+        relisted: false,
+      };
     } catch (error: unknown) {
       if (!isRejectedPageTokenError(error)) throw error;
       const q = this.listQuery(state.listedThrough);
       log.warn(
         `Drive refused the saved page token for ${this.id}; listing again from ${state.listedThrough ? `files modified since ${state.listedThrough}` : "the first file"}`,
       );
-      return { res: await list(q, undefined), q };
+      return { res: await list(q, undefined), q, pageToken: undefined, relisted: true };
     }
   }
 
   private async incrementalSync(state: DriveSyncCursor): Promise<SyncResult> {
-    const documents: DocumentInput[] = [];
     const deletedExternalIds: string[] = [];
-    const largeFiles = readLargeFiles(state.largeFiles);
+    const largeFiles = readMultipartRecord(state.largeFiles);
+    // Changes a partly committed page already applied are not applied again.
+    const done = readPageDone(state.pageDone);
 
     try {
       const res = await this.drive.changes.list({
@@ -637,39 +661,49 @@ export class GoogleDriveSource {
 
       const changes = res.data.changes ?? [];
       const updates: drive_v3.Schema$File[] = [];
+      const applied: string[] = [...done];
 
       for (const change of changes) {
-        if (!change.fileId) continue;
+        if (!change.fileId || done.has(change.fileId)) continue;
 
         if (change.removed || change.file?.trashed) {
           // Every document the file was written as, from the count recorded
           // when its text took several. A file too large to read has none.
-          const parts = Object.hasOwn(largeFiles, change.fileId) ? largeFiles[change.fileId]! : 1;
-          deletedExternalIds.push(...continuationExternalIds(change.fileId, Math.max(1, parts)));
+          deletedExternalIds.push(...multipartDocumentIds([change.fileId], largeFiles));
           delete largeFiles[change.fileId];
+          applied.push(change.fileId);
           continue;
         }
 
         if (change.file) updates.push(change.file);
       }
 
-      const fetched = await pMap(updates, (file) => this.fetchAndNormalize(file), {
-        concurrency: GOOGLE_FETCH_CONCURRENCY,
-      });
-      documents.push(...this.collect(fetched, largeFiles));
+      const read = await this.readPage(updates, largeFiles);
+      deletedExternalIds.push(...read.deletedExternalIds);
+      for (const file of updates.slice(0, read.taken)) if (file.id) applied.push(file.id);
 
       // Apply data cutoff: filter out files older than the cutoff date
-      const filteredDocuments = applyDataCutoff(documents, this.dataCutoff, log, "changed files");
+      const filteredDocuments = applyDataCutoff(
+        read.documents,
+        this.dataCutoff,
+        log,
+        "changed files",
+      );
 
-      const hasMore = !!res.data.nextPageToken;
+      // A page whose documents did not fit one request stays the page to
+      // read, with the changes applied so far named.
+      const pageFinished = read.taken === updates.length;
+      const hasMore = !pageFinished || !!res.data.nextPageToken;
 
       return {
         documents: filteredDocuments,
         deletedExternalIds,
         cursor: {
           phase: "incremental",
-          startPageToken:
-            res.data.newStartPageToken ?? res.data.nextPageToken ?? state.startPageToken,
+          startPageToken: pageFinished
+            ? (res.data.newStartPageToken ?? res.data.nextPageToken ?? state.startPageToken)
+            : state.startPageToken,
+          ...(pageFinished ? {} : { pageDone: applied }),
           ...largeFilesField(largeFiles),
         } satisfies DriveSyncCursor,
         hasMore,
@@ -687,7 +721,7 @@ export class GoogleDriveSource {
     }
   }
 
-  private async fetchAndNormalize(file: drive_v3.Schema$File): Promise<DriveFileOutcome> {
+  private async fetchAndNormalize(file: drive_v3.Schema$File): Promise<MultipartFileOutcome> {
     if (!file.id || !file.name || !file.mimeType) return { kind: "none" };
     const fileId = file.id;
     const fileName = file.name;
@@ -918,7 +952,7 @@ export class GoogleDriveSource {
       // A transient non-OCR extraction failure must NOT be swallowed into a
       // null drop — that silently omits the file and advances the cursor past
       // it, never to be retried. Re-throw so it propagates out of the
-      // page's `pMap`, fails the sync page, and leaves the cursor un-advanced
+      // page's reads, fails the sync page, and leaves the cursor un-advanced
       // for a retry next tick. Optional OCR failures are already normalized to
       // null by the collector's shared extractor; permanent extraction failures
       // (corrupt PDF, unsupported type, genuinely-no-text) also stay null.

@@ -15,6 +15,7 @@
  */
 
 import { z } from "zod";
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
 
 const chatRefSchema = z.object({
@@ -67,7 +68,9 @@ const accountStateSchema = z.object({
    * day's own external id. A day that fits one document is not listed. Read
    * only to name every document of a day whose messages were all deleted.
    */
-  split: z.record(z.string(), z.number().int().min(2)).optional(),
+  split: z
+    .record(z.string(), z.number().int().min(2).max(DOCUMENT_CONTINUATION_MAX_PARTS))
+    .optional(),
 });
 
 const cursorSchema = z.object({

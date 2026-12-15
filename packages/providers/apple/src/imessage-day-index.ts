@@ -15,6 +15,7 @@
  */
 
 import { computeContentHash } from "@omnesis/core";
+import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
 import type { DateRange } from "./imessage-dates.js";
 
 /**
@@ -342,7 +343,11 @@ function isPacked(v: unknown, width: number): v is Record<string, Record<string,
 function isPartCounts(v: unknown): v is Record<string, number> {
   if (!v || typeof v !== "object") return false;
   return Object.values(v as Record<string, unknown>).every(
-    (parts) => typeof parts === "number" && Number.isInteger(parts) && parts > 1,
+    (parts) =>
+      typeof parts === "number" &&
+      Number.isSafeInteger(parts) &&
+      parts > 1 &&
+      parts <= DOCUMENT_CONTINUATION_MAX_PARTS,
   );
 }
 

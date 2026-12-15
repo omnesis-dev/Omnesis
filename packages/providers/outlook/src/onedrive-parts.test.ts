@@ -10,6 +10,7 @@
 
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { computeContentHash, resolveAttachmentConfig } from "@omnesis/core";
+import { readMultipartRecord as readLargeFiles } from "@omnesis/source-sdk";
 import { documentContinuationProblem } from "@omnesis/types";
 import { OneDriveSource } from "./onedrive.js";
 import { DeltaExpiredError } from "./graph-client.js";
@@ -18,7 +19,6 @@ import {
   ONEDRIVE_MAX_RECORDED_SKIPS,
   fingerprintDriveItem,
   isOneDriveCursor,
-  readLargeFiles,
   type DriveDeltaResponse,
   type DriveItem,
   type OneDriveCursor,

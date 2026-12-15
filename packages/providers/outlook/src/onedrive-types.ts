@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { makeCursorValidator } from "@omnesis/source-sdk";
-import { DOCUMENT_CONTINUATION_MAX_PARTS } from "@omnesis/types";
+import { MULTIPART_TOO_LARGE, makeCursorValidator } from "@omnesis/source-sdk";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncCursor } from "@omnesis/source-sdk";
+import type { MultipartRecord, SyncCursor } from "@omnesis/source-sdk";
 
 /** Graph `driveItem` delta page size (`$top`). */
 export const ONEDRIVE_PAGE_SIZE = 100;
@@ -33,7 +32,7 @@ export const ONEDRIVE_MAX_CONTENT_SIZE = 10 * 1024 * 1024;
 export const ONEDRIVE_MAX_RECORDED_SKIPS = 1_000;
 
 /** In {@link OneDriveCursor.largeFiles}: a file larger than the source reads. */
-export const ONEDRIVE_TOO_LARGE = 0;
+export const ONEDRIVE_TOO_LARGE = MULTIPART_TOO_LARGE;
 
 /**
  * MIME types we never try to index — archives and opaque binary blobs the
@@ -149,7 +148,15 @@ export interface OneDriveCursor extends SyncCursor {
    * deletion has to remove, and of what was left out. An entry goes when its
    * file is deleted, or read again as one document.
    */
-  largeFiles?: Record<string, number>;
+  largeFiles?: MultipartRecord;
+  /**
+   * The files of a delta page already committed, while that page is only
+   * partly committed: a page whose documents would not fit one request is
+   * committed in several. `link` is the page they are on (the root delta
+   * request for a first page); `link` above then still names that page
+   * rather than the next one. Ignored when it names any other page.
+   */
+  pageDone?: { link: string; ids: string[] };
   /** Earliest content cutoff completely enumerated, or null for all history. */
   contentCutoff?: number | null;
   /** The membership ledger covers a completed enumeration. */
@@ -210,31 +217,18 @@ export interface OneDriveSourceOptions {
    * sync path runs unchanged over canned delta pages + content bytes.
    */
   graph?: GraphClientLike;
+  /**
+   * The most encoded bytes of documents one sync page carries; a delta page
+   * whose files come to more is committed in several. Defaults to
+   * `DEFAULT_PAGE_DOCUMENT_BYTES`.
+   */
+  pageDocumentBytes?: number;
 }
 
 /** A `Record<string, string>` and nothing else — an array yields indices as ids. */
 function isFingerprintMap(v: unknown): v is Record<string, string> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
   return Object.values(v).every((entry) => typeof entry === "string");
-}
-
-/**
- * A cursor's record of large files as a working copy, keeping only the entries
- * that read cleanly: an entry that does not is a file treated as one document.
- */
-export function readLargeFiles(stored: unknown): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return out;
-  for (const [fileId, parts] of Object.entries(stored)) {
-    if (
-      typeof parts === "number" &&
-      Number.isInteger(parts) &&
-      (parts === ONEDRIVE_TOO_LARGE || (parts >= 2 && parts <= DOCUMENT_CONTINUATION_MAX_PARTS))
-    ) {
-      out[fileId] = parts;
-    }
-  }
-  return out;
 }
 
 function validInventoryContext(c: Record<string, unknown>): boolean {

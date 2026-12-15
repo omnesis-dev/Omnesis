@@ -10,16 +10,18 @@ import {
   shouldExtractAttachment,
   resolveEffectiveMimeType,
   fileKindName,
-  pMap,
 } from "@omnesis/core";
-import { syncPage } from "@omnesis/source-sdk";
 import {
-  SourceId,
-  ProviderId,
-  continuationExternalIds,
-  isTransientSyncError,
-  renderTextParts,
-} from "@omnesis/types";
+  DEFAULT_PAGE_DOCUMENT_BYTES,
+  multipartDocumentIds,
+  multipartOutcomeBytes,
+  readMultipartRecord,
+  readWithinBudget,
+  settleMultipartOutcomes,
+  syncPage,
+  tooLargeFileCount,
+} from "@omnesis/source-sdk";
+import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
 import {
   GraphClient,
   DeltaExpiredError,
@@ -32,13 +34,11 @@ import {
   ONEDRIVE_FETCH_CONCURRENCY,
   ONEDRIVE_MAX_CONTENT_SIZE,
   ONEDRIVE_MAX_RECORDED_SKIPS,
-  ONEDRIVE_TOO_LARGE,
   ONEDRIVE_SKIP_MIME_TYPES,
   ONEDRIVE_SKIP_MIME_PREFIXES,
   ONEDRIVE_TEXT_MIME_PREFIXES,
   ONEDRIVE_TEXT_MIME_TYPES,
   fingerprintDriveItem,
-  readLargeFiles,
   type DriveDeltaResponse,
   type DriveItem,
   type DriveIdentitySet,
@@ -51,7 +51,7 @@ import type {
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
-import type { SyncResult } from "@omnesis/source-sdk";
+import type { MultipartFileOutcome, MultipartRecord, SyncResult } from "@omnesis/source-sdk";
 import type {
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
@@ -79,28 +79,34 @@ const DELTA_ROOT = `/me/drive/root/delta?$top=${ONEDRIVE_PAGE_SIZE}`;
  */
 const MAX_REWALK_RESTARTS = 2;
 
-/** What reading one listed file came to. */
-type OneDriveFileOutcome =
-  /** The file's documents: one, or the parts of a text too long for one. */
-  | { kind: "documents"; fileId: string; documents: DocumentInput[] }
-  /** Larger than the source downloads; nothing was read. */
-  | { kind: "too-large"; fileId: string }
-  /** Not a file this source indexes, or one with no text to index. */
-  | { kind: "none"; fileId: string };
-
 /** The record as a cursor carries it: left out when it names no file. */
-function largeFilesField(largeFiles: Record<string, number>): Pick<OneDriveCursor, "largeFiles"> {
+function largeFilesField(largeFiles: MultipartRecord): Pick<OneDriveCursor, "largeFiles"> {
   return Object.keys(largeFiles).length > 0 ? { largeFiles } : {};
 }
 
 /** Every document id the files stand for: a file's own, then its further documents'. */
-function documentIds(fileIds: Iterable<string>, largeFiles: Record<string, number>): string[] {
-  const ids: string[] = [];
-  for (const fileId of fileIds) {
-    const parts = Object.hasOwn(largeFiles, fileId) ? largeFiles[fileId]! : 1;
-    ids.push(...continuationExternalIds(fileId, Math.max(1, parts)));
+const documentIds = multipartDocumentIds;
+
+/**
+ * The files of the delta page at `link` a cursor names as already committed;
+ * empty when it names another page or reads badly.
+ */
+function readPageDone(stored: unknown, link: string): Set<string> {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return new Set();
+  const { link: pageLink, ids } = stored as { link?: unknown; ids?: unknown };
+  if (pageLink !== link || !Array.isArray(ids) || ids.length > ONEDRIVE_PAGE_SIZE * 2) {
+    return new Set();
   }
-  return ids;
+  return new Set(ids.filter((id): id is string => typeof id === "string"));
+}
+
+/** What reading a delta page's files came to: those read, and whether that was all of them. */
+interface PageRead {
+  documents: DocumentInput[];
+  deletedExternalIds: string[];
+  /** Ids of the files read on this call, in page order. */
+  read: string[];
+  finished: boolean;
 }
 
 function isTextMimeType(mimeType: string): boolean {
@@ -158,6 +164,7 @@ export class OneDriveSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private readonly pageDocumentBytes: number;
 
   constructor(
     getAccessToken: GraphAccessToken,
@@ -171,6 +178,7 @@ export class OneDriveSource {
     this.providerId = ProviderId(providerId);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     if (dataCutoff) {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
@@ -220,13 +228,37 @@ export class OneDriveSource {
 
     const seen = { ...(state.seen ?? {}) };
     const memberIds = new Set(state.memberIds ?? []);
-    const largeFiles = readLargeFiles(state.largeFiles);
-    const { documents, deletedExternalIds } = await this.processPage(
+    const largeFiles = readMultipartRecord(state.largeFiles);
+    const done = readPageDone(state.pageDone, url);
+    const { documents, deletedExternalIds, read, finished } = await this.processPage(
       page.value,
       seen,
       memberIds,
       largeFiles,
+      done,
     );
+
+    if (!finished) {
+      return syncPage<OneDriveCursor>(
+        documents,
+        {
+          phase: "bootstrap",
+          link: state.link,
+          pageDone: { link: url, ids: [...done, ...read] },
+          seen,
+          memberIds: [...memberIds],
+          ...largeFilesField(largeFiles),
+          contentCutoff: this.currentCutoff(),
+          inventoryComplete: false,
+          lastSnapshotListedAt: state.lastSnapshotListedAt,
+        },
+        {
+          deletedExternalIds,
+          hasMore: true,
+          progress: { phase: "bootstrap", processed: documents.length },
+        },
+      );
+    }
 
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
@@ -282,7 +314,7 @@ export class OneDriveSource {
       return this.bootstrapSync({
         phase: "bootstrap",
         seen: state.seen,
-        ...largeFilesField(readLargeFiles(state.largeFiles)),
+        ...largeFilesField(readMultipartRecord(state.largeFiles)),
       });
     }
 
@@ -310,13 +342,33 @@ export class OneDriveSource {
 
     const seen = { ...(state.seen ?? {}) };
     const memberIds = new Set(state.memberIds ?? []);
-    const largeFiles = readLargeFiles(state.largeFiles);
-    const { documents, deletedExternalIds } = await this.processPage(
+    const largeFiles = readMultipartRecord(state.largeFiles);
+    const done = readPageDone(state.pageDone, url);
+    const { documents, deletedExternalIds, read, finished } = await this.processPage(
       page.value,
       seen,
       memberIds,
       largeFiles,
+      done,
     );
+
+    if (!finished) {
+      return syncPage<OneDriveCursor>(
+        documents,
+        {
+          phase: "incremental",
+          link: url,
+          pageDone: { link: url, ids: [...done, ...read] },
+          seen,
+          memberIds: [...memberIds],
+          ...largeFilesField(largeFiles),
+          contentCutoff: state.contentCutoff,
+          inventoryComplete: true,
+          lastSnapshotListedAt: state.lastSnapshotListedAt,
+        },
+        { deletedExternalIds, hasMore: true },
+      );
+    }
 
     const nextLink = page["@odata.nextLink"];
     const deltaLink = page["@odata.deltaLink"];
@@ -414,8 +466,9 @@ export class OneDriveSource {
         // goes with the link: a set half-collected from an enumeration Graph
         // has disowned is not a set anything may be reconciled against.
         log.warn("Re-walk enumeration expired mid-flight — restarting it from the drive root");
+        const { pageDone: _otherPage, ...kept } = state;
         return this.emptyRewalkPage({
-          ...state,
+          ...kept,
           rewalk: {
             seen: {},
             memberIds: [],
@@ -429,7 +482,7 @@ export class OneDriveSource {
     }
 
     const nextSeen = { ...walk.seen };
-    const largeFiles = readLargeFiles(state.largeFiles);
+    const largeFiles = readMultipartRecord(state.largeFiles);
     const deleted = new Set(walk.deleted ?? []);
     const files: DriveItem[] = [];
     let total = walk.total;
@@ -458,13 +511,49 @@ export class OneDriveSource {
       if (prior[item.id] !== nextSeen[item.id]) files.push(item);
     }
 
-    const fetched = await pMap(files, (file) => this.fetchAndNormalize(file), {
-      concurrency: ONEDRIVE_FETCH_CONCURRENCY,
-    });
-    const documents = this.collect(fetched, largeFiles);
+    const pageRead = await this.readFiles(files, largeFiles);
+    const { documents } = pageRead;
 
     if (droppedByCutoff > 0) {
       log.info(`Skipped ${droppedByCutoff} files created before the cutoff, without downloading`);
+    }
+
+    if (!pageRead.finished) {
+      // The walk stays on this page. A file left unread keeps the fingerprint
+      // it had, so it still reads as changed when the page is read again,
+      // while a file read now reads as unchanged and is not read twice. The
+      // page's files are counted again then, so the count stays where it was.
+      for (const file of files.slice(pageRead.read.length)) {
+        if (prior[file.id] !== undefined) nextSeen[file.id] = prior[file.id]!;
+        else delete nextSeen[file.id];
+      }
+      return syncPage<OneDriveCursor>(
+        documents,
+        {
+          phase: "incremental",
+          link: state.link,
+          seen: prior,
+          memberIds: state.memberIds,
+          ...largeFilesField(largeFiles),
+          contentCutoff: state.contentCutoff,
+          inventoryComplete: false,
+          lastSnapshotListedAt: state.lastSnapshotListedAt,
+          rewalk: {
+            ...(walk.link ? { link: walk.link } : {}),
+            seen: nextSeen,
+            memberIds: [...memberIds],
+            contentCutoff: walk.contentCutoff,
+            deleted: [...deleted],
+            total: walk.total,
+            ...(walk.restarts ? { restarts: walk.restarts } : {}),
+          },
+        },
+        {
+          deletedExternalIds: pageRead.deletedExternalIds,
+          hasMore: true,
+          progress: { phase: "bootstrap", processed: documents.length },
+        },
+      );
     }
 
     const nextLink = page["@odata.nextLink"];
@@ -495,7 +584,7 @@ export class OneDriveSource {
           },
         },
         {
-          deletedExternalIds: [],
+          deletedExternalIds: pageRead.deletedExternalIds,
           hasMore: true,
           progress: { phase: "bootstrap", processed: documents.length },
         },
@@ -531,7 +620,10 @@ export class OneDriveSource {
     // The files the walk was told were deleted go with every document they
     // had. A file that vanished without a word is not in the inventory, so
     // the inventory names none of its documents and its entry goes too.
-    const deletedExternalIds = documentIds(deleted, largeFiles);
+    const deletedExternalIds = [
+      ...pageRead.deletedExternalIds,
+      ...documentIds(deleted, largeFiles),
+    ];
     for (const fileId of Object.keys(largeFiles)) {
       if (!memberIds.has(fileId)) delete largeFiles[fileId];
     }
@@ -565,13 +657,19 @@ export class OneDriveSource {
    * fingerprint map in place, and normalize the files. Folders and the
    * facet-less drive root are skipped (no content). Deletions are signalled by
    * the `deleted` facet.
+   *
+   * Files in `done` were committed by an earlier call on this same page and
+   * are not read again. The files are read until their documents would take
+   * the request past the page budget; a file is fingerprinted in `seen` only
+   * once read, so one left for the next call is still read then.
    */
   private async processPage(
     items: DriveItem[],
     seen: Record<string, string>,
     memberIds: Set<string>,
-    largeFiles: Record<string, number>,
-  ): Promise<{ documents: DocumentInput[]; deletedExternalIds: string[] }> {
+    largeFiles: MultipartRecord,
+    done: ReadonlySet<string>,
+  ): Promise<PageRead> {
     const deletedExternalIds: string[] = [];
     const files: DriveItem[] = [];
     let droppedByCutoff = 0;
@@ -595,7 +693,7 @@ export class OneDriveSource {
         droppedByCutoff++;
         continue;
       }
-      seen[item.id] = fingerprintDriveItem(item);
+      if (done.has(item.id)) continue;
       files.push(item);
     }
 
@@ -603,43 +701,41 @@ export class OneDriveSource {
       log.info(`Skipped ${droppedByCutoff} files created before the cutoff, without downloading`);
     }
 
-    const fetched = await pMap(files, (file) => this.fetchAndNormalize(file), {
-      concurrency: ONEDRIVE_FETCH_CONCURRENCY,
-    });
-    return { documents: this.collect(fetched, largeFiles), deletedExternalIds };
+    const pageRead = await this.readFiles(files, largeFiles);
+    for (const file of files.slice(0, pageRead.read.length)) {
+      seen[file.id] = fingerprintDriveItem(file);
+    }
+    return {
+      ...pageRead,
+      deletedExternalIds: [...deletedExternalIds, ...pageRead.deletedExternalIds],
+    };
   }
 
   /**
-   * Fold what a page's files came to into the documents to send and the
-   * cursor's record of the files that are not one ordinary document.
+   * Read files in order until their documents would take the request past
+   * the page budget, and fold what they came to into the documents to send,
+   * the stored documents that no longer exist and the cursor's record.
    */
-  private collect(
-    outcomes: readonly OneDriveFileOutcome[],
-    largeFiles: Record<string, number>,
-  ): DocumentInput[] {
-    const documents: DocumentInput[] = [];
-    for (const outcome of outcomes) {
-      if (outcome.kind === "documents") {
-        documents.push(...outcome.documents);
-        if (outcome.documents.length > 1) largeFiles[outcome.fileId] = outcome.documents.length;
-        else delete largeFiles[outcome.fileId];
-      } else if (outcome.kind === "too-large") {
-        const recorded = Object.values(largeFiles).filter(
-          (parts) => parts === ONEDRIVE_TOO_LARGE,
-        ).length;
-        if (
-          largeFiles[outcome.fileId] === ONEDRIVE_TOO_LARGE ||
-          recorded < ONEDRIVE_MAX_RECORDED_SKIPS
-        ) {
-          largeFiles[outcome.fileId] = ONEDRIVE_TOO_LARGE;
-        }
-      } else if (largeFiles[outcome.fileId] === ONEDRIVE_TOO_LARGE) {
-        // Nothing of it is stored. A file that took several documents keeps
-        // its count: they are still stored until the file is deleted.
-        delete largeFiles[outcome.fileId];
-      }
+  private async readFiles(
+    files: readonly DriveItem[],
+    largeFiles: MultipartRecord,
+  ): Promise<PageRead> {
+    const { outcomes, taken } = await readWithinBudget(
+      files,
+      (file) => this.fetchAndNormalize(file),
+      multipartOutcomeBytes,
+      { maxBytes: this.pageDocumentBytes, concurrency: ONEDRIVE_FETCH_CONCURRENCY },
+    );
+    if (taken < files.length) {
+      log.info(
+        `OneDrive page is larger than one request carries: committing ${taken} of ${files.length} files and resuming the page`,
+      );
     }
-    return documents;
+    return {
+      ...settleMultipartOutcomes(outcomes, largeFiles, ONEDRIVE_MAX_RECORDED_SKIPS),
+      read: files.slice(0, taken).map((file) => file.id),
+      finished: taken === files.length,
+    };
   }
 
   /** The most bytes a file read as text may weigh. */
@@ -648,8 +744,8 @@ export class OneDriveSource {
   }
 
   /** The files recorded as too large to read, as the issue an operator sees. */
-  private tooLargeIssues(largeFiles: Record<string, number>): SyncIssue[] {
-    const count = Object.values(largeFiles).filter((parts) => parts === ONEDRIVE_TOO_LARGE).length;
+  private tooLargeIssues(largeFiles: MultipartRecord): SyncIssue[] {
+    const count = tooLargeFileCount(largeFiles);
     if (count === 0) return [];
     const mib = Math.round(this.attachmentConfig.maxSizeBytes / (1024 * 1024));
     const many = count !== 1;
@@ -702,7 +798,7 @@ export class OneDriveSource {
 
   // ── Normalization ──────────────────────────────────────────────────
 
-  private async fetchAndNormalize(item: DriveItem): Promise<OneDriveFileOutcome> {
+  private async fetchAndNormalize(item: DriveItem): Promise<MultipartFileOutcome> {
     const fileId = item.id;
     const fileName = item.name;
     const rawMime = item.file?.mimeType;
