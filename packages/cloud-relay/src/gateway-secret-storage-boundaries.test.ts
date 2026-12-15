@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as core from "@omnesis/core";
+import { readRelaySession } from "./gateway-integration.js";
 import {
   gatewayCredentialOptions,
   persistGatewayKeySession,
@@ -145,6 +146,48 @@ test.skipIf(process.platform === "win32")(
         open.mockRestore();
       }
     }
+  },
+);
+
+const sessionChanges = ["open", "read", "linked", "exposed", "twice", "missing", "mutated"];
+test.skipIf(process.platform === "win32").each(sessionChanges)(
+  "managed routing session concurrent change (%s)",
+  async (phase) => {
+    const path = join(directory, "session.json");
+    const managed = { ...options, service: `dev.omnesis.desktop.${"a".repeat(64)}` };
+    await core.ensureInstallRootKey(managed);
+    const publish = (token: string) => persistGatewayKeySession(path, { token }, managed);
+    await publish("first");
+    const originalOpen = files.open;
+    let opens = 0;
+    vi.spyOn(files, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      if (args[0] !== path) return handle;
+      opens++;
+      if (opens > 2 || (opens > 1 && phase !== "twice")) return handle;
+      if (phase === "read" || phase === "mutated") {
+        const read = handle.read.bind(handle);
+        vi.spyOn(handle, "read").mockImplementationOnce(
+          async (...input: Parameters<typeof handle.read>) => {
+            const result = await read(...input);
+            if (phase === "mutated") await files.truncate(path, 0);
+            else await publish("second");
+            return result;
+          },
+        );
+      } else if (phase === "missing") {
+        await files.unlink(path);
+      } else {
+        await publish("second");
+        if (phase === "linked") await files.link(path, join(directory, "another"));
+        if (phase === "exposed") await files.chmod(path, 0o640);
+      }
+      return handle;
+    });
+    const session = readRelaySession(path, managed);
+    if (phase === "open" || phase === "read") await expect(session).resolves.toBe("second");
+    else await expect(session).rejects.toThrow("changed while reading");
+    expect(opens).toBe(["open", "read", "twice"].includes(phase) ? 2 : 1);
   },
 );
 

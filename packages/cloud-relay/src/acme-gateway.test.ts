@@ -10,6 +10,7 @@ import { once } from "node:events";
 import { X509Certificate } from "node:crypto";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import * as core from "@omnesis/core";
+import * as fixtureCrypto from "../../../scripts/desktop/fixture-openssl.mjs";
 import { markedFileError, onWindowsBoundary } from "../test/private-operation-fixture.js";
 import { localAcmeAuthority } from "../test/acme-authority.js";
 import { tlsFiles, listen, closeServer } from "../test/support.js";
@@ -25,6 +26,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 test("real ACME JWS, nonce, DNS01 and CSR issuance renews a running gateway TLS context without exporting its private key", async () => {
+  const openssl = vi.spyOn(fixtureCrypto, "runFixtureOpenSsl");
   const hostname = "gateway.example.test",
     files = tlsFiles(directory, hostname);
   const key = await readFile(files.keyFile, "utf8"),
@@ -70,6 +72,19 @@ test("real ACME JWS, nonce, DNS01 and CSR issuance renews a running gateway TLS 
         renewal.renew(new AbortController().signal),
       ]),
     ).toEqual([true, true]);
+    // LibreSSL requires PEM at x509 -req even though ACME transports DER.
+    const signing = openssl.mock.calls.find(
+      ([args]) => args[0] === "x509" && args.includes("-req"),
+    )?.[0];
+    if (!signing?.includes("-in")) throw new Error("Missing fixture certificate request");
+    const pem = await readFile(signing[signing.indexOf("-in") + 1]!, "utf8");
+    const lines = pem.trim().split(/\r?\n/u);
+    expect(lines.shift()).toBe("-----BEGIN CERTIFICATE REQUEST-----");
+    expect(lines.pop()).toBe("-----END CERTIFICATE REQUEST-----");
+    const csr = authority.payloads
+      .map((text) => text && JSON.parse(text))
+      .find((value) => value?.csr)?.csr;
+    expect(Buffer.from(lines.join(""), "base64").toString("base64url")).toBe(csr);
     expect(created).toHaveLength(1);
     expect(removed).toEqual(["lease"]);
     expect(dns.size).toBe(0);

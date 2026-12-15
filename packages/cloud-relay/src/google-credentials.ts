@@ -49,6 +49,7 @@ function managedCredentialScope(options?: SecretFileOptions): boolean {
 export async function readPrivateText(
   path: string,
   options: SecretFileOptions | undefined = gatewayCredentialOptions(),
+  purpose?: "routing-session",
 ): Promise<string> {
   // A wrapped 64 KiB credential needs base64/envelope headroom. Both the
   // serialized read and the decoded logical credential remain bounded.
@@ -56,7 +57,7 @@ export async function readPrivateText(
   const chunks: Buffer[] = [];
   let size = 0;
   if (options && managedCredentialScope(options)) {
-    chunks.push(Buffer.from(await readGatewayPrivateSerialized(path)));
+    chunks.push(Buffer.from(await readGatewayPrivateSerialized(path, purpose)));
   } else if (process.platform === "win32") {
     chunks.push(await readWindowsPrivateFile(path, limit));
   } else {
@@ -85,8 +86,9 @@ export async function readPrivateText(
 export async function readPrivateJson(
   path: string,
   options: SecretFileOptions | undefined = gatewayCredentialOptions(),
+  purpose?: "routing-session",
 ): Promise<unknown> {
-  const decoded = await readPrivateText(path, options);
+  const decoded = await readPrivateText(path, options, purpose);
   try {
     return JSON.parse(decoded);
   } catch {
