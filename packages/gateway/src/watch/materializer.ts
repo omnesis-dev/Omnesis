@@ -74,6 +74,7 @@ import { createLogger, type Logger } from "@omnesis/core";
 import { sourceTypeOf } from "@omnesis/types";
 import { toJournalInstant } from "@omnesis/watch";
 import { ANALYTICS_STREAM_COLUMN } from "@omnesis/source-sdk";
+import { extractPeopleFromMetadata } from "../data/document-projection.js";
 import { newestDocumentDeletionSeq, readDocumentDeletions } from "../data/document-deletions.js";
 import { decodeCheckpoint, encodeCheckpoint, isAfter, type Checkpoint } from "./checkpoint.js";
 import { declaredMetadata, parseMetadata } from "./declared-metadata.js";
@@ -81,10 +82,17 @@ import { canonicalizeDeclaredTemporals } from "./canonical-row.js";
 import { ItemJournalBatch, type ItemJournalDocument } from "./item-journal.js";
 import { hashKey, primaryKeyOf, stableEventHash, stableRowHash, type RowKey } from "./row-hash.js";
 import { seenKey } from "./store.js";
+import {
+  itemContextOf,
+  mergeItemContexts,
+  type MaterializerQueue,
+  type QueuedDocument,
+  type QueuedItemContext,
+  type QueuedRow,
+} from "./queue.js";
 import type { AnalyticsTableSchema, DocumentEventProfile } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 import type { Db } from "../data/types.js";
-import type { MaterializerQueue, QueuedDocument, QueuedRow } from "./queue.js";
 import type { NewJournalEvent, WatchJournalStore } from "./store.js";
 import type { WatchOutboxBatch, WatchOutboxCursor } from "../analytics/watch-outbox-store.js";
 
@@ -511,15 +519,33 @@ export class Materializer {
     >("SELECT people_resolved_at, updated_at, stream_id FROM documents WHERE id = ?");
     const bodyHeldAt = bodiesHeldAt(queued);
     const firstWrites = new Map<string, QueuedSourceWrites>();
+    // Items are read once per document, at its newest queued write: the items
+    // stored now are that write's, and only its projection describes them.
+    // An older write journals its own event and hands what it knows about
+    // the items to that one.
+    const newestEntry = new Map<string, number>();
+    queued.forEach((entry, index) => newestEntry.set(entry.document.id, index));
+    const priorWrites = new Map<string, QueuedItemContext>();
+    const carrying = (entry: QueuedDocument): QueuedDocument => {
+      const prior = priorWrites.get(entry.document.id);
+      if (!prior) return entry;
+      return {
+        ...entry,
+        priorWrites: entry.priorWrites ? mergeItemContexts(prior, entry.priorWrites) : prior,
+      };
+    };
+    const hold = (entry: QueuedDocument, index: number): void => {
+      heldBack.push(newestEntry.get(entry.document.id) === index ? carrying(entry) : entry);
+    };
     let newestJournaled: Checkpoint | null = null;
     let examined = 0;
 
-    for (const entry of queued) {
+    for (const [index, entry] of queued.entries()) {
       // Bounded on entries rather than on events: a deferred entry produces no
       // event but still costs a read, so a queue full of unsettled documents
       // would be walked in full on every tick.
       if (examined >= this.batchSize) {
-        heldBack.push(entry);
+        hold(entry, index);
         continue;
       }
       examined += 1;
@@ -532,14 +558,15 @@ export class Materializer {
 
       const settled = row.people_resolved_at !== null;
       if (!settled && entry.at > deadline) {
-        heldBack.push(entry);
+        hold(entry, index);
         continue;
       }
 
+      const readsItems = newestEntry.get(projection.id) === index;
       // A document whose items would take this drain past its item budget
       // waits, whole: its own event and its items are journaled together.
-      if (this.overItemBudget(items, projection.id)) {
-        heldBack.push(entry);
+      if (readsItems && this.overItemBudget(items, projection.id)) {
+        hold(entry, index);
         continue;
       }
 
@@ -568,42 +595,54 @@ export class Materializer {
         people,
         settled ? undefined : true,
       );
-      // Read whether or not the document's own event turns out to be a
-      // repeat: an item declaration can change under an event that says
-      // nothing new about the document.
-      const itemEvents = items.readDocument(itemDocument(event.payload, row.stream_id), {
-        created: entry.op === "created",
-        replaying: entry.replaying,
-        capturedAtMs: entry.at,
-        declaresItems: this.declaresItems(projection.sourceId),
-        bodyHeldAtMs: bodyHeldAt.get(projection.id) ?? null,
-        liveSince: () => {
-          let writes = firstWrites.get(projection.sourceId);
-          if (!writes) {
-            writes = queuedWritesOf(queued, projection.sourceId);
-            firstWrites.set(projection.sourceId, writes);
-          }
-          let lastStored = this.priorStoreMs(
-            {
-              provider_id: projection.providerId,
-              source_id: projection.sourceId,
-              stream_id: row.stream_id,
-            },
-            new Date(writes.firstAt).toISOString(),
-            writes.stored,
-          );
-          // A document the queue stored again no longer carries the time it
-          // was stored before, which may be the latest the stream has: the
-          // day a new message lands in is the day stored last.
-          for (const id of writes.stored) {
-            const heldAt = bodyHeldAt.get(id);
-            if (heldAt === undefined || (lastStored !== null && heldAt <= lastStored)) continue;
-            if (documentState.get(id)?.stream_id === row.stream_id) lastStored = heldAt;
-          }
-          return lastStored ?? writes.firstAt;
-        },
-      }).events;
-      result.items += itemEvents.length;
+      let itemEvents: NewJournalEvent[] = [];
+      if (readsItems) {
+        const context = itemContextOf(carrying(entry));
+        // Read whether or not the document's own event turns out to be a
+        // repeat: an item declaration can change under an event that says
+        // nothing new about the document.
+        itemEvents = items.readDocument(this.itemFacts(event.payload, row, items), {
+          created: context.created,
+          // An edit is history only when every write that could have made it
+          // was replaying. When a replayed write and a live one both changed
+          // the words, which made the edit cannot be told, and an edit of
+          // unknown age is not news.
+          replaying: context.replayedItems || (!context.liveItems && entry.replaying),
+          capturedAtMs: entry.at,
+          declaresItems: this.declaresItems(projection.sourceId),
+          bodyHeldAtMs: context.bodyHeldAtMs ?? null,
+          liveSince: () => {
+            let writes = firstWrites.get(projection.sourceId);
+            if (!writes) {
+              writes = queuedWritesOf(queued, projection.sourceId);
+              firstWrites.set(projection.sourceId, writes);
+            }
+            let lastStored = this.priorStoreMs(
+              {
+                provider_id: projection.providerId,
+                source_id: projection.sourceId,
+                stream_id: row.stream_id,
+              },
+              new Date(writes.firstAt).toISOString(),
+              writes.stored,
+            );
+            // A document the queue stored again no longer carries the time it
+            // was stored before, which may be the latest the stream has: the
+            // day a new message lands in is the day stored last.
+            for (const id of writes.stored) {
+              const heldAt = bodyHeldAt.get(id);
+              if (heldAt === undefined || (lastStored !== null && heldAt <= lastStored)) continue;
+              if (documentState.get(id)?.stream_id === row.stream_id) lastStored = heldAt;
+            }
+            return lastStored ?? writes.firstAt;
+          },
+        }).events;
+        result.items += itemEvents.length;
+      } else {
+        const own = itemContextOf(entry);
+        const prior = priorWrites.get(projection.id);
+        priorWrites.set(projection.id, prior ? mergeItemContexts(prior, own) : own);
+      }
 
       // A write that changed the declaration alone: the document has nothing
       // new to say, so it gets no event, no dedup record and no say in the
@@ -960,6 +999,44 @@ export class Materializer {
     return Number.isNaN(storedAt) ? null : storedAt;
   }
 
+  /**
+   * The document facts a reading of its items carries: those of the write
+   * whose items are stored.
+   *
+   * That is the queued write being read, unless a later write has stored a
+   * different body before its own event reached the queue. The stored row
+   * then describes the stored items and the queued projection does not.
+   */
+  private itemFacts(
+    facts: DocumentFacts,
+    stored: Pick<DocumentRow, "people_resolved_at" | "stream_id">,
+    items: ItemJournalBatch,
+  ): ItemJournalDocument {
+    const declaredBody = items.declaredBody(facts.docId);
+    if (declaredBody === undefined || declaredBody === facts.contentHash) {
+      return itemDocument(facts, stored.stream_id);
+    }
+    const row = this.deps.db
+      .prepare<[string], DocumentRow>(
+        `SELECT id, source_id, stream_id, provider_id, title, content_hash, metadata,
+                source_created_at, ingested_at, updated_at, people_resolved_at
+           FROM documents WHERE id = ?`,
+      )
+      .get(facts.docId);
+    if (!row) return itemDocument(facts, stored.stream_id);
+    const settled = row.people_resolved_at !== null;
+    const mentions = extractPeopleFromMetadata(parseMetadata(row.metadata));
+    const people = settled
+      ? withUnlinkedRoles(this.peopleOf(row.id), mentions)
+      : mentions.map((mention) => ({
+          personId: null,
+          role: mention.role,
+          isSelf: false,
+        }));
+    const latest = this.docEvent(row, "updated", [], false, people, settled ? undefined : true);
+    return itemDocument(latest.payload, row.stream_id);
+  }
+
   /** Whether reading this document's items would take the drain past its item budget. */
   private overItemBudget(items: ItemJournalBatch, docId: string): boolean {
     return items.spent > 0 && items.spent + items.cost(docId) > this.itemsPerDrain;
@@ -1070,9 +1147,10 @@ export class Materializer {
 function bodiesHeldAt(queued: readonly QueuedDocument[]): Map<string, number> {
   const heldAt = new Map<string, number>();
   for (const entry of queued) {
-    if (entry.bodyHeldAtMs === undefined) continue;
+    const entryHeldAt = itemContextOf(entry).bodyHeldAtMs;
+    if (entryHeldAt === undefined) continue;
     const id = entry.document.id;
-    heldAt.set(id, Math.min(heldAt.get(id) ?? Number.POSITIVE_INFINITY, entry.bodyHeldAtMs));
+    heldAt.set(id, Math.min(heldAt.get(id) ?? Number.POSITIVE_INFINITY, entryHeldAt));
   }
   return heldAt;
 }
@@ -1097,7 +1175,7 @@ function queuedWritesOf(queued: readonly QueuedDocument[], sourceId: string): Qu
   const stored = new Set<string>();
   for (const entry of queued) {
     if (entry.document.sourceId !== sourceId) continue;
-    firstAt = Math.min(firstAt, entry.at);
+    firstAt = Math.min(firstAt, itemContextOf(entry).firstAt);
     if (!entry.itemsOnly) stored.add(entry.document.id);
   }
   return { firstAt, stored };

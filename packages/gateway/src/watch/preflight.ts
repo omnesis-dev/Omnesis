@@ -55,6 +55,7 @@ import {
   type DocumentTextReader,
   type DocEvent,
   type DocumentItemNode,
+  ITEM_WORDS_UNAVAILABLE,
   type ItemTextReader,
   type ItemTextRequest,
   type JournalDocument,
@@ -501,9 +502,12 @@ export async function preflight(
       ? {
           itemText: async (request: ItemTextRequest) => {
             const evidence = await deps.itemText!(request);
-            if (evidence === null) {
+            // A replay reads today's corpus once: words that cannot be read
+            // now are as missing to it as words that are gone.
+            if (evidence === null || evidence === ITEM_WORDS_UNAVAILABLE) {
               const { sourceId, item } = request.event;
               unavailableItems.add(`${sourceId}\u0000${item.id}\u0000${item.fingerprint}`);
+              return null;
             }
             return evidence;
           },

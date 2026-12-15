@@ -17,7 +17,14 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseDocItemEvent, type JournalEvent } from "@omnesis/watch";
+import {
+  Ontology,
+  parseDocItemEvent,
+  validateWatch,
+  watchDslSchema,
+  WatchEngine,
+  type JournalEvent,
+} from "@omnesis/watch";
 
 import { deleteDocumentsByIds, upsertDocuments } from "../data/repositories/DocumentRepository.js";
 import { chatDay, type ChatDayMessage } from "../testing/chat-day.js";
@@ -38,7 +45,9 @@ const CONNECTED = Date.parse("2026-02-20T09:00:00.000Z");
 const CHAT_PROFILE = {
   documentTypes: ["chat-day"],
   personRoles: [],
-  metadataFields: [],
+  metadataFields: [
+    { path: "messageCount", type: "number", description: "How many messages the day holds." },
+  ],
   items: { noun: "message" },
 } as unknown as DocumentEventProfile;
 
@@ -100,6 +109,8 @@ function send(
      * nothing but the item declaration does.
      */
     declarationOnly?: boolean;
+    /** Metadata stored beside the document type. */
+    metadata?: Record<string, unknown>;
   } = {},
 ): Sent {
   const externalId = options.externalId ?? DAY;
@@ -108,12 +119,8 @@ function send(
     db
       .prepare("SELECT 1 FROM documents WHERE external_id = ? AND stream_id = ?")
       .get(externalId, stream) !== undefined;
-  const declared = chatDay({
-    sourceId: SOURCE,
-    externalId,
-    messages,
-    metadata: { documentType: "chat-day" },
-  });
+  const metadata = { documentType: "chat-day", ...options.metadata };
+  const declared = chatDay({ sourceId: SOURCE, externalId, messages, metadata });
   const { items: _items, ...body } = declared;
   const input = options.undeclared ? body : declared;
   upsertDocuments(db, [input], stream === "" ? {} : { streams: { [SOURCE]: stream } });
@@ -148,7 +155,7 @@ function send(
       documentType: "chat-day",
       title: externalId,
       contentHash: row.content_hash,
-      metadata: { documentType: "chat-day" },
+      metadata,
       sourceCreatedAt: input.sourceCreatedAt,
       sourceUpdatedAt: input.sourceUpdatedAt,
       people: [],
@@ -165,17 +172,22 @@ function storedAt(n: number): string {
  * Put a stored change on the queue as the bus handler would. `heldAt` is when
  * the gateway had last stored the document before this change.
  */
-function enqueue(sent: Sent, heldAt?: string, replaying = false): void {
+function enqueue(sent: Sent, heldAt?: string, replaying = false, contentChanged = true): void {
   const event: DocumentUpsertedEvent = {
     before: sent.created
       ? null
       : { ...sent.projection, ...(heldAt === undefined ? {} : { storedAt: heldAt }) },
     after: sent.projection,
     afterContent: "",
-    changedFields: sent.created ? [] : ["content"],
-    contentChanged: true,
+    changedFields: sent.created ? [] : contentChanged ? ["content"] : ["metadata"],
+    contentChanged: sent.created || contentChanged,
   };
   queue.pushDocument(capture(event, clock, replaying));
+}
+
+/** Put a stored change that left the body as it was on the queue. */
+function enqueueMetadata(sent: Sent, replaying = false): void {
+  enqueue(sent, undefined, replaying, false);
 }
 
 /** Put a change to a document's item declaration alone on the queue. */
@@ -185,6 +197,7 @@ function enqueueDeclaration(sent: Sent): void {
 
 interface Overrides {
   itemsPerDrain?: number;
+  batchSize?: number;
   declaresItems?: boolean;
   priorStoreScan?: number;
   /**
@@ -206,6 +219,7 @@ function build(overrides: Overrides = {}): Materializer {
     now: () => clock,
     settlementMs: 60_000,
     ...(overrides.itemsPerDrain === undefined ? {} : { itemsPerDrain: overrides.itemsPerDrain }),
+    ...(overrides.batchSize === undefined ? {} : { batchSize: overrides.batchSize }),
     ...(overrides.priorStoreScan === undefined ? {} : { priorStoreScan: overrides.priorStoreScan }),
   });
 }
@@ -406,7 +420,7 @@ describe("a document the gateway held before its source declared items", () => {
     const head = store.head();
 
     // Two writes before one drain: the invoice, then the thanks. The read
-    // happens on the first entry and sees both messages.
+    // happens on the newest entry, measured from the oldest one's held body.
     enqueue(send([MORNING, INVOICE]), "2026-03-02T08:12:00.000Z");
     enqueue(send([MORNING, INVOICE, THANKS]), HELD_BEFORE_THANKS);
     await materializer.drain();
@@ -425,7 +439,8 @@ describe("a document the gateway held before its source declared items", () => {
     enqueue(send([MORNING, INVOICE, THANKS]), HELD_BEFORE_THANKS);
     await materializer.drain();
 
-    expect(journal(head)).toEqual(["doc.item:added:m-3", "doc.event:updated"]);
+    // The items are read at the newest write, whose projection describes them.
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.item:added:m-3"]);
   });
 
   it("holds a declaration back while its document's people settle", async () => {
@@ -523,6 +538,230 @@ describe("a day one member declares items for and another does not", () => {
     expect(journal(head).filter((entry) => entry.startsWith("doc.item:"))).toEqual([
       "doc.item:added:m-3",
     ]);
+  });
+});
+
+describe("several writes of one day before a drain", () => {
+  const ONE = { messageCount: 1 };
+  const TWO = { messageCount: 2 };
+
+  const ontology = Ontology.parse({
+    fingerprint: "two-writes",
+    sources: [
+      {
+        sourceId: SOURCE,
+        providerId: "synth-chat",
+        semanticallyIndexed: true,
+        profile: {
+          ...CHAT_PROFILE,
+          items: { noun: "message", authored: true, threaded: false, flags: [] },
+        },
+      },
+    ],
+    analyticsTables: [],
+    people: [],
+  });
+
+  /** The messages a watch on messages of days holding `count` fires on. */
+  async function firedOn(count: number): Promise<string[]> {
+    const raw = {
+      watch: {
+        name: "messages-of-busy-days",
+        ontology_fingerprint: "two-writes",
+        firing_policy: "stays_active",
+        nodes: [
+          {
+            id: "msg",
+            type: "source.document_item",
+            filter: {
+              source: SOURCE,
+              metadata: [{ path: "messageCount", op: "eq", value: count }],
+            },
+            output_map: { item: "$e.item.id" },
+          },
+        ],
+        sink: { input: "msg", output_map: { item: "$n.msg.item" } },
+      },
+    };
+    expect(validateWatch(raw, ontology).diagnostics.filter((d) => d.severity === "error")).toEqual(
+      [],
+    );
+    const trace = await new WatchEngine({
+      watch: watchDslSchema.parse(raw).watch,
+      ontology,
+      journal: store.read(0, 10_000),
+      analytics: { query: () => Promise.resolve({ columns: [], rows: [] }) },
+      judge: { judge: () => Promise.reject(new Error("a procedural watch reached the judge")) },
+      recall: { score: () => 0 },
+    }).run();
+    return trace.firings.flatMap((firing) => (firing.items ?? []).map((item) => item.id));
+  }
+
+  /** The `doc.item` payloads journaled after `afterSeq`, by item id. */
+  function itemPayloads(afterSeq = 0): Map<string, Record<string, unknown>> {
+    const out = new Map<string, Record<string, unknown>>();
+    for (const event of store.read(afterSeq, 10_000)) {
+      if (event.kind !== "doc.item") continue;
+      out.set(event.payload.item.id, event.payload as unknown as Record<string, unknown>);
+    }
+    return out;
+  }
+
+  it("journals the message the second write added with the second write's metadata", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING], { metadata: ONE }));
+    await materializer.drain();
+    const head = store.head();
+
+    // A change to the day's metadata, then the message that came with the
+    // next one, both before the drain.
+    enqueueMetadata(send([MORNING], { metadata: { ...ONE, topic: "budget" } }));
+    enqueue({ ...send([MORNING, INVOICE], { metadata: TWO }), created: false });
+    await materializer.drain();
+
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.event:updated", "doc.item:added:m-2"]);
+    expect(itemPayloads(head).get("m-2")?.metadata).toEqual(TWO);
+    expect(await firedOn(2)).toEqual(["m-2"]);
+    expect(await firedOn(1)).toEqual(["m-1"]);
+  });
+
+  it("journals a message with the metadata a later write left beside it", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING], { metadata: ONE }));
+    await materializer.drain();
+    const head = store.head();
+
+    // The message arrives, then the count catches up with the body unchanged.
+    enqueue({ ...send([MORNING, INVOICE], { metadata: ONE }), created: false });
+    enqueueMetadata(send([MORNING, INVOICE], { metadata: TWO }));
+    await materializer.drain();
+
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.event:updated", "doc.item:added:m-2"]);
+    expect(itemPayloads(head).get("m-2")?.metadata).toEqual(TWO);
+    expect(await firedOn(2)).toEqual(["m-2"]);
+  });
+
+  it("reads the items once the newest write is reached, after a batch boundary", async () => {
+    const materializer = await settled({ batchSize: 2 });
+    // Another day fills the first drain's batch beside the first write, so the
+    // day's second write waits for the next drain.
+    enqueue(send([THANKS], { externalId: "ops/2026-03-02" }));
+    enqueue(send([MORNING], { metadata: ONE }));
+    enqueue({ ...send([MORNING, INVOICE], { metadata: TWO }), created: false });
+
+    const first = await materializer.drain();
+    expect(first.deferred).toBe(1);
+    expect(journal()).toEqual(["doc.event:created", "doc.item:added:m-3", "doc.event:created"]);
+    const head = store.head();
+
+    await materializer.drain();
+    // The first write created the day: every message in it is news, measured
+    // as a new day and not as one the gateway already held.
+    expect(journal(head)).toEqual([
+      "doc.event:updated",
+      "doc.item:added:m-1",
+      "doc.item:added:m-2",
+    ]);
+    expect(itemPayloads(head).get("m-2")?.metadata).toEqual(TWO);
+    expect(await firedOn(2)).toEqual(["m-1", "m-2"]);
+  });
+
+  it("waits for the newest write's people to settle, and journals its message whole", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING], { metadata: ONE }));
+    await materializer.drain();
+    const head = store.head();
+
+    // The first write's settlement window runs out; the second's has not.
+    enqueueMetadata(send([MORNING], { metadata: { ...ONE, topic: "budget" }, settled: false }));
+    clock += 61_000;
+    enqueue({
+      ...send([MORNING, INVOICE], { metadata: TWO, settled: false }),
+      created: false,
+    });
+    const waiting = await materializer.drain();
+    expect(waiting.deferred).toBe(1);
+    expect(journal(head), "the message was journaled with the first write").toEqual([
+      "doc.event:updated",
+    ]);
+
+    db.prepare("UPDATE documents SET people_resolved_at = updated_at WHERE external_id = ?").run(
+      DAY,
+    );
+    await materializer.drain();
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.event:updated", "doc.item:added:m-2"]);
+    const payload = itemPayloads(head).get("m-2");
+    expect(payload?.metadata).toEqual(TWO);
+    expect(payload?.degraded).toBeUndefined();
+    expect(await firedOn(2)).toEqual(["m-2"]);
+  });
+
+  it("takes the stored day's facts when its newest write has not reached the queue", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING], { metadata: ONE }));
+    await materializer.drain();
+    const head = store.head();
+
+    enqueueMetadata(send([MORNING], { metadata: { ...ONE, topic: "budget" } }));
+    const second = send([MORNING, INVOICE], { metadata: TWO });
+    await materializer.drain();
+    expect(itemPayloads(head).get("m-2")?.metadata).toEqual(TWO);
+
+    // Its own event, arriving late, has nothing more to say about the items.
+    const later = store.head();
+    enqueue({ ...second, created: false });
+    await materializer.drain();
+    expect(journal(later)).toEqual(["doc.event:updated"]);
+    expect(await firedOn(2)).toEqual(["m-2"]);
+  });
+
+  it("announces a live edit queued behind a replayed write that left the words alone", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING, INVOICE], { metadata: TWO }));
+    await materializer.drain();
+    const head = store.head();
+
+    enqueueMetadata(send([MORNING, INVOICE], { metadata: { ...TWO, topic: "budget" } }), true);
+    const edited = { ...INVOICE, words: "The corrected invoice is attached." };
+    enqueue({ ...send([MORNING, edited], { metadata: TWO }), created: false });
+    await materializer.drain();
+
+    expect(journal(head)).toEqual([
+      "doc.event:updated",
+      "doc.event:updated",
+      "doc.item:edited:m-2",
+    ]);
+  });
+
+  it("does not announce a replayed edit queued behind a live write that left the words alone", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING, INVOICE], { metadata: TWO }));
+    await materializer.drain();
+    const head = store.head();
+
+    enqueueMetadata(send([MORNING, INVOICE], { metadata: { ...TWO, topic: "budget" } }));
+    const edited = { ...INVOICE, words: "The corrected invoice is attached." };
+    enqueue({ ...send([MORNING, edited], { metadata: TWO }), created: false }, undefined, true);
+    await materializer.drain();
+
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.event:updated"]);
+    expect(store.ledgerItemsOfDocument(send([MORNING, edited]).projection.id)).toHaveLength(2);
+  });
+
+  it("does not announce an edit when a replayed and a live write both changed the words", async () => {
+    const materializer = await settled();
+    enqueue(send([MORNING, INVOICE], { metadata: TWO }));
+    await materializer.drain();
+    const head = store.head();
+
+    const replayed = { ...MORNING, words: "Morning everyone" };
+    enqueue({ ...send([replayed, INVOICE], { metadata: TWO }), created: false }, undefined, true);
+    const edited = { ...INVOICE, words: "The corrected invoice is attached." };
+    enqueue({ ...send([replayed, edited], { metadata: TWO }), created: false });
+    await materializer.drain();
+
+    // Which write made which edit cannot be told from the stored day.
+    expect(journal(head)).toEqual(["doc.event:updated", "doc.event:updated"]);
   });
 });
 

@@ -407,6 +407,9 @@ CREATE TABLE IF NOT EXISTS pending_item_nominations (
   observed_at TEXT,
   retry_at_ms INTEGER NOT NULL DEFAULT 0,
   event_json  TEXT NOT NULL,
+  -- Set while the item's words cannot be read and may be again: when the wait
+  -- began. Null for a nomination waiting for a judge.
+  awaiting_words_since INTEGER,
   PRIMARY KEY (watch_id, node_id, source_id, stream_id, item_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS pending_item_nominations_order
@@ -488,6 +491,7 @@ export const STATE_COLUMN_ADDITIONS: Readonly<Record<string, ColumnAdditions>> =
   watch_state: { failed_seq: "INTEGER", failed_node: "TEXT", failed_class: "TEXT" },
   node_looks: { matched: "INTEGER NOT NULL DEFAULT 0" },
   pending_nominations: { observed_at: "TEXT", retry_at_ms: "INTEGER NOT NULL DEFAULT 0" },
+  pending_item_nominations: { awaiting_words_since: "INTEGER" },
   watch_deliveries: {
     degraded: "TEXT",
     retry_attempted: "INTEGER",
@@ -1468,7 +1472,8 @@ export class WatchStateStore {
   }
 
   /**
-   * Park an item nomination the judge could not answer.
+   * Park an item the judge could not answer, or whose words cannot be read
+   * now and may be again (`awaitingWordsSince`, when that wait began).
    *
    * One slot per (watch, node, item). The later sequence wins, with its
    * instant and its event: it is the item as it now stands, and judging the
@@ -1483,13 +1488,14 @@ export class WatchStateStore {
     observedAt: string | null;
     retryAtMs: number;
     event: unknown;
+    awaitingWordsSince?: number | null;
   }): void {
     this.db
       .prepare(
         `INSERT INTO pending_item_nominations
            (watch_id, node_id, source_id, stream_id, item_id, seq, at_ms, observed_at, retry_at_ms,
-            event_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            event_json, awaiting_words_since)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(watch_id, node_id, source_id, stream_id, item_id) DO UPDATE SET
              at_ms = CASE WHEN excluded.seq > seq THEN excluded.at_ms ELSE at_ms END,
              observed_at =
@@ -1498,6 +1504,9 @@ export class WatchStateStore {
                CASE WHEN excluded.seq > seq THEN excluded.event_json ELSE event_json END,
              retry_at_ms = CASE
                WHEN excluded.seq >= seq THEN excluded.retry_at_ms ELSE retry_at_ms END,
+             awaiting_words_since = CASE
+               WHEN excluded.seq >= seq THEN excluded.awaiting_words_since
+               ELSE awaiting_words_since END,
              seq = max(seq, excluded.seq)`,
       )
       .run(
@@ -1511,6 +1520,7 @@ export class WatchStateStore {
         parked.observedAt,
         parked.retryAtMs,
         JSON.stringify(parked.event),
+        parked.awaitingWordsSince ?? null,
       );
   }
 
@@ -1531,7 +1541,7 @@ export class WatchStateStore {
       this.db
         .prepare(
           `SELECT node_id, source_id, stream_id, item_id, seq, at_ms, observed_at, retry_at_ms,
-                  event_json
+                  event_json, awaiting_words_since
              FROM pending_item_nominations
             WHERE watch_id = ? ORDER BY seq, node_id LIMIT ?`,
         )
@@ -1548,6 +1558,7 @@ export class WatchStateStore {
       observedAt: (row.observed_at as string | null) ?? null,
       retryAtMs: (row.retry_at_ms as number | null) ?? 0,
       event: parseJson(row.event_json),
+      awaitingWordsSince: (row.awaiting_words_since as number | null) ?? null,
     }));
   }
 
@@ -1890,6 +1901,11 @@ export interface PendingItemNomination {
   readonly retryAtMs: number;
   /** The `doc.item` payload as parked, or null when the row cannot be read. */
   readonly event: unknown;
+  /**
+   * When the item's words were first found unreadable, for an item waiting for
+   * them to return rather than for a judge; null otherwise.
+   */
+  readonly awaitingWordsSince: number | null;
 }
 
 function parseJson(value: unknown): unknown {

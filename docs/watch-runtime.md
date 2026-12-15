@@ -106,7 +106,9 @@ does not, and the second re-sends the same days with newer bodies. Storage
 drops the declaration it held, because its positions describe a body the
 document no longer has; until one returns the document is served without
 items, and an item's words cannot be read, so a nomination waiting on a judge
-is not judged at stale positions. The ledger keeps its rows for the document
+is not judged at stale positions. Nothing says the item is gone, so an item
+node waits for the words (see "Judging and scoring an item"). The ledger keeps
+its rows for the document
 and journals nothing. When a declaration returns it is compared against those
 rows: an item with the fingerprint the ledger holds announces nothing, one
 whose words changed is `edited`, one the ledger never held follows the rules
@@ -134,6 +136,18 @@ the item write makes anyway, and such a document is handed to the materializer
 on its own signal (`document.items_declared`). Its items are read against the
 ledger like any other's; no `doc.event` is written, because the document did
 not change, so no document watch wakes on it.
+
+Several writes to one document can wait for the same drain. Each journals its
+own `doc.event`, but the items are read once, at the newest write: the stored
+items are that write's, so its title, metadata and content hash are the ones
+its item events carry. The older writes contribute what the newest cannot
+know: whether one of them created the document, the earliest time the gateway
+held the body before them, and whether the writes that changed the body or the
+declaration replayed history. When the newest write is held back — past the
+batch, waiting for its people, over the item budget — that context is handed
+to it, so the reading is the same whichever drain makes it. A write stored
+before its own event reached the queue has its items read with the stored
+document's facts, which describe them.
 
 One drain does at most 5,000 items of work, an item compared counting as one
 and an item announced as twenty more. A document that would take the drain
@@ -181,8 +195,12 @@ these hold:
 An `edited` event follows the second and third rules, and is also silent while
 the source was replaying its history when the document arrived (a bootstrap, a
 resync or an import that meets different words in a message has met a change
-of unknown age). The live-since instant does not apply to an edit: words that
-change today on a message from before the account was connected changed today.
+of unknown age). Of several writes read together, only those that changed the
+body or the declaration count: an edit is silent when one of them replayed,
+announced when only live ones did, and when a replayed and a live write both
+changed the words, which made the edit cannot be told and it is silent. The
+live-since instant does not apply to an edit: words that change today on a
+message from before the account was connected changed today.
 
 These rules compare two clocks, the source's for the item and the gateway's for
 the instants, and make no allowance between them. Any allowance would announce
@@ -217,12 +235,26 @@ since, or one whose document is waiting for its declaration to return, is not
 judged on words nobody announced. Item and context
 together are capped at 8,000 characters, the same as a document's excerpt.
 
+The reader tells words that are gone from words that cannot be read now. Gone
+is a stored item with other words, or no stored item while the document the
+event names is deleted or declares items that leave it out: the item settles
+as not matching. Not readable now is a document stored without a declaration,
+or a layout that does not place the item: a lexical arm, a score or a judge
+that needs the words parks the item, its look unrecorded, and reads them again
+on later passes, a minute apart at first and an hour apart at most. Once they
+return the item is decided as it would have been on its own event; the journal
+says nothing of an item restored unchanged, so this reading is the only one it
+gets. After seven days without the words it settles as not matching. A waiting
+item does not hold its place in the parked queue: nominations behind it are
+asked again as soon as they are due.
+
 A recall on an item node embeds the item's own words and compares them with
 the query. It needs the embedder at evaluation time: with none assigned, or
 the item's words gone, the score is unavailable and the item is not nominated,
-rather than scored zero. Item scores come from short texts embedded as queries
-and are not on the same scale as a document's chunk scores, so a threshold
-tuned on documents does not carry over.
+rather than scored zero. A score that could not be taken because the words
+cannot be read now waits for them as above. Item scores come from short texts
+embedded as queries and are not on the same scale as a document's chunk
+scores, so a threshold tuned on documents does not carry over.
 
 A pre-flight replay reads and scores items the same way and reports the ones
 whose words are no longer stored as unavailable. A probe does not score item

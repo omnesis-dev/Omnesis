@@ -7,14 +7,16 @@
  * The journal carries an item's facts and never its text, so a lexical arm, a
  * semantic score and a judge all read the words here, fenced by the item's
  * fingerprint: the words returned are the ones the event was written about, or
- * nothing is returned. An item edited since, removed since, or sitting in a
- * body whose layout no longer describes it reads as gone.
+ * nothing is returned. An item edited since or removed since reads as gone;
+ * one in a body stored without a layout that places it reads as unavailable
+ * for now, so a node waits for it.
  *
  * The item is looked for in the document the event names first, then in the
  * source's other documents by its id, because a source that splits a long day
  * into parts moves an item between them without changing it.
  */
 
+import { ITEM_WORDS_UNAVAILABLE } from "@omnesis/watch";
 import { itemAuthorResolver, type ItemAuthorResolver } from "./item-author.js";
 import {
   itemRowIn,
@@ -24,7 +26,7 @@ import {
   type ItemizedBody,
   type StoredItemRow,
 } from "./item-reads.js";
-import type { ItemContextEntry, ItemTextEvidence, ItemTextRequest } from "@omnesis/watch";
+import type { ItemContextEntry, ItemTextReading, ItemTextRequest } from "@omnesis/watch";
 import type { Db } from "../data/types.js";
 
 /**
@@ -54,8 +56,18 @@ export interface ItemWordsRequest {
   readonly fingerprint: string;
 }
 
-/** The stored item a request names, with the body that holds it now. */
-function locate(db: Db, wanted: ItemWordsRequest): Located | null {
+/**
+ * The stored item a request names, with the body that holds it now; null when
+ * the item or its words are gone; {@link ITEM_WORDS_UNAVAILABLE} when they
+ * cannot be read now and nothing says they are gone.
+ *
+ * Gone is a stored item with other words, or no stored item while the
+ * document the request names is deleted or declares items that leave it out.
+ * A document stored with no declaration says nothing about its items: a
+ * replica that does not declare them re-sent it, and one that does may
+ * restore them unchanged.
+ */
+function locate(db: Db, wanted: ItemWordsRequest): Located | null | typeof ITEM_WORDS_UNAVAILABLE {
   const candidates: StoredItemRow[] = [];
   const own = itemRowIn(db, wanted.documentId, wanted.itemId);
   if (own) candidates.push(own);
@@ -72,14 +84,23 @@ function locate(db: Db, wanted: ItemWordsRequest): Located | null {
       candidates.push(...itemRowsInSource(db, wanted.sourceId, streamId, wanted.itemId));
     }
   }
+  let unplaced = false;
   for (const row of candidates) {
     if (row.fingerprint !== wanted.fingerprint) continue;
     const body = readItemizedBody(db, row.documentId);
-    if (!body) continue;
-    const index = body.layout.findIndex((entry) => entry[0] === row.itemId);
-    if (index >= 0) return { row, body, index };
+    const index = body ? body.layout.findIndex((entry) => entry[0] === row.itemId) : -1;
+    if (body && index >= 0) return { row, body, index };
+    unplaced = true;
   }
-  return null;
+  if (unplaced) return ITEM_WORDS_UNAVAILABLE;
+  if (candidates.length > 0) return null;
+  const named = db
+    .prepare<[string], { declared: number }>(
+      `SELECT EXISTS (SELECT 1 FROM document_item_layouts WHERE document_id = d.id) AS declared
+         FROM documents AS d WHERE d.id = ?`,
+    )
+    .get(wanted.documentId);
+  return named?.declared === 0 ? ITEM_WORDS_UNAVAILABLE : null;
 }
 
 function contextEntry(
@@ -130,7 +151,7 @@ function parentEntry(
  * document, nearest first, until `contextChars` is spent; it is returned
  * oldest first. An item without words of its own is never context.
  */
-export function readWatchItemText(db: Db, request: ItemTextRequest): ItemTextEvidence | null {
+export function readWatchItemText(db: Db, request: ItemTextRequest): ItemTextReading {
   const { event } = request;
   const located = locate(db, {
     sourceId: event.sourceId,
@@ -139,7 +160,7 @@ export function readWatchItemText(db: Db, request: ItemTextRequest): ItemTextEvi
     itemId: event.item.id,
     fingerprint: event.item.fingerprint,
   });
-  if (!located) return null;
+  if (located === null || located === ITEM_WORDS_UNAVAILABLE) return located;
   const authors = itemAuthorResolver(db);
   const text = itemWords(located.body, located.body.layout[located.index]!);
 
@@ -182,5 +203,7 @@ export function readWatchItemText(db: Db, request: ItemTextRequest): ItemTextEvi
  */
 export function readWatchItemWords(db: Db, request: ItemWordsRequest): string | null {
   const located = locate(db, request);
-  return located ? itemWords(located.body, located.body.layout[located.index]!) : null;
+  return located === null || located === ITEM_WORDS_UNAVAILABLE
+    ? null
+    : itemWords(located.body, located.body.layout[located.index]!);
 }

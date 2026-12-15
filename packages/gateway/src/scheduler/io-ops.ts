@@ -22,7 +22,7 @@ import { STORAGE_INDEX_READS } from "../storage/reads.js";
 import { IO_READS } from "./io-read-ports.js";
 import { ioReadOpNames, ioReadPort, type ReadPort } from "./read-port.js";
 import type { AbsenceImportPolicy } from "../absence/import-window.js";
-import type { DocumentTextReader, ItemTextEvidence, ItemTextRequest } from "@omnesis/watch";
+import type { DocumentTextReader, ItemTextReading, ItemTextRequest } from "@omnesis/watch";
 import type { KnowledgeSelectionReads } from "../brain/knowledge/selection-reads.js";
 import type {
   AutoDetectedRule,
@@ -129,7 +129,7 @@ export interface IoGate
   ): Promise<import("../brain/knowledge/discovery-timeline.js").KnowledgeDiscoveryMonth[]>;
   watchDocumentText: DocumentTextReader;
   /** One item's words and context for a Watch item node; see `readWatchItemText`. */
-  watchItemText(request: ItemTextRequest): Promise<ItemTextEvidence | null>;
+  watchItemText(request: ItemTextRequest): Promise<ItemTextReading>;
   /** One item's own words, for a semantic score; see `readWatchItemWords`. */
   watchItemWords(request: import("../watch/item-text.js").ItemWordsRequest): Promise<string | null>;
   watchPeopleDirectory: PeopleDirectoryReader;
