@@ -67,6 +67,10 @@ export function createDocumentItemTables(db: Db): void {
     ) WITHOUT ROWID
   `);
   db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_document_item_layouts_changed
+      ON document_item_layouts(changed_at, document_id)
+  `);
+  db.exec(`
     CREATE TABLE IF NOT EXISTS document_continuations (
       document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
       provider_id TEXT NOT NULL,
@@ -731,6 +735,40 @@ export function readItemStarts(
     }
   }
   return out;
+}
+
+/**
+ * Layouts changed after a position, oldest first, keyset-paged on
+ * `(changed_at, document_id)` so the walk is an index range however many
+ * layouts the gateway holds.
+ */
+export function listItemLayoutChanges(
+  db: Db,
+  after: { changedAt: number; documentId: string } | null,
+  limit: number,
+): { documentId: string; contentHash: string; changedAt: number }[] {
+  const rows = after
+    ? db
+        .prepare<
+          [number, string, number],
+          { document_id: string; content_hash: string; changed_at: number }
+        >(
+          `SELECT document_id, content_hash, changed_at FROM document_item_layouts
+            WHERE (changed_at, document_id) > (?, ?)
+            ORDER BY changed_at, document_id LIMIT ?`,
+        )
+        .all(after.changedAt, after.documentId, limit)
+    : db
+        .prepare<[number], { document_id: string; content_hash: string; changed_at: number }>(
+          `SELECT document_id, content_hash, changed_at FROM document_item_layouts
+            ORDER BY changed_at, document_id LIMIT ?`,
+        )
+        .all(limit);
+  return rows.map((row) => ({
+    documentId: row.document_id,
+    contentHash: row.content_hash,
+    changedAt: row.changed_at,
+  }));
 }
 
 /** How many of a source's documents one step of {@link deleteSourceItemsStep} looks at. */

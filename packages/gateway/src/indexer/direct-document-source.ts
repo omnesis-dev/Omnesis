@@ -23,9 +23,15 @@ import {
   getDocumentSourceIds,
 } from "../db.js";
 import { toListedDocument } from "../data/document-mappers.js";
-import { readItemStarts } from "../data/document-items.js";
+import { listItemLayoutChanges, readItemStarts } from "../data/document-items.js";
 import { listIndexableDocumentIds } from "./indexable-documents.js";
-import type { DocumentSource, IndexableDocument, LightweightDocumentHeader } from "./types.js";
+import type {
+  DocumentSource,
+  IndexableDocument,
+  ItemLayoutChange,
+  ItemLayoutCursor,
+  LightweightDocumentHeader,
+} from "./types.js";
 
 export class DirectDocumentSource implements DocumentSource {
   constructor(private db: Db) {}
@@ -98,6 +104,13 @@ export class DirectDocumentSource implements DocumentSource {
       if (itemStarts) document.itemStarts = itemStarts;
     }
     return documents;
+  }
+
+  async listItemLayoutChanges(
+    after: ItemLayoutCursor | null,
+    limit: number,
+  ): Promise<ItemLayoutChange[]> {
+    return listItemLayoutChanges(this.db, after, limit);
   }
 
   async hasDocuments(sourceId: string): Promise<boolean> {
