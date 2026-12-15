@@ -248,6 +248,12 @@ class FcmPushManager @Inject constructor(
                     putExtra(MainActivity.EXTRA_WATCH_FIRING_KEY, target.firingKey)
                     putExtra(MainActivity.EXTRA_WATCH_LAUNCH_STAMP, System.nanoTime())
                 }
+                is NotificationTarget.DocumentItem -> {
+                    action = MainActivity.ACTION_DOCUMENT_ITEM
+                    putExtra(MainActivity.EXTRA_DOCUMENT_ID, target.documentId)
+                    putExtra(MainActivity.EXTRA_DOCUMENT_ITEM_ID, target.itemId)
+                    putExtra(MainActivity.EXTRA_DOCUMENT_ITEM_LAUNCH_STAMP, System.nanoTime())
+                }
                 is NotificationTarget.SourcePermission -> {
                     action = MainActivity.ACTION_SOURCE_PERMISSION
                     putExtra(MainActivity.EXTRA_SOURCE_ID, target.sourceId)

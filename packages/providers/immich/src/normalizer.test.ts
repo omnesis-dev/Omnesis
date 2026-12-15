@@ -123,6 +123,19 @@ describe("assetToDocument", () => {
     expect(personLid("u-other", "p1")).not.toBe(personLid("u-self", "p1"));
   });
 
+  it("carries a description of any length whole, and cuts only the title", () => {
+    const first = "A long caption line ".repeat(10).trim();
+    const rest = Array.from({ length: 2_000 }, (_, i) => `Line ${i} of a very long caption.`);
+    const description = [first, ...rest].join("\n");
+    expect(description.length).toBeGreaterThan(50_000);
+    const doc = assetToDocument(
+      photo({ exifInfo: { ...photo().exifInfo, description: `${description}\u{1F600}` } }),
+      ctx,
+    );
+    expect(doc.content.startsWith(`${description}\u{1F600}\n\n**Photo** taken `)).toBe(true);
+    expect(doc.title).toBe(`${first.slice(0, 119)}…`);
+  });
+
   it("titles an undescribed asset by kind, place and date, and renders a video's length", () => {
     const doc = assetToDocument(
       photo({

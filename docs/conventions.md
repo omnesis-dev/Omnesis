@@ -961,6 +961,43 @@ flag suppresses the emission.
 - Guard: `packages/source-sdk/src/snapshot-contract.test.ts` + `snapshot-emitters.json`
 - End-to-end: `packages/collector/src/e2e/snapshot-absence.e2e.test.ts`
 
+### A source never cuts content; items and parts come from the builders
+
+A document that holds many separately written things (a chat's day, a day of
+calls, a session) declares its **items**: for each one an id that is the
+platform's own and unique across the source, its time, its author as the
+source names them, the item it answers, and where it sits in the body. The
+body stays the only copy of the words. Offsets are never computed by hand:
+`ItemizedText` writes the body and the declaration together, so a name that
+grows or a message that arrives out of order cannot leave an offset pointing
+into the wrong text.
+
+No source truncates. Content past a size limit continues in further documents
+("parts"): `renderItemizedParts` for a body made of items, which never cuts a
+block, and `renderTextParts` for one long text, which cuts at a paragraph, a
+line or a space before it cuts mid-word. Part 1 keeps the whole's
+`externalId` and later parts take `<id>#part-N`, so a body that fits is
+byte-identical to what the source wrote without the builder. The gateway
+treats the parts as one document: the write that stores a shrunken whole
+removes the parts it no longer has, and a tombstone, an absence, an owner's
+delete, retention and a replica's verdict each apply to the whole whichever
+part was named.
+
+A ceiling on what is read at all (how much of one message is downloaded, how
+much of a page a browser captures) is a separate decision. It is named as a
+constant, logged when it applies, and reported to the owner where it changes
+what is indexed; it is never a silent `slice`.
+
+Both declarations are optional and additive. A document without items behaves
+as it always has, and the gateway drops a declaration that does not describe
+the body it came with while still storing the document.
+
+- Contract and builders: `packages/types/src/document-items.ts`
+- Canonical adopters: `packages/providers/whatsapp/src/normalizer.ts` (items, split days), `packages/providers/maildir/src/normalizer.ts` (one long text)
+- Storage and the one-unit rules: `packages/gateway/src/data/document-items.ts`
+- Guards: `packages/types/src/document-items.test.ts`, `packages/gateway/src/data/split-documents.test.ts`
+- Reviewer checklist: `.agents/skills/source-review/SKILL.md` § 7.1
+
 ### An analytics table declares how its rows are addressed
 
 A delete, a snapshot, the arrival that clears a pending absence and a replica's

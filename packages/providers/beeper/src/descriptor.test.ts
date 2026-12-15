@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { resolveSourceState } from "@omnesis/source-sdk";
 import { fakeProviderHost } from "@omnesis/source-sdk/testing";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { documentItemsProblem, ProviderId, SourceId } from "@omnesis/types";
 import { BeeperClient } from "./client.js";
 import { MemoryTokens, writeGrant } from "./credentials.js";
 import { beeperIcon } from "./icons.js";
@@ -45,7 +45,7 @@ describe("Beeper descriptor contract", () => {
     );
     expect(entry.urlPatterns).toBeUndefined();
     expect(entry.selfIdentity).toBeUndefined();
-    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 1 });
+    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 2 });
   });
 
   test("declares exactly the types, roles and fields the real sync path emits", async () => {
@@ -101,6 +101,75 @@ describe("Beeper descriptor contract", () => {
     expect(get(doc, "extra.isGroup")).toBe(true);
     expect(get(doc, "extra.messageCount")).toBe(2);
     expect(doc.metadata.people?.[0]).toMatchObject({ isSelf: true });
+  });
+
+  test("declares the items a real sync emits: a message each, authored, threaded, with every flag it sets", async () => {
+    const fake = new FakeBeeper();
+    const digest = {
+      id: "@linkedin_digest:beeper.example",
+      fullName: "Daily Digest",
+      isNetworkBot: true,
+    };
+    const question = msg("self", "2026-03-07T09:00:00.000Z", "Who has the keys?");
+    fake.addChat({
+      id: "!li-group:beeper.example",
+      accountID: LINKEDIN_ACCOUNT.accountID,
+      title: "Hiring loop",
+      type: "group",
+      participants: [LINKEDIN_ACCOUNT.user, MAYA, JAMIE, digest],
+      messages: [
+        question,
+        msg(MAYA, "2026-03-08T09:00:00.000Z", "I do", {
+          raw: { linkedMessageID: question.id },
+          editedTimestamp: "2026-03-08T09:01:00.000Z",
+        }),
+        msg(digest, "2026-03-08T09:05:00.000Z", "3 new posts"),
+        msg("self", "2026-03-08T09:06:00.000Z", "Thanks"),
+      ],
+    });
+    const source = new BeeperSource({
+      client: new BeeperClient(new MemoryTokens({ accessToken: fake.issueToken() }), {
+        fetchImpl: fake.fetch,
+      }),
+      providerId: ProviderId("beeper:nova-beeper.example"),
+      sourceId: SourceId("beeper:nova-beeper.example"),
+      now: () => Date.parse("2026-03-10T00:00:00.000Z"),
+      account: LINKEDIN_ACCOUNT.accountID,
+    });
+    const docs: DocumentInput[] = [];
+    let cursor = null;
+    for (let i = 0; i < 20; i++) {
+      const page = await source.sync(cursor);
+      docs.push(...page.documents);
+      cursor = page.cursor;
+      if (!page.hasMore) break;
+    }
+    expect(docs.map((d) => d.externalId)).toEqual([
+      "!li-group:beeper.example:2026-03-07",
+      "!li-group:beeper.example:2026-03-08",
+    ]);
+    const profile = beeperDocumentProfile.items!;
+    expect(profile).toEqual({
+      noun: "message",
+      authored: true,
+      threaded: true,
+      flags: ["fromSelf", "repliesToSelf", "automated", "edited"],
+    });
+    const items = docs.flatMap((doc) => {
+      // Every document declares its items, soundly, one per counted message.
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(doc.items!.items).toHaveLength(Number(get(doc, "extra.messageCount")));
+      return doc.items!.items;
+    });
+    // Exactly the declared flags occur, and each of them does.
+    expect(new Set(items.flatMap((item) => item.flags ?? []))).toEqual(new Set(profile.flags));
+    expect(items.every((item) => item.author !== undefined)).toBe(true);
+    expect(items.filter((item) => item.parent).map((item) => item.parent)).toEqual([
+      {
+        id: `!li-group:beeper.example:${question.id}`,
+        externalId: "!li-group:beeper.example:2026-03-07",
+      },
+    ]);
   });
 
   test("decodes settled and in-progress state and refuses a newer envelope", () => {

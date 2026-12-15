@@ -138,8 +138,10 @@ export interface ChannelState {
   lastId: string;
   /** UTC day of `lastId` — the one day re-rendered on every visit. */
   lastDay?: string;
-  /** Content hash of that day's document, so an edit or deletion re-emits it and an unchanged day is a no-op. */
+  /** Signature of that day's rendering, so an edit or deletion re-emits it and an unchanged day is a no-op. */
   lastHash?: string;
+  /** How many documents that day was rendered into, when more than one. */
+  lastParts?: number;
 }
 
 /** What one cycle has seen so far, carried in the cursor so it spans calls. */
@@ -176,6 +178,9 @@ export function isDiscordCursor(v: unknown): v is DiscordCursor {
     if (typeof s.lastId !== "string") return false;
     if (s.lastDay !== undefined && typeof s.lastDay !== "string") return false;
     if (s.lastHash !== undefined && typeof s.lastHash !== "string") return false;
+    if (s.lastParts !== undefined && !(Number.isInteger(s.lastParts) && s.lastParts >= 1)) {
+      return false;
+    }
   }
   if (c.queue !== undefined) {
     // The source never writes an empty queue; one would leave every call with nothing to visit.

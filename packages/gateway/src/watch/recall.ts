@@ -13,10 +13,19 @@
  * of the judge and nothing more, so this stage is allowed to be generous — and
  * the query embedding is cached per watch-node, because a watch asks the same
  * question of every document it sees.
+ *
+ * An item is scored differently, because it has no chunks of its own: the
+ * index embeds a document, and an item event arrives before its document is
+ * re-indexed. So the item's own words are read and embedded when it is scored,
+ * and compared with the query's vector. Both sides go through the query
+ * embedder, so an item score is a similarity between two short texts and is
+ * not on the same scale as a document's chunk score under an embedding model
+ * that treats queries and passages differently.
  */
 
 import { createLogger, type Logger } from "@omnesis/core";
-import type { RecallRequest, RecallScorer } from "@omnesis/watch";
+import type { ItemRecallRequest, RecallRequest, RecallScorer } from "@omnesis/watch";
+import type { ItemWordsRequest } from "./item-text.js";
 import type { Db } from "../data/types.js";
 
 const log: Logger = createLogger("gateway").child("watch-v2:recall");
@@ -57,11 +66,27 @@ export interface LiveRecallDeps {
   readonly indexDb: Db | null;
   /** The embedder, or null when the role is unassigned. */
   readonly embedder: () => { embedQuery(text: string): Promise<number[]> } | null;
+  /**
+   * Reads one item's own words off the calling thread: null when the item or
+   * the words its fingerprint names are gone. Absent, no item is scored.
+   */
+  readonly itemWords?: (request: ItemWordsRequest) => string | null | Promise<string | null>;
 }
+
+/** Item vectors kept, so several nodes asking about one item embed it once. */
+const ITEM_VECTORS_KEPT = 512;
+/** The most characters of an item's words that are embedded. */
+const ITEM_WORDS_EMBEDDED = 8_000;
 
 export class LiveRecall implements RecallScorer {
   /** Query vectors, keyed by the query text. A watch asks one question. */
   private readonly queries = new Map<string, Float32Array>();
+  /**
+   * Item vectors by source, item and fingerprint, oldest first. The
+   * fingerprint is in the key, so an edited item is embedded again and a
+   * vector is never reused for words it was not taken of.
+   */
+  private readonly items = new Map<string, Float32Array>();
 
   constructor(private readonly deps: LiveRecallDeps) {}
 
@@ -86,6 +111,55 @@ export class LiveRecall implements RecallScorer {
       if (score > best) best = score;
     }
     return best;
+  }
+
+  /**
+   * How close an item's own words are to the query, or null when that cannot
+   * be said: the item or those words are gone, no embedder is assigned, or
+   * the embedding failed. Null nominates nothing, where a zero would claim
+   * the words had been considered and found unrelated.
+   */
+  async scoreItem(request: ItemRecallRequest): Promise<number | null> {
+    const itemVector = await this.itemVector(request);
+    if (itemVector === null) return null;
+    // An item with no words of its own is unlike every query.
+    if (itemVector.length === 0) return 0;
+    const query = await this.queryVector(request.query);
+    if (!query) return null;
+    return Math.max(0, cosineSimilarity(query, itemVector));
+  }
+
+  /** The vector of an item's words; empty for an item without words. */
+  private async itemVector(request: ItemRecallRequest): Promise<Float32Array | null> {
+    const key = `${request.sourceId}\u0000${request.streamId ?? ""}\u0000${request.itemId}\u0000${request.fingerprint}`;
+    const cached = this.items.get(key);
+    if (cached) return cached;
+    const read = this.deps.itemWords;
+    const embedder = this.deps.embedder();
+    if (!read || !embedder) return null;
+    try {
+      const words = await read({
+        sourceId: request.sourceId,
+        ...(request.streamId === undefined ? {} : { streamId: request.streamId }),
+        documentId: request.documentId,
+        itemId: request.itemId,
+        fingerprint: request.fingerprint,
+      });
+      if (words === null) return null;
+      const text = words.trim().slice(0, ITEM_WORDS_EMBEDDED);
+      const vector =
+        text.length === 0
+          ? new Float32Array(0)
+          : Float32Array.from(await embedder.embedQuery(text));
+      this.items.set(key, vector);
+      if (this.items.size > ITEM_VECTORS_KEPT) {
+        this.items.delete(this.items.keys().next().value!);
+      }
+      return vector;
+    } catch (err) {
+      log.warn(`could not score a watch item: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
   }
 
   private async queryVector(query: string): Promise<Float32Array | null> {

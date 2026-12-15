@@ -19,7 +19,12 @@
  * than silently letting a snapshot describe a world that cannot exist.
  */
 
-import { FILTER_IDENTIFIER_TYPES, PERSON_ROLES } from "@omnesis/types";
+import {
+  DOCUMENT_ITEM_FLAGS,
+  FILTER_IDENTIFIER_TYPES,
+  PERSON_ROLES,
+  type DocumentItemFlag,
+} from "@omnesis/types";
 import { z } from "zod";
 
 /** Dotted path under `metadata` — `tags`, `extra.threadId`. */
@@ -86,12 +91,46 @@ const documentMetadataFieldSpecSchema = z
   // assemble at all. A source contract that grows a field must cost nothing.
   .passthrough();
 
+/**
+ * What a source says about the items its documents are made of
+ * (`DocumentItemProfile` in the source contract).
+ *
+ * Present only when every document the source writes declares items, and it is
+ * what makes a `source.document_item` node valid on the source at all. An
+ * unknown key is kept, and a flag this build has not heard of is dropped from
+ * the list, so a source contract that grows costs the source nothing. A
+ * declaration that is unreadable outright reads as absent: watches on the
+ * source's items stop validating, which says so, where failing the profile
+ * would drop the source from every watch.
+ */
+const documentItemProfileSchema = z
+  .object({
+    /** What one item is, as a person would say it: "message", "note", "turn". */
+    noun: z.string().min(1),
+    /** Items name who wrote them. */
+    authored: z.boolean(),
+    /** Items name the item they answer. */
+    threaded: z.boolean(),
+    /** The flags this source's items can carry. */
+    flags: z
+      .array(z.string())
+      .transform((flags) =>
+        flags.filter((flag): flag is DocumentItemFlag =>
+          (DOCUMENT_ITEM_FLAGS as readonly string[]).includes(flag),
+        ),
+      ),
+  })
+  .passthrough()
+  .optional()
+  .catch(undefined);
+
 const documentEventProfileSchema = z
   .object({
     documentTypes: z.array(z.string().min(1)).optional(),
     personRoles: z.array(z.enum(PERSON_ROLES)).optional(),
     metadataFields: z.array(documentMetadataFieldSpecSchema).optional(),
     personFilter: personFilterSchema,
+    items: documentItemProfileSchema,
   })
   .passthrough();
 
@@ -342,6 +381,7 @@ function reportDuplicates(
 
 export type DocumentMetadataFieldSpecSnapshot = z.infer<typeof documentMetadataFieldSpecSchema>;
 export type DocumentEventProfileSnapshot = z.infer<typeof documentEventProfileSchema>;
+export type DocumentItemProfileSnapshot = NonNullable<DocumentEventProfileSnapshot["items"]>;
 export type AnalyticsTableSnapshot = z.infer<typeof analyticsTableSchemaSchema>;
 export type SourceOntology = z.infer<typeof sourceOntologySchema>;
 export type PersonDirectoryEntry = z.infer<typeof personDirectoryEntrySchema>;

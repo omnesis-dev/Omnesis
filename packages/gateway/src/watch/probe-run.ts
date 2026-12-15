@@ -19,9 +19,14 @@ import { summariseProbe, type ProbeSummary } from "./probe.js";
 import type { Db } from "../data/types.js";
 import type { RecallScorer } from "@omnesis/watch";
 
-/** One document-event node with a semantic arm, as the probe reads it. */
+/** One document or item node with a semantic arm, as the probe reads it. */
 export interface ProbeArm {
   readonly nodeId: string;
+  /**
+   * What the arm scores: a document's indexed chunks, or one item's own words.
+   * Only documents have stored embeddings to score against.
+   */
+  readonly subject: "document" | "item";
   readonly query: string;
   readonly threshold: number;
   readonly sources: readonly string[];
@@ -34,7 +39,25 @@ export interface ProbeArmResult extends ProbeSummary {
   /** The window actually walked, so a thin answer is readable as thin. */
   readonly windowDays: number;
   readonly capped: boolean;
+  /**
+   * Set when the arm was not scored at all, with the reason in a sentence.
+   *
+   * The counts beside it are then zero because nothing was measured, which is
+   * a different fact from a threshold nothing cleared, and a reader shown only
+   * the zeros would conclude the second.
+   */
+  readonly unscored?: { readonly reason: "items"; readonly detail: string };
 }
+
+/**
+ * Why an item arm has no history to probe.
+ *
+ * The runtime scores an item by embedding its words when the item arrives.
+ * Nothing keeps those vectors, so asking the question backwards would mean
+ * embedding every past item on demand, on a gateway that is also serving.
+ */
+export const ITEM_ARM_UNSCORED =
+  "This arm scores each item's own words when the item arrives, and no embedding of a past item is kept, so there is no history to score it against. Use a trial run over recent events to see what its filter and lexical arm admit.";
 
 export interface ProbeDeps {
   readonly db: Db;
@@ -132,6 +155,16 @@ export async function probeArm(
   arm: ProbeArm,
   options: { windowDays: number; limit: number },
 ): Promise<ProbeArmResult> {
+  if (arm.subject === "item") {
+    return {
+      nodeId: arm.nodeId,
+      query: arm.query,
+      windowDays: options.windowDays,
+      capped: false,
+      ...summariseProbe([], arm.threshold),
+      unscored: { reason: "items", detail: ITEM_ARM_UNSCORED },
+    };
+  }
   const now = deps.now?.() ?? Date.now();
   const sinceIso = new Date(now - options.windowDays * 86_400_000).toISOString();
   const ids = candidates(deps.db, deps.indexDb, arm, sinceIso, options.limit + 1);
@@ -159,13 +192,20 @@ export function semanticArms(dsl: unknown): ProbeArm[] {
   if (!Array.isArray(nodes)) return [];
   const arms: ProbeArm[] = [];
   for (const node of nodes as Record<string, unknown>[]) {
-    if (node["type"] !== "source.document_event") continue;
+    const subject =
+      node["type"] === "source.document_event"
+        ? "document"
+        : node["type"] === "source.document_item"
+          ? "item"
+          : null;
+    if (subject === null) continue;
     const semantic = (node["recall"] as { semantic?: { query?: unknown; threshold?: unknown } })
       ?.semantic;
     if (typeof semantic?.query !== "string" || typeof semantic.threshold !== "number") continue;
     const filter = node["filter"] as { source?: unknown; documentType?: unknown } | undefined;
     arms.push({
       nodeId: String(node["id"] ?? ""),
+      subject,
       query: semantic.query,
       threshold: semantic.threshold,
       sources: asArray(filter?.source),

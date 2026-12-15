@@ -93,6 +93,54 @@ export const DOC_EVENT_FIELDS: Record<string, ValueType> = {
   people: listOf(OBJECT),
 };
 
+/**
+ * `doc.item` — one item of a document changing.
+ *
+ * The document-level fields are the ones a `doc.event` carries, as the
+ * document stood when the item changed; `item` holds the item's own facts,
+ * addressed as `$e.item.<field>`.
+ */
+export const DOC_ITEM_EVENT_FIELDS: Record<string, ValueType> = {
+  docId: ID,
+  sourceId: STRING,
+  providerId: STRING,
+  documentType: STRING,
+  title: STRING,
+  degraded: BOOLEAN,
+  metadata: OBJECT,
+  people: listOf(OBJECT),
+  item: OBJECT,
+};
+
+/** The fields of `$e.item`. `author` and `parent` hold the two shapes below. */
+export const ITEM_FIELDS: Record<string, ValueType> = {
+  /** The source's own id for the item: an opaque string, never a document id. */
+  id: STRING,
+  /** When the item was written — the instant a firing on it is stamped with. */
+  at: TIMESTAMP,
+  change: STRING,
+  flags: listOf(STRING),
+  fingerprint: STRING,
+  hasText: BOOLEAN,
+  author: OBJECT,
+  parent: OBJECT,
+};
+
+/** The fields of `$e.item.author`. */
+export const ITEM_AUTHOR_FIELDS: Record<string, ValueType> = {
+  personId: ID,
+  isSelf: BOOLEAN,
+  name: STRING,
+  kind: STRING,
+};
+
+/** The fields of `$e.item.parent`: the item this one answers. */
+export const ITEM_PARENT_FIELDS: Record<string, ValueType> = {
+  itemId: STRING,
+  docId: ID,
+  authorIsSelf: BOOLEAN,
+};
+
 /** The leaf fields of an element of `$e.people`. */
 export const PERSON_MENTION_FIELDS: Record<string, ValueType> = {
   personId: ID,
@@ -144,6 +192,8 @@ export function eventFieldsFor(node: WatchNode): Record<string, ValueType> | nul
   switch (node.type) {
     case "source.document_event":
       return DOC_EVENT_FIELDS;
+    case "source.document_item":
+      return DOC_ITEM_EVENT_FIELDS;
     case "source.analytics_row":
       return ANALYTICS_ROW_FIELDS;
     case "source.open_loop":

@@ -6,7 +6,12 @@ package dev.omnesis.android.feature.calllog
 import android.provider.CallLog
 import android.telephony.PhoneNumberUtils
 import dev.omnesis.android.transport.dto.DocumentInputDto
+import dev.omnesis.android.transport.dto.DocumentItemAuthorDto
+import dev.omnesis.android.transport.dto.DocumentItemFlags
+import dev.omnesis.android.transport.dto.DocumentItemLimits
 import dev.omnesis.android.transport.dto.DocumentMetadataDto
+import dev.omnesis.android.transport.dto.ItemizedText
+import dev.omnesis.android.transport.dto.PersonIdentifierDto
 import dev.omnesis.android.transport.dto.PersonMentionDto
 import java.security.MessageDigest
 import java.time.Instant
@@ -150,7 +155,37 @@ object CallLogNormalizer {
         }
     }
 
-    /** Build the day-aggregate `call-log` document for every call on [date]. */
+    /** The id a call's item carries: the row's `_ID`, which the call log never gives to another call. */
+    fun callItemId(row: RawCallRow): String = row.id.toString()
+
+    /**
+     * Who a call is attributed to: the owner for a call they placed, the peer
+     * for every other one. The peer carries the phone their participant entry
+     * carries and the name the body shows for them; a peer with neither has
+     * no author.
+     */
+    fun callAuthor(row: RawCallRow): DocumentItemAuthorDto? {
+        if (isOutgoing(row)) return DocumentItemAuthorDto(isSelf = true)
+        val name = row.cachedName?.takeIf { it.isNotEmpty() && it.length <= DocumentItemLimits.NAME_CHARS }
+        val phone = normalizedPhone(row)?.takeIf { it.length <= DocumentItemLimits.IDENTIFIER_CHARS }
+        if (name == null && phone == null) return null
+        return DocumentItemAuthorDto(
+            name = name,
+            identifiers = phone?.let { listOf(PersonIdentifierDto(kind = "phone", value = it)) },
+        )
+    }
+
+    /**
+     * What a call's fingerprint is taken over. A call has no words: it
+     * changes when its direction, length or outcome does.
+     */
+    fun callFingerprintSource(row: RawCallRow): String =
+        "${if (isOutgoing(row)) "outgoing" else "incoming"}|${row.durationSeconds}|${callTypeLabel(row)}"
+
+    /**
+     * Build the day-aggregate `call-log` document for every call on [date],
+     * declaring each call as an item of it.
+     */
     fun buildDayDocument(
         rows: List<RawCallRow>,
         date: LocalDate,
@@ -158,14 +193,15 @@ object CallLogNormalizer {
         sourceId: String,
     ): DocumentInputDto {
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val lines = mutableListOf("# Calls — $dateStr", "")
         var totalDuration = 0L
         val calls = mutableListOf<JsonElement>()
         val people = mutableListOf(PersonMentionDto(role = "participant", isSelf = true))
         val seenPeers = mutableSetOf<String>()
 
+        // The total is written above the calls, so every call is worked out
+        // before any of the body is.
         val sorted = rows.sortedBy { it.dateMillis }
-        for (row in sorted) {
+        val lines = sorted.map { row ->
             val instant = Instant.ofEpochMilli(row.dateMillis)
             val time = instant.atZone(ZoneOffset.UTC).toLocalTime().toString().take(5)
             val outgoing = isOutgoing(row)
@@ -181,7 +217,6 @@ object CallLogNormalizer {
             } else {
                 ", ${callTypeLabel(row)}"
             }
-            lines += "- $time $direction $mediumLabel $arrow $label$qualifier"
 
             val mention = peerMention(row)
             if (mention != null) {
@@ -200,11 +235,36 @@ object CallLogNormalizer {
                 put("connected", connected)
                 put("peer", mention?.phones?.firstOrNull()?.let { JsonPrimitive(it) } ?: JsonNull)
             }
+
+            "- $time $direction $mediumLabel $arrow $label$qualifier"
         }
 
-        lines.add(2, "**Total:** ${sorted.size} call${if (sorted.size == 1) "" else "s"}, ${formatDuration(totalDuration)}")
-        lines.add(3, "")
-        val content = lines.joinToString("\n")
+        val out = ItemizedText()
+        out.append("# Calls — $dateStr\n\n**Total:** ${sorted.size} call${if (sorted.size == 1) "" else "s"}, ${formatDuration(totalDuration)}\n")
+        // A day with more calls than one document may declare renders the
+        // same body and declares nothing.
+        val declaresItems = sorted.size <= DocumentItemLimits.ITEMS
+        val declared = mutableSetOf<String>()
+        sorted.forEachIndexed { index, row ->
+            out.append("\n")
+            val line = lines[index]
+            val id = callItemId(row)
+            // A call whose id this day already declared is written without
+            // being declared again.
+            if (!declaresItems || !declared.add(id)) {
+                out.append(line)
+                return@forEachIndexed
+            }
+            out.item(
+                id = id,
+                at = Instant.ofEpochMilli(row.dateMillis),
+                author = callAuthor(row),
+                flags = if (isOutgoing(row)) listOf(DocumentItemFlags.FROM_SELF) else emptyList(),
+                fingerprintOf = callFingerprintSource(row),
+            ) { writer -> writer.append(line) }
+        }
+        val body = out.finish()
+        val content = body.content
 
         return DocumentInputDto(
             providerId = providerId,
@@ -213,6 +273,7 @@ object CallLogNormalizer {
             title = "Calls — $dateStr",
             content = content,
             contentHash = sha256Hex(content),
+            items = if (declaresItems) body.items else null,
             metadata = DocumentMetadataDto(
                 documentType = "call-log",
                 // Rewritten every time a call lands on this date — route to the

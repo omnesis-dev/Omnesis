@@ -308,6 +308,45 @@ describe("ImapFlow adapter", () => {
     expect(messages[0].truncated).toBe(false);
   });
 
+  it("downloads the indexed text up to the caller's ceiling and the HTML sibling up to its own", async () => {
+    mocks.fetchAll.mockResolvedValue([
+      {
+        uid: 9,
+        envelope: { subject: "Booking" },
+        size: 64,
+        bodyStructure: {
+          type: "multipart/alternative",
+          childNodes: [
+            { part: "1", type: "text/plain", size: 11 },
+            { part: "2", type: "text/html", size: 40 },
+          ],
+        },
+      },
+    ]);
+    mocks.download
+      .mockResolvedValueOnce({
+        meta: { contentType: "text/plain", expectedSize: 11 },
+        content: Readable.from([Buffer.from("Plain body")]),
+      })
+      .mockResolvedValueOnce({
+        meta: { contentType: "text/html", expectedSize: 40 },
+        content: Readable.from([Buffer.from("<html><body>Booking</body></html>")]),
+      });
+    const client = createImapClient({
+      host: "imap.example.com",
+      username: "account@example.com",
+      password: "invented-app-password",
+    });
+
+    await client.fetch([9], 8 * 1024 * 1024);
+
+    expect(mocks.download).toHaveBeenNthCalledWith(1, 9, "1", {
+      uid: true,
+      maxBytes: 8 * 1024 * 1024,
+    });
+    expect(mocks.download).toHaveBeenNthCalledWith(2, 9, "2", { uid: true, maxBytes: 512 * 1024 });
+  });
+
   it("downloads a text body part without downloading attachments", async () => {
     mocks.fetchAll.mockResolvedValue([
       {

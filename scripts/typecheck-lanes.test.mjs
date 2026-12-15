@@ -184,7 +184,9 @@ process.exit(args.includes('extension/tsconfig.tests.json') ? 7 : 0);
           },
         }),
       ).toBe(5);
-      expect(calls).toEqual([[process.execPath, "compiler", "--build"]]);
+      expect(calls).toEqual([
+        [process.execPath, "--max-old-space-size=8192", "compiler", "--build"],
+      ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

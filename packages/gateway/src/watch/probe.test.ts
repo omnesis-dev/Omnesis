@@ -21,7 +21,7 @@ import SqliteDatabase from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 
 import { summariseProbe } from "./probe.js";
-import { probeArm, semanticArms } from "./probe-run.js";
+import { ITEM_ARM_UNSCORED, probeArm, semanticArms } from "./probe-run.js";
 
 describe("what the scores say about a threshold", () => {
   it("says how far a watch that caught nothing missed by", () => {
@@ -84,6 +84,39 @@ describe("which arms a watch offers to a probe", () => {
     expect(arms[0]).toMatchObject({ nodeId: "mail", query: "a shipping notice", threshold: 0.4 });
   });
 
+  it("says which arms score a document and which score an item", () => {
+    const semantic = { semantic: { query: "an invoice", threshold: 0.4 } };
+    const arms = semanticArms({
+      watch: {
+        nodes: [
+          {
+            id: "mail",
+            type: "source.document_event",
+            filter: { source: "gmail" },
+            recall: semantic,
+          },
+          {
+            id: "messages",
+            type: "source.document_item",
+            filter: { source: ["synth-chat", "synth-notes"], documentType: "chat" },
+            recall: semantic,
+          },
+          { id: "quiet", type: "source.document_item", filter: { source: "synth-chat" } },
+          { id: "tick", type: "source.time", recall: semantic },
+        ],
+      },
+    });
+    expect(arms.map((found) => [found.nodeId, found.subject])).toEqual([
+      ["mail", "document"],
+      ["messages", "item"],
+    ]);
+    expect(arms[1]).toMatchObject({
+      sources: ["synth-chat", "synth-notes"],
+      documentTypes: ["chat"],
+      threshold: 0.4,
+    });
+  });
+
   it("offers nothing for an arm with no semantic half", () => {
     // A lexical arm has no threshold to be wrong about — its terms either
     // appear or they do not — so probing it would report a verdict on nothing.
@@ -144,11 +177,55 @@ describe("running an arm over a corpus", () => {
 
   const arm = (over: Partial<Parameters<typeof probeArm>[1]> = {}) => ({
     nodeId: "mail",
+    subject: "document" as const,
     query: "a shipping notice",
     threshold: 0.35,
     sources: ["gmail"],
     documentTypes: ["email"],
     ...over,
+  });
+
+  it("says an item arm was not scored, and never asks the scorer about it", async () => {
+    // A document sits under the same source with a high score. Scoring it for
+    // an item arm would answer a question the arm does not ask.
+    const deps = corpus([{ id: "a", sourceId: "gmail" }], { a: 0.9 });
+    let asked = 0;
+    const result = await probeArm(
+      {
+        ...deps,
+        recall: {
+          score: () => {
+            asked += 1;
+            return 0.9;
+          },
+        },
+      },
+      arm({ nodeId: "messages", subject: "item" }),
+      { windowDays: 30, limit: 100 },
+    );
+    expect(asked).toBe(0);
+    expect(result).toEqual({
+      nodeId: "messages",
+      query: "a shipping notice",
+      windowDays: 30,
+      capped: false,
+      considered: 0,
+      nominated: 0,
+      threshold: 0.35,
+      best: 0,
+      p95: 0,
+      median: 0,
+      shortfall: null,
+      nextThreshold: null,
+      unscored: { reason: "items", detail: ITEM_ARM_UNSCORED },
+    });
+  });
+
+  it("marks nothing unscored on a document arm", async () => {
+    const deps = corpus([{ id: "a", sourceId: "gmail" }], { a: 0.9 });
+    expect(await probeArm(deps, arm(), { windowDays: 90, limit: 100 })).not.toHaveProperty(
+      "unscored",
+    );
   });
 
   it("matches every account under a bare source, as the runtime does", async () => {

@@ -24,7 +24,14 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
  * every recipient of its message, `Bcc` included, in the normalized form a
  * filter compares.
  */
-export const GMAIL_OUTPUT_REVISION = 2;
+export const GMAIL_FILTER_REVISION = 2;
+
+/**
+ * The source's version. Revision 2 writes what the filters compare; revision
+ * 3 writes an attachment's text that is longer than one document carries as
+ * further documents instead of cutting it.
+ */
+export const GMAIL_OUTPUT_REVISION = 3;
 
 /**
  * The output revision from which a Google Calendar event names its organizer
@@ -47,7 +54,15 @@ export const GOOGLE_CONTACTS_OUTPUT_REVISION = 2;
 export const GOOGLE_CONTACTS_GROUPS_FIELD = "extra.groupResourceNames";
 
 /** The output revision from which a Drive record carries its folder ids. */
-export const GOOGLE_DRIVE_OUTPUT_REVISION = 2;
+export const GOOGLE_DRIVE_FOLDERS_REVISION = 2;
+
+/**
+ * The source's version. Revision 2 writes the folder ids; revision 3 writes a
+ * file's text that is longer than one document carries as further documents,
+ * reads text files up to the attachment size limit, and no longer cuts a
+ * file read through the attachment pipeline at one document's length.
+ */
+export const GOOGLE_DRIVE_OUTPUT_REVISION = 3;
 
 /**
  * Gmail's built-in labels. Gmail returns these labels with `name` equal to
@@ -110,7 +125,7 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
       // tree; a message carries only the labels put on it, not the ones above.
       filter: {
         capability: "tree",
-        minVersion: GMAIL_OUTPUT_REVISION,
+        minVersion: GMAIL_FILTER_REVISION,
         scope: "global",
         noun: { one: "label", many: "labels" },
         levels: [{ one: "label", many: "labels" }],
@@ -241,7 +256,7 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
   // before this revision left out `Bcc` recipients and stored addresses as
   // the header spelled them, so they cannot be compared.
   personFilter: {
-    minVersion: GMAIL_OUTPUT_REVISION,
+    minVersion: GMAIL_FILTER_REVISION,
     roles: ["sender", "recipient"],
     identifiers: ["email", "domain"],
     maxPeople: MAX_PEOPLE_PER_MESSAGE,
@@ -396,7 +411,7 @@ export const googleDriveDocumentEventProfile: DocumentEventProfile = {
         "Drive's own ids for the folders the file sits in directly, not the folders above them. An id stays the same when its folder is renamed or moved. Empty when the file sits in no folder the account can see, such as a file shared on its own. Opaque: never shown to a person.",
       filter: {
         capability: "tree",
-        minVersion: GOOGLE_DRIVE_OUTPUT_REVISION,
+        minVersion: GOOGLE_DRIVE_FOLDERS_REVISION,
         scope: "global",
         noun: { one: "folder", many: "folders" },
         levels: [{ one: "folder", many: "folders" }],

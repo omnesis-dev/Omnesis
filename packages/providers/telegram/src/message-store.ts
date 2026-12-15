@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_by_chat_ts ON messages(chat_id, ts);
 CREATE INDEX IF NOT EXISTS messages_media_retry ON messages(media_state, media_next_attempt);
+CREATE INDEX IF NOT EXISTS messages_by_reply ON messages(chat_id, reply_to_id)
+  WHERE reply_to_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_by_box_id ON messages(box, msg_id);
 
 CREATE TABLE IF NOT EXISTS pending_deletions (
@@ -155,6 +157,15 @@ CREATE TABLE IF NOT EXISTS emitted_attachments (
   emit_seq INTEGER NOT NULL,
   retired_seq INTEGER,
   PRIMARY KEY (chat_id, date, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS day_parts (
+  chat_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  parts INTEGER NOT NULL,
+  next_parts INTEGER,
+  emit_seq INTEGER,
+  PRIMARY KEY (chat_id, date)
 );
 
 CREATE TABLE IF NOT EXISTS topics (
@@ -867,6 +878,7 @@ export class TelegramArchive {
       )
       .run(this.now(), this.now(), chatId, msgId, box);
     this.markDirty(chatId, messageDate(row.ts));
+    this.markRepliesDirty(chatId, msgId);
     return true;
   }
 
@@ -949,6 +961,7 @@ export class TelegramArchive {
     if (deleted.deleted === 1) return false;
     if (exists) this.touch("chat_id = ? AND msg_id = ?", m.chatId, m.msgId);
     this.markDirty(m.chatId, messageDate(m.ts));
+    this.markRepliesDirty(m.chatId, m.msgId);
     return true;
   }
 
@@ -994,6 +1007,23 @@ export class TelegramArchive {
          ON CONFLICT(chat_id, date) DO UPDATE SET emit_seq = NULL`,
       )
       .run(chatId, date);
+  }
+
+  /**
+   * Mark dirty every day holding a surviving reply to a message. A reply
+   * renders a preview of the message it answers and names it as its parent,
+   * so its day changes when that message arrives after it (history is walked
+   * newest first), is edited or is deleted.
+   */
+  private markRepliesDirty(chatId: number, msgId: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO dirty_days (chat_id, date, emit_seq)
+         SELECT DISTINCT chat_id, date(ts, 'unixepoch'), NULL FROM messages
+         WHERE chat_id = ? AND reply_to_id = ? AND deleted = 0
+         ON CONFLICT(chat_id, date) DO UPDATE SET emit_seq = NULL`,
+      )
+      .run(chatId, msgId);
   }
 
   /** Surviving messages of one chat by id, for reply quotes. */
@@ -1304,6 +1334,15 @@ export class TelegramArchive {
           "DELETE FROM emitted_attachments WHERE retired_seq IS NOT NULL AND retired_seq <= ?",
         )
         .run(committedSeq);
+      this.db
+        .prepare("DELETE FROM day_parts WHERE emit_seq <= ? AND next_parts <= 1")
+        .run(committedSeq);
+      this.db
+        .prepare(
+          `UPDATE day_parts SET parts = next_parts, next_parts = NULL, emit_seq = NULL
+           WHERE emit_seq <= ?`,
+        )
+        .run(committedSeq);
       this.prunePendingDeletions();
       // A day whose render failed waits out its backoff (see `quarantineDay`).
       const rows = this.db
@@ -1347,6 +1386,34 @@ export class TelegramArchive {
       this.setMeta("emit_seq_counter", String(emitSeq));
     })();
     return { days, emitSeq, morePending };
+  }
+
+  /**
+   * Record that a day is being published as `parts` documents (0: it is
+   * being removed) on the page `emitSeq`, and return how many documents the
+   * gateway may hold for it: the most any page published since the last one
+   * it is known to have accepted. The caller removes every document past
+   * `parts` up to that count, so a day that shrinks or disappears leaves
+   * none behind even when an earlier page was never accepted. Only days that
+   * were ever more than one document are remembered; any other is one.
+   */
+  settleDayParts(chatId: number, date: string, parts: number, emitSeq: number): number {
+    let held = 1;
+    this.db.transaction(() => {
+      const row = this.db
+        .prepare("SELECT parts, next_parts FROM day_parts WHERE chat_id = ? AND date = ?")
+        .get(chatId, date) as { parts: number; next_parts: number | null } | undefined;
+      held = Math.max(1, row?.parts ?? 1, row?.next_parts ?? 1);
+      if (!row && parts <= 1) return;
+      this.db
+        .prepare(
+          `INSERT INTO day_parts (chat_id, date, parts, next_parts, emit_seq) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(chat_id, date) DO UPDATE SET
+             parts = excluded.parts, next_parts = excluded.next_parts, emit_seq = excluded.emit_seq`,
+        )
+        .run(chatId, date, held, parts, emitSeq);
+    })();
+    return held;
   }
 
   /**

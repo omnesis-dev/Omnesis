@@ -92,7 +92,7 @@ export default defineProvider<OmatelContext>({
       icon: omatelMessagesIcon,
       conversational: true,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: omatelStateSpec,
         apiVersion: 2,
         requires: ["state-envelope"],
@@ -131,7 +131,7 @@ export default defineProvider<OmatelContext>({
       primaryCount: "analytics",
       icon: omatelCallsIcon,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: omatelStateSpec,
         apiVersion: 2,
         requires: ["state-envelope"],

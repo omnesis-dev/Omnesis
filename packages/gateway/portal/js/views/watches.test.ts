@@ -42,7 +42,9 @@ import {
   resolveSubscriptionApprovalRequest,
 } from "./watches/approval.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { WatchFiringDetail, firingApp, firingDeliveryRecord, firingRoute, loadWatchFiring } from "./watches/firing.js";
+import { setSourceMeta } from "../lib/format.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { WatchFiringDetail, firingApp, firingDeliveryRecord, firingMatchSentence, firingRoute, loadWatchFiring } from "./watches/firing.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import {
   InstalledWatchDetail,
@@ -647,6 +649,72 @@ describe("subscription privacy surfaces", () => {
     expect(nodes.some((node) => node.props?.class?.startsWith("doc-chip"))).toBe(false);
   });
 
+  test("a firing about items links each item, and tells what happened by them", () => {
+    const firing = {
+      ...FIRING_DETAIL,
+      evidenceDocuments: [
+        { id: "doc-chat", title: "Maya Reeves", sourceId: "whatsapp-messages:example" },
+        { id: "doc-plan", title: "Northstar rollout plan", sourceId: "files:example" },
+      ],
+      items: [{
+        id: "chat+g.us:3EB0/1",
+        docId: "doc-chat",
+        at: "2026-05-04T08:16:00.000Z",
+        author: "Maya Reeves",
+        excerpt: "The invoice is attached.",
+      }],
+    };
+    const nodes = expandToHostNodes(WatchFiringDetail({ firing, subscription: SUBSCRIPTION }));
+    const what = nodes.find((node) => node.props?.["aria-labelledby"] === "watch-firing-what")?.text ?? "";
+    expect(what).toContain("It matched one item in “Maya Reeves”.");
+    expect(what).toContain("From Maya Reeves");
+    expect(what).toContain("The invoice is attached.");
+    const links = nodes.filter((node) => node.tag === "a" && String(node.class).startsWith("doc-chip"));
+    // The item's own link replaces the plain link to its document; the other
+    // document keeps its chip.
+    expect(links.map((node) => node.props.href)).toEqual([
+      "/portal/doc/doc-chat?item=chat%2Bg.us%3A3EB0%2F1",
+      "/portal/doc/doc-plan",
+    ]);
+    expect(nodes.find((node) => node.tag === "time" && String(node.class).includes("watch-match-when"))?.props.datetime)
+      .toBe("2026-05-04T08:16:00.000Z");
+  });
+
+  test("the sentence counts items before documents, and names a document only when it knows it", () => {
+    const item = (id: string, docId = "doc-chat") => ({ id, docId, at: null, author: null, excerpt: null });
+    const documents = [{ id: "doc-chat", title: " Maya Reeves " }];
+    expect(firingMatchSentence(documents, [item("m-1")])).toBe("It matched one item in “Maya Reeves”.");
+    expect(firingMatchSentence(documents, [item("m-1", "doc-elsewhere")])).toBe("It matched one item.");
+    expect(firingMatchSentence([], [item("m-1")])).toBe("It matched one item.");
+    expect(firingMatchSentence(documents, [item("m-1"), item("m-2"), item("m-3")])).toBe("It matched 3 items.");
+    // A firing about documents reads as it always has.
+    expect(firingMatchSentence(documents)).toBe("It matched “Maya Reeves”.");
+    expect(firingMatchSentence([{ id: "a" }, { id: "b" }], [])).toBe("It matched 2 documents.");
+    expect(firingMatchSentence([], [])).toBeNull();
+  });
+
+  test("the sentence uses the sources' own noun, and the title of where the item sits now", () => {
+    setSourceMeta({ "whatsapp-messages": { itemNoun: "message" }, "android-call-log": { itemNoun: "call" }, notes: {} });
+    try {
+      const item = (id: string, docId: string, title: string | null = null) => ({ id, docId, at: null, author: null, excerpt: null, title });
+      const documents = [
+        { id: "chat", title: "Choir", sourceId: "whatsapp-messages:example" },
+        { id: "chat-2", title: "Choir, later", sourceId: "whatsapp-messages:example" },
+        { id: "calls", title: "Calls", sourceId: "android-call-log:phone" },
+        { id: "note", title: "Note", sourceId: "notes:local" },
+      ];
+      expect(firingMatchSentence(documents, [item("m-1", "chat")])).toBe("It matched one message in “Choir”.");
+      expect(firingMatchSentence(documents, [item("m-1", "chat", "Choir (part 2)")])).toBe("It matched one message in “Choir (part 2)”.");
+      expect(firingMatchSentence(documents, [item("m-1", "chat"), item("m-2", "chat-2")])).toBe("It matched 2 messages.");
+      expect(firingMatchSentence(documents, [item("c-1", "calls")])).toBe("It matched one call in “Calls”.");
+      // Sources that disagree, or one that names no noun, read as items.
+      expect(firingMatchSentence(documents, [item("m-1", "chat"), item("c-1", "calls")])).toBe("It matched 2 items.");
+      expect(firingMatchSentence(documents, [item("n-1", "note")])).toBe("It matched one item in “Note”.");
+    } finally {
+      setSourceMeta({});
+    }
+  });
+
   test("a firing's delivery comes from its own state, then the watch's, then the outbox", () => {
     const watch = { delivery: { firings: [{ firingId: "f1", state: "delivered", deliveredAt: 5 }] } };
     expect(firingDeliveryRecord({ id: "f1", connectionDelivery: { state: "handled" } }, watch)).toEqual({ state: "handled" });
@@ -929,6 +997,55 @@ describe("one watch, one page", () => {
       .toEqual({ document: null, at: Date.parse("2026-05-04T09:15:00.000Z"), condition: "a supplier is late" });
     expect(watchMatchReason({ seq: 1, documents: [] }, null)).toBeNull();
     expect(watchMatchReason({ seq: 1, documents: [{ id: "d", title: "  " }] }, "")).toBeNull();
+  });
+
+  test("a firing about items links to each item, with the item's own time, author and words", () => {
+    const nodes = detail({
+      firings: [{
+        seq: 61,
+        firedAt: "2026-05-04T08:16:00.000Z",
+        noticedAt: "2026-05-04T08:16:04.000Z",
+        documents: [
+          { id: "doc-chat", title: "Maya Reeves", sourceId: "whatsapp-messages:example" },
+          { id: "doc-plan", title: "Supplier update", sourceId: "files:example" },
+        ],
+        items: [
+          { id: "chat+g.us:3EB0/1", docId: "doc-chat", at: "2026-05-04T08:16:00.000Z", author: "Maya Reeves", excerpt: "On my way 🚲" },
+          { id: "chat+g.us:3EB0/2", docId: "doc-chat", at: "2026-05-04T08:19:00.000Z" },
+        ],
+      }],
+    });
+    const chips = nodes.filter((node) => node.tag === "a" && String(node.class).startsWith("doc-chip"));
+    expect(chips.map((node) => node.props.href)).toEqual([
+      "/portal/doc/doc-chat?item=chat%2Bg.us%3A3EB0%2F1",
+      "/portal/doc/doc-chat?item=chat%2Bg.us%3A3EB0%2F2",
+      // The document no item sits in keeps its plain link.
+      "/portal/doc/doc-plan",
+    ]);
+    expect(chips[0].text).toContain("Maya Reeves");
+    const times = nodes.filter((node) => node.tag === "time" && String(node.class).includes("watch-match-when"));
+    expect(times.map((node) => node.props.datetime)).toEqual(["2026-05-04T08:16:00.000Z", "2026-05-04T08:19:00.000Z"]);
+    const reasons = nodes.filter((node) => String(node.class).includes("watch-match-reason")).map((node) => node.text).join(" ");
+    expect(reasons).toContain("From Maya Reeves");
+    expect(nodes.find((node) => node.tag === "q" && node.text === "On my way 🚲")).toBeDefined();
+    // The items already name the document and the time; no second line does.
+    expect(reasons).not.toContain("Matched");
+    expect(reasons).toContain(`This watch looks for: ${WAKE_DISCLOSURE.interpretation}`);
+    expect(openHref(nodes)).toBe("/portal/watches/watch-shipment-example/technical/61");
+  });
+
+  test("the match reason names no document for a firing about items", () => {
+    const firing = {
+      seq: 1,
+      firedAt: "2026-05-04T08:16:00.000Z",
+      documents: [{ id: "doc-chat", title: "Maya Reeves" }],
+      items: [{ id: "m-1", docId: "doc-chat", at: "2026-05-04T08:16:00.000Z" }],
+    };
+    expect(watchMatchReason(firing, "Maya mentions the invoice"))
+      .toEqual({ document: null, at: Date.parse("2026-05-04T08:16:00.000Z"), condition: "Maya mentions the invoice" });
+    expect(watchMatchReason(firing, null)).toBeNull();
+    // Items nothing can link to leave the firing one about its documents.
+    expect(watchMatchReason({ ...firing, items: [{ id: "m-1" }] }, null)?.document).toBe("Maya Reeves");
   });
 
   const openHref = (nodes: any[]) => nodes.find((node) => node.tag === "a" && String(node.class).includes("watch-match-open"))?.props.href;

@@ -377,7 +377,7 @@ describe("the judgement refusals the contract names", () => {
       says: "absent from the install",
     },
     {
-      what: "a direction the documents cannot carry",
+      what: "a direction the source cannot carry",
       code: "unsupported_condition",
       says: "needs a per-message sender",
     },
@@ -532,7 +532,7 @@ describe("the judgement refusals the contract names", () => {
     // and the following period admits it. Pinning the categorical close —
     // "at all." — is what makes the sentence unhedgeable.
     expect(flat).toMatch(
-      /the nearest role it does declare is the honest substitute[^.]*\.\s*It is not a substitute for direction[^.]*cannot be written against a source without `sender` at all\.\s*Refuse it/,
+      /the nearest role it does declare is the honest substitute[^.]*\.\s*It is not a substitute for direction[^.]*cannot be written with `source\.document_event` against a source without `sender` at all\.\s*Where that source's items say who wrote each one, write a `source\.document_item` node instead; where they do not, refuse it/,
     );
   });
 

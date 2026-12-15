@@ -39,7 +39,11 @@ import type { StatusChangeEvent } from "../sync-engine-types.js";
 
 const OWNER = "900000101";
 const SOURCE_ID = `kondo:${OWNER}`;
+/** Every document of the first sync, in external-id order. */
 const FIRST_SYNC = [
+  "thread-example-leo:2026-11-12",
+  "thread-example-leo:2026-11-13",
+  "thread-example-leo:2026-11-14",
   "thread-example-nora:2026-10-02",
   "thread-example-offsite:2026-11-15",
   "thread-example-sarah:2026-11-18",

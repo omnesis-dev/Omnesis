@@ -35,6 +35,13 @@ export interface JudgeRequest {
   readonly documentIds: readonly string[];
   /** Content revision the host must still observe before adding body context. */
   readonly documentRevision?: string;
+  /**
+   * Set when the thing judged is one item of a document rather than the
+   * document. `evidence` is then an {@link ItemJudgeEvidence}: the item's own
+   * words are what the proposition is decided about, and everything under
+   * `contextOnly` is there to make those words readable and for nothing else.
+   */
+  readonly item?: { readonly id: string; readonly fingerprint: string };
   /** Typed evidence from upstream nodes. */
   readonly evidence: Readonly<Record<string, unknown>>;
   /**
@@ -109,6 +116,72 @@ export interface RecallRequest {
   readonly query: string;
 }
 
+/** A recall question about one item's own words. */
+export interface ItemRecallRequest {
+  readonly nodeId: string;
+  /** The source the item belongs to, as its event names it. */
+  readonly sourceId: string;
+  /** The device stream within that source, when the event names one. */
+  readonly streamId?: string;
+  readonly documentId: string;
+  readonly itemId: string;
+  /** The item's words as the event saw them; a score is for exactly these. */
+  readonly fingerprint: string;
+  readonly query: string;
+}
+
+/**
+ * How a judge is shown one item.
+ *
+ * `item.text` is the thing judged. `contextOnly` holds what surrounds it — the
+ * item it answers, the items just before it — each already attributed and
+ * dated, and labelled so that whatever renders this for a model can say which
+ * is which: a proposition must never be decided true because of something only
+ * the context says.
+ */
+export interface ItemJudgeEvidence {
+  readonly judged: "item";
+  readonly docId: string;
+  readonly documentType: string | null;
+  readonly title: string;
+  readonly item: {
+    readonly id: string;
+    readonly at: string;
+    readonly author: {
+      readonly name: string | null;
+      readonly isSelf: boolean;
+      readonly kind: "person" | "agent";
+    } | null;
+    readonly flags: readonly string[];
+    /** Whether the item answers another one. */
+    readonly isReply: boolean;
+    /** The item's own words: what the proposition is about. */
+    readonly text: string;
+    /** True when `text` is a window of longer words. */
+    readonly textIsExcerpt: boolean;
+  };
+  readonly contextOnly: {
+    readonly note: string;
+    readonly entries: readonly ItemContextEntry[];
+    /** True when context was shortened or left out to fit the evidence budget. */
+    readonly truncated: boolean;
+  };
+  readonly people: readonly { role: string; isSelf: boolean }[];
+}
+
+/** One piece of context around an item: the item it answers, or one just before it. */
+export interface ItemContextEntry {
+  readonly relation: "before" | "parent";
+  /** The name the body shows for who wrote it, or null when nobody is named. */
+  readonly author: string | null;
+  readonly at: string;
+  readonly text: string;
+}
+
+/** What a judge is told about everything under `contextOnly`. */
+export const ITEM_CONTEXT_NOTE =
+  "Context only. These are other items around the one being judged, given so its words can be understood. Decide the proposition about item.text alone; never decide it true because of something only the context says.";
+
 export interface RecallScorer {
   /**
    * Per-chunk max cosine, in [0, 1].
@@ -117,6 +190,16 @@ export interface RecallScorer {
    * and reads the document's stored chunk vectors, and neither is in memory.
    */
   score(request: RecallRequest): number | Promise<number>;
+  /**
+   * How close one item's own words are to a query, in [0, 1], or null when
+   * the item or those words are no longer there to score.
+   *
+   * Asked as soon as the item is journalled: nothing here waits for the
+   * document's index, so a host answers from the words themselves. A scorer
+   * without this method scores no item, and a semantic arm over items then
+   * nominates nothing.
+   */
+  scoreItem?(request: ItemRecallRequest): number | null | Promise<number | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -135,6 +218,8 @@ export interface ScriptedJudgement {
   readonly nodeId: string;
   /** Match only when this document is among the evidence. */
   readonly documentId?: string;
+  /** Match only when this item is the thing judged. */
+  readonly itemId?: string;
   /** Match only for this rendered key. */
   readonly key?: string;
   readonly fired: boolean;
@@ -168,8 +253,9 @@ export class ScriptedJudge implements JudgeProvider {
       if (entry.nodeId !== request.nodeId) return;
       if (entry.key !== undefined && entry.key !== request.key) return;
       if (entry.documentId !== undefined && !request.documentIds.includes(entry.documentId)) return;
+      if (entry.itemId !== undefined && entry.itemId !== request.item?.id) return;
 
-      const specificity = (entry.documentId ? 2 : 0) + (entry.key ? 1 : 0);
+      const specificity = (entry.itemId ? 4 : 0) + (entry.documentId ? 2 : 0) + (entry.key ? 1 : 0);
       if (!best || specificity > best.specificity) best = { index, entry, specificity };
     });
 
@@ -189,15 +275,21 @@ export class ScriptedJudge implements JudgeProvider {
   }
 }
 
-/** A recall score written down per (node, document). */
+/**
+ * A recall score written down per (node, document) — or, with `itemId`, per
+ * (node, item), which is then the answer to a question about that item's words
+ * and to nothing asked about its document.
+ */
 export interface ScriptedScore {
   readonly nodeId: string;
   readonly documentId: string;
+  readonly itemId?: string;
   readonly score: number;
 }
 
 export class ScriptedRecall implements RecallScorer {
   private readonly scores: ReadonlyMap<string, number>;
+  private readonly itemScores: ReadonlyMap<string, number>;
   private readonly fallback: number;
 
   /**
@@ -205,8 +297,24 @@ export class ScriptedRecall implements RecallScorer {
    * so a document is only ever recalled because a fixture said so.
    */
   constructor(scores: readonly ScriptedScore[], fallback = 0) {
-    this.scores = new Map(scores.map((s) => [`${s.nodeId}\u0000${s.documentId}`, s.score]));
+    this.scores = new Map(
+      scores
+        .filter((s) => s.itemId === undefined)
+        .map((s) => [`${s.nodeId}\u0000${s.documentId}`, s.score]),
+    );
+    this.itemScores = new Map(
+      scores
+        .filter((s) => s.itemId !== undefined)
+        .map((s) => [`${s.nodeId}\u0000${s.documentId}\u0000${s.itemId}`, s.score]),
+    );
     this.fallback = fallback;
+  }
+
+  scoreItem(request: ItemRecallRequest): number {
+    return (
+      this.itemScores.get(`${request.nodeId}\u0000${request.documentId}\u0000${request.itemId}`) ??
+      this.fallback
+    );
   }
 
   score(request: RecallRequest): number {

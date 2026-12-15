@@ -9,9 +9,20 @@ import {
   loadActiveUniverse,
   loadSourceFixtureJson,
 } from "@omnesis/providers-synth-common";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import { ItemizedText } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  PersonIdentifier,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 
 interface CallEntry {
+  /** The call's row id in the phone's call log, the way `CallLog.Calls._ID` numbers it. */
+  id: string;
   time: string;
   direction: "incoming" | "outgoing";
   callType:
@@ -29,7 +40,7 @@ interface CallEntry {
   counterparty: string | null;
 }
 
-interface DailyCallLogEntry {
+export interface DailyCallLogEntry {
   externalId: string;
   date: string;
   calls: CallEntry[];
@@ -54,17 +65,36 @@ function formatCallDuration(seconds: number): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
+/**
+ * The author a call's item names: the identifiers the persona's participant
+ * entry carries, and the name the body shows for them.
+ */
+function personaAuthor(ref: string): DocumentItemAuthor {
+  const person = resolvePerson(ref);
+  const identifiers: PersonIdentifier[] = [
+    ...person.emails.map((value) => ({ kind: "email" as const, value })),
+    ...person.phones.map((value) => ({ kind: "phone" as const, value })),
+    ...person.lids.map((value) => ({ kind: "lid" as const, value })),
+  ];
+  return {
+    name: person.name,
+    ...(identifiers.length > 0 ? { identifiers } : {}),
+    ...(person.isSelf ? { isSelf: true } : {}),
+  };
+}
+
 export function mapCallLog(
   e: DailyCallLogEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
 ): DocumentInput {
-  const lines: string[] = [`# Calls — ${e.date}`, ""];
   let totalDuration = 0;
   const people: PersonMention[] = [personMention("self", "participant")];
   const seenPeers = new Set<string>();
   const calls: Record<string, unknown>[] = [];
 
-  for (const call of e.calls) {
+  // The total is written above the calls, so every call is worked out before
+  // any of the body is.
+  const entries = e.calls.map((call) => {
     const time = call.time.slice(11, 16);
     const outgoing = call.direction === "outgoing";
     const medium = call.medium === "video" ? "Video" : "Phone";
@@ -78,7 +108,6 @@ export function mapCallLog(
     } else {
       qualifier = `, ${call.callType}`;
     }
-    lines.push(`- ${time} ${direction} ${medium} ${arrow} ${label}${qualifier}`);
 
     if (call.counterparty && !seenPeers.has(call.counterparty)) {
       seenPeers.add(call.counterparty);
@@ -94,15 +123,33 @@ export function mapCallLog(
       connected: call.connected,
       peer: call.counterparty ? (resolvePerson(call.counterparty).phones[0] ?? null) : null,
     });
-  }
 
-  lines.splice(
-    2,
-    0,
-    `**Total:** ${e.calls.length} call${e.calls.length === 1 ? "" : "s"}, ${formatCallDuration(totalDuration)}`,
-    "",
+    const author = outgoing
+      ? personaAuthor("self")
+      : call.counterparty
+        ? personaAuthor(call.counterparty)
+        : undefined;
+    const facts: DocumentItemFacts = {
+      id: call.id,
+      at: call.time,
+      ...(author ? { author } : {}),
+      ...(outgoing ? { flags: ["fromSelf"] as const } : {}),
+      // A call has no words: it changes when its direction, length or
+      // outcome does.
+      fingerprintOf: [call.direction, call.durationSeconds, call.callType].join("|"),
+    };
+    return { facts, line: `- ${time} ${direction} ${medium} ${arrow} ${label}${qualifier}` };
+  });
+
+  const out = new ItemizedText();
+  out.append(
+    `# Calls — ${e.date}\n\n**Total:** ${e.calls.length} call${e.calls.length === 1 ? "" : "s"}, ${formatCallDuration(totalDuration)}\n`,
   );
-  const content = lines.join("\n");
+  for (const { facts, line } of entries) {
+    out.append("\n");
+    out.item(facts, (writer) => writer.append(line));
+  }
+  const { content, items } = out.finish();
 
   return {
     sourceId: ctx.sourceId,
@@ -111,6 +158,7 @@ export function mapCallLog(
     title: `Calls — ${e.date}`,
     content,
     contentHash: sha256Hex(`${e.externalId}:${content}`),
+    items,
     metadata: {
       documentType: "call-log",
       rollingAggregate: true,

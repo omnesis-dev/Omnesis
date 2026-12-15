@@ -27,23 +27,33 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
 [
   {
     "aliasCount": 7,
-    "documentCount": 24,
+    "documentCount": 28,
     "identifyingName": "Jane Doe",
   },
   {
+    "aliasCount": 6,
+    "documentCount": 28,
+    "identifyingName": "Emma Park",
+  },
+  {
     "aliasCount": 7,
-    "documentCount": 24,
+    "documentCount": 27,
     "identifyingName": "John Smith",
   },
   {
     "aliasCount": 6,
-    "documentCount": 18,
-    "identifyingName": "Emma Park",
+    "documentCount": 15,
+    "identifyingName": "Alex Chen",
+  },
+  {
+    "aliasCount": 4,
+    "documentCount": 14,
+    "identifyingName": "Carol Nakamura",
   },
   {
     "aliasCount": 6,
-    "documentCount": 11,
-    "identifyingName": "Alex Chen",
+    "documentCount": 12,
+    "identifyingName": "Dave Ortiz",
   },
   {
     "aliasCount": 3,
@@ -51,29 +61,19 @@ exports[`Golden-corpus regression net (e2e-minimal) > people graph — top non-s
     "identifyingName": "<unknown>",
   },
   {
-    "aliasCount": 6,
-    "documentCount": 6,
-    "identifyingName": "Dave Ortiz",
-  },
-  {
-    "aliasCount": 4,
-    "documentCount": 5,
-    "identifyingName": "Carol Nakamura",
-  },
-  {
     "aliasCount": 4,
     "documentCount": 5,
     "identifyingName": "Claire Smith",
   },
   {
-    "aliasCount": 2,
+    "aliasCount": 3,
     "documentCount": 5,
-    "identifyingName": "Jamie Lopez",
+    "identifyingName": "River Example",
   },
   {
     "aliasCount": 2,
     "documentCount": 5,
-    "identifyingName": "Maya Reeves",
+    "identifyingName": "Jamie Lopez",
   },
 ]
 `;
@@ -85,13 +85,13 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "apple-calendar:john.smith@icloud.example": 3,
     "apple-call-log:john.smith@icloud.example": 3,
     "apple-contacts:john.smith@icloud.example": 3,
-    "apple-imessage:john.smith@icloud.example": 3,
+    "apple-imessage:john.smith@icloud.example": 9,
     "apple-notes:john.smith@icloud.example": 3,
     "apple-reminders:john.smith@icloud.example": 3,
     "apple-voicemail:john.smith@icloud.example": 3,
     "beeper:instagramgo": 1,
     "beeper:linkedin": 3,
-    "beeper:whatsapp": 1,
+    "beeper:whatsapp": 4,
     "browser-history:chrome": 3,
     "chrome-bookmarks:john.smith@example.com": 3,
     "coinbase:cb-portfolio-john": 3,
@@ -104,7 +104,7 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "google-contacts:john.smith@example.com": 3,
     "google-drive:john.smith@example.com": 3,
     "granola-meetings:john.smith@example.com": 3,
-    "kondo:900000101": 5,
+    "kondo:900000101": 8,
     "lunchflow-accounts:default": 4,
     "maildir:mail-synth-johnsmith": 3,
     "notion-databases:user_john_smith": 4,
@@ -117,12 +117,12 @@ exports[`Golden-corpus regression net (e2e-minimal) > per-source document count 
     "quo-calls:ORexample01": 3,
     "quo-messages:ORexample01": 7,
     "screen-time:john.smith@icloud.example": 3,
-    "slack:TEXAMPLE-USELF00": 1,
+    "slack:TEXAMPLE-USELF00": 8,
     "strava-activities:7000000": 3,
     "things:local": 3,
-    "whatsapp-messages:+15550100": 3,
+    "whatsapp-messages:+15550100": 10,
   },
-  "total": 126,
+  "total": 152,
 }
 `;
 

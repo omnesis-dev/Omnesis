@@ -1,0 +1,95 @@
+{
+  "trace": {
+    "watch": "maya-messages-me",
+    "records": [
+      {
+        "seq": 1209,
+        "nodeId": "maya_message",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1211,
+        "nodeId": "maya_message",
+        "key": "singleton",
+        "transition": "fired"
+      },
+      {
+        "seq": 1216,
+        "nodeId": "maya_message",
+        "key": "singleton",
+        "transition": "fired"
+      }
+    ],
+    "firings": [
+      {
+        "seq": 1209,
+        "nodeId": "maya_message",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-05-29T23:05:00.000Z",
+        "payload": {
+          "message": "wamid-9001",
+          "sent_at": "2026-05-29T23:05:00.000Z"
+        },
+        "documentIds": ["d0c00002-0000-4000-8000-000000000001"],
+        "items": [
+          {
+            "id": "wamid-9001",
+            "docId": "d0c00002-0000-4000-8000-000000000001",
+            "at": "2026-05-29T23:05:00.000Z",
+            "sourceId": "whatsapp-messages"
+          }
+        ]
+      },
+      {
+        "seq": 1211,
+        "nodeId": "maya_message",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-05-29T23:08:00.000Z",
+        "payload": {
+          "message": "wamid-9003",
+          "sent_at": "2026-05-29T23:08:00.000Z"
+        },
+        "documentIds": ["d0c00002-0000-4000-8000-000000000001"],
+        "items": [
+          {
+            "id": "wamid-9003",
+            "docId": "d0c00002-0000-4000-8000-000000000001",
+            "at": "2026-05-29T23:08:00.000Z",
+            "sourceId": "whatsapp-messages"
+          }
+        ]
+      },
+      {
+        "seq": 1216,
+        "nodeId": "maya_message",
+        "keyHash": "e3b0c44298fc1c149afbf4c8996fb924:0",
+        "key": "singleton",
+        "firedAt": "2026-05-29T23:20:00.000Z",
+        "payload": {
+          "message": "wamid-9004",
+          "sent_at": "2026-05-29T23:20:00.000Z"
+        },
+        "documentIds": ["d0c00002-0000-4000-8000-000000000001"],
+        "items": [
+          {
+            "id": "wamid-9004",
+            "docId": "d0c00002-0000-4000-8000-000000000001",
+            "at": "2026-05-29T23:20:00.000Z",
+            "sourceId": "whatsapp-messages"
+          }
+        ]
+      }
+    ]
+  },
+  "backtest": {
+    "events": 1220,
+    "days": 90,
+    "firings": 3,
+    "reachByNode": {},
+    "totalReaches": 0,
+    "unboundedNodes": []
+  }
+}

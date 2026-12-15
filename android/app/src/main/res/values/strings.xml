@@ -499,4 +499,43 @@
     <string name="watch_task_request">%1$s wants to send alerts to a Claude task</string>
     <string name="watch_audit">Audit</string>
     <string name="watch_audit_title">Watch audit</string>
+
+    <!-- Document items: the messages, notes, turns or calls a document is made of. -->
+    <string name="document_content_title">Content</string>
+    <string name="document_item_you">You</string>
+    <!-- A quiet marker beside the name of a bot, an integration or an assistant. -->
+    <string name="document_item_automated">Automated</string>
+    <string name="document_item_edited">Edited</string>
+    <string name="document_item_mentions_you">Mentions you</string>
+    <!-- What a screen reader says the author's name does when tapped; %1$s is the name. -->
+    <string name="document_item_open_person">Open %1$s</string>
+    <!-- %1$s is a person's name. -->
+    <string name="document_item_reply_to">In reply to %1$s</string>
+    <!-- %1$s is a person's name, %2$s a document's title. -->
+    <string name="document_item_reply_to_in_document">In reply to %1$s in %2$s</string>
+    <!-- "In reply to an earlier …", one per word a source may call one item; "entry" also stands for a source that names none, or a word not listed here. -->
+    <string name="document_item_reply_to_earlier_message">In reply to an earlier message</string>
+    <string name="document_item_reply_to_earlier_call">In reply to an earlier call</string>
+    <string name="document_item_reply_to_earlier_voicemail">In reply to an earlier voicemail</string>
+    <string name="document_item_reply_to_earlier_turn">In reply to an earlier turn</string>
+    <string name="document_item_reply_to_earlier_comment">In reply to an earlier comment</string>
+    <string name="document_item_reply_to_earlier_entry">In reply to an earlier entry</string>
+    <!-- The same, for an item in another document; %1$s is that document's title. -->
+    <string name="document_item_reply_to_earlier_in_document_message">In reply to an earlier message in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_call">In reply to an earlier call in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_voicemail">In reply to an earlier voicemail in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_turn">In reply to an earlier turn in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_comment">In reply to an earlier comment in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_entry">In reply to an earlier entry in %1$s</string>
+    <!-- %1$s is one of the "In reply to an earlier …" labels, for an item that cannot be opened from here. -->
+    <string name="document_item_reply_unavailable">%1$s (not available here)</string>
+    <!-- What a screen reader says tapping a reply label does. -->
+    <string name="document_item_reply_show">Show what this replies to</string>
+    <!-- An item's date and time: %1$s is the date, %2$s the time. -->
+    <string name="document_item_date_time">%1$s, %2$s</string>
+    <string name="document_item_reply_open">Open the document</string>
+    <!-- A document too long for one is split into parts; %1$d is this part, %2$d how many there are. -->
+    <string name="document_part_of">Part %1$d of %2$d</string>
+    <string name="document_part_previous">Previous part</string>
+    <string name="document_part_next">Next part</string>
 </resources>

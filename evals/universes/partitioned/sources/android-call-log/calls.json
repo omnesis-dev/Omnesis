@@ -4,6 +4,7 @@
     "date": "2025-10-02",
     "calls": [
       {
+        "id": "4107",
         "time": "2025-10-02T08:47:00Z",
         "direction": "incoming",
         "callType": "incoming",
@@ -13,6 +14,7 @@
         "counterparty": "p_claire"
       },
       {
+        "id": "4112",
         "time": "2025-10-02T19:03:00Z",
         "direction": "incoming",
         "callType": "missed",
@@ -28,6 +30,7 @@
     "date": "2025-10-06",
     "calls": [
       {
+        "id": "4131",
         "time": "2025-10-06T13:15:00Z",
         "direction": "outgoing",
         "callType": "outgoing",
@@ -43,6 +46,7 @@
     "date": "2025-10-11",
     "calls": [
       {
+        "id": "4160",
         "time": "2025-10-11T09:30:00Z",
         "direction": "incoming",
         "callType": "rejected",
@@ -50,6 +54,118 @@
         "durationSeconds": 0,
         "connected": false,
         "counterparty": null
+      }
+    ]
+  },
+  {
+    "externalId": "call-log:2025-10-14",
+    "date": "2025-10-14",
+    "calls": [
+      {
+        "id": "4188",
+        "time": "2025-10-14T07:52:00Z",
+        "direction": "incoming",
+        "callType": "missed",
+        "medium": "voice",
+        "durationSeconds": 0,
+        "connected": false,
+        "counterparty": "p_daniel_harper"
+      },
+      {
+        "id": "4189",
+        "time": "2025-10-14T07:55:00Z",
+        "direction": "incoming",
+        "callType": "missed",
+        "medium": "voice",
+        "durationSeconds": 0,
+        "connected": false,
+        "counterparty": "p_daniel_harper"
+      },
+      {
+        "id": "4190",
+        "time": "2025-10-14T08:10:00Z",
+        "direction": "outgoing",
+        "callType": "outgoing",
+        "medium": "voice",
+        "durationSeconds": 426,
+        "connected": true,
+        "counterparty": "p_daniel_harper"
+      },
+      {
+        "id": "4193",
+        "time": "2025-10-14T12:31:00Z",
+        "direction": "incoming",
+        "callType": "incoming",
+        "medium": "voice",
+        "durationSeconds": 95,
+        "connected": true,
+        "counterparty": "p_emma"
+      },
+      {
+        "id": "4194",
+        "time": "2025-10-14T12:40:00Z",
+        "direction": "outgoing",
+        "callType": "outgoing",
+        "medium": "voice",
+        "durationSeconds": 0,
+        "connected": true,
+        "counterparty": "p_emma"
+      },
+      {
+        "id": "4199",
+        "time": "2025-10-14T17:05:00Z",
+        "direction": "incoming",
+        "callType": "voicemail",
+        "medium": "voice",
+        "durationSeconds": 0,
+        "connected": false,
+        "counterparty": null
+      },
+      {
+        "id": "4201",
+        "time": "2025-10-14T21:18:00Z",
+        "direction": "incoming",
+        "callType": "incoming",
+        "medium": "video",
+        "durationSeconds": 1803,
+        "connected": true,
+        "counterparty": "p_emma"
+      }
+    ]
+  },
+  {
+    "externalId": "call-log:2025-10-15",
+    "date": "2025-10-15",
+    "calls": [
+      {
+        "id": "4204",
+        "time": "2025-10-15T09:02:00Z",
+        "direction": "outgoing",
+        "callType": "outgoing",
+        "medium": "voice",
+        "durationSeconds": 61,
+        "connected": true,
+        "counterparty": "p_carol"
+      },
+      {
+        "id": "4205",
+        "time": "2025-10-15T09:04:00Z",
+        "direction": "incoming",
+        "callType": "blocked",
+        "medium": "voice",
+        "durationSeconds": 0,
+        "connected": false,
+        "counterparty": null
+      },
+      {
+        "id": "4206",
+        "time": "2025-10-15T15:45:00Z",
+        "direction": "incoming",
+        "callType": "answered_externally",
+        "medium": "voice",
+        "durationSeconds": 0,
+        "connected": false,
+        "counterparty": "p_carol"
       }
     ]
   }

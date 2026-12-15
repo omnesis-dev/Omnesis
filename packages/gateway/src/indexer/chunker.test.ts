@@ -4,7 +4,7 @@
 import { describe, test, expect } from "vitest";
 import { marked, type Token, type Tokens } from "marked";
 import { renderConversationDay } from "@omnesis/core";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { ItemizedText, ProviderId, SourceId } from "@omnesis/types";
 import { DocumentChunker } from "./chunker.js";
 import type { IndexableDocument } from "./types.js";
 
@@ -198,7 +198,7 @@ describe("DocumentChunker", () => {
 
 describe("structured conversation retrieval boundaries", () => {
   function conversation(text: string): IndexableDocument {
-    const rendered = renderConversationDay({
+    const [rendered] = renderConversationDay({
       providerId: ProviderId("nova"),
       sourceId: SourceId("nova:local"),
       harnessId: "nova",
@@ -237,7 +237,7 @@ describe("structured conversation retrieval boundaries", () => {
   });
 
   test("packed turns and oversized slices retain each participant's own identity", () => {
-    const rendered = renderConversationDay({
+    const [rendered] = renderConversationDay({
       providerId: ProviderId("nova"),
       sourceId: SourceId("nova:local"),
       harnessId: "nova",
@@ -413,4 +413,103 @@ describe("source-declared chunk boundaries", () => {
       expect(chunks.map((chunk) => chunk.text)).toEqual(["x🌙 note"]);
     },
   );
+});
+
+describe("item-aligned chunks", () => {
+  /** A chat day rendered the way a source does, with where each message starts. */
+  function chatDay(messages: string[]): { content: string; itemStarts: number[] } {
+    const out = new ItemizedText();
+    out.append("# Maya Reeves — 2026-03-04\n\n");
+    messages.forEach((text, index) => {
+      if (index > 0) out.append("\n");
+      out.item({ id: `m${index}`, at: Date.UTC(2026, 2, 4, 9, index % 60) }, (w) => {
+        w.append(`**09:${String(index % 60).padStart(2, "0")}** Maya Reeves: `).text(text);
+      });
+    });
+    const { content, items } = out.finish();
+    return { content, itemStarts: items.items.map((item) => item.start) };
+  }
+
+  test("never cuts a chunk inside a message", () => {
+    const messages = Array.from(
+      { length: 120 },
+      (_, index) => `message number ${index} ${"word ".repeat(index % 17)}[e${index}]`,
+    );
+    const { content, itemStarts } = chatDay(messages);
+    const chunks = new DocumentChunker(400, 80).chunk(
+      makeDoc({
+        content,
+        itemStarts,
+        metadata: { documentType: "conversation", sourceCreatedAt: "2026-03-10T00:00:00Z" },
+      }),
+    );
+    expect(chunks.length).toBeGreaterThan(5);
+    for (const chunk of chunks) expect(chunk.text.length).toBeLessThanOrEqual(400);
+    // Every message is whole in at least one chunk, and no chunk holds a
+    // message's start without its end.
+    messages.forEach((text, index) => {
+      const holders = chunks.filter((chunk) => chunk.text.includes(`[e${index}]`));
+      expect(holders.length).toBeGreaterThan(0);
+      for (const holder of holders) {
+        expect(holder.text).toContain(`Maya Reeves: ${text}`);
+      }
+    });
+    for (const chunk of chunks) {
+      const lines = chunk.text.split("\n").filter((line) => line.startsWith("**09:"));
+      for (const line of lines) expect(line).toMatch(/\[e\d+\]$/);
+    }
+  });
+
+  test("keeps the title with the first chunk and indexes every message once it fits", () => {
+    const { content, itemStarts } = chatDay(["On my way", "Running late 🙂", "到着しました"]);
+    const chunks = new DocumentChunker().chunk(makeDoc({ content, itemStarts }));
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]?.text).toContain("# Maya Reeves — 2026-03-04");
+    expect(chunks[0]?.text).toContain("Running late 🙂");
+    expect(chunks[0]?.text).toContain("到着しました");
+  });
+
+  test("cuts only a message that is longer than a chunk", () => {
+    const long = "x".repeat(1000);
+    const { content, itemStarts } = chatDay(["short one", long, "short two"]);
+    const chunks = new DocumentChunker(300, 50).chunk(makeDoc({ content, itemStarts }));
+    for (const chunk of chunks) expect(chunk.text.length).toBeLessThanOrEqual(300);
+    expect(chunks.map((chunk) => chunk.text).join("")).toContain("short two");
+    expect(chunks.some((chunk) => chunk.text.includes("short one"))).toBe(true);
+  });
+
+  test("falls back to the type's ordinary rules when the starts do not describe the body", () => {
+    const { content } = chatDay(["one", "two"]);
+    const plain = new DocumentChunker().chunk(makeDoc({ content }));
+    for (const itemStarts of [[content.length + 5], [30, 10], [-1], [12.5]]) {
+      expect(new DocumentChunker().chunk(makeDoc({ content, itemStarts }))).toEqual(plain);
+    }
+  });
+
+  test("does not split a surrogate pair at an item boundary", () => {
+    const content = "# t\n\n🙂 first\n🙂 second";
+    const inside = content.indexOf("🙂") + 1;
+    const plain = new DocumentChunker().chunk(makeDoc({ content }));
+    expect(new DocumentChunker().chunk(makeDoc({ content, itemStarts: [inside] }))).toEqual(plain);
+  });
+
+  test("lets declared sections win over items", () => {
+    const content = "## 09:14\n\nfirst note\n\n## 10:00\n\nsecond note";
+    const second = content.indexOf("## 10:00");
+    const chunks = new DocumentChunker().chunk(
+      makeDoc({
+        content,
+        itemStarts: [0, second],
+        metadata: {
+          documentType: "note",
+          sourceCreatedAt: "2026-03-10T00:00:00Z",
+          extra: { chunkBoundaries: [0, second] },
+        },
+      }),
+    );
+    expect(chunks.map((chunk) => chunk.text)).toEqual([
+      "## 09:14\n\nfirst note\n\n",
+      "## 10:00\n\nsecond note",
+    ]);
+  });
 });

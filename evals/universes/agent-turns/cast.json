@@ -1,0 +1,17 @@
+{
+  "self": "p_sarah",
+  "people": [
+    {
+      "id": "p_sarah",
+      "name": "Sarah Mendez",
+      "emails": ["sarah.mendez@example.org"],
+      "phones": ["+15550100142"]
+    },
+    {
+      "id": "p_david",
+      "name": "David Lin",
+      "emails": ["david.lin@example.org"],
+      "phones": ["+15550100143"]
+    }
+  ]
+}

@@ -23,6 +23,18 @@ const sessionSchema = z
     answer: z.string().min(1),
     model: z.string().optional(),
     project: z.string().startsWith("/").optional(),
+    /** Later exchanges of the same session, in the order they were written. */
+    followUps: z
+      .array(
+        z
+          .object({
+            at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+            prompt: z.string().min(1),
+            answer: z.string().min(1),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 
@@ -53,6 +65,25 @@ export function sessionRecords(session: SessionFixture): Record<string, unknown>
       model: session.model ?? "gemini-4-neon-high",
       content: session.answer,
     },
+    ...(session.followUps ?? []).flatMap((exchange, index) => [
+      {
+        step_index: 2 * index + 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: exchange.at,
+        content: `<USER_REQUEST>\n${exchange.prompt}\n</USER_REQUEST>`,
+      },
+      {
+        step_index: 2 * index + 3,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: exchange.at,
+        model: session.model ?? "gemini-4-neon-high",
+        content: exchange.answer,
+      },
+    ]),
   ];
 }
 

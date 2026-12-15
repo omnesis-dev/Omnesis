@@ -96,6 +96,132 @@ test("fresh encrypted Watch schema preserves completed history while pausing def
     (await readFile(f.destinationPath)).includes(Buffer.from("invented private watch marker")),
   ).toBe(false);
 });
+test("item state is restored as history, with parked item work discarded and compile runs unlinked", async () => {
+  const f = await fixture();
+  const source = openEncryptedSqlite(f.sourcePath, { key: f.sourceKey, migratePlaintext: false });
+  source
+    .prepare(
+      "INSERT INTO item_ledger(source_id,stream_id,item_id,doc_id,fingerprint,at_ms) VALUES('invented-chat','','m-1','invented-doc','f1',1)",
+    )
+    .run();
+  source
+    .prepare("INSERT INTO item_ledger_documents(doc_id,items_hash) VALUES('invented-doc','h1')")
+    .run();
+  source
+    .prepare(
+      "INSERT INTO item_ledger_streams(source_id,stream_id,live_since_ms) VALUES('invented-chat','',1700000000000)",
+    )
+    .run();
+  source
+    .prepare(
+      "INSERT INTO item_looks(watch_id,node_id,source_id,item_id,doc_id,revision,looked_on) VALUES('invented-watch','n','invented-chat','m-1','invented-doc','r',1)",
+    )
+    .run();
+  source
+    .prepare(
+      "INSERT INTO pending_item_nominations(watch_id,node_id,source_id,item_id,seq,at_ms,event_json) VALUES('invented-watch','n','invented-chat','m-1',1,1,'{}')",
+    )
+    .run();
+  source
+    .prepare(
+      "INSERT INTO watch_definition_revisions(watch_id,revision,at,reason,note,compile_run_id,previous_compile_run_id,previous_dsl_json) VALUES('invented-watch',1,'2025-01-02','items','reads items','run-2','run-1','{}')",
+    )
+    .run();
+  source
+    .prepare(
+      "INSERT INTO watch_item_recompiles(watch_id,surface_key,outcome,compile_run_id,at) VALUES('invented-watch','k','upgraded','run-2','2025-01-02')",
+    )
+    .run();
+  source.close();
+  const result = rebuildRestoredWatchDatabase({
+    sourcePath: f.sourcePath,
+    sourceKey: f.sourceKey,
+    destinationPath: f.destinationPath,
+    destinationKey: f.destinationKey,
+    signal: f.signal,
+  });
+  // The fixture's timer and undelivered row, and the parked item nomination.
+  expect(result.pendingWorkDiscarded).toBe(3);
+  const output = openEncryptedSqlite(f.destinationPath, {
+    key: f.destinationKey,
+    readonly: true,
+    migratePlaintext: false,
+  });
+  try {
+    const count = (table: string): unknown =>
+      output.prepare(`SELECT count(*) FROM ${table}`).pluck().get();
+    expect(count("item_ledger")).toBe(1);
+    expect(count("item_ledger_documents")).toBe(1);
+    expect(output.prepare("SELECT live_since_ms FROM item_ledger_streams").pluck().get()).toBe(
+      1_700_000_000_000,
+    );
+    expect(count("item_looks")).toBe(1);
+    expect(count("pending_item_nominations")).toBe(0);
+    expect(
+      output
+        .prepare("SELECT compile_run_id, previous_compile_run_id FROM watch_definition_revisions")
+        .get(),
+    ).toEqual({ compile_run_id: null, previous_compile_run_id: null });
+    expect(
+      output.prepare("SELECT outcome, compile_run_id FROM watch_item_recompiles").get(),
+    ).toEqual({ outcome: "upgraded", compile_run_id: null });
+  } finally {
+    output.close();
+  }
+});
+test("a backup written before items existed restores, with the item tables left empty", async () => {
+  const f = await fixture();
+  const source = openEncryptedSqlite(f.sourcePath, { key: f.sourceKey, migratePlaintext: false });
+  for (const table of [
+    "item_ledger",
+    "item_ledger_documents",
+    "item_ledger_wholes",
+    "item_ledger_streams",
+    "item_looks",
+    "pending_item_nominations",
+    "watch_definition_revisions",
+    "watch_item_recompiles",
+  ]) {
+    source.exec(`DROP TABLE ${table}`);
+  }
+  source.exec("ALTER TABLE watch_firings DROP COLUMN items_json");
+  source.close();
+  const result = rebuildRestoredWatchDatabase({
+    sourcePath: f.sourcePath,
+    sourceKey: f.sourceKey,
+    destinationPath: f.destinationPath,
+    destinationKey: f.destinationKey,
+    signal: f.signal,
+  });
+  expect(result.watchesPaused).toBe(1);
+  const output = openEncryptedSqlite(f.destinationPath, {
+    key: f.destinationKey,
+    readonly: true,
+    migratePlaintext: false,
+  });
+  try {
+    expect(output.prepare("SELECT count(*) FROM watch_firings").pluck().get()).toBe(1);
+    expect(output.prepare("SELECT count(*) FROM item_ledger").pluck().get()).toBe(0);
+    expect(output.prepare("SELECT count(*) FROM watch_definition_revisions").pluck().get()).toBe(0);
+  } finally {
+    output.close();
+  }
+});
+test("a backup missing a table every build has written is still refused", async () => {
+  const f = await fixture();
+  const source = openEncryptedSqlite(f.sourcePath, { key: f.sourceKey, migratePlaintext: false });
+  source.exec("DROP TABLE watch_judge_spend");
+  source.close();
+  expect(() =>
+    rebuildRestoredWatchDatabase({
+      sourcePath: f.sourcePath,
+      sourceKey: f.sourceKey,
+      destinationPath: f.destinationPath,
+      destinationKey: f.destinationKey,
+      signal: f.signal,
+    }),
+  ).toThrow("reviewed schema migration");
+});
 test("a bounded legacy plaintext image is read only in memory and the destination uses the current key", async () => {
   const f = await fixture();
   expect(f.sourceImage.subarray(0, 16).toString()).toBe("SQLite format 3\0");

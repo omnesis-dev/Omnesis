@@ -190,6 +190,26 @@
           happens when two machines or phones host the same source.
         </p>
         <p>
+          Some sources write one document for many things: a chat's day, a day of calls, a thread
+          with its replies, a coding session's day. WhatsApp, Telegram, iMessage, Slack, Discord,
+          Kondo, Beeper, the Omamobile sources, the call logs, Apple Voicemail, GitHub threads, the
+          coding-agent sources, agent conversations, Omnesis Notes and Omnesis Chat also describe
+          each message, call, comment, note or turn inside its document: when it was written, who
+          wrote it and, where the platform says so, what it replies to. The portal and the phone
+          apps use that to show such a document
+          <a href="search#reading-a-document">entry by entry</a>. A day already indexed gains this
+          description the next time it changes, or when the source is resynced.
+        </p>
+        <p>
+          No source cuts content to make it fit one document. A day, an email, a file, a captured
+          page or an attachment too long for one document continues in further documents, shown as
+          numbered parts of the first, at most 1,000 of them. A single message or block is never
+          divided between parts; one longer than a part has a part to itself. Every part is searched
+          like any other document, and the parts are deleted together. The limits that remain bound
+          what a source reads in the first place, such as how much of one message it downloads or
+          how much of a page a browser captures; they are stated with the source they belong to.
+        </p>
+        <p>
           In the tables below, the tags under each source's name say where it runs and how it
           connects — <span class="pill">any collector</span> <span class="pill">OAuth</span>, for
           example.
@@ -288,11 +308,13 @@
                   reconnecting can update the login and password. The hostname is the provider's
                   IMAP server, such as <code>imap.fastmail.com</code> for Fastmail or
                   <code>imap.mail.me.com</code> for iCloud Mail. The source skips Drafts, Junk, and
-                  Trash and indexes up to 512 KiB of each message body. Attachment text is extracted
-                  (scans and images are OCR'd when an OCR model is assigned). Senders and recipients
-                  feed the people graph, mailboxes become tags, and reply headers link messages into
-                  threads. Use <code>omnesis sources reauth imap:&lt;email&gt;</code> to replace the
-                  password.
+                  Trash. A long message body continues in further documents; the collector downloads
+                  at most 8 MiB of one message's text, indexes a longer one up to that point, and
+                  the source's notice counts the messages it applied to. Attachment text is
+                  extracted (scans and images are OCR'd when an OCR model is assigned). Senders and
+                  recipients feed the people graph, mailboxes become tags, and reply headers link
+                  messages into threads. Use
+                  <code>omnesis sources reauth imap:&lt;email&gt;</code> to replace the password.
                 </td>
               </tr>
               <tr>
@@ -868,7 +890,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What is not indexed.</strong> Attachment files: a message shows each
             attachment's kind and name, and a voice note's transcription where Beeper made one.
             Unread, pinned, snooze and reminder state. Messages deleted on the network are left out
-            the next time their day is rendered.
+            the next time their day is rendered, and a day whose every message was deleted leaves
+            the index.
           </li>
         </ul>
 
@@ -1277,11 +1300,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         </p>
         <p>
           The collector accepts at most 10,000 transcript files per source. It rejects a file above
-          1 GiB before or after decompression. It also rejects a daily document above 16 MiB. One
-          session can contain at most 4,000 daily documents, and one source can track at most
-          100,000 daily documents. A rejected file does not delete its last indexed documents. A
-          partly damaged transcript keeps the days its readable part covers, sessions deleted beside
-          it are still removed, and the source shows a note naming the damaged files.
+          1 GiB before or after decompression. A session's day longer than two million characters
+          continues in further documents instead of being rejected; a single turn that would make
+          one document larger than 16 MiB is still rejected with its file. One session can contain
+          at most 4,000 documents, and one source can track at most 100,000 documents. A rejected
+          file does not delete its last indexed documents. A partly damaged transcript keeps the
+          days its readable part covers, sessions deleted beside it are still removed, and the
+          source shows a note naming the damaged files.
         </p>
         <div class="table-wrap">
           <table>
@@ -1825,7 +1850,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">Paired extension</span>
                 </td>
                 <td>
-                  The full text of pages you visit, captured by the paired browser extension, or by
+                  The text of pages you visit, up to the first 200,000 characters of a page,
+                  captured by the paired browser extension, or by
                   <a href="setup#safari-iphone">Safari on a paired iPhone or iPad</a>, as one
                   document per page, plus a page-visits analytics table. Each visit records the
                   paired browser and the Chrome profile name you entered during pairing, or the

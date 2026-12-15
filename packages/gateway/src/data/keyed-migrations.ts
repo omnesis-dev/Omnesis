@@ -58,6 +58,7 @@ import { addInventoryFullRead } from "./migration-inventory-full-read.js";
 import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
+import { createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
 
 export interface KeyedMigration {
@@ -363,6 +364,15 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "retain one pre-reset cursor for a source's identity bootstrap until a new page commits",
     invalidatesSourceCursors: false,
     up: addRetainedSyncCursor,
+  },
+  {
+    key: "2026-12-14-document-items",
+    description:
+      "store the separately authored items a document declares, and the parts of a split document",
+    invalidatesSourceCursors: false,
+    up(db) {
+      createDocumentItemTables(db);
+    },
   },
 ];
 

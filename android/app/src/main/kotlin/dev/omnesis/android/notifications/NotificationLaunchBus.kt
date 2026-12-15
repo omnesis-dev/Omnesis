@@ -137,6 +137,20 @@ class NotificationLaunchBus @Inject constructor() {
     fun consumeWatchFiring() {
         _watchFiring.value = null
     }
+
+    /** A tap on a notification about one item of a document: open the document at that item. */
+    data class DocumentItem(val documentId: String, val itemId: String, val nonce: Long = System.nanoTime())
+
+    private val _documentItem = MutableStateFlow<DocumentItem?>(null)
+    val documentItem = _documentItem.asStateFlow()
+
+    fun postDocumentItem(documentId: String, itemId: String) {
+        documentItemTarget(documentId, itemId)?.let { _documentItem.value = DocumentItem(it.documentId, it.itemId) }
+    }
+
+    fun consumeDocumentItem() {
+        _documentItem.value = null
+    }
 }
 
 private fun validOpaqueNotificationValue(value: String): Boolean =

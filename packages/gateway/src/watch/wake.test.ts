@@ -60,6 +60,19 @@ function anchors(
 }
 
 describe("reporting a firing into its anchor", () => {
+  it("reports an item firing exactly as it reports its documents", async () => {
+    const plain = anchors();
+    await agentWakeDelivery(() => plain.port).send(FIRING);
+    const item = anchors();
+    await agentWakeDelivery(() => item.port).send({
+      ...FIRING,
+      items: [{ id: "chat+g.us:3EB0/1", docId: "doc-a", at: "2026-05-04T09:14:00.000Z" }],
+    });
+    // The anchor keeps documents: the wake names the documents the items sit
+    // in, and nothing of an item crosses beside the firing's identity.
+    expect(item.reported).toEqual(plain.reported);
+  });
+
   it("hands over the documents that made it true", async () => {
     // The whole difference between an agent that was woken and one that can
     // act. Without them the answer path has nothing to release but a sentence.

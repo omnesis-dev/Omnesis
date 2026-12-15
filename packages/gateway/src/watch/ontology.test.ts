@@ -17,6 +17,7 @@
 
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import Database from "better-sqlite3";
+import { Ontology } from "@omnesis/watch";
 
 import { runSchemaSetup } from "../data/schema.js";
 import {
@@ -272,6 +273,102 @@ describe("the fingerprint", () => {
       (await buildOntologySnapshot(DEPS())).fingerprint,
       "a field a watch can read changed and the drift alarm stayed quiet",
     ).not.toBe(before.fingerprint);
+  });
+});
+
+describe("what a source says about its items", () => {
+  const CHAT = { documentTypes: ["chat-day"], personRoles: ["sender"], metadataFields: [] };
+  const ITEMS = { noun: "message", authored: true, threaded: true, flags: ["fromSelf", "edited"] };
+
+  function publish(sourceType: string, profile: Record<string, unknown>): void {
+    db.prepare(
+      `INSERT INTO source_document_profiles (source_type, profile_json, published_at)
+       VALUES (?, ?, 1000)
+         ON CONFLICT(source_type) DO UPDATE SET profile_json = excluded.profile_json`,
+    ).run(sourceType, JSON.stringify(profile));
+  }
+
+  async function profileOf(sourceId: string): Promise<Record<string, unknown>> {
+    const snapshot = await buildOntologySnapshot(DEPS());
+    const source = (
+      snapshot.sources as { sourceId: string; profile: Record<string, unknown> }[]
+    ).find((entry) => entry.sourceId === sourceId);
+    if (!source) throw new Error(`no source ${sourceId} in the snapshot`);
+    return source.profile;
+  }
+
+  it("carries the declaration into the snapshot, in the shape the validator reads", async () => {
+    publish("fictional-chat", { ...CHAT, items: ITEMS });
+
+    expect((await profileOf("fictional-chat"))["items"]).toEqual(ITEMS);
+    const ontology = Ontology.parse(await buildOntologySnapshot(DEPS()));
+    expect(ontology.source("fictional-chat")?.profile.items).toEqual(ITEMS);
+  });
+
+  it("leaves the key off a source that declares none", async () => {
+    publish("fictional-chat", CHAT);
+
+    expect(await profileOf("fictional-chat")).not.toHaveProperty("items");
+    expect(await profileOf("gmail")).not.toHaveProperty("items");
+  });
+
+  it("moves the fingerprint when a source starts declaring items", async () => {
+    publish("fictional-chat", CHAT);
+    const before = (await buildOntologySnapshot(DEPS())).fingerprint;
+
+    publish("fictional-chat", { ...CHAT, items: ITEMS });
+    const after = (await buildOntologySnapshot(DEPS())).fingerprint;
+
+    expect(after, "a source gained items and the drift alarm stayed quiet").not.toBe(before);
+  });
+
+  it("moves the fingerprint when the declaration itself changes", async () => {
+    publish("fictional-chat", { ...CHAT, items: ITEMS });
+    const before = (await buildOntologySnapshot(DEPS())).fingerprint;
+
+    publish("fictional-chat", { ...CHAT, items: { ...ITEMS, threaded: false } });
+    const unthreaded = (await buildOntologySnapshot(DEPS())).fingerprint;
+    publish("fictional-chat", { ...CHAT, items: { ...ITEMS, flags: ["fromSelf"] } });
+    const fewerFlags = (await buildOntologySnapshot(DEPS())).fingerprint;
+
+    expect(unthreaded).not.toBe(before);
+    expect(fewerFlags).not.toBe(before);
+    expect(fewerFlags).not.toBe(unthreaded);
+  });
+
+  it("does not move the fingerprint for the order the declaration's keys arrive in", async () => {
+    publish("fictional-chat", { ...CHAT, items: ITEMS });
+    const before = (await buildOntologySnapshot(DEPS())).fingerprint;
+
+    publish("fictional-chat", {
+      items: { flags: ITEMS.flags, threaded: true, authored: true, noun: "message" },
+      ...CHAT,
+    });
+
+    expect((await buildOntologySnapshot(DEPS())).fingerprint).toBe(before);
+  });
+
+  it("keeps the source when its items declaration is unreadable, and reads it as none", async () => {
+    publish("fictional-chat", { ...CHAT, items: { noun: "", authored: "yes" } });
+
+    const ontology = Ontology.parse(await buildOntologySnapshot(DEPS()));
+
+    expect(ontology.source("fictional-chat")).toBeDefined();
+    expect(ontology.source("fictional-chat")?.profile.items).toBeUndefined();
+  });
+
+  it("reaches the ontology the runtime reads once the declared surface refreshes", async () => {
+    publish("fictional-chat", CHAT);
+    let now = 0;
+    const live = new LiveOntology(DEPS(), { refreshMs: 1_000, now: () => now });
+    const before = await live.current();
+
+    publish("fictional-chat", { ...CHAT, items: ITEMS });
+    now = 1_000;
+    const after = await live.current();
+
+    expect(after.fingerprint).not.toBe(before.fingerprint);
+    expect(Ontology.parse(after).source("fictional-chat")?.profile.items).toEqual(ITEMS);
   });
 });
 
@@ -595,6 +692,37 @@ describe("the ontology the runtime reads every few seconds", () => {
 
     const after = await live.current();
     expect(after.people, "the directory was frozen behind the refresh interval").toHaveLength(1);
+  });
+
+  it("reads the declared surface at once when asked for a fresh one, and restarts the interval there", async () => {
+    let now = 1_000;
+    const live = new LiveOntology(DEPS(), { refreshMs: 60_000, now: () => now });
+    const before = (await live.current()).fingerprint;
+    expect(live.declaredReads).toBe(1);
+
+    declareSource("gmail", ["email", "attachment"]);
+    expect((await live.current()).fingerprint).toBe(before);
+    expect(live.declaredReads, "a held surface was counted as read").toBe(1);
+
+    const fresh = (await live.current({ fresh: true })).fingerprint;
+    expect(fresh, "a fresh read answered from the held surface").not.toBe(before);
+    expect(live.declaredReads).toBe(2);
+
+    // The interval is measured from the fresh read.
+    now += 59_000;
+    declareSource("gmail", ["email"]);
+    expect((await live.current()).fingerprint).toBe(fresh);
+    now += 1_000;
+    expect((await live.current()).fingerprint).not.toBe(fresh);
+    expect(live.declaredReads).toBe(3);
+  });
+
+  it("answers a fresh read with the same snapshot when nothing declared moved", async () => {
+    const live = new LiveOntology(DEPS(), { refreshMs: 60_000, now: () => 1_000 });
+    const held = await live.current();
+    expect(await live.current({ fresh: true }), "an unchanged surface was indexed again").toBe(
+      held,
+    );
   });
 
   it("rebuilds the declared surface once its interval has passed", async () => {

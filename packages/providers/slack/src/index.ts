@@ -4,7 +4,7 @@
 import { config, defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import { slackCredentialsSpec } from "./credentials-spec.js";
 import { slackIcon } from "./icons.js";
-import { SLACK_OUTPUT_REVISION, profileFor } from "./profile.js";
+import { SLACK_OUTPUT_REVISION, SLACK_SESSION_OUTPUT_REVISION, profileFor } from "./profile.js";
 import { SLACK_CONVERSATION_FIELD } from "./conversation-list.js";
 import {
   authenticateOfficial,
@@ -72,7 +72,7 @@ function entry(
     contentRetention: "best-effort",
     contract: {
       apiVersion: 2,
-      outputRevision: session ? 1 : SLACK_OUTPUT_REVISION,
+      outputRevision: session ? SLACK_SESSION_OUTPUT_REVISION : SLACK_OUTPUT_REVISION,
       state: slackStateSpec,
       requires: [
         "state-envelope",
@@ -84,8 +84,9 @@ function entry(
     },
     documentEventProfile: profileFor(session),
     analyticsSchemas: schemasFor(session),
-    // A daily document is addressed by its first message, but inbound message URLs
-    // need the UTC root day. No regex can infer that day from Slack's decimal epoch.
+    // A daily document is addressed by its first message, but an inbound message URL
+    // names any message, and no regex can infer its UTC day from Slack's decimal epoch
+    // or which of a long day's documents holds it.
     // Deliberately no misleading urlPattern that resolves to a different externalId.
     async create(options, ctx) {
       if (!options.host) throw new Error("Slack requires a source-scoped host");
@@ -160,6 +161,6 @@ export default defineProvider<Context>({
   sources: [entry(false), entry(true)],
 });
 
-export { normalizeDay } from "./normalizer.js";
+export { messageDay, normalizeDay } from "./normalizer.js";
 export { SLACK_CONVERSATION_FIELD, slackConversationItems } from "./conversation-list.js";
 export { conversationSchema, messageSchema, userSchema } from "./types.js";

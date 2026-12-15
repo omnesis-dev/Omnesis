@@ -6,6 +6,7 @@
  * Single SQLite file at ~/.config/omnesis/index.db.
  */
 
+import { createHash } from "node:crypto";
 import { readdirSync, rmSync, unlinkSync, type Dirent } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
@@ -341,6 +342,9 @@ export function createIndexDatabase(path: string, opts: OpenIndexDbOptions = {})
     "event_indexed_at",
     "event_indexed_at TEXT NOT NULL DEFAULT ''",
   );
+  // The item cuts a document was chunked at (see `itemCutsKey`), '' for a
+  // document chunked by its type's ordinary rules.
+  ensureColumn(db, "indexed_documents", "item_cuts", "item_cuts TEXT NOT NULL DEFAULT ''");
   db.exec("UPDATE indexed_documents SET event_indexed_at = indexed_at WHERE event_indexed_at = ''");
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_indexed_documents_event ON indexed_documents(event_indexed_at, document_id)",
@@ -1440,6 +1444,18 @@ export interface IndexedDocumentState {
    * callers must conservatively re-embed.
    */
   embeddingPreamble: string | null;
+  /** The item cuts the stored chunks were made at; see {@link itemCutsKey}. */
+  itemCuts: string;
+}
+
+/**
+ * A short, stable key for where a document's items start, '' for none. The
+ * index records it beside each document, so a layout that moves the cuts of
+ * an unchanged body is recognisable without comparing the offsets themselves.
+ */
+export function itemCutsKey(itemStarts: readonly number[] | undefined): string {
+  if (!itemStarts || itemStarts.length === 0) return "";
+  return createHash("sha256").update(itemStarts.join(",")).digest("hex").slice(0, 32);
 }
 
 export function getIndexedDocumentStates(
@@ -1459,13 +1475,14 @@ export function getIndexedDocumentStates(
           document_id: string;
           content_hash: string;
           source_event_at: string;
+          item_cuts: string;
           document_type: string | null;
           title: string | null;
           author: string | null;
           source_created_at: string | null;
         }
       >(
-        `SELECT d.document_id, d.content_hash, d.source_event_at,
+        `SELECT d.document_id, d.content_hash, d.source_event_at, d.item_cuts,
                 c.document_type, c.title, c.author, c.source_created_at
            FROM indexed_documents d
            LEFT JOIN chunks c
@@ -1477,6 +1494,7 @@ export function getIndexedDocumentStates(
       out.set(row.document_id, {
         contentHash: row.content_hash,
         sourceEventAt: row.source_event_at,
+        itemCuts: row.item_cuts,
         embeddingPreamble:
           row.title === null
             ? null
@@ -1557,6 +1575,7 @@ export function setIndexedDocument(
   contentHash: string,
   chunkCount: number,
   sourceEventAt?: string,
+  itemCuts = "",
 ): void {
   const indexedAt = new Date().toISOString();
   const eventAt = sourceEventAt ?? indexedAt;
@@ -1564,11 +1583,12 @@ export function setIndexedDocument(
   db.prepare(
     `INSERT INTO indexed_documents
        (document_id, content_hash, chunk_count, indexed_at, source_event_at,
-        event_indexed_at, index_version)
-     VALUES (?, ?, ?, ?, ?, ?, 1)
+        event_indexed_at, index_version, item_cuts)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?)
      ON CONFLICT(document_id) DO UPDATE SET
        content_hash = excluded.content_hash,
        chunk_count = excluded.chunk_count,
+       item_cuts = excluded.item_cuts,
        indexed_at = excluded.indexed_at,
        event_indexed_at = CASE
          WHEN excluded.source_event_at <> indexed_documents.source_event_at
@@ -1577,7 +1597,7 @@ export function setIndexedDocument(
        END,
        source_event_at = excluded.source_event_at,
        index_version = indexed_documents.index_version + 1`,
-  ).run(documentId, contentHash, chunkCount, indexedAt, eventAt, eventIndexedAt);
+  ).run(documentId, contentHash, chunkCount, indexedAt, eventAt, eventIndexedAt, itemCuts);
 }
 
 /** Forget a document that left the corpus, with its copy of filter details. */
@@ -1848,6 +1868,7 @@ export function upsertChunksAndMarkIndexed(
   chunks: ChunkUpsertInput[],
   options?: IndexWriteOptions,
   sourceEventAt?: string,
+  itemCuts = "",
 ): void {
   const txn = db.transaction(() => {
     // Check whether this is a new document or an update (re-index).
@@ -1858,7 +1879,7 @@ export function upsertChunksAndMarkIndexed(
       .get(documentId);
 
     upsertChunks(db, chunks, options);
-    setIndexedDocument(db, documentId, contentHash, chunks.length, sourceEventAt);
+    setIndexedDocument(db, documentId, contentHash, chunks.length, sourceEventAt, itemCuts);
     clearIndexError(db, documentId);
 
     // Incremental stats: new doc → +1 indexed, +N chunks.
@@ -1896,6 +1917,7 @@ export function upsertChunksAndMarkIndexedBatch(
     chunks: ChunkUpsertInput[];
     isUpdate?: boolean;
     sourceEventAt?: string;
+    itemCuts?: string;
   }>,
   options?: IndexWriteOptions,
 ): void {
@@ -1908,9 +1930,10 @@ export function upsertChunksAndMarkIndexedBatch(
         chunks: ChunkUpsertInput[];
         isUpdate?: boolean;
         sourceEventAt?: string;
+        itemCuts?: string;
       }>,
     ) => {
-      for (const { documentId, contentHash, chunks, isUpdate, sourceEventAt } of items) {
+      for (const { documentId, contentHash, chunks, isUpdate, sourceEventAt, itemCuts } of items) {
         const existing = db
           .prepare<[string], { chunk_count: number }>(
             "SELECT chunk_count FROM indexed_documents WHERE document_id = ?",
@@ -1932,7 +1955,7 @@ export function upsertChunksAndMarkIndexedBatch(
         }
 
         upsertChunks(db, chunks, options);
-        setIndexedDocument(db, documentId, contentHash, chunks.length, sourceEventAt);
+        setIndexedDocument(db, documentId, contentHash, chunks.length, sourceEventAt, itemCuts);
         clearIndexError(db, documentId);
 
         const indexedDelta = existing ? 0 : 1;

@@ -10,10 +10,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import { validateDocumentEventProfile } from "@omnesis/source-sdk";
+import { documentItemsProblem } from "@omnesis/types";
 import { CHAT_KINDS } from "./document-event-profile.js";
 import {
   DAVID,
+  HELPER_BOT,
   JAMIE,
+  SELF,
   T0,
   chatOf,
   latestDocs,
@@ -185,5 +188,74 @@ describe("telegram documentEventProfile", () => {
   it("counts messages and media", () => {
     expect(readPath(group(), "extra.messageCount")).toBe(2);
     expect(readPath(group(), "extra.mediaCount")).toBe(1);
+  });
+});
+
+describe("telegram documentEventProfile items", () => {
+  const CREW = chatOf(-1006000000008, "supergroup", "Stellar Sound crew");
+  let rig: SyncRig;
+  let docs: Map<string, DocumentInput>;
+
+  beforeAll(async () => {
+    rig = await syncRig({
+      users: [JAMIE, DAVID, HELPER_BOT],
+      chats: [
+        {
+          chat: CREW,
+          messages: [
+            messageIn(CREW, 1, T0, "Who is bringing the cables?", {
+              senderId: SELF.id,
+              outgoing: true,
+            }),
+            messageIn(CREW, 2, T0 + 60, "", { senderId: DAVID.id, service: "user_left" }),
+            messageIn(CREW, 3, T0 + 86_400, "I am", {
+              senderId: JAMIE.id,
+              replyToId: 1,
+              editDate: T0 + 86_460,
+            }),
+            messageIn(CREW, 4, T0 + 86_500, "Doors at seven", { senderId: HELPER_BOT.id }),
+          ],
+        },
+      ],
+    });
+    docs = latestDocs((await syncAll(rig.source, null)).pages);
+  });
+
+  afterAll(async () => {
+    await rig.dispose();
+  });
+
+  it("declares a message as the item, authored and threaded", () => {
+    expect(profile.items).toEqual({
+      noun: "message",
+      authored: true,
+      threaded: true,
+      flags: ["fromSelf", "repliesToSelf", "automated", "edited", "system"],
+    });
+  });
+
+  it("every conversation a real sync emits declares its items, and exactly the declared flags occur", () => {
+    const conversations = [...docs.values()].filter(
+      (d) => d.metadata.documentType === "conversation",
+    );
+    expect(conversations.map((d) => d.externalId).sort()).toEqual([
+      `${CREW.id}:2026-03-10`,
+      `${CREW.id}:2026-03-11`,
+    ]);
+    const items = conversations.flatMap((doc) => {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      return doc.items!.items;
+    });
+    expect(items.map((item) => item.id).sort()).toEqual([1, 2, 3, 4].map((n) => `${CREW.id}:${n}`));
+    expect(new Set(items.flatMap((item) => item.flags ?? []))).toEqual(
+      new Set(profile.items!.flags),
+    );
+    // A reply written the day after names its parent in the first day's document.
+    expect(items.find((item) => item.id === `${CREW.id}:3`)).toMatchObject({
+      parent: { id: `${CREW.id}:1`, externalId: `${CREW.id}:2026-03-10` },
+      flags: ["repliesToSelf", "edited"],
+    });
+    // Everyone who wrote is named; the service notice is the platform's.
+    expect(items.filter((item) => !item.author).map((item) => item.flags)).toEqual([["system"]]);
   });
 });

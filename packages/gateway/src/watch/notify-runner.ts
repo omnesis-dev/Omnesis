@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  WATCH_NOTIFICATION_DOC_ID_MAX,
+  WATCH_NOTIFICATION_ITEM_ID_MAX,
+  type NotificationMessage,
+} from "@omnesis/core/push";
 import type { DeviceId } from "@omnesis/types";
-import type { NotificationMessage } from "@omnesis/core/push";
 import type { NotificationPublisher } from "../push/broadcast.js";
 
 const NOTIFY_OUTPUT_TAIL_BYTES = 16 * 1024;
@@ -23,6 +27,14 @@ export interface NotifyRunOptions {
    * could not be written, where the tap lands on the firing's ledger line.
    */
   conversationId?: string;
+  /**
+   * The item the firing was reached through, and the document that holds it.
+   *
+   * Where a tap can land when there is no conversation to open: on that
+   * message, rather than on the top of the day it was written in. Absent for a
+   * firing about a document as a whole, a row or the clock.
+   */
+  item?: { docId: string; itemId: string };
 }
 
 export interface NotifyRunResult {
@@ -53,6 +65,11 @@ export class NotifyRunner {
           firingKey: input.firingKey,
           ...(input.firingId === undefined ? {} : { firingId: input.firingId }),
           ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+          // A reference the message cannot carry is left out rather than
+          // allowed to fail the notification it only decorates.
+          ...(input.item !== undefined && fitsItemReference(input.item)
+            ? { docId: input.item.docId, itemId: input.item.itemId }
+            : {}),
         },
         collapseId: input.collapseId ?? `watch:${input.watchId}:${input.firingKey}`,
       },
@@ -128,6 +145,15 @@ export class NotifyRunner {
       };
     }
   }
+}
+
+function fitsItemReference(item: { docId: string; itemId: string }): boolean {
+  return (
+    item.docId.length > 0 &&
+    item.docId.length <= WATCH_NOTIFICATION_DOC_ID_MAX &&
+    item.itemId.length > 0 &&
+    item.itemId.length <= WATCH_NOTIFICATION_ITEM_ID_MAX
+  );
 }
 
 function clipTail(value: string): string {

@@ -488,6 +488,14 @@
           index (HNSW).
         </p>
         <p>
+          A document can hold many separately written things: a chat's day holds every message of
+          that day. Many sources describe those <strong>entries</strong> one by one, each with its
+          time, its author and the entry it replies to, so a document can be
+          <a href="search#reading-a-document">read message by message</a> and search chunks are cut
+          between messages. Content too long for one document continues in further documents, linked
+          as parts, so all of it is searchable.
+        </p>
+        <p>
           The gateway also reads the dates written in each document's text, such as “next Friday” or
           “12 October”, and resolves each against the document's own date. The agent's time query
           uses them to find documents that mention a given day: a day, a span the text lays out by

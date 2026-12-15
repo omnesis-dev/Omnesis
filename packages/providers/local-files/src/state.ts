@@ -37,7 +37,8 @@ function isFileState(value: unknown): value is LocalFileState {
     typeof value.device === "number" &&
     typeof value.stableId === "string" &&
     (value.fileIdentity === undefined || isExactFileIdentity(value.fileIdentity)) &&
-    (value.partitionKey === undefined || typeof value.partitionKey === "string")
+    (value.partitionKey === undefined || typeof value.partitionKey === "string") &&
+    (value.parts === undefined || typeof value.parts === "number")
   );
 }
 

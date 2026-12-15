@@ -131,6 +131,93 @@ const docEventSchema = z
   })
   .strict();
 
+/** Who wrote an item, already resolved to a person where one could be. */
+const itemAuthorSchema = z
+  .object({
+    /** The resolved person, or null when the author resolved to nobody. */
+    personId: z.uuid().nullable(),
+    isSelf: z.boolean(),
+    /** The name the body shows for the author, when the source gave one. */
+    name: z.string().optional(),
+    kind: z.enum(["person", "agent"]),
+  })
+  .strict();
+
+/** The item an item answers. */
+const itemParentSchema = z
+  .object({
+    itemId: z.string().min(1),
+    /** The document holding the parent, when it is not this one and is known. */
+    docId: z.uuid().optional(),
+    /** Whether the owner wrote the parent, when the producer knows. */
+    authorIsSelf: z.boolean().optional(),
+  })
+  .strict();
+
+/**
+ * `doc.item` — one item of a document was added, edited or removed.
+ *
+ * A document that declares items (one message of a day's chat, one note of a
+ * day's notes) changes many times a day while staying one document, so a
+ * condition about a single message cannot ride `doc.event`: it would be asked
+ * of the whole day, once. This event is the item's own clock, one per change.
+ *
+ * It carries the document-level facts a filter reads — the same ones a
+ * `doc.event` carries, as the document stood when the item changed — and the
+ * item's own facts. No words: the text is read through a host port, fenced by
+ * `fingerprint`, exactly as a document's body is.
+ *
+ * The envelope's `occurredAt` is the item's `at`: when it was written, which
+ * for an edit is not when it was edited.
+ */
+const docItemSchema = z
+  .object({
+    docId: z.uuid(),
+    sourceId: z.string().min(1),
+    /**
+     * The device stream of a partitioned source the document is in; absent for
+     * a source with one stream. Part of the item's identity: two devices of one
+     * source can each hold an item under the same id.
+     */
+    streamId: z.string().min(1).optional(),
+    providerId: z.string().min(1),
+    documentType: z.string().min(1).nullable(),
+    title: z.string(),
+    /** Revision fence for any host that reads the item's words outside the journal. */
+    contentHash: z.string().min(1).optional(),
+    metadata: z.record(z.string(), z.unknown()).default({}),
+    people: z.array(personMentionSchema).default([]),
+    /** Set when people never settled and the event shipped without them. */
+    degraded: z.boolean().optional(),
+    item: z
+      .object({
+        /** The source's own id for the item, unique among the items of its stream. */
+        id: z.string().min(1),
+        /** When the item was written. */
+        at: instant,
+        /**
+         * `removed` describes the item as it last stood and exists so state
+         * kept about it can be dropped; no source node fires on one.
+         */
+        change: z.enum(["added", "edited", "removed"]),
+        /** Null for an item nobody wrote: a line the platform itself produced. */
+        author: itemAuthorSchema.nullable(),
+        /**
+         * Facts the source states about the item. Strings rather than a closed
+         * enum, so a flag a newer source declares does not make the event
+         * unreadable to a build that predates it.
+         */
+        flags: z.array(z.string().min(1)).default([]),
+        parent: itemParentSchema.optional(),
+        /** Changes exactly when the item's words change. */
+        fingerprint: z.string().min(1),
+        /** False for an item with no words of its own: a system line, a bare attachment. */
+        hasText: z.boolean(),
+      })
+      .strict(),
+  })
+  .strict();
+
 /**
  * `doc.indexed` — a document's embeddings exist.
  *
@@ -220,6 +307,7 @@ const timerFiredSchema = z
 
 export const JOURNAL_EVENT_KINDS = [
   "doc.event",
+  "doc.item",
   "doc.indexed",
   "analytics.row",
   "loop.event",
@@ -239,6 +327,7 @@ const envelope = {
 
 export const journalEventSchema = z.discriminatedUnion("kind", [
   z.object({ ...envelope, kind: z.literal("doc.event"), payload: docEventSchema }).strict(),
+  z.object({ ...envelope, kind: z.literal("doc.item"), payload: docItemSchema }).strict(),
   z.object({ ...envelope, kind: z.literal("doc.indexed"), payload: docIndexedSchema }).strict(),
   z.object({ ...envelope, kind: z.literal("analytics.row"), payload: analyticsRowSchema }).strict(),
   z.object({ ...envelope, kind: z.literal("loop.event"), payload: loopEventSchema }).strict(),
@@ -254,6 +343,21 @@ export type JournalEvent = z.infer<typeof journalEventSchema>;
 type PayloadOf<K extends JournalEventKind> = Extract<JournalEvent, { kind: K }>["payload"];
 
 export type DocEvent = PayloadOf<"doc.event">;
+export type DocItemEvent = PayloadOf<"doc.item">;
+export type DocItem = DocItemEvent["item"];
+export type DocItemAuthor = NonNullable<DocItem["author"]>;
+export type DocItemParent = NonNullable<DocItem["parent"]>;
+/**
+ * Read a stored `doc.item` payload back, or null when it is not one.
+ *
+ * For a payload kept outside the journal — a parked nomination holds one — and
+ * read by whatever build is running when it is drained.
+ */
+export function parseDocItemEvent(value: unknown): DocItemEvent | null {
+  const parsed = docItemSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 export type DocIndexedEvent = PayloadOf<"doc.indexed">;
 export type AnalyticsRowEvent = PayloadOf<"analytics.row">;
 export type LoopEvent = PayloadOf<"loop.event">;

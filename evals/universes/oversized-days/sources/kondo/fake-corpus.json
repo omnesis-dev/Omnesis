@@ -1,0 +1,33 @@
+{
+  "owner": {
+    "fullName": "John Smith",
+    "profileUrn": "900000101",
+    "profileUrl": "https://www.linkedin.com/in/john-smith-example"
+  },
+  "labels": [],
+  "members": {
+    "sarah": {
+      "fullName": "Sarah Mendez",
+      "profileUrn": "900000102",
+      "profileUrl": "https://www.linkedin.com/in/sarah-mendez-example"
+    },
+    "leo": {
+      "fullName": "Leo Martins",
+      "profileUrn": "900000104",
+      "profileUrl": "https://www.linkedin.com/in/leo-martins-example"
+    }
+  },
+  "chats": [
+    {
+      "threadKey": "thread-example-audit",
+      "participants": ["self", "sarah", "leo"],
+      "generated": {
+        "startsAt": "2026-11-07T06:00:00.000Z",
+        "count": 1600,
+        "everySeconds": 30,
+        "from": ["sarah", "self", "leo"],
+        "text": "Interview scorecard review, candidate file {n}: structured notes are complete, the rubric scores are filled in for every competency, the two interviewers agree within one point, references are logged, and file {n} is ready for the hiring committee."
+      }
+    }
+  ]
+}

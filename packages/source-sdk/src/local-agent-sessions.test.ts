@@ -1101,6 +1101,7 @@ describe("createLocalAgentSessionSource", () => {
       harnessId: "fictional-agent",
       agentName: "Nova",
       projectFolderSince: 2,
+      threaded: false,
     });
 
     expect(() => validateDocumentEventProfile(profile, "fictional local sessions")).not.toThrow();

@@ -29,11 +29,11 @@ import {
   Ontology,
   type SurfaceChange,
   type WatchDefinition,
-  RecordingOntology,
   validateWatch,
   documentLineage,
   SINK_LINEAGE_KEY,
   watchDslSchema,
+  type FiringItem,
   type WatchDelivery,
   type WatchFailure,
   type WatchLiveState,
@@ -83,7 +83,9 @@ import {
 import { ConnectionWatchError } from "../../subscriptions/connection-watches.js";
 import { scope } from "../scope.js";
 import { withFingerprint } from "../../watch/definitions.js";
+import { watchSurfaceReading } from "../../watch/surface.js";
 import { pausedBy, type WatchPauses } from "../../watch/pause.js";
+import type { FiringItemReader, FiringItemSummary } from "../../watch/firing-items.js";
 import type { CompilesInFlight } from "../../watch/in-flight-requests.js";
 import type { WatchV2Author } from "../../subscriptions/watch-v2-plan.js";
 import type {
@@ -227,7 +229,7 @@ async function watchDriftInfo(
     const snapshot = await buildOntologySnapshot(deps.ontology);
     const ontology = Ontology.parse(snapshot);
     const candidate = withFingerprint(watch.dsl, snapshot.fingerprint);
-    const reading = new RecordingOntology(ontology);
+    const reading = watchSurfaceReading(candidate, ontology);
     const result = validateWatch(candidate, reading);
     const errorDiagnostics = result.diagnostics.filter((d) => d.severity === "error");
     let changedEntries: readonly WatchDriftEntry[] | null = null;
@@ -326,7 +328,7 @@ async function restampOneWatch(
     // recording what they looked at, the runtime would still be holding
     // the surface from before the change and would pause the watch again
     // at the next unrelated drift, for a move the operator had approved.
-    const reading = new RecordingOntology(ontology);
+    const reading = watchSurfaceReading(candidate, ontology);
     const result = validateWatch(candidate, reading);
     if (!result.valid) {
       return { kind: "refused", diagnostics: result.diagnostics };
@@ -504,7 +506,18 @@ export interface WatchV2RoutesDeps {
     documentIds: string[];
     /** True when an operator fired the watch by hand rather than the runtime. */
     forced: boolean;
+    /** The items the firing was reached through; absent or empty when it was not. */
+    items?: readonly FiringItem[];
   }[];
+  /**
+   * Who wrote the items a page of firings was reached through, and how each
+   * opens, in the order asked.
+   *
+   * Read when the page is, so an item edited or removed since its firing shows
+   * what it says now or nothing. Optional: without it a firing still names its
+   * items, by id, document and time alone.
+   */
+  readonly firingItems?: FiringItemReader;
   /**
    * Titles for the documents a firing was reached through.
    *
@@ -1697,7 +1710,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     // the stored document, and a surface digest describing the document that
     // was there before would be answering a later drift about a watch that no
     // longer exists.
-    const reading = new RecordingOntology(ontology);
+    const reading = watchSurfaceReading(proposed, ontology);
     const check = validateWatch(proposed, reading);
     if (!check.valid) {
       throw new BadRequestError(
@@ -1760,7 +1773,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     });
   });
 
-  app.get("/admin/watch/watches/:id/firings", scope.admin(), (c) => {
+  app.get("/admin/watch/watches/:id/firings", scope.admin(), async (c) => {
     const watch = deps.definitions.get(c.req.param("id"));
     if (!watch) throw new NotFoundError("no such watch");
     // Bounded like the trace, and for the same reason: every firing carries a
@@ -1784,67 +1797,73 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         .evidenceDocuments([...new Set(page.flatMap((firing) => firing.documentIds))])
         .map((document) => [document.id, document]),
     );
-    const firings = page.map(({ nodeId, keyHash, documentIds, ...firing }) => {
-      // `forced` rides along in `...firing`: a firing an operator asked for
-      // must never read as something the watch caught.
-      const outcome = outcomes.get(`${firing.seq}:${nodeId}:${keyHash}`);
-      // For a connection's watch, handing the firing to its record is not
-      // delivering it: it is delivered once the app received it, which is
-      // what `delivered` says here, with `received` saying when, and whether
-      // the agent asked about it.
-      // A firing from before receipts were recorded keeps the old meaning.
-      const tracked =
-        outcome?.kind === "mcp-event"
-          ? receipts.get(watchV2FiringKey({ watchId: watch.id, seq: firing.seq, nodeId, keyHash }))
-          : undefined;
-      const receipt = tracked?.state === "untracked" ? undefined : tracked;
-      return {
-        ...firing,
-        // What the runtime read to decide, in the order it collected them.
-        // Empty for a firing with nothing behind it — a clock reaching a
-        // boundary, a row arriving, a deadline passing — and for one recorded
-        // before the journal kept them.
-        documents: documentIds.flatMap((id) => {
-          const document = titles.get(id);
-          return document ? [document] : [];
-        }),
-        ...(outcome === undefined
-          ? {}
-          : {
-              delivery: {
-                // Normalised, like the report's. The journal column records
-                // whatever the DSL said at firing time, so a watch's history
-                // can hold both spellings of the notify kind — but a reader
-                // comparing two admin surfaces must not be shown two names for
-                // one channel.
-                kind: isNotifyDeliveryKind(outcome.kind) ? CURRENT_NOTIFY_KIND : outcome.kind,
-                delivered:
-                  receipt === undefined
-                    ? outcome.delivered
-                    : receipt.deliveredAt !== null || receipt.handledAt !== null
-                      ? 1
-                      : 0,
-                ...(receipt === undefined
-                  ? {}
-                  : {
-                      received: {
-                        state: receipt.state,
-                        receivedAt: receipt.deliveredAt,
-                        askedAt: receipt.handledAt,
-                        gaveUpAt: receipt.gaveUpAt,
-                      },
-                    }),
-                ...(outcome.attempted === null ? {} : { attempted: outcome.attempted }),
-                ...(outcome.error === null ? {} : { error: outcome.error }),
-                // Present only when something was lost. A delivered banner
-                // that reads `delivered: 1` and nothing else is the good one;
-                // this is what distinguishes it from the plain fallback.
-                ...(outcome.degraded === null ? {} : { degraded: outcome.degraded }),
-                at: outcome.at,
-              },
-            }),
-      };
-    });
+    const itemsOf = await firingItemViews(deps.firingItems, page);
+    const firings = page.map(
+      ({ nodeId, keyHash, documentIds, items: _items, ...firing }, index) => {
+        // `forced` rides along in `...firing`: a firing an operator asked for
+        // must never read as something the watch caught.
+        const outcome = outcomes.get(`${firing.seq}:${nodeId}:${keyHash}`);
+        // For a connection's watch, handing the firing to its record is not
+        // delivering it: it is delivered once the app received it, which is
+        // what `delivered` says here, with `received` saying when, and whether
+        // the agent asked about it.
+        // A firing from before receipts were recorded keeps the old meaning.
+        const tracked =
+          outcome?.kind === "mcp-event"
+            ? receipts.get(
+                watchV2FiringKey({ watchId: watch.id, seq: firing.seq, nodeId, keyHash }),
+              )
+            : undefined;
+        const receipt = tracked?.state === "untracked" ? undefined : tracked;
+        return {
+          ...firing,
+          // What the runtime read to decide, in the order it collected them.
+          // Empty for a firing with nothing behind it — a clock reaching a
+          // boundary, a row arriving, a deadline passing — and for one recorded
+          // before the journal kept them.
+          documents: documentIds.flatMap((id) => {
+            const document = titles.get(id);
+            return document ? [document] : [];
+          }),
+          ...itemsField(itemsOf[index]!),
+          ...(outcome === undefined
+            ? {}
+            : {
+                delivery: {
+                  // Normalised, like the report's. The journal column records
+                  // whatever the DSL said at firing time, so a watch's history
+                  // can hold both spellings of the notify kind — but a reader
+                  // comparing two admin surfaces must not be shown two names for
+                  // one channel.
+                  kind: isNotifyDeliveryKind(outcome.kind) ? CURRENT_NOTIFY_KIND : outcome.kind,
+                  delivered:
+                    receipt === undefined
+                      ? outcome.delivered
+                      : receipt.deliveredAt !== null || receipt.handledAt !== null
+                        ? 1
+                        : 0,
+                  ...(receipt === undefined
+                    ? {}
+                    : {
+                        received: {
+                          state: receipt.state,
+                          receivedAt: receipt.deliveredAt,
+                          askedAt: receipt.handledAt,
+                          gaveUpAt: receipt.gaveUpAt,
+                        },
+                      }),
+                  ...(outcome.attempted === null ? {} : { attempted: outcome.attempted }),
+                  ...(outcome.error === null ? {} : { error: outcome.error }),
+                  // Present only when something was lost. A delivered banner
+                  // that reads `delivered: 1` and nothing else is the good one;
+                  // this is what distinguishes it from the plain fallback.
+                  ...(outcome.degraded === null ? {} : { degraded: outcome.degraded }),
+                  at: outcome.at,
+                },
+              }),
+        };
+      },
+    );
     return c.json({ watch: watch.name, firings });
   });
 
@@ -1863,7 +1882,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
    * nothing is otherwise indistinguishable from one that fired, delivered and
    * completed, and the difference is the only thing worth auditing.
    */
-  app.get("/admin/watch/firings", scope.admin(), (c) => {
+  app.get("/admin/watch/firings", scope.admin(), async (c) => {
     const limit = crossWatchLimit.parse(c.req.query("limit") ?? DEFAULT_CROSS_WATCH_FIRINGS);
     // A window rather than the whole ledger. Every firing carries a decoded
     // payload and its evidence, and an install with a hundred watches has a
@@ -1937,8 +1956,12 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
           }),
         ),
       ) ?? null;
-    const firings = page.map((row) => {
-      const { nodeId, keyHash, documentIds, ...firing } = row.firing;
+    const itemsOf = await firingItemViews(
+      deps.firingItems,
+      page.map((row) => row.firing),
+    );
+    const firings = page.map((row, index) => {
+      const { nodeId, keyHash, documentIds, items: _items, ...firing } = row.firing;
       const workflow = workflows?.get(
         watchV2FiringKey({ watchId: row.watchId, seq: firing.seq, nodeId, keyHash }),
       );
@@ -1950,6 +1973,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
           const document = titles.get(id);
           return document ? [document] : [];
         }),
+        ...itemsField(itemsOf[index]!),
         ...(row.delivery === undefined
           ? {}
           : {
@@ -2300,7 +2324,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
    * number: a deadline is journaled with a timer sequence counting down from
    * -1, so ordering on `seq` would file every expiry before every arrival.
    */
-  app.get("/admin/watch/watches/:id/history", scope.admin(), (c) => {
+  app.get("/admin/watch/watches/:id/history", scope.admin(), async (c) => {
     const watch = deps.definitions.get(c.req.param("id"));
     if (!watch) throw new NotFoundError("no such watch");
     const limit = readLimit.parse(c.req.query("limit") ?? 50);
@@ -2445,6 +2469,10 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
         .map((document) => [document.id, document]),
     );
 
+    const pageFirings = page.flatMap(({ seq }) => ledger.get(seq) ?? []);
+    const itemViews = await firingItemViews(deps.firingItems, pageFirings);
+    const itemsOf = new Map(pageFirings.map((firing, index) => [firing, itemViews[index]!]));
+
     return c.json({
       watch: watch.name,
       // How much of the trace is still held, so a reader can see the edge that
@@ -2527,6 +2555,7 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
                 const document = titles.get(id);
                 return document ? [document] : [];
               }),
+              ...itemsField(itemsOf.get(firing) ?? []),
               ...(outcome === undefined
                 ? {}
                 : {
@@ -2597,6 +2626,41 @@ function resolveArrivals(
  * source feeding it fired on this same event — so that path carries a `fired`
  * and is not all-ignored. Only an event nothing took up is ignored throughout.
  */
+/** One item of a firing as a route serves it: its facts, then who and what. */
+type FiringItemView = FiringItem & Partial<Pick<FiringItemSummary, "author" | "excerpt" | "title">>;
+
+/**
+ * The items each of a page's firings was reached through, summarised in one
+ * read for the page, in the page's order.
+ *
+ * A firing without items gets an empty list. When nothing can summarise them,
+ * or the read fails, the items are served as recorded — id, document and time
+ * — because a ledger that names the message without quoting it is still a
+ * ledger, and one that failed to render is not.
+ */
+async function firingItemViews(
+  read: FiringItemReader | undefined,
+  firings: readonly { readonly items?: readonly FiringItem[] }[],
+): Promise<FiringItemView[][]> {
+  const recorded = firings.map((firing) => [...(firing.items ?? [])]);
+  const flat = recorded.flat();
+  if (!read || flat.length === 0) return recorded;
+  let summaries: readonly FiringItemSummary[];
+  try {
+    summaries = await read(flat);
+  } catch {
+    return recorded;
+  }
+  if (summaries.length !== flat.length) return recorded;
+  let next = 0;
+  return recorded.map((items) => items.map(() => summaries[next++]!));
+}
+
+/** `items` on a firing row, present only when the firing has any. */
+function itemsField(items: readonly FiringItemView[]): { items?: readonly FiringItemView[] } {
+  return items.length > 0 ? { items } : {};
+}
+
 function tookNothingUp(path: EventPath | null): boolean {
   if (path === null || path.nodes.length === 0) return false;
   return path.nodes.every((node) => node.steps.every((step) => step.transition === "ignored"));

@@ -25,7 +25,14 @@ import type { ListedDocument } from "@omnesis/source-sdk";
  * indexer call sites continue to read naturally ("we're indexing a
  * document"), even though the type itself is shared.
  */
-export type IndexableDocument = ListedDocument;
+export type IndexableDocument = ListedDocument & {
+  /**
+   * Where each item the document declares starts in its literal `content`,
+   * ascending. Present only when the declaration describes this body; the
+   * chunker then never cuts a chunk inside an item.
+   */
+  itemStarts?: number[];
+};
 
 /**
  * Lightweight projection returned by `listUpdatedLightweight()`.
@@ -49,6 +56,17 @@ export interface LightweightDocumentHeader {
   updatedAt: string;
   /** `metadata.documentType` — the retention cutoff exempts contacts. */
   documentType: string | null;
+}
+
+/** A position in the stream of item layout changes: a change time and the document that broke the tie. */
+export interface ItemLayoutCursor {
+  changedAt: number;
+  documentId: string;
+}
+
+/** One document whose item layout changed, and the body that layout describes. */
+export interface ItemLayoutChange extends ItemLayoutCursor {
+  contentHash: string;
 }
 
 export interface DocumentSource {
@@ -113,6 +131,19 @@ export interface DocumentSource {
    * source.
    */
   getSourceIdsByIds(ids: string[]): Promise<Map<string, string>>;
+
+  /**
+   * Documents whose item layout changed after `after`, oldest change first,
+   * with the body each layout describes. A layout can change while the body
+   * stays byte-identical (a source that starts declaring items re-sends what
+   * the gateway already holds), which moves no update timestamp; this is how
+   * the indexer learns that such a document's chunk cuts are stale. A source
+   * that stores no item layouts omits it.
+   */
+  listItemLayoutChanges?(
+    after: ItemLayoutCursor | null,
+    limit: number,
+  ): Promise<ItemLayoutChange[]>;
 }
 
 // ---------------------------------------------------------------------------

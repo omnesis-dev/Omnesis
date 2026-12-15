@@ -83,6 +83,7 @@ class CallLogSyncCoordinatorTest {
             },
             analytics = AnalyticsClient(http),
             documents = DocumentsClient(http),
+            publishProfile = {},
             settings = settings,
             hasPermission = { hasPermission },
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },

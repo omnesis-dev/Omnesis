@@ -104,6 +104,7 @@ export class OutputDeriver {
   nativeOutput(node: WatchNode): NodeOutput {
     switch (node.type) {
       case "source.document_event":
+      case "source.document_item":
       case "source.analytics_row":
       case "source.open_loop":
       case "source.time": {

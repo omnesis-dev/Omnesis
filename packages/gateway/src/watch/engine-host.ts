@@ -41,7 +41,6 @@
 import { createLogger, localDayBounds, localDayKey, type Logger } from "@omnesis/core";
 import {
   Ontology,
-  RecordingOntology,
   WatchEngine,
   WatchStateStore,
   readWatchState,
@@ -49,6 +48,7 @@ import {
   watchDslSchema,
   type AnalyticsPort,
   type DocumentTextReader,
+  type ItemTextReader,
   type JudgeProvider,
   type RecallScorer,
   type WatchFailure,
@@ -83,6 +83,8 @@ import {
 } from "./ontology.js";
 import { WATCH_JOURNAL_FILENAME } from "./journal-path.js";
 import { withFingerprint } from "./definitions.js";
+import { WATCH_ITEM_EVIDENCE_CHARS } from "./item-text.js";
+import { watchSurfaceReading } from "./surface.js";
 import { PrefetchedJournalDocuments, type JournalHistoryReader } from "./journal-document.js";
 import type { WatchDefinitionStore, StoredWatch, WatchStatus } from "./definitions.js";
 import type { WatchTraceStore } from "./traces.js";
@@ -150,6 +152,28 @@ export type WatchStateResult =
   | { readonly outcome: "no-watch" }
   | { readonly outcome: "unreadable"; readonly why: string };
 
+/**
+ * The way back from an item plan to the document plan it replaced.
+ *
+ * The runtime's half of `item-coverage.ts`: a watch is moved onto items only
+ * while every producer of its sources writes them, and this is what happens
+ * when one stops.
+ */
+export interface ItemPlanFallback {
+  /**
+   * The position in `events` of the first one an item plan of `watch` cannot
+   * hear — a document stored without items on a source its item nodes read —
+   * or `-1`.
+   */
+  firstPlainWrite(watch: WatchDefinition, events: readonly JournalEvent[]): number;
+  /**
+   * Put back the plan the recompile replaced and return the watch as it now
+   * stands; null, having changed nothing, when the running definition is not
+   * one an item recompile installed.
+   */
+  revert(stored: StoredWatch, ontology: Ontology): Promise<StoredWatch | null>;
+}
+
 export interface EngineHostDeps {
   /** Live Lab admission, checked again at evaluation and delivery boundaries. */
   readonly enabled?: () => boolean;
@@ -172,6 +196,11 @@ export interface EngineHostDeps {
   readonly idleEvaluateIntervalMs?: number;
   readonly analytics: AnalyticsPort;
   readonly documentText?: DocumentTextReader;
+  /**
+   * Reads one item's words and context for an item node. Absent, no item's
+   * words can be read and such a node matches nothing.
+   */
+  readonly itemText?: ItemTextReader;
   readonly judge: JudgeProvider;
   readonly recall: RecallScorer;
   readonly ontology: OntologyDeps;
@@ -179,6 +208,12 @@ export interface EngineHostDeps {
   readonly traces: WatchTraceStore;
   /** Shared with the materializer, so the two writers of this file take turns. */
   readonly writes: WriteLease;
+  /**
+   * What keeps a watch an item recompile moved onto items from going quiet
+   * when a producer of one of its sources writes documents without them.
+   * Absent, nothing does; storage-only tests run that way.
+   */
+  readonly itemFallback?: ItemPlanFallback;
   readonly eventsPerWatch?: number;
   readonly now?: () => number;
   /**
@@ -209,6 +244,17 @@ export interface EngineHostDeps {
    */
   readonly agentIntegration?: () => boolean;
   readonly wakeCaps?: Partial<DeliveryCaps>;
+}
+
+/** The ontology one pass validates its watches against. */
+interface EvaluationPass {
+  ontology: Ontology;
+  /**
+   * Whether the sources' profiles behind it were read during this pass. Until
+   * they have been, a watch that fails validation may be failing against a
+   * profile that has since changed.
+   */
+  current: boolean;
 }
 
 /** What one pass over the active watches did. */
@@ -329,6 +375,14 @@ export interface WatchNotification {
    * standing between "an agent was woken" and "an agent can act on it".
    */
   readonly documentIds: readonly string[];
+  /**
+   * The items of those documents the firing was reached through, when it was
+   * reached through any: which message, not only which day of a conversation.
+   * Identifiers and instants only. Whatever delivers the firing reads the
+   * words itself, when it sends, so it never quotes an item that has since
+   * been edited or removed.
+   */
+  readonly items?: NonNullable<WatchFiring["items"]>;
   /**
    * What the plan reported as satisfying the condition — the fields its author
    * chose to record. Never shown to a reader: a banner says what was asked
@@ -821,7 +875,12 @@ export class WatchEngineHost {
       return result;
     }
 
-    const ontology = await this.currentOntology();
+    const readsBefore = this.ontology.declaredReads;
+    const pass: EvaluationPass = {
+      ontology: await this.currentOntology(),
+      current: false,
+    };
+    pass.current = this.ontology.declaredReads !== readsBefore;
     let attempted = 0;
 
     for (const stored of active) {
@@ -840,7 +899,7 @@ export class WatchEngineHost {
       attempted += 1;
       const started = this.now();
       try {
-        const evaluated = await this.evaluateOne(stored, ontology, shouldYield);
+        const evaluated = await this.evaluateOne(stored, pass, shouldYield);
         if (evaluated === null) {
           result.paused += 1;
           continue;
@@ -1001,10 +1060,17 @@ export class WatchEngineHost {
    * profile can change what a filter means, and a watch whose meaning moved
    * under it is not the watch the operator approved. Pausing says so; silently
    * evaluating it would not.
+   *
+   * The ontology a pass starts with may have been assembled up to a refresh
+   * interval ago, while the route that accepts a watch validates against one
+   * assembled for the request. A watch that fails here is therefore checked
+   * once more against sources' profiles as they stand before anything is
+   * decided about it: only a failure against the current ontology is a fact
+   * about the watch.
    */
   private async evaluateOne(
     stored: StoredWatch,
-    ontology: Ontology,
+    pass: EvaluationPass,
     shouldYield?: () => boolean,
   ): Promise<{
     events: number;
@@ -1015,9 +1081,21 @@ export class WatchEngineHost {
   } | null> {
     // Validated through a recorder, so the pass that decides whether the watch
     // runs also produces the only evidence that could justify re-stamping it
-    // later: exactly which ontology entries the answer rested on.
-    const reading = new RecordingOntology(ontology);
+    // later: exactly which ontology entries the answer rested on. Read as this
+    // watch reads them, so a source's items declaration is part of the surface
+    // only for a watch with an item node on that source.
+    let ontology = pass.ontology;
+    let reading = watchSurfaceReading(stored.dsl, ontology);
     let check = validateWatch(stored.dsl, reading);
+    if (!check.valid && !pass.current) {
+      pass.ontology = await this.currentOntology({ fresh: true });
+      pass.current = true;
+      if (pass.ontology !== ontology) {
+        ontology = pass.ontology;
+        reading = watchSurfaceReading(stored.dsl, ontology);
+        check = validateWatch(stored.dsl, reading);
+      }
+    }
     let dsl = stored.dsl;
     let referenceDigest = check.valid ? reading.digest() : null;
     let referenceEntries = check.valid ? reading.surfaceEntries() : null;
@@ -1058,7 +1136,7 @@ export class WatchEngineHost {
       const restampable = errors.some((d) => d.code === "ONTOLOGY_FINGERPRINT_MISMATCH");
       if (restampable) {
         const candidate = withFingerprint(stored.dsl, ontology.fingerprint);
-        const rereading = new RecordingOntology(ontology);
+        const rereading = watchSurfaceReading(candidate, ontology);
         const revalidated = validateWatch(candidate, rereading);
         const surface = rereading.digest();
         if (revalidated.valid && stored.referenceDigest === null) {
@@ -1146,7 +1224,27 @@ export class WatchEngineHost {
 
     const parsedWatch = watchDslSchema.parse(dsl).watch;
     const from = this.state.cursor(watchId);
-    const events = this.deps.journal.read(from, this.eventsPerWatch);
+    let events = this.deps.journal.read(from, this.eventsPerWatch);
+    // A watch an item recompile moved onto items hears nothing from a producer
+    // that writes documents without them. The pass stops short of the first
+    // such document; with nothing before it, the plan the recompile replaced
+    // is put back and the watch is evaluated again, so that document is read
+    // by the plan that can hear it.
+    const fallback = this.deps.itemFallback;
+    if (fallback !== undefined && stored.revision?.reason === "items") {
+      const plain = fallback.firstPlainWrite(parsedWatch, events);
+      if (plain === 0) {
+        const reverted = await fallback.revert(stored, ontology);
+        if (reverted !== null) {
+          log.info(
+            `watch ${stored.name} moved back to reading whole documents: a producer of a source it read by items writes documents without them`,
+          );
+          return this.evaluateOne(reverted, pass, shouldYield);
+        }
+      } else if (plain > 0) {
+        events = events.slice(0, plain);
+      }
+    }
     const documents = await this.documentsFor(parsedWatch, events);
 
     // Run even with nothing new to read. A watch whose outstanding work is a
@@ -1173,6 +1271,9 @@ export class WatchEngineHost {
       lookupDocument: (docId, atSeq) => documents.lookup(docId, atSeq),
       store: this.state,
       ...(this.deps.documentText ? { documentText: this.deps.documentText } : {}),
+      ...(this.deps.itemText
+        ? { itemText: this.deps.itemText, itemEvidenceChars: WATCH_ITEM_EVIDENCE_CHARS }
+        : {}),
       judge: this.deps.judge,
       recall: this.deps.recall,
       // The materializer writes this file from its own task on the same thread.
@@ -1365,6 +1466,7 @@ export class WatchEngineHost {
             ? { thread: watch.delivery.thread }
             : {}),
           documentIds: firing.documentIds,
+          ...(firing.items !== undefined && firing.items.length > 0 ? { items: firing.items } : {}),
           payload: firing.payload,
         });
         if (outcome.delivered > 0) delivered += 1;
@@ -1646,9 +1748,11 @@ export class WatchEngineHost {
    * rebuilt only when its fingerprint moves, and the people are re-read every
    * pass. `peopleChanged` is the cheap question that decides whether even that
    * needs re-indexing.
+   *
+   * `fresh` reads the declared half now, whatever its age.
    */
-  private async currentOntology(): Promise<Ontology> {
-    const snapshot = await this.ontology.current();
+  private async currentOntology(options: { fresh?: boolean } = {}): Promise<Ontology> {
+    const snapshot = await this.ontology.current(options);
     if (this.lastFingerprint !== null && this.lastFingerprint !== snapshot.fingerprint) {
       log.info(`ontology moved (${this.lastFingerprint} → ${snapshot.fingerprint})`);
     }
@@ -1657,5 +1761,16 @@ export class WatchEngineHost {
     const ontology = Ontology.parse(snapshot);
     this.cached = { snapshot, ontology };
     return ontology;
+  }
+
+  /**
+   * The ontology the next evaluation validates against.
+   *
+   * For a host task that decides something about a stored watch between
+   * passes: a document it stamps and records a surface for is then measured
+   * against the same ontology the evaluation that follows will read.
+   */
+  liveOntology(): Promise<Ontology> {
+    return this.currentOntology();
   }
 }

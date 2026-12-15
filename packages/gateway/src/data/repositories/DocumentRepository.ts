@@ -3,17 +3,26 @@
 
 import { isDeepStrictEqual } from "node:util";
 import {
+  snapshotParamsMatch,
+  assertSnapshotParamsCurrent,
+  SnapshotParamsChangedError,
+  type SnapshotParamsBinding,
+} from "../../absence/snapshot-binding.js";
+import { assertImportWindowAuthority } from "../../absence/import-window.js";
+import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
+import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
+import { isBeforeRetentionCutoff } from "../../storage/retention-policy.js";
+import {
   appendMembershipInventory,
   InventoryParamsChangedError,
   membershipInventoryContext,
   type InventoryScope,
 } from "./MembershipInventoryRepository.js";
 import {
-  snapshotParamsMatch,
-  assertSnapshotParamsCurrent,
-  SnapshotParamsChangedError,
-  type SnapshotParamsBinding,
-} from "../../absence/snapshot-binding.js";
+  recordSourceInventoryPage,
+  recordSourcePageAfterInventory,
+  recordSourceInventoryDocument,
+} from "./SourceInventoryRepository.js";
 import type {
   MembershipInventoryPage,
   MembershipInventoryContext,
@@ -21,15 +30,6 @@ import type {
   SourceWatermark,
   SyncCursor,
 } from "@omnesis/source-sdk";
-import { assertImportWindowAuthority } from "../../absence/import-window.js";
-import {
-  recordSourceInventoryPage,
-  recordSourcePageAfterInventory,
-  recordSourceInventoryDocument,
-} from "./SourceInventoryRepository.js";
-import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
-import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
-import { isBeforeRetentionCutoff } from "../../storage/retention-policy.js";
 type Db = Database.Database;
 import { randomUUID } from "node:crypto";
 import { createLogger, normalizeUrl } from "@omnesis/core";
@@ -84,7 +84,26 @@ import type Database from "better-sqlite3";
 import type { UrlCanonicalizerSpec, EdgeDeclaration } from "@omnesis/core";
 
 const log = createLogger("gateway:documents");
-import type { DocumentInput } from "@omnesis/types";
+import {
+  baseExternalIds,
+  checkedItemDeclarations,
+  prepareDocumentItems,
+  sourceHasContinuations,
+  staleContinuationDocumentIds,
+  wholeDocumentIds,
+  wholeExternalIds,
+  wholeExternalIdsWithBases,
+  writeDocumentContinuation,
+  writeDocumentItems,
+  type ContinuationBase,
+  type PreparedDocumentItems,
+} from "../document-items.js";
+import {
+  continuationDeclaresWhole,
+  documentContinuationProblem,
+  type DocumentContinuation,
+  type DocumentInput,
+} from "@omnesis/types";
 import type {
   ListDocumentsOptions,
   ListedDocumentRow,
@@ -109,13 +128,92 @@ const HUGE_DOC_CONTENT_BYTES = 1_000_000;
  * before the document crosses into the single writer worker: source rules use
  * RE2 and neither regex compilation nor matching belongs on that thread.
  */
-export type PreparedDocumentInput = DocumentInput & { preparedSourceUrl?: string | null };
+export type PreparedDocumentInput = DocumentInput & {
+  preparedSourceUrl?: string | null;
+  /** Set once {@link prepareItemDeclarations} has run for this document. */
+  preparedItemDeclarations?: PreparedItemDeclarations;
+};
 
+/** A document's item and continuation declarations, checked and writer-ready. */
+export interface PreparedItemDeclarations {
+  items?: PreparedDocumentItems;
+  continuation?: DocumentContinuation;
+  /**
+   * The document declared a continuation this build could not read. The
+   * writer leaves the stored continuation state of the document, and the
+   * parts stored under its id, as they are.
+   */
+  continuationUnreadable?: true;
+}
+
+/**
+ * Declarations dropped as unsound, counted by source and kind of problem so
+ * they are reported as a count and never one line per document.
+ */
+type DeclarationProblemTally = Map<string, { sourceId: string; problem: string; count: number }>;
+
+/**
+ * The problems already reported at warning level in this process, by source
+ * and kind. A source that sends one unsound declaration sends it again on
+ * every push, so each kind is a warning once and a debug line after.
+ */
+const warnedDeclarationProblems = new Set<string>();
+
+function reportDeclarationProblems(tally: DeclarationProblemTally): void {
+  for (const [key, { sourceId, problem, count }] of tally) {
+    const line = `Stored ${count} document${count === 1 ? "" : "s"} of ${sourceId} without what ${count === 1 ? "it" : "they"} declared: ${problem}`;
+    if (warnedDeclarationProblems.has(key)) {
+      log.debug(line);
+      continue;
+    }
+    warnedDeclarationProblems.add(key);
+    log.warn(`${line} (said once per source and problem)`);
+  }
+}
+
+/**
+ * Check what a document declares about its items and continuation, and turn
+ * the item declaration into its stored form. Off the writer where the caller
+ * prepares its documents; the writer falls back to it for the few that reach
+ * it unprepared. Problems are added to `tally` when the caller reports a
+ * batch at once, and reported here otherwise.
+ */
+export function prepareItemDeclarations(
+  document: DocumentInput,
+  tally?: DeclarationProblemTally,
+): PreparedItemDeclarations {
+  if (document.items === undefined && document.continuation === undefined) return {};
+  const checked = checkedItemDeclarations(document);
+  if (checked.problems.length > 0) {
+    const counted: DeclarationProblemTally = tally ?? new Map();
+    for (const found of checked.problems) {
+      // The position of the item at fault differs per document; the kind of
+      // problem is what repeats.
+      const problem = found.replace(/^item \d+ /, "an item ");
+      const key = `${document.sourceId}\u0000${problem}`;
+      const entry = counted.get(key);
+      if (entry) entry.count += 1;
+      else counted.set(key, { sourceId: document.sourceId, problem, count: 1 });
+    }
+    if (!tally) reportDeclarationProblems(counted);
+  }
+  return {
+    ...(checked.items ? { items: prepareDocumentItems(checked.items) } : {}),
+    ...(checked.continuation ? { continuation: checked.continuation } : {}),
+    ...(checked.continuationUnreadable ? { continuationUnreadable: true } : {}),
+  };
+}
+
+/**
+ * Finish preparing documents with pre-resolved source URL canonicalization and
+ * checked item declarations.
+ */
 export function prepareDocumentsForWrite(
   documents: readonly PreparedDocumentInput[],
   canonicalizers?: ReadonlyMap<string, UrlCanonicalizerSpec>,
 ): PreparedDocumentInput[] {
-  return documents.map((document) => ({
+  const problems: DeclarationProblemTally = new Map();
+  const prepared = documents.map((document) => ({
     ...document,
     // Always overwrite a same-named wire field. Document schemas deliberately
     // preserve unknown fields, so trusting an existing value would let an
@@ -123,7 +221,12 @@ export function prepareDocumentsForWrite(
     preparedSourceUrl: document.metadata.sourceUrl
       ? normalizeUrl(document.metadata.sourceUrl, canonicalizers)
       : null,
+    // Overwritten for the same reason: the stored form of a declaration is
+    // only ever what this function derived from the checked one.
+    preparedItemDeclarations: prepareItemDeclarations(document, problems),
   }));
+  reportDeclarationProblems(problems);
+  return prepared;
 }
 
 /** The freshest document of one source; bound as `(sourceId, sourceId)`. */
@@ -233,9 +336,11 @@ function escapeLikePattern(s: string): string {
  * dedup key, so a re-sync or a re-capture of the same page is suppressed until
  * the whole source is removed & re-added (which clears the source's
  * tombstones). The suppressed keys are reported so a push client can learn
- * that its page was refused rather than stored. Returns the input array
- * unchanged — with zero query cost — on the common install that has never
- * deleted a document.
+ * that its page was refused rather than stored. A part of a split document is
+ * suppressed with the document it continues: the tombstone of the whole's own
+ * id covers every part, including one the whole did not have when it was
+ * deleted. Returns the input array unchanged — with zero query cost — on the
+ * common install that has never deleted a document.
  */
 function filterTombstonedDocuments<T extends DocumentInput>(
   db: Db,
@@ -264,6 +369,8 @@ function filterTombstonedDocuments<T extends DocumentInput>(
       byKey.set(k, group);
     }
     group.ids.push(d.externalId);
+    const base = continuedExternalId(d);
+    if (base !== undefined) group.ids.push(base);
   }
   const removed = new Set<string>();
   const CHUNK = 500;
@@ -283,13 +390,30 @@ function filterTombstonedDocuments<T extends DocumentInput>(
   const kept: T[] = [];
   const suppressed: Array<{ sourceId: string; externalId: string }> = [];
   for (const d of documents) {
-    if (removed.has(key(d.providerId, d.sourceId, d.externalId))) {
+    const base = continuedExternalId(d);
+    if (
+      removed.has(key(d.providerId, d.sourceId, d.externalId)) ||
+      (base !== undefined && removed.has(key(d.providerId, d.sourceId, base)))
+    ) {
       suppressed.push({ sourceId: d.sourceId, externalId: d.externalId });
     } else {
       kept.push(d);
     }
   }
   return { kept, suppressed };
+}
+
+/** The id of the split whole a later part continues; `undefined` for any other document. */
+function continuedExternalId(document: DocumentInput): string | undefined {
+  const continuation = document.continuation;
+  if (
+    continuation === undefined ||
+    documentContinuationProblem(document.externalId, continuation) !== null ||
+    continuation.of === document.externalId
+  ) {
+    return undefined;
+  }
+  return continuation.of;
 }
 
 function filterRemovedSourceDocuments<T extends DocumentInput>(db: Db, documents: T[]): T[] {
@@ -478,6 +602,10 @@ export function upsertDocuments(
        AND source_version < ?
     RETURNING id
   `);
+  const documentIdStmt = db.prepare<[string, string, string, string], { id: string }>(
+    `SELECT id FROM documents
+      WHERE provider_id = ? AND source_id = ? AND external_id = ? AND stream_id = ?`,
+  );
   const queueVersionChangeStmt = db.prepare<[string]>(
     "INSERT OR IGNORE INTO document_filter_index_queue (document_id) VALUES (?)",
   );
@@ -555,6 +683,8 @@ export function upsertDocuments(
   let absencePlanInvalidated = false;
   const ignoredReplicaDocuments: Array<{ sourceId: string; externalId: string }> = [];
   let acceptedDocumentCount = 0;
+  const stalePartCascades: AbsenceCascade[] = [];
+  const itemDeclarationChanges: string[] = [];
   const insertMany = db.transaction((docs: PreparedDocumentInput[]) => {
     // A yielded page commits in several transactions. Stamp each transaction
     // separately so its later chunks cannot land behind an indexer checkpoint
@@ -570,6 +700,20 @@ export function upsertDocuments(
     // read is what it says whenever filters are turned on later; only the
     // filter work that follows waits on filter indexing.
     const filterIndexing = sourceFilterIndexingActive(db);
+    // Whether a source holds any part of a split document, read once per
+    // source in this transaction.
+    // The split wholes this transaction wrote a part of, or took a part from.
+    const touchedWholes = new Map<string, ContinuationBase>();
+    const storedContinuations = new Map<string, boolean>();
+    const hasStoredContinuations = (sourceId: string, streamId: string): boolean => {
+      const key = `${sourceId}\u0000${streamId}`;
+      let known = storedContinuations.get(key);
+      if (known === undefined) {
+        known = sourceHasContinuations(db, sourceId, streamId);
+        storedContinuations.set(key, known);
+      }
+      return known;
+    };
     for (const doc of docs) {
       if (documentTemporalProjection && doc.sourceId !== documentTemporalProjection.sourceId) {
         throw new Error(
@@ -665,6 +809,65 @@ export function upsertDocuments(
           });
         }
       }
+      const declarations = doc.preparedItemDeclarations ?? prepareItemDeclarations(doc);
+      // A whole declared complete in one document is what every document of a
+      // source that splits says; it has parts to retire only where the source
+      // has stored a split document.
+      const declaresParts =
+        declarations.continuation !== undefined &&
+        !continuationDeclaresWhole(declarations.continuation);
+      // An unchanged document stored nothing, yet what it declares about its
+      // items may be new: a source that starts declaring them re-sends bodies
+      // the gateway already holds. So may its continuation: the first part of
+      // a split whole that shrank to one document arrives unchanged, declared
+      // part 1 of 1. Only a document that declares items or parts, or whose
+      // source has stored a split document, pays for the lookup.
+      const documentId =
+        stored?.id ??
+        (declarations.items || declaresParts || hasStoredContinuations(doc.sourceId, streamId)
+          ? documentIdStmt.get(doc.providerId, doc.sourceId, doc.externalId, streamId)?.id
+          : undefined);
+      if (documentId !== undefined) {
+        // A document this transaction inserted has nothing stored to replace
+        // or clear, so one that declares nothing costs the writer nothing.
+        if (declarations.items || !inserted) {
+          const wrote = writeDocumentItems(
+            db,
+            documentId,
+            doc.contentHash,
+            declarations.items,
+            Date.now(),
+          );
+          if (wrote !== "unchanged") itemDeclarationChanges.push(documentId);
+        }
+        // A document declared whole, or declaring no continuation, is still
+        // looked at when its source stores split documents: it may have been
+        // a part, or parts may be stored under its id. One that declared a
+        // continuation nobody here can read has not said it is whole, so what
+        // is stored about it stays.
+        if (
+          !declarations.continuationUnreadable &&
+          (declaresParts || hasStoredContinuations(doc.sourceId, streamId))
+        ) {
+          const base = writeDocumentContinuation(
+            db,
+            {
+              id: documentId,
+              providerId: doc.providerId,
+              sourceId: doc.sourceId,
+              streamId,
+              externalId: doc.externalId,
+            },
+            declarations.continuation,
+          );
+          if (base) {
+            touchedWholes.set(
+              `${base.sourceId}\u0000${base.streamId}\u0000${base.baseExternalId}`,
+              base,
+            );
+          }
+        }
+      }
       if (stored !== undefined) {
         filterRecords.push({
           id: stored.id,
@@ -742,6 +945,21 @@ export function upsertDocuments(
         );
       }
     }
+    // A split document that needs fewer parts than it did leaves its later
+    // parts stored. They go in the transaction that stored the smaller whole,
+    // as a consequence of a write this caller was allowed to make: no
+    // tombstone was sent for them, so none is recorded against a replica, and
+    // a crash cannot leave them behind. The cleanup owed outside this
+    // database is queued with them; a caller that does not finish it leaves
+    // it to the absence sweep.
+    if (touchedWholes.size > 0) {
+      const removed = deleteDocumentsByIds(
+        db,
+        staleContinuationDocumentIds(db, touchedWholes.values()),
+      );
+      const cascade = enqueueDocumentCascade(db, removed);
+      if (cascade) stalePartCascades.push(cascade);
+    }
     const recovery = clearDocumentAbsencesForArrivals(db, docs, options.streams, absencePlanScope);
     if (recovery.expectedScopeInvalidated) {
       absencePlanScope = undefined;
@@ -775,6 +993,8 @@ export function upsertDocuments(
       ignoredReplicaDocuments,
       suppressedDocuments,
       acceptedDocumentCount,
+      ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+      ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
       ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
       ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
     };
@@ -804,6 +1024,8 @@ export function upsertDocuments(
         ignoredReplicaDocuments,
         suppressedDocuments,
         acceptedDocumentCount,
+        ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+        ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
         ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
         ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
       };
@@ -815,6 +1037,8 @@ export function upsertDocuments(
     ignoredReplicaDocuments,
     suppressedDocuments,
     acceptedDocumentCount,
+    ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+    ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
     ...(absencePlanScope === undefined ? {} : { absencePlanScope }),
     ...(absencePlanInvalidated ? { absencePlanInvalidated: true } : {}),
   };
@@ -881,6 +1105,8 @@ export function deleteDocuments(
   ) {
     return [];
   }
+  // A split document is deleted as one: naming any of its parts names them all.
+  externalIds = wholeExternalIds(db, sourceId, streamId, externalIds);
   const deletedIds: string[] = [];
   for (let i = 0; i < externalIds.length; i += DELETE_IN_LIST_CHUNK) {
     const chunk = externalIds.slice(i, i + DELETE_IN_LIST_CHUNK);
@@ -994,6 +1220,15 @@ export function deleteDocumentsByIds(db: Db, documentIds: readonly string[]): st
 }
 
 /**
+ * Delete documents by id together with every other part of the split wholes
+ * they belong to. A split document has one fate: whatever decides that one of
+ * its parts goes has decided it for all of them.
+ */
+export function deleteWholeDocumentsByIds(db: Db, documentIds: readonly string[]): string[] {
+  return deleteDocumentsByIds(db, wholeDocumentIds(db, documentIds));
+}
+
+/**
  * Record privacy-delete tombstones for a set of `(provider, source,
  * external_id)` keys so the upsert path suppresses their re-creation.
  * Re-deleting preserves the first known document id while leaving the
@@ -1062,14 +1297,22 @@ export function deleteDocumentForUser(
   // suffix match is anchored on the literal `/att/`; LIKE metacharacters
   // in the external_id (URLs carry `_`, `%`) are escaped so it can't
   // over-select an unrelated doc.
-  const childPattern = `${escapeLikePattern(externalId)}/att/%`;
-  const children = db
-    .prepare<[string, string, string, string], { external_id: string }>(
-      `SELECT external_id FROM documents WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id LIKE ? ESCAPE '\\'`,
-    )
-    .all(providerId, sourceId, streamId, childPattern)
-    .map((r) => r.external_id);
-  const allExternalIds = [externalId, ...children];
+  // A split document goes as one, whichever of its parts was named. A delete
+  // for good also tombstones the whole's own id when only a later part is
+  // stored, so neither the whole nor any part it has later can return; a
+  // delete of this copy names only what is stored.
+  const whole = tombstone
+    ? wholeExternalIdsWithBases(db, sourceId, streamId, [externalId])
+    : wholeExternalIds(db, sourceId, streamId, [externalId]);
+  const readChildren = db.prepare<[string, string, string, string], { external_id: string }>(
+    `SELECT external_id FROM documents WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id LIKE ? ESCAPE '\\'`,
+  );
+  const children = whole.flatMap((part) =>
+    readChildren
+      .all(providerId, sourceId, streamId, `${escapeLikePattern(part)}/att/%`)
+      .map((r) => r.external_id),
+  );
+  const allExternalIds = [...new Set([...whole, ...children])];
   const originalDocumentIds = new Map(
     db
       .prepare<unknown[], { external_id: string; id: string }>(
@@ -1103,6 +1346,7 @@ export function deleteDocumentForUser(
  * Delete exactly one activity-trace document while retention is in progress.
  *
  * Unlike the user privacy delete, this does not expand attachment children.
+ * A trace split into parts still goes as one document.
  * Brain artifacts citing the trace are kept and queued for review by the shared
  * document deletion primitive, as for every deletion. The temporary tombstone
  * closes the crash window while the index sidecar is cleaned; the caller removes it immediately before unlinking the transcript.
@@ -1130,7 +1374,13 @@ export function deleteDocumentForRetention(
           .get(providerId, sourceId, externalId)?.original_document_id ?? null
       );
     }
-    deleteDocuments(db, providerId, sourceId, [externalId]);
+    const deleted = deleteDocuments(db, providerId, sourceId, [externalId]);
+    // The caller cleans up after the one document it named. Any further part
+    // of a split whole went with it, and its cleanup is queued for the sweep.
+    enqueueDocumentCascade(
+      db,
+      deleted.filter((id) => id !== existing.id),
+    );
     tombstoneDocuments(
       db,
       providerId,
@@ -1975,6 +2225,7 @@ export function fetchDocumentProjections(
     metadata: string;
     source_created_at: string;
     source_updated_at: string;
+    updated_at: string;
   }
   for (let i = 0; i < externalIds.length; i += CHUNK) {
     const chunk = externalIds.slice(i, i + CHUNK);
@@ -1982,7 +2233,7 @@ export function fetchDocumentProjections(
     const rows = db
       .prepare<unknown[], Row>(
         `SELECT id, external_id, title, content_hash, metadata,
-                source_created_at, source_updated_at
+                source_created_at, source_updated_at, updated_at
            FROM documents
           WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id IN (${placeholders})`,
       )
@@ -2002,6 +2253,7 @@ export function fetchDocumentProjections(
         metadata,
         sourceCreatedAt: r.source_created_at,
         sourceUpdatedAt: r.source_updated_at,
+        storedAt: r.updated_at,
         people: extractPeopleFromMetadata(metadata),
       });
     }
@@ -2143,7 +2395,9 @@ export function applyReplicaVerdicts(db: Db, a: ReplicaVerdictArgs): ReplicaVerd
   // Even an omission that has not matured mutates deletion evidence. Revoke
   // that evidence with the page cursor if its import authority changed.
   assertImportWindowAuthority(a.restorerSnapshot?.importWindow);
-  const tombstones = [...a.tombstones, ...matured];
+  // A verdict on any part of a split document is a verdict on the document,
+  // recorded under its own id.
+  const tombstones = baseExternalIds(db, a.sourceId, a.streamId, [...a.tombstones, ...matured]);
   if (tombstones.length === 0) return { deletedDocumentIds: [], disputed: [], newlyDisputed: 0 };
   const verdict = judgeTombstones(db, a.providerId, a.sourceId, a.deviceId, tombstones, a.now);
   // Only items that exist open a history: a tombstone for an item the corpus
@@ -2255,8 +2509,12 @@ export interface UpsertWithCursorArgs {
   replicaVersionPolicy?: "source-updated-at";
   /** Internal continuation state for rows ignored before a cooperative writer yield. */
   ignoredReplicaDocuments?: Array<{ sourceId: string; externalId: string }>;
+  /** Internal continuation state for item declarations stored before a cooperative yield. */
+  itemDeclarationChanges?: string[];
   /** Internal continuation state for accepted rows written before a cooperative yield. */
   acceptedDocumentsBeforeResume?: number;
+  /** Internal continuation state for stale-part cleanup queued before a cooperative yield. */
+  stalePartCascades?: AbsenceCascade[];
   /** Documents to upsert. Empty / omitted is fine. */
   documents?: DocumentInput[];
   /**
@@ -2314,8 +2572,13 @@ export interface UpsertWithCursorArgs {
    * yet ingested) are parked in `pending_edges`. Empty / omitted is fine.
    */
   edges?: EdgeDeclaration[];
-  /** The cursor to persist after the writes succeed. */
-  cursor: SyncCursor;
+  /**
+   * The cursor to persist after the writes succeed. Absent on a leading slice
+   * of a page too large for one request: the slice writes its documents and
+   * leaves the source's sync state as it is, so a run that stops before the
+   * page's last slice reads the page again from the cursor it held.
+   */
+  cursor?: SyncCursor;
   /**
    * The write epoch this sync attempt claimed (legacy name: wipeEpoch).
    * A newer attempt or source wipe advances the epoch, so stale writes are
@@ -2362,6 +2625,14 @@ export interface UpsertWithCursorResult {
   tombstoneDeletedDocumentIds: string[];
   /** Durable cross-store cleanup committed with the tombstones and cursor. */
   tombstoneCascade?: AbsenceCascade;
+  /**
+   * Durable cross-store cleanup for the parts of split documents the page
+   * removed by storing a whole that needs fewer. These are not tombstones:
+   * the page never named them, and no replica verdict is recorded for them.
+   */
+  stalePartCascades?: AbsenceCascade[];
+  /** Ids of the page's documents whose stored item declaration changed. */
+  itemDeclarationChanges?: string[];
   /**
    * Tombstones the page carried for items another replica member still
    * holds. Those items were kept and the page advanced without them.
@@ -2531,6 +2802,8 @@ export function upsertWithCursor(
     const streamId = a.streamId ?? "";
     const ignoredReplicaDocuments = [...(a.ignoredReplicaDocuments ?? [])];
     let acceptedDocumentCount = a.acceptedDocumentsBeforeResume ?? 0;
+    const stalePartCascades = [...(a.stalePartCascades ?? [])];
+    const itemDeclarationChanges = [...(a.itemDeclarationChanges ?? [])];
     // A replicated member without deletion authority may only add its voice
     // to an item that already has a deletion history. A tombstone for an
     // existing item with no history is refused before anything is written, so
@@ -2543,10 +2816,9 @@ export function upsertWithCursor(
       a.deletedExternalIds &&
       a.deletedExternalIds.length > 0
     ) {
-      const claimed = new Set(
-        listClaimedExternalIds(db, a.providerId, a.sourceId, a.deletedExternalIds),
-      );
-      const fresh = a.deletedExternalIds.filter((id) => !claimed.has(id));
+      const named = baseExternalIds(db, a.sourceId, streamId, a.deletedExternalIds);
+      const claimed = new Set(listClaimedExternalIds(db, a.providerId, a.sourceId, named));
+      const fresh = named.filter((id) => !claimed.has(id));
       if (checkExistingExternalIds(db, a.providerId, a.sourceId, fresh, streamId).length > 0) {
         return {
           tombstoneDeletedDocumentIds: [],
@@ -2597,6 +2869,8 @@ export function upsertWithCursor(
       }
       ignoredReplicaDocuments.push(...upserted.ignoredReplicaDocuments);
       acceptedDocumentCount += upserted.acceptedDocumentCount;
+      stalePartCascades.push(...(upserted.stalePartCascades ?? []));
+      itemDeclarationChanges.push(...(upserted.itemDeclarationChanges ?? []));
       restorerSnapshot = rebaseRestorerSnapshot(
         restorerSnapshot,
         expectedScope,
@@ -2698,17 +2972,19 @@ export function upsertWithCursor(
     // `upsertWithCursor` is the only write path that carries documents, so it
     // is the only one that may advance `last_document_at`. Stamping it here
     // keeps the timestamp atomic with the documents it describes.
-    setSyncState(
-      db,
-      a.sourceId,
-      a.cursor,
-      a.meta,
-      a.consentExpiresAt,
-      acceptedDocumentCount > 0,
-      a.wipeEpoch,
-      cursorRow,
-    );
-    setSyncStateSourceVersion(db, a.sourceId, cursorRow, a.sourceVersion ?? 0);
+    if (a.cursor !== undefined) {
+      setSyncState(
+        db,
+        a.sourceId,
+        a.cursor,
+        a.meta,
+        a.consentExpiresAt,
+        acceptedDocumentCount > 0,
+        a.wipeEpoch,
+        cursorRow,
+      );
+      setSyncStateSourceVersion(db, a.sourceId, cursorRow, a.sourceVersion ?? 0);
+    }
     if (a.initialInventory)
       recordSourceInventoryPage(
         db,
@@ -2750,6 +3026,8 @@ export function upsertWithCursor(
       ...(snapshotDeferred ? { snapshotDeferred: true as const } : {}),
       tombstoneDeletedDocumentIds: tombstoneDeletedIds,
       ...(tombstoneCascade === undefined ? {} : { tombstoneCascade }),
+      ...(stalePartCascades.length > 0 ? { stalePartCascades } : {}),
+      ...(itemDeclarationChanges.length > 0 ? { itemDeclarationChanges } : {}),
       ignoredReplicaDocuments,
       absence,
       ...(disputedDeletions === undefined
@@ -2915,6 +3193,8 @@ export function upsertWithCursorYieldable(
     rejectedSourceIds,
     ignoredReplicaDocuments,
     acceptedDocumentCount,
+    stalePartCascades: removedStaleParts,
+    itemDeclarationChanges: changedItemDeclarations,
     absencePlanScope,
     absencePlanInvalidated,
   } = upsertDocuments(
@@ -2963,6 +3243,11 @@ export function upsertWithCursorYieldable(
       },
     };
   }
+  const stalePartCascades = [...(args.stalePartCascades ?? []), ...(removedStaleParts ?? [])];
+  const itemDeclarationChanges = [
+    ...(args.itemDeclarationChanges ?? []),
+    ...(changedItemDeclarations ?? []),
+  ];
   const rebasedPlan =
     args.absencePlan === undefined ||
     !sameSnapshotScope(args.absencePlan, expectedScope) ||
@@ -2999,6 +3284,8 @@ export function upsertWithCursorYieldable(
         ],
         acceptedDocumentsBeforeResume:
           (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,
+        stalePartCascades,
+        itemDeclarationChanges,
       },
     };
   }
@@ -3024,6 +3311,8 @@ export function upsertWithCursorYieldable(
     ignoredReplicaDocuments: [...(args.ignoredReplicaDocuments ?? []), ...ignoredReplicaDocuments],
     acceptedDocumentsBeforeResume:
       (args.acceptedDocumentsBeforeResume ?? 0) + acceptedDocumentCount,
+    stalePartCascades,
+    itemDeclarationChanges,
   };
   return { kind: "done", value: upsertWithCursor(db, finalArgs, canonicalizers) };
 }

@@ -5,6 +5,7 @@
   "threads": [
     {
       "__typename": "Issue",
+      "id": "I_5201_1",
       "number": 1,
       "title": "Catalogue sourdough materials",
       "body": "Add a simple record for sourdough. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -19,6 +20,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_1_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For sourdough, the useful note is: use less water on the next batch.",
             "createdAt": "2021-01-01T14:00:00.000Z",
@@ -31,6 +33,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_2",
       "number": 2,
       "title": "Catalogue balcony herbs materials",
       "body": "Add a simple record for balcony herbs. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -45,6 +48,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_2_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For balcony herbs, the useful note is: keep the terracotta pot for thyme.",
             "createdAt": "2021-01-22T14:00:00.000Z",
@@ -57,6 +61,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_3",
       "number": 3,
       "title": "Catalogue board games materials",
       "body": "Add a simple record for board games. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -71,6 +76,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_3_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For board games, the useful note is: use a pencil tally instead.",
             "createdAt": "2021-02-12T14:00:00.000Z",
@@ -83,6 +89,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_4",
       "number": 4,
       "title": "Catalogue film photography materials",
       "body": "Add a simple record for film photography. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -97,6 +104,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_4_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For film photography, the useful note is: write the frame numbers on the edge.",
             "createdAt": "2021-03-05T14:00:00.000Z",
@@ -109,6 +117,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_5",
       "number": 5,
       "title": "Catalogue bicycle care materials",
       "body": "Add a simple record for bicycle care. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -123,6 +132,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_5_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bicycle care, the useful note is: use an old toothbrush for the cassette.",
             "createdAt": "2021-03-26T14:00:00.000Z",
@@ -135,6 +145,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_6",
       "number": 6,
       "title": "Catalogue pasta night materials",
       "body": "Add a simple record for pasta night. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -149,6 +160,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_6_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For pasta night, the useful note is: reserve a cup of cooking water.",
             "createdAt": "2021-04-17T14:00:00.000Z",
@@ -161,6 +173,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_7",
       "number": 7,
       "title": "Catalogue jigsaw swap materials",
       "body": "Add a simple record for jigsaw swap. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -175,6 +188,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_7_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For jigsaw swap, the useful note is: put a coloured label on each lid.",
             "createdAt": "2021-05-08T14:00:00.000Z",
@@ -187,6 +201,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_8",
       "number": 8,
       "title": "Catalogue bird spotting materials",
       "body": "Add a simple record for bird spotting. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -201,6 +216,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_8_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bird spotting, the useful note is: watch from behind the low wall.",
             "createdAt": "2021-05-29T14:00:00.000Z",
@@ -213,6 +229,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_9",
       "number": 9,
       "title": "Catalogue language practice materials",
       "body": "Add a simple record for language practice. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -227,6 +244,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_9_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For language practice, the useful note is: play the sentence at half speed.",
             "createdAt": "2021-06-19T14:00:00.000Z",
@@ -239,6 +257,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_10",
       "number": 10,
       "title": "Catalogue coffee brewing materials",
       "body": "Add a simple record for coffee brewing. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -253,6 +272,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_10_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For coffee brewing, the useful note is: rinse and flatten it first.",
             "createdAt": "2021-07-10T14:00:00.000Z",
@@ -265,6 +285,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_11",
       "number": 11,
       "title": "Catalogue picnic lunches materials",
       "body": "Add a simple record for picnic lunches. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -279,6 +300,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_11_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For picnic lunches, the useful note is: wrap the lid in a cloth.",
             "createdAt": "2021-08-01T14:00:00.000Z",
@@ -291,6 +313,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_12",
       "number": 12,
       "title": "Catalogue chess puzzles materials",
       "body": "Add a simple record for chess puzzles. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -305,6 +328,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_12_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For chess puzzles, the useful note is: cover the solution before guessing.",
             "createdAt": "2021-08-22T14:00:00.000Z",
@@ -317,6 +341,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_13",
       "number": 13,
       "title": "Catalogue houseplants materials",
       "body": "Add a simple record for houseplants. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -331,6 +356,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_13_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For houseplants, the useful note is: check the soil before watering.",
             "createdAt": "2021-09-12T14:00:00.000Z",
@@ -343,6 +369,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_14",
       "number": 14,
       "title": "Catalogue bread baking materials",
       "body": "Add a simple record for bread baking. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -357,6 +384,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_14_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bread baking, the useful note is: move the tray up one shelf.",
             "createdAt": "2021-10-03T14:00:00.000Z",
@@ -369,6 +397,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_15",
       "number": 15,
       "title": "Catalogue knitting circle materials",
       "body": "Add a simple record for knitting circle. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -383,6 +412,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_15_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For knitting circle, the useful note is: tie the swatch to its label.",
             "createdAt": "2021-10-24T14:00:00.000Z",
@@ -395,6 +425,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_16",
       "number": 16,
       "title": "Catalogue local history materials",
       "body": "Add a simple record for local history. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -409,6 +440,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_16_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For local history, the useful note is: note the map year beside the sketch.",
             "createdAt": "2021-11-15T14:00:00.000Z",
@@ -421,6 +453,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_17",
       "number": 17,
       "title": "Catalogue repair cafe materials",
       "body": "Add a simple record for repair cafe. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -435,6 +468,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_17_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For repair cafe, the useful note is: measure the thread before replacing it.",
             "createdAt": "2021-12-06T14:00:00.000Z",
@@ -447,6 +481,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_18",
       "number": 18,
       "title": "Catalogue bouldering basics materials",
       "body": "Add a simple record for bouldering basics. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -461,6 +496,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_18_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bouldering basics, the useful note is: shorten the loose end.",
             "createdAt": "2021-12-27T14:00:00.000Z",
@@ -473,6 +509,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_19",
       "number": 19,
       "title": "Catalogue quiz night materials",
       "body": "Add a simple record for quiz night. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -487,6 +524,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_19_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For quiz night, the useful note is: write it at the top of every page.",
             "createdAt": "2022-01-17T14:00:00.000Z",
@@ -499,6 +537,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_20",
       "number": 20,
       "title": "Catalogue drawing practice materials",
       "body": "Add a simple record for drawing practice. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -513,6 +552,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_20_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For drawing practice, the useful note is: rest a spare sheet under the hand.",
             "createdAt": "2022-02-08T14:00:00.000Z",
@@ -525,6 +565,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_21",
       "number": 21,
       "title": "Catalogue secondhand books materials",
       "body": "Add a simple record for secondhand books. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -539,6 +580,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_21_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For secondhand books, the useful note is: photograph the missing reference first.",
             "createdAt": "2022-03-01T14:00:00.000Z",
@@ -551,6 +593,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_22",
       "number": 22,
       "title": "Catalogue batch cooking materials",
       "body": "Add a simple record for batch cooking. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -565,6 +608,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_22_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For batch cooking, the useful note is: use the shallow containers.",
             "createdAt": "2022-03-22T14:00:00.000Z",
@@ -577,6 +621,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_23",
       "number": 23,
       "title": "Catalogue sewing repairs materials",
       "body": "Add a simple record for sewing repairs. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -591,6 +636,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_23_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For sewing repairs, the useful note is: try the stronger cotton reel.",
             "createdAt": "2022-04-12T14:00:00.000Z",
@@ -603,6 +649,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_24",
       "number": 24,
       "title": "Catalogue museum sketches materials",
       "body": "Add a simple record for museum sketches. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -617,6 +664,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_24_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For museum sketches, the useful note is: take the small softcover next time.",
             "createdAt": "2022-05-03T14:00:00.000Z",
@@ -629,6 +677,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_25",
       "number": 25,
       "title": "Catalogue window cleaning materials",
       "body": "Add a simple record for window cleaning. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -643,6 +692,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_25_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For window cleaning, the useful note is: use a clean dry corner at the end.",
             "createdAt": "2022-05-25T14:00:00.000Z",
@@ -655,6 +705,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_26",
       "number": 26,
       "title": "Catalogue puzzle evenings materials",
       "body": "Add a simple record for puzzle evenings. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -669,6 +720,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_26_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For puzzle evenings, the useful note is: check the dictionary note.",
             "createdAt": "2022-06-15T14:00:00.000Z",
@@ -681,6 +733,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_27",
       "number": 27,
       "title": "Catalogue community gardening materials",
       "body": "Add a simple record for community gardening. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -695,6 +748,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_27_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For community gardening, the useful note is: set it aside for repair.",
             "createdAt": "2022-07-06T14:00:00.000Z",
@@ -707,6 +761,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_28",
       "number": 28,
       "title": "Catalogue music listening materials",
       "body": "Add a simple record for music listening. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -721,6 +776,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_28_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For music listening, the useful note is: move the chair to the centre.",
             "createdAt": "2022-07-27T14:00:00.000Z",
@@ -733,6 +789,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_29",
       "number": 29,
       "title": "Catalogue badminton materials",
       "body": "Add a simple record for badminton. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -747,6 +804,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_29_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For badminton, the useful note is: keep a spare in the tube.",
             "createdAt": "2022-08-17T14:00:00.000Z",
@@ -759,6 +817,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_30",
       "number": 30,
       "title": "Catalogue paper folding materials",
       "body": "Add a simple record for paper folding. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -773,6 +832,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_30_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For paper folding, the useful note is: use a thinner sheet.",
             "createdAt": "2022-09-08T14:00:00.000Z",
@@ -785,6 +845,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_31",
       "number": 31,
       "title": "Catalogue spice cupboard materials",
       "body": "Add a simple record for spice cupboard. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -799,6 +860,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_31_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For spice cupboard, the useful note is: leave the original packet clipped behind.",
             "createdAt": "2022-09-29T14:00:00.000Z",
@@ -811,6 +873,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_32",
       "number": 32,
       "title": "Catalogue walk planning materials",
       "body": "Add a simple record for walk planning. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -825,6 +888,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_32_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For walk planning, the useful note is: take the paved loop instead.",
             "createdAt": "2022-10-20T14:00:00.000Z",
@@ -837,6 +901,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_33",
       "number": 33,
       "title": "Catalogue home shelving materials",
       "body": "Add a simple record for home shelving. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -851,6 +916,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_33_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For home shelving, the useful note is: mark both holes from the same edge.",
             "createdAt": "2022-11-10T14:00:00.000Z",
@@ -863,6 +929,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_34",
       "number": 34,
       "title": "Catalogue card making materials",
       "body": "Add a simple record for card making. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -877,6 +944,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_34_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For card making, the useful note is: use small dots at the corners.",
             "createdAt": "2022-12-02T14:00:00.000Z",
@@ -889,6 +957,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_35",
       "number": 35,
       "title": "Catalogue table tennis materials",
       "body": "Add a simple record for table tennis. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -903,6 +972,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_35_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For table tennis, the useful note is: carry a second ball.",
             "createdAt": "2022-12-23T14:00:00.000Z",
@@ -915,6 +985,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_36",
       "number": 36,
       "title": "Catalogue soup experiments materials",
       "body": "Add a simple record for soup experiments. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -929,6 +1000,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_36_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For soup experiments, the useful note is: taste before adding seasoning.",
             "createdAt": "2023-01-13T14:00:00.000Z",
@@ -941,6 +1013,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_37",
       "number": 37,
       "title": "Catalogue seed saving materials",
       "body": "Add a simple record for seed saving. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -955,6 +1028,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_37_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For seed saving, the useful note is: add the month to each packet.",
             "createdAt": "2023-02-03T14:00:00.000Z",
@@ -967,6 +1041,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_38",
       "number": 38,
       "title": "Catalogue reusable containers materials",
       "body": "Add a simple record for reusable containers. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -981,6 +1056,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_38_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For reusable containers, the useful note is: keep each pair clipped together.",
             "createdAt": "2023-02-24T14:00:00.000Z",
@@ -993,6 +1069,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_39",
       "number": 39,
       "title": "Catalogue short stories materials",
       "body": "Add a simple record for short stories. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1007,6 +1084,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_39_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For short stories, the useful note is: mark the paragraph where the voice shifts.",
             "createdAt": "2023-03-18T14:00:00.000Z",
@@ -1019,6 +1097,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_40",
       "number": 40,
       "title": "Catalogue model building materials",
       "body": "Add a simple record for model building. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1033,6 +1112,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_40_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For model building, the useful note is: use a tiny drop with a toothpick.",
             "createdAt": "2023-04-08T14:00:00.000Z",
@@ -1045,6 +1125,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_41",
       "number": 41,
       "title": "Catalogue grocery lists materials",
       "body": "Add a simple record for grocery lists. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1059,6 +1140,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_41_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For grocery lists, the useful note is: put the heavy tins in the canvas bag.",
             "createdAt": "2023-04-29T14:00:00.000Z",
@@ -1071,6 +1153,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_42",
       "number": 42,
       "title": "Catalogue parcel collection materials",
       "body": "Add a simple record for parcel collection. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1085,6 +1168,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_42_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For parcel collection, the useful note is: read the branch line rather than the headline.",
             "createdAt": "2023-05-20T14:00:00.000Z",
@@ -1097,6 +1181,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_43",
       "number": 43,
       "title": "Catalogue laundry sorting materials",
       "body": "Add a simple record for laundry sorting. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1111,6 +1196,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_43_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For laundry sorting, the useful note is: use the cooler setting.",
             "createdAt": "2023-06-10T14:00:00.000Z",
@@ -1123,6 +1209,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_44",
       "number": 44,
       "title": "Catalogue family video calls materials",
       "body": "Add a simple record for family video calls. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1137,6 +1224,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_44_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For family video calls, the useful note is: check the permission icon first.",
             "createdAt": "2023-07-02T14:00:00.000Z",
@@ -1149,6 +1237,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_45",
       "number": 45,
       "title": "Catalogue weekly groceries materials",
       "body": "Add a simple record for weekly groceries. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1163,6 +1252,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_45_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For weekly groceries, the useful note is: compare the unit price on the shelf.",
             "createdAt": "2023-07-23T14:00:00.000Z",
@@ -1175,6 +1265,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_46",
       "number": 46,
       "title": "Catalogue recycling rota materials",
       "body": "Add a simple record for recycling rota. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1189,6 +1280,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_46_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For recycling rota, the useful note is: split the large boxes into smaller pieces.",
             "createdAt": "2023-08-13T14:00:00.000Z",
@@ -1201,6 +1293,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_47",
       "number": 47,
       "title": "Catalogue work lunch rota materials",
       "body": "Add a simple record for work lunch rota. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1215,6 +1308,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_47_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For work lunch rota, the useful note is: turn the trays so everyone can read them.",
             "createdAt": "2023-09-03T14:00:00.000Z",
@@ -1227,6 +1321,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_48",
       "number": 48,
       "title": "Catalogue desk ergonomics materials",
       "body": "Add a simple record for desk ergonomics. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1241,6 +1336,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_48_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For desk ergonomics, the useful note is: leave a little slack behind the monitor.",
             "createdAt": "2023-09-24T14:00:00.000Z",
@@ -1253,6 +1349,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_49",
       "number": 49,
       "title": "Catalogue team documentation materials",
       "body": "Add a simple record for team documentation. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1267,6 +1364,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_49_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For team documentation, the useful note is: write the full term at first use.",
             "createdAt": "2023-10-16T14:00:00.000Z",
@@ -1279,6 +1377,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_50",
       "number": 50,
       "title": "Catalogue book club reminders materials",
       "body": "Add a simple record for book club reminders. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1293,6 +1392,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_50_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For book club reminders, the useful note is: include the opening sentence as well.",
             "createdAt": "2023-11-06T14:00:00.000Z",
@@ -1305,6 +1405,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_51",
       "number": 51,
       "title": "Catalogue umbrella repair materials",
       "body": "Add a simple record for umbrella repair. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1319,6 +1420,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_51_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For umbrella repair, the useful note is: dry the mechanism before testing again.",
             "createdAt": "2023-11-27T14:00:00.000Z",
@@ -1331,6 +1433,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_52",
       "number": 52,
       "title": "Catalogue linen cupboard materials",
       "body": "Add a simple record for linen cupboard. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1345,6 +1448,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_52_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For linen cupboard, the useful note is: use a paper band with the size written on it.",
             "createdAt": "2023-12-18T14:00:00.000Z",
@@ -1357,6 +1461,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_53",
       "number": 53,
       "title": "Catalogue neighbour noticeboard materials",
       "body": "Add a simple record for neighbour noticeboard. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1371,6 +1476,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_53_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For neighbour noticeboard, the useful note is: use the existing pins.",
             "createdAt": "2024-01-09T14:00:00.000Z",
@@ -1383,6 +1489,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_54",
       "number": 54,
       "title": "Catalogue shared courtyard materials",
       "body": "Add a simple record for shared courtyard. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1397,6 +1504,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_54_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For shared courtyard, the useful note is: borrow the stiff outdoor brush.",
             "createdAt": "2024-01-30T14:00:00.000Z",
@@ -1409,6 +1517,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_55",
       "number": 55,
       "title": "Catalogue laptop backups materials",
       "body": "Add a simple record for laptop backups. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1423,6 +1532,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_55_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For laptop backups, the useful note is: replace that lead instead of bending it.",
             "createdAt": "2024-02-20T14:00:00.000Z",
@@ -1435,6 +1545,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_56",
       "number": 56,
       "title": "Catalogue train reading materials",
       "body": "Add a simple record for train reading. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1449,6 +1560,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_56_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For train reading, the useful note is: save the issue for offline reading.",
             "createdAt": "2024-03-12T14:00:00.000Z",
@@ -1461,6 +1573,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_57",
       "number": 57,
       "title": "Catalogue lost scarf materials",
       "body": "Add a simple record for lost scarf. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1475,6 +1588,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_57_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For lost scarf, the useful note is: check the coat lining too.",
             "createdAt": "2024-04-02T14:00:00.000Z",
@@ -1487,6 +1601,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_58",
       "number": 58,
       "title": "Catalogue potluck arrangements materials",
       "body": "Add a simple record for potluck arrangements. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1501,6 +1616,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_58_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For potluck arrangements, the useful note is: take a spare from the kitchen.",
             "createdAt": "2024-04-24T14:00:00.000Z",
@@ -1513,6 +1629,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_59",
       "number": 59,
       "title": "Catalogue plant watering rota materials",
       "body": "Add a simple record for plant watering rota. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1527,6 +1644,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_59_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For plant watering rota, the useful note is: tick the card only after watering.",
             "createdAt": "2024-05-15T14:00:00.000Z",
@@ -1539,6 +1657,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_60",
       "number": 60,
       "title": "Catalogue meeting room setup materials",
       "body": "Add a simple record for meeting room setup. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1553,6 +1672,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_60_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For meeting room setup, the useful note is: keep the correct adapter with the cable.",
             "createdAt": "2024-06-05T14:00:00.000Z",
@@ -1565,6 +1685,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_61",
       "number": 61,
       "title": "Catalogue market vegetables materials",
       "body": "Add a simple record for market vegetables. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1579,6 +1700,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_61_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For market vegetables, the useful note is: measure the tray before buying.",
             "createdAt": "2024-06-26T14:00:00.000Z",
@@ -1591,6 +1713,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_62",
       "number": 62,
       "title": "Catalogue spare keys materials",
       "body": "Add a simple record for spare keys. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1605,6 +1728,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_62_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For spare keys, the useful note is: test each one before putting it away.",
             "createdAt": "2024-07-17T14:00:00.000Z",
@@ -1617,6 +1741,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_63",
       "number": 63,
       "title": "Catalogue saturday errands materials",
       "body": "Add a simple record for saturday errands. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1631,6 +1756,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_63_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For saturday errands, the useful note is: hand the book to the desk staff.",
             "createdAt": "2024-08-08T14:00:00.000Z",
@@ -1643,6 +1769,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_64",
       "number": 64,
       "title": "Catalogue handwritten letters materials",
       "body": "Add a simple record for handwritten letters. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1657,6 +1784,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_64_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For handwritten letters, the useful note is: use a lighter sheet for the enclosure.",
             "createdAt": "2024-08-29T14:00:00.000Z",
@@ -1669,6 +1797,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_65",
       "number": 65,
       "title": "Catalogue sourdough materials",
       "body": "Add a simple record for sourdough. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1683,6 +1812,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_65_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For sourdough, the useful note is: use less water on the next batch.",
             "createdAt": "2024-09-19T14:00:00.000Z",
@@ -1695,6 +1825,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_66",
       "number": 66,
       "title": "Catalogue balcony herbs materials",
       "body": "Add a simple record for balcony herbs. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1709,6 +1840,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_66_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For balcony herbs, the useful note is: keep the terracotta pot for thyme.",
             "createdAt": "2024-10-10T14:00:00.000Z",
@@ -1721,6 +1853,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_67",
       "number": 67,
       "title": "Catalogue board games materials",
       "body": "Add a simple record for board games. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1735,6 +1868,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_67_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For board games, the useful note is: use a pencil tally instead.",
             "createdAt": "2024-11-01T14:00:00.000Z",
@@ -1747,6 +1881,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_68",
       "number": 68,
       "title": "Catalogue film photography materials",
       "body": "Add a simple record for film photography. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1761,6 +1896,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_68_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For film photography, the useful note is: write the frame numbers on the edge.",
             "createdAt": "2024-11-22T14:00:00.000Z",
@@ -1773,6 +1909,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_69",
       "number": 69,
       "title": "Catalogue bicycle care materials",
       "body": "Add a simple record for bicycle care. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1787,6 +1924,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_69_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bicycle care, the useful note is: use an old toothbrush for the cassette.",
             "createdAt": "2024-12-13T14:00:00.000Z",
@@ -1799,6 +1937,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_70",
       "number": 70,
       "title": "Catalogue pasta night materials",
       "body": "Add a simple record for pasta night. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1813,6 +1952,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_70_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For pasta night, the useful note is: reserve a cup of cooking water.",
             "createdAt": "2025-01-03T14:00:00.000Z",
@@ -1825,6 +1965,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_71",
       "number": 71,
       "title": "Catalogue jigsaw swap materials",
       "body": "Add a simple record for jigsaw swap. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1839,6 +1980,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_71_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For jigsaw swap, the useful note is: put a coloured label on each lid.",
             "createdAt": "2025-01-24T14:00:00.000Z",
@@ -1851,6 +1993,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_72",
       "number": 72,
       "title": "Catalogue bird spotting materials",
       "body": "Add a simple record for bird spotting. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1865,6 +2008,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_72_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bird spotting, the useful note is: watch from behind the low wall.",
             "createdAt": "2025-02-15T14:00:00.000Z",
@@ -1877,6 +2021,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_73",
       "number": 73,
       "title": "Catalogue language practice materials",
       "body": "Add a simple record for language practice. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1891,6 +2036,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_73_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For language practice, the useful note is: play the sentence at half speed.",
             "createdAt": "2025-03-08T14:00:00.000Z",
@@ -1903,6 +2049,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_74",
       "number": 74,
       "title": "Catalogue coffee brewing materials",
       "body": "Add a simple record for coffee brewing. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1917,6 +2064,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_74_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For coffee brewing, the useful note is: rinse and flatten it first.",
             "createdAt": "2025-03-29T14:00:00.000Z",
@@ -1929,6 +2077,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_75",
       "number": 75,
       "title": "Catalogue picnic lunches materials",
       "body": "Add a simple record for picnic lunches. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1943,6 +2092,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_75_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For picnic lunches, the useful note is: wrap the lid in a cloth.",
             "createdAt": "2025-04-19T14:00:00.000Z",
@@ -1955,6 +2105,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_76",
       "number": 76,
       "title": "Catalogue chess puzzles materials",
       "body": "Add a simple record for chess puzzles. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1969,6 +2120,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_76_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For chess puzzles, the useful note is: cover the solution before guessing.",
             "createdAt": "2025-05-10T14:00:00.000Z",
@@ -1981,6 +2133,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_77",
       "number": 77,
       "title": "Catalogue houseplants materials",
       "body": "Add a simple record for houseplants. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -1995,6 +2148,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_77_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For houseplants, the useful note is: check the soil before watering.",
             "createdAt": "2025-06-01T14:00:00.000Z",
@@ -2007,6 +2161,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_78",
       "number": 78,
       "title": "Catalogue bread baking materials",
       "body": "Add a simple record for bread baking. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2021,6 +2176,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_78_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bread baking, the useful note is: move the tray up one shelf.",
             "createdAt": "2025-06-22T14:00:00.000Z",
@@ -2033,6 +2189,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_79",
       "number": 79,
       "title": "Catalogue knitting circle materials",
       "body": "Add a simple record for knitting circle. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2047,6 +2204,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_79_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For knitting circle, the useful note is: tie the swatch to its label.",
             "createdAt": "2025-07-13T14:00:00.000Z",
@@ -2059,6 +2217,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_80",
       "number": 80,
       "title": "Catalogue local history materials",
       "body": "Add a simple record for local history. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2073,6 +2232,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_80_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For local history, the useful note is: note the map year beside the sketch.",
             "createdAt": "2025-08-03T14:00:00.000Z",
@@ -2085,6 +2245,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_81",
       "number": 81,
       "title": "Catalogue repair cafe materials",
       "body": "Add a simple record for repair cafe. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2099,6 +2260,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_81_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For repair cafe, the useful note is: measure the thread before replacing it.",
             "createdAt": "2025-08-24T14:00:00.000Z",
@@ -2111,6 +2273,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_82",
       "number": 82,
       "title": "Catalogue bouldering basics materials",
       "body": "Add a simple record for bouldering basics. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2125,6 +2288,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_82_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For bouldering basics, the useful note is: shorten the loose end.",
             "createdAt": "2025-09-15T14:00:00.000Z",
@@ -2137,6 +2301,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_83",
       "number": 83,
       "title": "Catalogue quiz night materials",
       "body": "Add a simple record for quiz night. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2151,6 +2316,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_83_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For quiz night, the useful note is: write it at the top of every page.",
             "createdAt": "2025-10-06T14:00:00.000Z",
@@ -2163,6 +2329,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_84",
       "number": 84,
       "title": "Catalogue drawing practice materials",
       "body": "Add a simple record for drawing practice. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2177,6 +2344,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_84_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For drawing practice, the useful note is: rest a spare sheet under the hand.",
             "createdAt": "2025-10-27T14:00:00.000Z",
@@ -2189,6 +2357,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_85",
       "number": 85,
       "title": "Catalogue secondhand books materials",
       "body": "Add a simple record for secondhand books. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2203,6 +2372,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_85_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For secondhand books, the useful note is: photograph the missing reference first.",
             "createdAt": "2025-11-17T14:00:00.000Z",
@@ -2215,6 +2385,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_86",
       "number": 86,
       "title": "Catalogue batch cooking materials",
       "body": "Add a simple record for batch cooking. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2229,6 +2400,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_86_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For batch cooking, the useful note is: use the shallow containers.",
             "createdAt": "2025-12-09T14:00:00.000Z",
@@ -2241,6 +2413,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_87",
       "number": 87,
       "title": "Catalogue sewing repairs materials",
       "body": "Add a simple record for sewing repairs. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2255,6 +2428,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_87_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For sewing repairs, the useful note is: try the stronger cotton reel.",
             "createdAt": "2025-12-30T14:00:00.000Z",
@@ -2267,6 +2441,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_88",
       "number": 88,
       "title": "Catalogue museum sketches materials",
       "body": "Add a simple record for museum sketches. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2281,6 +2456,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_88_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For museum sketches, the useful note is: take the small softcover next time.",
             "createdAt": "2026-01-20T14:00:00.000Z",
@@ -2293,6 +2469,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_89",
       "number": 89,
       "title": "Catalogue window cleaning materials",
       "body": "Add a simple record for window cleaning. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2307,6 +2484,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_89_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For window cleaning, the useful note is: use a clean dry corner at the end.",
             "createdAt": "2026-02-10T14:00:00.000Z",
@@ -2319,6 +2497,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_90",
       "number": 90,
       "title": "Catalogue puzzle evenings materials",
       "body": "Add a simple record for puzzle evenings. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2333,6 +2512,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_90_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For puzzle evenings, the useful note is: check the dictionary note.",
             "createdAt": "2026-03-03T14:00:00.000Z",
@@ -2345,6 +2525,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_91",
       "number": 91,
       "title": "Catalogue community gardening materials",
       "body": "Add a simple record for community gardening. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2359,6 +2540,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_91_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For community gardening, the useful note is: set it aside for repair.",
             "createdAt": "2026-03-25T14:00:00.000Z",
@@ -2371,6 +2553,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_92",
       "number": 92,
       "title": "Catalogue music listening materials",
       "body": "Add a simple record for music listening. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2385,6 +2568,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_92_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For music listening, the useful note is: move the chair to the centre.",
             "createdAt": "2026-04-15T14:00:00.000Z",
@@ -2397,6 +2581,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_93",
       "number": 93,
       "title": "Catalogue badminton materials",
       "body": "Add a simple record for badminton. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2411,6 +2596,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_93_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For badminton, the useful note is: keep a spare in the tube.",
             "createdAt": "2026-05-06T14:00:00.000Z",
@@ -2423,6 +2609,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_94",
       "number": 94,
       "title": "Catalogue paper folding materials",
       "body": "Add a simple record for paper folding. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2437,6 +2624,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_94_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For paper folding, the useful note is: use a thinner sheet.",
             "createdAt": "2026-05-27T14:00:00.000Z",
@@ -2449,6 +2637,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_95",
       "number": 95,
       "title": "Catalogue spice cupboard materials",
       "body": "Add a simple record for spice cupboard. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2463,6 +2652,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_95_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For spice cupboard, the useful note is: leave the original packet clipped behind.",
             "createdAt": "2026-06-17T14:00:00.000Z",
@@ -2475,6 +2665,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_96",
       "number": 96,
       "title": "Catalogue walk planning materials",
       "body": "Add a simple record for walk planning. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2489,6 +2680,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_96_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For walk planning, the useful note is: take the paved loop instead.",
             "createdAt": "2026-07-09T14:00:00.000Z",
@@ -2501,6 +2693,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_97",
       "number": 97,
       "title": "Catalogue home shelving materials",
       "body": "Add a simple record for home shelving. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2515,6 +2708,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_97_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For home shelving, the useful note is: mark both holes from the same edge.",
             "createdAt": "2026-07-30T14:00:00.000Z",
@@ -2527,6 +2721,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_98",
       "number": 98,
       "title": "Catalogue card making materials",
       "body": "Add a simple record for card making. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2541,6 +2736,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_98_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For card making, the useful note is: use small dots at the corners.",
             "createdAt": "2026-08-20T14:00:00.000Z",
@@ -2553,6 +2749,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_99",
       "number": 99,
       "title": "Catalogue table tennis materials",
       "body": "Add a simple record for table tennis. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2567,6 +2764,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_99_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For table tennis, the useful note is: carry a second ball.",
             "createdAt": "2026-09-10T14:00:00.000Z",
@@ -2579,6 +2777,7 @@
     },
     {
       "__typename": "Issue",
+      "id": "I_5201_100",
       "number": 100,
       "title": "Catalogue soup experiments materials",
       "body": "Add a simple record for soup experiments. Required fields: storage box, quantity, condition and a short handling note. The first sketch omitted the condition field.",
@@ -2593,6 +2792,7 @@
       "comments": {
         "nodes": [
           {
+            "id": "IC_5201_100_1",
             "author": { "login": "fictional-sacha" },
             "body": "I added the condition field. For soup experiments, the useful note is: taste before adding seasoning.",
             "createdAt": "2026-10-02T14:00:00.000Z",

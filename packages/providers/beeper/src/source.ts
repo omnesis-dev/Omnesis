@@ -16,7 +16,11 @@
  * inside that window whose activity has not moved since the previous cycle are
  * skipped; every other chat above the floor is read, and its UTC days from the
  * floor's day onward are rendered whole, so a day that gained a message is
- * re-emitted complete. An account's watermark moves only when its walk has
+ * re-emitted complete: every document of it, when the day is long enough to
+ * continue past one. The gateway removes the documents a day no longer needs
+ * once it has shrunk; a day that renders nothing any more writes no document
+ * for the gateway to learn that from, so the source names its documents as
+ * deleted itself (see below). An account's watermark moves only when its walk has
  * read every chat it listed, and only while Beeper reports the account
  * connected.
  *
@@ -27,11 +31,15 @@
  * not used.
  *
  * Deliberately not done, and why:
- *  - No snapshot and no deletions. Beeper holds a window of each network's
- *    history, not an archive, and that window differs per network and per
- *    install; reporting an absence from it would delete documents whose
- *    messages still exist on the network. A message Beeper marks deleted is
- *    left out the next time its day is rendered.
+ *  - No snapshot, and no deletion inferred from an absence. Beeper holds a
+ *    window of each network's history, not an archive, and that window
+ *    differs per network and per install; reporting an absence from it would
+ *    delete documents whose messages still exist on the network. A message
+ *    Beeper marks deleted is left out the next time its day is rendered. The
+ *    one deletion reported is a day Beeper still lists, whole, with a message
+ *    marked deleted and nothing left to render: every document of that day is
+ *    named, the later ones from the count the cursor keeps for a day written
+ *    as more than one.
  *  - Edits, reactions and deletions that leave a chat's last activity where it
  *    was are picked up the next time the chat has activity, or on a resync.
  *  - Attachment files are not downloaded; a message carries each attachment's
@@ -42,14 +50,15 @@
 
 import { createLogger } from "@omnesis/core";
 import { applyDataCutoff, syncPage } from "@omnesis/source-sdk";
-import { SyncError } from "@omnesis/types";
-import { normalizeChat } from "./normalizer.js";
+import { SyncError, continuationExternalIds } from "@omnesis/types";
+import { emptiedDays, normalizeChat } from "./normalizer.js";
 import {
   DAY_MS,
   DEFAULT_HISTORY_DAYS,
   DEFAULT_TUNING,
   HEALTHY_ACCOUNT_STATES,
   LATE_ARRIVAL_WINDOW_MS,
+  chatDayExternalId,
   utcDay,
   utcDayStart,
 } from "./types.js";
@@ -136,9 +145,10 @@ export class BeeperSource {
 
     const walk = pass.walk;
     if (walk.pending.length > 0) {
-      const docs = await this.readPending(pass, walk, signal);
+      const { docs, deleted } = await this.readPending(cur, pass, walk, signal);
       return syncPage(applyDataCutoff(docs, this.cutoffDate(), log, "chat-days"), cur, {
         hasMore: true,
+        ...(deleted.length > 0 ? { deletedExternalIds: deleted } : {}),
       });
     }
 
@@ -163,6 +173,7 @@ export class BeeperSource {
           recent: Object.fromEntries(
             Object.entries({ ...before?.recent, ...walk.seen }).filter(([, at]) => at > keepAfter),
           ),
+          ...(before?.split ? { split: before.split } : {}),
         },
       };
     }
@@ -259,16 +270,23 @@ export class BeeperSource {
     walk.listCursor = page.oldestCursor;
   }
 
-  /** Read the next few queued chats and render their days from the floor's day on. */
+  /**
+   * Read the next few queued chats and render their days from the floor's day
+   * on. Also names the documents of every day among them that Beeper lists
+   * with a deleted message and nothing left to render.
+   */
   private async readPending(
+    cur: BeeperCursor,
     pass: BeeperPass,
     walk: BeeperWalk,
     signal: AbortSignal | undefined,
-  ): Promise<DocumentInput[]> {
+  ): Promise<{ docs: DocumentInput[]; deleted: string[] }> {
     if (!this.accounts) await this.loadAccounts(signal);
     const batch = walk.pending.slice(0, this.tuning.chatsPerCall);
     const fromDay = utcDay(walk.floor);
     const docs: DocumentInput[] = [];
+    const deleted: string[] = [];
+    const split: Record<string, number> = { ...cur.accounts?.[walk.account]?.split };
     let skipped = 0;
     let truncated = 0;
     const seen: Record<string, number> = {};
@@ -284,19 +302,31 @@ export class BeeperSource {
       skipped += read.skipped;
       if (read.truncated) truncated++;
       try {
-        docs.push(
-          ...normalizeChat(
-            chat,
-            read.messages,
-            {
-              providerId: this.opts.providerId,
-              sourceId: this.opts.sourceId,
-              account: this.accounts?.get(chat.accountID),
-              phoneRegion: this.opts.phoneRegion,
-            },
-            read.fromDay,
-          ),
+        const rendered = normalizeChat(
+          chat,
+          read.messages,
+          {
+            providerId: this.opts.providerId,
+            sourceId: this.opts.sourceId,
+            account: this.accounts?.get(chat.accountID),
+            phoneRegion: this.opts.phoneRegion,
+          },
+          read.fromDay,
         );
+        // A message that could not be read may be the one that still renders,
+        // so a day is only called empty when every message of the chat parsed.
+        const emptied = read.skipped === 0 ? emptiedDays(read.messages, read.fromDay) : [];
+        docs.push(...rendered);
+        for (const doc of rendered) {
+          // Only a day written as more than one document is remembered.
+          if (!doc.continuation || doc.continuation.parts === 1) delete split[doc.externalId];
+          else if (doc.continuation.part === 1) split[doc.continuation.of] = doc.continuation.parts;
+        }
+        for (const day of emptied) {
+          const base = chatDayExternalId(chat.id, day);
+          deleted.push(...continuationExternalIds(base, split[base] ?? 1));
+          delete split[base];
+        }
         seen[ref.chatId] = ref.activityAt;
       } catch (err) {
         skipped++;
@@ -308,10 +338,19 @@ export class BeeperSource {
     // leaves the cursor exactly as it was handed in.
     walk.pending.splice(0, batch.length);
     for (const [chatId, activity] of Object.entries(seen)) remember(walk, chatId, activity);
+    const state = cur.accounts?.[walk.account];
+    if (Object.keys(split).length > 0) {
+      cur.accounts = { ...cur.accounts, [walk.account]: { ...state, split } };
+    } else if (state?.split) {
+      const { split: _none, ...rest } = state;
+      cur.accounts = { ...cur.accounts, [walk.account]: rest };
+    }
     pass.skipped += skipped;
     pass.truncated += truncated;
     if (docs.length > 0) log.info(`Read ${batch.length} chats → ${docs.length} chat-day documents`);
-    return docs;
+    if (deleted.length > 0)
+      log.info(`Named ${deleted.length} documents of emptied chat-days deleted`);
+    return { docs, deleted };
   }
 
   /**

@@ -49,7 +49,7 @@
     "ended": "fired"
   },
   "backtest": {
-    "events": 1208,
+    "events": 1220,
     "days": 90,
     "firings": 0,
     "reachByNode": { "alice_chats": 22, "alice_email": 24 },

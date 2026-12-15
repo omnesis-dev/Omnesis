@@ -2719,6 +2719,18 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           appears; an exact literal condition fires only once for that document.
         </p>
         <p>
+          Chat sources keep one document per chat per day, sent again whole each time a message
+          arrives. A condition about a message, such as “when Maya messages me” or “when someone
+          mentions me in a group”, is therefore asked of the message, not of the day: a source that
+          describes each message inside its document (see
+          <a href="sources">Available sources</a>) gives the journal one event per message, and a
+          watch can filter on who wrote it, whether it mentions you, whether it replies to something
+          you wrote, and what its own words say. Each matching message fires on its own, so the
+          second and third of a day are not lost behind the first, and the firing carries the
+          message's own time. The same holds for the other things such a source describes one by
+          one: a call in a day's call log, a comment in a thread, a turn of a coding session.
+        </p>
+        <p>
           A firing is always recorded, with a trace of which node did what and why. Whether it goes
           anywhere is a separate, per-watch decision: a watch with no delivery is a row and a trace
           and nothing else. That default is deliberate. It lets you run a watch in the background
@@ -3019,6 +3031,29 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
                 </td>
               </tr>
               <tr>
+                <td><code>source.document_item</code></td>
+                <td>
+                  One message, call, comment, note or turn inside a document, on a source that
+                  describes them; naming any other source is a validation error. Beside the document
+                  filters, which describe the document the item sits in, it takes
+                  <code>changes</code> (<code>added</code> by default; add <code>edited</code> to
+                  look again at a reworded item), <code>author</code> (<code>person</code> ids,
+                  <code>isSelf</code>, or both), <code>flags</code> with <code>required</code> and
+                  <code>forbidden</code> lists (<code>fromSelf</code>, <code>mentionsSelf</code>,
+                  <code>repliesToSelf</code>, <code>automated</code>, <code>edited</code>,
+                  <code>system</code>) and <code>replyTo</code> (<code>self</code> or
+                  <code>any</code>). A source says which of these it can answer: an author
+                  condition, a reply condition or a flag it does not provide is refused. Its
+                  <code>recall</code> and <code>judge</code> are written as on a document node and
+                  read the item's own words; the judge also sees the item it answers and a few items
+                  before it, marked as context that may explain the words but not decide the answer.
+                  One item fires a node at most once. Expressions read <code>$e.item.id</code>,
+                  <code>$e.item.at</code>, <code>$e.item.flags</code>,
+                  <code>$e.item.author.personId</code> and <code>$e.item.parent.itemId</code>, and
+                  the document's fields as on a document node.
+                </td>
+              </tr>
+              <tr>
                 <td><code>source.analytics_row</code></td>
                 <td>
                   A row in an analytics table, <code>inserted</code> (a key the journal has not seen
@@ -3223,6 +3258,35 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           <code>omnesis watch restamp</code> to re-validate every watch and resume the ones that
           still hold; a watch you or its agent paused on purpose stays paused. This happens when the
           new data arrives, which can be hours or days after an update.
+        </p>
+        <p>
+          <strong>History never fires an item watch.</strong> The gateway always records which
+          messages a document holds, but announces one as new only when it is news. For each account
+          (and each device of an account on several), the gateway keeps the moment its messages
+          count as live from: when the gateway first heard from it or, for an account connected
+          before an update, the last time it stored anything of the account before the update. A
+          message written before that moment is history however it arrives: a first sync, a resync,
+          an import or a re-send after an update announces none of it, whatever the source says it
+          is doing. A message written after that moment is new, even when it arrives in the middle
+          of a long history import. The moment is kept when an account is removed and added back, or
+          resynced from scratch. After an update, a watch hears the messages written from then on
+          and none from before, with no resync: on the first reading of a document the gateway
+          already held, a message counts as new only when it was written after the gateway last
+          stored that document. Both comparisons are exact, so a message written just before such a
+          moment and delivered just after it is recorded without waking a watch. Any message written
+          more than seven days before it arrived is recorded in silence too, so a phone that was
+          offline for more than a week delivers what it missed without waking a watch.
+        </p>
+        <p>
+          <strong>Existing watches are recompiled automatically.</strong> A watch compiled from a
+          sentence before its source described messages one by one asks its question of the whole
+          day. Once the source does, the gateway compiles each such watch again from its own
+          request, in the background and one at a time. The stored definition keeps running until
+          the replacement validates, reads messages one by one and leaves what a wake may carry
+          unchanged; otherwise the watch stays as it was. The watch keeps its id, name, status,
+          delivery, firings and place in the journal, and each swap is kept as a revision of the
+          definition. Each watch is attempted once for a given set of source descriptions, and a
+          watch you wrote by hand has no request to compile from and is left alone.
         </p>
         <p>
           A gateway that is stopping refuses new compiles with a 503 and gives running ones a short
@@ -3830,8 +3894,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           In the portal, <strong>Watches</strong> lists what waits for your decision first, then
           every watch, newest first; a watch's page shows its firings, its delivery settings and the
           compile that produced it. Each firing names the document it matched, when Omnesis saw the
-          change that matched, and what the watch looks for, with a
-          <strong>Technical trace</strong> link into Debug for the full path.
+          change that matched, and what the watch looks for; a firing on a message names the
+          message, with its author and the opening of its words, and links to it inside its
+          document. Its notification leads with that message's author, time and opening words. Each
+          firing has a <strong>Technical trace</strong> link into Debug for the full path.
           <strong>Debug → Watch runtime</strong> draws one watch as a graph, shows what each
           stateful node is holding per key and every armed timer, and lights up the path an event
           took, including the times the watch looked and did not fire. It is read-only; actions stay

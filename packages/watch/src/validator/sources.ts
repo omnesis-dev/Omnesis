@@ -19,7 +19,12 @@ import { normalizeForMatch, type LexicalArm } from "../runtime/lexical.js";
 import { compileWatchPattern, MAX_PATTERNS_PER_ARM } from "../runtime/pattern.js";
 import { analyzeSql } from "./sql.js";
 import { sourceIdsOf, type ValidationContext } from "./context.js";
-import type { WatchNode } from "../dsl/schema.js";
+import type {
+  DocumentEventNode,
+  DocumentItemNode,
+  DocumentSourceNode,
+  WatchNode,
+} from "../dsl/schema.js";
 import type { SourceOntology } from "../ontology/snapshot.js";
 
 /**
@@ -91,38 +96,9 @@ export class SourceChecker {
     return declared;
   }
 
-  checkDocumentEventSource(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
-    path: string,
-  ): void {
+  checkDocumentEventSource(node: DocumentEventNode, path: string): void {
     const sourceIds = sourceIdsOf(node);
-
-    for (const [i, sourceId] of sourceIds.entries()) {
-      if (this.ctx.ontology.source(sourceId)) continue;
-      const where =
-        typeof node.filter.source === "string"
-          ? `${path}/filter/source`
-          : `${path}/filter/source/${i}`;
-      // Two absences, and the answers owed could not be further apart. A
-      // source nothing knows about wants a connector. One the install already
-      // has, whose documents are already searchable, wants nothing added at
-      // all — it publishes no document-event profile, so there is no event
-      // shape for a watch to name, and telling its owner to go and connect it
-      // sends them looking for something they are already running.
-      if (this.ctx.ontology.unwatchable(sourceId)) {
-        this.ctx.diag.error(
-          "SOURCE_NOT_WATCHABLE",
-          where,
-          `Source '${sourceId}' is connected and indexed, but publishes no document-event profile, so nothing can watch its events.`,
-          { sourceId, known: this.ctx.ontology.sourceIds() },
-        );
-        continue;
-      }
-      this.ctx.diag.error("SOURCE_UNKNOWN", where, `No source '${sourceId}' in the ontology.`, {
-        sourceId,
-        known: this.ctx.ontology.sourceIds(),
-      });
-    }
+    this.checkSourcesExist(node, sourceIds, path);
 
     // A deleted document is described by what it last looked like and nothing
     // more: its row and its index are gone by the time the event is journaled.
@@ -167,6 +143,164 @@ export class SourceChecker {
       });
     }
 
+    this.checkDocumentFilter(node, sourceIds, path);
+    if (node.recall) this.checkRecall(node, sourceIds, path);
+  }
+
+  /**
+   * A node that fires on one item of a document.
+   *
+   * Valid only where every source it names declares items, and each item-level
+   * predicate only where every one of them declares the fact it reads: a
+   * predicate over something a source never states is a condition that can
+   * never match, which is a watch that never fires and never says why.
+   */
+  checkDocumentItemSource(node: DocumentItemNode, path: string): void {
+    const sourceIds = sourceIdsOf(node);
+    this.checkSourcesExist(node, sourceIds, path);
+    this.checkDocumentFilter(node, sourceIds, path);
+
+    const filter = node.filter;
+    const author = filter.author;
+    if (author !== undefined) {
+      if (author.person === undefined && author.isSelf === undefined) {
+        this.ctx.diag.error(
+          "ITEM_AUTHOR_UNBOUND",
+          `${path}/filter/author`,
+          `An author predicate must name a person or an isSelf stance; an empty one says nothing.`,
+        );
+      }
+      const named = author.person === undefined ? [] : [author.person].flat();
+      named.forEach((personId, i) => {
+        const personPath =
+          typeof author.person === "string"
+            ? `${path}/filter/author/person`
+            : `${path}/filter/author/person/${i}`;
+        this.checkPersonReference(personId, personPath);
+        if (author.isSelf === undefined) return;
+        const person = this.ctx.ontology.person(
+          this.ctx.ontology.canonicalPersonId(personId) ?? personId,
+        );
+        if (person === undefined || person.isSelf === author.isSelf) return;
+        this.ctx.diag.error(
+          "ITEM_PREDICATE_CONTRADICTION",
+          personPath,
+          `Person '${personId}' ${person.isSelf ? "is" : "is not"} the owner, so an author who is that person and has isSelf ${String(author.isSelf)} cannot exist.`,
+          { personId, isSelf: author.isSelf },
+        );
+      });
+    }
+
+    const required = filter.flags?.required ?? [];
+    const forbidden = filter.flags?.forbidden ?? [];
+    for (const [i, flag] of required.entries()) {
+      if (!forbidden.includes(flag)) continue;
+      this.ctx.diag.error(
+        "ITEM_PREDICATE_CONTRADICTION",
+        `${path}/filter/flags/required/${i}`,
+        `Flag '${flag}' is both required and forbidden, so no item can match.`,
+        { flag },
+      );
+    }
+    if (author?.isSelf !== undefined) {
+      const contradicted = author.isSelf ? forbidden : required;
+      const at = contradicted.indexOf("fromSelf");
+      if (at !== -1) {
+        this.ctx.diag.error(
+          "ITEM_PREDICATE_CONTRADICTION",
+          `${path}/filter/flags/${author.isSelf ? "forbidden" : "required"}/${at}`,
+          `The author predicate says the owner ${author.isSelf ? "wrote" : "did not write"} the item and the flags say the opposite, so no item can match.`,
+          { flag: "fromSelf", isSelf: author.isSelf },
+        );
+      }
+    }
+
+    for (const sourceId of sourceIds) {
+      const source = this.ctx.ontology.source(sourceId);
+      if (!source) continue;
+      const items = source.profile.items;
+      if (items === undefined) {
+        this.ctx.diag.error(
+          "ITEM_SOURCE_WITHOUT_ITEMS",
+          `${path}/filter/source`,
+          `'${sourceId}' does not declare items, so there is no single item of its documents to watch. Use source.document_event for a condition about the document as a whole.`,
+          { sourceId },
+        );
+        continue;
+      }
+      if (author !== undefined && !items.authored) {
+        this.ctx.diag.error(
+          "ITEM_AUTHOR_UNDECLARED",
+          `${path}/filter/author`,
+          `'${sourceId}' does not say who wrote each ${items.noun}, so an author condition can never match.`,
+          { sourceId, noun: items.noun },
+        );
+      }
+      if (filter.replyTo !== undefined && !items.threaded) {
+        this.ctx.diag.error(
+          "ITEM_REPLY_UNDECLARED",
+          `${path}/filter/replyTo`,
+          `'${sourceId}' does not say which ${items.noun} a ${items.noun} answers, so a replyTo condition can never match.`,
+          { sourceId, noun: items.noun },
+        );
+      }
+      const declared: readonly string[] = items.flags;
+      for (const kind of ["required", "forbidden"] as const) {
+        for (const [i, flag] of (filter.flags?.[kind] ?? []).entries()) {
+          if (declared.includes(flag)) continue;
+          this.ctx.diag.error(
+            "ITEM_FLAG_UNDECLARED",
+            `${path}/filter/flags/${kind}/${i}`,
+            `'${sourceId}' never sets the '${flag}' flag on a ${items.noun}, so this condition ${kind === "required" ? "can never match" : "excludes nothing"}.`,
+            { sourceId, flag, declared: [...declared] },
+          );
+        }
+      }
+    }
+
+    if (node.recall) this.checkRecall(node, sourceIds, path);
+  }
+
+  /** Every source a filter names has to be one a watch can name. */
+  private checkSourcesExist(
+    node: DocumentSourceNode,
+    sourceIds: readonly string[],
+    path: string,
+  ): void {
+    for (const [i, sourceId] of sourceIds.entries()) {
+      if (this.ctx.ontology.source(sourceId)) continue;
+      const where =
+        typeof node.filter.source === "string"
+          ? `${path}/filter/source`
+          : `${path}/filter/source/${i}`;
+      // Two absences, and the answers owed could not be further apart. A
+      // source nothing knows about wants a connector. One the install already
+      // has, whose documents are already searchable, wants nothing added at
+      // all — it publishes no document-event profile, so there is no event
+      // shape for a watch to name, and telling its owner to go and connect it
+      // sends them looking for something they are already running.
+      if (this.ctx.ontology.unwatchable(sourceId)) {
+        this.ctx.diag.error(
+          "SOURCE_NOT_WATCHABLE",
+          where,
+          `Source '${sourceId}' is connected and indexed, but publishes no document-event profile, so nothing can watch its events.`,
+          { sourceId, known: this.ctx.ontology.sourceIds() },
+        );
+        continue;
+      }
+      this.ctx.diag.error("SOURCE_UNKNOWN", where, `No source '${sourceId}' in the ontology.`, {
+        sourceId,
+        known: this.ctx.ontology.sourceIds(),
+      });
+    }
+  }
+
+  /** The document-level predicates: type, metadata and people. */
+  private checkDocumentFilter(
+    node: DocumentSourceNode,
+    sourceIds: readonly string[],
+    path: string,
+  ): void {
     const declaredTypes = this.declaredAcrossSources(sourceIds, (s) => s.profile.documentTypes);
     if (node.filter.documentType !== undefined && declaredTypes !== null) {
       const wanted =
@@ -216,17 +350,9 @@ export class SourceChecker {
         );
       }
     });
-
-    if (node.recall) {
-      this.checkRecall(node, sourceIds, path);
-    }
   }
 
-  checkRecall(
-    node: Extract<WatchNode, { type: "source.document_event" }>,
-    sourceIds: readonly string[],
-    path: string,
-  ): void {
+  checkRecall(node: DocumentSourceNode, sourceIds: readonly string[], path: string): void {
     const recall = node.recall!;
 
     // Only semantic recall requires the indexing clock. Lexical conditions

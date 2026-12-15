@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { buildAttachmentDocument } from "@omnesis/core";
+import { buildAttachmentDocuments } from "@omnesis/core";
 import { ProviderId, SourceId, personIdentifiers } from "@omnesis/types";
 import { WHATSAPP_CHAT_FIELD, listWhatsAppChats } from "./chat-list.js";
 import { normalizeDayChat } from "./normalizer.js";
@@ -252,12 +252,12 @@ describe("the chat a stored conversation belongs to", () => {
     expect(chatOf(OLD_ATTACHMENT)).toBeUndefined();
     expect(OLD_ATTACHMENT.metadata.extra?.parentExternalId).toBe(OLD_GROUP_DAY.externalId);
 
-    const attachment = buildAttachmentDocument(
+    const attachment = buildAttachmentDocuments(
       today.group,
       "booking.pdf",
       { text: "Booking confirmation", truncated: false },
       { mimeType: "application/pdf", sizeBytes: 1024 },
-    );
+    )[0]!;
     expect(chatOf(attachment)).toBeUndefined();
     expect(attachment.metadata.extra?.parentExternalId).toBe(today.group.externalId);
     expect(attachment.metadata.documentType).toBe("attachment");

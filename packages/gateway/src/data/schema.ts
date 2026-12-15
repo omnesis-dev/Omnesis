@@ -72,6 +72,7 @@ import { createReplicaDeletionClaimsTable } from "./repositories/ReplicaDeletion
 import { createDeviceDoctorRunsTable } from "./repositories/DeviceDoctorRunRepository.js";
 import { createAppliedMigrationsTable } from "./keyed-migrations.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
+import { createDocumentItemTables } from "./document-items.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -761,6 +762,7 @@ function runSchemaSetupInTxn(db: Db): void {
     `);
   }
   createDocumentDeletionsTable(db);
+  createDocumentItemTables(db);
   // Schema setup precedes migrations on an upgrade, so the column the counts
   // are kept from may not be there yet; the migration that adds it creates
   // them, filled from the documents already stored.

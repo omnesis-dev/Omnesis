@@ -55,7 +55,7 @@ export default defineSource({
   readsAttachments: true,
   icon: maildirIcon,
   contract: {
-    outputRevision: 1,
+    outputRevision: 2,
     // The host resolves the stored cursor against this before `sync` runs.
     state: maildirStateSpec,
     apiVersion: 2,

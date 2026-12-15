@@ -22,6 +22,22 @@ const sessionSchema = z
     project: z.string().optional(),
     /** A directory the session had moved to by the time it answered. */
     movedTo: z.string().optional(),
+    /** Later exchanges of the same session, in the order they were written. */
+    followUps: z
+      .array(
+        z
+          .object({
+            at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+            prompt: z.string().min(1),
+            answer: z.string().min(1),
+            /**
+             * The exchange before this one was rolled back before this prompt was sent.
+             */
+            rewindsPrevious: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export type SessionFixture = z.infer<typeof sessionSchema>;
@@ -55,6 +71,32 @@ export function sessionRecords(session: SessionFixture): Record<string, unknown>
         content: [{ type: "output_text", text: session.answer }],
       },
     },
+    ...(session.followUps ?? []).flatMap((exchange) => [
+      ...(exchange.rewindsPrevious
+        ? [
+            {
+              type: "event_msg",
+              timestamp: exchange.at,
+              payload: { type: "thread_rolled_back", num_turns: 1 },
+            },
+          ]
+        : []),
+      {
+        type: "event_msg",
+        timestamp: exchange.at,
+        payload: { type: "user_message", message: exchange.prompt },
+      },
+      {
+        type: "response_item",
+        timestamp: exchange.at,
+        payload: {
+          type: "message",
+          role: "assistant",
+          phase: "final_answer",
+          content: [{ type: "output_text", text: exchange.answer }],
+        },
+      },
+    ]),
   ];
 }
 

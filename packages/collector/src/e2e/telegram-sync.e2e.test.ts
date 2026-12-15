@@ -49,6 +49,7 @@ const MAYA_DAY_1 = `${MAYA_ID}:2026-03-10`;
 const MAYA_DAY_2 = `${MAYA_ID}:2026-03-11`;
 const CLUB_DAY = "-1001500000001:2026-03-10";
 const CREW_DAY = "-4001500001:2026-03-12";
+const HARBOR_DAYS = ["2026-03-14", "2026-03-15", "2026-03-16"].map((day) => `-4001500002:${day}`);
 const SAVED_DAY = `${SELF_ID}:2026-03-12`;
 const CHANNEL_DAY = "-1001500000002:2026-03-12";
 const FORUM_DAY = "-1001500000003:2026-03-13";
@@ -156,7 +157,9 @@ describe("Telegram wraps-real: day documents, live edits and deletions, self ide
       .map((r) => r.external_id)
       .filter((id) => !id.includes("/att/"))
       .sort();
-    expect(ids).toEqual([CLUB_DAY, CREW_DAY, FORUM_DAY, MAYA_DAY_1, MAYA_DAY_2, SAVED_DAY].sort());
+    expect(ids).toEqual(
+      [CLUB_DAY, CREW_DAY, ...HARBOR_DAYS, FORUM_DAY, MAYA_DAY_1, MAYA_DAY_2, SAVED_DAY].sort(),
+    );
     expect(doc(CHANNEL_DAY)).toBeUndefined();
 
     const maya = doc(MAYA_DAY_1)!;

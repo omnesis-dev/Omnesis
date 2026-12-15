@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import type { ProviderId, SourceId } from "./ids.js";
+import type { DocumentContinuation, DocumentItems } from "./document-items.js";
 
 /**
  * Canonical document-type values used across the codebase. Kept as a
@@ -693,4 +694,12 @@ export interface DocumentInput {
    * a gapped one stops being swept rather than being deleted.
    */
   partitionKey?: string;
+  /**
+   * The separately authored pieces of `content`, when the source declares
+   * them. Omitted means the source says nothing about items: a gateway keeps
+   * what it holds for an unchanged body and drops it for a changed one.
+   */
+  items?: DocumentItems;
+  /** Set when this document is one part of something split across several. */
+  continuation?: DocumentContinuation;
 }

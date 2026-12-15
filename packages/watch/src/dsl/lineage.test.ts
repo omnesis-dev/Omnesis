@@ -200,6 +200,29 @@ describe("document lineage", () => {
     expect(lineage.get(SINK_LINEAGE_KEY)?.has("which")).toBe(true);
   });
 
+  it("marks the document an item sits in, and not the item's own id", () => {
+    // An item event's `docId` is a document as surely as a document event's
+    // is. The item's id is the source's own string and names no document.
+    const item = (output_map?: Record<string, string>) => ({
+      id: "msg",
+      type: "source.document_item",
+      filter: { source: "chat:someone@example.com" },
+      ...(output_map ? { output_map } : {}),
+    });
+
+    const mapped = lineageOf(
+      [item({ doc: "$e.docId", message: "$e.item.id", parent: "$e.item.parent.docId" })],
+      { evidence: "$n.msg.doc", which: "$n.msg.message" },
+      "msg",
+    );
+    expect([...(mapped.get("msg") ?? [])]).toEqual(["doc"]);
+    expect([...(mapped.get(SINK_LINEAGE_KEY) ?? [])]).toEqual(["evidence"]);
+
+    const forwarded = lineageOf([item()], { which: "$n.msg.docId" }, "msg");
+    expect(forwarded.get("msg")?.has("docId")).toBe(true);
+    expect(forwarded.get(SINK_LINEAGE_KEY)?.has("which")).toBe(true);
+  });
+
   it("marks nothing native on a source that carries no document", () => {
     // An analytics row's columns arrive under `$e.row.*` and none of them is a
     // document; projecting the event wholesale must not invent one.

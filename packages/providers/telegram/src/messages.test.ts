@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectUnchangedUpstreamIsNoOp } from "@omnesis/source-sdk/testing";
-import { SyncError } from "@omnesis/types";
+import { SyncError, documentItemsProblem } from "@omnesis/types";
 import { resolveAttachmentConfig } from "@omnesis/core";
 import {
   DAVID,
@@ -23,6 +23,7 @@ import {
   syncRig,
   type SyncRig,
 } from "./testing/fixtures.js";
+import { MAX_PART_CHARS } from "./normalizer.js";
 import type { TelegramSyncCursor } from "./types.js";
 
 const JAMIE_CHAT = privateChatWith(JAMIE);
@@ -135,6 +136,107 @@ describe("TelegramMessagesSource.sync", () => {
     expect(page.deletedExternalIds.sort()).toEqual([JAMIE_DAY, `${JAMIE_DAY}/att/abc`].sort());
     const next = await r.source.sync(page.cursor);
     expect(next.deletedExternalIds).toEqual([]);
+  });
+
+  describe("a day too long for one document", () => {
+    const PART_2 = `${JAMIE_DAY}#part-2`;
+    const long = (label: string): string => `${label}\n${"x".repeat(MAX_PART_CHARS / 2)}`;
+
+    async function longDayRig(): Promise<{ r: SyncRig; cursor: TelegramSyncCursor }> {
+      const r = await twoChatRig();
+      const boot = await syncAll(r.source, null);
+      r.sim.pushNew(JAMIE_CHAT.id, { text: long("first half"), date: T0 + 3600 });
+      r.sim.pushNew(JAMIE_CHAT.id, { text: long("second half"), date: T0 + 3700 });
+      const grown = await r.source.sync(boot.cursor);
+      expect(grown.documents.map((d) => d.externalId)).toEqual([JAMIE_DAY, PART_2]);
+      expect(grown.deletedExternalIds).toEqual([]);
+      const [first, second] = grown.documents;
+      expect(first!.continuation).toEqual({ of: JAMIE_DAY, part: 1, parts: 2 });
+      expect(second!.continuation).toEqual({ of: JAMIE_DAY, part: 2, parts: 2 });
+      const ids = grown.documents.flatMap((d) => d.items!.items.map((item) => item.id));
+      expect(ids).toEqual([1, 2, 3, 6, 7].map((id) => `${JAMIE.id}:${id}`));
+      for (const doc of grown.documents) {
+        expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      }
+      return { r, cursor: grown.cursor };
+    }
+
+    it("continues in a second document, and removes it when the day fits one again", async () => {
+      const { r, cursor } = await longDayRig();
+      r.sim.pushDelete(JAMIE_CHAT.id, [7]);
+      const shrunk = await r.source.sync(cursor);
+      expect(shrunk.documents.map((d) => d.externalId)).toEqual([JAMIE_DAY]);
+      expect(shrunk.documents[0]!.continuation).toEqual({ of: JAMIE_DAY, part: 1, parts: 1 });
+      expect(shrunk.deletedExternalIds).toEqual([PART_2]);
+      // Accepted: nothing is removed twice.
+      r.sim.pushEdit(JAMIE_CHAT.id, 1, "short", T0 + 7200);
+      const after = await r.source.sync(shrunk.cursor);
+      expect(after.documents.map((d) => d.externalId)).toEqual([JAMIE_DAY]);
+      expect(after.deletedExternalIds).toEqual([]);
+    });
+
+    it("removes the second document again when the page that removed it was not accepted", async () => {
+      const { r, cursor } = await longDayRig();
+      r.sim.pushDelete(JAMIE_CHAT.id, [7]);
+      expect((await r.source.sync(cursor)).deletedExternalIds).toEqual([PART_2]);
+      // The same cursor again: the gateway never took that page.
+      const retry = await r.source.sync(cursor);
+      expect(retry.documents.map((d) => d.externalId)).toEqual([JAMIE_DAY]);
+      expect(retry.deletedExternalIds).toEqual([PART_2]);
+    });
+
+    it("removes every document of a day left empty, after a restart too", async () => {
+      const { r, cursor } = await longDayRig();
+      await r.restart();
+      r.sim.pushDelete(JAMIE_CHAT.id, [1, 2, 3, 6, 7]);
+      const emptied = await syncAll(r.source, cursor);
+      expect(emptied.pages.flatMap((p) => p.documents)).toEqual([]);
+      expect(emptied.pages.flatMap((p) => p.deletedExternalIds).sort()).toEqual(
+        [JAMIE_DAY, PART_2].sort(),
+      );
+    });
+
+    it("removes every document of a day whose chat becomes excluded", async () => {
+      const { r, cursor } = await longDayRig();
+      r.remake({ policy: { includeChannels: false, excludedChats: [String(JAMIE_CHAT.id)] } });
+      const excluded = await syncAll(r.source, cursor);
+      expect(excluded.pages.flatMap((p) => p.deletedExternalIds).sort()).toEqual(
+        [JAMIE_DAY, PART_2].sort(),
+      );
+    });
+
+    it("publishes both documents again on a resync", async () => {
+      const { r, cursor } = await longDayRig();
+      r.source.onResync();
+      const again = await syncAll(r.source, cursor);
+      const docs = latestDocs(again.pages);
+      expect(docs.has(JAMIE_DAY) && docs.has(PART_2)).toBe(true);
+      expect(again.pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+    });
+  });
+
+  it("names a parent once the answered message of an earlier day is archived, and drops it when that goes", async () => {
+    const r = await twoChatRig();
+    const boot = await syncAll(r.source, null);
+    const answer = r.sim.pushNew(JAMIE_CHAT.id, {
+      text: "Friday works",
+      date: T0 + 86_400,
+      replyToId: 2,
+      outgoing: true,
+    });
+    const answered = await r.source.sync(boot.cursor);
+    const item = answered.documents[0]!.items!.items[0]!;
+    expect(item.id).toBe(`${JAMIE.id}:${answer.id}`);
+    expect(item.parent).toEqual({ id: `${JAMIE.id}:2`, externalId: JAMIE_DAY });
+
+    r.sim.pushDelete(JAMIE_CHAT.id, [2]);
+    const orphaned = await r.source.sync(answered.cursor);
+    const days = new Map(orphaned.documents.map((d) => [d.externalId, d]));
+    expect([...days.keys()].sort()).toEqual([JAMIE_DAY, `${JAMIE.id}:2026-03-11`].sort());
+    const again = days.get(`${JAMIE.id}:2026-03-11`)!;
+    expect(again.items!.items[0]!.parent).toBeUndefined();
+    expect(again.content).not.toContain("> _");
+    expect(documentItemsProblem(again.content, again.items)).toBeNull();
   });
 
   it("tombstones every day of a chat that becomes excluded", async () => {

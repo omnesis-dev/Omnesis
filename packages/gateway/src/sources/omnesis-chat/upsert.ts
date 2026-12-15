@@ -163,7 +163,7 @@ export class ConversationUpserter {
  * which writes records inline without going through the debouncer.
  */
 export function buildDocumentInput(record: ConversationRecord): DocumentInput {
-  const { body } = renderConversation(record);
+  const { body, items } = renderConversation(record);
   const contentHash = createHash("sha256").update(body).digest("hex");
   const people: PersonMention[] = [
     // Resolves to the canonical self person at people-resolution time.
@@ -177,6 +177,7 @@ export function buildDocumentInput(record: ConversationRecord): DocumentInput {
     title: record.title || "(untitled)",
     content: body,
     contentHash,
+    items,
     sourceCreatedAt: record.createdAt,
     sourceUpdatedAt: record.updatedAt,
     metadata: {

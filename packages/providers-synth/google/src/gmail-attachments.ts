@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  buildAttachmentDocument,
+  buildAttachmentDocuments,
   deriveAttachmentStableId,
   formatAttachmentMarkers,
   resolveAttachmentConfig,
@@ -108,7 +108,7 @@ export async function mapEmailWithAssets(
     }
     infos.push({ ...base, extracted: true });
     children.push(
-      buildAttachmentDocument(parent, attachment.filename, result, {
+      ...buildAttachmentDocuments(parent, attachment.filename, result, {
         mimeType,
         sizeBytes: size,
         seq,

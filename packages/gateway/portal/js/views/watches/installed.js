@@ -33,6 +33,8 @@ import { SubscriptionApprovalRoute } from "./approval.js";
 import { purgePrivacySubscription, revokePrivacySubscriptionRequest } from "./revoke.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { DocChip } from "../../components/doc-chip.js";
+import { documentsWithoutItems, readWatchFiringItems } from "../../lib/watch-items.js";
+import { WatchFiringItems } from "./firing-items.js";
 import { Loading } from "../../components/loading.js";
 import { plainNavigation } from "../../lib/navigation.js";
 import { navigate } from "../../lib/router.js";
@@ -162,7 +164,9 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
 }
 
 /**
- * The documents the runtime read to decide this firing, each a link to it.
+ * What the runtime read to decide this firing, each a link to it: the items
+ * the firing was about, opened at the item, then the documents no item
+ * already links to.
  *
  * Absent rather than empty for a firing with nothing behind it — a clock
  * reaching a boundary, a row arriving — where a "no documents" line would
@@ -171,9 +175,11 @@ export function InstalledWatchList({ watches, showEmpty = true }) {
  * absence to a reader: neither can be shown anything.
  */
 function firingEvidence(firing) {
-  const documents = Array.isArray(firing.documents) ? firing.documents : [];
-  if (documents.length === 0) return null;
+  const items = readWatchFiringItems(firing.items);
+  const documents = documentsWithoutItems(firing.documents, items);
+  if (items.length === 0 && documents.length === 0) return null;
   return html`<div class="watch-firing-evidence is-flat">
+    <${WatchFiringItems} items=${items} documents=${firing.documents} />
     ${documents.map(
       (document) =>
         html`<${DocChip}
@@ -314,10 +320,16 @@ export function watchPausedByLabel(watch, agentName = null) {
  * change (`noticedAt`, the instant of the update that matched), and what the
  * watch looks for. The runtime keeps no matched phrase, so none is claimed.
  * Null when there is neither a document nor a condition to name.
+ *
+ * A firing about items names no document here: each item's row already
+ * carries its document and the item's own time, which is the time that
+ * matters, and the document's would only sit beside it as a second one.
  */
 export function watchMatchReason(firing, condition = null) {
   if (!firing) return null;
-  const first = Array.isArray(firing.documents) ? firing.documents[0] : null;
+  const first = readWatchFiringItems(firing.items).length === 0 && Array.isArray(firing.documents)
+    ? firing.documents[0]
+    : null;
   const document = typeof first?.title === "string" && first.title.trim() ? first.title.trim() : null;
   const at = watchInstant(firing.noticedAt) ?? watchInstant(firing.firedAt);
   const looksFor = typeof condition === "string" && condition.trim() ? condition.trim() : null;

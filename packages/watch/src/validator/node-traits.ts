@@ -46,6 +46,13 @@ export const NODE_TRAITS: Record<WatchNodeType, NodeTraits> = {
     firedBy: false,
     stateful: false,
   },
+  "source.document_item": {
+    source: true,
+    cancellable: false,
+    collisionModes: [],
+    firedBy: false,
+    stateful: false,
+  },
   "source.analytics_row": {
     source: true,
     cancellable: false,

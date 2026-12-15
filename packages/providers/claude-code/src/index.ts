@@ -535,6 +535,19 @@ async function parseClaudeCodeSession(
   let model: string | undefined;
   const messages: ParsedLocalAgentSession["messages"] = [];
   let humanTurn = false;
+  // The walk follows parent edges, so the turn rendered before a turn on it
+  // is that turn's nearest rendered ancestor.
+  let previousTurnId: string | undefined;
+  const turn = (node: ClaudeNode, role: "user" | "assistant", text: string): void => {
+    messages.push({
+      role,
+      text,
+      atMs: node.atMs,
+      id: node.id,
+      ...(previousTurnId !== undefined ? { parentId: previousTurnId } : {}),
+    });
+    previousTurnId = node.id;
+  };
   for (const node of reversed.reverse()) {
     if (node.cwd !== undefined) {
       startCwd ??= node.cwd;
@@ -545,9 +558,9 @@ async function parseClaudeCodeSession(
     if (node.turnOrigin === "human") humanTurn = true;
     if (node.turnOrigin === "automatic") humanTurn = false;
     if (node.role === "user" && node.text && node.atMs > 0) {
-      messages.push({ role: node.role, text: node.text, atMs: node.atMs });
+      turn(node, node.role, node.text);
     } else if (node.role === "assistant" && node.text && node.atMs > 0 && humanTurn) {
-      messages.push({ role: node.role, text: node.text, atMs: node.atMs });
+      turn(node, node.role, node.text);
       humanTurn = false;
     }
   }
@@ -612,7 +625,7 @@ export default defineSource({
   conversational: true,
   contentRetention: "best-effort",
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     // The host resolves the stored cursor against this before `sync` runs,
     // so an unrecognised value is refused as unreadable rather than read as
     // "no sessions yet".
@@ -624,6 +637,7 @@ export default defineSource({
     harnessId: "claude-code",
     agentName: "Claude Code",
     projectFolderSince: 2,
+    threaded: true,
   }),
   resyncCost:
     "Your Claude Code session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",
@@ -658,7 +672,7 @@ export default defineSource({
         agentName: "Claude Code",
         roots: [{ path: root }],
         fileExtensions: [".jsonl"],
-        parserVersion: 6,
+        parserVersion: 7,
         parseSession: parseClaudeCodeSession,
       },
     });

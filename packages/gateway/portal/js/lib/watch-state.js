@@ -96,6 +96,9 @@ function readParked(nomination) {
   return {
     nodeId: typeof nomination.nodeId === "string" ? nomination.nodeId : "",
     docId: typeof nomination.docId === "string" ? nomination.docId : "",
+    // Set when the nomination is one item of the document rather than the
+    // document: a node can park several items of one document at once.
+    itemId: typeof nomination.itemId === "string" && nomination.itemId ? nomination.itemId : null,
     seq: Number.isFinite(nomination.seq) ? nomination.seq : null,
     at: typeof nomination.at === "string" ? nomination.at : null,
     failure: typeof nomination.failure === "string" ? nomination.failure : null,

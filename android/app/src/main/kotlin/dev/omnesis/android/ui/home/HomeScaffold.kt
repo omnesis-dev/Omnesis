@@ -72,7 +72,9 @@ import dev.omnesis.android.ui.devices.DevicesScreen
 import dev.omnesis.android.ui.devices.DeviceApprovalsSheet
 import dev.omnesis.android.ui.devices.TailscaleJoinRequestsViewModel
 import dev.omnesis.android.ui.document.DocumentAccessScreen
+import dev.omnesis.android.ui.document.DOCUMENT_ITEM_ARGUMENT
 import dev.omnesis.android.ui.document.DocumentDetailScreen
+import dev.omnesis.android.ui.document.documentRoute
 import dev.omnesis.android.ui.models.BackendDetailScreen
 import dev.omnesis.android.ui.models.BackendsScreen
 import dev.omnesis.android.ui.models.ModelsScreen
@@ -150,6 +152,7 @@ fun HomeScaffold(
     val accessAuthorizationRequest by vm.accessAuthorizationRequest.collectAsStateWithLifecycle()
     val agentConversationRequest by vm.agentConversationRequest.collectAsStateWithLifecycle()
     val watchFiringRequest by vm.watchFiringRequest.collectAsStateWithLifecycle()
+    val documentItemRequest by vm.documentItemRequest.collectAsStateWithLifecycle()
     val sourcePermissionRequest by vm.sourcePermissionRequest.collectAsStateWithLifecycle()
     val remoteSourcePermissionRequest by vm.remoteSourcePermissionRequest.collectAsStateWithLifecycle()
     val devicesRequest by vm.devicesRequest.collectAsStateWithLifecycle()
@@ -344,7 +347,7 @@ fun HomeScaffold(
     val latestHasExplicitLaunch by rememberUpdatedState(
         captureRequest != null || searchRequest != null || taskWidgetRequest != null || privacyApprovalRequest != null ||
             accessAuthorizationRequest != null ||
-            agentConversationRequest != null || watchFiringRequest != null ||
+            agentConversationRequest != null || watchFiringRequest != null || documentItemRequest != null ||
             sourcePermissionRequest != null || remoteSourcePermissionRequest != null || devicesRequest != null ||
             pairingRequestsRequest != null || tailscaleJoinRequest != null,
     )
@@ -641,6 +644,18 @@ fun HomeScaffold(
             closeDrawer()
             openWatch(request.watchId, request.firingKey)
             vm.consumeWatchFiringRequest()
+        }
+    }
+
+    // A watch notification about one item lands on that item. Reading a document is
+    // not a Lab feature, so the launch is not gated on the gateway's watch flag.
+    LaunchedEffect(documentItemRequest, setupPresenting) {
+        val request = documentItemRequest
+        if (request != null && !vm.setupPresenting.value) {
+            vm.recordExplicitLaunch()
+            closeDrawer()
+            nav.navigate(documentRoute(request.documentId, request.itemId))
+            vm.consumeDocumentItemRequest()
         }
     }
 
@@ -1166,12 +1181,16 @@ fun HomeScaffold(
                 )
             }
             composable(
-                route = "document/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                route = "document/{id}?$DOCUMENT_ITEM_ARGUMENT={$DOCUMENT_ITEM_ARGUMENT}",
+                arguments = listOf(
+                    navArgument("id") { type = NavType.StringType },
+                    navArgument(DOCUMENT_ITEM_ARGUMENT) { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
             ) {
                 DocumentDetailScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenDocument = { nav.navigate("document/${Uri.encode(it)}") },
+                    onOpenDocument = { nav.navigate(documentRoute(it)) },
+                    onOpenDocumentItem = { documentId, itemId -> nav.navigate(documentRoute(documentId, itemId)) },
                     onOpenPerson = { nav.navigate(personRoute(it)) },
                     onOpenSettings = openSettings,
                     onOpenAccess = { nav.navigate("document/${Uri.encode(it)}/access") },

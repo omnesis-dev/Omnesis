@@ -17,8 +17,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 
-import { JOURNAL_SPAN_SQL, seenKey, WatchJournalStore } from "./store.js";
-import type { NewJournalEvent } from "./store.js";
+import { JOURNAL_SPAN_SQL, ledgerKey, seenKey, WatchJournalStore } from "./store.js";
+import type { LedgerItem, NewJournalEvent } from "./store.js";
 
 let dir: string;
 let path: string;
@@ -175,6 +175,160 @@ describe("an event the current build cannot read", () => {
 
     expect(() => store.commit({ events: [docEvent(A)] })).not.toThrow();
     expect(store.read(0, 10).map((e) => e.seq)).toEqual([2]);
+  });
+});
+
+describe("an event of a kind the current build has never heard of", () => {
+  it("is skipped, so a build older than the kind keeps reading past it", () => {
+    // What a gateway rolled back behind a build that journals a new kind
+    // meets: rows whose kind is not in its union at all.
+    store.commit({ events: [docEvent(A)] });
+    const raw = new Database(path);
+    raw
+      .prepare(
+        `INSERT INTO watch_events (kind, occurred_at, observed_at, payload)
+         VALUES ('doc.from-a-later-build', '2026-03-01T09:00:01.000Z', '2026-03-01T09:00:06.000Z', ?)`,
+      )
+      .run(JSON.stringify({ docId: A, sourceId: "gmail", something: { new: true } }));
+    raw.close();
+    store.commit({ events: [docEvent(B)] });
+
+    expect(store.read(0, 10).map((event) => event.seq)).toEqual([1, 3]);
+    expect(store.documentAt(A, 2)?.seq, "the unknown row was taken for a document event").toBe(1);
+  });
+});
+
+describe("the item ledger", () => {
+  const item = (
+    itemId: string,
+    docId: string,
+    overrides: Partial<LedgerItem> = {},
+  ): LedgerItem => ({
+    sourceId: "synth-chat:team",
+    streamId: "",
+    itemId,
+    docId,
+    fingerprint: `f-${itemId}`,
+    atMs: 1_000,
+    ...overrides,
+  });
+
+  it("lands with the events of the drain that wrote it, or not at all", () => {
+    expect(() =>
+      store.commit({
+        events: [docEvent(A), { ...docEvent(B), payload: undefined } as unknown as NewJournalEvent],
+        ledgerItems: [item("m-1", A)],
+        ledgerDocuments: new Map([[A, "h1"]]),
+      }),
+    ).toThrow();
+    expect(store.ledgerItemsOfDocument(A)).toEqual([]);
+    expect(store.ledgerDocument(A)).toBeUndefined();
+
+    store.commit({
+      events: [docEvent(A)],
+      ledgerItems: [item("m-1", A)],
+      ledgerDocuments: new Map([[A, "h1"]]),
+    });
+    expect(store.ledgerItemsOfDocument(A)).toEqual([item("m-1", A)]);
+    expect(store.ledgerDocument(A)).toBe("h1");
+  });
+
+  it("keeps one row per source, stream and item id, the latest write winning", () => {
+    store.commit({ events: [], ledgerItems: [item("m-1", A)] });
+    store.commit({ events: [], ledgerItems: [item("m-1", B, { fingerprint: "f2", atMs: 2_000 })] });
+
+    expect(
+      store.ledgerItemsOfDocument(A),
+      "the item is still placed in the document it left",
+    ).toEqual([]);
+    expect(store.ledgerItemsOfDocument(B)).toEqual([
+      item("m-1", B, { fingerprint: "f2", atMs: 2_000 }),
+    ]);
+  });
+
+  it("keeps the same item id apart across streams and sources", () => {
+    store.commit({
+      events: [],
+      ledgerItems: [
+        item("m-1", A, { streamId: "phone-a" }),
+        item("m-1", B, { streamId: "phone-b" }),
+        item("m-1", B, { sourceId: "synth-chat:family" }),
+      ],
+    });
+
+    expect([...store.ledgerItems("synth-chat:team", "phone-a", ["m-1", "m-2"]).values()]).toEqual([
+      item("m-1", A, { streamId: "phone-a" }),
+    ]);
+    expect(
+      store
+        .ledgerItems("synth-chat:team", "phone-b", ["m-1"])
+        .get(ledgerKey({ sourceId: "synth-chat:team", streamId: "phone-b", itemId: "m-1" }))?.docId,
+    ).toBe(B);
+    expect(store.ledgerItems("synth-chat:team", "", ["m-1"]).size).toBe(0);
+    expect(store.ledgerItemsOfDocument(B)).toHaveLength(2);
+  });
+
+  it("does not confuse keys whose parts run together", () => {
+    expect(ledgerKey({ sourceId: "a", streamId: "b", itemId: "c" })).not.toBe(
+      ledgerKey({ sourceId: "a", streamId: "", itemId: "bc" }),
+    );
+    expect(ledgerKey({ sourceId: "ab", streamId: "", itemId: "c" })).not.toBe(
+      ledgerKey({ sourceId: "a", streamId: "b", itemId: "c" }),
+    );
+  });
+
+  it("forgets an item and a document, and a key both written and forgotten is forgotten", () => {
+    store.commit({
+      events: [],
+      ledgerItems: [item("m-1", A), item("m-2", A)],
+      ledgerDocuments: new Map([[A, "h1"]]),
+    });
+    store.commit({
+      events: [],
+      ledgerItems: [item("m-2", A, { fingerprint: "f9" })],
+      forgottenLedgerItems: [
+        { sourceId: "synth-chat:team", streamId: "", itemId: "m-1" },
+        { sourceId: "synth-chat:team", streamId: "", itemId: "m-2" },
+      ],
+      ledgerDocuments: new Map([[A, null]]),
+    });
+
+    expect(store.ledgerItemsOfDocument(A)).toEqual([]);
+    expect(store.ledgerDocument(A)).toBeUndefined();
+  });
+
+  it("tells a document read and found empty from one never read", () => {
+    store.commit({ events: [], ledgerDocuments: new Map([[A, ""]]) });
+
+    expect(store.ledgerDocument(A)).toBe("");
+    expect(store.ledgerDocument(B)).toBeUndefined();
+  });
+
+  it("reads a bounded number of a document's items, and many ids at once", () => {
+    const many = Array.from({ length: 6_000 }, (_, index) => item(`m-${index}`, A));
+    store.commit({ events: [], ledgerItems: many });
+
+    expect(store.ledgerItemsOfDocument(A, 3)).toHaveLength(3);
+    expect(store.ledgerItemsOfDocument(A)).toHaveLength(6_000);
+    const found = store.ledgerItems(
+      "synth-chat:team",
+      "",
+      many.map((entry) => entry.itemId),
+    );
+    expect(found.size, "ids past the first page of a large lookup were dropped").toBe(6_000);
+  });
+
+  it("survives a close and reopen", () => {
+    store.commit({
+      events: [],
+      ledgerItems: [item("m-1", A)],
+      ledgerDocuments: new Map([[A, "h1"]]),
+    });
+    store.close();
+    store = WatchJournalStore.open(path, null);
+
+    expect(store.ledgerItemsOfDocument(A)).toEqual([item("m-1", A)]);
+    expect(store.ledgerDocument(A)).toBe("h1");
   });
 });
 

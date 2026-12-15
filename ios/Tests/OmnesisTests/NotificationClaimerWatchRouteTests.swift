@@ -31,6 +31,100 @@ final class NotificationClaimerWatchRouteTests: XCTestCase {
             ["kind": "watch-firing", "watchId": "watch-fictional", "firingKey": "watch-fictional:3"]
         )
     }
+
+    // MARK: - The item a firing was reached through
+
+    private let itemRoute = #"{"kind":"watch","watchId":"watch-fictional","firingKey":"watch-fictional:3","#
+
+    func testAFiringThatNamesAnItemOpensTheDocumentAtThatItem() throws {
+        let payload = try XCTUnwrap(try userInfo(route: itemRoute + #""docId":"doc-day","itemId":"chat:msg-4"}"#))
+        XCTAssertEqual(payload, [
+            "kind": "watch-firing", "watchId": "watch-fictional", "firingKey": "watch-fictional:3",
+            "docId": "doc-day", "itemId": "chat:msg-4",
+        ])
+        XCTAssertEqual(
+            PushTarget.fromUserInfo(["omnesis": payload]),
+            .watchFiringItem(
+                watchId: "watch-fictional",
+                firingKey: "watch-fictional:3",
+                item: DocumentRoute(documentId: "doc-day", itemId: "chat:msg-4")
+            )
+        )
+    }
+
+    func testAnItemIdMayHoldAnyScript() throws {
+        let payload = try XCTUnwrap(try userInfo(route: itemRoute + #""docId":"doc-day","itemId":"メッセージ 🔑/4"}"#))
+        XCTAssertEqual(
+            PushTarget.fromUserInfo(["omnesis": payload]),
+            .watchFiringItem(
+                watchId: "watch-fictional",
+                firingKey: "watch-fictional:3",
+                item: DocumentRoute(documentId: "doc-day", itemId: "メッセージ 🔑/4")
+            )
+        )
+    }
+
+    /// A gateway that names no item, or half of one, sends what it always
+    /// sent, and the tap lands on the firing's line of the ledger.
+    func testAFiringWithoutAWholeItemReferenceOpensItsLedgerLine() throws {
+        let ledgerLine = ["kind": "watch-firing", "watchId": "watch-fictional", "firingKey": "watch-fictional:3"]
+        let long = String(repeating: "x", count: 1025)
+        for fields in [
+            #""docId":"doc-day"}"#,
+            #""itemId":"msg-4"}"#,
+            #""docId":"","itemId":"msg-4"}"#,
+            #""docId":"doc-day","itemId":""}"#,
+            #""docId":7,"itemId":"msg-4"}"#,
+            #""docId":"doc-day","itemId":null}"#,
+            #""docId":"doc-day","itemId":"\#(long)"}"#,
+            #""docId":"\#(long)","itemId":"msg-4"}"#,
+        ] {
+            let payload = try userInfo(route: itemRoute + fields)
+            XCTAssertEqual(payload, ledgerLine, fields)
+            XCTAssertEqual(
+                PushTarget.fromUserInfo(["omnesis": payload ?? [:]]),
+                .watchFiring(watchId: "watch-fictional", firingKey: "watch-fictional:3"),
+                fields
+            )
+        }
+    }
+
+    func testAConversationStillWinsOverAnItem() throws {
+        XCTAssertEqual(
+            try userInfo(route: itemRoute + #""conversationId":"conv-1","docId":"doc-day","itemId":"msg-4"}"#),
+            ["kind": "agent-answer", "targetId": "conv-1"]
+        )
+    }
+
+    func testAnItemWithoutAFiringOpensTheWatch() throws {
+        XCTAssertEqual(
+            try userInfo(route: #"{"kind":"watch","watchId":"watch-fictional","docId":"doc-day","itemId":"msg-4"}"#),
+            ["kind": "watch", "targetId": "watch-fictional"]
+        )
+    }
+
+    func testATapPayloadThatNamesHalfAnItemOpensTheLedgerLine() {
+        let base: [String: Any] = ["kind": "watch-firing", "watchId": "w-listing", "firingKey": "w-listing:7"]
+        let halves: [[String: Any]] = [
+            ["docId": "doc-day"], ["itemId": "msg-4"], ["docId": "doc-day", "itemId": 4], ["docId": "", "itemId": "msg-4"],
+        ]
+        for extra in halves {
+            XCTAssertEqual(
+                PushTarget.fromUserInfo(["omnesis": base.merging(extra) { $1 }]),
+                .watchFiring(watchId: "w-listing", firingKey: "w-listing:7")
+            )
+        }
+    }
+
+    func testAnItemTargetOpensInWatchesAndLogsNoIds() {
+        let target = PushTarget.watchFiringItem(
+            watchId: "w-listing",
+            firingKey: "w-listing:7",
+            item: DocumentRoute(documentId: "doc-day", itemId: "msg-4")
+        )
+        XCTAssertEqual(target.kindName, "watch-firing")
+        XCTAssertEqual(homeTab(for: target), .watches)
+    }
 }
 
 /// The shared claim envelope preserves each typed destination before local navigation.

@@ -206,6 +206,18 @@ export interface SyncDeferral {
 }
 export type SyncOutcome = void | SyncDeferral;
 
+/**
+ * Sources to read again in place: the gateway's cursor set aside for one run,
+ * so the source reads everything it holds and writes it again, deleting
+ * nothing.
+ */
+export interface InPlaceRereads {
+  /** A token when `sourceId` is to be read again by the run starting now. */
+  begin(sourceId: string): number | undefined;
+  /** The run begun with `token` read and wrote everything. */
+  settle(sourceId: string, token: number): void;
+}
+
 /** Floor on the lease heartbeat, so a short lease is not renewed in a busy loop. */
 const LEASE_HEARTBEAT_MIN_MS = 5_000;
 
@@ -231,6 +243,7 @@ export class SourceSyncRunner {
      */
     private readonly previews?: PreviewPageGate,
     private readonly permissionAccess?: DoctorReadAccess,
+    private readonly rereads?: InPlaceRereads,
   ) {
     this.filterLists = new FilterListPublisher(gateway);
     this.sourceContainers = new SourceContainerPublisher(gateway);
@@ -661,7 +674,10 @@ export class SourceSyncRunner {
       ) {
         return;
       }
-      let cursor = state?.cursor ?? null;
+      // A source named for an in-place re-read starts from no cursor, as the
+      // first sync after the owner's resync in place does.
+      const reread = this.rereads?.begin(source.id);
+      let cursor = reread === undefined ? (state?.cursor ?? null) : null;
       // A sync that starts with no cursor reads the whole source: the first
       // one, and the first after a resync, in place or from scratch, reset
       // the cursor. Each such pass is an enumeration of its own, so the
@@ -733,6 +749,9 @@ export class SourceSyncRunner {
         isStructuredSource || inventoryJournal
           ? await this.gateway.getPendingStructuredPage?.(source.id)
           : undefined;
+      // A stored page is replayed first and the run continues from its
+      // cursor, so such a run is not the re-read; the next one is.
+      const rereadToken = pendingStructuredPage ? undefined : reread;
       if (!isStructuredSource && pendingStructuredPage && membershipInventory === undefined)
         throw new Error(
           "Membership inventory unavailable; its durable page remains pending for retry.",
@@ -856,6 +875,43 @@ export class SourceSyncRunner {
           containerCycle,
         );
       };
+      // A page whose documents outgrow one request writes its leading
+      // documents first, without moving the cursor; the request that commits
+      // the page carries the rest. `remaining` is the suffix of `documents`
+      // left for that request, or undefined when the gateway refused a slice
+      // and the run stopped.
+      const writeLeadingDocuments = async (
+        documents: DocumentInput[],
+      ): Promise<DocumentInput[] | undefined> => {
+        if (!this.gateway.writeLeadingPageDocuments || documents.length === 0) return documents;
+        const { remaining, refused } = await this.gateway.writeLeadingPageDocuments({
+          providerId: source.providerId,
+          sourceId: source.id,
+          documents: this.documentsWithIngestionContext(documents)!,
+          documentTemporalProjections: source.documentTemporalProjections,
+          initialInventory,
+          wipeEpoch,
+          sourceVersion: source.sourceVersion,
+        });
+        const written = documents.length - remaining.length;
+        for (const document of documents.slice(0, written))
+          writtenDocuments.add(document.externalId);
+        if (refused?.rejectedAsRemoved) {
+          log.info(`Sync stopped because ${source.id} was removed at the gateway`);
+          await this.registry.disableSource(source.id);
+          return undefined;
+        }
+        if (refused?.rejected) {
+          if (refused.reason === "parameters") await rejectChangedParameters();
+          if (refused.reason === "lease") stopLeaseLost(refused.holder);
+          else {
+            log.info(`Sync attempt for ${source.id} was superseded; stopping stale page loop`);
+            stopSuperseded();
+          }
+          return undefined;
+        }
+        return documents.slice(written);
+      };
       let hasMore = true;
       // TODO: End the tick with a log.error when a structured page carries no rows, deletes or
       // documents, leaves the cursor unchanged and still says hasMore; it is refetched at once
@@ -937,6 +993,18 @@ export class SourceSyncRunner {
                 paramsFingerprint: source.factoryParamsFingerprint,
               },
             };
+          }
+          // A stored page holds only what its commit carries; its leading
+          // documents were written before it was stored.
+          let leadingDocuments: DocumentInput[] = [];
+          if (!pendingStructuredPage && result.documents && result.documents.length > 0) {
+            const remaining = await writeLeadingDocuments(result.documents);
+            if (remaining === undefined) return;
+            leadingDocuments = result.documents.slice(
+              0,
+              result.documents.length - remaining.length,
+            );
+            result = { ...result, documents: remaining };
           }
           if (!pendingStructuredPage && this.gateway.prepareStructuredPage) {
             if (wipeEpoch === undefined)
@@ -1059,9 +1127,12 @@ export class SourceSyncRunner {
 
           // What this page may assert about what still exists. See
           // `pageSnapshot` for why the guard lives in one place.
+          // Judged on every document of the page, written ahead or not.
           const snapshot = pageSnapshot(
             source.id,
-            result,
+            leadingDocuments.length > 0
+              ? { ...result, documents: [...leadingDocuments, ...(result.documents ?? [])] }
+              : result,
             log,
             reportSnapshotAssessment,
             membershipInventory !== undefined,
@@ -1298,6 +1369,9 @@ export class SourceSyncRunner {
           // `pageSnapshot` for why the guard lives in one place.
           const snapshot = pageSnapshot(source.id, result, log, reportSnapshotAssessment);
 
+          const commitDocuments = await writeLeadingDocuments(result.documents);
+          if (commitDocuments === undefined) return;
+
           // Atomic per-page write — closes the at-least-once gap.
           //Documents + tombstones + snapshot reconcile +
           // cursor advance all commit (or all roll back) in one gateway
@@ -1306,7 +1380,7 @@ export class SourceSyncRunner {
           const writeResult = await this.gateway.upsertWithCursor({
             providerId: source.providerId,
             sourceId: source.id,
-            documents: this.documentsWithIngestionContext(result.documents),
+            documents: this.documentsWithIngestionContext(commitDocuments),
             documentTemporalProjections: source.documentTemporalProjections,
             deletedExternalIds:
               result.deletedExternalIds.length > 0 ? result.deletedExternalIds : undefined,
@@ -1469,6 +1543,7 @@ export class SourceSyncRunner {
         sourceId: source.id,
         status: { ...status },
       });
+      if (rereadToken !== undefined) this.rereads?.settle(source.id, rereadToken);
 
       const unit = source.unitName ?? "docs";
       const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);

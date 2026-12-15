@@ -355,7 +355,7 @@ export default defineSource({
   multiDevice: { mode: "partitioned" },
   conversational: true,
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     state: antigravityStateSpec,
     apiVersion: 2,
     requires: ["state-envelope", "snapshot-sessions"],
@@ -364,6 +364,7 @@ export default defineSource({
     harnessId: "antigravity",
     agentName: "Antigravity",
     projectFolderSince: 2,
+    threaded: false,
   }),
   resyncCost:
     "Your Antigravity session files are read again on each computer that has them: nothing is downloaded, and it takes a few minutes at most.",

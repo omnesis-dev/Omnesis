@@ -92,6 +92,18 @@ export const WATCH_DIAGNOSTIC_CODES = [
   "PERSON_UNKNOWN",
   "PERSON_NOT_CANONICAL",
   "EVENT_OP_UNSUPPORTED",
+  /** A `source.document_item` node on a source whose documents declare no items. */
+  "ITEM_SOURCE_WITHOUT_ITEMS",
+  /** An author predicate on a source whose items do not name their author. */
+  "ITEM_AUTHOR_UNDECLARED",
+  /** An author predicate that names neither a person nor an isSelf stance. */
+  "ITEM_AUTHOR_UNBOUND",
+  /** A `replyTo` predicate on a source whose items do not name what they answer. */
+  "ITEM_REPLY_UNDECLARED",
+  /** A flag predicate naming a flag the source's items never carry. */
+  "ITEM_FLAG_UNDECLARED",
+  /** Predicates no single item can satisfy together. */
+  "ITEM_PREDICATE_CONTRADICTION",
   "ANALYTICS_TABLE_UNKNOWN",
   "ANALYTICS_COLUMN_UNKNOWN",
 

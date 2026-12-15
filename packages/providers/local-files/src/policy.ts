@@ -165,8 +165,22 @@ export function subtreePruneReason(entryNames: readonly string[]): string | null
 export const MAX_INDEXED_FILES = 25_000;
 export const MAX_SCAN_ENTRIES = 250_000;
 export const MAX_SCAN_DEPTH = 32;
-/** Direct text reads are capped hard; binaries go through the pipeline caps. */
-export const MAX_DIRECT_TEXT_BYTES = 1_000_000;
+/**
+ * The most text one document of a file carries, in characters; a longer text
+ * continues in further documents.
+ */
+export const FILE_PART_CHARS = 1_000_000;
+/**
+ * The least a text file may weigh before it is left out as too large,
+ * whatever the attachment size limit is set to. The limit itself is that
+ * setting, the same one that bounds a file read through the pipeline.
+ */
+export const MIN_DIRECT_TEXT_CEILING_BYTES = 1_000_000;
+/**
+ * The most text, in characters, one page of a sync reads before it ends and
+ * leaves the rest of the queue to the next page.
+ */
+export const PAGE_TEXT_BUDGET_CHARS = 16_000_000;
 /** Files at or below this size carry no signal. */
 export const MIN_FILE_BYTES = 1;
 

@@ -67,9 +67,9 @@ export default defineProvider<ImmichContext>({
   disposeContext: async () => {},
   sources: rest.sources.map((source) => ({
     ...source,
-    // A double never inherits the real state declaration. The real source
-    // decodes its own cursor at the top of sync().
-    contract: undefined,
+    // The real source decodes its own cursor at the top of sync(), so the double
+    // drops the state declaration and inherits only the output revision.
+    contract: { outputRevision: source.contract?.outputRevision },
     async create(options, provider) {
       const instance = await source.create!(options, provider);
       const sourceId = String(options.sourceId);

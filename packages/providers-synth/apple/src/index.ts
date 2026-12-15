@@ -106,8 +106,8 @@ export default defineProvider<Record<string, never>>({
         ...s,
         discover: undefined,
         // The double drives its own cursor; the real source's decoder does not
-        // know it. Inheriting the declaration refuses that cursor on the next tick.
-        contract: undefined,
+        // know it, so only the output revision is inherited.
+        contract: { outputRevision: s.contract?.outputRevision },
         supportedPlatforms: undefined,
         analyticsSchemas: [APPLE_CALENDAR_SCHEMA],
         async create({ sourceId, providerId }) {
@@ -155,8 +155,8 @@ export default defineProvider<Record<string, never>>({
         ...s,
         discover: undefined,
         // The double drives its own cursor; the real source's decoder does not
-        // know it. Inheriting the declaration refuses that cursor on the next tick.
-        contract: undefined,
+        // know it, so only the output revision is inherited.
+        contract: { outputRevision: s.contract?.outputRevision },
         supportedPlatforms: undefined,
         analyticsSchemas: [APPLE_CALL_LOG_SCHEMA],
         async create({ sourceId, providerId }) {
@@ -201,8 +201,8 @@ export default defineProvider<Record<string, never>>({
       ...s,
       discover: undefined,
       // The double drives its own cursor; the real source's decoder does not
-      // know it. Inheriting the declaration refuses that cursor on the next tick.
-      contract: undefined,
+      // know it, so only the output revision is inherited.
+      contract: { outputRevision: s.contract?.outputRevision },
       async create({ sourceId, providerId, host }) {
         const w = wiring[s.id];
         if (!w) throw new Error(`No synth wiring for apple source: ${s.id}`);

@@ -106,11 +106,15 @@ function outputMapOf(node: WatchNode): Readonly<Record<string, string>> | undefi
  * without this it renders the raw id as a string: the exact symptom this
  * analysis exists to remove.
  *
- * Only the document-event source. An analytics row carries its columns under
+ * Only the two sources whose event is about a document: the one that fires on
+ * a document and the one that fires on an item of one, whose `docId` is the
+ * document the item sits in. An analytics row carries its columns under
  * `$e.row.*` and a loop event carries loop ids; neither has a document in it.
  */
 function nativeDocumentFields(node: WatchNode): Set<string> {
-  return node.type === "source.document_event" ? new Set(["docId"]) : new Set();
+  return node.type === "source.document_event" || node.type === "source.document_item"
+    ? new Set(["docId"])
+    : new Set();
 }
 
 function documentFieldsOf(

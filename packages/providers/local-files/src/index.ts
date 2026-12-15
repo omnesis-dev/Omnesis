@@ -29,13 +29,14 @@ import {
   type SourceInstance,
   type SyncProgress,
 } from "@omnesis/source-sdk";
-import { type DocumentInput } from "@omnesis/types";
+import { continuationExternalIds, type DocumentInput, type SyncIssue } from "@omnesis/types";
 import { FileIdentityStore } from "./identity-store.js";
 import {
   ALLOWED_EXTENSIONS,
   icloudPlaceholderTarget,
   isIcloudPlaceholder,
-  MAX_DIRECT_TEXT_BYTES,
+  MIN_DIRECT_TEXT_CEILING_BYTES,
+  PAGE_TEXT_BUDGET_CHARS,
   MAX_INDEXED_FILES,
   MAX_SCAN_DEPTH,
   MAX_SCAN_ENTRIES,
@@ -57,7 +58,7 @@ import {
   localFilesDocumentEventProfile,
 } from "./document-event-profile.js";
 import { localFilesStateSpec } from "./state.js";
-import { SKIP_RETRY_MS } from "./types.js";
+import { SKIP_RETRY_MS, partsOf } from "./types.js";
 import type { LocalFileEntry, LocalFileState, LocalFilesSyncCursor } from "./types.js";
 
 const log = createLogger("source:local-files");
@@ -70,6 +71,26 @@ const CURSOR_VERSION = 1;
  * that must complete.
  */
 const PAGE_SIZE = 50;
+
+/** The tracked files left out as too large to read, as the issue an operator sees. */
+function oversizedIssue(
+  fileMap: Record<string, LocalFileState>,
+  maxSizeBytes: number,
+): SyncIssue | undefined {
+  let count = 0;
+  for (const state of Object.values(fileMap)) if (state.skipped === "too-large") count += 1;
+  if (count === 0) return undefined;
+  const limit = Math.max(MIN_DIRECT_TEXT_CEILING_BYTES, maxSizeBytes);
+  const mib = Math.round((limit / (1024 * 1024)) * 10) / 10;
+  const many = count !== 1;
+  return {
+    scope: "item",
+    kind: "unknown",
+    code: "local-files-oversized-file",
+    count,
+    message: `${count} file${many ? "s are" : " is"} too large to read and ${many ? "are" : "is"} not indexed: larger than the ${mib} MiB this source reads.`,
+  };
+}
 
 /** MIME types routed through the extraction pipeline (everything allow-listed but plain text). */
 const EXTRACT_MIME_TYPES = Object.values(ALLOWED_EXTENSIONS).filter(
@@ -523,7 +544,7 @@ export default defineSource({
     imageDataUri: localFilesIconDataUri,
   },
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     // Checked once by the host before `sync` runs, rather than re-derived on
     // every page for the lifetime of the install.
     state: localFilesStateSpec,
@@ -888,8 +909,11 @@ export default defineSource({
         // Slice from zero: resolved files (indexed or recorded skipped)
         // leave the recomputed queue, so each page advances. Terminal skips
         // are recorded precisely so a page of them cannot repeat forever.
-        const batch = filesToProcess.slice(0, PAGE_SIZE);
-        const hasMore = filesToProcess.length > PAGE_SIZE;
+        // A page also ends once it has read its budget of text, so a run of
+        // very long files is spread over pages instead of held in memory at
+        // once. The file that crosses the budget is still finished.
+        const batch: LocalFileEntry[] = [];
+        let pageTextChars = 0;
         const documents: DocumentInput[] = [];
         /** Folders holding a file this cycle could not read. */
         const failedRoots = new Set<string>();
@@ -917,17 +941,28 @@ export default defineSource({
             device: file.device,
             ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
             stableId: inherited?.stableId ?? `file:${randomUUID()}`,
+            // What was indexed before the skip is still stored, further
+            // documents included, until the file itself goes.
+            ...(inherited && partsOf(inherited) > 1 ? { parts: partsOf(inherited) } : {}),
             skipped: reason,
             skippedAt: nowMs,
           };
         };
+        // A text file is read whole up to the same size a file read through
+        // the pipeline may weigh.
+        const textByteCeiling = Math.max(
+          MIN_DIRECT_TEXT_CEILING_BYTES,
+          attachmentConfig.maxSizeBytes,
+        );
 
-        for (const file of batch) {
+        for (const file of filesToProcess) {
+          if (batch.length >= PAGE_SIZE || pageTextChars >= PAGE_TEXT_BUDGET_CHARS) break;
+          batch.push(file);
           let text: string;
           let extra: Record<string, unknown> | undefined;
           try {
             if (file.via === "text") {
-              if (file.size > MAX_DIRECT_TEXT_BYTES) {
+              if (file.size > textByteCeiling) {
                 log.debug(`Skipping oversized text file ${file.displayPath} (${file.size} bytes)`);
                 recordSkip(file, "too-large");
                 continue;
@@ -989,6 +1024,7 @@ export default defineSource({
             } else recordSkip(file, "unreadable");
             continue;
           }
+          pageTextChars += text.length;
           const rawHash = computeContentHash(text);
           const previousAtPath = previousFileMap[file.absolutePath];
           const sameFile =
@@ -1017,30 +1053,24 @@ export default defineSource({
               delete newFileMap[otherPath];
             }
           }
-          const { doc, contentHash } = normalizeFile(file, text, extra, providerId, sourceId);
-          doc.externalId = stableId;
-          doc.partitionKey = partitionOf(rootOf(file.absolutePath)!);
+          const { docs, contentHash } = normalizeFile(
+            file,
+            text,
+            extra,
+            providerId,
+            sourceId,
+            stableId,
+          );
+          const partitionKey = partitionOf(rootOf(file.absolutePath)!);
+          for (const doc of docs) doc.partitionKey = partitionKey;
           const prevAtPath = previousFileMap[file.absolutePath];
-          if (
-            prevAtPath &&
+          const unchanged =
+            prevAtPath !== undefined &&
             prevAtPath.contentHash === contentHash &&
-            prevAtPath.partitionKey === doc.partitionKey &&
-            prevAtPath.stableId === stableId
-          ) {
-            newFileMap[file.absolutePath] = {
-              mtime: file.mtime,
-              contentHash,
-              rawHash,
-              size: file.size,
-              inode: file.inode,
-              device: file.device,
-              ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
-              stableId,
-              partitionKey: doc.partitionKey,
-            };
-            continue;
-          }
-          documents.push(doc);
+            prevAtPath.partitionKey === partitionKey &&
+            prevAtPath.stableId === stableId &&
+            partsOf(prevAtPath) === docs.length;
+          if (!unchanged) documents.push(...docs);
           newFileMap[file.absolutePath] = {
             mtime: file.mtime,
             contentHash,
@@ -1050,9 +1080,11 @@ export default defineSource({
             device: file.device,
             ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
             stableId,
-            partitionKey: doc.partitionKey,
+            partitionKey,
+            ...(docs.length > 1 ? { parts: docs.length } : {}),
           };
         }
+        const hasMore = batch.length < filesToProcess.length;
 
         // What each folder holds, folder by folder. A folder whose walk
         // stopped short vouches for nothing; the ones that read cleanly still
@@ -1095,7 +1127,10 @@ export default defineSource({
               continue;
             }
             if (gappedRoots.has(root)) continue;
-            enumeration.add(partitionOf(root), [stateOf.stableId]);
+            enumeration.add(
+              partitionOf(root),
+              continuationExternalIds(stateOf.stableId, partsOf(stateOf)),
+            );
           }
           if (unattributed > 0) {
             enumeration.blindSpot(`${unattributed} tracked file(s) are under no configured folder`);
@@ -1171,9 +1206,12 @@ export default defineSource({
         // Persist before offering the page: even a lost upload must retry the same identities.
         await identities.write(newFileMap, generation);
         const issue = !hasMore ? enumeration.withheldIssue() : undefined;
+        const oversized = oversizedIssue(newFileMap, attachmentConfig.maxSizeBytes);
         return syncPage(documents, updatedCursor, {
           hasMore,
-          issues: hasMore ? undefined : issue ? [issue] : [],
+          issues: hasMore
+            ? undefined
+            : [...(issue ? [issue] : []), ...(oversized ? [oversized] : [])],
           ...(permissionDenied ? { permissionDenied: true as const } : {}),
           // The whole-source form when the read was complete; folder by folder
           // when it was not but some folders still read cleanly; and nothing

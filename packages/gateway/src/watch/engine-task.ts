@@ -32,7 +32,10 @@ import {
   WatchStateStore,
   type AnalyticsPort,
   type DocumentTextReader,
+  type FiringItem,
+  type ItemTextReader,
   type JudgeRequest,
+  type Ontology,
   type WatchFailure,
   type WatchLiveState,
 } from "@omnesis/watch";
@@ -60,6 +63,10 @@ import { WATCH_JOURNAL_FILENAME } from "./journal-path.js";
 import { LiveRecall } from "./recall.js";
 import { WatchTraceStore } from "./traces.js";
 import { readWatchDocumentText } from "./document-text.js";
+import { readWatchItemText, readWatchItemWords, type ItemWordsRequest } from "./item-text.js";
+import { firstPlainWrite } from "./item-coverage.js";
+import { revertItemRevision } from "./item-recompile.js";
+import { WriteLease } from "./write-lease.js";
 import type { WatchLayerHealth } from "./health.js";
 import type { OntologyCoverage } from "./ontology.js";
 import type { PeopleDirectoryReader } from "./people-directory.js";
@@ -68,7 +75,6 @@ import type { AnalyticsDb } from "../analytics-db.js";
 import type { Db } from "../data/types.js";
 import type { WatchJournalStore } from "./store.js";
 import type { WatchNotificationWakeOutcome } from "../push/queue.js";
-import type { WriteLease } from "./write-lease.js";
 import type { PeriodicTask, TaskOutcome } from "../scheduler/types.js";
 
 const log: Logger = createLogger("gateway").child("watch-v2:engine");
@@ -139,6 +145,10 @@ export interface WatchV2EngineOptions {
    */
   readonly journalHistories?: JournalHistoryReader;
   readonly documentText?: DocumentTextReader;
+  /** Reads one item's words and context off the main thread. Absent, read on `ontologyDb`. */
+  readonly itemText?: ItemTextReader;
+  /** Reads one item's own words for a semantic score. Absent, read on `ontologyDb`. */
+  readonly itemWords?: (request: ItemWordsRequest) => Promise<string | null>;
   /** The materializer's lease on this file, so the two writers take turns. */
   readonly writes: WriteLease;
   readonly analyticsDb: AnalyticsDb | null;
@@ -229,6 +239,8 @@ export interface WatchV2Engine {
     payload: unknown;
     /** The documents it was reached through, if any were. */
     documentIds: string[];
+    /** The items it was reached through; empty for a firing about whole documents. */
+    items: FiringItem[];
     /** True when an operator fired the watch by hand rather than the runtime. */
     forced: boolean;
   }[];
@@ -266,6 +278,14 @@ export interface WatchV2Engine {
   forget(watchId: string): void;
   /** How much of the substrate the DSL can address. */
   ontologyCoverage(): OntologyCoverage | null;
+  /** The ontology the next evaluation validates against. */
+  ontology(): Promise<Ontology>;
+  /**
+   * Run `work` while no evaluation pass is running, and hold the next pass
+   * until it has finished. For a change to a watch's plan, which a pass that
+   * began on the plan it replaces must not straddle.
+   */
+  betweenPasses<T>(work: () => Promise<T>): Promise<T>;
   /** Whether the layer is evaluating, and what stopped whatever is not. */
   health(): WatchLayerHealth;
   /** Let a watch run again after it was held. */
@@ -518,13 +538,37 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     definitions,
     traces,
     writes: options.writes,
+    itemFallback: {
+      firstPlainWrite: (watch, events) => firstPlainWrite(options.ontologyDb, watch, events),
+      // On the definitions' own connection, where the runtime's state also
+      // lives, so the plan and the state it carries change in one transaction.
+      revert: (stored, ontology) =>
+        options.writes.run(() =>
+          Promise.resolve(
+            revertItemRevision(
+              { definitions, db: adminDb, at: new Date().toISOString() },
+              stored,
+              ontology,
+            ),
+          ),
+        ),
+    },
     analytics,
     judge,
     documentText:
       options.documentText ??
       ((document, terms, match) =>
         Promise.resolve(readWatchDocumentText(options.ontologyDb, document, terms, match))),
-    recall: new LiveRecall({ indexDb: options.indexDb, embedder: options.getEmbedder }),
+    itemText:
+      options.itemText ??
+      ((request) => Promise.resolve(readWatchItemText(options.ontologyDb, request))),
+    recall: new LiveRecall({
+      indexDb: options.indexDb,
+      embedder: options.getEmbedder,
+      itemWords:
+        options.itemWords ??
+        ((request) => Promise.resolve(readWatchItemWords(options.ontologyDb, request))),
+    }),
     ontology: {
       db: options.ontologyDb,
       analyticsDb: options.analyticsDb,
@@ -545,6 +589,9 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     ...(options.tunables?.delivery ? { deliveryCaps: options.tunables.delivery } : {}),
     ...(options.tunables?.wake ? { wakeCaps: options.tunables.wake } : {}),
   });
+
+  // One pass at a time, and never beside work that replaces a watch's plan.
+  const passes = new WriteLease();
 
   const task: PeriodicTask<unknown, EvaluationResult> = {
     name: "watchV2.evaluate.tick",
@@ -571,8 +618,8 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
           },
         };
       try {
-        const result = await host.evaluate(
-          () => (options.enabled && !options.enabled()) || ctx.shouldYield(),
+        const result = await passes.run(() =>
+          host.evaluate(() => (options.enabled && !options.enabled()) || ctx.shouldYield()),
         );
         if (!result.idle) {
           log.debug(
@@ -628,6 +675,8 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     firingSummary: () => host.firingSummary(),
     latency: () => host.latency(),
     ontologyCoverage: () => host.ontologyCoverage(),
+    ontology: () => host.liveOntology(),
+    betweenPasses: (work) => passes.run(work),
     health: () => host.health(),
     pending: (watchId) => host.pending(watchId),
     forget: (watchId) => host.forget(watchId),

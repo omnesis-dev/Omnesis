@@ -53,7 +53,7 @@ import {
 import { SourceRegistry } from "./source-registry.js";
 import { SyncDispatcher, type TriggerSyncResult } from "./sync-dispatcher.js";
 import { PreviewOutbox } from "./previews/preview-outbox.js";
-import { SourceSyncRunner, type SyncOutcome } from "./source-sync-runner.js";
+import { SourceSyncRunner, type InPlaceRereads, type SyncOutcome } from "./source-sync-runner.js";
 import type { SourceStatus } from "./source-lifecycle.js";
 import type { CollectorInternalConfig } from "./internal-config.js";
 import type { GatewayClient, SourceInstance, SyncReason } from "@omnesis/source-sdk";
@@ -128,6 +128,8 @@ export class SyncEngine {
       syncTimeoutMs?: number;
       ingestionContext?: DocumentIngestionContext;
       enforceReadAccess?: boolean;
+      /** Sources to read again in place; see `InPlaceRereads`. */
+      inPlaceRereads?: InPlaceRereads;
     },
   ) {
     this.pushDebounceMs = opts?.pushDebounceMs ?? DEFAULT_PUSH_DEBOUNCE_MS;
@@ -153,6 +155,7 @@ export class SyncEngine {
       opts?.ingestionContext,
       this.previews,
       permissionAccess,
+      opts?.inPlaceRereads,
     );
     this.dispatcher = new SyncDispatcher(this.registry, (source, reason) =>
       this.syncSource(source, reason),

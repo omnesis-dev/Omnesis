@@ -58,6 +58,7 @@ export {
   personIdentifiers,
   personIdentifierIsReadable,
 } from "./document.js";
+export * from "./document-items.js";
 export * from "./sync-error.js";
 export * from "./failure-scope.js";
 export * from "./temporal-vocabulary.js";

@@ -18,7 +18,7 @@
 
 import "./synth-env.js";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { buildAttachmentDocument } from "@omnesis/core";
+import { buildAttachmentDocuments } from "@omnesis/core";
 import {
   messageContent,
   messagePeople,
@@ -115,12 +115,12 @@ describe("person filters on mail naming more people than the source keeps", () =
       from: "David Lin <david.lin@example.org>",
       to: [MAYA_MAIL, LATE_GUEST].join(", "),
     });
-    const attachment = buildAttachmentDocument(
+    const attachment = buildAttachmentDocuments(
       small,
       "seating.txt",
       { text: "zqfilter invented record BODY_SMALL_ATTACHMENT", truncated: false },
       { mimeType: "text/plain", sizeBytes: 64 },
-    );
+    )[0]!;
     expect(crowd.metadata.people).toHaveLength(MAX_PEOPLE_PER_MESSAGE);
     await pushAtVersion(
       harness,

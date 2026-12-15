@@ -351,12 +351,14 @@ export function createDriveSource(
     dataCutoff?: string;
     attachmentConfig?: import("@omnesis/core").AttachmentExtractionConfig;
     extractAttachment?: import("@omnesis/core").AttachmentExtractFn;
+    pageDocumentBytes?: number;
   },
 ): GoogleDriveSource {
   const accountId = opts?.accountId ?? "test@example.com";
   const source = new GoogleDriveSource({} as any, accountId, opts?.dataCutoff, {
     attachmentConfig: opts?.attachmentConfig,
     extractAttachment: opts?.extractAttachment,
+    pageDocumentBytes: opts?.pageDocumentBytes,
   });
   Object.defineProperty(source, "drive", {
     value: mockDrive,

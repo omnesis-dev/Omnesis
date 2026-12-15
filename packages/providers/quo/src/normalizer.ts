@@ -2,11 +2,25 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash, countryNameToISO2, normalizePhone } from "@omnesis/core";
+import { renderTextParts } from "@omnesis/types";
 import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
 import type { QuoMessage } from "./schemas.js";
 
-/** Longest message text kept in a document; Quo sends at most 1,600 characters. */
-const MAX_TEXT_CHARS = 20_000;
+/**
+ * Longest message text one document carries; Quo sends at most 1,600
+ * characters. A longer text continues in further documents.
+ */
+export const MAX_TEXT_CHARS = 20_000;
+
+/** The title of one part of something that took `parts` documents. */
+export function partTitle(title: string, part: number, parts: number): string {
+  return part === 1 ? title : `${title} (part ${part} of ${parts})`;
+}
+
+/** What a later part's body opens with, so a part found on its own says what it is. */
+export function partHeading(part: number, parts: number): string {
+  return part === 1 ? "" : `_(part ${part} of ${parts})_\n\n`;
+}
 
 /** One of the organization's own Quo numbers. */
 export interface QuoLine {
@@ -94,7 +108,7 @@ export function formatNumber(phone: string, name: string | undefined): string {
  * A number the workspace's contacts name shows that name beside it in the
  * title and the From and To lines, and the name goes on its person.
  */
-export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): DocumentInput {
+export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): DocumentInput[] {
   const outgoing = message.direction === "outgoing";
   const ownNumbers = new Set(
     [...ctx.lines.values()].map((l) => canonicalPhone(l.number, ctx.phoneRegion) ?? l.number),
@@ -144,22 +158,15 @@ export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): Do
     : `${isGroup ? "Group text" : "Text"} from ${sender.kind === "withheld" ? "a withheld number" : label(sender)}`;
 
   const lineLabel = lineNumber ? `${lineNumber}${line?.name ? ` (${line.name})` : ""}` : undefined;
-  const text =
-    message.text.length > MAX_TEXT_CHARS
-      ? `${message.text.slice(0, MAX_TEXT_CHARS)}…`
-      : message.text;
   const media = message.media;
-  const lines = [
-    text.trim() ? text : "_(no text)_",
-    ...(media.length
-      ? [
-          `_${media.length} attachment${media.length === 1 ? "" : "s"}${
-            media.some((m) => m.type)
-              ? ` (${[...new Set(media.map((m) => m.type ?? "unknown type"))].join(", ")})`
-              : ""
-          }_`,
-        ]
-      : []),
+  const mediaLine = media.length
+    ? `_${media.length} attachment${media.length === 1 ? "" : "s"}${
+        media.some((m) => m.type)
+          ? ` (${[...new Set(media.map((m) => m.type ?? "unknown type"))].join(", ")})`
+          : ""
+      }_`
+    : undefined;
+  const facts = [
     "",
     "---",
     outgoing
@@ -168,20 +175,28 @@ export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): Do
     `From: ${isOwn(sender) ? message.from : label(sender)}`,
     `To: ${recipients.map((r, i) => (isOwn(r) ? message.to[i] : label(r))).join(", ")}`,
   ];
-  const content = lines.join("\n");
+  const rendered = renderTextParts({
+    externalId: message.id,
+    maxChars: MAX_TEXT_CHARS,
+    body: message.text.trim() ? message.text : "_(no text)_",
+    header: partHeading,
+    // Every part says whose message it is; the attachments are said once.
+    footer: (part) => ["", ...(part === 1 && mediaLine ? [mediaLine] : []), ...facts].join("\n"),
+  });
 
   const automated = !outgoing && (sender.kind === "short-code" || sender.kind === "sender-id");
   const sourceUrl = quoMessageUrl(message);
   const createdAt = new Date(message.createdAt).toISOString();
   const updatedAt = message.updatedAt ? new Date(message.updatedAt).toISOString() : createdAt;
 
-  return {
+  return rendered.map(({ externalId, content, continuation, part, parts }) => ({
     providerId: ctx.providerId,
     sourceId: ctx.sourceId,
-    externalId: message.id,
-    title,
+    externalId,
+    title: partTitle(title, part, parts),
     content,
     contentHash: computeContentHash(content),
+    ...(continuation ? { continuation } : {}),
     metadata: {
       documentType: "conversation",
       ...(sourceUrl ? { sourceUrl } : {}),
@@ -201,7 +216,7 @@ export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): Do
     },
     sourceCreatedAt: createdAt,
     sourceUpdatedAt: updatedAt < createdAt ? createdAt : updatedAt,
-  };
+  }));
 }
 
 /** The E.164 form of a dialable number, or nothing for a short code, sender id or withheld caller. */

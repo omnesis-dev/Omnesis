@@ -2,12 +2,28 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { computeContentHash } from "@omnesis/core";
+import { documentContinuationProblem, ProviderId, SourceId } from "@omnesis/types";
 import { DAVID, FAKE_ORG_ID, JAMIE, MAIN_LINE, MAYA, SUPPORT_LINE } from "./testing/fake-quo.js";
-import { normalizeMessage, QUO_MESSAGE_URL_PATTERN, quoLid, quoMessageUrl } from "./normalizer.js";
+import {
+  MAX_TEXT_CHARS,
+  normalizeMessage as normalizeMessageParts,
+  QUO_MESSAGE_URL_PATTERN,
+  quoLid,
+  quoMessageUrl,
+} from "./normalizer.js";
 import { quoMessageSchema } from "./schemas.js";
 import type { NormalizeContext } from "./normalizer.js";
 import type { QuoMessage } from "./schemas.js";
+import type { DocumentInput } from "@omnesis/types";
+
+/** The one document a message of ordinary length makes. */
+function normalizeMessage(...args: Parameters<typeof normalizeMessageParts>): DocumentInput {
+  const documents = normalizeMessageParts(...args);
+  expect(documents).toHaveLength(1);
+  expect(documents[0]!.continuation).toEqual({ of: documents[0]!.externalId, part: 1, parts: 1 });
+  return documents[0]!;
+}
 
 const ctx: NormalizeContext = {
   providerId: ProviderId(`quo:${FAKE_ORG_ID}`),
@@ -320,3 +336,156 @@ describe("the message schema at the boundary", () => {
     });
   });
 });
+
+describe("a message longer than one document carries", () => {
+  const FACTS = [
+    "",
+    "---",
+    `Incoming text, received on the Quo number ${MAIN_LINE.phoneNumber} (${MAIN_LINE.name})`,
+    `From: ${MAYA}`,
+    `To: ${MAIN_LINE.phoneNumber}`,
+  ].join("\n");
+  const incoming = (text: string, extra: Partial<QuoMessage> = {}) =>
+    normalizeMessageParts(message({ direction: "incoming", text, ...extra }), ctx);
+
+  test("a text under or exactly at the limit is one document, rendered as ever", () => {
+    for (const length of [1, MAX_TEXT_CHARS - 1, MAX_TEXT_CHARS]) {
+      const text = "x".repeat(length);
+      const docs = incoming(text);
+      expect(docs).toHaveLength(1);
+      expect(docs[0]!.content).toBe(`${text}\n${FACTS}`);
+      expect(docs[0]!.content).not.toContain("…");
+      expect(docs[0]!.continuation).toEqual({ of: docs[0]!.externalId, part: 1, parts: 1 });
+    }
+  });
+
+  test("one character over the limit continues in a second document", () => {
+    const docs = incoming("x".repeat(MAX_TEXT_CHARS + 1));
+    expect(docs.map((d) => d.externalId)).toEqual([
+      docs[0]!.externalId,
+      `${docs[0]!.externalId}#part-2`,
+    ]);
+    expect(docs[0]!.content).toBe(`${"x".repeat(MAX_TEXT_CHARS)}\n${FACTS}`);
+    expect(docs[1]!.content).toBe(`_(part 2 of 2)_\n\nx\n${FACTS}`);
+    expect(docs[1]!.title).toBe(`${docs[0]!.title} (part 2 of 2)`);
+    expect(docs.map((d) => d.continuation)).toEqual([
+      { of: docs[0]!.externalId, part: 1, parts: 2 },
+      { of: docs[0]!.externalId, part: 2, parts: 2 },
+    ]);
+  });
+
+  test("a text of megabytes is kept whole, every part a complete document", () => {
+    const sentence = "Reminder: your appointment is confirmed for Thursday.";
+    const text = Array.from({ length: 40_000 }, () => sentence).join("\n");
+    expect(text.length).toBeGreaterThan(2_000_000);
+    const docs = incoming(text, {
+      media: [{ url: "https://example.com/a.jpg", type: "image/jpeg" }],
+    });
+    expect(docs.length).toBeGreaterThanOrEqual(Math.ceil(text.length / MAX_TEXT_CHARS));
+    for (const d of docs) expect(d.content.length).toBeLessThan(MAX_TEXT_CHARS + 500);
+    const bodies = docs.map((d, index) => {
+      const end = d.content.lastIndexOf(
+        `\n${index === 0 ? "_1 attachment (image/jpeg)_\n" : ""}${FACTS}`,
+      );
+      expect(end).toBeGreaterThan(0);
+      const start = index === 0 ? 0 : `_(part ${index + 1} of ${docs.length})_\n\n`.length;
+      expect(d.content.startsWith(index === 0 ? "Reminder" : `_(part ${index + 1} of`)).toBe(true);
+      return d.content.slice(start, end);
+    });
+    expect(bodies.join("\n")).toBe(text);
+    docs.forEach((d, index) => {
+      expect(documentContinuationProblem(d.externalId, d.continuation)).toBeNull();
+      expect(d.contentHash).toBe(computeContentHash(d.content));
+      expect(d.metadata).toEqual(docs[0]!.metadata);
+      expect(d.sourceCreatedAt).toBe(docs[0]!.sourceCreatedAt);
+      // The attachments are said once, on the first part.
+      expect(d.content.includes("_1 attachment")).toBe(index === 0);
+    });
+  });
+
+  test("a text with no break, and astral characters on the cut, lose nothing", () => {
+    for (let lead = 0; lead < 4; lead += 1) {
+      const text = `${"a".repeat(MAX_TEXT_CHARS - 3 + lead)}${"😀".repeat(6)}${"b".repeat(30)}`;
+      const docs = incoming(text);
+      expect(docs).toHaveLength(2);
+      const first = docs[0]!.content.slice(0, -`\n${FACTS}`.length);
+      const second = docs[1]!.content.slice("_(part 2 of 2)_\n\n".length, -`\n${FACTS}`.length);
+      expect(first + second).toBe(text);
+      expect(/[\ud800-\udbff]$/.test(first)).toBe(false);
+      expect(/^[\udc00-\udfff]/.test(second)).toBe(false);
+    }
+  });
+
+  test("CJK, right-to-left and repeated paragraphs are split whole", () => {
+    for (const { body, mark } of scriptBodies(MAX_TEXT_CHARS)) {
+      expectWholeScript(incoming(body), "ACtest0001", body, mark);
+    }
+  });
+
+  test("the part count follows the text as it shrinks and grows", () => {
+    const ids = (length: number) => incoming("z".repeat(length)).map((d) => d.continuation?.parts);
+    expect(ids(MAX_TEXT_CHARS * 2 + 1)).toEqual([3, 3, 3]);
+    expect(ids(MAX_TEXT_CHARS + 1)).toEqual([2, 2]);
+    expect(ids(MAX_TEXT_CHARS)).toEqual([1]);
+  });
+});
+
+/**
+ * Bodies several documents long in scripts whose cut points are not ASCII
+ * spaces: CJK lines, right-to-left lines, and one paragraph with a joined
+ * emoji repeated word for word. `mark` occurs only in the body.
+ */
+function scriptBodies(limit: number): Array<{ body: string; mark: string }> {
+  const repeated = (line: string, separator: string): string =>
+    Array.from(
+      { length: Math.ceil((limit * 2.3) / (line.length + separator.length)) },
+      () => line,
+    ).join(separator);
+  return [
+    {
+      body: repeated(
+        "\u6f22\u5b57\u304b\u306a\u4ea4\u3058\u308a\u6587\u306e\u4e00\u884c\u3067\u3059\u3002",
+        "\n",
+      ),
+      mark: "\u6f22",
+    },
+    {
+      body: repeated(
+        "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645 \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd",
+        "\n",
+      ),
+      mark: "\u0645",
+    },
+    {
+      body: repeated(
+        "The same paragraph, word for word. \u{1F469}\u200D\u{1F469}\u200D\u{1F467}",
+        "\n\n",
+      ),
+      mark: "\u{1F467}",
+    },
+  ];
+}
+
+/** How many times `mark` occurs in `text`. */
+function occurrences(text: string, mark: string): number {
+  return text.split(mark).length - 1;
+}
+
+/** Every part is sound, whole characters only, and together they hold every `mark` of `body`. */
+function expectWholeScript(
+  parts: readonly DocumentInput[],
+  baseId: string,
+  body: string,
+  mark: string,
+): void {
+  expect(parts.length).toBeGreaterThan(2);
+  parts.forEach((part, index) => {
+    expect(part.continuation).toEqual({ of: baseId, part: index + 1, parts: parts.length });
+    expect(documentContinuationProblem(part.externalId, part.continuation)).toBeNull();
+    expect(part.content.isWellFormed()).toBe(true);
+    expect(part.contentHash).toBe(computeContentHash(part.content));
+  });
+  expect(parts.reduce((total, part) => total + occurrences(part.content, mark), 0)).toBe(
+    occurrences(body, mark),
+  );
+}

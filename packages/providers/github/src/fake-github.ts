@@ -19,10 +19,14 @@
 import type { GqlActor } from "./types.js";
 
 export interface FakeComment {
+  /** GraphQL node id; the fake numbers a comment given none. */
+  id?: string;
   author: FakeUser | null;
   body: string;
   createdAt: string;
   updatedAt?: string;
+  /** Set for a comment whose text was changed after it was posted. */
+  lastEditedAt?: string;
   isAnswer?: boolean;
   replies?: FakeComment[];
 }
@@ -34,16 +38,24 @@ export interface FakeUser {
 }
 
 export interface FakeReview {
+  /** GraphQL node id; the fake numbers a review given none. */
+  id?: string;
   author: FakeUser | null;
   state: string;
   body?: string;
   submittedAt?: string;
+  lastEditedAt?: string;
   comments?: Array<{
+    /** GraphQL node id; the fake numbers a review comment given none. */
+    id?: string;
     author: FakeUser | null;
     body: string;
     path?: string;
     createdAt: string;
     updatedAt?: string;
+    lastEditedAt?: string;
+    /** Node id of the review comment this one replies to. */
+    replyTo?: string;
   }>;
 }
 
@@ -52,6 +64,8 @@ export interface FakeThread {
   kind: "issue" | "pull";
   title: string;
   body?: string;
+  /** Set for a thread whose opening post was changed after it was posted. */
+  lastEditedAt?: string;
   state?: string;
   createdAt: string;
   updatedAt: string;
@@ -78,6 +92,7 @@ export interface FakeDiscussion {
   number: number;
   title: string;
   body?: string;
+  lastEditedAt?: string;
   createdAt: string;
   updatedAt: string;
   author: FakeUser | null;
@@ -149,48 +164,88 @@ function connFirst(query: string, conn: string, fallback: number): number {
  * A connection page over `rows`, sliced `[offset, offset + first)`, with a
  * stringified-offset `endCursor`.
  */
-function connectionPage<T, N>(rows: T[], offset: number, first: number, toNode: (row: T) => N) {
+function connectionPage<T, N>(
+  rows: T[],
+  offset: number,
+  first: number,
+  /** `position` is the row's place in `rows`, the same on whichever page serves it. */
+  toNode: (row: T, position: number) => N,
+) {
   const slice = rows.slice(offset, offset + first);
   return {
     pageInfo: {
       hasNextPage: rows.length > offset + slice.length,
       endCursor: slice.length > 0 ? String(offset + slice.length) : null,
     },
-    nodes: slice.map(toNode),
+    nodes: slice.map((row, index) => toNode(row, offset + index)),
   };
 }
 
-function commentNode(c: FakeComment, repliesFirst?: number): Record<string, unknown> {
+/**
+ * The node id the fake gives a thread or discussion: its repository and
+ * number, which no other one shares. What hangs under it — comments, reviews,
+ * review comments, replies — is numbered from it by position.
+ */
+function threadNodeId(prefix: string, repo: string, number: number): string {
+  return `${prefix}_${repo.replace(/[^A-Za-z0-9]/g, "_")}_${number}`;
+}
+
+/** A comment as GraphQL serves it; `nodeId` is its id when the model names none. */
+function commentNode(
+  c: FakeComment,
+  nodeId: string,
+  repliesFirst?: number,
+): Record<string, unknown> {
+  const id = c.id ?? nodeId;
   return {
+    id,
     author: actor(c.author),
     body: c.body,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt ?? c.createdAt,
+    lastEditedAt: c.lastEditedAt ?? null,
     ...(c.isAnswer !== undefined ? { isAnswer: c.isAnswer } : {}),
     ...(repliesFirst !== undefined
-      ? { replies: { nodes: (c.replies ?? []).slice(0, repliesFirst).map((r) => commentNode(r)) } }
+      ? {
+          replies: connectionPage(c.replies ?? [], 0, repliesFirst, (r, at) =>
+            commentNode(r, `${id}_R${at}`),
+          ),
+        }
       : {}),
   };
 }
 
-function reviewNode(r: FakeReview, fallbackSubmittedAt: string, commentsFirst: number) {
-  const all = r.comments ?? [];
+/** A review as GraphQL serves it; `nodeId` is its id when the model names none. */
+function reviewNode(
+  r: FakeReview,
+  nodeId: string,
+  fallbackSubmittedAt: string,
+  commentsFirst: number,
+) {
+  const id = r.id ?? nodeId;
   return {
+    id,
     author: actor(r.author),
     state: r.state,
     body: r.body ?? "",
     submittedAt: r.submittedAt ?? fallbackSubmittedAt,
-    comments: {
-      pageInfo: { hasNextPage: all.length > commentsFirst },
-      nodes: all.slice(0, commentsFirst).map((c) => ({
-        author: actor(c.author),
-        body: c.body,
-        path: c.path ?? null,
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt ?? c.createdAt,
-      })),
-    },
+    lastEditedAt: r.lastEditedAt ?? null,
+    comments: reviewCommentsPage(r, id, 0, commentsFirst),
   };
+}
+
+/** A page of a review's inline comments; `reviewId` is the id the review is served under. */
+function reviewCommentsPage(r: FakeReview, reviewId: string, offset: number, first: number) {
+  return connectionPage(r.comments ?? [], offset, first, (c, at) => ({
+    id: c.id ?? `${reviewId}_C${at}`,
+    author: actor(c.author),
+    body: c.body,
+    path: c.path ?? null,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt ?? c.createdAt,
+    lastEditedAt: c.lastEditedAt ?? null,
+    replyTo: c.replyTo ? { id: c.replyTo } : null,
+  }));
 }
 
 interface ThreadNodeLimits {
@@ -201,11 +256,14 @@ interface ThreadNodeLimits {
 
 function threadNode(t: FakeThread, repo: string, limits: ThreadNodeLimits) {
   const comments = t.comments ?? [];
+  const id = threadNodeId("T", repo, t.number);
   const base = {
     __typename: t.kind === "pull" ? "PullRequest" : "Issue",
+    id,
     number: t.number,
     title: t.title,
     body: t.body ?? "",
+    lastEditedAt: t.lastEditedAt ?? null,
     state: t.state ?? (t.merged ? "MERGED" : "OPEN"),
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
@@ -219,7 +277,7 @@ function threadNode(t: FakeThread, repo: string, limits: ThreadNodeLimits) {
     milestone: null,
     comments: {
       totalCount: comments.length,
-      ...connectionPage(comments, 0, limits.comments, (c) => commentNode(c)),
+      ...connectionPage(comments, 0, limits.comments, (c, at) => commentNode(c, `${id}_IC${at}`)),
     },
   };
   if (t.kind !== "pull") return { ...base, stateReason: null };
@@ -236,8 +294,8 @@ function threadNode(t: FakeThread, repo: string, limits: ThreadNodeLimits) {
     deletions: t.deletions ?? 0,
     changedFiles: (t.files ?? []).length,
     files: { pageInfo: { hasNextPage: false }, nodes: t.files ?? [] },
-    reviews: connectionPage(reviews, 0, limits.reviews, (r) =>
-      reviewNode(r, t.updatedAt, limits.reviewComments),
+    reviews: connectionPage(reviews, 0, limits.reviews, (r, at) =>
+      reviewNode(r, `${id}_PRR${at}`, t.updatedAt, limits.reviewComments),
     ),
     closingIssuesReferences: {
       nodes: (t.closingIssues ?? []).map((number) => ({
@@ -255,10 +313,13 @@ function discussionNode(
   limits: { comments: number; replies: number },
 ) {
   const comments = d.comments ?? [];
+  const id = threadNodeId("D", repo, d.number);
   return {
+    id,
     number: d.number,
     title: d.title,
     body: d.body ?? "",
+    lastEditedAt: d.lastEditedAt ?? null,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
     url: `https://github.com/${repo}/discussions/${d.number}`,
@@ -267,7 +328,9 @@ function discussionNode(
     answer: d.answered ? { id: "ans" } : null,
     comments: {
       totalCount: comments.length,
-      ...connectionPage(comments, 0, limits.comments, (c) => commentNode(c, limits.replies)),
+      ...connectionPage(comments, 0, limits.comments, (c, at) =>
+        commentNode(c, `${id}_DC${at}`, limits.replies),
+      ),
     },
   };
 }
@@ -449,12 +512,65 @@ export class FakeGithub {
     return new Response("{}", { status: 404 });
   }
 
+  /**
+   * A nested connection paged by its parent's node id: a review's inline
+   * comments or a discussion comment's replies. GitHub answers an id that
+   * names nothing with a null node and a NOT_FOUND error.
+   */
+  private handleNodePage(query: string, vars: Record<string, unknown>): Response {
+    const id = String(vars.id);
+    const offset = Number(vars.after ?? 0);
+    for (const [repoName, repo] of this.repos) {
+      if (query.includes("query ReviewComments")) {
+        for (const t of repo.threads) {
+          const threadId = threadNodeId("T", repoName, t.number);
+          const at = (t.reviews ?? []).findIndex((r, i) => (r.id ?? `${threadId}_PRR${i}`) === id);
+          if (at < 0) continue;
+          const comments = reviewCommentsPage(
+            t.reviews![at]!,
+            id,
+            offset,
+            connFirst(query, "comments", 100),
+          );
+          return this.json({ data: { node: { comments } } });
+        }
+      } else {
+        for (const d of repo.discussions) {
+          const discussionId = threadNodeId("D", repoName, d.number);
+          const at = (d.comments ?? []).findIndex(
+            (c, i) => (c.id ?? `${discussionId}_DC${i}`) === id,
+          );
+          if (at < 0) continue;
+          const replies = connectionPage(
+            d.comments![at]!.replies ?? [],
+            offset,
+            connFirst(query, "replies", 100),
+            (r, position) => commentNode(r, `${id}_R${position}`),
+          );
+          return this.json({ data: { node: { replies } } });
+        }
+      }
+    }
+    return this.json({
+      data: { node: null },
+      errors: [
+        {
+          type: "NOT_FOUND",
+          message: `Could not resolve to a node with the global id of '${id}'.`,
+        },
+      ],
+    });
+  }
+
   private handleGraphql(payload: {
     query?: string;
     variables?: Record<string, unknown>;
   }): Response {
     const query = payload.query ?? "";
     const vars = payload.variables ?? {};
+    if (query.includes("query ReviewComments") || query.includes("query DiscussionReplies")) {
+      return this.handleNodePage(query, vars);
+    }
     const repoName = `${String(vars.owner)}/${String(vars.name)}`;
     const repo = this.repos.get(repoName);
     if (!repo || repo.gone404) {
@@ -550,7 +666,7 @@ export class FakeGithub {
         t.comments ?? [],
         Number(vars.after ?? 0),
         connFirst(query, "comments", 100),
-        (c) => commentNode(c),
+        (c, at) => commentNode(c, `${threadNodeId("T", repoName, t.number)}_IC${at}`),
       );
       return this.json({ data: { repository: { issueOrPullRequest: { comments } } } });
     }
@@ -562,7 +678,13 @@ export class FakeGithub {
         t.reviews ?? [],
         Number(vars.after ?? 0),
         connFirst(query, "reviews", 50),
-        (r) => reviewNode(r, t.updatedAt, reviewCommentsFirst),
+        (r, at) =>
+          reviewNode(
+            r,
+            `${threadNodeId("T", repoName, t.number)}_PRR${at}`,
+            t.updatedAt,
+            reviewCommentsFirst,
+          ),
       );
       return this.json({ data: { repository: { pullRequest: { reviews } } } });
     }
@@ -574,7 +696,7 @@ export class FakeGithub {
         d.comments ?? [],
         Number(vars.after ?? 0),
         connFirst(query, "comments", 50),
-        (c) => commentNode(c, repliesFirst),
+        (c, at) => commentNode(c, `${threadNodeId("D", repoName, d.number)}_DC${at}`, repliesFirst),
       );
       return this.json({ data: { repository: { discussion: { comments } } } });
     }

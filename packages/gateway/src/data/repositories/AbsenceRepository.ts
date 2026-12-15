@@ -47,6 +47,7 @@ import {
   type AbsenceImportWindow,
 } from "../../absence/import-window.js";
 import { snapshotParamsMatch, type SnapshotParamsBinding } from "../../absence/snapshot-binding.js";
+import { readLaterPartBases } from "../document-items.js";
 import { listDisputedExternalIds, recordDeletionClaims } from "./ReplicaDeletionClaimRepository.js";
 import { getWipeEpoch, resetAllMemberCursors } from "./SyncStateRepository.js";
 import {
@@ -282,6 +283,16 @@ export function computeSnapshotAbsencePlan(
     : readImportProtectedIds(db, importWindow);
   const { generation, revision } = absenceScope(db, providerId, sourceId, streamId);
   const presentSet = new Set(presentExternalIds);
+  // A split document is present or absent as one. Each later part is judged
+  // by whether the snapshot names the document it continues, so a source
+  // need not enumerate parts, and one that does is read the same way.
+  const laterPartBases = readLaterPartBases(db, sourceId, streamId);
+  const inventoryNames =
+    opts.inventory && laterPartBases.size > 0
+      ? db.prepare<[string, string], { found: number }>(
+          "SELECT 1 AS found FROM membership_inventory_items WHERE stage_id = ? AND external_id = ?",
+        )
+      : undefined;
   // Scoped to the claimed partitions when the snapshot is a claim, and to the
   // whole stream when it is not. The two use different indexes because they
   // ask different questions, and a source with one backing store must not pay
@@ -359,9 +370,15 @@ export function computeSnapshotAbsencePlan(
   for (const row of rows) {
     storedCount++;
     if (!opts.inventory) stored.add(row.external_id);
+    const continues = laterPartBases.get(row.id);
     const isPresent =
-      presentSet.has(row.external_id) ||
-      ("inventory_member" in row && row.inventory_member !== null);
+      continues === undefined
+        ? presentSet.has(row.external_id) ||
+          ("inventory_member" in row && row.inventory_member !== null)
+        : presentSet.has(continues) ||
+          (inventoryNames !== undefined &&
+            opts.inventory !== undefined &&
+            inventoryNames.get(opts.inventory.id, continues) !== undefined);
     const certifiedSnapshot =
       opts.membershipCoverage === "all-history" || certifiedPartitions.has(row.partition_key);
     const prior: AbsenceRow | undefined =
@@ -1020,7 +1037,8 @@ export function sweepDueAbsences(
      * The document delete, injected rather than imported: this module is the
      * lower of the two and importing the document repository back would close a
      * cycle. Runs inside this function's transaction, so the deletion and the
-     * audit row that describes it commit together.
+     * audit row that describes it commit together. It may delete more than it
+     * is given: the further parts of a split document go with it.
      */
     deleteDocumentsByIds: (db: Db, documentIds: readonly string[]) => string[];
   },
@@ -1131,6 +1149,28 @@ export function sweepDueAbsences(
       const drop = db.prepare("DELETE FROM document_absences WHERE document_id = ?");
       for (const documentId of disputedDocumentIds) drop.run(documentId);
       due = due.filter((row) => !disputedDocumentIds.has(row.document_id));
+    }
+    // A later part of a split document has no deadline of its own: it goes
+    // when the document it continues goes, through the delete below, and
+    // stays while that document does. Its absence row is dropped when the
+    // document it continues is stored and not due in this batch; one whose
+    // first part is not stored at all is swept like any other document.
+    if (db.prepare("SELECT 1 FROM document_continuations LIMIT 1").get() !== undefined) {
+      const dueDocumentIds = new Set(due.map((row) => row.document_id));
+      const continued = db.prepare<[string], { base_id: string | null }>(
+        `SELECT base.id AS base_id
+           FROM document_continuations AS c
+           LEFT JOIN documents AS base
+             ON base.source_id = c.source_id AND base.stream_id = c.stream_id
+            AND base.external_id = c.base_external_id
+          WHERE c.document_id = ? AND c.part > 1`,
+      );
+      due = due.filter((row) => {
+        const baseId = continued.get(row.document_id)?.base_id;
+        if (baseId === undefined || baseId === null || dueDocumentIds.has(baseId)) return true;
+        clearProtected.run(row.document_id);
+        return false;
+      });
     }
     const disputed = disputedDocumentIds.size;
     const revoked = documentIds.length - due.length - disputed;

@@ -34,7 +34,7 @@ import type { PersonIdentifierKind, PersonMention, PersonRole } from "@omnesis/t
  * inlined at each call, because there are four call sites and the one that
  * forgets is a person who silently splits in two.
  */
-function storedIdentifierValue(
+export function storedIdentifierValue(
   db: Db,
   kind: PersonIdentifierKind,
   value: string,

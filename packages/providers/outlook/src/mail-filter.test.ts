@@ -13,6 +13,7 @@ import { describe, test, expect, vi } from "vitest";
 import { collectFilterList, validateDocumentEventProfile } from "@omnesis/source-sdk";
 import {
   OUTLOOK_EMAIL_FOLDER_FIELD,
+  OUTLOOK_EMAIL_FILTER_REVISION,
   OUTLOOK_EMAIL_OUTPUT_REVISION,
   outlookEmailDocumentEventProfile,
 } from "./document-event-profiles.js";
@@ -259,7 +260,8 @@ describe("outlook-email: what the source declares", () => {
   test("folders are a tree field and people are matched per message, both from revision 2", () => {
     const entry = outlookProvider.sources.find((s) => s.id === "outlook-email");
     expect(entry?.contract?.outputRevision).toBe(OUTLOOK_EMAIL_OUTPUT_REVISION);
-    expect(OUTLOOK_EMAIL_OUTPUT_REVISION).toBe(2);
+    expect(OUTLOOK_EMAIL_OUTPUT_REVISION).toBe(3);
+    expect(OUTLOOK_EMAIL_FILTER_REVISION).toBe(2);
     expect(entry?.documentEventProfile).toBe(outlookEmailDocumentEventProfile);
     expect(entry?.resyncCost).toBeTruthy();
     expect(() =>

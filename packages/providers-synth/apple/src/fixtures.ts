@@ -15,8 +15,52 @@ import {
   formatAttachmentMarkers,
   type AttachmentInfo,
 } from "@omnesis/core";
-import { parseSourceId } from "@omnesis/types";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import { DOCUMENT_ITEM_LIMITS, ItemizedText, parseSourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  DocumentItemFlag,
+  ItemWriter,
+  PersonIdentifier,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
+
+/** The identifiers a cast member's participant entry carries, as an item's author names them. */
+function castIdentifiers(ref: string): PersonIdentifier[] {
+  const person = personMention(ref, "participant");
+  return [
+    ...person.emails.map((value) => ({ kind: "email" as const, value })),
+    ...person.phones.map((value) => ({ kind: "phone" as const, value })),
+  ].slice(0, DOCUMENT_ITEM_LIMITS.identifiers);
+}
+
+/** A cast member as the author of an item, under the name the body shows. */
+function castAuthor(ref: string, name: string | undefined, isSelf: boolean): DocumentItemAuthor {
+  const identifiers = castIdentifiers(ref);
+  return {
+    ...(name ? { name } : {}),
+    ...(identifiers.length > 0 ? { identifiers } : {}),
+    ...(isSelf ? { isSelf: true } : {}),
+  };
+}
+
+/** A writer for text that belongs to the body and to no item. */
+function outsideItems(out: ItemizedText): ItemWriter {
+  const writer: ItemWriter = {
+    append: (text) => {
+      out.append(text);
+      return writer;
+    },
+    text: (text) => {
+      out.append(text);
+      return writer;
+    },
+  };
+  return writer;
+}
 
 // ── Notes ──────────────────────────────────────────────────────────
 
@@ -121,11 +165,26 @@ interface ChatAttachment {
 }
 interface ChatMessage {
   from: string;
-  /** The message's guid; when present, the attachment links to it. */
+  /**
+   * The message's guid: its attachments link to it and its item is named by
+   * it. A message without one is named from its sender and time.
+   */
   guid?: string;
   at: string;
   text: string;
   attachments?: ChatAttachment[];
+  /** The guid of the message this one answers, on this day or another day of the chat. */
+  replyTo?: string;
+  /** When the sender rewrote the message; `text` is what it says since. */
+  editedAt?: string;
+  /** The sender unsent the message: it keeps its line and loses its text. */
+  retracted?: boolean;
+  /** Reactions to the message, shown on the line after it. */
+  tapbacks?: Array<{ from: string; reaction: string }>;
+  /** A voice clip sent with the message, already transcribed. */
+  audio?: { transcript: string; durationSeconds?: number };
+  /** A line Messages wrote itself, such as a renamed conversation. */
+  system?: boolean;
 }
 
 /** A child document's preview, as a fixture declares it. */
@@ -160,16 +219,113 @@ export function loadChats(): DailyChatEntry[] {
   );
   return chatsCache;
 }
+/** The guid a chat message's item is named by: its own, or one made from its sender and time. */
+function chatMessageGuids(e: DailyChatEntry): string[] {
+  const seen = new Map<string, number>();
+  return e.messages.map((message) => {
+    if (message.guid) return message.guid;
+    const key = `${e.externalId}:${message.at}:${message.from}`;
+    const nth = seen.get(key) ?? 0;
+    seen.set(key, nth + 1);
+    return `synth-${sha256Hex(`${key}:${nth}`).slice(0, 24)}`;
+  });
+}
+
+/**
+ * The message a reply answers: in the day itself, or in another day of the
+ * same chat in the active universe. `undefined` when no fixture holds it.
+ */
+function findReplyTarget(
+  e: DailyChatEntry,
+  guid: string,
+): { externalId?: string; fromSelf: boolean } | undefined {
+  const here = e.messages.find((message) => message.guid === guid);
+  if (here) return { fromSelf: here.from === "self" };
+  for (const other of loadChats()) {
+    if (other.chatId !== e.chatId || other.externalId === e.externalId) continue;
+    const target = other.messages.find((message) => message.guid === guid);
+    if (target) return { externalId: other.externalId, fromSelf: target.from === "self" };
+  }
+  return undefined;
+}
+
+function formatClipDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 export function mapChat(
   e: DailyChatEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
 ): DocumentInput[] {
-  const lines = e.messages.map((m) => {
-    const speaker =
-      m.from === "self" ? "You" : e.participants ? getPerson(m.from).name : e.chatTitle;
-    return `[${m.at.slice(11, 16)}] ${speaker}: ${m.text}`;
+  const speakerOf = (from: string): string =>
+    from === "self" ? "You" : e.participants ? getPerson(from).name : e.chatTitle;
+  const guids = chatMessageGuids(e);
+  const out = new ItemizedText();
+  const outside = outsideItems(out);
+  const declared = new Set<string>();
+  out.append(`# ${e.chatTitle} — ${e.date}\n\n`);
+  e.messages.forEach((m, index) => {
+    if (index > 0) out.append("\n");
+    const time = m.at.slice(11, 16);
+    const text = m.retracted ? "" : m.text;
+    const write = (writer: ItemWriter): void => {
+      if (m.system) {
+        writer.append(`[${time}] _${text}_`);
+      } else {
+        writer.append(`[${time}] ${speakerOf(m.from)}: `);
+        if (text) writer.text(text);
+        if (m.audio) {
+          const label =
+            m.audio.durationSeconds === undefined
+              ? "Audio"
+              : `Audio, ${formatClipDuration(m.audio.durationSeconds)}`;
+          writer.append(`${text ? "\n" : ""}[${label}]: `);
+          // A clip sent without text has its transcript for words.
+          if (text) writer.append(m.audio.transcript);
+          else writer.text(m.audio.transcript);
+        }
+      }
+      if (m.tapbacks?.length) {
+        const reactions = m.tapbacks.map((t) => `${speakerOf(t.from)} ${t.reaction}`);
+        writer.append(`\n  → ${reactions.join(", ")}`);
+      }
+    };
+    const id = `${e.chatId}:${guids[index]}`;
+    if (declared.has(id) || id.length > DOCUMENT_ITEM_LIMITS.idChars) {
+      write(outside);
+      return;
+    }
+    declared.add(id);
+    const facts: DocumentItemFacts = { id, at: m.at };
+    if (m.system) {
+      out.item({ ...facts, flags: ["system"] }, write);
+      return;
+    }
+    const fromSelf = m.from === "self";
+    const reply = m.replyTo && m.replyTo !== m.guid ? findReplyTarget(e, m.replyTo) : undefined;
+    const flags: DocumentItemFlag[] = [];
+    if (fromSelf) flags.push("fromSelf");
+    if (m.editedAt) flags.push("edited");
+    if (reply?.fromSelf) flags.push("repliesToSelf");
+    out.item(
+      {
+        ...facts,
+        author: castAuthor(m.from, speakerOf(m.from), fromSelf),
+        flags,
+        ...(reply && m.replyTo
+          ? {
+              parent: {
+                id: `${e.chatId}:${m.replyTo}`,
+                ...(reply.externalId ? { externalId: reply.externalId } : {}),
+              },
+            }
+          : {}),
+      },
+      write,
+    );
   });
-  const content = `# ${e.chatTitle} — ${e.date}\n\n${lines.join("\n")}`;
+  const { content, items } = out.finish();
   const participantRefs = e.participants
     ? ["self", ...e.participants, ...e.messages.map((message) => message.from)]
     : ["self", e.counterparty];
@@ -189,6 +345,7 @@ export function mapChat(
     title: `${e.chatTitle} — ${e.date}`,
     content,
     contentHash: sha256Hex(`${e.externalId}:${content}`),
+    items,
     metadata: {
       documentType: "conversation",
       people,
@@ -399,6 +556,16 @@ function formatCallDuration(seconds: number): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
+/** A call's id: the fixture's own, or one made from what the fixture says of the call. */
+function callId(entry: DailyCallLogEntry, call: CallEntry): string {
+  return (
+    call.id ??
+    sha256Hex(
+      `${entry.externalId}:${call.time}:${call.direction}:${call.medium}:${call.durationSeconds}:${call.counterparty ?? "unknown"}`,
+    ).slice(0, 32)
+  );
+}
+
 /** Match production identity semantics: self is this source's account only. */
 function appleSelfParticipant(sourceId: SourceId): PersonMention[] {
   const { accountId } = parseSourceId(sourceId);
@@ -409,13 +576,19 @@ export function mapCallLog(
   e: DailyCallLogEntry,
   ctx: { sourceId: SourceId; providerId: ProviderId },
 ): DocumentInput {
-  const lines: string[] = [`# Calls — ${e.date}`, ""];
   let totalDuration = 0;
   const people = appleSelfParticipant(ctx.sourceId);
+  const selfEmail = people[0]?.emails?.[0];
+  const selfAuthor: DocumentItemAuthor = {
+    isSelf: true,
+    ...(selfEmail ? { identifiers: [{ kind: "email", value: selfEmail }] } : {}),
+  };
   const seenPeers = new Set<string>();
   const calls: Record<string, unknown>[] = [];
 
-  for (const call of e.calls) {
+  // The total is written above the calls, so every call is worked out before
+  // any of the body is.
+  const entries = e.calls.map((call) => {
     const time = call.time.slice(11, 16);
     const outgoing = call.direction === "outgoing";
     const medium = call.medium === "facetime" ? "FaceTime" : "Phone";
@@ -429,7 +602,6 @@ export function mapCallLog(
     } else {
       qualifier = outgoing ? " (no answer)" : ", missed";
     }
-    lines.push(`- ${time} ${direction} ${medium} ${arrow} ${label}${qualifier}`);
 
     if (call.counterparty && !seenPeers.has(call.counterparty)) {
       seenPeers.add(call.counterparty);
@@ -444,15 +616,41 @@ export function mapCallLog(
       connected: call.connected,
       peer: call.counterparty ? (resolvePerson(call.counterparty).phones[0] ?? null) : null,
     });
-  }
 
-  lines.splice(
-    2,
-    0,
-    `**Total:** ${e.calls.length} call${e.calls.length === 1 ? "" : "s"}, ${formatCallDuration(totalDuration)}`,
-    "",
+    const author = outgoing
+      ? selfAuthor
+      : call.counterparty
+        ? castAuthor(call.counterparty, label, false)
+        : undefined;
+    const facts: DocumentItemFacts = {
+      id: callId(e, call),
+      at: call.time,
+      ...(author ? { author } : {}),
+      ...(outgoing ? { flags: ["fromSelf"] as const } : {}),
+      // A call has no words: it changes when its direction, length or
+      // outcome does.
+      fingerprintOf: [call.direction, call.durationSeconds, call.connected].join("|"),
+    };
+    return { facts, line: `- ${time} ${direction} ${medium} ${arrow} ${label}${qualifier}` };
+  });
+
+  const out = new ItemizedText();
+  out.append(
+    `# Calls — ${e.date}\n\n**Total:** ${e.calls.length} call${e.calls.length === 1 ? "" : "s"}, ${formatCallDuration(totalDuration)}\n`,
   );
-  const content = lines.join("\n");
+  const declared = new Set<string>();
+  for (const { facts, line } of entries) {
+    out.append("\n");
+    // Two calls of a day that a fixture leaves indistinguishable share an
+    // id; the second is written without being declared.
+    if (declared.has(facts.id)) {
+      out.append(line);
+      continue;
+    }
+    declared.add(facts.id);
+    out.item(facts, (writer) => writer.append(line));
+  }
+  const { content, items } = out.finish();
 
   return {
     sourceId: ctx.sourceId,
@@ -461,6 +659,7 @@ export function mapCallLog(
     title: `Calls — ${e.date}`,
     content,
     contentHash: sha256Hex(`${e.externalId}:${content}`),
+    items,
     metadata: {
       documentType: "call-log",
       rollingAggregate: true,
@@ -483,11 +682,7 @@ export function mapCallLogRecords(entries: DailyCallLogEntry[]): Record<string, 
     entry.calls.map((call) => {
       const peer = call.counterparty ? resolvePerson(call.counterparty) : null;
       return {
-        id:
-          call.id ??
-          sha256Hex(
-            `${entry.externalId}:${call.time}:${call.direction}:${call.medium}:${call.durationSeconds}:${call.counterparty ?? "unknown"}`,
-          ).slice(0, 32),
+        id: callId(entry, call),
         date: entry.date,
         time: call.time,
         direction: call.direction,
@@ -546,18 +741,43 @@ export function mapVoicemail(
   const voicemailMetadata: Record<string, unknown>[] = [];
   let totalDurationSeconds = 0;
 
-  const lines = [`# Voicemail — ${entry.date}`, ""];
-  for (const voicemail of entry.voicemails) {
+  const out = new ItemizedText();
+  const outside = outsideItems(out);
+  const declared = new Set<string>();
+  out.append(`# Voicemail — ${entry.date}`);
+  // A voicemail is its heading, a blank line and its transcript, and a blank
+  // line parts it from the next; one without a transcript leaves its two
+  // lines empty. The body ends at its last word.
+  let gap = "\n\n";
+  entry.voicemails.forEach((voicemail, index) => {
     const callerPhone = voicemail.caller
       ? (resolvePerson(voicemail.caller).phones[0] ?? null)
       : null;
     totalDurationSeconds += voicemail.durationSeconds;
-    lines.push(
-      `## ${voicemail.time.slice(11, 16)} — ${callerPhone ?? "Unknown caller"} (${formatVoicemailDuration(voicemail.durationSeconds)})`,
-      "",
-      voicemail.transcript,
-      "",
-    );
+    const last = index === entry.voicemails.length - 1;
+    const transcript = last ? voicemail.transcript.trimEnd() : voicemail.transcript;
+    const heading = `## ${voicemail.time.slice(11, 16)} — ${callerPhone ?? "Unknown caller"} (${formatVoicemailDuration(voicemail.durationSeconds)})`;
+    out.append(gap);
+    gap = transcript ? "\n\n" : "\n\n\n\n";
+    const write = (writer: ItemWriter): void => {
+      writer.append(heading);
+      if (transcript) writer.append("\n\n").text(transcript);
+    };
+    if (declared.has(voicemail.id)) {
+      write(outside);
+    } else {
+      declared.add(voicemail.id);
+      out.item(
+        {
+          id: voicemail.id,
+          at: voicemail.time,
+          ...(callerPhone
+            ? { author: { identifiers: [{ kind: "phone" as const, value: callerPhone }] } }
+            : {}),
+        },
+        write,
+      );
+    }
 
     if (callerPhone && !seenCallers.has(callerPhone)) {
       seenCallers.add(callerPhone);
@@ -571,9 +791,9 @@ export function mapVoicemail(
       caller: callerPhone,
       hasTranscript: voicemail.transcript.length > 0,
     });
-  }
+  });
 
-  const content = lines.join("\n").trimEnd();
+  const { content, items } = out.finish();
   return {
     sourceId: ctx.sourceId,
     providerId: ctx.providerId,
@@ -581,6 +801,7 @@ export function mapVoicemail(
     title: `Voicemail — ${entry.date}`,
     content,
     contentHash: sha256Hex(`${entry.externalId}:${content}`),
+    items,
     metadata: {
       documentType: "voicemail",
       rollingAggregate: true,

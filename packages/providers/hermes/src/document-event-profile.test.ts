@@ -12,7 +12,7 @@
 import { describe, test, expect } from "vitest";
 import { renderConversationDay } from "@omnesis/core";
 import { validateDocumentEventProfile } from "@omnesis/source-sdk";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { ProviderId, SourceId, documentItemsProblem } from "@omnesis/types";
 import source from "./index.js";
 import type { ConversationChat, ConversationMessage } from "@omnesis/core";
 import type { DocumentMetadataFieldSpec } from "@omnesis/source-sdk";
@@ -36,7 +36,7 @@ const messages: ConversationMessage[] = [
 ];
 
 function render(chat: ConversationChat, turns = messages): DocumentInput {
-  return renderConversationDay({
+  const [document] = renderConversationDay({
     chat,
     dayKey: "2026-02-25",
     messages: turns,
@@ -45,6 +45,7 @@ function render(chat: ConversationChat, turns = messages): DocumentInput {
     agentName: AGENT,
     harnessId: "hermes",
   });
+  return document!;
 }
 
 /** A conversation reached through a messaging platform — the richest shape. */
@@ -181,6 +182,30 @@ describe("hermes documentEventProfile", () => {
 
   test("the message count is the number of turns in the day", () => {
     expect(readPath(platformDoc(), "extra.messageCount")).toBe(messages.length);
+  });
+
+  test("the declared items are what a document carries: one per turn, unthreaded, with these flags", () => {
+    expect(profile.items).toEqual({
+      noun: "turn",
+      authored: true,
+      threaded: false,
+      flags: ["fromSelf", "automated"],
+    });
+    for (const doc of [platformDoc(), hostDoc()]) {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      const items = doc.items!.items;
+      expect(items).toHaveLength(messages.length);
+      // Every declared flag is one the push path sets, and it sets no other.
+      expect([...new Set(items.flatMap((item) => item.flags ?? []))].sort()).toEqual(
+        [...profile.items!.flags].sort(),
+      );
+      expect(items.some((item) => item.author !== undefined)).toBe(true);
+      expect(items.every((item) => item.parent === undefined)).toBe(true);
+    }
+  });
+
+  test("the revision was raised for the items", () => {
+    expect(source.contract?.outputRevision).toBe(2);
   });
 
   test("the constant-valued fields the renderer writes are deliberately not declared", () => {

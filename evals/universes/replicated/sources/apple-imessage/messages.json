@@ -67,5 +67,239 @@
         "text": "Cool. Have the Q3 review prep ready."
       }
     ]
+  },
+  {
+    "externalId": "synth-apple-im-101",
+    "chatId": "im_trail_crew",
+    "chatTitle": "Trail crew",
+    "date": "2025-09-16",
+    "counterparty": "p_dave",
+    "participants": ["p_dave", "p_carol", "p_emma"],
+    "messages": [
+      {
+        "from": "p_dave",
+        "guid": "TC-0916-01",
+        "at": "2025-09-16T07:02:00Z",
+        "text": "Ridge loop on Saturday? Forecast says clear until two."
+      },
+      {
+        "from": "p_carol",
+        "guid": "TC-0916-02",
+        "at": "2025-09-16T07:04:00Z",
+        "text": "I'm in 🥾 — 山頂でお昼にしよう"
+      },
+      {
+        "from": "p_dave",
+        "guid": "TC-0916-03",
+        "at": "2025-09-16T07:05:00Z",
+        "text": "Bring the big thermos then."
+      },
+      {
+        "from": "self",
+        "guid": "TC-0916-04",
+        "at": "2025-09-16T07:09:00Z",
+        "text": "I can drive. Leaving the north car park at 6:30.",
+        "tapbacks": [
+          {
+            "from": "p_carol",
+            "reaction": "👍"
+          },
+          {
+            "from": "p_emma",
+            "reaction": "❤️"
+          }
+        ]
+      },
+      {
+        "from": "p_dave",
+        "guid": "TC-0916-05",
+        "at": "2025-09-16T07:10:00Z",
+        "text": "Perfect."
+      },
+      {
+        "from": "p_dave",
+        "guid": "TC-0916-06",
+        "at": "2025-09-16T07:12:00Z",
+        "text": "Dave Ortiz named the conversation Trail crew",
+        "system": true
+      }
+    ]
+  },
+  {
+    "externalId": "synth-apple-im-102",
+    "chatId": "im_carol",
+    "chatTitle": "Carol Nakamura",
+    "date": "2025-09-16",
+    "counterparty": "p_carol",
+    "messages": [
+      {
+        "from": "p_carol",
+        "guid": "CN-0916-01",
+        "at": "2025-09-16T12:10:00Z",
+        "text": "Lunch this week? The noodle place reopened 🍜"
+      },
+      {
+        "from": "p_carol",
+        "guid": "CN-0916-02",
+        "at": "2025-09-16T12:11:00Z",
+        "text": "Thursday works best for me."
+      },
+      {
+        "from": "self",
+        "guid": "CN-0916-03",
+        "at": "2025-09-16T12:15:00Z",
+        "text": "Thursday at one."
+      }
+    ]
+  },
+  {
+    "externalId": "synth-apple-im-103",
+    "chatId": "im_trail_crew",
+    "chatTitle": "Trail crew",
+    "date": "2025-09-17",
+    "counterparty": "p_dave",
+    "participants": ["p_dave", "p_carol", "p_emma"],
+    "messages": [
+      {
+        "from": "p_emma",
+        "guid": "TC-0917-01",
+        "at": "2025-09-17T18:20:00Z",
+        "text": "Is there room for one more in the car?",
+        "replyTo": "TC-0916-04"
+      },
+      {
+        "from": "self",
+        "guid": "TC-0917-02",
+        "at": "2025-09-17T18:22:00Z",
+        "text": "Yes, one seat left.",
+        "replyTo": "TC-0917-01",
+        "editedAt": "2025-09-17T18:24:00Z"
+      },
+      {
+        "from": "p_carol",
+        "guid": "TC-0917-03",
+        "at": "2025-09-17T18:30:00Z",
+        "text": "",
+        "retracted": true
+      },
+      {
+        "from": "p_carol",
+        "guid": "TC-0917-04",
+        "at": "2025-09-17T18:31:00Z",
+        "text": "שכחתי את המפה בבית, מישהו יכול להדפיס?"
+      },
+      {
+        "from": "p_emma",
+        "guid": "TC-0917-05",
+        "at": "2025-09-17T18:33:00Z",
+        "text": "",
+        "audio": {
+          "transcript": "I will print two copies of the route tonight.",
+          "durationSeconds": 14
+        }
+      }
+    ]
+  },
+  {
+    "externalId": "synth-apple-im-104",
+    "chatId": "im_carol",
+    "chatTitle": "Carol Nakamura",
+    "date": "2025-09-17",
+    "counterparty": "p_carol",
+    "messages": [
+      {
+        "from": "p_carol",
+        "guid": "CN-0917-01",
+        "at": "2025-09-17T09:40:00Z",
+        "text": "Can we make it half past one instead?",
+        "replyTo": "CN-0916-03"
+      },
+      {
+        "from": "self",
+        "guid": "CN-0917-02",
+        "at": "2025-09-17T09:42:00Z",
+        "text": "Half past one is fine.",
+        "editedAt": "2025-09-17T09:44:00Z"
+      },
+      {
+        "from": "p_carol",
+        "guid": "CN-0917-03",
+        "at": "2025-09-17T09:43:00Z",
+        "text": "",
+        "retracted": true
+      }
+    ]
+  },
+  {
+    "externalId": "synth-apple-im-105",
+    "chatId": "im_trail_crew",
+    "chatTitle": "Trail crew",
+    "date": "2025-09-18",
+    "counterparty": "p_dave",
+    "participants": ["p_dave", "p_carol", "p_emma"],
+    "messages": [
+      {
+        "from": "p_dave",
+        "guid": "TC-0918-01",
+        "at": "2025-09-18T05:55:00Z",
+        "text": "Running five minutes late ⏰"
+      },
+      {
+        "from": "p_dave",
+        "guid": "TC-0918-02",
+        "at": "2025-09-18T05:56:00Z",
+        "text": "Save me a seat."
+      },
+      {
+        "from": "self",
+        "guid": "TC-0918-03",
+        "at": "2025-09-18T05:57:00Z",
+        "text": "No rush.",
+        "replyTo": "TC-0918-01",
+        "tapbacks": [
+          {
+            "from": "p_dave",
+            "reaction": "😂"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "externalId": "synth-apple-im-106",
+    "chatId": "im_carol",
+    "chatTitle": "Carol Nakamura",
+    "date": "2025-09-18",
+    "counterparty": "p_carol",
+    "messages": [
+      {
+        "from": "p_carol",
+        "guid": "CN-0918-01",
+        "at": "2025-09-18T13:05:00Z",
+        "text": "",
+        "audio": {
+          "transcript": "I am at the corner table by the window.",
+          "durationSeconds": 6
+        }
+      },
+      {
+        "from": "self",
+        "guid": "CN-0918-02",
+        "at": "2025-09-18T13:06:00Z",
+        "text": "今行きます — two minutes",
+        "tapbacks": [
+          {
+            "from": "p_carol",
+            "reaction": "👍"
+          }
+        ]
+      },
+      {
+        "from": "p_carol",
+        "guid": "CN-0918-03",
+        "at": "2025-09-18T13:20:00Z",
+        "text": "وصلت الطلبات 🙂"
+      }
+    ]
   }
 ]

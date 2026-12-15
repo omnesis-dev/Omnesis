@@ -156,7 +156,7 @@ export default defineProvider<QuoContext>({
       urlPatterns: [{ regex: QUO_MESSAGE_URL_PATTERN, idGroup: 1 }],
       contract: {
         apiVersion: 2,
-        outputRevision: 1,
+        outputRevision: 2,
         state: quoMessagesStateSpec,
         requires: ["state-envelope", "scoped-host", "typed-config"],
       },
@@ -194,7 +194,7 @@ export default defineProvider<QuoContext>({
       documentEventProfile: quoCallsDocumentProfile,
       contract: {
         apiVersion: 2,
-        outputRevision: 1,
+        outputRevision: 2,
         state: quoCallsStateSpec,
         requires: ["state-envelope", "scoped-host", "typed-config"],
       },

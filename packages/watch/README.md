@@ -37,7 +37,8 @@ no gateway import, and no clock read anywhere in `src/`.
 ## The DSL in one paragraph
 
 A watch is a DAG. **Source nodes** are trip-wires fed by a durable event
-journal — a document event, an analytics row, an open-loop change, a timer.
+journal — a document event, one item of a document (a message of a day's chat),
+an analytics row, an open-loop change, a timer.
 **Stateless nodes** (OR, transform) evaluate the instant an arm fires.
 **Stateful nodes** (wait, AND, N-of-M, sequence, cooldown, persistence, and the
 SQL and LLM nodes in their stateful forms) hold an instance between arm and
@@ -78,7 +79,7 @@ names, the legal collision modes. Nothing should parse the message.
   `source_document_profiles` and the analytics catalog hold on a live install,
   so integration swaps a file for two queries and changes nothing else.
 - `watches/` — the twelve worked examples the language was designed against,
-  plus five more that exist only to reach node types the twelve happen not to
+  plus eight more that exist only to reach node types the twelve happen not to
   use. Each carries the request it was written from, in `nl_query`; that is what
   makes the corpus usable as the compiler's worked examples, and what makes a
   compilation of the same request a measurement rather than a lookup. A node type with no working example is a node type nobody has proven the

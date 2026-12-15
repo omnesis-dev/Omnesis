@@ -26,6 +26,9 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
 export const hermesDocumentEventProfile: DocumentEventProfile = {
   documentTypes: ["conversation"],
   personRoles: ["participant"],
+  // One item per turn. A turn names its author only as the harness reported
+  // them, and no turn names the turn it answers.
+  items: { noun: "turn", authored: true, threaded: false, flags: ["fromSelf", "automated"] },
   metadataFields: [
     {
       path: "tags",

@@ -9836,11 +9836,15 @@ ${a.join("\n")}
   var REDACTED_SECRET = "[redacted]";
   var MAX_CAPTURED_TEXT_CHARS = 2e5;
   var MAX_CAPTURED_TITLE_CHARS = 1e4;
-  function capCapturedText(text) {
-    if (text.length <= MAX_CAPTURED_TEXT_CHARS) return text;
-    const slice = text.slice(0, MAX_CAPTURED_TEXT_CHARS);
+  function capAtLineBreak(text, limit) {
+    if (text.length <= limit) return text;
+    const last = text.charCodeAt(limit - 1);
+    const slice = text.slice(0, last >= 55296 && last <= 56319 ? limit - 1 : limit);
     const lastBreak = slice.lastIndexOf("\n");
-    return (lastBreak > MAX_CAPTURED_TEXT_CHARS * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+    return (lastBreak > limit * 0.8 ? slice.slice(0, lastBreak) : slice).trimEnd();
+  }
+  function capCapturedText(text) {
+    return capAtLineBreak(text, MAX_CAPTURED_TEXT_CHARS);
   }
   var tok = (chars) => String.raw`(?:\\?[${chars}])`;
   var from = (chars) => String.raw`(?<![\\${chars}])`;

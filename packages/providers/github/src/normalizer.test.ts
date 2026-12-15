@@ -325,7 +325,7 @@ describe("discussionToDocument", () => {
   };
 
   it("renders threaded comments, replies, and the answered state", () => {
-    const doc = discussionToDocument(discussion, REPO, providerId, sourceId);
+    const doc = discussionToDocument(discussion, REPO, providerId, sourceId).doc;
     expect(doc.externalId).toBe("acme/widgets/discussions/7");
     expect(doc.metadata.status).toBe("answered");
     expect(doc.content).toContain("Category: Ideas");
@@ -517,7 +517,7 @@ describe("document-event profiles", () => {
   );
   const unlabelledIssue = thread(issue({ labels: { nodes: [] } }));
   const answeredDiscussion = filed(
-    discussionToDocument(discussion(true), REPO, providerId, sourceId),
+    discussionToDocument(discussion(true), REPO, providerId, sourceId).doc,
   );
   // One document per state a thread can be in, so every declared status value
   // is proven reachable and no reachable value goes undeclared.
@@ -558,7 +558,7 @@ describe("document-event profiles", () => {
     thread(pull({ merged: false, mergedAt: null, mergedBy: null, state: "OPEN", isDraft: true })),
     thread(pull({ merged: false, mergedAt: null, mergedBy: null, state: "CLOSED" })),
     answeredDiscussion,
-    filed(discussionToDocument(discussion(false), REPO, providerId, sourceId)),
+    filed(discussionToDocument(discussion(false), REPO, providerId, sourceId).doc),
   ];
 
   const self = { selfLogin: "maya-reeves" };

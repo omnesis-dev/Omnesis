@@ -14,7 +14,9 @@ import {
 } from "./normalizer.js";
 import {
   DISCUSSION_COMMENTS_PAGE_QUERY,
+  DISCUSSION_REPLIES_PAGE_QUERY,
   PR_REVIEWS_PAGE_QUERY,
+  REVIEW_COMMENTS_PAGE_QUERY,
   THREAD_COMMENTS_PAGE_QUERY,
   buildDiscoveryQuery,
   buildDiscussionBatchQuery,
@@ -39,10 +41,12 @@ import type {
   GithubThreadsCursor,
   ThreadConnection,
   ThreadKind,
+  GqlComment,
   GqlCommentPage,
   GqlDiscussion,
   GqlPullRequest,
   GqlReview,
+  GqlReviewComment,
   GqlThread,
   LaneKind,
   LaneState,
@@ -88,6 +92,13 @@ const MAX_REFS_PER_QUERY = 100;
 const NOTABLE_REFS_PER_BATCH = 5 * MAX_REFS_PER_QUERY;
 /** Pagination cap when a single thread's comments overflow the batch query. */
 const MAX_OVERFLOW_PAGES = 30;
+/**
+ * Follow-up pages one thread may spend on nested connections that overflow
+ * the batch query: a review's inline comments, a discussion comment's
+ * replies. Each page is one request of up to 100 nodes, priced at one point,
+ * so a thread's nested paging costs at most this many points.
+ */
+const MAX_NESTED_PAGES_PER_THREAD = 200;
 /**
  * API-page budget for one discovery `sync()` call. A repo's five idle lanes
  * cost one request each, so incremental discovery usually fits in a single
@@ -776,18 +787,17 @@ export class GithubThreadsSource {
       }
       if (this.opts.dataCutoff && node.createdAt < this.opts.dataCutoff) continue;
       if (head.discussion) {
-        docs.push(
-          inRepository(
-            discussionToDocument(
-              node as GqlDiscussion,
-              head.repo,
-              this.opts.providerId,
-              this.opts.sourceId,
-              refKinds,
-            ),
-            repositoryId,
-          ),
+        const normalized = discussionToDocument(
+          node as GqlDiscussion,
+          head.repo,
+          this.opts.providerId,
+          this.opts.sourceId,
+          refKinds,
+          { selfLogin: this.opts.selfLogin },
         );
+        for (const doc of [normalized.doc, ...normalized.continuations]) {
+          docs.push(inRepository(doc, repositoryId));
+        }
       } else {
         const normalized = threadToDocument(
           node as GqlThread,
@@ -797,7 +807,9 @@ export class GithubThreadsSource {
           refKinds,
           { selfLogin: this.opts.selfLogin },
         );
-        docs.push(inRepository(normalized.doc, repositoryId));
+        for (const doc of [normalized.doc, ...normalized.continuations]) {
+          docs.push(inRepository(doc, repositoryId));
+        }
         edges.push(...this.threadEdges(head.repo, normalized));
       }
     }
@@ -904,7 +916,8 @@ export class GithubThreadsSource {
       }, thread.comments.pageInfo.endCursor);
     }
     const pr = thread.__typename === "PullRequest" ? (thread as GqlPullRequest) : undefined;
-    if (pr?.reviews?.pageInfo?.hasNextPage) {
+    if (!pr) return;
+    if (pr.reviews?.pageInfo?.hasNextPage) {
       await this.paginate(async (after) => {
         const data = await this.opts.client.graphql<{
           repository?: {
@@ -921,19 +934,73 @@ export class GithubThreadsSource {
         return page?.pageInfo;
       }, pr.reviews.pageInfo.endCursor);
     }
+    // Every review, whichever page brought it, carries only the first of its
+    // inline comments; the rest are paged by the review's own node id.
+    const budget: { pages: number; warned?: boolean } = { pages: MAX_NESTED_PAGES_PER_THREAD };
+    for (const review of pr.reviews?.nodes ?? []) {
+      const comments = review?.comments;
+      if (!review?.id || !comments?.pageInfo?.hasNextPage) continue;
+      const reviewId = review.id;
+      await this.paginate(
+        async (after) => {
+          const data = await this.opts.client.graphql<{
+            node?: {
+              comments?: {
+                pageInfo?: { hasNextPage: boolean; endCursor?: string | null };
+                nodes?: Array<GqlReviewComment | null> | null;
+              } | null;
+            } | null;
+          }>(REVIEW_COMMENTS_PAGE_QUERY, { id: reviewId, after }, { tolerateNotFound: true });
+          const page = data.node?.comments;
+          comments.nodes = [...(comments.nodes ?? []), ...(page?.nodes ?? [])];
+          return page?.pageInfo;
+        },
+        comments.pageInfo.endCursor,
+        budget,
+      );
+    }
   }
 
   private async fillDiscussionOverflow(repo: string, discussion: GqlDiscussion): Promise<void> {
-    if (!discussion.comments?.pageInfo?.hasNextPage) return;
     const [owner, name] = repo.split("/");
-    await this.paginate(async (after) => {
-      const data = await this.opts.client.graphql<{
-        repository?: { discussion?: { comments?: GqlCommentPage } | null } | null;
-      }>(DISCUSSION_COMMENTS_PAGE_QUERY, { owner, name, number: discussion.number, after });
-      const page = data.repository?.discussion?.comments;
-      discussion.comments!.nodes = [...(discussion.comments!.nodes ?? []), ...(page?.nodes ?? [])];
-      return page?.pageInfo;
-    }, discussion.comments.pageInfo.endCursor);
+    if (discussion.comments?.pageInfo?.hasNextPage) {
+      await this.paginate(async (after) => {
+        const data = await this.opts.client.graphql<{
+          repository?: { discussion?: { comments?: GqlCommentPage } | null } | null;
+        }>(DISCUSSION_COMMENTS_PAGE_QUERY, { owner, name, number: discussion.number, after });
+        const page = data.repository?.discussion?.comments;
+        discussion.comments!.nodes = [
+          ...(discussion.comments!.nodes ?? []),
+          ...(page?.nodes ?? []),
+        ];
+        return page?.pageInfo;
+      }, discussion.comments.pageInfo.endCursor);
+    }
+    // Every comment carries only the first of its replies; the rest are paged
+    // by the comment's own node id.
+    const budget: { pages: number; warned?: boolean } = { pages: MAX_NESTED_PAGES_PER_THREAD };
+    for (const comment of discussion.comments?.nodes ?? []) {
+      const replies = comment?.replies;
+      if (!comment?.id || !replies?.pageInfo?.hasNextPage) continue;
+      const commentId = comment.id;
+      await this.paginate(
+        async (after) => {
+          const data = await this.opts.client.graphql<{
+            node?: {
+              replies?: {
+                pageInfo?: { hasNextPage: boolean; endCursor?: string | null };
+                nodes?: Array<GqlComment | null> | null;
+              } | null;
+            } | null;
+          }>(DISCUSSION_REPLIES_PAGE_QUERY, { id: commentId, after }, { tolerateNotFound: true });
+          const page = data.node?.replies;
+          replies.nodes = [...(replies.nodes ?? []), ...(page?.nodes ?? [])];
+          return page?.pageInfo;
+        },
+        replies.pageInfo.endCursor,
+        budget,
+      );
+    }
   }
 
   private async paginate(
@@ -941,9 +1008,23 @@ export class GithubThreadsSource {
       after: string | null,
     ) => Promise<{ hasNextPage: boolean; endCursor?: string | null } | undefined>,
     startAfter: string | null | undefined,
+    /** Pages shared with the thread's other nested connections, spent as they are fetched. */
+    budget?: { pages: number; warned?: boolean },
   ): Promise<void> {
     let after: string | null = startAfter ?? null;
     for (let i = 0; i < MAX_OVERFLOW_PAGES; i++) {
+      if (budget) {
+        if (budget.pages <= 0) {
+          if (!budget.warned) {
+            log.warn(
+              `Nested pagination hit the ${MAX_NESTED_PAGES_PER_THREAD}-page thread budget — content truncated`,
+            );
+            budget.warned = true;
+          }
+          return;
+        }
+        budget.pages -= 1;
+      }
       const pageInfo = await fetchPage(after);
       if (!pageInfo?.hasNextPage || !pageInfo.endCursor) return;
       after = pageInfo.endCursor;

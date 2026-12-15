@@ -43,6 +43,12 @@ export interface DocumentProjection {
   sourceCreatedAt: string;
   sourceUpdatedAt: string;
   /**
+   * When the gateway last stored a change to the document
+   * (`documents.updated_at`). Carried by a projection read from storage;
+   * absent on one built from a write's input, which has not been stored yet.
+   */
+  storedAt?: string;
+  /**
    * People mentions, derived from `metadata.people`. Snapshotted into
    * the projection so transition predicates can match on role/email/phone
    * without re-walking the metadata blob. `personId` is null at

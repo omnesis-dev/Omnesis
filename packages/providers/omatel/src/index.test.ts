@@ -3,6 +3,7 @@
 
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { documentItemsProblem } from "@omnesis/types";
 import {
   addCall,
   addConversation,
@@ -61,6 +62,22 @@ describe("omatel provider", () => {
     }
   });
 
+  it("declares what an item is for each source, at the revision that added items", () => {
+    expect(source("omatel-messages").documentEventProfile!.items).toEqual({
+      noun: "message",
+      authored: true,
+      threaded: false,
+      flags: ["fromSelf"],
+    });
+    expect(source("omatel-calls").documentEventProfile!.items).toEqual({
+      noun: "call",
+      authored: true,
+      threaded: false,
+      flags: ["fromSelf"],
+    });
+    for (const s of omatel.sources) expect(s.contract?.outputRevision).toBe(2);
+  });
+
   it("reads the folder its settings name and watches each store with its WAL", async () => {
     const instance = await source("omatel-calls").create(
       { accountId: "local", sourceId: callsSourceId, providerId, config: { dataDir: fx.dir } },
@@ -99,6 +116,15 @@ describe("omatel provider", () => {
           if (field.canonicalValues) {
             for (const v of values) expect(field.canonicalValues).toContain(v);
           }
+        }
+      }
+      // Every document declares its items, and only with flags the profile names.
+      for (const doc of docs) {
+        expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+        expect(doc.items!.items.length).toBeGreaterThan(0);
+        for (const item of doc.items!.items) {
+          for (const flag of item.flags ?? []) expect(profile.items!.flags).toContain(flag);
+          expect(item.parent).toBeUndefined();
         }
       }
       // Each declared field is one the documents actually carry.

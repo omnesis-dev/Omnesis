@@ -881,3 +881,42 @@ private final class LiveSessionDelegate: NSObject, URLSessionTaskDelegate, @unch
         return String(format: "%.2fs", end.timeIntervalSince(start))
     }
 }
+
+extension GatewayLiveE2ETests {
+    /// A chat day the gateway serves with its messages as items decodes on the
+    /// phone: every item's range lies inside the body it indexes (UTF-16
+    /// offsets), authors come through, and a split day names itself among its
+    /// parts.
+    func testChatDayDocumentDecodesItsItems() async throws {
+        let client = SearchClient(baseURL: baseURL, token: apiKey, session: session)
+        let hits = try await client.search(text: "Choir", limit: 10).results
+        var itemized: DocumentDetail?
+        for hit in hits {
+            let detail = try await client.getDocument(id: hit.documentId)
+            if let items = detail.items, !items.isEmpty {
+                itemized = detail
+                break
+            }
+        }
+        let doc = try XCTUnwrap(itemized, "a chat day with declared items should be searchable")
+        let items = try XCTUnwrap(doc.items)
+        let length = doc.content.utf16.count
+        for item in items {
+            XCTAssertTrue(
+                item.start >= 0 && item.start <= item.end && item.end <= length,
+                "item \(item.id) range"
+            )
+            if let words = item.textRange {
+                XCTAssertTrue(
+                    words.lowerBound >= item.start && words.upperBound <= item.end,
+                    "item \(item.id) words"
+                )
+            }
+        }
+        XCTAssertTrue(items.contains { $0.author != nil }, "at least one item names its author")
+        XCTAssertEqual(Set(items.map(\.id)).count, items.count, "items are distinct")
+        if let continuation = doc.continuation {
+            XCTAssertTrue(continuation.documents.contains { $0.id == doc.id }, "a part names itself")
+        }
+    }
+}

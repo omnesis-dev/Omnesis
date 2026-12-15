@@ -529,9 +529,9 @@ This section owns the deletion contract; § 13 and § 15 refer back to it.
   item is edited upstream — a source that copies the creation time into it
   never re-emits an edit. Wall-clock times from the platform are converted
   with the shared time-zone helpers, never assumed local.
-- Content is markdown (HTML through `htmlToMarkdown`), bounded in size, with
-  the searchable text first. No secrets or credentials in content or
-  metadata.
+- Content is markdown (HTML through `htmlToMarkdown`), with the searchable
+  text first. No secrets or credentials in content or metadata. One document
+  is bounded in size by continuing in parts, never by cutting (§ 7.1).
 - Relations use `EdgeDeclaration` (thread, parent, attachment, cited
   document), not ad-hoc metadata keys.
 - Attachments go through `resolveAttachmentConfig(sourceConfig, {
@@ -598,6 +598,68 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   synthetic twin and a real phone are two accounts. Fixed schemas evolve
   additively; `dynamicColumns: true` only when upstream users can reshape
   the table.
+
+### 7.1 Items and long content
+
+The contract is `packages/types/src/document-items.ts`; read it before
+judging a source that writes one document for many things (a chat's day, a
+day of calls, a thread, a session).
+
+- **No truncation.** Search the package for `slice(`, `substring(`,
+  `truncate`, "…" markers and size constants. Content that passes a size
+  limit continues in further documents through `renderItemizedParts` (a body
+  made of items) or `renderTextParts` (one long text); nothing is cut or
+  dropped. A bound on what is read at all (a download ceiling, a parser
+  budget) is a different thing: it must be deliberate, logged, reported to
+  the owner as a sync issue where it changes what is indexed, and documented
+  on the source's page.
+- **Parts.** Part 1 keeps the whole's `externalId`; later parts are
+  `continuationExternalId(base, part)` (`<id>#part-N`) and every part carries
+  `continuation: { of, part, parts }`. A body that fits yields one document
+  declared part 1 of 1, with the content the source wrote without the
+  builder; that declaration is what lets the gateway retire the parts the
+  whole had, and a document sent with no `continuation` leaves them stored.
+  The source sends every part of a whole whenever it sends any, so the
+  gateway can remove the parts a shrunken whole no longer has. A
+  whole that renders nothing any more (a day whose every message was
+  deleted) writes no document, so the source tombstones its base id itself.
+  A snapshot lists the base id; later parts follow it.
+- **Items are rendered through `ItemizedText`**, never by computing offsets.
+  Hand-built `start`/`end` arithmetic is a finding even when its tests pass.
+- **`id`** is the platform's own id, scoped so it is unique across every
+  document of the source (`<chatId>:<msgId>` where the platform id is only
+  unique per chat), stable for the item's life, at most 256 characters, and
+  never a position in the day.
+- **`at`** is the item's own time, not the document's.
+- **`author`** is the source's handle for the writer: the name the body
+  shows, and the same identifiers the document's `metadata.people` entry for
+  that person carries, so both resolve to one person. `isSelf` with the
+  `fromSelf` flag for the owner's own items; `kind: "agent"` for software.
+  Never an Omnesis person id.
+- **Flags** are set only where the platform states the fact: `mentionsSelf`
+  from a platform mention, never from matching the owner's name in text;
+  `automated` for bots, webhooks, integrations and agents; `system` for
+  lines the platform wrote, which carry no text range.
+- **`parent`** is set wherever the platform gives the id of what an item
+  answers, at any depth. When the parent sits in another document, its
+  `externalId` is that document's base id, computed the way the source
+  computes it. A reply is filed under the day it was written.
+- **Text range.** `content.slice(textStart, textEnd)` is exactly the
+  author's words. Time, name, reaction, edit and tapback markers, quote
+  prefixes and media placeholders are inside `[start, end)` and outside the
+  text range. The fingerprint changes exactly when the words change; a
+  reaction or a relabelled name must not move it (`fingerprintOf` when the
+  item has no words, such as a call).
+- **Revision.** Starting to declare items, or changing a body because a cap
+  went away, raises `outputRevision`. Otherwise the rendered body stays
+  byte-identical to what the source wrote before.
+- **Optional and additive.** Nothing may require items: an older gateway
+  ignores the field, and the gateway drops a declaration that fails
+  `documentItemsProblem` while still storing the document, so a dropped
+  declaration shows up only as missing items. Check the gateway log of the
+  manual run for refused declarations.
+- **Synthetic twin.** A twin that renders its own body declares items too,
+  ideally by calling the real renderer.
 
 ## 8. People
 
@@ -725,6 +787,14 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   marks its message-count field `semantics: "message-count"`, and its group
   flag, if it has one, `semantics: "group-conversation"`. Without them the
   agent's `count_messages` counts each document as one message.
+- A source whose every document declares items (§ 7.1) says so in the
+  profile's `items`: `noun`, `authored`, `threaded` and exactly the `flags`
+  its items can carry. A watch condition is validated against it, so a flag
+  the source never sets compiles a condition that never matches, and an
+  omitted one makes a real condition refused. A source that declares items on
+  only some documents leaves the section out. The parity test covers it:
+  every listed flag appears on some item of the fixture run and no item
+  carries an unlisted one.
 - Two sources must be distinguishable by profile alone (the catalog hides
   source names).
 - A field marked `filter`, or a `personFilter`, follows § 11.1.
@@ -932,6 +1002,14 @@ code as `*.test.ts`:
 - **Contract parity** — the `documentEventProfile` parity test (§ 11), the
   `urlPatterns` ↔ `externalId` test (§ 9), and a complete-`SourceIcon`
   assertion (§ 10).
+- **Items and parts** (§ 7.1) — `documentItemsProblem(content, items)` is
+  `null` for every document the source produces, and
+  `content.slice(textStart, textEnd)` equals the raw words. Adversarial
+  cases: emoji and other surrogate pairs, CJK and right-to-left text in names
+  and words, empty text, an edit, a deletion, out-of-order arrival, a
+  duplicate platform id, a name change that shifts offsets, a reply into
+  another day, and a day long enough to split, with every item present in
+  exactly one part and the parts shrinking back to one.
 - **Multi-instance** — two `create()` calls with different account ids do
   not share state.
 - **Installed-state and steady-state** — migrate bare and enveloped cursors at

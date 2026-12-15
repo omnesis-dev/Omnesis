@@ -106,6 +106,7 @@ describe("the project folder of a coding session", () => {
       harnessId: "fictional-agent",
       agentName: "Nova",
       projectFolderSince: 2,
+      threaded: false,
     });
     expect(() =>
       validateDocumentEventProfile(profile, "fictional sessions", {

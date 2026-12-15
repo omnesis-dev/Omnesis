@@ -83,6 +83,7 @@ import { detectDocumentIngestionContext } from "./phone-region.js";
 import { toSyncStatusPayload } from "./sync-status-payload.js";
 import { startEventLoopWatchdog } from "./event-loop-watchdog.js";
 import { CollectorOwnedProcessShutdown } from "./owned-process-shutdown.js";
+import { WithheldDocumentPartsLedger } from "./withheld-document-parts.js";
 import type { ConfigStatusResult } from "@omnesis/core/doctor";
 import type { TriggerSyncResult } from "./sync-dispatcher.js";
 
@@ -765,7 +766,18 @@ export async function main() {
   }
 
   const gatewayUrl = await waitForGateway(requestedGatewayUrl, configDir, discoveredFingerprint);
-  const requireSourceContract = () => requireGatewaySourceContract(gatewayUrl);
+  // Later parts of split documents withheld from a gateway that does not
+  // store them, and whether the gateway the last check reached does.
+  const withheldParts = new WithheldDocumentPartsLedger(configDir);
+  let gatewayStoresParts: boolean | undefined;
+  const onGatewayStoresParts: Array<() => void> = [];
+  const requireSourceContract = async () => {
+    const peer = await requireGatewaySourceContract(gatewayUrl);
+    const gained = peer.documentItems && gatewayStoresParts === false;
+    gatewayStoresParts = peer.documentItems;
+    if (gained) for (const listener of onGatewayStoresParts) listener();
+    return peer;
+  };
   // Refuse before pairing, loading sources, or starting authentication. The
   // same check guards requests and commands for a gateway replaced at runtime.
   await requireSourceContract();
@@ -798,6 +810,7 @@ export async function main() {
 
   const gateway = new HttpGatewayClient(gatewayUrl, token, {
     beforeRequest: requireSourceContract,
+    withheldParts,
   });
   log.info(`Connected to gateway at ${gatewayUrl}`);
 
@@ -846,6 +859,19 @@ export async function main() {
   const engine = new SyncEngine(gateway, {
     ingestionContext,
     enforceReadAccess: runsInManagedRuntime(),
+    // A source whose later parts were withheld reads everything again in
+    // place once the gateway stores parts, on its next run.
+    inPlaceRereads: {
+      begin: (sourceId) =>
+        gatewayStoresParts === true ? withheldParts.beginReread(sourceId) : undefined,
+      settle: (sourceId, token) => withheldParts.settle(sourceId, token),
+    },
+  });
+  // A gateway upgraded while this collector runs: start those runs now.
+  onGatewayStoresParts.push(() => {
+    for (const sourceId of withheldParts.pendingSources()) {
+      engine.triggerSync(sourceId, { reason: "resync" });
+    }
   });
   ownedShutdown.attach(engine.permissionAccess);
   // Voice notes are transcribed through the gateway. Image / scanned-PDF OCR is

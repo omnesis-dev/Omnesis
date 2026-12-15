@@ -9,12 +9,14 @@ import {
   createLogger,
   normalizePhone,
 } from "@omnesis/core";
+import { DOCUMENT_ITEM_LIMITS, renderItemizedParts } from "@omnesis/types";
 import { historyCoverage } from "./coverage.js";
 import {
   cutoffMs,
   fingerprint,
   groupRows,
   planPage,
+  settlePage,
   storeUnavailablePage,
   utcDay,
   utcTime,
@@ -22,13 +24,30 @@ import {
 } from "./group-sync.js";
 import { OMATEL_MESSAGES_TABLE } from "./schemas.js";
 import { MESSAGES_STORE, openStore } from "./store.js";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import type {
+  DocumentInput,
+  DocumentItemAuthor,
+  DocumentItemFacts,
+  ItemizedBlock,
+  PersonMention,
+  ProviderId,
+  SourceId,
+} from "@omnesis/types";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 
 const log = createLogger("source:omatel-messages");
 
-/** Bump when a conversation-day document's rendering changes. */
-export const MESSAGES_RENDER_VERSION = 1;
+/**
+ * Bump when what a conversation-day document carries changes: its rendering,
+ * or what it declares beside the body.
+ */
+export const MESSAGES_RENDER_VERSION = 2;
+
+/**
+ * The most text one conversation-day document carries, in characters. A
+ * longer day continues in further documents.
+ */
+export const MAX_DAY_PART_CHARS = 2_000_000;
 
 const PAGE_GROUPS = 100;
 
@@ -67,6 +86,8 @@ export interface MessagesSyncOptions {
   dataCutoff?: string;
   /** ISO 3166 region for numbers omatel could not normalize to E.164. */
   phoneRegion?: string;
+  /** The most text one document carries; {@link MAX_DAY_PART_CHARS} when unset. */
+  maxPartChars?: number;
 }
 
 export function readMessages(dataDir: string, dataCutoff?: string): MessagesSnapshot | null {
@@ -134,18 +155,57 @@ const OUTGOING_STATE_NOTES: Record<string, string> = {
   failed: " _(not sent)_",
 };
 
+/**
+ * The id a message's item carries. omatel numbers messages in one sequence
+ * for the whole store and gives the number of a deleted last message to the
+ * next one stored, so the conversation and the message's instant are part of
+ * the id: a number that comes back for another message is another item. A
+ * conversation address too long for an id stands in it as its hash.
+ */
+export function messageItemId(row: Pick<MessageRow, "address" | "id" | "at">): string {
+  const id = `${row.address}:${row.id}:${row.at}`;
+  return id.length <= DOCUMENT_ITEM_LIMITS.idChars
+    ? id
+    : `sms:${computeContentHash(row.address).slice(0, 32)}:${row.id}:${row.at}`;
+}
+
 /** Members of a conversation: its participants, or its address when none are listed. */
 function membersOf(first: MessageRow, snapshot: MessagesSnapshot): string[] {
   const listed = snapshot.participants.get(first.conversation_id);
   return listed && listed.length > 0 ? listed : [first.address];
 }
 
+/**
+ * Who wrote an incoming message: the number their participant entry carries,
+ * and the conversation's name when it is theirs. A group's title names the
+ * group, so a group member is known by number alone.
+ */
+function incomingAuthor(
+  row: MessageRow,
+  first: MessageRow,
+  isGroup: boolean,
+  name: string | undefined,
+  opts: Pick<MessagesSyncOptions, "phoneRegion">,
+): DocumentItemAuthor | undefined {
+  const phone = phoneOf(row.sender || (isGroup ? "" : first.address), opts.phoneRegion);
+  const author: DocumentItemAuthor = {};
+  if (!isGroup && name && name.length <= DOCUMENT_ITEM_LIMITS.nameChars) author.name = name;
+  if (phone) author.identifiers = [{ kind: "phone", value: phone }];
+  return author.name || author.identifiers ? author : undefined;
+}
+
+/**
+ * The documents of one conversation's day: one, or several parts when the
+ * day's text or message count is more than one document carries.
+ */
 export function buildConversationDay(
   day: string,
   rows: readonly MessageRow[],
   snapshot: MessagesSnapshot,
-  opts: Pick<MessagesSyncOptions, "sourceId" | "providerId" | "phoneRegion">,
-): DocumentInput {
+  opts: Pick<MessagesSyncOptions, "sourceId" | "providerId" | "phoneRegion"> & {
+    maxPartChars?: number;
+  },
+): DocumentInput[] {
   const first = rows[0]!;
   const members = membersOf(first, snapshot);
   const isGroup = members.length > 1;
@@ -168,32 +228,55 @@ export function buildConversationDay(
   for (const member of members) addPerson(member, isGroup ? undefined : name);
   for (const row of rows) if (row.direction === "in" && row.sender) addPerson(row.sender);
 
-  const lines: string[] = [];
-  for (const row of rows) {
-    const sender =
-      row.direction === "out"
-        ? "You"
-        : isGroup
-          ? row.sender || "Unknown"
-          : (name ?? phoneOf(first.address, opts.phoneRegion) ?? first.address);
-    const pieces = [
-      row.body,
-      ...(snapshot.parts.get(row.id) ?? []).map(
-        (part) => `[${attachmentLabel(part.mime)}: ${basename(part.file)}]`,
-      ),
-    ].filter((piece) => piece.length > 0);
-    const note = row.direction === "out" ? (OUTGOING_STATE_NOTES[row.state] ?? "") : "";
-    lines.push(`**${utcTime(row.at)}** ${sender}: ${pieces.join("\n")}${note}`);
-  }
-  const content = lines.join("\n");
+  const selfAuthor: DocumentItemAuthor = { name: "You", isSelf: true };
+  const declared = new Set<string>();
+  const blocks = rows.map((row): ItemizedBlock => {
+    const outgoing = row.direction === "out";
+    const sender = outgoing
+      ? "You"
+      : isGroup
+        ? row.sender || "Unknown"
+        : (name ?? phoneOf(first.address, opts.phoneRegion) ?? first.address);
+    const markers = (snapshot.parts.get(row.id) ?? []).map(
+      (part) => `[${attachmentLabel(part.mime)}: ${basename(part.file)}]`,
+    );
+    const note = outgoing ? (OUTGOING_STATE_NOTES[row.state] ?? "") : "";
+    const heading = `**${utcTime(row.at)}** ${sender}: `;
+    const afterBody = `${row.body.length > 0 && markers.length > 0 ? "\n" : ""}${markers.join("\n")}${note}`;
+    const write: ItemizedBlock["write"] = (writer) =>
+      writer.append(heading).text(row.body).append(afterBody);
+    const id = messageItemId(row);
+    // The store's key makes a repeated row impossible; one handed in twice is
+    // written again as plain text, since an id is declared once.
+    if (declared.has(id)) return { write };
+    declared.add(id);
+    const author = outgoing ? selfAuthor : incomingAuthor(row, first, isGroup, name, opts);
+    const facts: DocumentItemFacts = {
+      id,
+      at: row.at,
+      ...(author ? { author } : {}),
+      ...(outgoing ? { flags: ["fromSelf"] as const } : {}),
+    };
+    return { facts, write };
+  });
   const last = rows[rows.length - 1]!;
-  return {
+  return renderItemizedParts({
+    externalId: `sms:${first.address}:${day}`,
+    maxChars: opts.maxPartChars ?? MAX_DAY_PART_CHARS,
+    separator: "\n",
+    header: () => "",
+    blocks,
+  }).map(({ externalId, content, items, continuation }) => ({
     providerId: opts.providerId,
     sourceId: opts.sourceId,
-    externalId: `sms:${first.address}:${day}`,
-    title: `SMS with ${label} — ${day}`,
+    externalId,
+    title: `SMS with ${label} — ${day}${
+      continuation.parts > 1 ? ` (part ${continuation.part} of ${continuation.parts})` : ""
+    }`,
     content,
     contentHash: computeContentHash(content),
+    items,
+    continuation,
     metadata: {
       documentType: "conversation",
       tags: ["SMS"],
@@ -202,6 +285,7 @@ export function buildConversationDay(
         conversationId: first.address,
         chatName: name,
         isGroup,
+        // The whole day's count, on every part of it.
         messageCount: rows.length,
         service: "SMS",
         participants: members,
@@ -210,7 +294,7 @@ export function buildConversationDay(
     },
     sourceCreatedAt: `${day}T00:00:00.000Z`,
     sourceUpdatedAt: new Date(last.at).toISOString(),
-  };
+  }));
 }
 
 export function messageToRecord(
@@ -266,10 +350,14 @@ export function syncMessages(
     );
   }
   const plan = planPage(cursor, current, MESSAGES_RENDER_VERSION, PAGE_GROUPS);
-  const documents = plan.render.map((key) => {
+  const renderedParts = new Map<string, number>();
+  const documents = plan.render.flatMap((key) => {
     const rows = groups.get(key)!;
-    return buildConversationDay(utcDay(rows[0]!.at), rows, snapshot, opts);
+    const parts = buildConversationDay(utcDay(rows[0]!.at), rows, snapshot, opts);
+    renderedParts.set(key, parts.length);
+    return parts;
   });
+  const settled = settlePage(plan, renderedParts, (key) => `sms:${key}`);
   const records = plan.render.flatMap((key) =>
     groups.get(key)!.map((row) => messageToRecord(row, snapshot, opts.phoneRegion)),
   );
@@ -289,8 +377,8 @@ export function syncMessages(
         : { presentKeys: snapshot.messages.map((row) => ({ id: String(row.id) })) }),
     },
     documents,
-    deletedExternalIds: plan.removed.map((key) => `sms:${key}`),
-    cursor: plan.next,
+    deletedExternalIds: settled.deletedExternalIds,
+    cursor: settled.cursor,
     hasMore: plan.hasMore,
     // A complete read clears a withheld snapshot an unavailable store left.
     issues: plan.hasMore ? undefined : [],

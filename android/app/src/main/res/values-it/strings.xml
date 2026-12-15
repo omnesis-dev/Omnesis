@@ -500,4 +500,32 @@
     <string name="watch_task_request">%1$s vuole inviare avvisi a un’attività di Claude</string>
     <string name="watch_audit">Registro</string>
     <string name="watch_audit_title">Registro del watch</string>
+
+    <string name="document_content_title">Contenuto</string>
+    <string name="document_item_you">Tu</string>
+    <string name="document_item_automated">Automatico</string>
+    <string name="document_item_edited">Modificato</string>
+    <string name="document_item_mentions_you">Ti menziona</string>
+    <string name="document_item_open_person">Apri %1$s</string>
+    <string name="document_item_reply_to">In risposta a %1$s</string>
+    <string name="document_item_reply_to_in_document">In risposta a %1$s in %2$s</string>
+    <string name="document_item_reply_to_earlier_message">In risposta a un messaggio precedente</string>
+    <string name="document_item_reply_to_earlier_call">In risposta a una chiamata precedente</string>
+    <string name="document_item_reply_to_earlier_voicemail">In risposta a un messaggio vocale precedente</string>
+    <string name="document_item_reply_to_earlier_turn">In risposta a un turno precedente</string>
+    <string name="document_item_reply_to_earlier_comment">In risposta a un commento precedente</string>
+    <string name="document_item_reply_to_earlier_entry">In risposta a una voce precedente</string>
+    <string name="document_item_reply_to_earlier_in_document_message">In risposta a un messaggio precedente in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_call">In risposta a una chiamata precedente in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_voicemail">In risposta a un messaggio vocale precedente in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_turn">In risposta a un turno precedente in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_comment">In risposta a un commento precedente in %1$s</string>
+    <string name="document_item_reply_to_earlier_in_document_entry">In risposta a una voce precedente in %1$s</string>
+    <string name="document_item_reply_unavailable">%1$s (non disponibile qui)</string>
+    <string name="document_item_reply_show">Mostra a cosa risponde</string>
+    <string name="document_item_date_time">%1$s, %2$s</string>
+    <string name="document_item_reply_open">Apri il documento</string>
+    <string name="document_part_of">Parte %1$d di %2$d</string>
+    <string name="document_part_previous">Parte precedente</string>
+    <string name="document_part_next">Parte successiva</string>
 </resources>

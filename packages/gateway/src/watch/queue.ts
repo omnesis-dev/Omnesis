@@ -17,6 +17,9 @@
  * read, a hash or a write happens later, in the drain task, where the batch is
  * capped in both directions.
  *
+ * A write that changes only a document's item declaration is queued the same
+ * way, marked so the drain reads its items and says nothing of the document.
+ *
  * **Only document events use this live queue.** Analytics ingest is captured
  * transactionally in DuckDB and read from its durable outbox by the drain. A
  * `DocumentUpsertedEvent` carries the
@@ -46,7 +49,11 @@
  */
 
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
-import type { DocumentProjection, DocumentUpsertedEvent } from "../events.js";
+import type {
+  DocumentItemsDeclaredEvent,
+  DocumentProjection,
+  DocumentUpsertedEvent,
+} from "../events.js";
 
 /** A document upsert, reduced to what the drain reads. */
 export interface QueuedDocument {
@@ -58,6 +65,84 @@ export interface QueuedDocument {
   readonly op: "created" | "updated";
   readonly changedFields: readonly string[];
   readonly contentChanged: boolean;
+  /**
+   * Set when the write changed only what the document declares about its
+   * items. The drain reads the items and journals no event about the
+   * document, which did not change.
+   */
+  readonly itemsOnly?: true;
+  /**
+   * When the gateway had last stored the document before a write that changed
+   * its body. An item written after this cannot have been in the body the
+   * gateway held, which is what makes it news on the first reading of a
+   * document that was already there. Absent on an insert, and on a write that
+   * left the body as it was: every item of an unchanged body was already held.
+   */
+  readonly bodyHeldAtMs?: number;
+  /**
+   * Whether the source was replaying its history when this arrived. A fact
+   * about the moment, like {@link QueuedRow.backfill}: by the time the queue
+   * drains, the bootstrap that produced the document may have finished. Read
+   * only for edits to the document's items: a replay that finds different
+   * words in a message found a change of unknown age. The document's own
+   * event is journaled either way, and whether an item is new is decided by
+   * when it was written, not by what the source was doing.
+   */
+  readonly replaying: boolean;
+  /**
+   * What earlier writes of the same document, already journaled, add to the
+   * reading of its items. Set by the drain on the document's newest entry when
+   * it journals the older ones and holds this one back.
+   */
+  readonly priorWrites?: QueuedItemContext;
+}
+
+/**
+ * The circumstances of every write a reading of a document's items covers.
+ *
+ * Items are read once per document, at its newest queued write: the stored
+ * items are those of that write, so only its projection describes them.
+ * Whatever the older writes knew that the newest does not is folded in here.
+ */
+export interface QueuedItemContext {
+  /** One of the writes created the document. */
+  readonly created: boolean;
+  /** The earliest time the gateway had held the body before any of the writes. */
+  readonly bodyHeldAtMs?: number;
+  /** When the oldest of the writes was captured. */
+  readonly firstAt: number;
+  /** A write that changed the body or the declaration arrived while the source replayed history. */
+  readonly replayedItems: boolean;
+  /** A write that changed the body or the declaration arrived live. */
+  readonly liveItems: boolean;
+}
+
+/** One write's own contribution to a {@link QueuedItemContext}. */
+export function itemContextOf(entry: QueuedDocument): QueuedItemContext {
+  const changedItems = entry.contentChanged || entry.itemsOnly === true;
+  const own: QueuedItemContext = {
+    created: entry.op === "created",
+    ...(entry.bodyHeldAtMs === undefined ? {} : { bodyHeldAtMs: entry.bodyHeldAtMs }),
+    firstAt: entry.at,
+    replayedItems: changedItems && entry.replaying,
+    liveItems: changedItems && !entry.replaying,
+  };
+  return entry.priorWrites ? mergeItemContexts(entry.priorWrites, own) : own;
+}
+
+/** Two contexts as one, for writes that are read together. */
+export function mergeItemContexts(a: QueuedItemContext, b: QueuedItemContext): QueuedItemContext {
+  const heldAt = Math.min(
+    a.bodyHeldAtMs ?? Number.POSITIVE_INFINITY,
+    b.bodyHeldAtMs ?? Number.POSITIVE_INFINITY,
+  );
+  return {
+    created: a.created || b.created,
+    ...(Number.isFinite(heldAt) ? { bodyHeldAtMs: heldAt } : {}),
+    firstAt: Math.min(a.firstAt, b.firstAt),
+    replayedItems: a.replayedItems || b.replayedItems,
+    liveItems: a.liveItems || b.liveItems,
+  };
 }
 
 /** An analytics row handed to the drain by its durable outbox (or a unit fixture). */
@@ -87,13 +172,40 @@ export interface QueueSnapshot {
 export const DEFAULT_QUEUE_CAPACITY = 50_000;
 
 /** Reduce a bus event to the fields the drain reads, dropping the bodies. */
-export function capture(event: DocumentUpsertedEvent, at: number): QueuedDocument {
+export function capture(
+  event: DocumentUpsertedEvent,
+  at: number,
+  replaying = false,
+): QueuedDocument {
+  const heldAt =
+    event.before !== null && event.contentChanged && event.before.storedAt !== undefined
+      ? Date.parse(event.before.storedAt)
+      : Number.NaN;
   return {
     at,
+    replaying,
     document: event.after,
     op: event.before === null ? "created" : "updated",
     changedFields: event.changedFields,
     contentChanged: event.contentChanged,
+    ...(Number.isNaN(heldAt) ? {} : { bodyHeldAtMs: heldAt }),
+  };
+}
+
+/** A change to a document's item declaration alone, as the drain reads it. */
+export function captureDeclaration(
+  event: DocumentItemsDeclaredEvent,
+  at: number,
+  replaying = false,
+): QueuedDocument {
+  return {
+    at,
+    replaying,
+    document: event.document,
+    op: "updated",
+    changedFields: [],
+    contentChanged: false,
+    itemsOnly: true,
   };
 }
 

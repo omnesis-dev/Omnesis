@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { resolveSourceState } from "@omnesis/source-sdk";
 import { fakeProviderHost, fakeSourceHost } from "@omnesis/source-sdk/testing";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { documentItemsProblem, ProviderId, SourceId } from "@omnesis/types";
 import { KondoClient } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
 import { FakeKondo, ISSUER, JAMIE, MAYA, OWNER, OWNER_URN, msg } from "./testing/fake-kondo.js";
@@ -43,7 +43,7 @@ describe("Kondo descriptor contract", () => {
     );
     expect(entry.urlPatterns).toBeUndefined();
     expect(entry.selfIdentity).toEqual({ aliasPrefix: "linkedin", accountPattern: "^[0-9]+$" });
-    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 1 });
+    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 2 });
   });
 
   test("declares exactly the types, roles and fields the real sync path emits", async () => {
@@ -93,6 +93,75 @@ describe("Kondo descriptor contract", () => {
     expect(get(doc, "extra.isGroup")).toBe(true);
     expect(get(doc, "extra.messageCount")).toBe(2);
     expect(doc.metadata.people?.[0].lids).toContain(`linkedin:${OWNER_URN}`);
+  });
+
+  test("declares the items a real sync emits: a message each, authored, unthreaded, flagged only as the owner's", async () => {
+    const fake = new FakeKondo();
+    fake.addChat({
+      threadKey: "t-one",
+      participants: [OWNER, MAYA],
+      messages: [
+        msg(MAYA, "2026-03-08T09:00:00.000Z", "Kickoff"),
+        msg("self", "2026-03-08T09:05:00.000Z", "Thanks"),
+      ],
+    });
+    fake.addChat({
+      threadKey: "t-group",
+      participants: [OWNER, MAYA, JAMIE],
+      messages: [msg(JAMIE, "2026-03-08T10:00:00.000Z", "Hello all")],
+    });
+    const grant = fake.issueGrant();
+    const source = new KondoSource({
+      client: new KondoClient(
+        new MemoryTokens(
+          { accessToken: grant.accessToken },
+          `${ISSUER}/oauth/token`,
+          grant.clientId,
+        ),
+        { fetchImpl: fake.fetch, callGapMs: 0 },
+      ),
+      providerId: ProviderId(`kondo:${OWNER_URN}`),
+      sourceId: SourceId(`kondo:${OWNER_URN}`),
+      ownerUrn: OWNER_URN,
+      now: () => Date.parse("2026-03-10T00:00:00.000Z"),
+    });
+    const docs: DocumentInput[] = [];
+    let cursor = null;
+    for (let i = 0; i < 20; i++) {
+      const page = await source.sync(cursor);
+      docs.push(...page.documents);
+      cursor = page.cursor;
+      if (!page.hasMore) break;
+    }
+    expect(docs.map((d) => d.externalId).sort()).toEqual([
+      "t-group:2026-03-08",
+      "t-one:2026-03-08",
+    ]);
+    const profile = kondoDocumentProfile.items!;
+    expect(profile).toEqual({
+      noun: "message",
+      authored: true,
+      threaded: false,
+      flags: ["fromSelf"],
+    });
+    const items = docs.flatMap((doc) => {
+      expect(documentItemsProblem(doc.content, doc.items)).toBeNull();
+      expect(doc.items!.items).toHaveLength(Number(get(doc, "extra.messageCount")));
+      return doc.items!.items;
+    });
+    expect(new Set(items.flatMap((item) => item.flags ?? []))).toEqual(new Set(profile.flags));
+    expect(items.every((item) => item.author !== undefined)).toBe(true);
+    expect(items.some((item) => item.parent !== undefined)).toBe(false);
+    // What an author is: identified in the chat with one other person, a name in the group.
+    const byThread = new Map(docs.map((doc) => [String(get(doc, "extra.threadKey")), doc]));
+    expect(byThread.get("t-one")!.items!.items[0]!.author).toEqual({
+      name: "Maya Reeves",
+      identifiers: [
+        { kind: "lid", value: `linkedin:${MAYA.profileUrn}` },
+        { kind: "lid", value: "linkedin-in:maya-reeves-example" },
+      ],
+    });
+    expect(byThread.get("t-group")!.items!.items[0]!.author).toEqual({ name: "Jamie Lopez" });
   });
 
   test("decodes settled and in-progress state and refuses a newer envelope", () => {

@@ -70,8 +70,8 @@ export default defineProvider<Record<string, never>>({
       return {
         ...s,
         // The double drives its own cursor; the real source's decoder does not
-        // know it. Inheriting the declaration refuses that cursor on the next tick.
-        contract: undefined,
+        // know it, so only the output revision is inherited.
+        contract: { outputRevision: s.contract?.outputRevision },
         async create({ sourceId, providerId, dataCutoff, sourceConfig, extractAttachment }) {
           const attachmentConfig = resolveAttachmentConfig(sourceConfig, { defaultEnabled: true });
           const source = new OneDriveSource(

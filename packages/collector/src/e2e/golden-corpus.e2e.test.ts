@@ -238,18 +238,24 @@ describe("Golden-corpus regression net (e2e-minimal)", () => {
   });
 
   test("people graph — top non-self people by document count + alias signature", async () => {
-    // Empty query returns the unfiltered list; we strip self and keep the
-    // top N. Each row is identified by its sorted name-alias signature
-    // (deterministic via INSERT OR IGNORE), keeping this ranking snapshot
-    // independent of canonical-name selection. The ranker leaves equal-ranked
-    // people (same interaction score AND doc_count) in arbitrary storage
-    // order, and person ids are per-run random, so we re-sort the rows below
-    // by a deterministic key before snapshotting to avoid tie-order flicker.
-    const results = await harness.gatewayJson<PeopleSearchResp>("/people/search?q=&limit=30");
-    const top = await Promise.all(
+    // The empty query returns everyone; self is stripped. Each row is
+    // identified by its sorted name-alias signature (deterministic via INSERT
+    // OR IGNORE), keeping this ranking snapshot independent of canonical-name
+    // selection. The ranker leaves equal-ranked people (same interaction score
+    // AND doc_count) in arbitrary storage order, and person ids are per-run
+    // random, so every person is ranked here by a fully deterministic key
+    // (documentCount, aliasCount, identifyingName) and the top ten of THAT
+    // order are kept: cutting the API's order at ten would let a tie at the
+    // boundary decide who is in the snapshot.
+    const results = await harness.gatewayJson<
+      PeopleSearchResp & { pageInfo: { hasMore: boolean } }
+    >("/people/search?q=&limit=500");
+    expect(results.pageInfo.hasMore, "the people list must fit one page to be ranked whole").toBe(
+      false,
+    );
+    const ranked = await Promise.all(
       results.items
         .filter((p) => !p.isSelf)
-        .slice(0, 10)
         .map(async (p) => {
           const card = await harness.gatewayJson<{
             aliases?: Array<{ aliasType: string; alias: string }>;
@@ -270,16 +276,13 @@ describe("Golden-corpus regression net (e2e-minimal)", () => {
           };
         }),
     );
-    // The API order ties on equal documentCount, so the relative order of
-    // same-doc-count people flickers run-to-run (Promise.all resolution +
-    // background-score timing). Re-sort by a fully deterministic key
-    // (documentCount, aliasCount, identifyingName) so the snapshot is stable.
-    top.sort(
+    ranked.sort(
       (a, b) =>
         b.documentCount - a.documentCount ||
         b.aliasCount - a.aliasCount ||
         a.identifyingName.localeCompare(b.identifyingName),
     );
+    const top = ranked.slice(0, 10);
     expect(top).toMatchSnapshot();
   });
 });

@@ -1,0 +1,97 @@
+[
+  {
+    "chatId": "turns-hermes-allotment",
+    "chatName": "Allotment rota",
+    "platform": "telegram",
+    "day": "2026-09-14",
+    "messages": [
+      {
+        "id": "hermes-allotment-0001",
+        "role": "user",
+        "author": {
+          "kind": "owner"
+        },
+        "text": "Who waters the allotment 🥕 this weekend?",
+        "at": "2026-09-14T12:00:00.000Z"
+      },
+      {
+        "id": "hermes-allotment-0002",
+        "role": "assistant",
+        "text": "The rota has David Lin on Saturday and nobody on Sunday.",
+        "at": "2026-09-14T12:01:00.000Z"
+      },
+      {
+        "id": "hermes-allotment-0003",
+        "role": "user",
+        "author": {
+          "kind": "participant",
+          "id": "tg-david",
+          "name": "David Lin"
+        },
+        "text": "I can take Sunday too — 日曜日も大丈夫です。",
+        "at": "2026-09-14T12:03:00.000Z"
+      },
+      {
+        "id": "hermes-allotment-0004",
+        "role": "assistant",
+        "author": {
+          "kind": "agent",
+          "name": "Hermes"
+        },
+        "text": "Noted. Sunday is now David's as well.",
+        "at": "2026-09-14T12:04:00.000Z"
+      }
+    ]
+  },
+  {
+    "chatId": "turns-hermes-allotment",
+    "chatName": "Allotment rota",
+    "platform": "telegram",
+    "day": "2026-09-15",
+    "messages": [
+      {
+        "id": "hermes-allotment-0005",
+        "role": "user",
+        "author": {
+          "kind": "owner"
+        },
+        "text": "Did the Sunday swap go through?",
+        "at": "2026-09-15T12:10:00.000Z"
+      },
+      {
+        "id": "hermes-allotment-0006",
+        "role": "assistant",
+        "text": "Yes. The rota shows David Lin for both days.",
+        "at": "2026-09-15T12:11:00.000Z"
+      },
+      {
+        "id": "hermes-allotment-0007",
+        "role": "user",
+        "text": "A turn the harness did not attribute to anyone.",
+        "at": "2026-09-15T12:12:00.000Z"
+      }
+    ]
+  },
+  {
+    "chatId": "turns-hermes-terminal",
+    "platform": "cli",
+    "day": "2026-09-16",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Summarise the invented compost schedule.",
+        "at": "2026-09-16T12:00:00.000Z"
+      },
+      {
+        "role": "assistant",
+        "text": "Turn the heap every second week and add dry leaves after rain.",
+        "at": "2026-09-16T12:00:00.000Z"
+      },
+      {
+        "role": "assistant",
+        "text": "The next turning is due on the 28th.",
+        "at": "2026-09-16T12:00:00.000Z"
+      }
+    ]
+  }
+]

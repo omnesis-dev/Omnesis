@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.document
 
+import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -27,12 +28,23 @@ import dev.omnesis.android.ui.common.appendUnique
 import dev.omnesis.android.ui.sources.isNotesSource
 import dev.omnesis.android.ui.sources.notesDayForDocument
 import dev.omnesis.android.transport.dto.stableId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+/** The optional navigation argument naming the item a document opens at. */
+const val DOCUMENT_ITEM_ARGUMENT = "item"
+
+/** The route to a document, opened at [itemId] when one is given. */
+fun documentRoute(documentId: String, itemId: String? = null): String {
+    val base = "document/${Uri.encode(documentId)}"
+    return itemId?.takeIf { it.isNotEmpty() }?.let { "$base?$DOCUMENT_ITEM_ARGUMENT=${Uri.encode(it)}" } ?: base
+}
 
 /**
  * Backs [DocumentDetailScreen]. Mirrors the iOS `DocumentDetailView.load()`: fetch the
@@ -49,6 +61,9 @@ class DocumentDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val documentId: String = checkNotNull(savedStateHandle["id"]) { "missing document id" }
+
+    /** The item the document opens at, when the route names one. */
+    val focusItemId: String? = savedStateHandle.get<String>(DOCUMENT_ITEM_ARGUMENT)?.takeIf { it.isNotEmpty() }
 
     /**
      * Everything the detail screen + inspector render, with source-display already
@@ -78,6 +93,8 @@ class DocumentDetailViewModel @Inject constructor(
         val owner: Boolean = false,
         /** What a filter sees of the document; null for another device, or while it is unavailable. */
         val filterDetails: DocumentFilterDetails? = null,
+        /** [doc]'s body cut by its items, once; null when it declares none or they do not fit the body. */
+        val itemized: ItemizedDocument? = null,
     )
 
     /** Pre-resolved source display (label + icon + accent) for the sourceIds in the bundle. */
@@ -124,11 +141,13 @@ class DocumentDetailViewModel @Inject constructor(
                 val s = session.requireSession()
                 val owner = "admin" in s.pairing.scopes
                 val doc = s.search.document(documentId)
+                val itemized = withContext(Dispatchers.Default) { itemizeDocument(doc.content, doc.items) }
                 if (requestGeneration != generation) return@launch
                 // Show the body immediately, then enrich with the secondary panels.
                 _state.value = Loadable.Content(
                     DocumentBundle(
                         doc = doc,
+                        itemized = itemized,
                         graphLoading = true,
                         sourceDisplay = resolveDisplay(setOf(doc.sourceId)),
                         owner = owner,
@@ -171,6 +190,7 @@ class DocumentDetailViewModel @Inject constructor(
                     }
                     DocumentBundle(
                         doc = doc,
+                        itemized = itemized,
                         people = people,
                         attachments = attachments,
                         refs = refs,

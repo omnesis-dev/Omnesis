@@ -16,8 +16,18 @@ import {
   toErrorMessage,
 } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
-import { isMembershipInventoryContext } from "@omnesis/source-sdk";
+import {
+  DEFAULT_PAGE_DOCUMENT_BYTES,
+  encodedJsonBytes,
+  isMembershipInventoryContext,
+} from "@omnesis/source-sdk";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS, type OmnesisConfig } from "@omnesis/config";
+import {
+  legacyDocuments,
+  withoutWithheldParts,
+  type GatewayPeerCapabilities,
+  type WithheldDocumentParts,
+} from "./legacy-documents.js";
 import {
   DEFAULT_MAX_BACKPRESSURE_WAITS,
   DEFAULT_OCR_TIMEOUT_COOLDOWN_MS,
@@ -217,7 +227,15 @@ export class HttpGatewayClient implements GatewayClient {
   private ocrCooldownUntil = 0;
   /** OCR requests that reached the deadline since one last succeeded. */
   private ocrTimeoutsSinceSuccess = 0;
-  private readonly beforeRequest?: () => Promise<void>;
+  private readonly beforeRequest?: () => Promise<GatewayPeerCapabilities | void>;
+  /**
+   * Whether the gateway the last compatibility check reached stores document
+   * items and parts. Assumed while no check reports otherwise.
+   */
+  private peerDocumentItems = true;
+  private readonly withheldParts?: WithheldDocumentParts;
+  /** The most encoded document bytes one page-commit request carries. */
+  private readonly pageDocumentBytes: number;
 
   constructor(
     private baseUrl: string,
@@ -229,11 +247,23 @@ export class HttpGatewayClient implements GatewayClient {
       ocrResponseGraceMs?: number;
       /** How long to wait for a transcript before giving the request up. */
       transcribeRequestTimeoutMs?: number;
-      /** Revalidate peer compatibility before each request, including retries. */
-      beforeRequest?: () => Promise<void>;
+      /**
+       * Revalidate peer compatibility before each request, including retries.
+       * What it reports the gateway can store shapes the documents sent next.
+       */
+      beforeRequest?: () => Promise<GatewayPeerCapabilities | void>;
+      /** Where later parts withheld from a gateway without `documentItems` are recorded. */
+      withheldParts?: WithheldDocumentParts;
+      /**
+       * The most encoded document bytes one sync-page request carries; see
+       * `writeLeadingPageDocuments`. Defaults to `DEFAULT_PAGE_DOCUMENT_BYTES`.
+       */
+      pageDocumentBytes?: number;
     },
   ) {
     this.beforeRequest = opts?.beforeRequest;
+    this.withheldParts = opts?.withheldParts;
+    this.pageDocumentBytes = opts?.pageDocumentBytes ?? DEFAULT_PAGE_DOCUMENT_BYTES;
     this.ocrRequestTimeoutMs = validateTimerMs(
       "ocrRequestTimeoutMs",
       opts?.ocrRequestTimeoutMs ?? DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS * 1000,
@@ -249,7 +279,29 @@ export class HttpGatewayClient implements GatewayClient {
     );
   }
 
-  private async request(path: string, options: RequestInit = {}) {
+  /**
+   * `documents` as the gateway the last compatibility check reached can store
+   * them (see {@link legacyDocuments}), recording the later parts left out.
+   */
+  private documentsForPeer<T extends DocumentInput>(documents: T[]): T[] {
+    if (this.peerDocumentItems) return documents;
+    const legacy = legacyDocuments(documents);
+    for (const [sourceId, ids] of legacy.withheld) this.withheldParts?.record(sourceId, ids);
+    return legacy.documents;
+  }
+
+  /** Ids naming a source's documents, less the later parts withheld from this gateway. */
+  private idsForPeer(sourceId: string, ids: string[] | undefined): string[] | undefined {
+    if (this.peerDocumentItems || !this.withheldParts) return ids;
+    return withoutWithheldParts(ids, this.withheldParts.ids(sourceId));
+  }
+
+  /**
+   * Send one request. `init` may be a function, called after each
+   * compatibility check, for a body that depends on what that check found.
+   */
+  private async request(path: string, init: RequestInit | (() => RequestInit) = {}) {
+    let options: RequestInit = typeof init === "function" ? {} : init;
     let lastError: Error | null = null;
     // Cap backpressure waits separately from retries — at 10 waits
     // of up to 30s each, total cap ≈ 5 min before we give up and
@@ -268,7 +320,8 @@ export class HttpGatewayClient implements GatewayClient {
       // it, reported as a bare `fetch failed` that named neither the check nor
       // the host.
       try {
-        await this.beforeRequest?.();
+        const peer = await this.beforeRequest?.();
+        if (peer) this.peerDocumentItems = peer.documentItems;
       } catch (err) {
         if (isCloudflareRefusalError(err)) throw err;
         const guardMessage = toErrorMessage(err);
@@ -282,6 +335,7 @@ export class HttpGatewayClient implements GatewayClient {
         }
         throw err;
       }
+      if (typeof init === "function") options = init();
       try {
         const url = `${this.baseUrl}${path}`;
         const res = await fetch(url, {
@@ -409,10 +463,10 @@ export class HttpGatewayClient implements GatewayClient {
       DEFAULT_UPSERT_CHUNK,
       DEFAULT_UPSERT_CHUNK_BYTES,
     )) {
-      await this.request("/documents", {
+      await this.request("/documents", () => ({
         method: "POST",
-        body: JSON.stringify({ documents: chunk, writeEpochs }),
-      });
+        body: JSON.stringify({ documents: this.documentsForPeer(chunk), writeEpochs }),
+      }));
     }
   }
 
@@ -761,10 +815,15 @@ export class HttpGatewayClient implements GatewayClient {
     if (externalIds.length === 0) return;
     const context = this.sourceWriteEpoch.getStore();
     const writeEpoch = context?.sourceId === sourceId ? context.writeEpoch : undefined;
-    await this.request("/documents/delete", {
+    await this.request("/documents/delete", () => ({
       method: "POST",
-      body: JSON.stringify({ providerId, sourceId, externalIds, writeEpoch }),
-    });
+      body: JSON.stringify({
+        providerId,
+        sourceId,
+        externalIds: this.idsForPeer(sourceId, externalIds),
+        writeEpoch,
+      }),
+    }));
   }
 
   async reconcileSnapshot(
@@ -814,18 +873,18 @@ export class HttpGatewayClient implements GatewayClient {
     // body. A committed response that is lost in transit must not count the
     // same completed snapshot as fresh absence evidence on the retry.
     const observationId = randomUUID();
-    return (await this.request("/documents/reconcile", {
+    return (await this.request("/documents/reconcile", () => ({
       method: "POST",
       body: JSON.stringify({
         providerId,
         sourceId,
-        presentExternalIds,
+        presentExternalIds: this.idsForPeer(sourceId, presentExternalIds),
         membershipCoverage,
         snapshotParamsFingerprint,
         writeEpoch,
         observationId,
       }),
-    })) as ReconcileResponse;
+    }))) as ReconcileResponse;
   }
 
   async getDocumentCount(sourceId: SourceId): Promise<number> {
@@ -1087,10 +1146,33 @@ export class HttpGatewayClient implements GatewayClient {
     sourceId: SourceId,
     page: Omit<PendingStructuredPage, "cursorCommitted"> & { writeEpoch: number },
   ): Promise<PendingStructuredPage> {
-    return this.request(`/sync-state/${encodeURIComponent(sourceId)}/pending-page`, {
+    return this.request(`/sync-state/${encodeURIComponent(sourceId)}/pending-page`, () => ({
       method: "POST",
-      body: JSON.stringify(page),
-    });
+      body: JSON.stringify(
+        this.peerDocumentItems
+          ? page
+          : { ...page, result: this.resultForPeer(sourceId, page.result) },
+      ),
+    }));
+  }
+
+  /** A structured page's result as the gateway the last check reached can store it. */
+  private resultForPeer(
+    sourceId: SourceId,
+    result: PendingStructuredPage["result"],
+  ): PendingStructuredPage["result"] {
+    return {
+      ...result,
+      ...(result.documents !== undefined
+        ? { documents: this.documentsForPeer(result.documents) }
+        : {}),
+      ...(result.deletedExternalIds !== undefined
+        ? { deletedExternalIds: this.idsForPeer(sourceId, result.deletedExternalIds) }
+        : {}),
+      ...(result.presentExternalIds !== undefined
+        ? { presentExternalIds: this.idsForPeer(sourceId, result.presentExternalIds) }
+        : {}),
+    };
   }
 
   async acknowledgeStructuredPage(
@@ -1328,10 +1410,55 @@ export class HttpGatewayClient implements GatewayClient {
     sourceVersion?: number;
     fullReadComplete?: boolean;
   }): Promise<UpsertWithCursorResponse> {
-    return (await this.request("/documents/with-cursor", {
-      method: "POST",
-      body: JSON.stringify(args),
+    return (await this.request("/documents/with-cursor", () => {
+      if (this.peerDocumentItems) return { method: "POST", body: JSON.stringify(args) };
+      // Documents first: what they withhold is left out of the ids after them.
+      const documents = args.documents && this.documentsForPeer(args.documents);
+      return {
+        method: "POST",
+        body: JSON.stringify({
+          ...args,
+          documents,
+          deletedExternalIds: this.idsForPeer(args.sourceId, args.deletedExternalIds),
+          presentExternalIds: this.idsForPeer(args.sourceId, args.presentExternalIds),
+        }),
+      };
     })) as UpsertWithCursorResponse;
+  }
+
+  async writeLeadingPageDocuments(args: {
+    providerId: ProviderId;
+    sourceId: SourceId;
+    documents: DocumentInput[];
+    documentTemporalProjections?: DocumentTemporalProjectionSpec[];
+    initialInventory?: InitialSourceInventory;
+    wipeEpoch?: number;
+    sourceVersion?: number;
+  }): Promise<{ remaining: DocumentInput[]; refused?: UpsertWithCursorResponse }> {
+    const { documents, ...page } = args;
+    const slices = pageDocumentSlices(documents, this.pageDocumentBytes);
+    if (slices.length === 1) return { remaining: documents };
+    // A gateway that does not store parts is sent only first parts, and
+    // refuses a page without a cursor. Asked now, not at the last request,
+    // since what it answers decides whether to slice at all.
+    const peer = await this.beforeRequest?.();
+    if (peer) this.peerDocumentItems = peer.documentItems;
+    if (!this.peerDocumentItems) return { remaining: documents };
+    let sent = 0;
+    for (const slice of slices.slice(0, -1)) {
+      const response = (await this.request("/documents/with-cursor", () => ({
+        method: "POST",
+        body: JSON.stringify({
+          ...page,
+          documents: this.documentsForPeer(slice),
+          hasMore: true,
+        }),
+      }))) as UpsertWithCursorResponse;
+      if (response.rejected || response.rejectedAsRemoved)
+        return { remaining: documents.slice(sent), refused: response };
+      sent += slice.length;
+    }
+    return { remaining: documents.slice(sent) };
   }
 
   async listDocuments(
@@ -1601,6 +1728,62 @@ export class HttpGatewayClient implements GatewayClient {
       method: "DELETE",
     });
   }
+}
+
+/**
+ * Cut a sync page's documents into consecutive slices of at most `maxBytes`
+ * encoded bytes each, for `writeLeadingPageDocuments`.
+ *
+ * The parts of one whole are adjacent on a page, and a whole is kept in one
+ * slice unless it alone is larger than `maxBytes`; then it is cut between its
+ * parts like any other run of documents. A document larger than `maxBytes` on
+ * its own is a slice of its own. Every slice holds at least one document, and
+ * an empty page is one empty slice.
+ */
+export function pageDocumentSlices<T extends DocumentInput>(
+  documents: readonly T[],
+  maxBytes: number,
+): T[][] {
+  // Runs of adjacent documents that belong to one whole.
+  const wholes: Array<{ documents: T[]; sizes: number[]; bytes: number }> = [];
+  let previousBase: string | undefined;
+  for (const document of documents) {
+    const base = document.continuation?.of ?? document.externalId;
+    // One separating comma per document in the page's array.
+    const size = encodedJsonBytes(document) + 1;
+    const whole = wholes.at(-1);
+    if (whole && base === previousBase) {
+      whole.documents.push(document);
+      whole.sizes.push(size);
+      whole.bytes += size;
+    } else {
+      wholes.push({ documents: [document], sizes: [size], bytes: size });
+    }
+    previousBase = base;
+  }
+  const slices: T[][] = [];
+  let current: T[] = [];
+  let currentBytes = 0;
+  const add = (document: T, size: number): void => {
+    if (current.length > 0 && currentBytes + size > maxBytes) {
+      slices.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(document);
+    currentBytes += size;
+  };
+  for (const whole of wholes) {
+    // A whole that fits a slice but not the rest of this one starts the next.
+    if (current.length > 0 && currentBytes + whole.bytes > maxBytes && whole.bytes <= maxBytes) {
+      slices.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    whole.documents.forEach((document, index) => add(document, whole.sizes[index]!));
+  }
+  slices.push(current);
+  return slices;
 }
 
 /**

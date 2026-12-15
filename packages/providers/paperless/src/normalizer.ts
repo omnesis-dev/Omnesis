@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash } from "@omnesis/core";
-import type { DocumentInput, PersonMention, ProviderId, SourceId } from "@omnesis/types";
+import { renderTextParts } from "@omnesis/types";
+import type { DocumentInput, PersonMention, ProviderId, SourceId, TextPart } from "@omnesis/types";
 import type {
   PaperlessCustomField,
   PaperlessDocument,
@@ -11,9 +12,9 @@ import type {
 } from "./types.js";
 
 /**
- * Longest OCR text a document carries. A scanned book can run to megabytes;
- * past this the head is kept and the cut is said out loud, so a search hit
- * never pretends to have read the whole file.
+ * Longest OCR text one document carries. A scanned book can run to
+ * megabytes; past this the text continues in further documents, so all of it
+ * is indexed.
  */
 export const MAX_CONTENT_CHARS = 1_000_000;
 
@@ -42,7 +43,10 @@ export interface CustomFieldValue {
 
 /** Everything one Paperless document becomes. */
 export interface NormalizedDocument {
+  /** The document, or the first part of one whose text is longer than a document carries. */
   document: DocumentInput;
+  /** The further parts of that text, in order; empty for nearly every document. */
+  continuations: DocumentInput[];
   row: Record<string, unknown>;
   fieldRows: Record<string, unknown>[];
 }
@@ -71,7 +75,7 @@ export function normalizeDocument(
   const modified = toUtc(doc.modified) ?? ctx.syncedAt;
   const url = ctx.documentUrl(doc.id);
 
-  const content = renderMarkdown({
+  const rendered = renderParts(String(doc.id), {
     title,
     correspondent,
     documentType,
@@ -92,13 +96,20 @@ export function normalizeDocument(
   const ownedBySelf = doc.owner === null || doc.owner === undefined || doc.owner === ctx.selfUserId;
   const people: PersonMention[] = ownedBySelf ? [{ role: "owner", isSelf: true }] : [];
 
-  const document: DocumentInput = {
+  const partDoc = ({
+    externalId,
+    content,
+    continuation,
+    part,
+    parts,
+  }: TextPart): DocumentInput => ({
     providerId: ctx.providerId,
     sourceId: ctx.sourceId,
-    externalId: String(doc.id),
-    title,
+    externalId,
+    title: partTitle(title, part, parts),
     content,
     contentHash: computeContentHash(content),
+    continuation,
     metadata: {
       documentType: "document",
       sourceUrl: url,
@@ -118,7 +129,8 @@ export function normalizeDocument(
     },
     sourceCreatedAt: created.timestamp ?? toUtc(doc.added) ?? modified,
     sourceUpdatedAt: modified,
-  };
+  });
+  const [document, ...continuations] = rendered.map(partDoc) as [DocumentInput, ...DocumentInput[]];
 
   const row: Record<string, unknown> = {
     id: doc.id,
@@ -152,7 +164,7 @@ export function normalizeDocument(
     currency: f.currency,
   }));
 
-  return { document, row, fieldRows };
+  return { document, continuations, row, fieldRows };
 }
 
 /**
@@ -258,25 +270,43 @@ function isCount(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0;
 }
 
-function renderMarkdown(parts: {
-  title: string;
-  correspondent: string | null;
-  documentType: string | null;
-  createdDate: string | null;
-  tags: string[];
-  fields: CustomFieldValue[];
-  notes: PaperlessNote[];
-  text: string;
-}): string {
-  const lines: string[] = [`# ${parts.title}`, ""];
+function partTitle(title: string, part: number, parts: number): string {
+  return part === 1 ? title : `${title} (part ${part} of ${parts})`;
+}
 
+/**
+ * Render a document as Markdown, in as many parts as its text needs.
+ *
+ * The first part carries everything Paperless knows about the document and
+ * the start of its text. A text longer than {@link MAX_CONTENT_CHARS}
+ * continues in further parts, each under the title and the line that says
+ * what the document is, so a part found on its own is still recognisable.
+ */
+function renderParts(
+  externalId: string,
+  parts: {
+    title: string;
+    correspondent: string | null;
+    documentType: string | null;
+    createdDate: string | null;
+    tags: string[];
+    fields: CustomFieldValue[];
+    notes: PaperlessNote[];
+    text: string;
+  },
+): TextPart[] {
   const meta: string[] = [];
   if (parts.correspondent) meta.push(`From: ${parts.correspondent}`);
   if (parts.documentType) meta.push(`Type: ${parts.documentType}`);
   if (parts.createdDate) meta.push(`Date: ${parts.createdDate}`);
   if (parts.tags.length > 0) meta.push(`Tags: ${parts.tags.join(", ")}`);
-  if (meta.length > 0) lines.push(`> ${meta.join(" · ")}`, "");
+  const heading = (part: number, total: number): string[] => [
+    `# ${partTitle(parts.title, part, total)}`,
+    "",
+    ...(meta.length > 0 ? [`> ${meta.join(" · ")}`, ""] : []),
+  ];
 
+  const lines = heading(1, 1);
   const fields = parts.fields.filter((f) => f.text !== null);
   if (fields.length > 0) {
     lines.push("## Fields", "");
@@ -294,14 +324,22 @@ function renderMarkdown(parts: {
   }
 
   const text = parts.text.trim();
-  if (text) {
-    lines.push("## Content", "");
-    if (text.length > MAX_CONTENT_CHARS) {
-      lines.push(text.slice(0, MAX_CONTENT_CHARS), "", "_[Content truncated]_");
-    } else {
-      lines.push(text);
-    }
-  }
-
-  return lines.join("\n").trim();
+  if (!text)
+    return [
+      {
+        externalId,
+        content: lines.join("\n").trim(),
+        part: 1,
+        parts: 1,
+        continuation: { of: externalId, part: 1, parts: 1 },
+      },
+    ];
+  lines.push("## Content", "", "");
+  return renderTextParts({
+    externalId,
+    maxChars: MAX_CONTENT_CHARS,
+    body: text,
+    header: (part, total) =>
+      (part === 1 ? lines : [...heading(part, total), "## Content", "", ""]).join("\n"),
+  });
 }

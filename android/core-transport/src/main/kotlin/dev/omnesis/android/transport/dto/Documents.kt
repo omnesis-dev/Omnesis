@@ -66,6 +66,14 @@ data class DocumentInputDto(
      * in `packages/types/src/document.ts`.
      */
     val extractedContentHash: String? = null,
+    /**
+     * The separately authored pieces of [content], for a source that renders
+     * many into one document. Absent for a document that declares none, and
+     * then absent from the wire body; a gateway that does not know the field
+     * ignores it. Mirrors `DocumentInput.items` in
+     * `packages/types/src/document.ts`.
+     */
+    val items: DocumentItemsDto? = null,
 )
 
 /** `POST /documents`. */

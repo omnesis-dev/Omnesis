@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import {
+  continuationExternalIds,
+  DOCUMENT_CONTINUATION_MAX_PARTS,
+  renderTextParts,
+  type DocumentContinuation,
+} from "@omnesis/types";
 import { computeContentHash } from "./utils.js";
 import { extractEmailsAndPhonesFromText } from "./people-utils.js";
 import { personIdentifiers } from "./document.js";
@@ -54,6 +60,13 @@ export interface AttachmentExtractionConfig {
   enabled: boolean;
   maxSizeBytes: number;
   allowedTypes: string[];
+  /**
+   * The most text read from one attachment, in characters. A ceiling that
+   * protects memory, not the size of a document: text within it that is
+   * longer than one document carries continues in further documents (see
+   * {@link buildAttachmentDocuments}). Text past it is not read, and the
+   * extraction says so with `truncated`.
+   */
   maxTextLength: number;
 }
 
@@ -158,8 +171,27 @@ export const STT_AUDIO_TYPES = [
   "audio/opus",
 ];
 
-/** Default max extracted text length: 500KB */
-export const DEFAULT_MAX_TEXT_LENGTH = 512_000;
+/**
+ * Default ceiling on the text read from one attachment, in characters. No
+ * plain-text file within {@link DEFAULT_MAX_SIZE_BYTES} decodes to more, so
+ * only a format that expands as it is read (a compressed spreadsheet, a PDF)
+ * can reach it.
+ */
+export const DEFAULT_MAX_TEXT_LENGTH = 32 * 1024 * 1024;
+
+/**
+ * The most extracted text one attachment document carries, in characters. A
+ * longer extraction continues in further documents rather than being cut.
+ */
+export const ATTACHMENT_PART_CHARS = 512_000;
+
+/**
+ * The longest text {@link buildAttachmentDocuments} can split: a piece is
+ * never shorter than half of {@link ATTACHMENT_PART_CHARS}, so a text of this
+ * length cannot need more parts than one thing may be split into.
+ */
+const ATTACHMENT_SPLIT_CEILING_CHARS =
+  (ATTACHMENT_PART_CHARS / 2) * DOCUMENT_CONTINUATION_MAX_PARTS;
 
 /**
  * Filename-extension → canonical MIME type, for the attachment types the
@@ -474,7 +506,7 @@ export function deriveAttachmentStableId(
  *
  * Returns the input items wrapped with their assigned `seq`. The source
  * is expected to feed `seq` into `deriveAttachmentStableId` /
- * `buildAttachmentDocument`.
+ * `buildAttachmentDocuments`.
  */
 export function assignAttachmentSeqs<T>(
   items: ReadonlyArray<T>,
@@ -579,12 +611,44 @@ export interface AttachmentChildMeta {
 }
 
 /**
- * Build a DocumentInput for an extracted attachment.
+ * The `externalId` of every document an attachment is stored as: the child
+ * itself, then one per later part when its text took more than one document.
+ * A source names all of them wherever it names the attachment: a snapshot,
+ * an exists-check, a deletion.
+ */
+export function attachmentDocumentIds(
+  parentExternalId: string,
+  attachmentId: string,
+  parts: number = 1,
+): string[] {
+  return continuationExternalIds(`${parentExternalId}/att/${attachmentId}`, parts);
+}
+
+/**
+ * Build the documents of an extracted attachment: one, or several when its
+ * text is longer than {@link ATTACHMENT_PART_CHARS}.
  *
  * The externalId is derived from `(filename, sizeBytes, mimeType, seq)` via
  * `deriveAttachmentStableId` — see that helper for the rationale on why we
  * intentionally do **not** use Gmail/Outlook/iMessage/WhatsApp's own
  * attachment identifiers (they aren't all stable across sync runs).
+ *
+ * A text that fits one document makes exactly the child it always made. A
+ * longer one is cut at paragraph, line or word boundaries into continuation
+ * parts: the first keeps the child's externalId and title, each later one
+ * takes `continuationExternalId` and a title that says which part it is. The
+ * count is the length of the result, and a source that enumerates its
+ * documents names every part (see {@link attachmentDocumentIds}).
+ *
+ * Every part is an attachment child in its own right. Each carries the link
+ * to the parent, the file's name, type and size, the parent's timestamps and
+ * non-mention people, and whatever the extractor reported about the file
+ * (`pages`, `truncated`, its extras), so a reader that reaches any part by
+ * search can follow it to the message and tell what file it came from.
+ * Mentions and the `lowSignal` marker are taken from each part's own text.
+ * `extractedContentHash` is the hash of the whole extracted text and sits on
+ * the first part only: it is the key that matches this file to the same file
+ * in another source, and that source hashes its whole text too.
  *
  * An attachment whose extraction is trivial (see {@link isTrivialExtraction})
  * carries the generic `lowSignal` marker, so shared consumers can skip it
@@ -598,33 +662,63 @@ export interface AttachmentChildMeta {
  * message. Sources whose parent is an aggregate pass `occurredAt` — the time
  * of the individual message that carried this file — so ordering within the
  * day survives, and `sourceUrl` for a link to that message.
+ *
+ * A text longer than this function can split into the parts one thing may
+ * have is cut there and marked `truncated`. Extractors stop far below that
+ * (see {@link AttachmentExtractionConfig.maxTextLength}).
  */
-export function buildAttachmentDocument(
+export function buildAttachmentDocuments(
   parentDoc: DocumentInput,
   filename: string,
   extractionResult: ExtractionResult,
   meta: AttachmentChildMeta,
-): DocumentInput {
-  const content = extractionResult.text;
-  const contentHash = computeContentHash(content);
-  return buildAttachmentChild(parentDoc, filename, meta, {
-    content,
-    contentHash,
-    // For attachment docs `content` IS the raw extracted text — no wrapping
-    // — so the rendered hash and the cross-source dedup hash are equal.
-    // Drive/Notion/etc. wrap, so this projection lets the dedup link work
-    // across sources regardless of per-provider rendering choices.
-    extractedContentHash: contentHash,
-    mentionsFrom: content,
-    // Omitted rather than `false` when the extraction has content, matching
-    // the marker's contract.
-    lowSignal: isTrivialExtraction(content),
-    // Extractor-emitted extras (e.g. iCalUIDs from the ICS extractor) go
-    // first; the standard keys override on collision so an extractor can't
-    // accidentally clobber parentExternalId etc.
-    extraBefore: extractionResult.extra ?? {},
-    extraAfter: { pages: extractionResult.pages, truncated: extractionResult.truncated },
+): DocumentInput[] {
+  const overCeiling = extractionResult.text.length > ATTACHMENT_SPLIT_CEILING_CHARS;
+  const text = overCeiling
+    ? sliceWholeCharacters(extractionResult.text, ATTACHMENT_SPLIT_CEILING_CHARS)
+    : extractionResult.text;
+  const stableId = deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0);
+  const rendered = renderTextParts({
+    externalId: attachmentDocumentIds(parentDoc.externalId, stableId)[0] as string,
+    maxChars: ATTACHMENT_PART_CHARS,
+    body: text,
+    header: () => "",
   });
+  // For attachment docs `content` IS the raw extracted text — no wrapping
+  // — so the rendered hash and the cross-source dedup hash of a text that
+  // fits one document are equal. Drive/Notion/etc. wrap, so this projection
+  // lets the dedup link work across sources regardless of per-provider
+  // rendering choices.
+  const wholeTextHash = rendered.length === 1 ? undefined : computeContentHash(text);
+  return rendered.map(({ externalId, content, continuation, part, parts }) => {
+    const contentHash = computeContentHash(content);
+    return buildAttachmentChild(parentDoc, filename, meta, {
+      externalId,
+      title: part === 1 ? filename : `${filename} (part ${part} of ${parts})`,
+      content,
+      contentHash,
+      ...(part === 1 ? { extractedContentHash: wholeTextHash ?? contentHash } : {}),
+      ...(continuation ? { continuation } : {}),
+      mentionsFrom: content,
+      // Omitted rather than `false` when the extraction has content, matching
+      // the marker's contract.
+      lowSignal: isTrivialExtraction(content),
+      // Extractor-emitted extras (e.g. iCalUIDs from the ICS extractor) go
+      // first; the standard keys override on collision so an extractor can't
+      // accidentally clobber parentExternalId etc.
+      extraBefore: extractionResult.extra ?? {},
+      extraAfter: {
+        pages: extractionResult.pages,
+        truncated: extractionResult.truncated || overCeiling,
+      },
+    });
+  });
+}
+
+/** The first `maxChars` UTF-16 units of `text`, one fewer when that would end on half a character. */
+function sliceWholeCharacters(text: string, maxChars: number): string {
+  const last = text.charCodeAt(maxChars - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars);
 }
 
 /**
@@ -635,8 +729,9 @@ export function buildAttachmentDocument(
  *
  * Its content is `description`, a line the source writes about the file (what
  * it is, who sent it, when). The externalId is the one
- * {@link buildAttachmentDocument} gives the same file, so a later extraction
- * replaces this document in place rather than adding a second one.
+ * {@link buildAttachmentDocuments} gives the same file's first document, so a
+ * later extraction replaces this document in place rather than adding a
+ * second one.
  *
  * It never carries an `extractedContentHash`: nothing was extracted, and two
  * descriptions that happen to read the same say nothing about whether the
@@ -650,7 +745,10 @@ export function buildMediaAttachmentDocument(
   meta: AttachmentChildMeta & { description: string },
 ): DocumentInput {
   const { description, ...childMeta } = meta;
+  const stableId = deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0);
   return buildAttachmentChild(parentDoc, filename, childMeta, {
+    externalId: attachmentDocumentIds(parentDoc.externalId, stableId)[0] as string,
+    title: filename,
     content: description,
     contentHash: computeContentHash(description),
     // The description restates the parent's people; mentions come only from
@@ -666,33 +764,36 @@ function buildAttachmentChild(
   filename: string,
   meta: AttachmentChildMeta,
   body: {
+    externalId: string;
+    title: string;
     content: string;
     contentHash: string;
     extractedContentHash?: string;
+    continuation?: DocumentContinuation;
     mentionsFrom: string;
     lowSignal: boolean;
     extraBefore?: Record<string, unknown>;
     extraAfter?: Record<string, unknown>;
   },
 ): DocumentInput {
-  const stableId = deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0);
   const people = derivePeopleForAttachment(parentDoc, body.mentionsFrom);
 
   return {
     providerId: parentDoc.providerId,
     sourceId: parentDoc.sourceId,
-    externalId: `${parentDoc.externalId}/att/${stableId}`,
+    externalId: body.externalId,
     // A child lives in the store its parent came from — the mailbox, the chat,
     // the notebook. Inherited rather than passed in, so a source that adopts
     // partitions gets its attachments covered by the same claim as the message
     // that carried them, instead of stranding them in a partition nobody names.
     partitionKey: parentDoc.partitionKey,
-    title: filename,
+    title: body.title,
     content: body.content,
     contentHash: body.contentHash,
     ...(body.extractedContentHash !== undefined
       ? { extractedContentHash: body.extractedContentHash }
       : {}),
+    ...(body.continuation ? { continuation: body.continuation } : {}),
     metadata: {
       sourceUrl: meta.sourceUrl ?? parentDoc.metadata.sourceUrl,
       appUrl: parentDoc.metadata.appUrl,

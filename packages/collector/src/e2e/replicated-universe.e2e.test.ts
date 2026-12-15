@@ -172,7 +172,7 @@ describe("replicated universe — two hosts per source", () => {
       await harness.triggerSyncAndWait(id, 60_000, hosts[0]);
       const oneReplica = await getDocumentCount(harness.gatewayUrl, harness.apiKey, id);
       expect(oneReplica).toBeGreaterThan(0);
-      if (id.startsWith("apple-imessage:")) expect(oneReplica).toBe(4);
+      if (id.startsWith("apple-imessage:")) expect(oneReplica).toBe(10);
       await handOver(id, hosts[0]!);
       await harness.triggerSyncAndWait(id, 60_000, hosts[1]);
       expect(await getDocumentCount(harness.gatewayUrl, harness.apiKey, id)).toBe(oneReplica);

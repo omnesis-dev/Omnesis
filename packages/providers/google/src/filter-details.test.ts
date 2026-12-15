@@ -28,7 +28,9 @@ import {
   mockDriveFilesList,
 } from "./testing/mock-google.js";
 import {
+  GMAIL_FILTER_REVISION,
   GMAIL_OUTPUT_REVISION,
+  GOOGLE_DRIVE_FOLDERS_REVISION,
   GOOGLE_DRIVE_OUTPUT_REVISION,
   gmailDocumentEventProfile,
   googleDriveDocumentEventProfile,
@@ -499,7 +501,8 @@ describe("Gmail: what the source declares", () => {
   test("labels are a tree field and people are matched per message, both from revision 2", () => {
     const entry = sourceEntry("gmail");
     expect(entry.contract?.outputRevision).toBe(GMAIL_OUTPUT_REVISION);
-    expect(GMAIL_OUTPUT_REVISION).toBe(2);
+    expect(GMAIL_OUTPUT_REVISION).toBe(3);
+    expect(GMAIL_FILTER_REVISION).toBe(2);
     expect(() =>
       validateDocumentEventProfile(gmailDocumentEventProfile, "gmail", {
         outputRevision: GMAIL_OUTPUT_REVISION,
@@ -833,7 +836,8 @@ describe("Drive: what the source declares", () => {
   test("folders are a tree field from revision 2, with the words a picker shows", () => {
     const entry = sourceEntry("google-drive");
     expect(entry.contract?.outputRevision).toBe(GOOGLE_DRIVE_OUTPUT_REVISION);
-    expect(GOOGLE_DRIVE_OUTPUT_REVISION).toBe(2);
+    expect(GOOGLE_DRIVE_OUTPUT_REVISION).toBe(3);
+    expect(GOOGLE_DRIVE_FOLDERS_REVISION).toBe(2);
     expect(entry.documentEventProfile).toBe(googleDriveDocumentEventProfile);
     expect(() =>
       validateDocumentEventProfile(googleDriveDocumentEventProfile, "google-drive", {

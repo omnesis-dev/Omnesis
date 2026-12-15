@@ -375,7 +375,8 @@ export function applyStorageTrimPage(
       last?.id ?? job.upperId,
       removed.deleted,
       input.page.rows.length,
-      input.page.rows.length - removed.deleted,
+      // A removed split document takes parts that were not on this page.
+      Math.max(0, input.page.rows.length - removed.deleted),
       input.now,
       input.page.hasMore ? null : input.now,
       job.id,

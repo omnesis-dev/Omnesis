@@ -1,0 +1,39 @@
+{
+  "watch": {
+    "name": "mentioned-in-a-group",
+    "nl_query": "Let me know when someone mentions me in a WhatsApp group chat.",
+    "firing_policy": "stays_active",
+    "ontology_fingerprint": "poc-ontology-1",
+    "nodes": [
+      {
+        "id": "mention",
+        "type": "source.document_item",
+        "comment": "The mention is a fact the platform records about one message, so it is read from the message's flags rather than guessed from its words. The owner's own messages are excluded by author, and one-to-one chats by the chat's own metadata.",
+        "filter": {
+          "source": "whatsapp-messages",
+          "changes": ["added"],
+          "metadata": [{ "path": "extra.isGroup", "op": "eq", "value": true }],
+          "author": {
+            "isSelf": false
+          },
+          "flags": {
+            "required": ["mentionsSelf"]
+          }
+        },
+        "output_map": {
+          "chat": "$e.title",
+          "sender": "$e.item.author.personId",
+          "sent_at": "$e.item.at"
+        }
+      }
+    ],
+    "sink": {
+      "input": "mention",
+      "output_map": {
+        "chat": "$n.mention.chat",
+        "sender": "$n.mention.sender",
+        "sent_at": "$n.mention.sent_at"
+      }
+    }
+  }
+}
