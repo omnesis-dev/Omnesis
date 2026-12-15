@@ -3392,8 +3392,14 @@ export class SourceService {
             : [""],
         )
       : new Set<string>();
+    // A read at version 0 prepares no filter, which always asks for a version
+    // of at least 1. It is an enumeration recorded before records carried a
+    // version, such as the initial import of a gateway upgraded from a build
+    // without them, which nothing ever marks as a full read: counting it would
+    // show the source syncing for good.
     const openReads = new Set(
       listSourceOpenReads(this.deps.db, sourceId)
+        .filter((read) => read.minSourceVersion >= 1)
         .map((read) => read.cursorRow)
         .filter((row) => cursorAuthority.has(row) && active(row)),
     );
