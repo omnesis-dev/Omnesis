@@ -620,6 +620,45 @@ class GatewayLiveE2ETest {
         }
     }
 
+    /**
+     * A chat day the gateway serves with its messages as items decodes on the phone: every item's
+     * range lies inside the body it indexes, authors come through, and a split day names itself
+     * among its parts.
+     */
+    @Test
+    fun chat_day_document_decodes_its_items() = runBlocking<Unit> {
+        // The runner starts the suites once any document is indexed, so the
+        // chat source may still be syncing: look again until it is searchable.
+        var itemized: dev.omnesis.android.transport.dto.DocumentDetail? = null
+        for (attempt in 1..60) {
+            for (hit in search.search(text = "Choir", limit = 10, verbose = true).results) {
+                val detail = search.document(hit.documentId)
+                if (!detail.items.isNullOrEmpty()) {
+                    itemized = detail
+                    break
+                }
+            }
+            if (itemized != null) break
+            delay(1_000)
+        }
+        assertTrue("a chat day with declared items should be searchable", itemized != null)
+        val doc = itemized!!
+        val items = doc.items!!
+        for (item in items) {
+            assertTrue("item ${item.id} range", item.start in 0..item.end && item.end <= doc.content.length)
+            val textStart = item.textStart
+            val textEnd = item.textEnd
+            if (textStart != null && textEnd != null) {
+                assertTrue("item ${item.id} words", textStart in item.start..textEnd && textEnd <= item.end)
+            }
+        }
+        assertTrue("at least one item names its author", items.any { it.author != null })
+        assertTrue("items are distinct", items.map { it.id }.toSet().size == items.size)
+        doc.continuation?.let { continuation ->
+            assertTrue("a part names itself", continuation.documents.any { it.id == doc.id })
+        }
+    }
+
     // --- Watch relay ---
     //
     // The gateway calls the phone makes on a paired watch's behalf. None of them runs a model:
