@@ -149,7 +149,32 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
-const sessionChanges = ["open", "read", "linked", "exposed", "twice", "missing", "mutated"];
+test.skipIf(process.platform === "win32")(
+  "a metadata change on the same published inode never permits a session retry",
+  async () => {
+    const path = join(directory, "metadata.key");
+    await files.writeFile(path, "fictional", { mode: 0o600 });
+    const changed = await files.lstat(path);
+    // Model a metadata-only change between fstat and lstat without relying on timestamp resolution.
+    changed.ctimeMs += 1;
+    vi.spyOn(files, "lstat").mockResolvedValueOnce(changed);
+    await expect(readGatewayPrivateSerialized(path, "routing-session")).rejects.toThrow(
+      "changed while reading",
+    );
+  },
+);
+
+const sessionChanges = [
+  "open",
+  "read",
+  "linked",
+  "exposed",
+  "twice",
+  "late-second",
+  "moved",
+  "missing",
+  "mutated",
+];
 test.skipIf(process.platform === "win32").each(sessionChanges)(
   "managed routing session concurrent change (%s)",
   async (phase) => {
@@ -164,20 +189,21 @@ test.skipIf(process.platform === "win32").each(sessionChanges)(
       const handle = await originalOpen(...args);
       if (args[0] !== path) return handle;
       opens++;
-      if (opens > 2 || (opens > 1 && phase !== "twice")) return handle;
-      if (phase === "read" || phase === "mutated") {
+      if (opens > 2 || (opens > 1 && !["twice", "late-second"].includes(phase))) return handle;
+      if (phase === "read" || phase === "mutated" || (phase === "late-second" && opens === 2)) {
         const read = handle.read.bind(handle);
         vi.spyOn(handle, "read").mockImplementationOnce(
           async (...input: Parameters<typeof handle.read>) => {
             const result = await read(...input);
             if (phase === "mutated") await files.truncate(path, 0);
-            else await publish("second");
+            else await publish(opens === 2 ? "third" : "second");
             return result;
           },
         );
       } else if (phase === "missing") {
         await files.unlink(path);
       } else {
+        if (phase === "moved") await files.rename(path, join(directory, "still-linked"));
         await publish("second");
         if (phase === "linked") await files.link(path, join(directory, "another"));
         if (phase === "exposed") await files.chmod(path, 0o640);
@@ -187,7 +213,7 @@ test.skipIf(process.platform === "win32").each(sessionChanges)(
     const session = readRelaySession(path, managed);
     if (phase === "open" || phase === "read") await expect(session).resolves.toBe("second");
     else await expect(session).rejects.toThrow("changed while reading");
-    expect(opens).toBe(["open", "read", "twice"].includes(phase) ? 2 : 1);
+    expect(opens).toBe(["open", "read", "twice", "late-second"].includes(phase) ? 2 : 1);
   },
 );
 
