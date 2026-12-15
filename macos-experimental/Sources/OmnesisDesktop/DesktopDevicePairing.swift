@@ -11,6 +11,15 @@ import SwiftUI
 struct DesktopAddDeviceView: View {
     @Environment(DesktopStore.self) private var store
     @State private var chosen: DesktopDeviceKind?
+    @State private var columns = 2
+
+    /// Keep the four everyday choices in complete rows, including beside a wide sidebar.
+    private nonisolated static func columns(for width: CGFloat) -> Int {
+        let spacing = DesktopDesignTokens.Space.medium
+        let minimum: CGFloat = 180
+        if width >= 4 * minimum + 3 * spacing { return 4 }
+        return width >= 2 * minimum + spacing ? 2 : 1
+    }
 
     /// What a person can connect from here. A browser that only opens the library is not offered: it
     /// sits beside the extension and issues a code the extension refuses, and the Mac app already is
@@ -31,13 +40,14 @@ struct DesktopAddDeviceView: View {
 
     var body: some View {
         DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
-            DesktopTileGrid(minimum: 200) {
+            DesktopTileGrid(uniformText: true, columnCount: columns) {
                 ForEach(Self.offered.filter { $0 != .cli }) { kind in
                     DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopDeviceIcon.art(kind: kind.rawValue)) {
                         chosen = kind
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
                 }
             }
+            .onGeometryChange(for: Int.self) { Self.columns(for: $0.size.width) } action: { columns = $0 }
             DesktopSection(title: "Other connections") {
                 DesktopRowGroup {
                     DesktopConnectionChoice(
@@ -528,6 +538,18 @@ struct DesktopPhonePairingView: View {
     @State private var pairing = DesktopPhonePairing()
     @State private var reviewingHold = false
     @State private var errorHeight: CGFloat = 0
+    @State private var arrangement: Arrangement = .compact
+
+    private enum Arrangement: Sendable {
+        case stacked, compact, wide
+
+        init(width: CGFloat) {
+            // The compact row needs 264 points for the numbered steps, 16 for the gap
+            // and 280 for the full-size scan code and its padding.
+            self = width < 560 ? .stacked : width < 640 ? .compact : .wide
+        }
+    }
+
     private static let maximumErrorHeight: CGFloat = 160
     var context: DesktopAPIContext?
     var kind = "ios"
@@ -546,10 +568,19 @@ struct DesktopPhonePairingView: View {
                 DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected",
                                   message: "It can now ask, search and add notes from anywhere.")
             }
-            HStack(alignment: .top, spacing: DesktopDesignTokens.Layout.wideMargin) {
-                steps.frame(maxWidth: 360, alignment: .leading)
-                codeArea.frame(maxWidth: .infinity)
+            // Keep a single code and expiry task alive as the sidebar or window changes size.
+            // Give the store link room beside the full-size QR before stacking the two.
+            let stacked = arrangement == .stacked
+            let gap = compact ? DesktopDesignTokens.Space.regular : DesktopDesignTokens.Layout.wideMargin
+            let layout = stacked
+                ? AnyLayout(VStackLayout(spacing: DesktopDesignTokens.Space.large))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: gap))
+            layout {
+                steps.frame(minWidth: 0, maxWidth: stacked ? .infinity : 360, alignment: .leading)
+                codeArea.frame(width: compact ? 280 : nil).frame(maxWidth: .infinity)
             }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .onGeometryChange(for: Arrangement.self) { Arrangement(width: $0.size.width) } action: { arrangement = $0 }
             .accessibilityElement(children: .contain).accessibilityIdentifier("phone-pairing-content")
         }
         // Done stays pinned at the bottom trailing edge, however long the page above it grows,
@@ -587,6 +618,10 @@ struct DesktopPhonePairingView: View {
                 }
             }
         }
+    }
+
+    private var compact: Bool {
+        arrangement != .wide
     }
 
     private var steps: some View {
@@ -669,7 +704,7 @@ struct DesktopPhonePairingView: View {
                 .frame(width: 248, height: 248)
             }
         }
-        .frame(minWidth: 280, minHeight: 280)
+        .frame(minWidth: compact ? 248 : 280, minHeight: 280)
         .padding(DesktopDesignTokens.Space.regular)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
