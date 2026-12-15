@@ -30,11 +30,15 @@ import {
   ITEM_REVISION_NOTE,
   ItemRecompiler,
   itemRecompileTask,
+  itemPlanProblem,
   itemSurfaceKey,
+  ITEM_REVERT_NOTE,
   PLAN_STATE_TABLES,
   recompilableRequest,
+  revertItemRevision,
   survivingNodeIds,
 } from "./item-recompile.js";
+import { coveredOntology, firstPlainWrite, type ItemCoverage } from "./item-coverage.js";
 import { buildOntologySnapshot } from "./ontology.js";
 import { WatchJournalStore } from "./store.js";
 import { watchSurfaceReading } from "./surface.js";
@@ -937,6 +941,122 @@ describe("the Watches gate and a stopping gateway", () => {
   });
 });
 
+describe("a watch on a source whose producers do not all write items", () => {
+  const COVERED: ItemCoverage = { covered: true, lastPlainMs: 0 };
+  const PLAIN_AT = Date.UTC(2026, 2, 9, 8);
+  const UNCOVERED: ItemCoverage = { covered: false, lastPlainMs: PLAIN_AT };
+
+  it("is not recompiled, and nothing is recorded, while one of them writes plain documents", async () => {
+    addWatch(onDays("stamp"));
+    const before = everythingAbout("w-1");
+    const { recompiler, asked } = rig(() => compiled(onMessages()), {
+      coverage: () => UNCOVERED,
+    });
+    expect(await look(recompiler)).toEqual({ started: null, notRecompilable: 0, idle: true });
+    expect(asked).toHaveLength(0);
+    expect(definitions.itemRecompiles("w-1")).toEqual([]);
+    expect(everythingAbout("w-1")).toBe(before);
+  });
+
+  it("is recompiled once they all do, under a key that names the last plain write", async () => {
+    addWatch(onDays("stamp"));
+    let coverage = UNCOVERED;
+    const { recompiler, asked } = rig(() => compiled(onMessages()), {
+      coverage: () => coverage,
+    });
+    await look(recompiler);
+    expect(asked).toHaveLength(0);
+
+    coverage = { covered: true, lastPlainMs: PLAIN_AT };
+    await look(recompiler);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.ontology.source("fictional-chat")?.profile.items).toEqual(ITEMS);
+    const [attempt] = definitions.itemRecompiles("w-1");
+    expect(attempt?.outcome).toBe("upgraded");
+    const watch = watchDslSchema.parse(onDays("stamp")).watch;
+    const ontology = await liveOntology();
+    expect(attempt?.surfaceKey).toBe(itemSurfaceKey(watch, ontology, () => coverage));
+    expect(attempt?.surfaceKey).not.toBe(itemSurfaceKey(watch, ontology));
+  });
+
+  it("offers the compiler no items on a source it names that is not covered", async () => {
+    publish("fictional-journal", { ...CHAT, items: { ...ITEMS, noun: "entry" } });
+    addWatch(
+      onDays((await liveOntology()).fingerprint, {}, ["fictional-chat", "fictional-journal"]),
+    );
+    const { recompiler, asked } = rig(() => compiled(onMessages()), {
+      coverage: (type) => (type === "fictional-chat" ? COVERED : UNCOVERED),
+    });
+    await look(recompiler);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.ontology.source("fictional-chat")?.profile.items).toEqual(ITEMS);
+    expect(asked[0]!.ontology.source("fictional-journal")?.profile.items).toBeUndefined();
+  });
+
+  it("leaves the watch as it was when a producer wrote plain documents while it compiled", async () => {
+    addWatch(onDays("stamp"));
+    const before = everythingAbout("w-1");
+    let coverage = COVERED;
+    const { recompiler } = rig(
+      () => {
+        coverage = UNCOVERED;
+        return compiled(onMessages());
+      },
+      { coverage: () => coverage },
+    );
+    await look(recompiler);
+    expect(everythingAbout("w-1")).toBe(before);
+    expect(definitions.itemRecompiles("w-1")).toMatchObject([
+      { outcome: "failed", detail: "uncovered" },
+    ]);
+  });
+
+  it("leaves the watch as it was when the answer stops reading a source it read", async () => {
+    publish("fictional-mail", { ...CHAT });
+    addWatch(onDays((await liveOntology()).fingerprint, {}, ["fictional-chat", "fictional-mail"]));
+    const before = everythingAbout("w-1");
+    const { recompiler } = rig(() => compiled(onMessages()), { coverage: () => COVERED });
+    await look(recompiler);
+    expect(everythingAbout("w-1")).toBe(before);
+    expect(definitions.itemRecompiles("w-1")).toMatchObject([
+      { outcome: "failed", detail: "dropped-source" },
+    ]);
+  });
+
+  it("finds a plan usable only when its item nodes read covered sources and it drops none", async () => {
+    publish("fictional-mail", { ...CHAT });
+    const ontology = await liveOntology();
+    const covered = coveredOntology(ontology, () => COVERED);
+    const uncovered = coveredOntology(ontology, () => UNCOVERED);
+    const previous = watchDslSchema.parse(
+      onDays("s", {}, ["fictional-chat", "fictional-mail"]),
+    ).watch;
+    const messages = watchDslSchema.parse(onMessages()).watch;
+    const both = watchDslSchema.parse({
+      watch: {
+        ...(onMessages() as { watch: Record<string, unknown> }).watch,
+        nodes: [
+          { id: "msg", type: "source.document_item", filter: { source: "fictional-chat" } },
+          {
+            id: "mail",
+            type: "source.document_event",
+            filter: { source: "fictional-mail", event: ["created"] },
+          },
+          {
+            id: "any",
+            type: "stateless.or",
+            inputs: { msg: { role: "arm" }, mail: { role: "arm" } },
+          },
+        ],
+        sink: { input: "any" },
+      },
+    }).watch;
+    expect(itemPlanProblem(previous, both, covered)).toBeNull();
+    expect(itemPlanProblem(previous, messages, covered)).toBe("dropped-source");
+    expect(itemPlanProblem(previous, both, uncovered)).toBe("uncovered");
+  });
+});
+
 describe("the key an attempt is recorded under", () => {
   const watch = () => watchDslSchema.parse(onDays("stamp")).watch;
 
@@ -1387,6 +1507,167 @@ describe("the watch, before and after, as the runtime runs it", () => {
     // Each further message too, which is what the old plan could not do.
     journal.commit({ events: [message(2, 10, "m-5"), message(2, 11, "m-6")] });
     expect((await host.evaluate()).firings).toBe(2);
+  });
+
+  /** Store a chat day in the corpus, with or without the item layout its producer declared. */
+  function storeDay(docId: string, day: number, withItems: boolean): void {
+    db.prepare(
+      `INSERT INTO documents (id, provider_id, source_id, external_id, title, content, content_hash,
+                              metadata, source_created_at, source_updated_at, ingested_at, updated_at)
+       VALUES (?, 'example', 'fictional-chat', ?, 'Planning', '', 'h', '{}', ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at`,
+    ).run(docId, docId, at(day), at(day), at(day), at(day));
+    db.prepare("DELETE FROM document_item_layouts WHERE document_id = ?").run(docId);
+    if (withItems) {
+      db.prepare(
+        `INSERT INTO document_item_layouts
+           (document_id, content_hash, items_hash, item_count, layout, changed_at)
+         VALUES (?, 'h', 'i', 1, '[]', 0)`,
+      ).run(docId);
+    }
+  }
+
+  /** The same day sent again with its words unchanged. */
+  function resent(events: NewJournalEvent[]): NewJournalEvent[] {
+    return events.map((event) =>
+      event.kind === "doc.event"
+        ? ({
+            ...event,
+            payload: { ...event.payload, op: "updated", contentChanged: false },
+          } as NewJournalEvent)
+        : event,
+    );
+  }
+
+  it("goes back to its document plan at the first plain document, and hears it once", async () => {
+    const DAY_TWO = "d3333333-0000-4000-8000-000000000002";
+    const DAY_THREE = "d3333333-0000-4000-8000-000000000003";
+    const writes = new WriteLease();
+    const host = new WatchEngineHost({
+      db: hostDb,
+      journal,
+      definitions,
+      analytics: { query: () => Promise.resolve({ rows: [], columns: [] } as never) },
+      judge: { judge: () => ({ fired: true, output: { because: "it is" } }) },
+      recall: { score: () => 1 },
+      traces: new WatchTraceStore(hostDb),
+      writes,
+      ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
+      itemFallback: {
+        firstPlainWrite: (watch, events) => firstPlainWrite(db, watch, events),
+        revert: (stored, ontology) =>
+          writes.run(() =>
+            Promise.resolve(
+              revertItemRevision({ definitions, db: hostDb, at: at(3) }, stored, ontology),
+            ),
+          ),
+      },
+    });
+    const live = await host.liveOntology();
+    const original = onDays(live.fingerprint);
+    addWatch(original, { referenceDigest: null });
+
+    storeDay(DAY_ONE, 1, true);
+    journal.commit({ events: chatDay(1, DAY_ONE) });
+    expect((await host.evaluate()).firings).toBe(1);
+
+    const recompiler = new ItemRecompiler({
+      definitions,
+      db: hostDb,
+      ontology: () => host.liveOntology(),
+      compile: () => Promise.resolve(compiled(onMessages())),
+      inFlight: new InFlightRequests(),
+      writes,
+      betweenPasses: (work) => work(),
+      now: () => nowMs,
+    });
+    await look(recompiler);
+    expect(dslOf("w-1").watch.nodes[0]!.type).toBe("source.document_item");
+
+    // A producer that writes items: day two, and a message in it.
+    storeDay(DAY_TWO, 2, true);
+    journal.commit({ events: [...chatDay(2, DAY_TWO), message(2, 9, "m-4", { docId: DAY_TWO })] });
+    expect((await host.evaluate()).firings).toBe(1);
+    expect(definitions.get("w-1")?.revision?.reason).toBe("items");
+
+    // A producer on an older build writes day three without items. Its first
+    // document is read by the plan that can hear it, and heard once.
+    storeDay(DAY_THREE, 3, false);
+    journal.commit({ events: chatDay(3, DAY_THREE) });
+    const back = await host.evaluate();
+    expect(back.paused, "the plan put back did not validate").toBe(0);
+    expect(back.firings).toBe(1);
+    expect(definitions.get("w-1")?.revision).toMatchObject({
+      reason: "items-reverted",
+      note: ITEM_REVERT_NOTE,
+      compileRunId: "run-1",
+      previousCompileRunId: "run-2",
+    });
+    expect(dslOf("w-1")).toEqual(original);
+    expect(host.firings("w-1")).toHaveLength(3);
+
+    // Nothing the watch has spoken about is spoken about again: the day it
+    // fired on before the recompile, the day that fired through a message, and
+    // the day just heard — each now sent again, words unchanged, without items.
+    storeDay(DAY_ONE, 4, false);
+    storeDay(DAY_TWO, 4, false);
+    journal.commit({
+      events: [
+        ...resent(chatDay(4, DAY_ONE)),
+        ...resent(chatDay(4, DAY_TWO)),
+        ...resent(chatDay(4, DAY_THREE)),
+      ],
+    });
+    expect((await host.evaluate()).firings).toBe(0);
+    expect(host.firings("w-1")).toHaveLength(3);
+  });
+
+  it("stops a pass short of a plain document that follows events its item plan can read", async () => {
+    const DAY_TWO = "d3333333-0000-4000-8000-000000000002";
+    const writes = new WriteLease();
+    const host = new WatchEngineHost({
+      db: hostDb,
+      journal,
+      definitions,
+      analytics: { query: () => Promise.resolve({ rows: [], columns: [] } as never) },
+      judge: { judge: () => ({ fired: true, output: { because: "it is" } }) },
+      recall: { score: () => 1 },
+      traces: new WatchTraceStore(hostDb),
+      writes,
+      ontology: { db, analyticsDb: null, semanticallyIndexed: () => true },
+      itemFallback: {
+        firstPlainWrite: (watch, events) => firstPlainWrite(db, watch, events),
+        revert: (stored, ontology) =>
+          writes.run(() =>
+            Promise.resolve(
+              revertItemRevision({ definitions, db: hostDb, at: at(3) }, stored, ontology),
+            ),
+          ),
+      },
+    });
+    addWatch(onDays((await host.liveOntology()).fingerprint), { referenceDigest: null });
+    const recompiler = new ItemRecompiler({
+      definitions,
+      db: hostDb,
+      ontology: () => host.liveOntology(),
+      compile: () => Promise.resolve(compiled(onMessages())),
+      inFlight: new InFlightRequests(),
+      writes,
+      betweenPasses: (work) => work(),
+      now: () => nowMs,
+    });
+    await look(recompiler);
+
+    storeDay(DAY_TWO, 2, false);
+    journal.commit({ events: [message(2, 9, "m-1"), ...chatDay(2, DAY_TWO)] });
+    const first = await host.evaluate();
+    expect(first.firings, "the message before the plain day was not heard").toBe(1);
+    expect(definitions.get("w-1")?.revision?.reason).toBe("items");
+    expect(cursorOf("w-1")).toBe(1);
+
+    const second = await host.evaluate();
+    expect(second.firings, "the plain day was not heard by the plan put back").toBe(1);
+    expect(definitions.get("w-1")?.revision?.reason).toBe("items-reverted");
   });
 
   it("fires on each of two devices' messages that carry the same id, and on neither twice", async () => {

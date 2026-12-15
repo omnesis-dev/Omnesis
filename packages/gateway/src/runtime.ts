@@ -272,6 +272,7 @@ import { LiveRecall } from "./watch/recall.js";
 import { createCompilePort, DEFAULT_COMPILE_TIMEOUT_MS } from "./watch/compile-port.js";
 import { InFlightRequests } from "./watch/in-flight-requests.js";
 import { ItemRecompiler, itemRecompileTask } from "./watch/item-recompile.js";
+import { itemCoverageReader } from "./watch/item-coverage.js";
 import { liveBacktestPort } from "./watch/live-backtest.js";
 import { WatchCompileRecorder } from "./watch/compile-run.js";
 import { preflight, type PreflightOutcome } from "./watch/preflight.js";
@@ -2908,6 +2909,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
           inFlight: compilesInFlight,
           writes: watchV2.writes,
           betweenPasses: (work) => watchV2Engine.betweenPasses(work),
+          coverage: itemCoverageReader({ db, journal: watchV2.store }),
         }),
       ),
     );

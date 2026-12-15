@@ -152,6 +152,28 @@ export type WatchStateResult =
   | { readonly outcome: "no-watch" }
   | { readonly outcome: "unreadable"; readonly why: string };
 
+/**
+ * The way back from an item plan to the document plan it replaced.
+ *
+ * The runtime's half of `item-coverage.ts`: a watch is moved onto items only
+ * while every producer of its sources writes them, and this is what happens
+ * when one stops.
+ */
+export interface ItemPlanFallback {
+  /**
+   * The position in `events` of the first one an item plan of `watch` cannot
+   * hear — a document stored without items on a source its item nodes read —
+   * or `-1`.
+   */
+  firstPlainWrite(watch: WatchDefinition, events: readonly JournalEvent[]): number;
+  /**
+   * Put back the plan the recompile replaced and return the watch as it now
+   * stands; null, having changed nothing, when the running definition is not
+   * one an item recompile installed.
+   */
+  revert(stored: StoredWatch, ontology: Ontology): Promise<StoredWatch | null>;
+}
+
 export interface EngineHostDeps {
   /** Live Lab admission, checked again at evaluation and delivery boundaries. */
   readonly enabled?: () => boolean;
@@ -186,6 +208,12 @@ export interface EngineHostDeps {
   readonly traces: WatchTraceStore;
   /** Shared with the materializer, so the two writers of this file take turns. */
   readonly writes: WriteLease;
+  /**
+   * What keeps a watch an item recompile moved onto items from going quiet
+   * when a producer of one of its sources writes documents without them.
+   * Absent, nothing does; storage-only tests run that way.
+   */
+  readonly itemFallback?: ItemPlanFallback;
   readonly eventsPerWatch?: number;
   readonly now?: () => number;
   /**
@@ -1196,7 +1224,27 @@ export class WatchEngineHost {
 
     const parsedWatch = watchDslSchema.parse(dsl).watch;
     const from = this.state.cursor(watchId);
-    const events = this.deps.journal.read(from, this.eventsPerWatch);
+    let events = this.deps.journal.read(from, this.eventsPerWatch);
+    // A watch an item recompile moved onto items hears nothing from a producer
+    // that writes documents without them. The pass stops short of the first
+    // such document; with nothing before it, the plan the recompile replaced
+    // is put back and the watch is evaluated again, so that document is read
+    // by the plan that can hear it.
+    const fallback = this.deps.itemFallback;
+    if (fallback !== undefined && stored.revision?.reason === "items") {
+      const plain = fallback.firstPlainWrite(parsedWatch, events);
+      if (plain === 0) {
+        const reverted = await fallback.revert(stored, ontology);
+        if (reverted !== null) {
+          log.info(
+            `watch ${stored.name} moved back to reading whole documents: a producer of a source it read by items writes documents without them`,
+          );
+          return this.evaluateOne(reverted, pass, shouldYield);
+        }
+      } else if (plain > 0) {
+        events = events.slice(0, plain);
+      }
+    }
     const documents = await this.documentsFor(parsedWatch, events);
 
     // Run even with nothing new to read. A watch whose outstanding work is a
