@@ -17,6 +17,7 @@ struct DesktopPrivacyPolicyView: View {
     @State private var copying = false
     @State private var copyName = ""
     @State private var deleting = false
+    @State private var readAttempt: UInt64 = 0
     @StateObject private var actions = DesktopActionRunner()
 
     @MainActor init(familyId: String, name: String, model: DesktopPrivacyPolicyModel? = nil) {
@@ -37,7 +38,8 @@ struct DesktopPrivacyPolicyView: View {
             if case let .failed(message) = actions.phase("policy") { DesktopInlineFailure(message: message) }
             if let notice = model.notice { noticeCard(notice) }
             if let failure = model.failure {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try again") { readAttempt &+= 1 }
+                    .disabled(store.apiContext == nil)
             } else if !model.loaded {
                 DesktopLoadingRows(count: 4)
             } else {
@@ -74,7 +76,7 @@ struct DesktopPrivacyPolicyView: View {
         } message: {
             Text("The policy leaves the library. Its version history and past audit records are kept.")
         }
-        .task(id: store.apiContextEpoch) {
+        .task(id: [store.apiContextEpoch, readAttempt]) {
             if let context = store.apiContext { await model.loadIfNeeded(context: context) }
         }
     }
