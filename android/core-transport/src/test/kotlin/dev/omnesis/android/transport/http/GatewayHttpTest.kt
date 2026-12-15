@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -31,6 +32,26 @@ class GatewayHttpTest {
 
     private fun http(token: String? = "tok") =
         GatewayHttp(OkHttpClient(), server.url("/").toString(), token)
+
+    @Test
+    fun interrupted_body_preserves_network_origin_or_known_refusal() = runTest {
+        for (status in listOf(200, 401, 403, 409)) {
+            server.enqueue(
+                MockResponse().setResponseCode(status).setBody("incomplete")
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+            val error = runCatching { http().getJson<Whoami>("whoami") }.exceptionOrNull()
+            when (status) {
+                200 -> assertEquals(GatewayException.Network::class.java, error?.javaClass)
+                401 -> assertEquals(GatewayException.Unauthorized::class.java, error?.javaClass)
+                403 -> assertEquals(GatewayException.Forbidden::class.java, error?.javaClass)
+                409 -> {
+                    org.junit.Assert.assertTrue(error is java.io.IOException)
+                    assertEquals("Gateway error response was interrupted", error?.message)
+                }
+            }
+        }
+    }
 
     @Test
     fun get_success_decodes_and_sends_bearer() = runTest {

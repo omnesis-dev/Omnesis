@@ -12,7 +12,7 @@ import dev.omnesis.android.transport.RetryOutcome
 import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
-import dev.omnesis.android.transport.gatewayRefusalMessage
+import dev.omnesis.android.transport.gatewayConnectionAdvice
 import dev.omnesis.android.transport.readableMoment
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
@@ -352,7 +352,7 @@ class AppUsageSyncCoordinator(
     }
 
     private fun emitError(e: Exception) {
-        reporter.failed(gatewayRefusalMessage(e) ?: e.message ?: "App Usage sync failed")
+        reporter.failed(e, e.message ?: "App Usage sync failed")
     }
 
     /**
@@ -367,6 +367,6 @@ class AppUsageSyncCoordinator(
         GatewayFailureKind.PERMANENT ->
             SyncResult.Failed(cause.message ?: "sync failed", retryable = false)
         GatewayFailureKind.TRANSIENT ->
-            SyncResult.Failed(cause.message ?: "sync failed", retryable = true)
+            SyncResult.Failed(gatewayConnectionAdvice(cause) ?: cause.message ?: "sync failed", retryable = true)
     }
 }

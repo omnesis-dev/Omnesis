@@ -3,8 +3,13 @@
 
 package dev.omnesis.android.transport
 
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Duration
 import java.time.Instant
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,6 +35,65 @@ class SyncPassReporterTest {
     private fun states() = events.map { it.second["state"]!!.jsonPrimitive.content }
 
     private fun JsonObject.progress(name: String) = this["progress"]!!.jsonObject[name]?.jsonPrimitive?.content
+
+    @Test
+    fun `gateway interruption is quiet once across coordinators until this source completes`() {
+        fun interrupt(error: Throwable) {
+            val r = reporter()
+            r.begin()
+            r.failed(GatewayException.Network(error), "private detail")
+            r.end()
+            assertNull(live.progress.value)
+        }
+
+        interrupt(ConnectException("private detail"))
+        assertEquals(2, events.size)
+        assertEquals("idle", events.last().second["state"]!!.jsonPrimitive.content)
+        assertFalse("completedAt" in events.last().second)
+        assertFalse("errorMessage" in events.last().second)
+
+        val other = SyncPassReporter("other:local", { _, payload -> events += "sync.status" to payload })
+        other.begin()
+        other.failed(GatewayException.Network(UnknownHostException()), "private detail")
+        assertEquals("idle", events.last().second["state"]!!.jsonPrimitive.content)
+        reporter().apply {
+            begin()
+            end()
+        }
+        interrupt(SocketTimeoutException())
+        assertEquals("error", events.last().second["state"]!!.jsonPrimitive.content)
+        assertFalse(events.last().second["errorMessage"]!!.jsonPrimitive.content.contains("private detail"))
+
+        val retired = reporter()
+        retired.begin()
+        live.resetRetryHistory()
+        retired.failed(GatewayException.Network(ConnectException()), "old pairing")
+        interrupt(ConnectException())
+        assertEquals("idle", events.last().second["state"]!!.jsonPrimitive.content)
+        reporter().apply {
+            begin()
+            completed(0)
+        }
+        interrupt(SocketException("connection reset"))
+        assertEquals("idle", events.last().second["state"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `only gateway connectivity earns a quiet retry`() {
+        for (error in listOf(
+            GatewayException.Network(SSLHandshakeException("tls")),
+            GatewayException.Network(SocketException().initCause(java.security.cert.CertificateException())),
+            GatewayException.Unauthorized(),
+            GatewayException.ServerError(503, null),
+            SocketTimeoutException("provider"),
+            SecurityException(),
+        )) {
+            val r = reporter()
+            r.begin()
+            r.failed(error, "failed")
+            assertEquals("error", events.last().second["state"]!!.jsonPrimitive.content)
+        }
+    }
 
     @Test
     fun `begin opens the pass as syncing with no step named yet`() {

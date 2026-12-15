@@ -111,7 +111,17 @@ class GatewayHttp(
         // NetworkOnMainThreadException.
         return withContext(Dispatchers.IO) {
             response.use {
-                val body = it.body?.string().orEmpty()
+                val body = try {
+                    it.body?.string().orEmpty()
+                } catch (e: IOException) {
+                    // Preserve known auth failures. Other refusals can depend on an envelope
+                    // code, so never turn a truncated response into a permanent verdict.
+                    when {
+                        it.isSuccessful -> throw GatewayException.Network(e)
+                        it.code == 401 || it.code == 403 -> ""
+                        else -> throw IOException("Gateway error response was interrupted", e)
+                    }
+                }
                 if (it.isSuccessful) {
                     body
                 } else {

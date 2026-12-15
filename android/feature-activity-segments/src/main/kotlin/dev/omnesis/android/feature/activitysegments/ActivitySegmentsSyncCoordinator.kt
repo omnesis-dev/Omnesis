@@ -13,7 +13,7 @@ import dev.omnesis.android.transport.SkippedPush
 import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.classifyGatewayFailure
 import dev.omnesis.android.transport.countOf
-import dev.omnesis.android.transport.gatewayRefusalMessage
+import dev.omnesis.android.transport.gatewayConnectionAdvice
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
@@ -424,8 +424,8 @@ class ActivitySegmentsSyncCoordinator(
     }
 
     private fun emitError(e: Exception) {
-        reporter.failed(gatewayRefusalMessage(e) ?: e.message ?: "Activity Segments sync failed")
-        Log.w(TAG, "Sync failed: $e")
+        reporter.failed(e, e.message ?: "Activity Segments sync failed")
+        Log.w(TAG, "Sync failed: ${e.javaClass.simpleName}")
     }
 
     /**
@@ -440,6 +440,6 @@ class ActivitySegmentsSyncCoordinator(
         GatewayFailureKind.PERMANENT ->
             SyncResult.Failed(cause.message ?: "sync failed", retryable = false)
         GatewayFailureKind.TRANSIENT ->
-            SyncResult.Failed(cause.message ?: "sync failed", retryable = true)
+            SyncResult.Failed(gatewayConnectionAdvice(cause) ?: cause.message ?: "sync failed", retryable = true)
     }
 }
