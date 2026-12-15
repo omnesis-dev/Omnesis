@@ -110,6 +110,7 @@ function analyticsSmokeFixture() {
     join(runtime, "desktop-runtime.json"),
     JSON.stringify({
       format: 1,
+      productVersion: "1.2.3",
       architecture: process.arch,
       codeUsageProtocol: 1,
       dataUsageProtocol: 1,
@@ -117,6 +118,7 @@ function analyticsSmokeFixture() {
       runtimeLauncher: "runtime-exec",
       inventory: [],
     }),
+    { mode: 0o644 },
   );
   vi.spyOn(inventory, "inventoryBundle").mockResolvedValue([]);
   vi.spyOn(analytics, "qualifyDesktopAnalytics").mockReturnValue({
@@ -136,6 +138,22 @@ function analyticsSmokeFixture() {
     },
   };
 }
+
+test("the bundled version check stays offline and requires a successful exit after printing", async () => {
+  const f = analyticsSmokeFixture();
+  writeFileSync(
+    join(f.runtime, "runtime-exec"),
+    `#!/bin/sh
+[ "$1" = "--node" ] && [ "$3" = "--version" ] || exit 21
+[ "$OMNESIS_GATEWAY_URL" = "https://127.0.0.1:1" ] || exit 22
+echo 1.2.3
+exit 23
+`,
+    { mode: 0o700 },
+  );
+  await expect(smokeRuntime(f.runtime)).rejects.toMatchObject({ code: 23, stdout: "1.2.3\n" });
+  expect(readdirSync(f.home)).toEqual(["runtime"]);
+});
 
 test("analytics-only smoke mode creates the ordinary private epoch/profile owner and cleans it after success", async () => {
   const f = analyticsSmokeFixture();

@@ -76,7 +76,9 @@ export async function smokeRuntime(sourceRuntime, { analyticsRestore } = {}) {
     if (!analyticsRestore) {
       const version = await execute(node, ["--node", script, "--version"], {
         cwd: runtime,
-        env,
+        // --version probes /health after printing. A numeric loopback URL on a
+        // Fetch-blocked port avoids DNS and cannot reach a local installation.
+        env: { ...env, OMNESIS_GATEWAY_URL: "https://127.0.0.1:1" },
         timeout: 30_000,
       });
       if (!version.stdout.includes(manifest.productVersion))
