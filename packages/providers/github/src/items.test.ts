@@ -431,7 +431,8 @@ describe("thread items", () => {
       );
     const full = thread(withComments(many(DOCUMENT_ITEM_LIMITS.items - 1)));
     expect(itemsOf(full)).toHaveLength(DOCUMENT_ITEM_LIMITS.items);
-    expect(full.continuation).toBeUndefined();
+    // It fits one document, which says so: part 1 of 1.
+    expect(full.continuation).toEqual({ of: full.externalId, part: 1, parts: 1 });
 
     // Post 20,001 — the opening post and 20,000 comments — is the only one
     // that says what a watch would look for.
