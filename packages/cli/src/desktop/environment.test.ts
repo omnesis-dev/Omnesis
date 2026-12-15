@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import { withDesktopInstallLease } from "./bootstrap.js";
 import {
   desktopComponentLog,
@@ -86,7 +87,9 @@ describe("desktop child environment", () => {
   });
 });
 
-describe("desktop library location", () => {
+// Desktop runtime suite: the library record and its folders rest on POSIX owner
+// and mode bits, so it is reported as skipped outside DESKTOP_RUNTIME_PLATFORMS.
+describe.runIf(desktopRuntimeHost)("desktop library location", () => {
   it("routes every child to the selected profile and refuses a missing or substituted disk", async () => {
     const user = realpathSync(home());
     const local = desktopProfile(user);
