@@ -110,7 +110,7 @@ describe.each(["e2e-minimal", "default"])("the Slack fixture of the %s universe"
         "**2026-05-19T10:00:00.000Z** River Example: The fictional workshop checklist is ready. @John Smith",
     );
     expect(doc.title).toBe("Example Workshop · workshop — 2026-05-19");
-    expect(doc).not.toHaveProperty("continuation");
+    expect(doc.continuation).toEqual({ of: "CEXAMPLE:2026-05-19", part: 1, parts: 1 });
     expect(doc.metadata.sourceUrl).toBe(
       "https://example-workshop.slack.com/archives/CEXAMPLE/p1779184800000000",
     );

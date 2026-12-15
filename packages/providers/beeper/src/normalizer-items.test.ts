@@ -144,7 +144,7 @@ describe("the items of a Beeper chat day", () => {
     );
     expect(doc!.title).toBe("LinkedIn chat with Maya — 2026-03-08");
     expect(doc!.externalId).toBe(`${CHAT_ID}:2026-03-08`);
-    expect(doc!.continuation).toBeUndefined();
+    expect(doc!.continuation).toEqual({ of: `${CHAT_ID}:2026-03-08`, part: 1, parts: 1 });
     const [a, b] = itemsOf(doc!);
     expect(itemsOf(doc!)).toHaveLength(2);
     expect(shown(doc!, a!)).toBe("**09:15** Maya: Are you free for a Q4 budget review?");
@@ -798,8 +798,8 @@ describe("a day too long for one document", () => {
     const one = normalize(chat(), messages.slice(0, 100));
     expect([three.length, two.length, one.length]).toEqual([3, 2, 1]);
     expect(two.map((d) => d.continuation?.parts)).toEqual([2, 2]);
-    // A day back under the limit is an ordinary document again.
-    expect(one[0]!.continuation).toBeUndefined();
+    // A day back under the limit is one document again, declared part 1 of 1.
+    expect(one[0]!.continuation).toEqual({ of: BASE, part: 1, parts: 1 });
     expect(one[0]!.externalId).toBe(BASE);
     // Growing at the end leaves the documents before the last as they were.
     expect(two[0]!.contentHash).toBe(three[0]!.contentHash);

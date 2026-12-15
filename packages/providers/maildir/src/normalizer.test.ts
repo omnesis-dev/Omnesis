@@ -81,7 +81,7 @@ describe("a message whose body fits one document", () => {
     expect(doc.title).toBe("Quarterly report");
     expect(doc.content).toBe(`# Quarterly report\n\n${HEADER}The numbers are attached.`);
     expect(doc.contentHash).toBe(computeContentHash(doc.content));
-    expect("continuation" in doc).toBe(false);
+    expect(doc.continuation).toEqual({ of: KEY, part: 1, parts: 1 });
     expect(doc.metadata.extra?.truncated).toBe(false);
   });
 
@@ -91,7 +91,7 @@ describe("a message whose body fits one document", () => {
     expect(out.parts).toBe(1);
     expect(out.documents).toHaveLength(1);
     expect(out.documents[0]!.content).toBe(`# Quarterly report\n\n${HEADER}${text}`);
-    expect(out.documents[0]!.continuation).toBeUndefined();
+    expect(out.documents[0]!.continuation).toEqual({ of: KEY, part: 1, parts: 1 });
   });
 
   test("a body one character under the limit stays one document", async () => {
@@ -220,7 +220,7 @@ describe("a message whose body is longer than one document carries", () => {
     expect(children).toHaveLength(1);
     expect(children[0]!.metadata.extra?.parentExternalId).toBe(KEY);
     expect(children[0]!.externalId.startsWith(`${KEY}/att/`)).toBe(true);
-    expect(children[0]!.continuation).toBeUndefined();
+    expect(children[0]!.continuation).toEqual({ of: children[0]!.externalId, part: 1, parts: 1 });
     // Every document the message made, and nothing else, is what the snapshot names.
     expect(emittedDocumentIds(KEY, out).sort()).toEqual(
       out.documents.map((doc) => doc.externalId).sort(),
@@ -284,7 +284,7 @@ describe("an attachment whose text is longer than one document carries", () => {
     );
     const children = childrenOf(out.documents);
     expect(children).toHaveLength(1);
-    expect(children[0]!.continuation).toBeUndefined();
+    expect(children[0]!.continuation).toEqual({ of: children[0]!.externalId, part: 1, parts: 1 });
     expect(out.attachments[0]!.parts).toBeUndefined();
   });
 

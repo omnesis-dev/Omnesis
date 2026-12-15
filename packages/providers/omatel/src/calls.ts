@@ -197,7 +197,7 @@ export function buildCallDay(
     providerId: opts.providerId,
     sourceId: opts.sourceId,
     externalId,
-    title: `Calls — ${day}${continuation ? partNote(continuation.part, continuation.parts) : ""}`,
+    title: `Calls — ${day}${partNote(continuation.part, continuation.parts)}`,
     content,
     contentHash: computeContentHash(content),
     items,

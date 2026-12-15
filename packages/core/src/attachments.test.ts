@@ -30,7 +30,7 @@ function buildAttachmentDocument(
 ): DocumentInput {
   const documents = buildAttachmentDocuments(...args);
   expect(documents).toHaveLength(1);
-  expect(documents[0]!.continuation).toBeUndefined();
+  expect(documents[0]!.continuation).toEqual({ of: documents[0]!.externalId, part: 1, parts: 1 });
   return documents[0]!;
 }
 
@@ -849,7 +849,7 @@ describe("buildAttachmentDocuments, a text longer than one document carries", ()
     expect(only!.content).toBe(text);
     expect(only!.externalId).toBe(baseId);
     expect(only!.title).toBe("export.txt");
-    expect(only!.continuation).toBeUndefined();
+    expect(only!.continuation).toEqual({ of: baseId, part: 1, parts: 1 });
     expect(only!.extractedContentHash).toBe(only!.contentHash);
   });
 
@@ -1013,7 +1013,7 @@ describe("buildAttachmentDocuments, a text longer than one document carries", ()
     expect(documents).toHaveLength(1);
     expect(documents[0]!.content.trim()).toBe("");
     expect(documents[0]!.externalId).toBe(baseId);
-    expect(documents[0]!.continuation).toBeUndefined();
+    expect(documents[0]!.continuation).toEqual({ of: baseId, part: 1, parts: 1 });
     expect(documents[0]!.metadata.lowSignal).toBe(true);
   });
 

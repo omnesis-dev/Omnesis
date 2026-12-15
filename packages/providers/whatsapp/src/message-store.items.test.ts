@@ -447,12 +447,13 @@ describe("WhatsApp source: a day in parts", () => {
     expect(ids[count - 1]).toBe(`${CHAT}:m${count - 1}`);
     expect(first.deletedExternalIds).toEqual([]);
 
-    // The day shrinks to one document: the gateway drops the second part itself.
+    // The day shrinks to one document that declares part 1 of 1: the gateway
+    // drops the second part itself.
     for (let index = 10; index < count; index += 1) store.markDeleted(CHAT, `m${index}`, start);
     const second = await source.sync(first.cursor);
     const shrunk = second.documents.filter((doc) => doc.metadata.documentType === "conversation");
     expect(shrunk.map((doc) => [doc.externalId, doc.continuation])).toEqual([
-      [`${CHAT}:2026-01-02`, undefined],
+      [`${CHAT}:2026-01-02`, { of: `${CHAT}:2026-01-02`, part: 1, parts: 1 }],
     ]);
     expect(shrunk[0]!.items!.items).toHaveLength(10);
 

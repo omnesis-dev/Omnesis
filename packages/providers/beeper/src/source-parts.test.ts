@@ -112,8 +112,8 @@ describe("Beeper sync: a day written as several documents", () => {
     left[1]!.isDeleted = true;
     const third = await cycle(src, second.cursor);
     expect(ids(third.docs)).toEqual([`${CHAT}:2026-03-08`, DAY]);
-    // One document with no continuation: what tells the gateway part 2 is gone.
-    expect(third.docs[1]!.continuation).toBeUndefined();
+    // One document declared part 1 of 1: what tells the gateway part 2 is gone.
+    expect(third.docs[1]!.continuation).toEqual({ of: DAY, part: 1, parts: 1 });
     expect(third.deleted).toEqual([]);
     expect(third.cursor.accounts?.[ACCOUNT]?.split).toBeUndefined();
   });

@@ -220,21 +220,21 @@ describe("KondoSource — a day that continues past one document", () => {
     expect(second.docs.map((d) => [d.externalId, d.continuation?.parts])).toEqual([
       [BASE, 2],
       [`${BASE}#part-2`, 2],
-      ["t-long:2026-03-09", undefined],
+      ["t-long:2026-03-09", 1],
     ]);
   });
 
-  test("a day back down to one document is written under its own id with no continuation", async () => {
+  test("a day back down to one document is written under its own id, declared part 1 of 1", async () => {
     const fake = longChat(450);
     const src = source(fake);
     const first = await cycle(src, null);
     for (const m of longDay(450).slice(50)) fake.remove("t-long", { self: false, time: m.time });
     fake.post("t-long", msg(MAYA, `${DAY}T23:00:00.000Z`, "one more"));
-    // A document that names no continuation is what tells the gateway the
+    // A document that declares part 1 of 1 is what tells the gateway the
     // later ones are gone.
     const second = await cycle(src, first.cursor);
     expect(second.docs.map((d) => d.externalId)).toEqual([BASE]);
-    expect(second.docs[0]!.continuation).toBeUndefined();
+    expect(second.docs[0]!.continuation).toEqual({ of: BASE, part: 1, parts: 1 });
     expect(second.docs[0]!.metadata.extra).toMatchObject({ messageCount: 51 });
   });
 

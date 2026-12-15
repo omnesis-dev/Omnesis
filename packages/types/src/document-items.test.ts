@@ -781,7 +781,7 @@ describe("renderItemizedParts", () => {
   const header = (part: number, parts: number) =>
     parts > 1 ? `# Chat (part ${part} of ${parts})\n\n` : "# Chat\n\n";
 
-  it("returns one part with no continuation, identical to a plain render, when it fits", () => {
+  it("returns one part declared whole, identical to a plain render, when it fits", () => {
     const blocks = [
       messageBlock("m1", "**08:16** Maya: ", "On my way"),
       messageBlock("m2", "**08:17** Jamie: ", "See you there 👋"),
@@ -795,7 +795,7 @@ describe("renderItemizedParts", () => {
     });
     expect(parts).toHaveLength(1);
     const [only] = parts;
-    expect(only).not.toHaveProperty("continuation");
+    expect(only?.continuation).toEqual({ of: "chat/2026-03-02", part: 1, parts: 1 });
     expect(only?.externalId).toBe("chat/2026-03-02");
     const plain = plainRender("# Chat\n\n", "\n", blocks);
     expect(only?.content).toBe(plain.content);
@@ -837,7 +837,12 @@ describe("renderItemizedParts", () => {
       blocks: [],
     });
     expect(parts).toEqual([
-      { content: "# Chat\n\n\n— end", items: { version: 1, items: [] }, externalId: "day" },
+      {
+        content: "# Chat\n\n\n— end",
+        items: { version: 1, items: [] },
+        externalId: "day",
+        continuation: { of: "day", part: 1, parts: 1 },
+      },
     ]);
   });
 
@@ -1031,19 +1036,12 @@ describe("renderItemizedParts", () => {
         expect(part.externalId, context).toBe(
           continuationExternalId(options.externalId, index + 1),
         );
-        if (parts.length === 1) {
-          expect(part.continuation, context).toBeUndefined();
-        } else {
-          expect(part.continuation, context).toEqual({
-            of: options.externalId,
-            part: index + 1,
-            parts: parts.length,
-          });
-          expect(
-            documentContinuationProblem(part.externalId, part.continuation),
-            context,
-          ).toBeNull();
-        }
+        expect(part.continuation, context).toEqual({
+          of: options.externalId,
+          part: index + 1,
+          parts: parts.length,
+        });
+        expect(documentContinuationProblem(part.externalId, part.continuation), context).toBeNull();
         expect(documentItemsProblem(part.content, part.items), context).toBeNull();
         for (const declared of part.items.items) {
           const words =
@@ -1215,13 +1213,18 @@ describe("renderTextParts", () => {
   const header = (part: number, parts: number): string =>
     part === 1 ? "# Title\n\n" : `# Title (part ${part} of ${parts})\n\n`;
 
-  it("yields one part with no continuation for a body within the limit", () => {
+  it("yields one part declared whole for a body within the limit", () => {
     for (const body of ["", "short body", "x".repeat(100)]) {
       const parts = renderTextParts({ externalId: "doc-1", maxChars: 100, body, header });
       expect(parts).toEqual([
-        { externalId: "doc-1", content: `# Title\n\n${body}`, part: 1, parts: 1 },
+        {
+          externalId: "doc-1",
+          content: `# Title\n\n${body}`,
+          part: 1,
+          parts: 1,
+          continuation: { of: "doc-1", part: 1, parts: 1 },
+        },
       ]);
-      expect("continuation" in (parts[0] as object)).toBe(false);
     }
   });
 
@@ -1311,10 +1314,18 @@ describe("renderTextParts", () => {
     ]);
   });
 
-  it("collapses to one part without a continuation when only one piece holds anything", () => {
+  it("collapses to one part declared whole when only one piece holds anything", () => {
     const body = `${"a".repeat(100)}${"\n".repeat(150)}`;
     const parts = renderTextParts({ externalId: "d", maxChars: 100, body, header: () => "" });
-    expect(parts).toEqual([{ externalId: "d", content: "a".repeat(100), part: 1, parts: 1 }]);
+    expect(parts).toEqual([
+      {
+        externalId: "d",
+        content: "a".repeat(100),
+        part: 1,
+        parts: 1,
+        continuation: { of: "d", part: 1, parts: 1 },
+      },
+    ]);
   });
 
   it("yields one empty part for a body of nothing but line breaks", () => {
@@ -1325,7 +1336,15 @@ describe("renderTextParts", () => {
       header: () => "H|",
       footer: () => "|F",
     });
-    expect(parts).toEqual([{ externalId: "d", content: "H||F", part: 1, parts: 1 }]);
+    expect(parts).toEqual([
+      {
+        externalId: "d",
+        content: "H||F",
+        part: 1,
+        parts: 1,
+        continuation: { of: "d", part: 1, parts: 1 },
+      },
+    ]);
   });
 
   it("gives the header and footer each part's position and the final count", () => {
@@ -1374,7 +1393,7 @@ describe("renderTextParts", () => {
     const shrunk = render(100);
     expect(shrunk).toHaveLength(1);
     expect(shrunk[0]?.externalId).toBe("d");
-    expect(shrunk[0]?.continuation).toBeUndefined();
+    expect(shrunk[0]?.continuation).toEqual({ of: "d", part: 1, parts: 1 });
   });
 
   it("splits a multi-megabyte body and keeps all of it", () => {
@@ -1418,5 +1437,13 @@ describe("continuationExternalIds", () => {
 
   it("names only the base for a count below one", () => {
     expect(continuationExternalIds("a", 0)).toEqual(["a"]);
+  });
+
+  it("refuses a count no whole can have before naming anything", () => {
+    expect(continuationExternalIds("a", 1_000)).toHaveLength(1_000);
+    expect(() => continuationExternalIds("a", 1_001)).toThrow(/at most 1000/);
+    expect(() => continuationExternalIds("a", 2 ** 60)).toThrow();
+    expect(() => continuationExternalIds("a", 2.5)).toThrow();
+    expect(() => continuationExternalIds("a", Number.POSITIVE_INFINITY)).toThrow();
   });
 });

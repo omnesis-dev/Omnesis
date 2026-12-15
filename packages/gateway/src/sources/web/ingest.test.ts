@@ -65,11 +65,11 @@ describe("redactWebDocuments", () => {
     expect(out!.contentHash).toBe(computeContentHash(out!.content));
   });
 
-  it("returns an already-clean page as the same object, hash included", async () => {
+  it("returns an already-clean page unchanged, hash included, declared whole", async () => {
     const clean = doc("web", "Field notes", "A fictional logbook entry with nothing secret in it.");
     clean.contentHash = "client-hash";
     const [out] = await redactWebDocuments([clean]);
-    expect(out).toBe(clean);
+    expect(out).toEqual({ ...clean, continuation: { of: "id-web", part: 1, parts: 1 } });
   });
 
   it("keeps the client's hash when only the title changed", async () => {
@@ -96,8 +96,7 @@ describe("a captured page longer than one document carries", () => {
       const page = doc("web", "Long read", "x".repeat(length));
       page.contentHash = "client-hash";
       const out = await redactWebDocuments([page]);
-      expect(out).toHaveLength(1);
-      expect(out[0]).toBe(page);
+      expect(out).toEqual([{ ...page, continuation: { of: "id-web", part: 1, parts: 1 } }]);
     }
   });
 
@@ -217,7 +216,7 @@ describe("a captured page longer than one document carries", () => {
       );
     expect(await counts(MAX_CAPTURED_TEXT_CHARS * 2 + 1)).toEqual([3, 3, 3]);
     expect(await counts(MAX_CAPTURED_TEXT_CHARS + 1)).toEqual([2, 2]);
-    expect(await counts(MAX_CAPTURED_TEXT_CHARS)).toEqual([undefined]);
+    expect(await counts(MAX_CAPTURED_TEXT_CHARS)).toEqual([1]);
   });
 
   it("takes a page up to the gateway's ceiling whole, and says when it cut one past it", async () => {
@@ -273,7 +272,7 @@ describe("a captured page longer than one document carries", () => {
     expect(parts).toHaveLength(1);
     expect(parts[0]!.content).toBe("x".repeat(MAX_CAPTURED_TEXT_CHARS));
     expect(parts[0]!.contentHash).toBe(computeContentHash(parts[0]!.content));
-    expect(parts[0]!.continuation).toBeUndefined();
+    expect(parts[0]!.continuation).toEqual({ of: "id-web", part: 1, parts: 1 });
     expect(parts[0]!.externalId).toBe("id-web");
   });
 });

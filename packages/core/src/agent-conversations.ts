@@ -553,7 +553,7 @@ export function renderConversationDay(opts: RenderConversationDayOptions): Docum
       content: part.content,
       contentHash: computeContentHash(part.content),
       items: part.items,
-      ...(part.continuation ? { continuation: part.continuation } : {}),
+      continuation: part.continuation,
       metadata: {
         documentType: "conversation",
         // High-churn aggregate: route continuous edits to the daily briefs batch

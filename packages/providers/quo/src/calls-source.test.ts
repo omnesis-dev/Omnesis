@@ -432,7 +432,7 @@ describe("summaries and transcripts written after the call", () => {
     advance(60_000);
     const next = await drain(source, first.cursor);
     expect(next.ids).toEqual([call.id]);
-    expect(next.documents[0]!.continuation).toBeUndefined();
+    expect(next.documents[0]!.continuation).toEqual({ of: call.id, part: 1, parts: 1 });
     expect(next.cursor.pending).toEqual([
       { id: call.id, at: first.cursor.pending![0]!.at, hash: next.documents[0]!.contentHash },
     ]);

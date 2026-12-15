@@ -109,7 +109,7 @@ export function normalizeDocument(
     title: partTitle(title, part, parts),
     content,
     contentHash: computeContentHash(content),
-    ...(continuation ? { continuation } : {}),
+    continuation,
     metadata: {
       documentType: "document",
       sourceUrl: url,
@@ -324,7 +324,16 @@ function renderParts(
   }
 
   const text = parts.text.trim();
-  if (!text) return [{ externalId, content: lines.join("\n").trim(), part: 1, parts: 1 }];
+  if (!text)
+    return [
+      {
+        externalId,
+        content: lines.join("\n").trim(),
+        part: 1,
+        parts: 1,
+        continuation: { of: externalId, part: 1, parts: 1 },
+      },
+    ];
   lines.push("## Content", "", "");
   return renderTextParts({
     externalId,

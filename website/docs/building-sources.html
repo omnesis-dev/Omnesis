@@ -1073,14 +1073,15 @@ const { content, items } = out.finish();</pre>
           </li>
         </ul>
         <p>
-          Both return one part with no <code>continuation</code> when everything fits, so a document
-          within the limit is exactly what the source would have written without them.
+          Both return one part declared part 1 of 1 when everything fits, so the content of a
+          document within the limit is exactly what the source would have written without them.
         </p>
         <p>
           The gateway treats the parts as one document with one fate. When the source sends a whole
           that has shrunk, the write that stores it removes the parts numbered past the new count; a
-          document sent with no <code>continuation</code> under an id that used to have parts is a
-          whole of one, and its former parts go the same way. A tombstone that names any part
+          whole declared part 1 of 1 under an id that used to have parts removes its former parts
+          the same way. A document sent with no <code>continuation</code> comes from a producer that
+          does not split, and the parts stored under its id stay. A tombstone that names any part
           removes every part. In a snapshot, a later part is present exactly when the id of part 1
           is, so a snapshot lists the base id and need not list <code>#part-N</code> ids. A deletion
           by the owner or by retention removes every part too. What the gateway cannot learn from a

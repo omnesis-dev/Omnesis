@@ -584,7 +584,7 @@ describe("a Discord day longer than one document", () => {
     const three = render(messages);
     sound([...single, ...two, ...three]);
     expect([single.length, two.length, three.length]).toEqual([1, 2, 3]);
-    expect(single[0]).not.toHaveProperty("continuation");
+    expect(single[0].continuation).toEqual({ of: "10:2026-03-08", part: 1, parts: 1 });
     expect(two.map((d) => d.continuation?.parts)).toEqual([2, 2]);
     expect(three[0].content).toBe(two[0].content);
     expect(

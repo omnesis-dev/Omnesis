@@ -9,6 +9,7 @@ import {
   enqueueDocumentCascade,
   type AbsenceCascade,
 } from "../data/repositories/AbsenceRepository.js";
+import { baseExternalIds } from "../data/document-items.js";
 import { isCanonicalRetentionDate } from "./retention-policy.js";
 import type Database from "better-sqlite3";
 
@@ -90,20 +91,30 @@ export function removeStorageRetentionCandidates(
   candidates: readonly CurrentStorageRetentionCandidate[],
   tombstone: boolean,
 ): StorageRetentionDeleteResult {
+  // A later part whose first part is not stored is a candidate of its own;
+  // its tombstone names the whole too, so the whole cannot return either.
+  const tombstoneIds = tombstone
+    ? candidates.map((row) =>
+        baseExternalIds(db, row.source_id, row.stream_id, [row.external_id]).concat(
+          row.external_id,
+        ),
+      )
+    : [];
   const deletedIds = deleteWholeDocumentsByIds(
     db,
     candidates.map((row) => row.id),
   );
   if (tombstone) {
-    for (const row of candidates)
+    candidates.forEach((row, index) =>
       tombstoneDocuments(
         db,
         row.provider_id,
         row.source_id,
-        [row.external_id],
+        [...new Set(tombstoneIds[index])],
         new Map([[row.external_id, row.id]]),
         row.stream_id,
-      );
+      ),
+    );
   }
   const cascade = enqueueDocumentCascade(db, deletedIds);
   return { stale: false, deleted: deletedIds.length, ...(cascade ? { cascade } : {}) };

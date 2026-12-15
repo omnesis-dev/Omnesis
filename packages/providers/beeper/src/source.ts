@@ -318,7 +318,8 @@ export class BeeperSource {
         const emptied = read.skipped === 0 ? emptiedDays(read.messages, read.fromDay) : [];
         docs.push(...rendered);
         for (const doc of rendered) {
-          if (!doc.continuation) delete split[doc.externalId];
+          // Only a day written as more than one document is remembered.
+          if (!doc.continuation || doc.continuation.parts === 1) delete split[doc.externalId];
           else if (doc.continuation.part === 1) split[doc.continuation.of] = doc.continuation.parts;
         }
         for (const day of emptied) {

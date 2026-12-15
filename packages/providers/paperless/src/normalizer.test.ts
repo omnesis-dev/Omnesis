@@ -181,7 +181,7 @@ describe("normalizeDocument", () => {
   test("renders a document whose text fits exactly as one document", () => {
     const { document, continuations } = normalizeDocument(doc(), lookups, ctx);
     expect(continuations).toEqual([]);
-    expect("continuation" in document).toBe(false);
+    expect(document.continuation).toEqual({ of: "7", part: 1, parts: 1 });
     expect(document.content).toBe(
       [
         "# March electricity",
@@ -236,7 +236,7 @@ describe("normalizeDocument", () => {
       const text = "x".repeat(length);
       const { document, continuations } = normalizeDocument(doc({ content: text }), lookups, ctx);
       expect(continuations).toEqual([]);
-      expect(document.continuation).toBeUndefined();
+      expect(document.continuation).toEqual({ of: "7", part: 1, parts: 1 });
       expect(document.content.endsWith(`## Content\n\n${text}`)).toBe(true);
       expect(document.content).not.toContain("truncated");
     }

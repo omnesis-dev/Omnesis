@@ -880,10 +880,14 @@ describe("the parts of a split document", () => {
       expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3"]);
     });
 
-    it("removes every later part when the first part arrives as the whole document", () => {
+    it("removes every later part when the first part arrives declared whole", () => {
       upsertDocuments(db, split("day", 4));
       const gone = idsOf("day#part-2", "day#part-3", "day#part-4").sort();
-      const result = upsertDocuments(db, [plain("day", "the whole day in one body")]);
+      const result = upsertDocuments(db, [
+        plain("day", "the whole day in one body", {
+          continuation: { of: "day", part: 1, parts: 1 },
+        }),
+      ]);
       expect(result.stalePartCascades?.flatMap((cascade) => cascade.documentIds).sort()).toEqual(
         gone,
       );
@@ -892,23 +896,34 @@ describe("the parts of a split document", () => {
       expect(readDocumentParts(db, documentRow("day")!.id)).toEqual([]);
     });
 
-    it("removes every later part when the unchanged first part is re-sent as a whole", () => {
+    it("removes every later part when the unchanged first part is re-sent declared whole", () => {
       upsertDocuments(db, split("day", 3));
       const first = split("day", 3)[0]!;
       // Same body and hash: the document row is left as it was, and the
       // declaration that it is no longer split still takes effect.
-      const result = upsertDocuments(db, [{ ...first, continuation: undefined }]);
+      const result = upsertDocuments(db, [
+        { ...first, continuation: { of: "day", part: 1, parts: 1 } },
+      ]);
       expect(result.stalePartCascades?.[0]?.documentIds).toHaveLength(2);
       expect(storedExternalIds()).toEqual(["day"]);
       expect(count("document_continuations")).toBe(0);
     });
 
-    it("treats a first part declared as one of one like a whole", () => {
+    it("removes no part when the first part arrives declaring no continuation", () => {
       upsertDocuments(db, split("day", 3));
-      upsertDocuments(db, [
-        plain("day", "the whole day", { continuation: { of: "day", part: 1, parts: 1 } }),
-      ]);
-      expect(storedExternalIds()).toEqual(["day"]);
+      const first = split("day", 3)[0]!;
+      for (const document of [
+        { ...first, continuation: undefined },
+        plain("day", "a body cut short by a producer that cannot split"),
+      ]) {
+        expect(upsertDocuments(db, [document]).stalePartCascades).toBeUndefined();
+        expect(storedExternalIds()).toEqual(["day", "day#part-2", "day#part-3"]);
+        expect(continuationRows().map((row) => [row.external_id, row.part, row.parts])).toEqual([
+          ["day", 1, 3],
+          ["day#part-2", 2, 3],
+          ["day#part-3", 3, 3],
+        ]);
+      }
     });
 
     it("removes nothing when the count is the same or larger, or nothing is split", () => {

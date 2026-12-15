@@ -365,7 +365,7 @@ describe("omatel messages", () => {
         phoneRegion,
       });
       expect(parts).toHaveLength(1);
-      expect(parts[0]!.continuation).toBeUndefined();
+      expect(parts[0]!.continuation).toEqual({ of: parts[0]!.externalId, part: 1, parts: 1 });
       return parts[0]!;
     };
     const buildParts = (rows: MessageRow[], maxPartChars?: number): DocumentInput[] =>

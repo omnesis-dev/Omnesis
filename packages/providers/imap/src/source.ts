@@ -1074,7 +1074,8 @@ function recordLargeMessage(
   const attachmentParts: Record<string, number> = {};
   for (const doc of documents) {
     const split = doc.continuation;
-    if (!split || split.part !== 1 || !doc.externalId.startsWith(childPrefix)) continue;
+    if (!split || split.part !== 1 || split.parts === 1) continue;
+    if (!doc.externalId.startsWith(childPrefix)) continue;
     attachmentParts[doc.externalId.slice(childPrefix.length)] = split.parts;
   }
   const splitAttachments = Object.keys(attachmentParts).length > 0;

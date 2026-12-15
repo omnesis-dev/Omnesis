@@ -13,13 +13,14 @@ import { existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { continuationExternalId, type DocumentInput } from "@omnesis/types";
+import { continuationExternalId, renderTextParts, type DocumentInput } from "@omnesis/types";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { planRestorerSnapshot } from "../absence/restorer-snapshot.js";
 import {
   currentStorageRetentionCandidates,
   removeStorageRetentionCandidates,
 } from "../storage/retention-store.js";
+import { likeSearchDocuments } from "../search/like-search.js";
 import { readLaterPartBases, wholeDocumentIds, wholeExternalIds } from "./document-items.js";
 import {
   applySnapshotAbsencePlan,
@@ -83,6 +84,11 @@ function plain(externalId: string, extra: Partial<DocumentInput> = {}): Document
     sourceUpdatedAt: "2026-03-02T08:00:00.000Z",
     ...extra,
   };
+}
+
+/** A document its source declares complete in one document: part 1 of 1. */
+function whole(externalId: string, extra: Partial<DocumentInput> = {}): DocumentInput {
+  return plain(externalId, { continuation: { of: externalId, part: 1, parts: 1 }, ...extra });
 }
 
 /** The parts of one split document, first part first. */
@@ -387,14 +393,99 @@ describe("the owner's delete", () => {
   });
 });
 
-describe("a whole stored without a continuation", () => {
-  it("removes the later parts still stored under its id when it is inserted", () => {
+describe("the owner's delete of a later part whose first part is not stored", () => {
+  const OTHER_SOURCE = "synth-mail:archive";
+
+  beforeEach(() => {
+    upsertDocuments(db, [
+      ...split("mail-a", 3),
+      plain("mail-a/att/invoice"),
+      plain("mail-a#part-2/att/photo"),
+    ]);
+    // The first part alone is gone: a supported state for a split whole.
+    deleteDocumentsByIds(db, [idOf("mail-a")]);
+    // The same ids in another stream and another source.
+    upsertDocuments(db, split("mail-a", 3), { streams: { [SOURCE]: "phone" } });
+    upsertDocuments(
+      db,
+      split("mail-a", 3, { sourceId: OTHER_SOURCE as DocumentInput["sourceId"] }),
+    );
+  });
+
+  const here = (): string[] =>
+    db
+      .prepare<[string], string>(
+        "SELECT external_id FROM documents WHERE source_id = ? AND stream_id = '' ORDER BY external_id",
+      )
+      .pluck()
+      .all(SOURCE);
+
+  const otherCopiesIntact = (): void => {
+    expect(stored("phone")).toEqual(["mail-a", "mail-a#part-2", "mail-a#part-3"]);
+    expect(
+      db
+        .prepare<[string], string>("SELECT external_id FROM documents WHERE source_id = ?")
+        .pluck()
+        .all(OTHER_SOURCE)
+        .sort(),
+    ).toEqual(["mail-a", "mail-a#part-2", "mail-a#part-3"]);
+  };
+
+  it("tombstones the whole's own id with every stored part and attachment", () => {
+    deleteDocumentForUser(db, PROVIDER, SOURCE, "mail-a#part-2");
+    expect(here()).toEqual([]);
+    expect(tombstoned()).toEqual([
+      "mail-a",
+      "mail-a#part-2",
+      "mail-a#part-2/att/photo",
+      "mail-a#part-3",
+      "mail-a/att/invoice",
+    ]);
+    otherCopiesIntact();
+  });
+
+  it("suppresses the whole replayed, rewritten as one part, or grown", () => {
+    deleteDocumentForUser(db, PROVIDER, SOURCE, "mail-a#part-2");
+    expect(upsertDocuments(db, split("mail-a", 3)).suppressedDocuments).toHaveLength(3);
+    expect(upsertDocuments(db, [plain("mail-a")]).suppressedDocuments).toHaveLength(1);
+    expect(upsertDocuments(db, split("mail-a", 6)).suppressedDocuments).toHaveLength(6);
+    expect(
+      upsertDocuments(db, [plain("mail-a/att/invoice"), plain("mail-a#part-4/att/scan")])
+        .suppressedDocuments,
+    ).toHaveLength(1);
+    expect(here()).toEqual(["mail-a#part-4/att/scan"]);
+    otherCopiesIntact();
+  });
+
+  it("keeps suppressing after the database is reopened", async () => {
+    deleteDocumentForUser(db, PROVIDER, SOURCE, "mail-a#part-3");
+    db.close();
+    const { createDatabase } = await import("../db.js");
+    db = createDatabase(dbPath);
+    const result = upsertDocuments(db, [...split("mail-a", 4)]);
+    expect(result.suppressedDocuments).toHaveLength(4);
+    expect(here()).toEqual([]);
+    otherCopiesIntact();
+  });
+
+  it("names only what is stored when only this copy goes", () => {
+    deleteDocumentForUser(db, PROVIDER, SOURCE, "mail-a#part-2", "", false);
+    expect(tombstoned()).toEqual([]);
+    // The first part's attachment is no part of the stored whole.
+    expect(here()).toEqual(["mail-a/att/invoice"]);
+    expect(upsertDocuments(db, split("mail-a", 3)).suppressedDocuments).toEqual([]);
+    otherCopiesIntact();
+  });
+});
+
+describe("a whole stored over later parts left under its id", () => {
+  it("removes the later parts when it is inserted declared whole", () => {
     upsertDocuments(db, [...split("mail-a", 3), ...split("mail-b", 2)]);
     // The first part alone is gone; its later parts are still stored.
     deleteDocumentsByIds(db, [idOf("mail-a")]);
     const orphans = [idOf("mail-a#part-2"), idOf("mail-a#part-3")].sort();
 
-    const result = upsertDocuments(db, [plain("mail-a")]);
+    const result = upsertDocuments(db, [whole("mail-a")]);
     expect(result.stalePartCascades?.flatMap((cascade) => cascade.documentIds).sort()).toEqual(
       orphans,
     );
@@ -402,11 +493,113 @@ describe("a whole stored without a continuation", () => {
     expect(count("document_continuations")).toBe(2);
   });
 
+  it("keeps the later parts when it is inserted declaring no continuation", () => {
+    upsertDocuments(db, [...split("mail-a", 3), ...split("mail-b", 2)]);
+    deleteDocumentsByIds(db, [idOf("mail-a")]);
+
+    const result = upsertDocuments(db, [plain("mail-a")]);
+    expect(result.stalePartCascades).toBeUndefined();
+    expect(stored()).toEqual([
+      "mail-a",
+      "mail-a#part-2",
+      "mail-a#part-3",
+      "mail-b",
+      "mail-b#part-2",
+    ]);
+  });
+
   it("removes nothing when no part is stored under the inserted id", () => {
     upsertDocuments(db, split("mail-b", 2));
     const result = upsertDocuments(db, [plain("mail-a"), plain("mail-b#part-9")]);
     expect(result.stalePartCascades).toBeUndefined();
     expect(stored()).toEqual(["mail-a", "mail-b", "mail-b#part-2", "mail-b#part-9"]);
+  });
+});
+
+describe("a producer that cannot split, writing over a split whole", () => {
+  const SENTINEL = "zephyrine";
+  const MESSAGES = Array.from(
+    { length: 12 },
+    (_, index) => `**08:${String(10 + index)}** host: message ${index + 1} of the day`,
+  );
+  const DAY = [...MESSAGES, `**09:00** guest: the ${SENTINEL} arrives at noon`].join("\n");
+  const LIMIT = 200;
+
+  /** What a source that splits writes: every part, declared. */
+  function capable(body: string): DocumentInput[] {
+    return renderTextParts({ externalId: "day", maxChars: LIMIT, body, header: () => "" }).map(
+      (part) =>
+        plain(part.externalId, {
+          content: part.content,
+          contentHash: `hash:${part.content}`,
+          continuation: part.continuation,
+        }),
+    );
+  }
+
+  /** What an older producer writes: the body cut at its own limit, no continuation. */
+  function legacy(body: string): DocumentInput {
+    const content = body.slice(0, LIMIT);
+    return plain("day", { content, contentHash: `hash:legacy:${content}` });
+  }
+
+  const found = (): string[] =>
+    likeSearchDocuments(db, { query: SENTINEL, hiddenSourceIds: [], limit: 10 }).map(
+      (row) => row.title,
+    );
+
+  it("keeps the later parts, and the last message searchable, through alternating writes", async () => {
+    const split = capable(DAY);
+    expect(split.length).toBeGreaterThan(2);
+    const ids = split.map((document) => document.externalId);
+
+    upsertDocuments(db, split);
+    expect(stored()).toEqual(ids);
+    expect(found()).toEqual([ids.at(-1)]);
+
+    // The older producer rewrites the first part with a changed prefix. It
+    // cannot say whether the whole shrank, so the later parts stay: the first
+    // part holds its text and the later parts the last split rendering.
+    expect(upsertDocuments(db, [legacy(`(edited) ${DAY}`)]).stalePartCascades).toBeUndefined();
+    expect(stored()).toEqual(ids);
+    expect(found()).toEqual([ids.at(-1)]);
+    expect(
+      db.prepare("SELECT content FROM documents WHERE external_id = 'day'").pluck().get(),
+    ).toMatch(/^\(edited\) /);
+
+    // The source that splits writes the whole again: one generation, same ids.
+    upsertDocuments(db, capable(DAY));
+    expect(stored()).toEqual(ids);
+    expect(found()).toEqual([ids.at(-1)]);
+
+    upsertDocuments(db, [legacy(DAY)]);
+    db.close();
+    const { createDatabase } = await import("../db.js");
+    db = createDatabase(dbPath);
+    expect(stored()).toEqual(ids);
+    expect(found()).toEqual([ids.at(-1)]);
+
+    // A smaller whole from the source that splits retires what it no longer has.
+    const smaller = capable(DAY.slice(DAY.length - LIMIT - 40));
+    expect(smaller).toHaveLength(2);
+    upsertDocuments(db, smaller);
+    expect(stored()).toEqual(["day", "day#part-2"]);
+    expect(found()).toEqual(["day#part-2"]);
+  });
+
+  it("shrinks to one document only when the source that splits declares it whole", () => {
+    upsertDocuments(db, capable(DAY));
+    const short = `**09:00** guest: the ${SENTINEL} arrives at noon`;
+    const [only] = capable(short);
+    expect(only!.continuation).toEqual({ of: "day", part: 1, parts: 1 });
+    expect(upsertDocuments(db, [only!]).stalePartCascades).toHaveLength(1);
+    expect(stored()).toEqual(["day"]);
+    expect(found()).toEqual(["day"]);
+
+    // Once whole, an older producer's write is a plain rewrite of it.
+    upsertDocuments(db, [legacy(MESSAGES.join("\n"))]);
+    expect(stored()).toEqual(["day"]);
+    expect(found()).toEqual([]);
   });
 });
 
@@ -477,8 +670,8 @@ describe("a continuation this build cannot read", () => {
     expect(continuations()).toEqual(before);
   });
 
-  it("still takes the first part without any continuation as a whole on its own", () => {
-    const result = upsertDocuments(db, [plain("mail-a")]);
+  it("still takes the first part declared whole as a whole on its own", () => {
+    const result = upsertDocuments(db, [whole("mail-a")]);
     expect(result.stalePartCascades?.flatMap((cascade) => cascade.documentIds)).toHaveLength(2);
     expect(stored()).toEqual(["mail-a", "mail-b", "mail-b#part-2"]);
   });
@@ -586,6 +779,16 @@ describe("retention", () => {
       const page = candidates();
       expect(page.map((row) => row.external_id)).toEqual(["mail-old#part-2"]);
       expect(removeStorageRetentionCandidates(db, page, false).deleted).toBe(1);
+      expect(stored()).toEqual([]);
+    });
+
+    it("tombstones the whole's own id with a later part whose first part is not stored", () => {
+      const parts = split("mail-old", 2, { sourceCreatedAt: OLD });
+      upsertDocuments(db, parts);
+      deleteDocumentsByIds(db, [idOf("mail-old")]);
+      removeStorageRetentionCandidates(db, candidates(), true);
+      expect(tombstoned()).toEqual(["mail-old", "mail-old#part-2"]);
+      expect(upsertDocuments(db, split("mail-old", 3)).suppressedDocuments).toHaveLength(3);
       expect(stored()).toEqual([]);
     });
   });

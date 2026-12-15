@@ -406,7 +406,7 @@ describe("omatel call log", () => {
         phoneRegion,
       });
       expect(parts).toHaveLength(1);
-      expect(parts[0]!.continuation).toBeUndefined();
+      expect(parts[0]!.continuation).toEqual({ of: parts[0]!.externalId, part: 1, parts: 1 });
       return parts[0]!;
     };
 
@@ -678,12 +678,16 @@ describe("omatel call log", () => {
       expect(idle.last.documents).toEqual([]);
       expect(idle.cursor!.parts).toEqual({ "2026-03-04": 3 });
 
-      // A day that shrinks to one document drops its count; the gateway
-      // removes the parts past the new count from the continuation itself.
+      // A day that shrinks to one document drops its count; the document
+      // declares part 1 of 1, from which the gateway removes the later parts.
       db.prepare("DELETE FROM calls WHERE id IN (2, 3, 4, 5)").run();
       const shrunk = cycle(idle.cursor, { maxPartChars: 150 });
       expect(shrunk.last.documents!.map((d) => d.externalId)).toEqual(["call-log:2026-03-04"]);
-      expect(shrunk.last.documents![0]!.continuation).toBeUndefined();
+      expect(shrunk.last.documents![0]!.continuation).toEqual({
+        of: "call-log:2026-03-04",
+        part: 1,
+        parts: 1,
+      });
       expect(shrunk.cursor!.parts).toBeUndefined();
 
       db.prepare("DELETE FROM calls WHERE started_at < ?").run(at("2026-03-05T00:00"));

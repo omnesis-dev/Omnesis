@@ -48,7 +48,7 @@ describe("normalizeFile", () => {
     const { docs, contentHash } = one(entry(), text, undefined);
     const doc = docs[0]!;
     expect(doc.externalId).toBe("file:1");
-    expect(doc.continuation).toBeUndefined();
+    expect(doc.continuation).toEqual({ of: "file:1", part: 1, parts: 1 });
     expect(doc.content).toBe(
       `# quote.pdf\n\n**Type:** PDF\n**Location:** ~/Docs/Insurance/quote.pdf\n\n---\n\n${text}`,
     );
@@ -122,7 +122,7 @@ describe("normalizeFile, a text longer than one document carries", () => {
     const { docs, contentHash } = one(txt(), text, undefined);
     expect(docs).toHaveLength(1);
     expect(docs[0]!.content).toBe(`${HEADER}${text}`);
-    expect(docs[0]!.continuation).toBeUndefined();
+    expect(docs[0]!.continuation).toEqual({ of: docs[0]!.externalId, part: 1, parts: 1 });
     expect(contentHash).toBe(computeContentHash(`${HEADER}${text}`));
   });
 

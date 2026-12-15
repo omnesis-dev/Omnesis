@@ -95,7 +95,7 @@ describe("local-files, a text longer than one document carries", () => {
     // the rule is the file, whole.
     expect(doc.content).toMatch(/\*\*Location:\*\* .*log\.txt\n\n---\n\n/);
     expect(doc.content.endsWith(`\n\n---\n\n${text}`)).toBe(true);
-    expect(doc.continuation).toBeUndefined();
+    expect(doc.continuation).toEqual({ of: doc.externalId, part: 1, parts: 1 });
     expect(stateAt(result, "log.txt")?.parts).toBeUndefined();
     expect(result.presentExternalIds).toEqual([doc.externalId]);
     expect(result.issues).toEqual([]);
@@ -172,7 +172,7 @@ describe("local-files, a text longer than one document carries", () => {
     const shrunk = await instance.sync(grown.cursor);
     expect(shrunk.documents).toHaveLength(1);
     expect(shrunk.documents[0]!.externalId).toBe(id);
-    expect(shrunk.documents[0]!.continuation).toBeUndefined();
+    expect(shrunk.documents[0]!.continuation).toEqual({ of: id, part: 1, parts: 1 });
     expect(stateAt(shrunk, "log.txt")?.parts).toBeUndefined();
     expect(shrunk.presentExternalIds).toEqual([id]);
   });
