@@ -49,19 +49,24 @@ public actor CursorStore {
             // A known cursor permits durable offline capture. Authentication,
             // server contract errors and malformed responses never fall back;
             // a successful nil response is an authoritative stream reset.
-            if let cached = cache[sourceId], let transport = error as? URLError,
-               [
-                   .notConnectedToInternet,
-                   .networkConnectionLost,
-                   .cannotConnectToHost,
-                   .cannotFindHost,
-                   .dnsLookupFailed,
-                   .timedOut,
-               ].contains(transport.code) {
+            if let cached = cache[sourceId], Self.isOffline(error) {
                 return cached
             }
             log.warning("Cursor load failed for \(sourceId, privacy: .private): \(String(describing: error), privacy: .private)")
             throw error
+        }
+    }
+
+    /// The same network failures permit offline capture and interrupt a
+    /// pass without blaming the source. TLS and HTTP errors stay visible.
+    static func isOffline(_ error: Error) -> Bool {
+        let transport = error as NSError
+        guard transport.domain == NSURLErrorDomain else { return false }
+        switch URLError.Code(rawValue: transport.code) {
+        case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut:
+            return true
+        default:
+            return false
         }
     }
 

@@ -58,6 +58,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     let notices: [Notice]?
     let members: [DesktopSourceHealth]?
     let errorMessage: String?
+    let erroredAt: String?
     let remediation: Remediation?
     /// The provider's noun for one item, as the collecting device reported it.
     let unitName: String?
@@ -72,17 +73,75 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         sourceId + ":" + (deviceId ?? "")
     }
 
+    /// Older Apple collectors sent NSError descriptions, including the request URL and task identifiers.
+    /// Match only a top-level transport error, never a nested cause of a refusal or a provider error.
+    private static func urlErrorCode(_ message: String?) -> Int? {
+        guard let message else { return nil }
+        let prefix = message.hasPrefix("Error Domain=") ? "Error Domain=NSURLErrorDomain Code=" : "NSURLErrorDomain Code="
+        guard message.hasPrefix(prefix) else { return nil }
+        return Int(message.dropFirst(prefix.count).prefix { !$0.isWhitespace })
+    }
+
+    private static let offlineCodes: Set<Int> = [
+        NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost,
+        NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorTimedOut,
+    ]
+
+    private static let connectionGrace: TimeInterval = 30 * 60
+
+    /// A legacy report has no retry count. Give a recent interruption one short window to clear.
+    /// An undated report, structured remedy or independent failure always requires attention.
+    var waitingForConnection: Bool {
+        guard state == "error", remediation == nil, !needsAccessRecovery,
+              let code = Self.urlErrorCode(errorMessage), Self.offlineCodes.contains(code),
+              let date = erroredAt.flatMap(DesktopSourceText.date),
+              (0 ..< Self.connectionGrace).contains(Date().timeIntervalSince(date)) else { return false }
+        return !(notices ?? []).contains {
+            $0.severity == "error" && ($0.kind != "error" || $0.detail != errorMessage)
+        }
+    }
+
+    var failed: Bool { state == "stale" || (state == "error" && !waitingForConnection) }
+
+    private static func safeText(_ text: String) -> String {
+        guard text.contains("NSURLErrorDomain Code=") else { return text }
+        if let code = urlErrorCode(text), offlineCodes.contains(code) {
+            return "The device couldn’t connect. Check its network and the gateway. Sync will retry automatically."
+        }
+        return "The device couldn’t complete the request. Check the connection on that device."
+    }
+
+    var displayError: String? { errorMessage.map(Self.safeText) }
+
     /// Older gateways have structured remedies but no composed notices yet.
     var displayNotices: [Notice] {
-        if let notices { return notices }
+        // An empty list clears old errors. Only older gateways omit the list.
+        if let notices {
+            let retrying = waitingForConnection
+            return notices.map { notice in
+                if retrying, notice.kind == "error", notice.detail == errorMessage {
+                    return Self.retryNotice
+                }
+                return Notice(
+                    kind: notice.kind, severity: notice.severity, title: Self.safeText(notice.title),
+                    detail: notice.detail.map(Self.safeText), steps: notice.steps
+                )
+            }
+        }
+        if waitingForConnection { return [Self.retryNotice] }
         if let remediation {
             return [Notice(kind: "error", severity: "error", title: remediation.summary, detail: nil, steps: remediation.steps)]
         }
-        if let errorMessage, !errorMessage.isEmpty {
+        if let errorMessage = displayError, !errorMessage.isEmpty {
             return [Notice(kind: "error", severity: "error", title: "Collection needs attention", detail: errorMessage, steps: nil)]
         }
         return []
     }
+
+    private static let retryNotice = Notice(
+        kind: "error", severity: "info", title: "Waiting for a connection",
+        detail: "The device couldn’t connect. Sync will retry automatically.", steps: nil
+    )
 
     var title: String {
         switch state {
@@ -98,7 +157,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         case "background-access-missing": "Background access needed"
         case "unavailable": "Device unavailable"
         case "stale": "Data feed needs attention"
-        case "error": "Needs attention"
+        case "error": waitingForConnection ? Self.retryNotice.title : "Needs attention"
         default: "Status unavailable"
         }
     }
@@ -108,15 +167,13 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     var needsAttention: Bool {
-        ["needs-auth", "auth-expiring", "permission-degraded", "background-access-missing", "stale", "error"]
-            .contains(state) || needsAccessRecovery
+        if needsSignIn || needsAccessRecovery || state == "stale" { return true }
+        if let members, !members.isEmpty { return members.contains(where: \.needsAttention) }
+        return failed
     }
 
     var lastSyncDate: Date? {
-        guard let lastSyncAt else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: lastSyncAt) ?? ISO8601DateFormatter().date(from: lastSyncAt)
+        lastSyncAt.flatMap(DesktopSourceText.date)
     }
 }
 

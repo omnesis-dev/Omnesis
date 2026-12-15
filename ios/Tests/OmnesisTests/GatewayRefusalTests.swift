@@ -190,24 +190,178 @@ final class GatewayRefusalTests: XCTestCase {
         )
     }
 
+    private func collector(
+        gateway: GatewayClient,
+        sources: [any OmnesisSource],
+        recorder: LifecycleRecorder,
+        prepare: (@Sendable (String, SourceMultiDeviceMode) async throws -> Void)? = nil
+    )
+        -> CollectorCore {
+        let buffer = buffer()
+        return CollectorCore(
+            gateway: gateway,
+            buffer: buffer,
+            cursorStore: CursorStore(gateway: gateway),
+            uploader: Uploader(gateway: gateway, buffer: buffer),
+            sources: sources,
+            prepareSource: prepare,
+            onLifecycle: { await recorder.record($0) }
+        )
+    }
+
+    func testOneGatewayOutageIsQuietPerSourceAndACompletedPassResetsTheWarning() async throws {
+        let session = CollectorCoreTests.MockSession()
+        let gateway = try gateway(session: session) { (200, #"{"ingested":1}"#) }
+        let online = try XCTUnwrap(session.responder)
+        let first = CollectorCoreTests.MockSource(id: "mock:first", pages: [])
+        let second = CollectorCoreTests.MockSource(id: "mock:second", pages: [])
+        let recorder = LifecycleRecorder()
+        let core = collector(gateway: gateway, sources: [first, second], recorder: recorder)
+        session.responder = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            throw NSError(
+                domain: NSURLErrorDomain,
+                code: NSURLErrorCannotConnectToHost,
+                userInfo: [NSURLErrorFailingURLStringErrorKey: "https://gateway.invalid/sync-state/mock"]
+            )
+        }
+
+        for source in [first, second] {
+            let interrupted = await core.sync(sourceId: source.id)
+            XCTAssertNil(interrupted?.error)
+            XCTAssertNil(interrupted?.completedAt)
+            XCTAssertEqual(source.callCount, 0)
+            let terminal = await recorder.events.last
+            XCTAssertEqual(terminal, .idle(sourceId: source.id, displayName: source.displayName))
+        }
+
+        let repeated = await core.sync(sourceId: first.id)
+        let warning = try XCTUnwrap(repeated?.error)
+        XCTAssertTrue(warning.contains("retry automatically"))
+        XCTAssertFalse(warning.contains("gateway.invalid"))
+        XCTAssertFalse(warning.contains("NSURLError"))
+        let event = await recorder.events.last
+        XCTAssertEqual(event, .error(sourceId: first.id, displayName: first.displayName, message: warning))
+
+        session.responder = online
+        let success = await core.sync(sourceId: first.id)
+        let lastSuccess = try XCTUnwrap(success?.completedAt)
+        session.responder = { _ in throw URLError(.networkConnectionLost) }
+        // The cached cursor permits a read but the subsequent save cannot land.
+        let interrupted = await core.sync(sourceId: first.id)
+        XCTAssertEqual(first.callCount, 2)
+        XCTAssertNil(interrupted?.error)
+        XCTAssertNil(interrupted?.completedAt)
+        let lastSync = await core.lastSync(sourceId: first.id)
+        XCTAssertEqual(lastSync, lastSuccess)
+    }
+
+    private final class UnreachableSource: OmnesisSource, Sendable {
+        let id = "mock:remote"
+        let displayName = "Mock"
+        let analyticsSchemas: [AnalyticsTableSchema] = []
+        let multiDeviceMode: SourceMultiDeviceMode = .exclusive
+
+        func sync(cursor: SyncCursor?) async throws -> SyncResult {
+            throw URLError(.cannotConnectToHost)
+        }
+    }
+
+    func testAProviderConnectionFailureIsNotAGatewayInterruption() async throws {
+        let session = CollectorCoreTests.MockSession()
+        let gateway = try gateway(session: session) { (200, "{}") }
+        let source = UnreachableSource()
+        let recorder = LifecycleRecorder()
+        let core = collector(gateway: gateway, sources: [source], recorder: recorder)
+        let failed = await core.sync(sourceId: source.id)
+        XCTAssertNotNil(failed?.error)
+        XCTAssertNil(failed?.completedAt)
+        guard case .error = await recorder.events.last else {
+            return XCTFail("A source error must surface immediately")
+        }
+    }
+
+    func testAnUnauthorizedUploadIsNotAQuietInterruption() async throws {
+        let session = CollectorCoreTests.MockSession()
+        let gateway = try gateway(session: session) { (401, "{}") }
+        let source = CollectorCoreTests.MockSource(id: Self.sourceId, pages: [page("a1", hasMore: false)])
+        let core = collector(gateway: gateway, sources: [source], recorder: LifecycleRecorder())
+        let failed = await core.sync(sourceId: source.id)
+        XCTAssertNotNil(failed?.error)
+        XCTAssertNil(failed?.completedAt)
+        XCTAssertEqual(failed?.remaining, 1)
+    }
+
+    func testOfflinePreparationIsInterruptedBeforeReading() async throws {
+        let session = CollectorCoreTests.MockSession()
+        let gateway = try gateway(session: session) { (200, "{}") }
+        let source = CollectorCoreTests.MockSource(pages: [])
+        let recorder = LifecycleRecorder()
+        let core = collector(gateway: gateway, sources: [source], recorder: recorder) { _, _ in
+            throw URLError(.cannotConnectToHost)
+        }
+        let interrupted = await core.sync(sourceId: source.id)
+        XCTAssertNil(interrupted?.error)
+        let event = await recorder.events.last
+        XCTAssertEqual(event, .idle(sourceId: source.id, displayName: source.displayName))
+        XCTAssertTrue(session.calls.isEmpty)
+        XCTAssertEqual(source.callCount, 0)
+    }
+
+    func testOfflineUploadKeepsItsBatchAndDoesNotClaimCompletion() async throws {
+        let session = CollectorCoreTests.MockSession()
+        let gateway = try gateway(session: session) { (200, #"{"ingested":1,"deleted":0}"#) }
+        let online = try XCTUnwrap(session.responder)
+        session.responder = { request in
+            if request.url?.path == "/analytics/ingest" { throw URLError(.timedOut) }
+            return try online(request)
+        }
+        let source = CollectorCoreTests.MockSource(id: Self.sourceId, pages: [page("a1", hasMore: false)])
+        let recorder = LifecycleRecorder()
+        let core = collector(gateway: gateway, sources: [source], recorder: recorder)
+
+        let interrupted = await core.sync(sourceId: source.id)
+        XCTAssertEqual(interrupted?.remaining, 1)
+        XCTAssertNil(interrupted?.error)
+        XCTAssertNil(interrupted?.completedAt)
+        let event = await recorder.events.last
+        XCTAssertEqual(event, .idle(sourceId: source.id, displayName: source.displayName))
+
+        session.responder = online
+        let recovered = await core.sync(sourceId: source.id)
+        XCTAssertEqual(recovered?.uploaded, 1)
+        XCTAssertEqual(recovered?.remaining, 0)
+        XCTAssertNotNil(recovered?.completedAt)
+    }
+
+    func testCursorSaveOutageDoesNotHideAnExplicitBatchRefusal() async throws {
+        let session = CollectorCoreTests.MockSession()
+        let gateway = try gateway(session: session) { (409, Self.shareRefusal) }
+        let online = try XCTUnwrap(session.responder)
+        session.responder = { request in
+            if request.url?.path.hasPrefix("/sync-state/") == true, request.httpMethod == "POST" {
+                throw URLError(.timedOut)
+            }
+            return try online(request)
+        }
+        let source = CollectorCoreTests.MockSource(id: Self.sourceId, pages: [page("a1", hasMore: false)])
+        let core = collector(gateway: gateway, sources: [source], recorder: LifecycleRecorder())
+        let refused = await core.sync(sourceId: source.id)
+        XCTAssertEqual(refused?.error, Self.shareMessage)
+        XCTAssertNil(refused?.completedAt)
+        XCTAssertEqual(refused?.remaining, 1)
+    }
+
     func testAPassWhoseUploadsAreRefusedIsAnErrorAndItsDataDeliversLater() async throws {
         let answers = Answers()
         let session = CollectorCoreTests.MockSession()
         let gateway = try gateway(session: session) { answers.ingest() }
-        let buffer = buffer()
         let recorder = LifecycleRecorder()
         let source = CollectorCoreTests.MockSource(
             id: Self.sourceId,
             pages: [page("a1", hasMore: true), page("a2", hasMore: false)]
         )
-        let core = CollectorCore(
-            gateway: gateway,
-            buffer: buffer,
-            cursorStore: CursorStore(gateway: gateway),
-            uploader: Uploader(gateway: gateway, buffer: buffer),
-            sources: [source],
-            onLifecycle: { await recorder.record($0) }
-        )
+        let core = collector(gateway: gateway, sources: [source], recorder: recorder)
 
         let refused = await core.sync(sourceId: Self.sourceId)
 

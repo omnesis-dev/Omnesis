@@ -132,8 +132,11 @@ struct DesktopSourceStatus: Equatable {
                 problem: repairable.map { .signIn(deviceId: $0.1) }
             )
         }
-        if reports.contains(where: { ["error", "stale"].contains($0.state) }) {
+        if reports.contains(where: \.failed) {
             return Self(kind: .failed, label: "Error", problem: .failed)
+        }
+        if reports.contains(where: \.waitingForConnection) {
+            return Self(kind: .working, label: "Retrying soon")
         }
         if let syncing = reports.first(where: { $0.state == "syncing" }) {
             return Self(kind: .working, label: "Collecting", progress: syncing.progress?.fraction)
