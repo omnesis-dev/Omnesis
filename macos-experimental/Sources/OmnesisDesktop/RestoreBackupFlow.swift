@@ -8,6 +8,7 @@ import Observation
 @MainActor @Observable
 final class DesktopRestoreBackupFlow {
     typealias Request = @MainActor (String, [String: BridgeValue]) async throws -> BridgeValue
+    @ObservationIgnored private weak var store: DesktopStore?
     private let request: Request
     private var operation: Task<Void, Never>?
     private(set) var busy = false
@@ -28,7 +29,8 @@ final class DesktopRestoreBackupFlow {
     var acknowledgeReadableOriginal = false
     var error: String?
 
-    init(request: @escaping Request) {
+    init(store: DesktopStore? = nil, request: @escaping Request) {
+        self.store = store
         self.request = request
     }
 
@@ -68,7 +70,7 @@ final class DesktopRestoreBackupFlow {
     }
 
     var canApply: Bool {
-        !busy && confirmReplacement && preview?.confirmation != nil &&
+        !busy && !cancelling && !publicationRequested && confirmReplacement && preview?.confirmation != nil &&
             (preview?.originalMayBeReadable == false || acknowledgeReadableOriginal)
     }
 
@@ -118,7 +120,7 @@ final class DesktopRestoreBackupFlow {
         publicationRequested = true
         recoveryCode = ""
         recoveryEnvelope = nil
-        run {
+        run(changingLibrary: true) {
             let result: DesktopRestoreOutcome = try await self.call("restoreApply", params: ["confirmationId": .string(token)])
             guard result.valid
             else {
@@ -131,7 +133,7 @@ final class DesktopRestoreBackupFlow {
 
     func startAndVerify(params: [String: BridgeValue] = [:]) {
         guard outcome?.valid == true || status?.status == .pending else { return }
-        run {
+        run(changingLibrary: true) {
             let connection: DesktopState = try await self.call("connect", params: params)
             self.observeAccountContext(connection)
             guard connection.canOpenLibrary
@@ -151,7 +153,7 @@ final class DesktopRestoreBackupFlow {
     func recoverPreviousLibrary() {
         guard let id = status?.recoveryOperation else { return }
         publicationRequested = true
-        run {
+        run(changingLibrary: true) {
             let result: DesktopRestoreOutcome = try await self.call("restoreRecover", params: ["operationId": .string(id)])
             guard result.valid,
                   result.status == .rolledBack
@@ -214,8 +216,10 @@ final class DesktopRestoreBackupFlow {
         return current
     }
 
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+    private func run(changingLibrary: Bool = false, _ work: @escaping @MainActor () async throws -> Void) {
         guard !busy, !cancelling else { return }
+        // Transfer ownership before the request can tear down Settings or reopen the library.
+        if changingLibrary { store?.activeRestore = self }
         busy = true
         error = nil
         operation = Task {
@@ -223,8 +227,13 @@ final class DesktopRestoreBackupFlow {
                 operation = nil
             }
             do { try await work() }
-            catch is CancellationError {}
-            catch { self.error = error.localizedDescription }
+            catch {
+                if !(error is CancellationError) { self.error = error.localizedDescription }
+                // A lost reply can follow a real commit. An explicit Cancel checks after draining instead.
+                if changingLibrary, !Task.isCancelled, let current = try? await currentStatus() {
+                    status = current
+                }
+            }
         }
     }
 

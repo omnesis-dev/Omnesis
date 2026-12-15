@@ -245,8 +245,9 @@ struct DesktopBackupsView: View {
                 DesktopRecoveryCopiesSection(context: context)
             }
         case .restore:
-            DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(request: { [store] name, params in
-                try await store.request(name, params: params)
+            DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(store: store, request: { [weak store] name, params in
+                guard let store else { throw CancellationError() }
+                return try await store.request(name, params: params)
             }))
         }
     }
