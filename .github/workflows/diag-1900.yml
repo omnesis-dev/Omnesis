@@ -13,20 +13,19 @@ permissions: {}
 
 jobs:
   update-timing:
-    name: update timing (${{ matrix.label }}, ${{ matrix.context }})
+    name: update timing (${{ matrix.label }}, ${{ matrix.context }}, spotlight ${{ matrix.spotlight }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: main
             candidate: HEAD
-            context: shell
-          - label: db763d3c4
-            candidate: db763d3c4
-            context: shell
+            context: background
+            spotlight: "on"
           - label: main
             candidate: HEAD
-            context: launchd
+            context: background
+            spotlight: "off"
     runs-on: macos-26
     timeout-minutes: 90
     permissions:
@@ -39,6 +38,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
+      - name: Turn Spotlight indexing off
+        if: matrix.spotlight == 'off'
+        run: sudo mdutil -a -i off
       - name: Build the upgrade fixture
         run: |
           set -euo pipefail
@@ -65,39 +67,13 @@ jobs:
             --source-dir "$HOME/omnesis" --no-model --no-tls --no-prompt --no-modify-path --version "$START" 2>&1 |
             while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done
           "$HOME/.local/bin/omnesis" --version
-      - name: Update to the candidate from the shell
-        if: matrix.context == 'shell'
+      - name: Update to the candidate at background priority, as the collector runs it
         run: |
           set -uo pipefail
           start=$(date +%s)
-          "$HOME/.local/bin/omnesis" update --yes --no-restart --target-version="$NEXT" --wait-for-lock=30 2>&1 |
+          taskpolicy -b "$HOME/.local/bin/omnesis" update --yes --no-restart --target-version="$NEXT" --wait-for-lock=30 2>&1 |
             while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done
           echo "update exit ${PIPESTATUS[0]} after $(( $(date +%s) - start ))s"
-      - name: Update to the candidate from a launchd job
-        if: matrix.context == 'launchd'
-        run: |
-          set -uo pipefail
-          log="$RUNNER_TEMP/launchd-update.log"
-          plist="$HOME/Library/LaunchAgents/dev.omnesis.diag-update.plist"
-          cat >"$plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>Label</key><string>dev.omnesis.diag-update</string>
-            <key>ProgramArguments</key><array>
-              <string>/bin/bash</string><string>-c</string>
-              <string>start=\$(date +%s); "$HOME/.local/bin/omnesis" update --yes --no-restart --target-version=$NEXT --wait-for-lock=30 2&gt;&amp;1 | while IFS= read -r l; do printf '%s %s\n' "\$(date -u +%H:%M:%S)" "\$l"; done; echo "update exit \${PIPESTATUS[0]} after \$(( \$(date +%s) - start ))s"; touch "$RUNNER_TEMP/launchd-done"</string>
-            </array>
-            <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string><key>HOME</key><string>$HOME</string></dict>
-            <key>StandardOutPath</key><string>$log</string>
-            <key>StandardErrorPath</key><string>$log</string>
-            <key>ProcessType</key><string>Background</string>
-          </dict></plist>
-          EOF
-          launchctl bootstrap "gui/$(id -u)" "$plist"
-          for _ in $(seq 1 360); do [ -f "$RUNNER_TEMP/launchd-done" ] && break; sleep 10; done
-          cat "$log"
-          grep -q "LimitLoadToSessionType\|ProcessType" "$plist" && plutil -p "$HOME/Library/LaunchAgents/dev.omnesis.collector.plist" 2>/dev/null | grep -i -E "ProcessType|Nice|LowPriority|Throttl" || true
       - name: Process samples
         if: always()
         run: cat "$RUNNER_TEMP/ps.log" || true
