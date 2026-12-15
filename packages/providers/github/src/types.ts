@@ -392,7 +392,10 @@ export interface GqlComment {
   lastEditedAt?: string | null;
   url?: string;
   isAnswer?: boolean;
-  replies?: { nodes?: Array<GqlComment | null> | null } | null;
+  replies?: {
+    pageInfo?: { hasNextPage: boolean; endCursor?: string | null };
+    nodes?: Array<GqlComment | null> | null;
+  } | null;
 }
 
 export interface GqlCommentPage {
@@ -409,19 +412,22 @@ export interface GqlReview {
   submittedAt?: string | null;
   lastEditedAt?: string | null;
   comments?: {
-    pageInfo?: { hasNextPage: boolean };
-    nodes?: Array<{
-      id?: string;
-      author?: GqlActor | null;
-      body: string;
-      path?: string | null;
-      createdAt: string;
-      updatedAt?: string;
-      lastEditedAt?: string | null;
-      /** The review comment this one replies to; null for one that opens its own line. */
-      replyTo?: { id?: string } | null;
-    } | null> | null;
+    pageInfo?: { hasNextPage: boolean; endCursor?: string | null };
+    nodes?: Array<GqlReviewComment | null> | null;
   } | null;
+}
+
+/** An inline comment of a pull-request review. */
+export interface GqlReviewComment {
+  id?: string;
+  author?: GqlActor | null;
+  body: string;
+  path?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+  lastEditedAt?: string | null;
+  /** The review comment this one replies to; null for one that opens its own line. */
+  replyTo?: { id?: string } | null;
 }
 
 export interface GqlThreadBase {

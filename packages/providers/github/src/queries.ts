@@ -45,7 +45,7 @@ const PR_FIELDS = `
     pageInfo { hasNextPage endCursor }
     nodes {
       id author { ...A } state body submittedAt lastEditedAt
-      comments(first: 15) { pageInfo { hasNextPage } nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } } }
+      comments(first: 15) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } } }
     }
   }
   closingIssuesReferences(first: 10) { nodes { number repository { nameWithOwner } } }
@@ -92,7 +92,7 @@ fragment DiscussionF on Discussion {
     pageInfo { hasNextPage endCursor }
     nodes {
       id author { ...A } body createdAt updatedAt lastEditedAt isAnswer
-      replies(first: 10) { nodes { id author { ...A } body createdAt updatedAt lastEditedAt } }
+      replies(first: 10) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body createdAt updatedAt lastEditedAt } }
     }
   }
 }`;
@@ -117,7 +117,7 @@ export const PR_REVIEWS_PAGE_QUERY = `query PrReviews($owner: String!, $name: St
         pageInfo { hasNextPage endCursor }
         nodes {
           id author { ...A } state body submittedAt lastEditedAt
-          comments(first: 15) { pageInfo { hasNextPage } nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } } }
+          comments(first: 15) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } } }
         }
       }
     }
@@ -133,8 +133,41 @@ export const DISCUSSION_COMMENTS_PAGE_QUERY = `query DiscussionComments($owner: 
         pageInfo { hasNextPage endCursor }
         nodes {
           id author { ...A } body createdAt updatedAt lastEditedAt isAnswer
-          replies(first: 10) { nodes { id author { ...A } body createdAt updatedAt lastEditedAt } }
+          replies(first: 10) { pageInfo { hasNextPage endCursor } nodes { id author { ...A } body createdAt updatedAt lastEditedAt } }
         }
+      }
+    }
+  }
+}
+${ACTOR_FRAGMENT}`;
+
+/**
+ * One page of the inline comments of a review whose comments overflow the
+ * nested selection. Addressed by the review's node id, so the page costs one
+ * point however many reviews the pull request has.
+ */
+export const REVIEW_COMMENTS_PAGE_QUERY = `query ReviewComments($id: ID!, $after: String) {
+  node(id: $id) {
+    ... on PullRequestReview {
+      comments(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { ...A } body path createdAt updatedAt lastEditedAt replyTo { id } }
+      }
+    }
+  }
+}
+${ACTOR_FRAGMENT}`;
+
+/**
+ * One page of the replies to a discussion comment whose replies overflow the
+ * nested selection, addressed by the comment's node id.
+ */
+export const DISCUSSION_REPLIES_PAGE_QUERY = `query DiscussionReplies($id: ID!, $after: String) {
+  node(id: $id) {
+    ... on DiscussionComment {
+      replies(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { ...A } body createdAt updatedAt lastEditedAt }
       }
     }
   }

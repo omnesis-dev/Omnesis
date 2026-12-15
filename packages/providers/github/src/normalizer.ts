@@ -2,14 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { computeContentHash, formatLid } from "@omnesis/core";
-import { DOCUMENT_ITEM_LIMITS, ItemizedText } from "@omnesis/types";
+import { DOCUMENT_ITEM_LIMITS, renderItemizedParts } from "@omnesis/types";
 import { commitExternalId, threadExternalId } from "./types.js";
 import type {
   DocumentInput,
   DocumentItemAuthor,
   DocumentItemFacts,
   DocumentItemFlag,
-  DocumentItems,
+  ItemizedBlock,
+  ItemizedPart,
   PersonMention,
   ProviderId,
   SourceId,
@@ -326,68 +327,167 @@ function declarable(b: RenderedBlock): b is RenderedBlock & { post: { id: string
 }
 
 /**
+ * The posts of a thread, rendered and split into as many documents as the
+ * items they declare require, and the post each declared item stands for.
+ */
+interface RenderedPosts {
+  parts: ItemizedPart[];
+  postOf: ReadonlyMap<string, RenderedBlock>;
+}
+
+/**
  * Write the posts of a thread after `lead`, a blank line between them, and
  * declare each as an item of the body.
  *
- * A post GitHub gave no id, or one whose id an earlier post of the document
+ * A post GitHub gave no id, or one whose id an earlier post of the thread
  * already carries, is written without being declared. A thread with more
- * posts than one document may declare renders the same body and declares
- * nothing.
+ * posts than one document may declare continues into further documents, each
+ * headed `title (part N of M)`; a reply whose parent sits in another part
+ * names that part's document. Only the item count splits a thread: one with
+ * fewer posts than a document may declare stays one document whatever its
+ * length.
  */
 function renderPosts(
+  externalId: string,
+  title: string,
   lead: string,
   blocks: readonly RenderedBlock[],
   selfLogin: string | undefined,
-): { content: string; items?: DocumentItems } {
-  const declaresItems = blocks.length <= DOCUMENT_ITEM_LIMITS.items;
+): RenderedPosts {
   // Which posts are items, and whether the owner wrote each, known before any
   // is written: a reply can come before the post it answers.
   const declared = new Map<string, { index: number; fromSelf: boolean }>();
-  if (declaresItems) {
-    blocks.forEach((b, index) => {
-      if (!declarable(b) || declared.has(b.post.id)) return;
-      declared.set(b.post.id, { index, fromSelf: isSelf(b.post.author?.login, selfLogin) });
-    });
-  }
-  const out = new ItemizedText();
-  out.append(lead);
+  const postOf = new Map<string, RenderedBlock>();
   blocks.forEach((b, index) => {
-    if (index > 0) out.append("\n\n");
-    const id = b.post.id;
-    if (id === undefined || declared.get(id)?.index !== index) {
-      out.append(blockText(b));
-      return;
-    }
-    const parentId = (b.post.parents ?? []).find(
-      (candidate): candidate is string =>
-        typeof candidate === "string" && candidate !== id && declared.has(candidate),
-    );
-    const bot = !!b.post.author?.login && isBot(b.post.author);
-    const flags: DocumentItemFlag[] = [];
-    if (declared.get(id)?.fromSelf) flags.push("fromSelf");
-    if (selfLogin && extractMentions(b.words).includes(selfLogin.toLowerCase())) {
-      flags.push("mentionsSelf");
-    }
-    if (parentId !== undefined && declared.get(parentId)?.fromSelf) flags.push("repliesToSelf");
-    if (bot) flags.push("automated");
-    if (b.post.lastEditedAt) flags.push("edited");
-    const author = postAuthor(b.post.author, selfLogin);
-    const facts: DocumentItemFacts = {
-      id,
-      at: b.at,
-      ...(author ? { author } : {}),
-      flags,
-      ...(parentId !== undefined ? { parent: { id: parentId } } : {}),
-    };
-    out.item(facts, (writer) => {
-      writer.append(b.heading);
-      if (b.words) writer.text(b.words);
-      else writer.append(NO_TEXT);
-    });
+    if (!declarable(b) || declared.has(b.post.id)) return;
+    declared.set(b.post.id, { index, fromSelf: isSelf(b.post.author?.login, selfLogin) });
+    postOf.set(b.post.id, b);
   });
-  out.append("\n");
-  const { content, items } = out.finish();
-  return declaresItems ? { content, items } : { content };
+
+  /** `home` names the document each item landed in, once a split is known. */
+  const itemized = (home?: ReadonlyMap<string, string>): ItemizedBlock[] =>
+    blocks.map((b, index) => {
+      const id = b.post.id;
+      if (id === undefined || declared.get(id)?.index !== index) {
+        return { write: (writer) => writer.append(blockText(b)) };
+      }
+      const parentId = (b.post.parents ?? []).find(
+        (candidate): candidate is string =>
+          typeof candidate === "string" && candidate !== id && declared.has(candidate),
+      );
+      const bot = !!b.post.author?.login && isBot(b.post.author);
+      const flags: DocumentItemFlag[] = [];
+      if (declared.get(id)?.fromSelf) flags.push("fromSelf");
+      if (selfLogin && extractMentions(b.words).includes(selfLogin.toLowerCase())) {
+        flags.push("mentionsSelf");
+      }
+      if (parentId !== undefined && declared.get(parentId)?.fromSelf) {
+        flags.push("repliesToSelf");
+      }
+      if (bot) flags.push("automated");
+      if (b.post.lastEditedAt) flags.push("edited");
+      const author = postAuthor(b.post.author, selfLogin);
+      const parentHome = parentId !== undefined ? home?.get(parentId) : undefined;
+      const facts: DocumentItemFacts = {
+        id,
+        at: b.at,
+        ...(author ? { author } : {}),
+        flags,
+        ...(parentId !== undefined
+          ? {
+              parent: {
+                id: parentId,
+                ...(parentHome !== undefined && parentHome !== home?.get(id)
+                  ? { externalId: parentHome }
+                  : {}),
+              },
+            }
+          : {}),
+      };
+      return {
+        facts,
+        write: (writer) => {
+          writer.append(b.heading);
+          if (b.words) writer.text(b.words);
+          else writer.append(NO_TEXT);
+        },
+      };
+    });
+
+  const render = (home?: ReadonlyMap<string, string>): ItemizedPart[] =>
+    renderItemizedParts({
+      externalId,
+      maxChars: Number.MAX_SAFE_INTEGER,
+      separator: "\n\n",
+      header: (part, parts) => (part === 1 ? lead : `# ${partTitle(title, part, parts)}\n\n`),
+      footer: () => "\n",
+      blocks: itemized(home),
+    });
+  let parts = render();
+  if (parts.length > 1) {
+    // Where each post landed decides which parents sit in another document.
+    // Naming them changes no body, so the split is the same.
+    const home = new Map<string, string>();
+    for (const part of parts) {
+      for (const item of part.items.items) home.set(item.id, part.externalId);
+    }
+    parts = render(home);
+  }
+  return { parts, postOf };
+}
+
+/** The title of one part of a thread: the thread's own title for the first. */
+function partTitle(title: string, part: number, parts: number): string {
+  return part === 1 ? title : `${title} (part ${part} of ${parts})`;
+}
+
+/**
+ * The documents that continue a thread past its first: each carries its own
+ * posts, the people who wrote or were mentioned in them, and the facts that
+ * place it in its thread. What the thread as a whole says — its links, its
+ * id lists, its owner flags — stays on the first document.
+ */
+function continuationDocuments(
+  rendered: RenderedPosts,
+  first: DocumentInput,
+  baseTitle: string,
+): DocumentInput[] {
+  return rendered.parts.slice(1).map((part) => {
+    const people = new PeopleCollector();
+    let earliest: string | undefined;
+    let latest: string | undefined;
+    for (const item of part.items.items) {
+      const post = rendered.postOf.get(item.id);
+      if (!post) continue;
+      people.add(post.post.author, "participant");
+      for (const login of extractMentions(post.words)) people.mention(login);
+      if (earliest === undefined || post.at < earliest) earliest = post.at;
+      if (latest === undefined || post.at > latest) latest = post.at;
+    }
+    const extra = first.metadata.extra ?? {};
+    return {
+      providerId: first.providerId,
+      sourceId: first.sourceId,
+      externalId: part.externalId,
+      partitionKey: first.partitionKey,
+      title: partTitle(baseTitle, part.continuation!.part, part.continuation!.parts),
+      content: part.content,
+      contentHash: computeContentHash(part.content),
+      items: part.items,
+      continuation: part.continuation!,
+      metadata: {
+        documentType: first.metadata.documentType,
+        sourceUrl: first.metadata.sourceUrl,
+        status: first.metadata.status,
+        rollingAggregate: true,
+        ...(first.metadata.tags ? { tags: first.metadata.tags } : {}),
+        people: people.build(),
+        extra: { repo: extra.repo, number: extra.number, kind: extra.kind },
+      },
+      sourceCreatedAt: earliest ?? first.sourceCreatedAt,
+      sourceUpdatedAt: latest ?? first.sourceUpdatedAt,
+    };
+  });
 }
 
 function threadStatus(t: GqlThread): string {
@@ -426,7 +526,10 @@ function refLinks(ownExternalId: string, links: string[]): { links?: string[] } 
 }
 
 export interface NormalizedThread {
+  /** The thread's document, or the first part of a thread split over several. */
   doc: DocumentInput;
+  /** The parts after the first of a thread split over several; empty otherwise. */
+  continuations: DocumentInput[];
   /** The sha this PR landed on the base branch as, when merged. */
   mergeCommitSha?: string;
 }
@@ -562,11 +665,14 @@ export function threadToDocument(
       : "";
 
   const title = `${thread.title} · ${repo}#${thread.number}`;
-  const { content, items } = renderPosts(
+  const rendered = renderPosts(
+    externalId,
+    title,
     `# ${title}\n\n${headerParts.join(" · ")}\n\n${filesLine}`,
     blocks,
     self.selfLogin,
   );
+  const { content, items, continuation } = rendered.parts[0]!;
 
   for (const source of mentionSources)
     for (const login of extractMentions(source)) people.mention(login);
@@ -599,7 +705,8 @@ export function threadToDocument(
     title,
     content,
     contentHash: computeContentHash(content),
-    ...(items ? { items } : {}),
+    items,
+    ...(continuation ? { continuation } : {}),
     metadata: {
       documentType: "conversation",
       sourceUrl: thread.url,
@@ -655,12 +762,23 @@ export function threadToDocument(
     sourceCreatedAt: thread.createdAt,
     sourceUpdatedAt,
   };
-  return { doc, mergeCommitSha: pr?.mergeCommit?.oid };
+  return {
+    doc,
+    continuations: continuationDocuments(rendered, doc, title),
+    mergeCommitSha: pr?.mergeCommit?.oid,
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Discussions
 // ---------------------------------------------------------------------------
+
+export interface NormalizedDiscussion {
+  /** The discussion's document, or the first part of one split over several. */
+  doc: DocumentInput;
+  /** The parts after the first of a discussion split over several; empty otherwise. */
+  continuations: DocumentInput[];
+}
 
 export function discussionToDocument(
   discussion: GqlDiscussion,
@@ -670,7 +788,7 @@ export function discussionToDocument(
   /** Kinds of same-repo `#N` shorthand refs, resolved (and existence-checked) upstream. */
   refKinds?: ReadonlyMap<number, ThreadKind>,
   self: NormalizeSelf = {},
-): DocumentInput {
+): NormalizedDiscussion {
   const externalId = threadExternalId(repo, "discussions", discussion.number);
   const people = new PeopleCollector();
   const blocks: RenderedBlock[] = [];
@@ -727,12 +845,15 @@ export function discussionToDocument(
     for (const login of extractMentions(source)) people.mention(login);
 
   const title = `${discussion.title} · ${repo} discussion #${discussion.number}`;
-  const { content, items } = renderPosts(
+  const rendered = renderPosts(
+    externalId,
+    title,
     `# ${title}\n\n${headerParts.join(" · ")}\n\n`,
     blocks,
     self.selfLogin,
   );
-  return {
+  const { content, items, continuation } = rendered.parts[0]!;
+  const doc: DocumentInput = {
     providerId,
     sourceId,
     externalId,
@@ -743,7 +864,8 @@ export function discussionToDocument(
     title,
     content,
     contentHash: computeContentHash(content),
-    ...(items ? { items } : {}),
+    items,
+    ...(continuation ? { continuation } : {}),
     metadata: {
       documentType: "conversation",
       sourceUrl: discussion.url,
@@ -761,6 +883,7 @@ export function discussionToDocument(
     sourceCreatedAt: discussion.createdAt,
     sourceUpdatedAt: latestActivity(discussion.updatedAt, blocks),
   };
+  return { doc, continuations: continuationDocuments(rendered, doc, title) };
 }
 
 // ---------------------------------------------------------------------------

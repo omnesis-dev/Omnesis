@@ -275,7 +275,7 @@ export function mapThread(entry: ThreadEntry, ctx: DocContext): DocumentInput {
           ctx.sourceId,
           entry.refKinds,
           self,
-        );
+        ).doc;
   return inRepository(doc, entry.repositoryId);
 }
 
