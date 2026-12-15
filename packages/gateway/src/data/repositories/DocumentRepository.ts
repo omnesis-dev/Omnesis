@@ -2572,8 +2572,13 @@ export interface UpsertWithCursorArgs {
    * yet ingested) are parked in `pending_edges`. Empty / omitted is fine.
    */
   edges?: EdgeDeclaration[];
-  /** The cursor to persist after the writes succeed. */
-  cursor: SyncCursor;
+  /**
+   * The cursor to persist after the writes succeed. Absent on a leading slice
+   * of a page too large for one request: the slice writes its documents and
+   * leaves the source's sync state as it is, so a run that stops before the
+   * page's last slice reads the page again from the cursor it held.
+   */
+  cursor?: SyncCursor;
   /**
    * The write epoch this sync attempt claimed (legacy name: wipeEpoch).
    * A newer attempt or source wipe advances the epoch, so stale writes are
@@ -2967,17 +2972,19 @@ export function upsertWithCursor(
     // `upsertWithCursor` is the only write path that carries documents, so it
     // is the only one that may advance `last_document_at`. Stamping it here
     // keeps the timestamp atomic with the documents it describes.
-    setSyncState(
-      db,
-      a.sourceId,
-      a.cursor,
-      a.meta,
-      a.consentExpiresAt,
-      acceptedDocumentCount > 0,
-      a.wipeEpoch,
-      cursorRow,
-    );
-    setSyncStateSourceVersion(db, a.sourceId, cursorRow, a.sourceVersion ?? 0);
+    if (a.cursor !== undefined) {
+      setSyncState(
+        db,
+        a.sourceId,
+        a.cursor,
+        a.meta,
+        a.consentExpiresAt,
+        acceptedDocumentCount > 0,
+        a.wipeEpoch,
+        cursorRow,
+      );
+      setSyncStateSourceVersion(db, a.sourceId, cursorRow, a.sourceVersion ?? 0);
+    }
     if (a.initialInventory)
       recordSourceInventoryPage(
         db,

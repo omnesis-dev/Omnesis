@@ -1425,3 +1425,47 @@ describe("advertising document items", () => {
     expect(health.capabilities.documentItems).toEqual({ min: 1, max: 1 });
   });
 });
+
+describe("a page sent in slices", () => {
+  const whole = (parts: number) =>
+    Array.from({ length: parts }, (_, index) =>
+      plain(continuationExternalId("report", index + 1), `report part ${index + 1}`, {
+        continuation: { of: "report", part: index + 1, parts },
+      }),
+    );
+  const storedCursor = () =>
+    db
+      .prepare<[string], { cursor: string }>("SELECT cursor FROM sync_state WHERE source_id = ?")
+      .get(SOURCE)?.cursor;
+
+  test("a slice without a cursor writes its parts and leaves the cursor; the last slice commits", async () => {
+    expect((await page({ documents: [], cursor: { position: 1 } })).status).toBe(200);
+    const [first, second, third] = whole(3);
+
+    const slice = await page({ documents: [first, second], hasMore: true, cursor: undefined });
+    expect(slice.status).toBe(200);
+    expect(await slice.json()).toMatchObject({ ingested: 2 });
+    expect(JSON.parse(storedCursor()!)).toEqual({ position: 1 });
+    expect(idOf("report#part-2")).toBeDefined();
+
+    const commit = await page({
+      documents: [third],
+      cursor: { position: 2 },
+      presentExternalIds: ["report", "report#part-2", "report#part-3"],
+    });
+    expect(commit.status).toBe(200);
+    expect(JSON.parse(storedCursor()!)).toEqual({ position: 2 });
+    expect(idOf("report#part-3")).toBeDefined();
+  });
+
+  test("a slice without a cursor that also asserts the page's end is refused", async () => {
+    const res = await page({
+      documents: whole(2),
+      hasMore: true,
+      cursor: undefined,
+      deletedExternalIds: ["gone"],
+    });
+    expect(res.status).toBe(400);
+    expect(idOf("report")).toBeUndefined();
+  });
+});

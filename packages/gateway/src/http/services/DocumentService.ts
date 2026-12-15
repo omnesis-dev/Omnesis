@@ -251,7 +251,8 @@ interface CursorUpsertRequest {
     observationId?: string;
     edges?: UpsertWithCursorArgs["edges"];
     hasMore: boolean;
-    cursor: Record<string, unknown>;
+    /** Absent on a leading slice of a page: see `UpsertWithCursorArgs.cursor`. */
+    cursor?: Record<string, unknown>;
     wipeEpoch?: number;
     consentExpiresAt?: string | null;
     watermark?: UpsertWithCursorArgs["watermark"];
