@@ -98,6 +98,7 @@ struct DesktopAssistantsView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var connections: DesktopConnections
+    @State private var chatColumns = 2
     @State private var connecting: DesktopAssistantKind?
     @State private var openedAnswer: PrivacyApprovalSummary?
     @State private var openedConnection: AccessPendingRequest?
@@ -131,12 +132,13 @@ struct DesktopAssistantsView: View {
                 DesktopAccessLevels(overview: overview) { editingLevel = DesktopLevelSelection(level: $0, overview: overview) }
             }
             DesktopSection(title: entries.isEmpty ? "Connect an assistant" : "Connect another assistant") {
-                DesktopTileGrid(minimum: 190) {
+                DesktopTileGrid(uniformText: true, columnCount: chatColumns) {
                     ForEach(DesktopAssistantKind.allCases.filter(\.isChatApp)) { kind in
                         DesktopIconTile(title: kind.title, detail: kind.detail, art: marks.art(kind.mark)) { connecting = kind }
                             .accessibilityIdentifier("connect-assistant-\(kind.rawValue)")
                     }
                 }
+                .onGeometryChange(for: Int.self) { DesktopTileLayout.columns(for: $0.size.width) } action: { chatColumns = $0 }
             }
             DesktopSection(title: "Developer tools and other assistants") {
                 DesktopRowList(items: DesktopAssistantKind.allCases.filter { !$0.isChatApp }) { kind in

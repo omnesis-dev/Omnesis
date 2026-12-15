@@ -80,6 +80,7 @@ final class DesktopConnectionsTests: XCTestCase {
             XCTAssertNil(pairing.payload)
             XCTAssertEqual(script.requests.count, 2)
             XCTAssertEqual(model.readiness, .certificateFailed)
+            XCTAssertTrue(model.readiness?.needsRepair == true)
             XCTAssertEqual(model.failure, DesktopRelayReadiness.certificateFailed.message)
             XCTAssertFalse(model.waitingForAddress)
             XCTAssertNil(model.gatewayOrigin)

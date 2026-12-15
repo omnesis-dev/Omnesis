@@ -104,6 +104,10 @@ public enum DesktopRelayReadiness: Equatable, Sendable {
         else { self = .ready }
     }
 
+    public var needsRepair: Bool {
+        self == .certificateFailed || self == .unreachable || self == .notConnected
+    }
+
     /// Whether the page should keep checking by itself.
     public var resolvesByItself: Bool {
         self == .settingUp || self == .reconnecting

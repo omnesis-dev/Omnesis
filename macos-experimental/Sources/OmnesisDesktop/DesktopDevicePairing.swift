@@ -681,9 +681,19 @@ struct DesktopPhonePairingView: View {
                     .onPreferenceChange(PhonePairingErrorHeight.self) { height in
                         if height.isFinite, height > 0 { errorHeight = height }
                     }
-                    Button("Try again") { create(presentedPairing) }
-                        .buttonStyle(DesktopButtonStyle(primary: true)).disabled(pairing.preparing || context == nil)
-                        .accessibilityIdentifier("phone-pairing-create")
+                    let repairHere = store.state.mode == "home" && connections.readiness?.needsRepair == true
+                    HStack {
+                        if repairHere {
+                            Button("Open Setup") {
+                                presentedPairing.closePresentation()
+                                store.destination = .setup
+                            }.buttonStyle(DesktopButtonStyle(primary: true))
+                                .accessibilityIdentifier("phone-pairing-setup")
+                        }
+                        Button("Try again") { create(presentedPairing) }
+                            .buttonStyle(DesktopButtonStyle(primary: !repairHere)).disabled(pairing.preparing || context == nil)
+                            .accessibilityIdentifier("phone-pairing-create")
+                    }
                 }.frame(maxWidth: 280)
             } else {
                 // The code's own place holds its progress until it appears.
