@@ -55,10 +55,11 @@ describe.skipIf(process.platform !== "linux")(
         config: { inference: { assignments: { agent?: string | null } } };
       };
       expect(originalConfig.config.inference.assignments.agent).toBe("scripted/restore-fixture");
-      await source.request("/notes", {
+      // The day the note was filed under, so reading it back after midnight still finds it.
+      const { day: noteDay } = (await source.request("/notes", {
         method: "POST",
         body: { text: "Fictional archive recovery comet marker.", surface: "cli" },
-      });
+      })) as { day: string };
       await waitForCondition(
         async () => {
           const status = (await source!.request("/status")) as { documents: { total: number } };
@@ -186,7 +187,7 @@ describe.skipIf(process.platform !== "linux")(
       expect(await target.request("/status")).toMatchObject({
         lab: { brain: false, tasks: false, watches: false },
       });
-      const notes = await target.request("/notes");
+      const notes = await target.request(`/notes?day=${noteDay}`);
       expect(JSON.stringify(notes)).toContain("Fictional archive recovery comet marker.");
       expect(await targetSearch()).not.toContain("Invented destination-only violet marker.");
       await waitForCondition(
