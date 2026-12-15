@@ -209,6 +209,32 @@ describe("an item's own words", () => {
     expect(read(announced), "the other phone's copy was read as this one's").toBeNull();
   });
 
+  it("once the document is gone, are read only from the stream the event names", () => {
+    send([message("m-2", "08:16", "Maya Reeves", "The invoice is attached.")], {
+      stream: "phone-a",
+    });
+    const announced = { ...eventFor("m-2", DAY, "phone-a"), streamId: "phone-a" };
+    db.prepare("DELETE FROM documents WHERE id = ?").run(announced.docId);
+    // The other phone holds an item with the same id and words, among other neighbours.
+    send(
+      [
+        message("m-0", "08:00", "Jamie Lopez", "Not phone a's neighbour"),
+        message("m-2", "08:16", "Maya Reeves", "The invoice is attached."),
+      ],
+      { stream: "phone-b" },
+    );
+    expect(read(announced), "the other phone's copy was read as this one's").toBeNull();
+    const { streamId: _stream, ...unnamed } = announced;
+    expect(read(unnamed), "an event naming no stream was followed").toBeNull();
+
+    send([message("m-2", "08:16", "Maya Reeves", "The invoice is attached.")], {
+      externalId: `${DAY}/re-keyed`,
+      stream: "phone-a",
+    });
+    expect(read(announced)?.text).toBe("The invoice is attached.");
+    expect(read(announced)?.context).toEqual([]);
+  });
+
   function wordsRequest(event: DocItemEvent) {
     return {
       sourceId: event.sourceId,

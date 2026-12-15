@@ -44,7 +44,7 @@ interface Message {
 }
 
 /** A day of a chat: a header no item owns, then one line per message. */
-function day(externalId: string, messages: readonly Message[]): DocumentInput {
+function day(externalId: string, messages: readonly Message[], sourceId = SOURCE): DocumentInput {
   const out = new ItemizedText();
   out.append("# Team chat\n\nThis header is nobody's message.\n\n");
   messages.forEach((entry, index) => {
@@ -66,7 +66,7 @@ function day(externalId: string, messages: readonly Message[]): DocumentInput {
   const { content, items } = out.finish();
   return {
     providerId: "synth-chat" as DocumentInput["providerId"],
-    sourceId: SOURCE as DocumentInput["sourceId"],
+    sourceId: sourceId as DocumentInput["sourceId"],
     externalId,
     title: externalId,
     content,
@@ -82,6 +82,12 @@ function idOf(externalId: string): string {
   return db
     .prepare<[string], { id: string }>("SELECT id FROM documents WHERE external_id = ?")
     .get(externalId)!.id;
+}
+
+function streamOf(documentId: string): string {
+  return db
+    .prepare<[string], { stream_id: string }>("SELECT stream_id FROM documents WHERE id = ?")
+    .get(documentId)!.stream_id;
 }
 
 const AT = "2026-03-02T08:16:00.000Z";
@@ -255,13 +261,14 @@ describe("a firing item's summary", () => {
     ]);
   });
 
-  it("follows an item whose recorded document was replaced, when its id names one item", () => {
+  it("follows an item whose recorded document was replaced, within its own source and stream", () => {
     upsertDocuments(db, [
       day("team/2026-03-02", [
         { id: "m-2", time: "08:16", name: "Maya Reeves", words: "On my way" },
       ]),
     ]);
     const replaced = idOf("team/2026-03-02");
+    const streamId = streamOf(replaced);
     db.prepare("DELETE FROM documents WHERE id = ?").run(replaced);
     upsertDocuments(db, [
       day("team/2026-03-02/v2", [
@@ -269,7 +276,8 @@ describe("a firing item's summary", () => {
       ]),
     ]);
     const current = idOf("team/2026-03-02/v2");
-    expect(readFiringItemSummaries(db, [{ id: "m-2", docId: replaced, at: AT }])).toEqual([
+    const ref = { id: "m-2", docId: replaced, at: AT, sourceId: SOURCE, streamId };
+    expect(readFiringItemSummaries(db, [ref])).toEqual([
       {
         id: "m-2",
         docId: current,
@@ -280,14 +288,32 @@ describe("a firing item's summary", () => {
       },
     ]);
 
-    // Once a second stored item shares the id, nothing says which one it was.
-    upsertDocuments(db, [
-      day("team/2026-03-03", [
-        { id: "m-2", time: "09:00", name: "Jamie Lopez", words: "Same id, other day" },
-      ]),
-    ]);
+    // A firing recorded without its source and stream is not followed.
     expect(readFiringItemSummaries(db, [{ id: "m-2", docId: replaced, at: AT }])).toEqual([
       { id: "m-2", docId: replaced, at: AT, author: null, excerpt: "" },
+    ]);
+  });
+
+  it("never follows an item into another account once its document is gone", () => {
+    const other = "synth-chat:other";
+    upsertDocuments(db, [
+      day("a/2026-03-02", [{ id: "42", time: "08:16", name: "Maya Reeves", words: "Only in a" }]),
+      day(
+        "b/2026-03-02",
+        [{ id: "42", time: "08:16", name: "Jamie Lopez", words: "Only in b" }],
+        other,
+      ),
+    ]);
+    const a = idOf("a/2026-03-02");
+    const ref = { id: "42", docId: a, at: AT, sourceId: SOURCE, streamId: streamOf(a) };
+    expect(readFiringItemSummaries(db, [ref])[0]).toMatchObject({ docId: a, excerpt: "Only in a" });
+
+    db.prepare("DELETE FROM documents WHERE id = ?").run(a);
+    expect(readFiringItemSummaries(db, [ref])).toEqual([
+      { id: "42", docId: a, at: AT, author: null, excerpt: "" },
+    ]);
+    expect(readFiringItemSummaries(db, [{ id: "42", docId: a, at: AT }])).toEqual([
+      { id: "42", docId: a, at: AT, author: null, excerpt: "" },
     ]);
   });
 

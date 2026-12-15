@@ -96,19 +96,6 @@ export function itemRowsInSource(
     .map(asStored);
 }
 
-/**
- * Up to two stored items with an id, in any source: enough to tell whether the
- * id names exactly one item, served by `idx_document_items_item`.
- */
-export function itemRowsAnywhere(db: Db, itemId: string): StoredItemRow[] {
-  return db
-    .prepare<[string], Row>(
-      `SELECT ${COLUMNS} FROM document_items AS i WHERE i.item_id = ? LIMIT 2`,
-    )
-    .all(itemId)
-    .map(asStored);
-}
-
 /** `[itemId, start, end, textStart, textEnd]`, the text range `null` when absent. */
 export type ItemLayoutEntry = [string, number, number, number | null, number | null];
 

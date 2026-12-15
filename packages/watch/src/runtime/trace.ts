@@ -143,6 +143,14 @@ export interface FiringItem {
   readonly id: string;
   readonly docId: string;
   readonly at: string;
+  /**
+   * The source and device stream the item was read from. An item id is unique
+   * only within these, so they are what lets a reader follow the item to the
+   * document holding it now once `docId` is gone. Absent on firings recorded
+   * before they were kept, and `streamId` on events that did not name one.
+   */
+  readonly sourceId?: string;
+  readonly streamId?: string;
 }
 
 export interface WatchFiring {

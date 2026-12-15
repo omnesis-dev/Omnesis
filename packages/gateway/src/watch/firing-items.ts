@@ -18,7 +18,6 @@
 import { itemAuthorResolver } from "./item-author.js";
 import {
   itemRowIn,
-  itemRowsAnywhere,
   itemRowsInSource,
   itemWords,
   readItemizedBody,
@@ -115,22 +114,24 @@ export function readFiringItemSummaries(
     "SELECT source_id, stream_id FROM documents WHERE id = ?",
   );
 
-  /** The stored item and its words: where the firing found it, else where it moved. */
+  /**
+   * The stored item and its words: where the firing found it, else where it
+   * moved within the same source and device stream. The stream comes from the
+   * recorded document while it exists, else from the firing itself; a firing
+   * that names neither is not followed, since an item id says nothing about
+   * which account's item it is.
+   */
   const locate = (item: FiringItem): { row: StoredItemRow; words: string | null } | null => {
     const own = itemRowIn(db, item.docId, item.id);
     if (own) return { row: own, words: wordsIn(own) };
     // A source that splits a long day into parts moves an item between them
-    // without changing it, so the document a firing recorded can stop holding it.
+    // without changing it, and one that re-keys a day replaces its document.
     const home = streamOf.get(item.docId);
-    if (home) {
-      const [moved] = itemRowsInSource(db, home.source_id, home.stream_id, item.id);
-      return moved ? { row: moved, words: wordsIn(moved) } : null;
-    }
-    // The recorded document is gone — a source re-keyed or re-split the day
-    // under a new document. Follow the item only where its id names exactly
-    // one stored item, since ids are unique within a source, not across them.
-    const elsewhere = itemRowsAnywhere(db, item.id);
-    return elsewhere.length === 1 ? { row: elsewhere[0]!, words: wordsIn(elsewhere[0]!) } : null;
+    const sourceId = home?.source_id ?? item.sourceId;
+    const streamId = home?.stream_id ?? item.streamId;
+    if (sourceId === undefined || streamId === undefined) return null;
+    const [moved] = itemRowsInSource(db, sourceId, streamId, item.id);
+    return moved ? { row: moved, words: wordsIn(moved) } : null;
   };
 
   const titleOf = db.prepare<[string], { title: string | null }>(

@@ -131,7 +131,7 @@ export class LiveRecall implements RecallScorer {
 
   /** The vector of an item's words; empty for an item without words. */
   private async itemVector(request: ItemRecallRequest): Promise<Float32Array | null> {
-    const key = `${request.sourceId}\u0000${request.itemId}\u0000${request.fingerprint}`;
+    const key = `${request.sourceId}\u0000${request.streamId ?? ""}\u0000${request.itemId}\u0000${request.fingerprint}`;
     const cached = this.items.get(key);
     if (cached) return cached;
     const read = this.deps.itemWords;
@@ -140,6 +140,7 @@ export class LiveRecall implements RecallScorer {
     try {
       const words = await read({
         sourceId: request.sourceId,
+        ...(request.streamId === undefined ? {} : { streamId: request.streamId }),
         documentId: request.documentId,
         itemId: request.itemId,
         fingerprint: request.fingerprint,

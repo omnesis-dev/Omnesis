@@ -332,7 +332,9 @@ describe("an item node looks at each item once", () => {
       new Set([docOf("chat", "maya")]),
     );
     expect(trace.firings.map((f) => f.items)).toEqual(
-      ["m1", "m2", "m3"].map((id, i) => [{ id, docId: docOf("chat", "maya"), at: minute(i + 1) }]),
+      ["m1", "m2", "m3"].map((id, i) => [
+        { id, docId: docOf("chat", "maya"), at: minute(i + 1), sourceId: "chat" },
+      ]),
     );
   });
 

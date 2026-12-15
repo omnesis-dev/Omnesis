@@ -46,6 +46,8 @@ interface Located {
 /** Which words of which item are wanted: the item, and the fingerprint that names its words. */
 export interface ItemWordsRequest {
   readonly sourceId: string;
+  /** The device stream within the source, when the item's event names one. */
+  readonly streamId?: string;
   /** The document the item was last seen in. */
   readonly documentId: string;
   readonly itemId: string;
@@ -58,12 +60,17 @@ function locate(db: Db, wanted: ItemWordsRequest): Located | null {
   const own = itemRowIn(db, wanted.documentId, wanted.itemId);
   if (own) candidates.push(own);
   else {
-    const stream = db
-      .prepare<[string], { stream_id: string }>("SELECT stream_id FROM documents WHERE id = ?")
-      .get(wanted.documentId);
-    candidates.push(
-      ...itemRowsInSource(db, wanted.sourceId, stream?.stream_id ?? null, wanted.itemId),
-    );
+    // An item id is unique only within a source's device stream: two phones
+    // can each hold an item with the same id and words, among different
+    // neighbours. A request whose stream is unknown — its document gone and
+    // its event naming none — is not followed.
+    const streamId =
+      db
+        .prepare<[string], { stream_id: string }>("SELECT stream_id FROM documents WHERE id = ?")
+        .get(wanted.documentId)?.stream_id ?? wanted.streamId;
+    if (streamId !== undefined) {
+      candidates.push(...itemRowsInSource(db, wanted.sourceId, streamId, wanted.itemId));
+    }
   }
   for (const row of candidates) {
     if (row.fingerprint !== wanted.fingerprint) continue;
@@ -127,6 +134,7 @@ export function readWatchItemText(db: Db, request: ItemTextRequest): ItemTextEvi
   const { event } = request;
   const located = locate(db, {
     sourceId: event.sourceId,
+    ...(event.streamId === undefined ? {} : { streamId: event.streamId }),
     documentId: event.docId,
     itemId: event.item.id,
     fingerprint: event.item.fingerprint,

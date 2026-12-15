@@ -121,6 +121,8 @@ export interface ItemRecallRequest {
   readonly nodeId: string;
   /** The source the item belongs to, as its event names it. */
   readonly sourceId: string;
+  /** The device stream within that source, when the event names one. */
+  readonly streamId?: string;
   readonly documentId: string;
   readonly itemId: string;
   /** The item's words as the event saw them; a score is for exactly these. */

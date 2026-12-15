@@ -1959,6 +1959,7 @@ export class WatchEngine {
       const score = this.itemRecallScore({
         nodeId: node.id,
         sourceId: event.sourceId,
+        ...(event.streamId === undefined ? {} : { streamId: event.streamId }),
         documentId: event.docId,
         itemId: item.id,
         fingerprint: item.fingerprint,
@@ -2128,7 +2129,13 @@ export class WatchEngine {
       seq,
       atMs,
       { event, judge: verdict.output },
-      { id: event.item.id, docId: event.docId, at: event.item.at },
+      {
+        id: event.item.id,
+        docId: event.docId,
+        at: event.item.at,
+        sourceId: event.sourceId,
+        ...(event.streamId === undefined ? {} : { streamId: event.streamId }),
+      },
     );
   }
 
