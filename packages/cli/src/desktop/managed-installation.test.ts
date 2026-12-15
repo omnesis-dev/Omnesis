@@ -70,8 +70,10 @@ test("an unchanged declaration is not rewritten, and a damaged one is replaced",
   const path = join(p.configDir, MANAGED_INSTALLATION_FILE);
   await declareDesktopManagedDevices(p, devices);
   const before = statSync(path).mtimeMs;
+  const reviewed = statSync(p.configDir, { bigint: true }).ctimeNs;
   await declareDesktopManagedDevices(p, devices);
   expect(statSync(path).mtimeMs).toBe(before);
+  expect(statSync(p.configDir, { bigint: true }).ctimeNs).toBe(reviewed);
 
   writeFileSync(path, "{");
   await ensureDesktopManagedInstallation(p);
