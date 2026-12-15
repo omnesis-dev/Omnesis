@@ -1123,14 +1123,14 @@ public final class AgentCoordinator {
                 // Only a truncation ended mid-answer; every other failure
                 // stopped the turn outright and has no output limit to name.
                 if truncated { turn.stopReason = "max_tokens" }
-                turn.failure = AgentTurnFailure(
+                turn.recordTerminalMarker(AgentTurnFailure(
                     code: lastTurnFailure.code,
                     message: AgentTurnBuilder.failureSentence(
                         lastTurnFailure.message,
                         truncated: truncated
                     ),
                     provider: lastTurnFailure.provider
-                )
+                ))
             }
         }
         var cits = AgentTurnBuilder.citations(from: sourced)
@@ -3406,14 +3406,14 @@ public struct AgentAssistantTurn: Equatable, Identifiable {
     /// and citation reconstruction. It is not rendered.
     public var reportArtifact: AgentReportArtifact?
 
-    /// End the turn the way the marker the session left in history says it
-    /// ended. A stopped reply is an outcome, not a failure: the live view
-    /// ends such a turn with no error affordance, so a reopened one says only
-    /// that it stopped. Every other code is the failure the reader sees.
+    /// Reconcile the history marker and the session's last turn metadata.
+    /// When both report a stop, retain the transcript's explanation of who
+    /// stopped the answer and keep the live view's neutral presentation.
     mutating func recordTerminalMarker(_ failure: AgentTurnFailure) {
         if failure.code == "canceled" {
             stopReason = "canceled"
-            stopped = failure.message
+            self.failure = nil
+            stopped = stopped ?? failure.message
         } else {
             self.failure = failure
         }

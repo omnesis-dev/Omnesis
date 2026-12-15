@@ -120,10 +120,13 @@ final class DesktopStore {
     private var metadataTask: Task<Void, Never>?
     private var metadataTaskID = UUID()
     private(set) var sourceMetadataFailure: String?
+    // Applying a restore retires the API and its navigation stack before the runtime can reply.
+    var activeRestore: DesktopRestoreBackupFlow?
     var reviewModelsAfterRestore = false
     var interaction: RuntimeInteraction?
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
     private(set) var accountProgress: DesktopAccountProgress?
+    private var cancelledSignIn: (request: String, progress: String)?
     /// Which stage of preparing the library runs now, while the runtime reports it.
     private(set) var setupProgress: DesktopSetupProgress?
     /// This session's finished account connection, so later screens can confirm it.
@@ -284,22 +287,35 @@ final class DesktopStore {
             collectionAccess.flows.values
             .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
-            (collectionHealth.loaded && (!sourceConnectionsReady || !localCollectionIdentityReady)) || collectionHealth
-            .failure != nil || sourceMetadataFailure != nil
+            sourceConnections == .needsAction || (collectionHealth.loaded && !localCollectionIdentityReady) ||
+            collectionHealth.failure != nil || sourceMetadataFailure != nil
     }
 
-    var sourceConnectionsReady: Bool {
-        guard !localCollectionSources.isEmpty else { return true }
-        guard collectionHealth.loaded, collectionHealth.failure == nil, let local = api?.connection.collectorDeviceId else { return false }
-        return localCollectionSources.allSatisfy { source in
-            guard let report = collectionHealth.statuses[source.id] else { return false }
-            let members = report.members ?? []
+    enum SourceConnections: Equatable { case checking, ready, needsAction }
+    var sourceConnectionsReady: Bool { sourceConnections == .ready }
+
+    var sourceConnections: SourceConnections {
+        let sources = localCollectionSources
+        guard !sources.isEmpty else { return .ready }
+        guard collectionHealth.loaded, collectionHealth.failure == nil,
+              let local = api?.connection.collectorDeviceId else { return .checking }
+        var result = SourceConnections.ready
+        for source in sources {
+            let report = collectionHealth.statuses[source.id]
+            let members = report?.members ?? []
             let own = members.isEmpty ? report : members.first(where: { $0.deviceId == local })
+            if collectionHealth.awaitingActivation.contains(source.id), own?.needsAttention != true,
+               own == nil || own?.state == "paused" {
+                // Keep checking other members: a pending activation must not mask a known failure.
+                result = .checking
+                continue
+            }
             guard let own,
-                  own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local]
-            else { return false }
-            return !own.needsSignIn && !own.needsAttention && ["idle", "syncing", "synced", "completed"].contains(own.state)
+                  own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local],
+                  !own.needsAttention, ["idle", "syncing", "synced", "completed"].contains(own.state)
+            else { return .needsAction }
         }
+        return result
     }
 
     private(set) var sourcesLoaded = false
@@ -402,6 +418,7 @@ final class DesktopStore {
         recoveryDraft = nil
         interaction = nil
         accountProgress = nil
+        cancelledSignIn = nil
         setupProgress = nil
         replyWaiter?.failAll(message)
         resetUpdateObservation()
@@ -463,7 +480,8 @@ final class DesktopStore {
         for report in collectionHealth.statuses.values {
             let members = report.members ?? []
             for member in members.isEmpty ? [report] : members {
-                if ["synced", "completed"].contains(member.state), !member.needsAccessRecovery {
+                if !collectionHealth.awaitingActivation.contains(member.sourceId),
+                   ["synced", "completed"].contains(member.state), !member.needsAccessRecovery {
                     for flow in collectionAccess.flows.values
                         where flow.target?.sourceId == member.sourceId && flow.target?.deviceId == member.deviceId {
                         flow.observeSuccessfulCollection()
@@ -540,7 +558,7 @@ final class DesktopStore {
                 startStatusUpdates()
             } catch is CancellationError {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
-                failure = "Starting Omnesis was cancelled. Choose Retry when you’re ready."
+                failure = "Startup was cancelled. Choose Try Again when you’re ready."
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()
@@ -723,6 +741,9 @@ final class DesktopStore {
     }
 
     private func receive(_ envelope: BridgeEnvelope) {
+        // The progress end and the Cancel acknowledgement can both precede the original connect reply.
+        let cancelled = envelope.id != nil && envelope.id == cancelledSignIn?.request
+        if cancelled { cancelledSignIn = nil }
         if let next = envelope.state ?? envelope.result, next.canOpenLibrary,
            backgroundStartupBlock != nil || !nativeOwnerReady || !originAllowsReads(next) {
             let message = "Finish the required background connection or recovery before confirming this Mac’s setup."
@@ -734,7 +755,8 @@ final class DesktopStore {
         }
         replyWaiter?.receive(envelope)
         let command = envelope.id.flatMap { requests.command(for: $0) }
-        if let error = envelope.error {
+        let expectedCancellation = cancelled && command == "connect" && envelope.ok == false && envelope.error?.code == "CANCELLED"
+        if let error = envelope.error, !expectedCancellation {
             // A refused platform step says why; the runtime only reports that it was cancelled.
             failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
             if command == "updateStatus" {
@@ -938,6 +960,8 @@ final class DesktopStore {
             failure = "Omnesis received an invalid sign-in step. Try connecting again."
             return
         }
+        // A progress update already in the pipe must not reopen a dismissed sign-in page.
+        if cancelledSignIn?.progress == prompt.id { return }
         let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
         if accountProgress?.id != progress.id { openedAccountPages = [] }
         accountProgress = progress
@@ -953,8 +977,14 @@ final class DesktopStore {
         if let url = accountProgress?.stage.browserURL { openAccountPageChecked(url) }
     }
 
-    func cancelAccountConnection() {
+    func cancelAccountConnection(_ progressID: String) {
+        guard !cancellingStartup, !shuttingDownRuntime else { return }
+        guard let progress = accountProgress, progress.id == progressID, !progress.finished else { return }
+        let connection = requests.pendingID(for: "connect")
+        guard connection != nil || (progress.intent == .find && requests.pendingID(for: "setCollecting") != nil) else { return }
+        // A displayed step has no answer pending. Only its owning operation can end it.
         command("cancel")
+        if let connection, failure == nil { cancelledSignIn = (connection, progressID) }
         closeAccountPage()
         accountProgress = nil
     }

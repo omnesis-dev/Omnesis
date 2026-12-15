@@ -190,6 +190,8 @@ final class DesktopSourceHealthMonitor {
     private(set) var failure: String?
     private(set) var loaded = false
     private(set) var revision = 0
+    /// A pre-activation snapshot can still be missing a new source or describe it as paused.
+    private(set) var awaitingActivation: Set<String> = []
     var onUpdate: (() -> Void)?
     private var generation = UUID()
     /// The connection the shown reports came from; a refresh on the same one keeps them on screen.
@@ -199,7 +201,12 @@ final class DesktopSourceHealthMonitor {
         loaded = !initialStatuses.isEmpty
     }
 
+    func checkActivatedSources(_ ids: Set<String>) {
+        awaitingActivation.formUnion(ids)
+    }
+
     func invalidate(clear: Bool = false) {
+        awaitingActivation = []
         generation = UUID()
         loaded = false
         reported = nil
@@ -229,6 +236,7 @@ final class DesktopSourceHealthMonitor {
                 let rows = try await api.sourceHealth()
                 guard !Task.isCancelled, generation == requestGeneration else { return }
                 statuses = Dictionary(rows.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
+                awaitingActivation = []
                 failure = nil
                 loaded = true
                 revision += 1

@@ -41,9 +41,27 @@ final class DesktopLibraryRenderTests: XCTestCase {
          {"documentId":"doc-2","sourceId":"mail-1","documentType":"email","title":"Marathon entry form","sourceCreatedAt":"2026-10-02T18:40:00Z",
           "author":"jamie@example.com","chunkText":"Your entry for the Riverside half marathon budget is confirmed.","score":0.7}]
         """)
-        try await render(DesktopSearchView(initialQuery: "budget", initialCompletedQuery: "budget", initialResults: results), "library-search-results") {
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: $0))
-            try self.assertNoRawCopy($0)
+        let store = DesktopStore.preview()
+        var gaps: [CGFloat] = []
+        for name in ["library-search-results", "library-search-one-filter"] {
+            let view = DesktopSearchView(initialQuery: "budget", initialCompletedQuery: "budget", initialResults: results)
+            try await render(view, name, store: store) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Q4 budget review", in: hosting))
+                try self.assertNoRawCopy(hosting)
+                let submit = try DesktopAccessibilityDriver.element("library-search-submit", in: hosting)
+                let first = try DesktopAccessibilityDriver.element("search-document-doc-1", in: hosting)
+                gaps.append(submit.accessibilityFrame().minY - first.accessibilityFrame().maxY)
+            }
+            if store.sources.isEmpty {
+                store.sources = try decode([DesktopSource].self, """
+                [{"id":"notes-1","type":"notes","accountId":"a1","enabled":true,"deviceId":"d1"}]
+                """)
+            }
+        }
+        XCTAssertEqual(gaps.count, 4)
+        for (plain, filtered) in zip(gaps.prefix(2), gaps.suffix(2)) {
+            XCTAssertGreaterThan(filtered - plain, 0)
+            XCTAssertLessThan(filtered - plain, 90, "A single row of filters should not reserve the full scrolling height.")
         }
     }
 
@@ -233,6 +251,13 @@ final class DesktopLibraryRenderTests: XCTestCase {
         ]
         try await render(DesktopNotesView(model: DesktopNotesModel(notes: notes, loaded: true)), "library-notes")
         try await render(DesktopNotesView(model: DesktopNotesModel(loaded: true)), "library-notes-empty")
+        let unavailable = DesktopNotesModel(loaded: true)
+        unavailable.failure = "Your notes could not be loaded."
+        unavailable.draft = "Unfinished draft"
+        try await render(DesktopNotesView(model: unavailable), "library-notes-retry") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try Again", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your notes could not be loaded.", in: view))
+        }
         let history = DesktopNotesModel(notes: notes, loaded: true, nextCursor: "earlier")
         history.draft = "Check the garden gate tomorrow."
         history.saveFailure = "Your library can’t be reached right now."
@@ -244,6 +269,31 @@ final class DesktopLibraryRenderTests: XCTestCase {
     }
 
     // MARK: Devices
+
+    func testDeviceChooserKeepsCompleteRowsBesideTheSidebar() async throws {
+        // The sidebar consumes about 216 points of the window before the page margins.
+        for (width, columns) in [(864, 4), (644, 2), (420, 1)] {
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack { DesktopAddDeviceView() }.environment(DesktopStore.preview()),
+                name: "library-device-options-\(width)",
+                size: CGSize(width: CGFloat(width), height: 900)
+            ) { view in
+                let tiles = try DesktopAddDeviceView.offered.filter { $0 != .cli }.map { kind in
+                    try DesktopAccessibilityDriver.element("connect-device-\(kind.rawValue)", in: view).accessibilityFrame()
+                }
+                let first = try XCTUnwrap(tiles.first)
+                XCTAssertGreaterThan(first.height, 0)
+                for (index, tile) in tiles.enumerated() {
+                    XCTAssertEqual(tile.height, first.height, accuracy: 1)
+                    XCTAssertEqual(tile.width, first.width, accuracy: 1)
+                    XCTAssertEqual(tile.minX, tiles[index % columns].minX, accuracy: 1)
+                    XCTAssertEqual(tile.minY, tiles[index / columns * columns].minY, accuracy: 1)
+                    if index % columns > 0 { XCTAssertGreaterThan(tile.minX, tiles[index - 1].maxX) }
+                    if index >= columns { XCTAssertFalse(tile.intersects(tiles[index - columns])) }
+                }
+            }
+        }
+    }
 
     func testDevicesPopulatedAndAddDevice() async throws {
         let devices = try decode([DesktopDeviceRow].self, """

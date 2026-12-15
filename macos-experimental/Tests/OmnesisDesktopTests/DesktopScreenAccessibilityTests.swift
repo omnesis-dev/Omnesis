@@ -100,6 +100,18 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
         }
     }
 
+    func testSearchWithOneSourceFitsTheMinimumLibraryWindow() async throws {
+        let store = try readyStore()
+        store.destination = .search
+        let probe = NSHostingView(rootView: SearchMinimum { DesktopSearchView().environment(store) })
+        XCTAssertLessThan(probe.fittingSize.height, 600)
+        try await DesktopSnapshotRenderer.renderVisibleWindow(
+            DesktopRootView().environment(store), name: "search-one-source", size: CGSize(width: 860, height: 600)
+        ) { hosting in
+            try self.assertVisibleSearch(in: hosting)
+        }
+    }
+
     func testSearchWithManySourcesKeepsTheQueryInReach() async throws {
         let store = try readyStore()
         store.destination = .search
@@ -147,5 +159,17 @@ final class DesktopScreenAccessibilityTests: XCTestCase {
                 XCTAssertEqual(unnamed, [], "Unnamed controls on the \(tab) tab: \(unnamed.joined(separator: "; "))")
             }
         }
+    }
+}
+
+/// Reproduce the minimum-size proposal used by a SwiftUI Window before it places the split view.
+private struct SearchMinimum: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let minimum = subviews[0].sizeThatFits(.zero)
+        return CGSize(width: 320, height: minimum.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }

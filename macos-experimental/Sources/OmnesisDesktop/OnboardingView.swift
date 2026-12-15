@@ -24,7 +24,9 @@ struct DesktopOnboardingView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                         header
-                        step.disabled(store.busy && current != .recovery && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
+                        if current != .welcome || !showsProgress {
+                            step.disabled(store.busy && current != .recovery && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
+                        }
                         // Other work shows its progress in the button that started it.
                         if showsProgress { StartupProgress(step: store.startupStep) }
                     }
@@ -83,6 +85,7 @@ struct DesktopOnboardingView: View {
         if store.backgroundStartupBlock == .ownerMismatch || store.backgroundStartupBlock == .originRequired || store.state.pending != nil {
             return .recovery
         }
+        if store.backgroundStartupBlock == .signedBuildRequired { return .failure }
         if store.startupRepairRequired { return .startupRepair }
         if store.state.needsPairingRepair {
             if let failure = store.failure, failure != store.state.message { return .failure }
@@ -117,7 +120,7 @@ struct DesktopOnboardingView: View {
             return store.update?.heldTitle ?? "Omnesis is finishing an update"
         case .startupRepair: return "Let Omnesis open at login"
         case .pairingRepair: return "Reconnect this Mac"
-        case .failure: return "Something didn’t work"
+        case .failure: return store.backgroundStartupBlock == .signedBuildRequired ? "Install a signed copy of Omnesis" : "Omnesis couldn’t start"
         case .welcome: return "Welcome to Omnesis"
         case .home: return "Where should your library live?"
         case .join: return "How will you use Omnesis on this Mac?"

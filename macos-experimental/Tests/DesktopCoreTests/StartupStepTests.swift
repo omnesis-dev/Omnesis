@@ -7,7 +7,7 @@ import XCTest
 
 final class StartupStepTests: XCTestCase {
     func testEveryStepReadsAsPlainWords() {
-        XCTAssertEqual(DesktopStartupStep.checkingFiles(checked: 1500, total: 51000).description, "Checking Omnesis’s files: 1500 of 51000")
+        XCTAssertEqual(DesktopStartupStep.checkingFiles(checked: 1500, total: 51000).description, "Checking app files · \(1500.formatted()) of \(51000.formatted())")
         for step: DesktopStartupStep in [.checkingSignature, .installingComponents, .startingBackground, .connecting] {
             XCTAssertFalse(step.description.localizedCaseInsensitiveContains("prepar"), step.description)
         }

@@ -9,6 +9,7 @@ struct DesktopRestoreBackupView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var flow: DesktopRestoreBackupFlow
+    var atRoot = false
     @State private var confirmedHome = false
     @State private var confirmApply = false
     @State private var confirmRecovery = false
@@ -67,6 +68,13 @@ struct DesktopRestoreBackupView: View {
                         Button("Start Omnesis to check the restoration") { flow.startAndVerify() }
                             .disabled(flow.busy || status.status != .pending)
                         recoveryControls
+                    } else if flow.needsRecoveryAttention {
+                        if flow.busy {
+                            Text("Keep Omnesis open while it checks your library.")
+                        } else {
+                            Text("Omnesis couldn’t verify the restore. Check its status before choosing the backup again.")
+                            Button("Check restoration status") { flow.refreshRecovery() }
+                        }
                     } else if flow.requiresAccount {
                         accountFields
                         Button("Connect account for restoration") {
@@ -116,7 +124,7 @@ struct DesktopRestoreBackupView: View {
                 Button(flow.busy ? "Cancel operation" : "Close") {
                     let wasRunning = flow.busy
                     Task { await flow.cancel()
-                        if !flow.busy, !flow.cancelling, !wasRunning || !flow.needsRecoveryAttention { dismiss() }
+                        if !flow.busy, !flow.cancelling, !wasRunning || !flow.needsRecoveryAttention { close() }
                     }
                 }.disabled(flow.cancelling)
                 Spacer()
@@ -131,8 +139,10 @@ struct DesktopRestoreBackupView: View {
             }
             .onChange(of: store.state) { flow.observeAccountContext(store.state) }
             .onChange(of: flow.signup?.readableTermsURL) { termsAccepted = false }
-            .onDisappear { invitation = ""
-                Task { await flow.cancel() }
+            .onDisappear {
+                invitation = ""
+                // The root now owns the operation during a library transition.
+                if !atRoot, store.activeRestore !== flow { Task { await flow.cancel() } }
             }
             .desktopPage(item: $store.interaction) { RuntimeInteractionView(interaction: $0).environment(store) }
             .confirmationDialog("Replace this Mac’s library?", isPresented: $confirmApply) {
@@ -149,6 +159,12 @@ struct DesktopRestoreBackupView: View {
                     "Omnesis will use its verified recovery copy, or verify that the previous library was not changed before clearing the interrupted operation. This replaces changes from the pending restoration. Omnesis stays stopped until you start it."
                 )
             }
+    }
+
+    private func close() {
+        if atRoot {
+            if store.activeRestore === flow { store.activeRestore = nil }
+        } else { dismiss() }
     }
 
     @ViewBuilder private var recoveryControls: some View {
@@ -186,7 +202,7 @@ struct DesktopRestoreBackupView: View {
                 }
                 Button("Review models") { store.reviewModelsAfterRestore = true
                     store.settingsTab = "ai"
-                    dismiss()
+                    close()
                     store.openSettings()
                 }
             }
@@ -197,7 +213,7 @@ struct DesktopRestoreBackupView: View {
                     Text("Automatic deletion stays paused until you review storage and retention choices.")
                 }
                 Button("Review storage and retention") { store.settingsTab = "storage"
-                    dismiss()
+                    close()
                     store.openSettings()
                 }
             }
@@ -248,10 +264,13 @@ struct DesktopRestoreBackupView: View {
             Text("Review this backup").font(DesktopDesignTokens.Typography.body.weight(.medium))
             if let selected = flow.selected { Text(URL(fileURLWithPath: selected.path).lastPathComponent).privacySensitive() }
             if let version = preview.version { LabeledContent("Created by Omnesis", value: version) }
-            if let date = preview.createdAt { LabeledContent("Backup date", value: date) }
+            if let date = preview.createdAt {
+                let formatted = DesktopSourceText.date(date)?.formatted(date: .abbreviated, time: .shortened)
+                LabeledContent("Backup date", value: formatted ?? "Date unavailable")
+            }
             count("Documents", preview.summary?.documents)
             count("Sources", preview.summary?.sources)
-            count("Watches", preview.summary?.watches)
+            if let watches = preview.summary?.watches { count("Watches", watches) }
             count("Analytics rows", preview.summary?.analyticsRows)
             ForEach(preview.includedData ?? [], id: \.self) { Text($0) }
             ForEach(preview.consequences ?? [], id: \.self) { Label($0, systemImage: "info.circle") }
@@ -262,8 +281,10 @@ struct DesktopRestoreBackupView: View {
                 Toggle("I understand the original file remains readable", isOn: $flow.acknowledgeReadableOriginal)
             }
             Toggle("Replace this Mac’s library with this backup", isOn: $flow.confirmReplacement)
-            Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
-            Text("Automatic deletion will be paused until you review storage and retention choices.")
+            if preview.consequences?.isEmpty != false {
+                Text("Your model connections are kept. Choose which models may use your restored information in Settings.")
+                Text("Automatic deletion will be paused until you review storage and retention choices.")
+            }
             Button("Apply backup…") { confirmApply = true }.buttonStyle(DesktopButtonStyle(primary: true)).disabled(!flow.canApply)
         }
     }

@@ -205,6 +205,7 @@ export async function localAcmeAuthority(
           await options.beforeFinalize?.();
           signal.throwIfAborted();
           const csr = join(directory, "request.der"),
+            pem = join(directory, "request.pem"),
             leaf = join(directory, "issued.crt"),
             extensionsFile = join(directory, "issued.ext");
           const expected = host();
@@ -215,18 +216,17 @@ export async function localAcmeAuthority(
               "\n",
           );
           await writeFile(csr, Buffer.from(value.csr, "base64url"));
+          // LibreSSL reads DER with req, but its x509 -req input must be PEM.
           await runFixtureOpenSsl(
-            ["req", "-inform", "DER", "-in", csr, "-verify", "-noout"],
+            ["req", "-inform", "DER", "-in", csr, "-verify", "-outform", "PEM", "-out", pem],
             execution,
           );
           await runFixtureOpenSsl(
             [
               "x509",
               "-req",
-              "-inform",
-              "DER",
               "-in",
-              csr,
+              pem,
               "-CA",
               caCert,
               "-CAkey",

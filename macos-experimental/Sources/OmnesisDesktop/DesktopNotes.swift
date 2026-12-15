@@ -18,7 +18,7 @@ final class DesktopNotesModel {
     private var nextCursor: String?
     private var revision = 0
     private var pageDepth = 1
-    private var refreshing = false
+    private(set) var refreshing = false
     private(set) var loadingMore = false
     private(set) var olderFailure: String?
     var canLoadMore: Bool { nextCursor != nil }
@@ -245,7 +245,12 @@ struct DesktopNotesView: View {
     var body: some View {
         DesktopPage(title: "Tell Omnesis", subtitle: "Write down anything you want Omnesis to remember. It becomes part of your library.") {
             composer
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
+            if let failure = model.failure {
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(context: scope, refreshOlder: true) }
+                }
+                .disabled(context == nil || model.refreshing || model.loadingMore)
+            }
             if !model.loaded {
                 DesktopLoadingRows(count: 3)
             } else if model.notes.isEmpty, model.failure == nil {

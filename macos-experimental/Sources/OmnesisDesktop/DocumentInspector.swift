@@ -52,7 +52,9 @@ struct DesktopDocumentInspector: View {
     @ViewBuilder private func details(_ facts: DesktopDocumentFacts) -> some View {
         let document = content.document
         let source = store.sourceIdentity(document.sourceId)
-        let account = store.sources.first { $0.id == document.sourceId }?.accountId
+        let account = store.sources.first { $0.id == document.sourceId }.flatMap {
+            store.sourceAccount($0)
+        }
         DesktopInspectorField(label: "Source") {
             HStack(spacing: 6) {
                 DesktopIdentityIcon(art: source.art, size: 16)

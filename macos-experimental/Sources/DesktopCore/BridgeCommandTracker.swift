@@ -22,6 +22,11 @@ public struct BridgeCommandTracker: Sendable {
         pending[id]
     }
 
+    /// Only one lifecycle command can be running alongside status and prompt acknowledgements.
+    public func pendingID(for command: String) -> String? {
+        pending.first { $0.value == command }?.key
+    }
+
     public mutating func completed(id: String) {
         pending.removeValue(forKey: id)
     }

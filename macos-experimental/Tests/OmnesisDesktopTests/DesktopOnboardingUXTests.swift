@@ -62,6 +62,17 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
     }
 
+    func testLongHomeWaitOffersBackgroundPermissionCheckWithoutRestartingSetup() async throws {
+        let store = try store(#"{"phase":"waiting","mode":"home"}"#)
+        try await render(DesktopWaitingStep(helpDelay: .zero).environment(store), "waiting-home-delayed") { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("keeps checking automatically", in: view))
+            let button = try DesktopAccessibilityDriver.element("waiting-local-login-items", in: view)
+            XCTAssertTrue(button.isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Open Login Items", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
+        }
+    }
+
     func testUnpreparedWaitingKeepsLookingWithoutACheckButton() async throws {
         let store = try store(#"{"phase":"waiting"}"#)
         try await render(DesktopOnboardingView().environment(store), "waiting-unprepared") { view in
@@ -84,6 +95,18 @@ final class DesktopOnboardingUXTests: XCTestCase {
         }
         store.command("connect")
         XCTAssertNotNil(store.failure, "A request the person made still says why it could not be sent")
+    }
+
+    func testUnsignedBuildExplainsWhyRetryCannotHelp() async throws {
+        let store = try store(#"{"phase":"welcome"}"#)
+        store.backgroundStartupBlock = .signedBuildRequired
+        store.failure = DesktopBackgroundObserver.StartupBlock.signedBuildRequired.localizedDescription
+        try await render(DesktopOnboardingView().environment(store), "signed-build-required") { view in
+            XCTAssertEqual(try self.title(in: view), "Install a signed copy of Omnesis")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Apple signature", in: view))
+            let elements = try DesktopAccessibilityDriver.elements(in: view)
+            XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "runtime-error-retry" })
+        }
     }
 
     func testWelcomeOffersCreateAsAButtonAndFindingALibraryAsALink() async throws {

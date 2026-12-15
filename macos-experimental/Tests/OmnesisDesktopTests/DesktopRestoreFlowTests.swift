@@ -1,12 +1,87 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import AppKit
 import DesktopCore
 @testable import OmnesisDesktop
+import SwiftUI
 import XCTest
 
 @MainActor
 final class DesktopRestoreFlowTests: XCTestCase {
+    func testApplyingOutlivesTheBackupsPageAndStaysVisibleThroughStartupVerification() async throws {
+        let fixture = Fixture()
+        let store = DesktopStore.preview()
+        let ready = try JSONDecoder().decode(DesktopState.self, from: Data(
+            #"{"phase":"ready","mode":"home","encrypted":true,"connection":{"url":"https://localhost:17601","token":"fixture-token"}}"#.utf8
+        ))
+        store.state = ready
+        fixture.holdApply = true
+        let flow = DesktopRestoreBackupFlow(store: store) { [weak store] command, params in
+            guard let store else { throw CancellationError() }
+            if command == "restoreApply" {
+                store.state = DesktopState(phase: .waiting, mode: "home")
+                while fixture.holdApply { try await Task.sleep(for: .milliseconds(10)) }
+                try Task.checkCancellation()
+            }
+            if command == "connect" { store.state = ready }
+            return try await fixture.request(command, params: params)
+        }
+        flow.begin()
+        await idle(flow)
+        try flow.select(selection(fixture))
+        await idle(flow)
+        let page = DesktopRestoreBackupView(flow: flow).environment(store)
+        let hosting = NSHostingView(rootView: AnyView(page))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 720), styleMask: [.titled, .closable], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer {
+            fixture.holdApply = false
+            window.close()
+        }
+        window.contentView = hosting
+        window.makeKeyAndOrderFront(nil)
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { try DesktopAccessibilityDriver.contains("Review this backup", in: hosting) }
+        let stamp = try XCTUnwrap(flow.preview?.createdAt)
+        let formatted = try XCTUnwrap(DesktopSourceText.date(stamp)).formatted(date: .abbreviated, time: .shortened)
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains(formatted, in: hosting))
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains(stamp, in: hosting))
+        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Watches", in: hosting))
+        flow.confirmReplacement = true
+        flow.apply()
+        XCTAssertTrue(store.activeRestore === flow)
+        try await wait { !store.state.canOpenLibrary }
+        // The library's Settings stack disappears while the bridge is still applying the archive.
+        hosting.rootView = AnyView(DesktopRootView().environment(store))
+        try await wait { try DesktopAccessibilityDriver.contains("Keep Omnesis open while it checks your library.", in: hosting) }
+        fixture.holdApply = false
+        await idle(flow)
+        try await wait { try DesktopAccessibilityDriver.contains("Backup applied", in: hosting) }
+        XCTAssertEqual(flow.status?.status, .pending)
+        XCTAssertFalse(flow.startupVerified)
+        fixture.healthy = true
+        flow.startAndVerify()
+        await idle(flow)
+        try await wait { try DesktopAccessibilityDriver.contains("Your backup is restored", in: hosting) }
+        XCTAssertTrue(store.state.canOpenLibrary)
+        XCTAssertTrue(flow.startupVerified)
+        XCTAssertEqual(flow.status?.status, .complete)
+        XCTAssertFalse(fixture.calls.contains("restoreImportCancel"))
+        XCTAssertNil(flow.error)
+        XCTAssertNil(store.failure)
+    }
+
+    private func wait(_ condition: () throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try !condition() {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     func testCancelledReplyAfterPublicationRefreshesPendingRecoveryInsteadOfAssumingNoChange() async throws {
         let fixture = Fixture()
         fixture.cancelReplyAfterCommit = true
@@ -19,6 +94,8 @@ final class DesktopRestoreFlowTests: XCTestCase {
         flow.apply()
         await idle(flow)
         XCTAssertNil(flow.outcome)
+        XCTAssertEqual(flow.status?.status, .pending)
+        XCTAssertFalse(flow.canApply, "A one-use confirmation must not be sent again")
         await flow.cancel()
         XCTAssertEqual(flow.status?.status, .pending)
         XCTAssertTrue(flow.needsRecoveryAttention)
@@ -119,6 +196,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         var rolledBack = false
         var healthy = false
         var completed = false
+        var holdApply = false
         var cancelReplyAfterCommit = false
         var needsCode = false
         var sawCode = false
@@ -151,7 +229,12 @@ final class DesktopRestoreFlowTests: XCTestCase {
                     )
                 }
                 return try value(
-                    #"{"kind":"desktopRestorePreview","importId":"\#(id)","status":"ready","needsRecoveryCode":false,"hasRecoveryEnvelope":true,"protection":"encrypted-payloads","confirmationId":"\#(String(repeating: "a", count: 64))","willCreateRecoveryCopy":true,"willPauseModelRoles":true,"willPauseAutomaticDeletion":true,"summary":{"documents":3,"sources":1}}"#
+                    #"""
+                    {"kind":"desktopRestorePreview","importId":"\#(id)","status":"ready","needsRecoveryCode":false,
+                     "hasRecoveryEnvelope":true,"protection":"encrypted-payloads","createdAt":"2026-01-10T10:00:00.000Z",
+                     "confirmationId":"\#(String(repeating: "a", count: 64))","willCreateRecoveryCopy":true,
+                     "willPauseModelRoles":true,"willPauseAutomaticDeletion":true,"summary":{"documents":3,"sources":1}}
+                    """#
                 )
             case "restoreApply":
                 applied = true

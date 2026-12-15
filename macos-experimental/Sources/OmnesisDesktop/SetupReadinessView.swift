@@ -87,7 +87,8 @@ struct DesktopSetupReadinessView: View {
             DesktopRowSeparator()
             if store.sourceConnectionsReady, store.localCollectionIdentityReady {
                 DesktopChecklistRow(kind: .ready, title: "Sources connected")
-            } else if store.collectionHealth.loaded, store.collectionHealth.failure == nil {
+            } else if store.collectionHealth.loaded, store.collectionHealth.failure == nil,
+                      store.sourceConnections == .needsAction || !store.localCollectionIdentityReady {
                 DesktopChecklistRow(kind: .attention, title: store.localCollectionIdentityReady ? "A source needs you" :
                     "This Mac needs to reconnect") {
                     if store.localCollectionIdentityReady {

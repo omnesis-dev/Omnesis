@@ -182,6 +182,7 @@ async function readOwnerIdentity(
     const stored = await readPrivateJson(
       options.sessionFile,
       options.secretFileOptions ?? gatewayCredentialOptions(options.configDir),
+      "routing-session",
     );
     allowCreate &&= !(
       typeof stored === "object" &&

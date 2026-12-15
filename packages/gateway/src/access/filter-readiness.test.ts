@@ -527,6 +527,21 @@ describe("what an account is called beside its source's name", () => {
     expect(filterAccountLabel(db, PHONE_ACCOUNT, "Parley")).toBe("Studio line");
   });
 
+  it("keeps accounts distinct when a declared label duplicates a sibling label or id", () => {
+    declared({ id: "+15550100123", label: "Fieldwork" });
+    source("almanac:Fieldwork", "dev-laptop");
+    expect(filterAccountLabel(db, PHONE_ACCOUNT, "Parley")).toBe("Fieldwork");
+    source("parley:second", "dev-laptop");
+    db.prepare("UPDATE sources SET account = ? WHERE id = ?").run(
+      JSON.stringify({ id: "second", label: "fieldwork" }),
+      "parley:second",
+    );
+    expect(filterAccountLabel(db, PHONE_ACCOUNT, "Parley")).toBe("+15550100123");
+    expect(filterAccountLabel(db, "parley:second", "Parley")).toBe("second");
+    declared({ id: "+15550100123", label: "second" });
+    expect(filterAccountLabel(db, PHONE_ACCOUNT, "Parley")).toBe("+15550100123");
+  });
+
   it("falls back to the account part of the id, and is null for an id without one", () => {
     reported("Parley");
     expect(filterAccountLabel(db, PHONE_ACCOUNT, "Parley")).toBe("+15550100123");

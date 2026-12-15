@@ -111,6 +111,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         await reconnect.value
         XCTAssertEqual(refreshes, 1, "Acknowledgment only asks the coordinator for fresh readiness")
         XCTAssertTrue(flow.recheckRequested)
+        XCTAssertEqual(flow.summary(route: .ready), .reconnecting, "The acknowledgement needs a fresh status check")
         let readiness = DesktopHomeServiceReadiness()
         XCTAssertEqual(readiness.route, .unavailable, "A raw relay acknowledgment must not certify the protected installation")
 

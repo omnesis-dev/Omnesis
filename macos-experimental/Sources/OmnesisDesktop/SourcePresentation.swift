@@ -153,15 +153,37 @@ struct DesktopSourceStatus: Equatable {
     }
 }
 
+extension DesktopStore {
+    func sourceAccount(_ source: DesktopSource) -> String? {
+        let name = sourceIdentity(source.id, sourceType: source.type).name
+        return DesktopSourceText.account(source, among: sources, sourceName: name)
+    }
+}
+
 /// Plain words for source pages: names, counts, times and computers, never internal identifiers.
 enum DesktopSourceText {
     private static let logger = Logger(subsystem: "dev.omnesis.desktop", category: "sources")
 
-    /// The account a person recognises, or nil when the source has only an internal key.
-    static func account(_ source: DesktopSource, descriptor: DesktopDescriptor?) -> String? {
+    /// An account label is descriptive only. If it could identify a sibling, keep the stable account id.
+    static func account(_ source: DesktopSource, among sources: [DesktopSource], sourceName: String? = nil) -> String? {
+        if let label = declaredLabel(source), sourceName?.caseInsensitiveCompare(label) != .orderedSame {
+            let duplicate = sources.contains { other in
+                guard other.type == source.type, other.id != source.id else { return false }
+                return other.accountId.caseInsensitiveCompare(label) == .orderedSame
+                    || declaredLabel(other)?.caseInsensitiveCompare(label) == .orderedSame
+            }
+            if !duplicate { return label }
+        }
         let value = source.accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value != "local", value != "default", value != source.type, value != descriptor?.id else { return nil }
+        guard !value.isEmpty, value != "local", value != "default", value != source.type else { return nil }
         return value
+    }
+
+    private static func declaredLabel(_ source: DesktopSource) -> String? {
+        guard let account = source.account, account.id == source.accountId,
+              let label = account.label?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !label.isEmpty, label.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return label
     }
 
     static func computer(_ id: String?, devices: [DesktopDevice], localId: String?, hosts: [DesktopDescriptor.Host] = []) -> String {

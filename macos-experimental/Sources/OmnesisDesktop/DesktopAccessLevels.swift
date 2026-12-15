@@ -99,24 +99,48 @@ struct DesktopLevelEditor: View {
                 model: model, watchesAvailable: store.approvals.features.watches || model.original.answer.map { $0.watches != .off } == true,
                 noModel: false, context: context
             )
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .disabled(saving)
+        .onChange(of: context?.id) { dismiss() }
+    }
+
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             if let level = selection.level {
                 Text(Self.usage(level) + ". Changes apply to everyone using this level.")
+                    .font(DesktopDesignTokens.Typography.secondary)
+                    .foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let problem, !name.isEmpty || model.hasChanges {
                 Text(problem).foregroundStyle(DesktopTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            DesktopActionButton(title: "Save Access Level", workingTitle: "Saving…", doneTitle: "Saved", primary: true) {
-                guard let context else { throw DesktopAPIError.message("Your library isn’t connected.") }
-                saving = true
-                defer { saving = false }
-                try await model.saveLevel(name: name, context: context)
-                await reload()
-                dismiss()
+            HStack(alignment: .top) {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("access-level-cancel")
+                DesktopActionButton(
+                    title: "Save Access Level", workingTitle: "Saving…", doneTitle: "Saved",
+                    primary: true, identifier: "access-level-save"
+                ) {
+                    guard let context else { throw DesktopAPIError.message("Your library isn’t connected.") }
+                    saving = true
+                    defer { saving = false }
+                    try await model.saveLevel(name: name, context: context)
+                    await reload()
+                    dismiss()
+                }
+                .disabled(problem != nil || (selection.level?.name == name && !model.hasChanges))
             }
-            .disabled(problem != nil || (selection.level?.name == name && !model.hasChanges))
-            .accessibilityIdentifier("access-level-save")
         }
-        .disabled(saving)
-        .onChange(of: context?.id) { dismiss() }
+        .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth)
+        .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
+        .padding(.vertical, DesktopDesignTokens.Space.medium)
+        .frame(maxWidth: .infinity)
+        .background(DesktopTheme.canvas)
+        .overlay(alignment: .top) { Divider() }
     }
 }

@@ -55,7 +55,9 @@ struct DesktopSearchView: View {
                 .padding(.bottom, DesktopDesignTokens.Space.regular)
                 .frame(maxWidth: DesktopDesignTokens.Layout.generalWidth + 2 * DesktopDesignTokens.Layout.wideMargin, alignment: .leading)
                 .frame(maxWidth: .infinity)
-            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // A window probes the minimum at zero width. The empty message can wrap to
+            // a character per line there and push the entire split view above the window.
+            content.frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         }
         .background(DesktopTheme.canvas)
         .navigationTitle("Search")
@@ -90,6 +92,7 @@ struct DesktopSearchView: View {
                     }.accessibilityIdentifier("library-search-filters-scroll")
                 }
                 .frame(maxHeight: 112, alignment: .top)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -82,11 +82,19 @@ struct DesktopPrivacyPolicyPicker: View {
         Picker(title, selection: $selection) {
             if !policies.contains(where: { $0.id == selection }) { Text("Choose a policy").tag(selection) }
             ForEach(Self.ordered(policies, defaultId: defaultPolicyFamilyId)) { policy in
-                Text(policy.id == defaultPolicyFamilyId ? "\(policy.name) (default)" : policy.name).tag(policy.id)
+                Text(Self.label(policy, defaultId: defaultPolicyFamilyId)).tag(policy.id)
             }
         }
         .pickerStyle(.menu)
+        .buttonStyle(.borderless)
         .accessibilityIdentifier("privacy-policy-picker")
+    }
+
+    static func label(_ policy: AccessPolicyFamilySummary, defaultId: String?) -> String {
+        guard policy.id == defaultId,
+              policy.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("Default") != .orderedSame
+        else { return policy.name }
+        return "\(policy.name) (default)"
     }
 
     /// The default first, then by name.
