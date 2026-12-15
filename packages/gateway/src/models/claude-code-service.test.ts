@@ -11,13 +11,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { ClaudeCodeRuntime } from "@omnesis/agent";
 import { ConfigStore } from "../config-store.js";
 import { managedRuntimeEnv } from "../testing/managed-runtime.js";
 import { AgentSetupConflictError, AgentSetupUnavailableError } from "./agent-assignment-setup.js";
 import { ClaudeCodeService } from "./claude-code-service.js";
 import { BACKGROUND_TOOL_TIMEOUT_MS } from "./lane-tool-timeout.js";
 import type { AgentEvent } from "@omnesis/core";
-import { ClaudeCodeRuntime } from "@omnesis/agent";
 import type { ChatBackend, ToolHandle, TurnInput } from "@omnesis/agent";
 
 const fakeClaude = fileURLToPath(
@@ -400,6 +400,50 @@ describe("ClaudeCodeService lanes", () => {
       });
     } finally {
       turn.mockRestore();
+    }
+  });
+
+  it("arms a tool call the CLI makes with its lane's deadline", async () => {
+    const { service: svc } = service({
+      OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+      OMNESIS_FAKE_CLAUDE_TOOL_ARGS: '{"query":"x"}',
+    });
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    let armed: number[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      armed.push(ms);
+      return realTimeout(ms);
+    });
+    const deadlineSeen = async (lane: "background" | "interactive") => {
+      let during: number[] = [];
+      let live = false;
+      const probe: ToolHandle = {
+        name: "probe",
+        description: "Report the synthetic call's abort signal",
+        schema: z.object({ query: z.string() }),
+        invoke: async (_args, ctx) => {
+          during = [...armed];
+          live = ctx.abortSignal !== undefined && !ctx.abortSignal.aborted;
+          return { kind: "error", code: "synthetic", message: "probed" };
+        },
+      };
+      armed = [];
+      const events = await collect(
+        svc.createBackend({ model: "sonnet", lane }).runTurn(input({ tools: [probe] })),
+      );
+      expect(stopReason(events)).toBe("end_turn");
+      expect(live).toBe(true);
+      return during;
+    };
+    try {
+      const background = await deadlineSeen("background");
+      expect(background).toContain(BACKGROUND_TOOL_TIMEOUT_MS);
+      expect(background).not.toContain(60_000);
+      const interactive = await deadlineSeen("interactive");
+      expect(interactive).toContain(60_000);
+      expect(interactive).not.toContain(BACKGROUND_TOOL_TIMEOUT_MS);
+    } finally {
+      timeout.mockRestore();
     }
   });
 

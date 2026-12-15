@@ -808,6 +808,49 @@ describe("bm25Search — rank-first", () => {
     expect(windows).toEqual([1_200]);
   });
 
+  test("a tag filter with other predicates finds what FTS5 finds", () => {
+    let seed = 11;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
+    const pick = () => WORDS[Math.floor(rnd() ** 2 * WORDS.length)];
+    const types = ["email", "note", "knowledge"];
+    const tagSets = [[], ["urgent"], ["urgent", "travel"], ["travel"]];
+    upsertChunks(
+      db,
+      Array.from({ length: 300 }, (_, i) =>
+        chunk({
+          id: `t${i}`,
+          documentId: `td${i}`,
+          content: Array.from({ length: 5 + Math.floor(rnd() * 30) }, pick).join(" "),
+          title: pick(),
+          sourceId: i % 3 === 0 ? "notes" : "gmail",
+          documentType: types[i % types.length],
+          sourceCreatedAt: `2026-0${1 + (i % 6)}-15T00:00:00Z`,
+          tags: tagSets[i % tagSets.length],
+        }),
+      ),
+    );
+    const index = LexicalIndex.build(db);
+    const filterCases = [
+      { tags: ["urgent"], documentTypes: ["knowledge"] },
+      { tags: ["travel"], sourceIds: ["notes"] },
+      { tags: ["urgent"], dateFrom: "2026-03-01", dateTo: "2026-04-30" },
+      { tags: ["urgent", "travel"], documentTypes: ["email", "note"], sourceIds: ["gmail"] },
+    ];
+    for (const query of ["budget", "review notes", "quarterly budget review"]) {
+      for (const f of filterCases) {
+        const filters = { ...f, includeHidden: true };
+        const memory = bm25Search(db, query, filters, 20, { ranker: index });
+        const fts = bm25Search(db, query, filters, 20);
+        const label = `${query} ${JSON.stringify(f)}`;
+        expect(memory.ranker, label).toBe("memory");
+        expect(memory.candidates.length, label).toBeGreaterThan(0);
+        expect(memory.candidates.map((c) => c.chunkRowid).sort(), label).toEqual(
+          fts.candidates.map((c) => c.chunkRowid).sort(),
+        );
+      }
+    }
+  });
+
   test("a tag filter still narrows the ranking by the predicates a ranker can apply", () => {
     seedCorpus(40);
     const asked: { k: number; filter: unknown }[] = [];

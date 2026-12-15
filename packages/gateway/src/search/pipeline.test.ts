@@ -12,6 +12,7 @@ import {
   setIndexedDocument,
   upsertChunks,
 } from "../indexer/db.js";
+import { LexicalIndex } from "./lexical-index.js";
 import { SearchPipeline } from "./pipeline.js";
 import { DEFAULT_SEARCH_PARAMS } from "./search-config.js";
 import { closeTempDb } from "./test-utils.js";
@@ -382,6 +383,64 @@ describe("SearchPipeline (no embedder — BM25 only)", () => {
     // applies — and only to RRF-shaped scores.
     const bonuses = response.results.map((r) => r.scoreBreakdown?.rankBonus);
     expect(bonuses).toContain(topRankBonus);
+  });
+});
+
+describe("SearchPipeline (in-memory lexical ranker)", () => {
+  const { db } = createTestDb();
+  const ranked = new SearchPipeline({ indexDb: db });
+  ranked.setLexicalRanker(LexicalIndex.build(db));
+  const ftsOnly = new SearchPipeline({ indexDb: db });
+
+  afterAll(() => {
+    closeTempDb(db);
+  });
+
+  const docIds = (r: { results: { documentId: string }[] }) =>
+    r.results.map((x) => x.documentId).sort();
+
+  test("a literal sentence with a #word and a multi-token word ranks in memory and is not tag-filtered", async () => {
+    const sentence = "Did the #finance team see the budget_numbers? They look great";
+    const literal = await ranked.search({ text: sentence, literal: true });
+    expect(literal.stages?.bm25?.engine).toBe("memory");
+    expect(literal.query.parsedFilters ?? {}).toEqual({});
+    // The untagged chat is the best match for the sentence; a tag filter would drop it.
+    expect(literal.results[0]?.documentId).toBe("doc-chat-1");
+
+    const typed = await ranked.search({ text: sentence });
+    expect(typed.query.parsedFilters?.tags).toEqual(["finance"]);
+    expect(typed.stages?.bm25?.engine).toBe("fts5");
+    expect(docIds(typed)).not.toContain("doc-chat-1");
+  });
+
+  test("a literal search keeps a caller's type filter", async () => {
+    const response = await ranked.search({
+      text: "Hey, the #budget numbers look great",
+      literal: true,
+      filters: { documentTypes: ["note"] },
+    });
+    expect(response.stages?.bm25?.engine).toBe("memory");
+    expect(docIds(response)).toEqual(["doc-note-1"]);
+  });
+
+  test("a tag filter returns the same documents through the in-memory ranker as through FTS5", async () => {
+    const cases = [
+      { text: "budget", filters: { tags: ["finance"] } },
+      { text: "budget", filters: { tags: ["finance"], documentTypes: ["email"] } },
+      { text: "budget", filters: { tags: ["finance"], documentTypes: ["note"] } },
+      { text: "meeting", filters: { tags: ["project"], sourceIds: ["gmail:user@test.com"] } },
+      { text: "meeting", filters: { tags: ["project"], dateFrom: "2026-03-01" } },
+    ];
+    for (const query of cases) {
+      const memory = await ranked.search(query);
+      const fts = await ftsOnly.search(query);
+      expect(memory.stages?.bm25?.engine, JSON.stringify(query)).toBe("memory");
+      expect(docIds(memory), JSON.stringify(query)).toEqual(docIds(fts));
+    }
+    expect(docIds(await ranked.search(cases[1]))).toEqual(["doc-email-1"]);
+    expect(docIds(await ranked.search(cases[2]))).toEqual([]);
+    expect(docIds(await ranked.search(cases[3]))).toEqual(["doc-email-2"]);
+    expect(docIds(await ranked.search(cases[4]))).toEqual([]);
   });
 });
 

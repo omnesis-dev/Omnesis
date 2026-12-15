@@ -703,6 +703,31 @@ describe("createGatewaySearchPort.search", () => {
     expect(search).toHaveBeenCalledOnce();
   });
 
+  test("a restricted literal search keeps filter-like words as text and stays inside the grant", async () => {
+    insertDocument({ id: "alpha", sourceId: "mail:alpha", title: "Alpha", content: "safe" });
+    insertDocument({ id: "beta", sourceId: "mail:beta", title: "Beta", content: "safe" });
+    const search = vi.fn<SearchPipeline["search"]>(async () => ({
+      query: { original: "" },
+      timing: { totalMs: 1 },
+      results: [],
+    }));
+    const port = createGatewaySearchPort(
+      { search } as unknown as SearchPipeline,
+      undefined,
+      db,
+      restrictedAuthorization("allowlist", ["mail:alpha"]),
+    );
+    await expect(
+      port.search({ query: "Ask from:maya about #work", literal: true }),
+    ).resolves.toMatchObject({ results: [] });
+    expect(search).toHaveBeenCalledOnce();
+    const [asked, boundary] = search.mock.calls[0];
+    expect(asked).toMatchObject({ text: "Ask from:maya about #work", literal: true });
+    expect(asked.filters).toBeUndefined();
+    expect(boundary?.sourceIds).toContain("mail:alpha");
+    expect(boundary?.sourceIds).not.toContain("mail:beta");
+  });
+
   test("a refused filter is a typed error naming the token as the caller typed it", async () => {
     const search = vi.fn<SearchPipeline["search"]>();
     const port = createGatewaySearchPort(
