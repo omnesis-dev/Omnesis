@@ -3,8 +3,12 @@
 
 package dev.omnesis.android.transport
 
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +69,16 @@ class LiveSyncPass {
     private val state = MutableStateFlow<SyncPassProgress?>(null)
     val progress: StateFlow<SyncPassProgress?> = state.asStateFlow()
 
+    // Foreground and background coordinators share this source's retry history.
+    @Volatile
+    internal var awaitingGateway = AtomicBoolean(false)
+        private set
+
+    fun resetRetryHistory() {
+        // Old coordinators may still finish after forget. Give the next pairing its own flag.
+        awaitingGateway = AtomicBoolean(false)
+    }
+
     internal fun set(value: SyncPassProgress?) {
         state.value = value
     }
@@ -93,6 +107,7 @@ class SyncPassReporter(
         val DEFAULT_REPORT_INTERVAL: Duration = Duration.ofSeconds(2)
     }
 
+    private val awaitingGateway = live.awaitingGateway
     private val lock = Any()
     private var current: SyncPassProgress? = null
     private var startedAt: Long = 0
@@ -140,9 +155,29 @@ class SyncPassReporter(
     /** Ends the pass as `completed`; [processed] is what it delivered. */
     fun completed(processed: Int) {
         close {
+            awaitingGateway.set(false)
             put("state", "completed")
             put("completedAt", clock().toEpochMilli())
             putJsonObject("progress") { put("processed", processed) }
+        }
+    }
+
+    /** Only a lost gateway connection gets a quiet retry. Retryable HTTP and read errors still matter. */
+    fun failed(cause: Throwable, fallback: String) {
+        val network = cause.cause.takeIf { gatewayConnectionProblem(cause) == GatewayConnectionProblem.UNREACHABLE }
+        when (network) {
+            is SocketException, is SocketTimeoutException, is UnknownHostException -> close {
+                if (!awaitingGateway.getAndSet(true)) {
+                    put("state", "idle")
+                } else {
+                    put("state", "error")
+                    put(
+                        "errorMessage",
+                        "This phone still can’t reach Omnesis. Check the gateway and network. Sync will retry automatically.",
+                    )
+                }
+            }
+            else -> failed(gatewayConnectionAdvice(cause) ?: gatewayRefusalMessage(cause) ?: fallback)
         }
     }
 

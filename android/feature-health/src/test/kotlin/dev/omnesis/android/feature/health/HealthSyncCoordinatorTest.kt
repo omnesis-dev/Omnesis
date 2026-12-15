@@ -97,8 +97,9 @@ class HealthSyncCoordinatorTest {
         availability: HealthConnectAvailability = HealthConnectAvailability.Available,
         now: Instant = fixedNow,
         workDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        client: OkHttpClient = OkHttpClient(),
     ): HealthSyncCoordinator {
-        val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
+        val http = GatewayHttp(client, server.url("/").toString(), "tok")
         return HealthSyncCoordinator(
             sourceFactory = {
                 HealthConnectSource(
@@ -500,6 +501,17 @@ class HealthSyncCoordinatorTest {
         val error = lifecycle()[1]
         assertEquals("health-connect:local", error["sourceId"]!!.jsonPrimitive.content)
         assertTrue(error["errorMessage"]!!.jsonPrimitive.content.isNotBlank())
+    }
+
+    @Test
+    fun gateway_outage_keeps_retryable_result_and_warns_only_on_repeat() = runTest {
+        val offline = OkHttpClient.Builder().addInterceptor { throw java.net.ConnectException() }.build()
+        repeat(2) {
+            val result = coordinator(grantAllFake(), client = offline).syncNow()
+            assertTrue(result is HealthSyncCoordinator.SyncResult.Failed && result.retryable)
+        }
+        assertEquals(listOf("syncing", "idle", "syncing", "error"), eventStates())
+        assertEquals(0, server.requestCount)
     }
 
     @Test

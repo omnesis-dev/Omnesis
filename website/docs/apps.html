@@ -880,11 +880,11 @@ Expires in 599s. Scopes: admin, read, push:claim, write:apple-health, write:acti
           photos a few at a time and sends each batch as it finishes.
         </p>
         <p>
-          If your iPhone briefly loses contact with the gateway while starting a sync or saving its
-          progress, it tries again on the next sync without marking the source as failed or
-          advancing its last sync time. If the connection fails again before that source recovers,
-          check that the gateway is running and reachable from the phone. Queued data stays on the
-          phone for retry.
+          If your iPhone or Android phone briefly loses contact with the gateway during sync, the
+          first interruption doesn’t create a new error on the Sources page. The phone keeps queued
+          data for retry and retains any progress already saved. If the connection fails again
+          before that source completes a sync, check that the gateway is running and reachable from
+          the phone. A manual sync can still show the connection problem on the phone.
         </p>
         <p>On Android:</p>
         <div class="table-wrap">
