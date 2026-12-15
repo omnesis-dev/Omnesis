@@ -192,61 +192,155 @@ describe("Slack threads across days", () => {
     ]);
   });
 
-  it("renders replies kept under a root older than any window, from rows an earlier build stored", async () => {
+  /**
+   * What a build that rendered each thread under its root's day leaves for a
+   * conversation: every message's row under its root's day, a day row of
+   * another signature and no part count, and the day's document holding the
+   * replies' words, with no items.
+   */
+  function seedEarlierBuild(h: Harness, messages: Message[]): void {
+    const rootDay = (m: Message) => dayOf(Number(m.thread_ts ?? m.ts) * 1000);
+    h.db.tables.set(
+      "slack_messages",
+      messages.map((m) => ({
+        source_account_id: "TEXAMPLE-USELF00",
+        conversation_id: "CEXAMPLE",
+        day: rootDay(m),
+        ts: m.ts,
+        thread_ts: m.thread_ts ?? m.ts,
+        user_id: m.user ?? null,
+        text: m.text,
+        raw: JSON.stringify(m),
+        posted_at: new Date(Number(m.ts) * 1000).toISOString(),
+        source_url: "https://example-workshop.slack.com/archives/CEXAMPLE/p1",
+        self_id: "USELF00",
+      })),
+    );
+    const days = [...new Set(messages.map(rootDay))];
+    h.db.tables.set(
+      "slack_days",
+      days.map((day) => ({
+        source_account_id: "TEXAMPLE-USELF00",
+        conversation_id: "CEXAMPLE",
+        day,
+        hash: `an-earlier-signature-${day}`,
+      })),
+    );
+    for (const day of days) {
+      const lines = messages
+        .filter((m) => rootDay(m) === day)
+        .map(
+          (m) =>
+            `${m.thread_ts ? "  ↳ " : ""}**${new Date(Number(m.ts) * 1000).toISOString()}** ${m.text}`,
+        );
+      const content = `# Example Workshop · workshop — ${day}\n\n${lines.join("\n\n")}`;
+      h.held.set(`CEXAMPLE:${day}`, {
+        providerId: ProviderId("slack:TEXAMPLE-USELF00"),
+        sourceId: SourceId("slack:TEXAMPLE-USELF00"),
+        externalId: `CEXAMPLE:${day}`,
+        title: `Example Workshop · workshop — ${day}`,
+        content,
+        contentHash: `earlier-${day}`,
+        metadata: { documentType: "conversation" },
+        sourceCreatedAt: new Date(`${day}T00:00:00Z`).toISOString(),
+        sourceUpdatedAt: new Date(`${day}T00:00:00Z`).toISOString(),
+      });
+    }
+  }
+  const settledSince = (newest: string): SlackCursor => ({
+    v: 1,
+    startedAt: NOW - 90 * DAY,
+    // The daily deep pass is due: it is the one that reaches every day of the last thirty.
+    lastDeepAt: NOW - 2 * DAY,
+    channels: {
+      CEXAMPLE: {
+        newest,
+        through: new Date(NOW - 3_600_000).toISOString(),
+        complete: true,
+      },
+    },
+  });
+  /** How many held documents carry `text`. */
+  const copies = (h: Harness, text: string): number =>
+    [...h.held.values()].filter((d) => d.content.includes(text)).length;
+
+  it("moves a reply out of its old root's day document, which an earlier build wrote, without a resync", async () => {
     const h = harness();
     const root = { ...msg(NOW - 40 * DAY, "Old root", "USELF00"), reply_count: 1 };
     const reply = { ...msg(NOW - 2 * DAY, "Recent reply"), thread_ts: root.ts };
-    const row = (m: Message) => ({
-      source_account_id: "TEXAMPLE-USELF00",
-      conversation_id: "CEXAMPLE",
-      day: dayOf(NOW - 40 * DAY),
-      ts: m.ts,
-      thread_ts: root.ts,
-      user_id: m.user ?? null,
-      text: m.text,
-      raw: JSON.stringify(m),
-      posted_at: new Date(Number(m.ts) * 1000).toISOString(),
-      source_url: "https://example-workshop.slack.com/archives/CEXAMPLE/p1",
-      self_id: "USELF00",
-    });
-    // What a build that rendered a thread under its root's day left behind:
-    // both rows under the root's day, a signature of another shape, no part count.
-    h.db.tables.set("slack_messages", [row(root), row(reply)]);
-    h.db.tables.set("slack_days", [
-      {
-        source_account_id: "TEXAMPLE-USELF00",
-        conversation_id: "CEXAMPLE",
-        day: dayOf(NOW - 40 * DAY),
-        hash: "an-earlier-signature",
-      },
-    ]);
     h.server.messages = [root, reply];
-    const settled: SlackCursor = {
-      v: 1,
-      startedAt: NOW - 60 * DAY,
-      // The daily deep pass is due: it is the one that reaches every day of the last thirty.
-      lastDeepAt: NOW - 2 * DAY,
-      channels: {
-        CEXAMPLE: {
-          newest: root.ts,
-          through: new Date(NOW - 3_600_000).toISOString(),
-          complete: true,
-        },
-      },
-    };
-    const result = await cycle(h, settled);
-    // The root's day is outside every window and is not written again; the reply's day is.
-    expect(result.docs.map((d) => d.externalId)).toEqual(["CEXAMPLE:2026-05-18"]);
+    seedEarlierBuild(h, [root, reply]);
+    expect(copies(h, "Recent reply")).toBe(1);
+
+    const result = await cycle(h, settledSince(root.ts));
+    // The root's day is outside every window: it is rebuilt once from its rows, after the
+    // reply's own day holds the reply. The deep pass then finds the reply's day unchanged.
+    expect(result.docs.map((d) => d.externalId)).toEqual([
+      "CEXAMPLE:2026-05-18",
+      "CEXAMPLE:2026-04-10",
+    ]);
     expect(result.deleted).toEqual([]);
-    expect(result.docs[0].items!.items).toEqual([
+    expectHeldMatches(h);
+    expect(copies(h, "Recent reply")).toBe(1);
+    expect(h.held.get("CEXAMPLE:2026-04-10")!.items!.items).toEqual([
+      expect.objectContaining({ id: `CEXAMPLE:${root.ts}` }),
+    ]);
+    expect(h.held.get("CEXAMPLE:2026-05-18")!.items!.items).toEqual([
       expect.objectContaining({
         id: `CEXAMPLE:${reply.ts}`,
-        parent: { id: `CEXAMPLE:${root.ts}`, externalId: `CEXAMPLE:${dayOf(NOW - 40 * DAY)}` },
+        parent: { id: `CEXAMPLE:${root.ts}`, externalId: "CEXAMPLE:2026-04-10" },
         flags: ["repliesToSelf"],
       }),
     ]);
+    // The rows stay where they were; the root's day now states its part count.
     expect(h.db.tables.get("slack_messages")).toHaveLength(2);
+    expect(h.db.tables.get("slack_days")!.find((r) => r.day === "2026-04-10")!.parts).toBe(1);
+    expect(result.cursor.channels.CEXAMPLE).toMatchObject({ repliesOnOwnDay: true });
+    expect(result.cursor.channels.CEXAMPLE).not.toHaveProperty("relayout");
+    // Once done, it is never done again, and a later deep pass writes nothing.
     expect((await cycle(h, result.cursor)).docs).toEqual([]);
+    h.advance(DAY + 1000);
+    expect((await cycle(h, result.cursor)).docs).toEqual([]);
+  });
+
+  it("rebuilds a chain of old days newest first, so no reply is ever lost, and leaves other old days alone", async () => {
+    const h = harness();
+    // All of it older than any window: a root, a reply five days on that starts no thread
+    // of its own, a second root on the reply's day answered two days later, and a quiet day.
+    const root = msg(NOW - 60 * DAY, "First root", "USELF00");
+    const reply = { ...msg(NOW - 55 * DAY, "Reply five days on"), thread_ts: root.ts };
+    const second = msg(NOW - 55 * DAY + 60_000, "Second root");
+    const late = { ...msg(NOW - 53 * DAY, "Late answer", "USELF00"), thread_ts: second.ts };
+    const quiet = msg(NOW - 50 * DAY, "Quiet day");
+    const all = threaded([root, reply, second, late, quiet]);
+    h.server.messages = all;
+    seedEarlierBuild(h, all);
+
+    const first = await cycle(h, settledSince(quiet.ts));
+    expect(first.docs.map((d) => d.externalId)).toEqual([
+      `CEXAMPLE:${dayOf(NOW - 53 * DAY)}`,
+      `CEXAMPLE:${dayOf(NOW - 55 * DAY)}`,
+      `CEXAMPLE:${dayOf(NOW - 60 * DAY)}`,
+    ]);
+    // The quiet day held only its own message: it keeps the document it had.
+    expect(h.held.get(`CEXAMPLE:${dayOf(NOW - 50 * DAY)}`)!.items).toBeUndefined();
+    const items = [...h.held.values()].flatMap((d) =>
+      (d.items?.items ?? []).map((item) => ({ doc: d.externalId, item })),
+    );
+    expect(items.map(({ item }) => item.id).sort()).toEqual(
+      [root, reply, second, late].map((m) => `CEXAMPLE:${m.ts}`).sort(),
+    );
+    // Every reply names its parent in the document that holds it.
+    for (const { item } of items.filter(({ item }) => item.parent))
+      expect(
+        items.filter(
+          ({ doc, item: i }) => doc === item.parent!.externalId && i.id === item.parent!.id,
+        ),
+        item.id,
+      ).toHaveLength(1);
+    // A root is also quoted above a later day's first reply to it; a reply is in one place.
+    for (const text of ["Reply five days on", "Late answer"]) expect(copies(h, text), text).toBe(1);
+    expect((await cycle(h, first.cursor)).docs).toEqual([]);
   });
 });
 

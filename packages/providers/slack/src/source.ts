@@ -6,7 +6,7 @@ import { FilterListNotReadyError, syncPage } from "@omnesis/source-sdk";
 import { continuationExternalId, SyncError } from "@omnesis/types";
 import { SlackClient, AUTH_REMEDIATION } from "./client.js";
 import { slackConversationItems } from "./conversation-list.js";
-import { dayExternalId, normalizeDay, referencedUsers } from "./normalizer.js";
+import { dayExternalId, messageDay, normalizeDay, referencedUsers } from "./normalizer.js";
 import { readPositions } from "./read-positions.js";
 import { schemasFor } from "./schemas.js";
 import {
@@ -25,7 +25,13 @@ import type {
   StructuredSyncResult,
   TableWrite,
 } from "@omnesis/source-sdk";
-import type { FilterListItem, SourceId, ProviderId, SyncErrorKind } from "@omnesis/types";
+import type {
+  DocumentInput,
+  FilterListItem,
+  SourceId,
+  ProviderId,
+  SyncErrorKind,
+} from "@omnesis/types";
 import type { SlackCursor } from "./state.js";
 import type { Conversation, Credential, Identity, Message, SlackUser } from "./types.js";
 
@@ -240,6 +246,151 @@ export class SlackSource {
     return JSON.stringify(fresh) === JSON.stringify(kept);
   }
 
+  /**
+   * Render one day of a conversation from `messages`, the rows its thread
+   * roots keep (each root written on the day and every reply it has), and
+   * say what to write when the result differs from what the day last wrote.
+   *
+   * A reply is rendered on the day it was written. The rows of a thread stay
+   * under its root's day, so the replies this day received to threads begun
+   * earlier are read back from there, with each such thread's root and
+   * whatever followed. A cycle visits days oldest first, so the rows of an
+   * earlier root's day are the ones it just reconciled.
+   */
+  private async renderDay(
+    client: SlackClient,
+    identity: Identity,
+    c: Conversation,
+    day: string,
+    messages: Message[],
+    floor: number,
+    now: number,
+    signal?: AbortSignal,
+  ): Promise<{
+    documents: DocumentInput[];
+    dropped: string[];
+    analytics: TableWrite[];
+    changed: boolean;
+  }> {
+    const o = this.options;
+    const owner = o.accountId;
+    const ownerWhere = `source_account_id=${sql(owner)}`;
+    const dayStart = Date.parse(day);
+    const scope = `${ownerWhere} AND conversation_id=${sql(c.id)} AND day=${sql(day)}`;
+    const earlier = `${ownerWhere} AND conversation_id=${sql(c.id)} AND day>=${sql(utcDay(floor))} AND day<${sql(day)}`;
+    const opened = `TIMESTAMPTZ ${sql(new Date(dayStart).toISOString())}`;
+    const closed = `TIMESTAMPTZ ${sql(new Date(dayStart + DAY).toISOString())}`;
+    const answered = (
+      await this.rows(
+        `SELECT raw FROM slack_messages WHERE ${earlier} AND (ts=thread_ts OR posted_at>=${opened}) AND thread_ts IN (SELECT thread_ts FROM slack_messages WHERE ${earlier} AND posted_at>=${opened} AND posted_at<${closed}) ORDER BY ts`,
+      )
+    ).map(storedMessage);
+    const rendered = [...answered, ...messages];
+    const people = this.people!;
+    const unseen = referencedUsers(c, rendered).filter(
+      (id) => !people.ids.has(id) && !people.absent.has(id),
+    );
+    if (unseen.length) await this.refreshPeople(client, now, signal, unseen);
+    const documents = normalizeDay(c, day, rendered, this.people!.users, identity, {
+      providerId: o.providerId,
+      sourceId: o.sourceId,
+      session: o.session,
+    });
+    const days = await this.rows(`SELECT hash, parts FROM slack_days WHERE ${scope}`);
+    // The message rows are part of the signature, so a change to a thread
+    // that only its later days render still updates the rows kept here.
+    const hash =
+      messages.length || documents.length
+        ? computeContentHash(
+            JSON.stringify(messages) +
+              JSON.stringify(
+                documents.map((d) => [d.externalId, d.contentHash, d.items, d.metadata]),
+              ),
+          )
+        : "";
+    const changed = days[0]?.hash !== hash;
+    // A day that was rendered is known by its row's signature; a row that
+    // states no part count stands for a single document.
+    const storedParts = days[0]?.hash ? Math.max(1, Number(days[0].parts ?? 1) || 1) : 0;
+    const dropped: string[] = [];
+    for (let part = documents.length + 1; part <= storedParts; part++)
+      dropped.push(continuationExternalId(dayExternalId(c.id, day), part));
+    const analytics: TableWrite[] = [];
+    if (changed) {
+      analytics.push({
+        tableName: "slack_messages",
+        deletedKeys: [{ source_account_id: owner, conversation_id: c.id, day }],
+      });
+      if (messages.length)
+        analytics.push({
+          tableName: "slack_messages",
+          records: messages.map((m) => ({
+            source_account_id: owner,
+            conversation_id: c.id,
+            day,
+            ts: m.ts,
+            thread_ts: m.thread_ts ?? m.ts,
+            user_id: m.user ?? null,
+            text: m.text,
+            raw: JSON.stringify(m),
+            posted_at: new Date(tsMs(m.ts)).toISOString(),
+            source_url: permalink(identity, c.id, m.ts, m.thread_ts),
+            self_id: identity.user_id,
+          })),
+        });
+      analytics.push({
+        tableName: "slack_days",
+        records: [
+          {
+            source_account_id: owner,
+            conversation_id: c.id,
+            day,
+            hash,
+            parts: documents.length,
+          },
+        ],
+      });
+    }
+    return { documents, dropped, analytics, changed };
+  }
+
+  /**
+   * The days of a conversation to render again so that no reply stays in the
+   * document of its root's day, newest first.
+   *
+   * An earlier build rendered every day it stored; its day rows state no part
+   * count. Such a day whose rows include a reply written on another day
+   * carries that reply's words in its document. It is rendered again, and so
+   * is every day such a reply was written on that the current layout has not
+   * rendered yet, since that day is where the reply's words then live. Newest
+   * first, so a reply is in its own day's document before its root's day lets
+   * go of it.
+   */
+  private async legacyDays(conversation: string, floor: number): Promise<string[]> {
+    const where = `source_account_id=${sql(this.options.accountId)} AND conversation_id=${sql(conversation)}`;
+    const rows = await this.rows(
+      `SELECT day, parts FROM slack_days WHERE ${where} AND day>=${sql(utcDay(floor))}`,
+    );
+    const current = new Set(rows.filter((r) => r.parts != null).map((r) => String(r.day)));
+    const legacy = rows
+      .filter((r) => r.parts == null)
+      .map((r) => String(r.day))
+      .sort();
+    const affected = new Set<string>();
+    for (const day of legacy) {
+      const kept = (
+        await this.rows(
+          `SELECT raw FROM slack_messages WHERE ${where} AND day=${sql(day)} ORDER BY ts`,
+        )
+      ).map(storedMessage);
+      const elsewhere = new Set(kept.map((m) => messageDay(m.ts)).filter((d) => d !== day));
+      if (!elsewhere.size) continue;
+      affected.add(day);
+      for (const d of elsewhere) if (!current.has(d)) affected.add(d);
+    }
+    return [...affected].sort().reverse();
+  }
+
   private async run(
     prior: SlackCursor | null,
     signal?: AbortSignal,
@@ -356,7 +507,7 @@ export class SlackSource {
       delete cur.pending;
       return { cursor: cur, hasMore: false, documents: [] };
     }
-    const previous = cur.channels[c.id];
+    let previous = cur.channels[c.id];
     const cutoffMs = o.dataCutoff ? Date.parse(o.dataCutoff) : NaN;
     const cutoff = Number.isFinite(cutoffMs) ? midnight(cutoffMs) : 0;
     // A first import is bounded once, from the cycle that first sees the conversation, in whole UTC days.
@@ -365,6 +516,46 @@ export class SlackSource {
       ? cutoff
       : Math.max(cutoff, midnight(p.cut - o.historyDays * DAY));
     const through = previous?.through ? Date.parse(previous.through) : 0;
+    if (!p.day && previous?.complete && !previous.repliesOnOwnDay) {
+      // A conversation an earlier build stored kept each reply in its root's
+      // day document. Days inside the reconciliation windows are rendered
+      // again in the current layout as they come round; older ones are not,
+      // so they are rebuilt here once from the rows they keep, one per page.
+      const queue = previous.relayout ?? (await this.legacyDays(c.id, floor));
+      if (queue.length) {
+        const day = queue[0];
+        const stored = (
+          await this.rows(
+            `SELECT raw FROM slack_messages WHERE ${ownerWhere} AND conversation_id=${sql(c.id)} AND day=${sql(day)} ORDER BY ts`,
+          )
+        ).map(storedMessage);
+        const { documents, dropped, analytics, changed } = await this.renderDay(
+          client,
+          identity,
+          c,
+          day,
+          stored,
+          floor,
+          now,
+          signal,
+        );
+        cur.channels[c.id] = { ...previous, relayout: queue.slice(1) };
+        return {
+          documents: changed ? documents : [],
+          deletedExternalIds: changed ? dropped : [],
+          analytics,
+          cursor: cur,
+          hasMore: true,
+          progress: {
+            phase: "incremental",
+            processed: Object.keys(cur.channels).length,
+            detail: `${c.id} · ${day}`,
+          },
+        };
+      }
+      const { relayout: _done, ...settled } = previous;
+      previous = cur.channels[c.id] = { ...settled, repliesOnOwnDay: true };
+    }
     const reconciliationStart = midnight(p.cut - (p.deep ? 30 : 14) * DAY);
     if (
       !p.day &&
@@ -461,86 +652,16 @@ export class SlackSource {
     }
     // Roots aged 7–14 days also need reply checks between daily deep reads.
     // They are scheduled below as complete day reads, avoiding partial rollups.
-    //
-    // A reply is rendered on the day it was written. The rows of a thread
-    // stay under its root's day, so the replies this day received to threads
-    // begun earlier are read back from there, with each such thread's root
-    // and whatever followed. Days are visited oldest first, so the rows of an
-    // earlier root's day are the ones this cycle just reconciled.
-    const earlier = `${ownerWhere} AND conversation_id=${sql(c.id)} AND day>=${sql(utcDay(floor))} AND day<${sql(day)}`;
-    const opened = `TIMESTAMPTZ ${sql(new Date(dayStart).toISOString())}`;
-    const closed = `TIMESTAMPTZ ${sql(new Date(dayStart + DAY).toISOString())}`;
-    const answered = (
-      await this.rows(
-        `SELECT raw FROM slack_messages WHERE ${earlier} AND (ts=thread_ts OR posted_at>=${opened}) AND thread_ts IN (SELECT thread_ts FROM slack_messages WHERE ${earlier} AND posted_at>=${opened} AND posted_at<${closed}) ORDER BY ts`,
-      )
-    ).map(storedMessage);
-    const rendered = [...answered, ...messages];
-    const people = this.people!;
-    const unseen = referencedUsers(c, rendered).filter(
-      (id) => !people.ids.has(id) && !people.absent.has(id),
+    const { documents, dropped, analytics, changed } = await this.renderDay(
+      client,
+      identity,
+      c,
+      day,
+      messages,
+      floor,
+      now,
+      signal,
     );
-    if (unseen.length) await this.refreshPeople(client, now, signal, unseen);
-    const documents = normalizeDay(c, day, rendered, this.people!.users, identity, {
-      providerId: o.providerId,
-      sourceId: o.sourceId,
-      session: o.session,
-    });
-    const days = await this.rows(`SELECT hash, parts FROM slack_days WHERE ${scope}`);
-    // The message rows are part of the signature, so a change to a thread
-    // that only its later days render still updates the rows kept here.
-    const hash =
-      messages.length || documents.length
-        ? computeContentHash(
-            JSON.stringify(messages) +
-              JSON.stringify(
-                documents.map((d) => [d.externalId, d.contentHash, d.items, d.metadata]),
-              ),
-          )
-        : "";
-    const changed = days[0]?.hash !== hash;
-    // A day that was rendered is known by its row's signature; a row that
-    // states no part count stands for a single document.
-    const storedParts = days[0]?.hash ? Math.max(1, Number(days[0].parts ?? 1) || 1) : 0;
-    const dropped: string[] = [];
-    for (let part = documents.length + 1; part <= storedParts; part++)
-      dropped.push(continuationExternalId(dayExternalId(c.id, day), part));
-    const analytics: TableWrite[] = [];
-    if (changed) {
-      analytics.push({
-        tableName: "slack_messages",
-        deletedKeys: [{ source_account_id: owner, conversation_id: c.id, day }],
-      });
-      if (messages.length)
-        analytics.push({
-          tableName: "slack_messages",
-          records: messages.map((m) => ({
-            source_account_id: owner,
-            conversation_id: c.id,
-            day,
-            ts: m.ts,
-            thread_ts: m.thread_ts ?? m.ts,
-            user_id: m.user ?? null,
-            text: m.text,
-            raw: JSON.stringify(m),
-            posted_at: new Date(tsMs(m.ts)).toISOString(),
-            source_url: permalink(identity, c.id, m.ts, m.thread_ts),
-            self_id: identity.user_id,
-          })),
-        });
-      analytics.push({
-        tableName: "slack_days",
-        records: [
-          {
-            source_account_id: owner,
-            conversation_id: c.id,
-            day,
-            hash,
-            parts: documents.length,
-          },
-        ],
-      });
-    }
     const newest = roots.reduce((max, m) => (m.ts > max ? m.ts : max), previous?.newest ?? "");
     cur.channels[c.id] = {
       ...previous,

@@ -15,6 +15,10 @@ const cursorSchema = z.object({
       newest: tsSchema.optional(),
       through: z.string().datetime().optional(),
       complete: z.boolean().optional(),
+      /** Every day is rendered with each reply on the day it was written. */
+      repliesOnOwnDay: z.boolean().optional(),
+      /** Days still to render again before that holds, newest first. */
+      relayout: z.array(z.string().date()).optional(),
     }),
   ),
   pending: z
