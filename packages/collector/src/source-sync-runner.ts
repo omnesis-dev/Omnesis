@@ -206,6 +206,18 @@ export interface SyncDeferral {
 }
 export type SyncOutcome = void | SyncDeferral;
 
+/**
+ * Sources to read again in place: the gateway's cursor set aside for one run,
+ * so the source reads everything it holds and writes it again, deleting
+ * nothing.
+ */
+export interface InPlaceRereads {
+  /** A token when `sourceId` is to be read again by the run starting now. */
+  begin(sourceId: string): number | undefined;
+  /** The run begun with `token` read and wrote everything. */
+  settle(sourceId: string, token: number): void;
+}
+
 /** Floor on the lease heartbeat, so a short lease is not renewed in a busy loop. */
 const LEASE_HEARTBEAT_MIN_MS = 5_000;
 
@@ -231,6 +243,7 @@ export class SourceSyncRunner {
      */
     private readonly previews?: PreviewPageGate,
     private readonly permissionAccess?: DoctorReadAccess,
+    private readonly rereads?: InPlaceRereads,
   ) {
     this.filterLists = new FilterListPublisher(gateway);
     this.sourceContainers = new SourceContainerPublisher(gateway);
@@ -661,7 +674,10 @@ export class SourceSyncRunner {
       ) {
         return;
       }
-      let cursor = state?.cursor ?? null;
+      // A source named for an in-place re-read starts from no cursor, as the
+      // first sync after the owner's resync in place does.
+      const reread = this.rereads?.begin(source.id);
+      let cursor = reread === undefined ? (state?.cursor ?? null) : null;
       // A sync that starts with no cursor reads the whole source: the first
       // one, and the first after a resync, in place or from scratch, reset
       // the cursor. Each such pass is an enumeration of its own, so the
@@ -733,6 +749,9 @@ export class SourceSyncRunner {
         isStructuredSource || inventoryJournal
           ? await this.gateway.getPendingStructuredPage?.(source.id)
           : undefined;
+      // A stored page is replayed first and the run continues from its
+      // cursor, so such a run is not the re-read; the next one is.
+      const rereadToken = pendingStructuredPage ? undefined : reread;
       if (!isStructuredSource && pendingStructuredPage && membershipInventory === undefined)
         throw new Error(
           "Membership inventory unavailable; its durable page remains pending for retry.",
@@ -1469,6 +1488,7 @@ export class SourceSyncRunner {
         sourceId: source.id,
         status: { ...status },
       });
+      if (rereadToken !== undefined) this.rereads?.settle(source.id, rereadToken);
 
       const unit = source.unitName ?? "docs";
       const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);

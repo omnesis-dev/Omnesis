@@ -2,9 +2,16 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { assertGatewaySourceContract, assertNotCloudflareAccessRefusal } from "@omnesis/core";
+import type { GatewayPeerCapabilities } from "./legacy-documents.js";
 
-/** No cache: a gateway can be replaced while a collector remains running. */
-export async function requireGatewaySourceContract(gatewayUrl: string): Promise<void> {
+/**
+ * Refuse a gateway whose source contract this collector cannot speak, and
+ * report what the gateway can store. No cache: a gateway can be replaced
+ * while a collector remains running.
+ */
+export async function requireGatewaySourceContract(
+  gatewayUrl: string,
+): Promise<GatewayPeerCapabilities> {
   let response: Response;
   try {
     response = await fetch(`${gatewayUrl}/health`, {
@@ -24,5 +31,19 @@ export async function requireGatewaySourceContract(gatewayUrl: string): Promise<
       `Cannot verify gateway source contract: health returned HTTP ${response.status}`,
     );
   }
-  assertGatewaySourceContract(await response.json());
+  const health: unknown = await response.json();
+  assertGatewaySourceContract(health);
+  return { documentItems: advertisesDocumentItems(health) };
+}
+
+/** Whether `/health` names a `documentItems` capability range that includes version 1. */
+function advertisesDocumentItems(health: unknown): boolean {
+  const capabilities = (health as { capabilities?: Record<string, unknown> }).capabilities;
+  const range = capabilities?.documentItems as { min?: unknown; max?: unknown } | undefined;
+  return (
+    typeof range?.min === "number" &&
+    typeof range.max === "number" &&
+    range.min <= 1 &&
+    range.max >= 1
+  );
 }

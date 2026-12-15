@@ -1281,6 +1281,12 @@
           source is <a href="sources#day-to-day">resynced</a>; nothing is rewritten at update time.
         </p>
         <p>
+          A collector updated before its gateway sends that gateway each long document as its first
+          part only, the way earlier collectors cut it, and remembers which sources it shortened.
+          Once the gateway is updated too, the collector reads each of those sources again in place,
+          on its own and deleting nothing, so their documents are stored whole.
+        </p>
+        <p>
           <code>GET /health</code> needs no token and returns the gateway's version and a
           <code>compat</code> block with the connection and pairing protocol numbers, the database
           schema version and the newest database migration it knows, enough for a client to decide
