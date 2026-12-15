@@ -55,11 +55,19 @@ describe.skipIf(process.platform !== "linux")(
         config: { inference: { assignments: { agent?: string | null } } };
       };
       expect(originalConfig.config.inference.assignments.agent).toBe("scripted/restore-fixture");
-      // The day the note was filed under, so reading it back after midnight still finds it.
+      // Filed one minute before an earlier midnight, as a run crossing midnight does: the note
+      // must be read back on the day it was filed, not on the gateway's current day.
       const { day: noteDay } = (await source.request("/notes", {
         method: "POST",
-        body: { text: "Fictional archive recovery comet marker.", surface: "cli" },
+        body: {
+          text: "Fictional archive recovery comet marker.",
+          surface: "cli",
+          capturedAt: "2026-01-02T23:59:00.000Z",
+          capturedTimeZoneId: "UTC",
+          capturedUtcOffsetSeconds: 0,
+        },
       })) as { day: string };
+      expect(noteDay).toBe("2026-01-02");
       await waitForCondition(
         async () => {
           const status = (await source!.request("/status")) as { documents: { total: number } };
